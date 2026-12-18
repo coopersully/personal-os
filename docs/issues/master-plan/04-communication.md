@@ -84,6 +84,12 @@
 
 ## M7 · Find and finish a batch
 
+**Mail and messaging owns search.** This step depends on M1 account coverage and the selected inboxes. The [filter controls](../../../apps/mobile/src/features/mail/search-filters.tsx) edit the same query as typed operators. A result identifies the matching sender, date and filename without exposing message bodies in the summary.
+
+**Evidence and limits.** The [Mail screen tests](../../../apps/mobile/src/features/mail/mail.test.tsx) reproduced a missing earlier reply preview and a false empty result on partial history. Nine focused domain, mobile and browser tests passed after the change. Rerun the shared-label case added afterward and the [database search tests](../../../apps/api/src/mail-service.integration.test.ts) before acceptance. Saved grouping, keyboard and screen-reader checks, independent review and candidate verification remain open.
+
+**Release and recovery.** Deploy the query reader before the controls. No schema migration is needed. Mail and messaging will check a two-account search and partial sync on the released phone and browser builds. If a filter changes account scope or hides a match, revert the controls first and retain the compatible query reader for existing links.
+
 - [ ] Extend M1 search with editable sender, filename, date, attachment and account filters. Translate supported typed operators to the same visible controls. Preview matching messages within a thread. Save sort and grouping without creating another mailbox. Distinguish incomplete coverage from no match.
 - [ ] Add Reply later to keyboard, swipe and row menus. Freeze the chosen set for a focus session. Let one key archive and advance outside the editor. Return to the previous selection on Undo. Preserve unsent replies, skipped items and scroll position after restart.
 - [ ] Insert a private snippet by name or shortcut. Preview resolved values in the current account, leave unknown fields editable and prevent accidental placeholder delivery. Do not change recipients or silently send. Check an account switch after insertion.

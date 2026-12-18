@@ -48,7 +48,8 @@ deferral waited for the editor to commit, returned a conflict and left the saved
 unchanged. The editor could still lock the proposal after locking the source. In a
 separate deletion race, the transaction holding the calendar acquired the event lock
 without waiting. The deferral waited for deletion, returned a conflict and preserved
-the earlier deferral.
+the earlier deferral. The same test blocks a PUT across New York midnight or a
+switch to UTC and checks for a 409 response with the next day’s deferral intact.
 
 **Still open.** Calendar owns atomic revision checks and advancement in the schedule
 proposal routes. Connect the clients to those routes and run the iPhone and Mac replay

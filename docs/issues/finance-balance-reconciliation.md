@@ -55,13 +55,15 @@ than a verified zero. Manual-account periods without independent evidence remain
 Web summaries refer only to assessed account balances. Expo account denial guards hide cached labels
 and currencies; explicit checks also retry account reads. One action toast owns refresh outcomes.
 
-Focused evidence before the latest single-toast repair and rebase: 115 tests passed across
+Outcome lead verification on `5e477b2d3`: all 121 tests passed across
 `packages/client-features/src/finance/ledger-checks.test.ts`,
 `apps/web/src/features/finances/ledger-checks.test.tsx` and
-`apps/mobile/src/features/finances/reviews.test.tsx`; six passed in
+`apps/mobile/src/features/finances/reviews.test.tsx` and
 `apps/web/src/features/finances/payday-view.test.tsx`. The original mobile ledger failed the missing
 balance-mismatch regression, and the original payday view failed the intraday-low regression.
-Latest repair and rebased-candidate reruns are pending a shared runner slot.
+This includes the single-error-toast and aligned same-day fixture repairs. The follow-up neutral
+attention badge and overlap regression await the next test slot; category counts and account
+mismatches are not summed into an issue total.
 
 Payday rendering consumes optional debit-first fields, with a saved-response fallback. A local
 $500 opening / $450 outgoing / $200 same-day income fixture distinguishes the $50 intraday low,

@@ -712,7 +712,7 @@ describe("Finance section states", () => {
         renderPage("/finances");
         expect(await screen.findByText("Refresh sources before relying on totals")).toBeVisible();
         expect(screen.getByRole("link", { name: "Open review" })).toBeVisible();
-        expect(screen.getByText("2 need attention")).toBeVisible();
+        expect(screen.getByText("Needs attention")).toBeVisible();
 
         return;
       }
@@ -898,7 +898,7 @@ describe("Finance section states", () => {
       unresolvedReviews: 0,
     });
     const scoped = renderPage("/finances");
-    expect(await screen.findByText("1 need attention")).toBeVisible();
+    expect(await screen.findByText("Needs attention")).toBeVisible();
     await waitFor(() =>
       expect(api.getFinanceOverviewForAccounts).toHaveBeenCalledWith(expect.any(String), []),
     );

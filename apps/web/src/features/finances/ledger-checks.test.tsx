@@ -38,7 +38,7 @@ it("makes a mismatch visible before disclosure and exposes its window and signed
       }}
     />,
   );
-  expect(screen.getByText("1 need attention")).toBeVisible();
+  expect(screen.getByText("Needs attention")).toBeVisible();
   expect(screen.queryByText("All checks clear")).not.toBeInTheDocument();
   const disclosure = screen.getByRole("button", { name: "Review ledger evidence" });
   expect(disclosure).toHaveAttribute("aria-expanded", "false");
@@ -83,10 +83,13 @@ it("keeps zero measured accuracy distinct from no measured periods", () => {
   expect(screen.queryByText(/No measured periods yet/)).not.toBeInTheDocument();
 });
 
-it.each([
-  ["missing score", undefined],
-  ["all measured forecasts missed", { scored: 2, hits: 0, hitRate: 0, unmeasured: 0, pending: 0 }],
-])("scopes reconciled evidence to assessed accounts with %s", (_name, forecastAccuracy) => {
+it.each<{ name: string; forecastAccuracy: FinanceLedgerHealth["forecastAccuracy"] }>([
+  { name: "missing score", forecastAccuracy: undefined },
+  {
+    name: "all measured forecasts missed",
+    forecastAccuracy: { scored: 2, hits: 0, hitRate: 0, unmeasured: 0, pending: 0 },
+  },
+])("scopes reconciled evidence to assessed accounts with $name", ({ forecastAccuracy }) => {
   render(
     <FinanceLedgerHealthDisclosure
       accounts={[...accounts, { id: "manual", name: "Wallet", currencyCode: "USD" }]}
@@ -104,4 +107,32 @@ it.each([
   fireEvent.click(screen.getByRole("button", { name: "Review ledger evidence" }));
   if (forecastAccuracy) expect(screen.getByText(/0% of 2 measured periods/)).toBeVisible();
   else expect(screen.getByText(/Forecast accuracy is unavailable/)).toBeVisible();
+});
+
+it("does not add stale and mismatched evidence into a duplicate attention count", () => {
+  render(
+    <FinanceLedgerHealthDisclosure
+      accounts={accounts}
+      health={{
+        ...health,
+        staleAccounts: 1,
+        balanceReconciliation: [
+          {
+            state: "broken",
+            accountId: "cash",
+            from: "2026-12-01",
+            through: "2026-12-16",
+            gapCents: -10000,
+          },
+        ],
+      }}
+    />,
+  );
+  expect(screen.getByText("Needs attention")).toBeVisible();
+  expect(screen.queryByText(/\d+ need attention/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Review ledger evidence" }));
+  expect(screen.getByText("Stale connections")).toBeVisible();
+  expect(
+    screen.getByRole("article", { name: "Checking · Account cash: Balance mismatch" }),
+  ).toBeVisible();
 });

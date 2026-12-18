@@ -25,17 +25,16 @@ export function FinanceLedgerHealthDisclosure({
     Partial<Pick<FinanceAccount, "institution" | "accountMask">>)[];
 }) {
   const evidence = financeLedgerEvidence(health, accounts);
-  const affectedChecks = [
-    health.unresolvedReviews,
-    health.candidateTransfers,
-    health.possibleDuplicates,
-    health.pendingTransactions,
-    health.staleAccounts,
-    health.balanceOnlyAccounts,
-    health.missingProvenance,
-  ].filter((count) => count > 0).length;
-  const brokenAccounts = evidence.balances.rows.filter((row) => row.state === "broken").length;
-  const attentionCount = affectedChecks + brokenAccounts;
+  const needsAttention =
+    [
+      health.unresolvedReviews,
+      health.candidateTransfers,
+      health.possibleDuplicates,
+      health.pendingTransactions,
+      health.staleAccounts,
+      health.balanceOnlyAccounts,
+      health.missingProvenance,
+    ].some((count) => count > 0) || evidence.balances.rows.some((row) => row.state === "broken");
   const reconciledCount = evidence.balances.rows.filter((row) => row.state === "reconciled").length;
   const comparisonCount = evidence.balances.rows.length;
 
@@ -45,9 +44,9 @@ export function FinanceLedgerHealthDisclosure({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2">
             <h2 className="text-sm font-medium">Ledger health</h2>
-            <ShadcnBadge variant={attentionCount > 0 ? "destructive" : "secondary"}>
-              {attentionCount > 0
-                ? `${attentionCount} need attention`
+            <ShadcnBadge variant={needsAttention ? "destructive" : "secondary"}>
+              {needsAttention
+                ? "Needs attention"
                 : evidence.coverage === "incomplete"
                   ? "Balance evidence incomplete"
                   : `${reconciledCount} of ${comparisonCount} assessed account balances reconciled`}

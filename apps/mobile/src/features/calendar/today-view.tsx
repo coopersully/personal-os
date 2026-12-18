@@ -103,7 +103,7 @@ export function TodayAnswer({
           </Card>
         ) : (
           <Card>
-            <Copy>No upcoming events on shown calendars.</Copy>
+            <Copy>No upcoming commitments on shown calendars.</Copy>
           </Card>
         )}
       </View>

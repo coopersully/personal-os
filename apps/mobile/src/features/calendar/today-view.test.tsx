@@ -251,6 +251,22 @@ it("answers what's next, then the rest of today with free blocks, then later thi
   });
 });
 
+it("keeps a later read-only event visible when no commitment is next", async () => {
+  const later = occurrence(
+    "Sam's check-in",
+    "2026-12-09T17:00:00.000Z",
+    "2026-12-09T17:30:00.000Z",
+    { calendarId: "sam" },
+  );
+  h.api.getCalendarToday.mockResolvedValue(
+    answer({ next: null, later: [{ ...later, countsAsNext: false }] }),
+  );
+  mount(<CalendarRoute />);
+  expect(await screen.findByText("No upcoming commitments on shown calendars.")).toBeVisible();
+  expect(screen.getByText("Sam's check-in")).toBeVisible();
+  expect(screen.queryByText("No upcoming events on shown calendars.")).toBeNull();
+});
+
 it("says plainly when nothing is left today, and what free time cannot see", async () => {
   h.api.getCalendarToday.mockResolvedValue(
     answer({
@@ -268,7 +284,7 @@ it("says plainly when nothing is left today, and what free time cannot see", asy
     }),
   );
   mount(<CalendarRoute />);
-  expect(await screen.findByText("No upcoming events on shown calendars.")).toBeVisible();
+  expect(await screen.findByText("No upcoming commitments on shown calendars.")).toBeVisible();
   expect(screen.queryByText("No more events on shown calendars.")).toBeNull();
   expect(
     screen.getByText("Sam belongs to someone else and doesn’t reduce free time."),
@@ -410,7 +426,7 @@ it.each([
 it("distinguishes a fully occupied hidden schedule from no visible events", async () => {
   h.api.getCalendarToday.mockResolvedValue(occupiedDay({ complete: true, reasons: [] }));
   mount(<CalendarRoute />);
-  expect(await screen.findByText("No upcoming events on shown calendars.")).toBeVisible();
+  expect(await screen.findByText("No upcoming commitments on shown calendars.")).toBeVisible();
   expect(screen.queryByText("No more events on shown calendars.")).toBeNull();
   expect(screen.getByText("45 min of must-dos · No free time left")).toBeVisible();
   expect(screen.getByText("No room for lunch, 11:30 AM – 2:00 PM.")).toBeVisible();
@@ -433,7 +449,7 @@ it("shows confirmed free windows when only hidden calendars occupy part of the d
     }),
   );
   mount(<CalendarRoute />);
-  expect(await screen.findByText("No upcoming events on shown calendars.")).toBeVisible();
+  expect(await screen.findByText("No upcoming commitments on shown calendars.")).toBeVisible();
   expect(screen.getByText("2 hr free")).toBeVisible();
   expect(screen.getByText("Free · 2 hr")).toBeVisible();
   expect(screen.queryByText("Nothing left today.")).toBeNull();
@@ -461,7 +477,7 @@ it("uses one empty answer when no visible events, free windows or checks remain"
     }),
   );
   mount(<CalendarRoute />);
-  expect(await screen.findByText("No upcoming events on shown calendars.")).toBeVisible();
+  expect(await screen.findByText("No upcoming commitments on shown calendars.")).toBeVisible();
   expect(screen.queryByRole("heading", { name: "Rest of today" })).toBeNull();
   expect(screen.queryByText("Nothing left today.")).toBeNull();
 });

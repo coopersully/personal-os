@@ -449,7 +449,6 @@ describe.sequential("Finance account repair and diagnostics", () => {
     const diagnostics = createFinanceDiagnosticsService({
       db: database.db,
       now,
-      activityCutoff:clock.toISOString(),
       getFinanceStatus: async () =>
         ({
           freshness: {
@@ -826,29 +825,30 @@ describe.sequential("Finance account repair and diagnostics", () => {
     const sessionId = crypto.randomUUID();
     const authorizationConnectionId = crypto.randomUUID();
     const actorId = crypto.randomUUID();
-    await database.db
-      .insert(sessions)
-      .values({
-        id: sessionId,
-        userId: user.id,
-        tokenHash: crypto.randomUUID(),
-        expiresAt: new Date(clock.getTime() + 60000),
-      });
-    await database.db
-      .insert(accessTokens)
-      .values({
-        id: actorId,
-        authorizationConnectionId,
-        userId: user.id,
-        name: "Activity",
-        tokenHash: crypto.randomUUID(),
-        scopes: ["audit:read"],
-      });
+    await database.db.insert(sessions).values({
+      id: sessionId,
+      userId: user.id,
+      tokenHash: crypto.randomUUID(),
+      expiresAt: new Date(clock.getTime() + 60000),
+    });
+    await database.db.insert(accessTokens).values({
+      id: actorId,
+      authorizationConnectionId,
+      userId: user.id,
+      name: "Activity",
+      tokenHash: crypto.randomUUID(),
+      scopes: ["audit:read"],
+    });
     const auditReader: Principal = { ...principal, sessionId, scopes: new Set(["audit:read"]) };
-    const volume = await diagnostics.activityVolume(auditReader, 7);
+    const activity = createFinanceDiagnosticsService({
+      db: database.db,
+      now,
+      activityCutoff: clock.toISOString(),
+    });
+    const volume = await activity.activityVolume(auditReader, 7);
     expect(volume.noisy).toEqual(["finance.sync_completed"]);
     expect(volume.groups[0]).toMatchObject({ action: "finance.sync_completed", count: 200 });
-    const agentVolume = await diagnostics.activityVolume(
+    const agentVolume = await activity.activityVolume(
       {
         userId: user.id,
         actorId,

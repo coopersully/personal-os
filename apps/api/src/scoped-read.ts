@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { accessTokens, auditEvents, type Database, sessions, users } from "@personal-os/database";
 import type { AccountSetupWorkspace } from "@personal-os/domain";
-import { and, eq, inArray, ne, notLike, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, lt, ne, notLike, or, type SQL, sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
 import type { Principal } from "./types.js";
 
@@ -17,6 +17,7 @@ export type Disclosure = {
   resultDigest?: string;
   attemptId?: string;
   nextBoundary?: string;
+  membership?: string;
 };
 
 /** Never publish until this insert commits. A denied read must commit before throwing. */
@@ -43,7 +44,13 @@ export async function recordDisclosure(
         cutoff: typeof cutoff === "string" ? cutoff : cutoff.toISOString(),
         scopeRevision,
         ...(outcome === "allowed"
-          ? { fields, recordIds, resultDigest, nextBoundary: disclosure.nextBoundary }
+          ? {
+              fields,
+              recordIds,
+              resultDigest,
+              nextBoundary: disclosure.nextBoundary,
+              membership: disclosure.membership,
+            }
           : {}),
       },
     })
@@ -74,6 +81,7 @@ export type ActivityAccess = {
       workspace: AccountSetupWorkspace;
       entityType: string;
       entityIds: readonly string[];
+      observations: { kind: "all" } | { kind: "range"; start: Date; endExclusive: Date };
     }[];
   } | null>;
 };
@@ -83,11 +91,11 @@ export type ActivityAccess = {
  * server-side caller may pin a prior cutoff across services. */
 export async function activityWindow(db: Database, days: number, cutoff?: string) {
   const at = cutoff === undefined ? sql`statement_timestamp()` : sql`${cutoff}::timestamptz`;
-  const {rows} = await db.execute<{since:string;until:string}>(sql`
+  const { rows } = await db.execute<{ since: string; until: string }>(sql`
     select to_char((${at} - ${days} * interval '24 hours') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as since,
            to_char(${at} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as until`);
-  const window=rows[0];
-  if(!window) throw new AppError("service_unavailable","Activity history is unavailable.");
+  const window = rows[0];
+  if (!window) throw new AppError("service_unavailable", "Activity history is unavailable.");
   return window;
 }
 
@@ -116,11 +124,26 @@ async function activityScope(
     const grants = await access.getSourceGrants(db, principal);
     if (!grants) return null;
     const sources = grants.sources.filter((s) => account.workspaces.includes(s.workspace));
+    if (
+      sources.some(
+        (s) =>
+          s.observations?.kind !== "all" &&
+          (s.observations?.kind !== "range" ||
+            !(s.observations.start < s.observations.endExclusive)),
+      )
+    )
+      return null;
     eligible = or(
       ...sources.map((s) =>
         and(
           eq(auditEvents.entityType, s.entityType),
           inArray(auditEvents.entityId, [...s.entityIds]),
+          s.observations.kind === "range"
+            ? and(
+                gte(auditEvents.createdAt, s.observations.start),
+                lt(auditEvents.createdAt, s.observations.endExclusive),
+              )
+            : undefined,
         ),
       ),
     );
@@ -203,7 +226,8 @@ export async function readActivity<T>(
     fields: string[];
     recordIds: string[];
     nextBoundary?: string;
-  }>,
+    membership?: string;
+  } | null>,
 ): Promise<T> {
   const attemptId = randomUUID();
   const intentId = resume?.intentId ?? randomUUID();
@@ -225,7 +249,10 @@ export async function readActivity<T>(
       const scope = await activityScope(tx, principal, cutoff, access);
       if (!scope || resume === null || (resume && resume.scopeRevision !== scope.revision))
         return deny();
-      const { value, ...manifest } = await collect(tx, scope.predicate, attemptId);
+      const predicate = sql`(${scope.predicate}) AND NOT (${auditEvents.entityType} = 'disclosure' AND ${auditEvents.requestId} = ${intentId})`;
+      const page = await collect(tx, predicate, attemptId);
+      if (!page) return deny();
+      const { value, ...manifest } = page;
       if (access) {
         await access.lockAuthority(tx, principal);
         const current = await activityScope(tx, principal, cutoff, access);
@@ -244,6 +271,6 @@ export async function readActivity<T>(
     { isolationLevel: "read committed" },
   );
   // Throwing inside the transaction would discard the denial receipt.
-  if (!result) throw new AppError("forbidden", "Activity access changed. Start a new request.");
+  if (!result) throw new AppError("forbidden", "Activity or access changed. Start a new request.");
   return result.value;
 }

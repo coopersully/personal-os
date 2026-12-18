@@ -1565,8 +1565,19 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/finances", authenticate);
   app.use("/v1/native-push/*", authenticate, requireHuman);
   app.use("/v1/mailboxes", authenticate);
-  app.use("/v1/audit", authenticate, requireScope("audit:read"));
-  app.use("/v1/audit/*", authenticate, requireScope("audit:read"));
+  const auditScope = requireScope("audit:read");
+  const requireActivity: MiddlewareHandler<AppEnv> = async (context, next) => {
+    const principal = context.get("principal");
+    if (!principal.scopes.has("audit:read"))
+      await audit.recordScopeDenial(
+        principal,
+        context.req.path === "/v1/audit/volume",
+        context.get("requestId"),
+      );
+    return auditScope(context, next);
+  };
+  app.use("/v1/audit", authenticate, requireActivity);
+  app.use("/v1/audit/*", authenticate, requireActivity);
   app.use("/v1/daily-brief", authenticate, requireScope("automations:read"));
   app.use("/v1/weather", authenticate, requireHuman);
   app.use("/v1/weather/*", authenticate, requireHuman);

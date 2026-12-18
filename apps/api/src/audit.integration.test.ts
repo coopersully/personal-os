@@ -10,9 +10,12 @@ import {
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq, sql } from "drizzle-orm";
+import { createApp } from "./app.js";
 import { createAuditService } from "./audit.js";
+import { loadConfig } from "./config.js";
 import { createFinanceDiagnosticsService } from "./finance/diagnostics-service.js";
 import type { ActivityAccess } from "./scoped-read.js";
+import { hashToken } from "./security.js";
 import type { Principal } from "./types.js";
 
 describe.sequential("activity paging", { timeout: 30_000 }, () => {
@@ -43,15 +46,13 @@ describe.sequential("activity paging", { timeout: 30_000 }, () => {
     }
     const actorId = crypto.randomUUID();
     const authorizationConnectionId = crypto.randomUUID();
-    await database.db
-      .insert(accessTokens)
-      .values({
-        ...common,
-        id: actorId,
-        name: "Activity",
-        scopes: [...scopes],
-        authorizationConnectionId,
-      });
+    await database.db.insert(accessTokens).values({
+      ...common,
+      id: actorId,
+      name: "Activity",
+      scopes: [...scopes],
+      authorizationConnectionId,
+    });
     return { actorType, userId, actorId, authorizationConnectionId, scopes };
   }
 
@@ -74,7 +75,7 @@ describe.sequential("activity paging", { timeout: 30_000 }, () => {
         requestId: `r-${index}`,
         createdAt: sql`${`2026-12-16T10:00:00${stamps[index]}Z`}::timestamptz`,
       });
-    const audit = createAuditService(database.db, { activityCutoff:"2026-12-17T00:00:00Z" });
+    const audit = createAuditService(database.db, { activityCutoff: "2026-12-17T00:00:00Z" });
     const pageAll = async (actorType: "user" | "agent") => {
       const seen: string[] = [];
       const reader = await credential(owner.id, actorType);
@@ -125,11 +126,31 @@ describe.sequential("activity paging", { timeout: 30_000 }, () => {
       }),
       getSourceGrants: async () => ({
         revision: 3,
-        sources: [{ workspace: "finances", entityType: "finance_account", entityIds: [source] }],
+        sources: [
+          {
+            workspace: "finances",
+            entityType: "finance_account",
+            entityIds: [source],
+            observations: {
+              kind: "range",
+              start: now(),
+              endExclusive: new Date(now().getTime() + 1),
+            },
+          },
+        ],
       }),
     };
-    const audit = createAuditService(db, { now, activityCutoff: now().toISOString(), activityAccess });
-    const diagnostics = createFinanceDiagnosticsService({ db, now, activityCutoff:now().toISOString(), activityAccess });
+    const audit = createAuditService(db, {
+      now,
+      activityCutoff: now().toISOString(),
+      activityAccess,
+    });
+    const diagnostics = createFinanceDiagnosticsService({
+      db,
+      now,
+      activityCutoff: now().toISOString(),
+      activityAccess,
+    });
     const event = {
       userId: owner.id,
       actorId: owner.id,
@@ -137,6 +158,8 @@ describe.sequential("activity paging", { timeout: 30_000 }, () => {
       requestId: "r",
       entityType: "finance_account",
       entityId: source,
+      before: { nested: { parentAccountId: excluded } },
+      after: { keptAccountId: excluded },
       createdAt: now(),
     };
     await db
@@ -144,6 +167,7 @@ describe.sequential("activity paging", { timeout: 30_000 }, () => {
       .values([
         ...Array.from({ length: 51 }, (_, i) => ({ ...event, action: `finance.group${i}` })),
         { ...event, entityId: excluded, action: "a.secret" },
+        { ...event, createdAt: new Date(now().getTime() - 1), action: "a.expired" },
         { ...event, createdAt: new Date(now().getTime() + 1000), action: "a.future" },
       ]);
     const volume = await diagnostics.activityVolume(principal, 7);
@@ -158,6 +182,8 @@ describe.sequential("activity paging", { timeout: 30_000 }, () => {
     expect(last.nextCursor).toBeNull();
     const seen = [...first.events, ...last.events];
     expect(new Set(seen.map((e) => e.id)).size).toBe(51);
+    expect(seen.every((e) => e.before === null && e.after === null)).toBe(true);
+    expect(JSON.stringify(seen)).not.toContain(excluded);
     expect(seen.every((e) => e.entityId === source && e.action.startsWith("finance.group"))).toBe(
       true,
     );
@@ -231,7 +257,14 @@ describe.sequential("activity paging", { timeout: 30_000 }, () => {
           ? null
           : {
               revision: 1,
-              sources: [{ workspace: "mail", entityType: "mail_account", entityIds: [source] }],
+              sources: [
+                {
+                  workspace: "mail",
+                  entityType: "mail_account",
+                  entityIds: [source],
+                  observations: { kind: "all" },
+                },
+              ],
             },
       lockAuthority: async (tx, actor) => {
         expect(tx).not.toBe(db);
@@ -269,20 +302,18 @@ describe.sequential("activity paging", { timeout: 30_000 }, () => {
     const now = () => new Date("2026-12-17T00:00:00Z");
     const audit = createAuditService(db, { now });
     const diagnostics = createFinanceDiagnosticsService({ db, now });
-    await db
-      .insert(auditEvents)
-      .values(
-        ["first", "second"].map((action) => ({
-          action,
-          userId: owner.id,
-          actorType: "user" as const,
-          actorId: owner.id,
-          requestId: action,
-          entityType: "task",
-          entityId: crypto.randomUUID(),
-          createdAt: new Date(0),
-        })),
-      );
+    await db.insert(auditEvents).values(
+      ["first", "second"].map((action) => ({
+        action,
+        userId: owner.id,
+        actorType: "user" as const,
+        actorId: owner.id,
+        requestId: action,
+        entityType: "task",
+        entityId: crypto.randomUUID(),
+        createdAt: new Date(0),
+      })),
+    );
     const { nextCursor } = await audit.listPage(principal, { limit: 1 });
     if (!nextCursor || !human.sessionId) throw new Error("Missing credential fixture");
     await db
@@ -323,6 +354,83 @@ describe.sequential("activity paging", { timeout: 30_000 }, () => {
         1,
       ),
     ).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("rejects a resume after an older uncommitted row becomes visible", async () => {
+    const db = database.db;
+    const [owner] = await db
+      .insert(users)
+      .values({ email: "late@example.com", passwordHash: "unused", displayName: "Late" })
+      .returning();
+    if (!owner) throw new Error("Missing owner");
+    const reader = await credential(owner.id, "agent");
+    const audit = createAuditService(db);
+    const event = {
+      userId: owner.id,
+      actorType: "user" as const,
+      actorId: owner.id,
+      requestId: "seed",
+      entityType: "task",
+      entityId: crypto.randomUUID(),
+    };
+    await db.insert(auditEvents).values([
+      { ...event, action: "first", createdAt: new Date(3000) },
+      { ...event, action: "last", createdAt: new Date(1000) },
+    ]);
+    const cursor = await db.transaction(async (tx) => {
+      await tx.insert(auditEvents).values({ ...event, action: "late", createdAt: new Date(2000) });
+      const first = await audit.listPage(reader, { limit: 1 });
+      expect(first.events.map((r) => r.action)).toEqual(["first"]);
+      if (!first.nextCursor) throw new Error("Missing cursor");
+      return first.nextCursor;
+    });
+    await expect(audit.listPage(reader, { cursor, limit: 2 })).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    expect((await audit.list(reader, 3)).map((r) => r.action)).toEqual(["first", "late", "last"]);
+  });
+
+  it("audits each authenticated HTTP denial once before returning 403", async () => {
+    const db = database.db;
+    const [owner] = await db
+      .insert(users)
+      .values({ email: "denied@example.com", displayName: "Denied", passwordHash: "unused" })
+      .returning();
+    if (!owner) throw new Error("Missing owner");
+    const token = crypto.randomUUID();
+    await db
+      .insert(accessTokens)
+      .values({
+        userId: owner.id,
+        name: "Limited",
+        scopes: ["tasks:read"],
+        tokenHash: hashToken(token),
+      });
+    const api = createApp({
+      db,
+      config: loadConfig({
+        APP_BASE_URL: "https://app.example.com",
+        API_BASE_URL: "https://api.example.com",
+        APP_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
+        MCP_INTERNAL_SECRET: "activity-test-internal-secret-32-chars",
+        DATABASE_URL: container.getConnectionUri(),
+        GOOGLE_REDIRECT_URI: "https://api.example.com/v1/connectors/google/callback",
+        X_REDIRECT_URI: "https://api.example.com/v1/x-bookmarks/callback",
+      }),
+    });
+    for (const path of ["/v1/audit", "/v1/audit/volume"]) {
+      const response = await api.request(`https://api.example.com${path}`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(response.status).toBe(403);
+    }
+    const rows = await db.select().from(auditEvents).where(eq(auditEvents.userId, owner.id));
+    const receipts = rows.filter((row) => row.entityType === "disclosure");
+    expect(receipts.map((row) => row.action).sort()).toEqual(["activity.read", "activity.volume"]);
+    expect(
+      receipts.every((row) => row.after?.outcome === "denied" && !("recordIds" in row.after)),
+    ).toBe(true);
+    expect(JSON.stringify(receipts)).not.toContain(token);
   });
 
   it("persists empty and denied reads and withholds results during a recorder outage", async () => {

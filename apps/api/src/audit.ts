@@ -1,8 +1,13 @@
 import { auditEvents, type Database } from "@personal-os/database";
 import { type ActorType, idSchema } from "@personal-os/domain";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, sql } from "drizzle-orm";
 import { decodeExactCursor, encodeExactCursor, exactCreatedAtKey } from "./pagination.js";
-import { type ActivityAccess, activityWindow, readActivity } from "./scoped-read.js";
+import {
+  type ActivityAccess,
+  activityWindow,
+  readActivity,
+  recordDisclosure,
+} from "./scoped-read.js";
 import type { Principal } from "./types.js";
 
 type AuditPrincipal = {
@@ -66,6 +71,7 @@ export function createAuditService(
       manifest.outcome !== "allowed" ||
       typeof manifest.scopeRevision !== "string" ||
       typeof manifest.nextBoundary !== "string" ||
+      typeof manifest.membership !== "string" ||
       typeof manifest.cutoff !== "string"
     )
       return null;
@@ -73,17 +79,29 @@ export function createAuditService(
       intentId: receipt.intentId,
       scopeRevision: manifest.scopeRevision,
       cutoff: manifest.cutoff,
+      membership: manifest.membership,
       boundary: decodeExactCursor(manifest.nextBoundary),
     };
   }
 
   return {
+    async recordScopeDenial(principal: Principal, volume: boolean, requestId: string) {
+      await recordDisclosure(db, principal, {
+        operation: volume ? "activity.volume" : operation,
+        outcome: "denied",
+        cutoff: now(),
+        scopeRevision: "denied",
+        intentId: requestId,
+        recordIds: [],
+        fields: [],
+      });
+    },
     async list(principal: Principal, limit: number) {
       return (await this.listPage(principal, { limit })).events;
     },
     async listPage(principal: Principal, query: { cursor?: string | undefined; limit: number }) {
       const previous = query.cursor ? await resume(principal, query.cursor) : null;
-      const cutoff = previous?.cutoff ?? (await activityWindow(db,0,activityCutoff)).until;
+      const cutoff = previous?.cutoff ?? (await activityWindow(db, 0, activityCutoff)).until;
       return readActivity(
         db,
         principal,
@@ -95,8 +113,26 @@ export function createAuditService(
           resume: query.cursor ? previous : undefined,
         },
         async (tx, predicate, attemptId) => {
+          // A writer can commit an earlier timestamp after page one. Compare the
+          // entire eligible population in the SAME statement as the selected page.
+          // Only a fixed-size digest survives. Late commits invalidate the cursor.
+          const membership = sql<string>`(select count(*)::text || ':' ||
+            bit_xor(hashtextextended(${auditEvents.id}::text, 0))::text || ':' ||
+            bit_xor(hashtextextended(${auditEvents.id}::text || extract(epoch from ${auditEvents.createdAt})::text, 1))::text
+            from ${auditEvents} where ${predicate})`;
+          // Snapshots can embed other accounts. Until a domain supplies an
+          // authorized projection, scoped reads never load either JSON payload.
+          const columns = getTableColumns(auditEvents);
           const records = await tx
-            .select({ event: auditEvents, time: exactCreatedAtKey(auditEvents.createdAt) })
+            .select({
+              event: {
+                ...columns,
+                before: activityAccess ? sql<null>`null` : columns.before,
+                after: activityAccess ? sql<null>`null` : columns.after,
+              },
+              time: exactCreatedAtKey(auditEvents.createdAt),
+              membership,
+            })
             .from(auditEvents)
             .where(
               and(
@@ -108,6 +144,8 @@ export function createAuditService(
             )
             .orderBy(desc(auditEvents.createdAt), desc(auditEvents.id))
             .limit(query.limit + 1);
+          const population = records[0]?.membership;
+          if (previous && previous.membership !== population) return null;
           const page = records.slice(0, query.limit);
           const last = page.at(-1);
           const events = page.map(({ event: record }) => ({
@@ -128,7 +166,7 @@ export function createAuditService(
               : null;
           return {
             value: { events, nextCursor: nextBoundary ? attemptId : null },
-            ...(nextBoundary ? { nextBoundary } : {}),
+            ...(nextBoundary && population ? { nextBoundary, membership: population } : {}),
             fields: Object.keys(events[0] ?? {}),
             recordIds: events.map((event) => event.id),
           };

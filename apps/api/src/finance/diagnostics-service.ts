@@ -604,7 +604,7 @@ export function createFinanceDiagnosticsService({
   }
 
   async function activityVolume(principal: Principal, days: number): Promise<ActivityVolume> {
-    const {since,until}=await activityWindow(db, days, activityCutoff);
+    const { since, until } = await activityWindow(db, days, activityCutoff);
     const operation = "activity.volume";
     return readActivity(
       db,

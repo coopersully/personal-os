@@ -56,10 +56,11 @@
 
 ## F6 · Device and design acceptance
 
-**Clients and release · iPhone dock.** At `7707884ed`, all 45 backdrop and navigation tests
-passed. The dock follows Reduce Transparency on launch and live changes, keeps the scrolling
-area clear and stays opaque if the initial read fails. The signed iPhone pass still needs
-contrast, VoiceOver, tapping and scrolling checks. Widget disclosure and expiry depend on I6.
+**Clients and release · iPhone dock.** At `fcb66dec7`, all 55 backdrop, navigation and token
+tests passed. The dock follows Reduce Transparency on launch and live changes, keeps the
+scrolling area clear and stays opaque if the initial read fails. White badge text on the solid
+fills measures 5.32:1 for Mail and 5.12:1 for Finances in both themes. On a signed iPhone,
+check rendered contrast, VoiceOver, tapping and scrolling. Widget disclosure and expiry depend on I6.
 
 - [ ] Toggle Reduce Transparency during scrolling on iPhone. Replace blur with an opaque theme-matched dock. Verify contrast, VoiceOver focus, selected-tab announcements and tap alternatives. Exercise I6 cached disclosure and expiry on the signed widget.
 - [ ] Review the desktop mockups, reconcile or retire missing redesign references and compare released clients to the brand kit. Use native system type, Geist on web and DM Mono for times and counts.

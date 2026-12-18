@@ -97,6 +97,15 @@ downgrade. Stale OAuth codes and refresh tokens could not issue new credentials.
 component tests. Settings separates original grants from current access. Only a live personal
 token with Finances read can still read upkeep steps on a Finances-only account.
 
+The server integration starts at `de1952376`. It carries the user access revision
+(`6bcc720ee` → `da80392dc`), atomic login and email verification (`b1b2266af` → `227c737f4`)
+and F7 invitation checks (`4e4a978ed` → `a4fdb4a98`). At `a4fdb4a98`, 16 focused checks passed.
+Both redemption paths bound Finances-only grants in the auth service. At the API, only the
+verified waitlist link required a phone challenge. Enrollment created no texting consent with
+the stub provider enabled. Invalid grants left login and verification state unchanged.
+PostgreSQL used a private migration fixture over Finance 0239 at `c7cbdf79f`. The F8 ledger
+entry is still pending.
+
 Keep restricted invitations disabled. After 0239 lands on main, allocate and replay the account
 migration. I1 must recheck [account grants and revision](../../../apps/api/src/account-entitlements.ts)
 at dispatch. Browser, device, background delivery, MCP and export acceptance remain open.

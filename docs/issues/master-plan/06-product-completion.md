@@ -37,6 +37,29 @@
 - [ ] Add historical wealth comparisons only over reliable observations with ownership, liabilities, investments, cost and missing coverage visible. Verify missing days create gaps rather than invented returns.
 - [ ] Compare the [Finance audit](sources/finance-rethink-audit.md) with implemented behavior. Validate grouped questions and merchant corrections, review backlog age, forecast calibration and seeded errors against independent evidence. Keep sampled assumptions distinct from facts. Never promote an audit suggestion to automatic authority.
 
+### Posted closes and rollover
+
+**Owner** — Finance and reconciliation. This increment covers [monthly rollover](../../product/finance-workspace-plan.md#monthly-rollover).
+Each close needs the approved budget, its complete authorized account selection, a planning
+timezone and verified statement coverage for the period.
+
+- **Local progress.** The rollover projection excludes pending purchases. The close service
+  stores the approved plan, priorities, evidence and carry in a revision. Explicit reopen
+  appends a correction and recalculates dependent carry using each later month’s frozen inputs.
+  Current source grants still govern history and retries. A cancelled bill makes its current
+  set-aside carry provisional even when every prior month is frozen.
+- **Evidence.** At `c193d15b4`, December’s pending $60 entered the close and $5 and $20 of
+  goal carry disappeared at the history boundary. The branch kept $60 live, closed December
+  at $0, recorded $45 in January after a $65 posting and $20 refund, and preserved both carries.
+  All 21 domain and 13 PostgreSQL tests passed locally. The first database setup exceeded 120s.
+  A temporary copy allowed 360s for setup. The committed timeout remains 120s.
+  Rebase onto `6455c5361` preserved the tested code and tests at `77772b25e`.
+- **Still open.** The tests supply the revision table and access grants. Integrate the shared
+  migration in sequence after F8, connect F8 entitlements and I1 source and operation grants,
+  and verify the existing readers against stored history. Repeat the tests with real adapters,
+  including authorization loss, concurrent reopen and lost-response replay. Client, export,
+  upgrade and deployment acceptance remain open.
+
 ## F4 · Finish the shared channel
 
 - [ ] Persist verified responder identity on direct and deferred writes. Race Claude and Codex with equal timestamps, rotate credentials and restart. Preserve Finance sequence, multiple source links and the original byline for one accepted reply. Leave unknown historical authors unattributed. Use forward repair after migration 0238.

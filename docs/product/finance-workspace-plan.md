@@ -142,24 +142,35 @@ close does. The settings, with their defaults:
   budgets counts as overrun, listed in the close as "Unbudgeted spending".
 - A weekly check-in day (default Sunday) starts the weekly budget pace.
 
-Spending for a close uses the same basis as "Spent this month": the person's share, pending charges
-counted, refunds subtracted.
+“Spent this month” counts the person’s share of posted and pending purchases and deducts refunds.
+A month closes on posted records only. Count a pending purchase’s replacement once in the
+month it posts. Deduct each refund in the month the credit posts.
 
-Shipped in NOH-256 (not yet released): the settings are Finance workspace preferences
+**Current read path.** NOH-256 — Monthly rollover added Finance workspace preferences
 (`financeRollover*`, `financeCheckInDay`) on iPhone Settings › Finances and
-`update_finance_settings`. `projectFinanceRollover` in `packages/domain` closes one month;
-`GET /v1/finances/budget/rollover?month=YYYY-MM` rebuilds closes on each read from the approved
-budget of each month (up to 12 months back, from the earliest one) and observed spending, and
-reports what carried into this month. Carry-in is added to a category's remaining amount in
-budget status (`get_finance_budget_status`) and on the iPhone Budget card and category page, which
-say how much carried over and from which month. The monthly maintenance assessment reports the
-settings and carried amounts instead of `carryover: none`. Pace weeks start on the check-in day.
-The reliability update rebuilds each close on read. A corrected payment, category or account
-statement can change a prior close. The budget status response includes confirmed carry, excluded
-provisional carry, personal spending, remaining room, currency exclusions and the observation date
-for the requested month. Web and mobile use that response directly. A missing approved month
-resets the chain. Earlier incomplete coverage or ambiguous bill matches keep affected carry
-provisional, even in a month with no observed purchases.
+`update_finance_settings`. The [F3 branch](../issues/master-plan/06-product-completion.md#posted-closes-and-rollover)
+uses posted spending in `GET /v1/finances/budget/rollover?month=YYYY-MM`. The route still
+rebuilds up to 12 months of projections from approved budgets and observed activity.
+The domain function `projectFinanceRollover` calculates one month. A corrected payment,
+category or account statement can change a projection. Reads never record a close.
+
+Budget status (`get_finance_budget_status`) includes confirmed carry in remaining room.
+Web and mobile use that response for personal spending, provisional carry, currency exclusions
+and the observation date. The iPhone Budget card and category page identify the amount and
+month carried forward. Monthly maintenance reports the settings and carry. Pace weeks start
+on the chosen check-in day.
+
+**Recorded closes under test.** The F3 service freezes the approved version, approver,
+account selection, priorities, statement evidence, postings and carry. Explicit reopen
+preserves earlier revisions and recalculates subsequent carry with each month’s saved inputs.
+Current access governs every read and retry. A change in planning accounts or timezone can
+block carry while the original authorized history remains readable.
+
+This change has not been deployed. The service uses a revision table and access grants
+supplied by tests. Before enabling writes, integrate the shared migration after F8, verify
+live entitlements and source permissions, and connect the existing rollover readers to
+the same recorded revisions. A missing approved month resets the chain. Incomplete coverage
+or ambiguous bill matches keep affected carry provisional even without observed purchases.
 
 Carry follows the goal, recurring obligation or category and its role. A legacy set-aside without
 a bill link stays unverified. Legacy category labels alone cannot grant carry to a spending limit.

@@ -35,6 +35,25 @@
 
 [Routing and examples](../../product/workspace-stewardship.md#one-inbox-across-four-workspaces) · Integrate M8, C9, D6, P8 and F12.
 
+**December 18 · Today owns decision types and day-based deferrals.** The client initially
+hid a reopened Calendar choice at revision 3 behind a revision 1 deferral.
+The [queue regression](../../../packages/api-client/src/features/workspace-decisions.test.ts)
+now passes. Three [domain tests](../../../packages/domain/src/workspace-decision.test.ts)
+passed, including an offline answer after Undo. The
+[PostgreSQL test](../../../apps/api/src/routes/decision-deferrals.integration.test.ts)
+passed with simulated answers and Undo for Tasks and Calendar. It rejects an old deferral
+and excludes choices after a source edit or loss of read access. Concurrent task edits,
+event cancellations and calendar write access changes also passed. In each case the
+deferral waited for the editor to commit, returned a conflict and left the saved row
+unchanged. The editor could still lock the proposal after locking the source. In a
+separate deletion race, the transaction holding the calendar acquired the event lock
+without waiting. The deferral waited for deletion, returned a conflict and preserved
+the earlier deferral.
+
+**Still open.** Calendar owns atomic revision checks and advancement in the schedule
+proposal routes. Connect the clients to those routes and run the iPhone and Mac replay
+below against a real answer and Undo. The fixture does not exercise a provider move.
+
 - [ ] Advance the decision revision on every transition, including Undo. Require the expected revision for answers and deferrals. Accept on iPhone, undo on Mac and replay the offline answer. The reopened choice survives without a second move.
 - [ ] Route a reversible proposal, a missing fact, a repair and a direct task through Needs you. Only the proposal increments the decision count. At day 14 retire an unanswered Question with the visible assumption or “unknown”. Reopen on correction or material evidence. Verify expiry never approves, posts, sends or unblocks dependent work.
 - [ ] Classify each outcome as handled, waiting, needs a choice, requires an explicit workflow or belongs in a report. Bind one stable owner and choice ID to the evidence. A shared message can yield distinct outcomes, never duplicate cards for the same choice.

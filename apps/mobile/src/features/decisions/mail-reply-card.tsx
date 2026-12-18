@@ -13,13 +13,14 @@ import { Action, Field } from "../../components/forms/form-rows";
 import { SegmentedControl } from "../../components/forms/segmented-control";
 import { Icon } from "../../components/icons";
 import { RowActions } from "../../components/row-actions";
-import { useTheme, workspaceColor } from "../../theme";
+import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { useMail, useMailThreadRead } from "../mail/data";
 import { sendNotAccepted } from "../mail/draft-logic";
 import { MailReader } from "../mail/reader";
 import { mailChatDraft } from "../manager/conversation-draft";
 import type { FinanceDecisionReply } from "./finance-decisions";
+import { replyDelivery } from "./managed-reply-delivery";
 import { ReplyFieldPicker } from "./reply-field-picker";
 
 function sendFailure(error: unknown) {
@@ -28,14 +29,22 @@ function sendFailure(error: unknown) {
   if (error instanceof ApiClientError) {
     if (error.code === "conflict") return { title: "Mail changed", description: checkSent };
     if (sendNotAccepted(error)) {
-      return { title: "Reply not sent", description: "Your mail provider declined the reply." };
+      return {
+        rejected: true,
+        title: "Reply not sent",
+        description: "Your mail provider declined the reply.",
+      };
     }
     if (error.details === undefined) {
       if (error.code === "invalid_request" && error.status === 400) {
-        return { title: "Reply not sent", description: "Check the recipients and reply fields." };
+        return {
+          rejected: true,
+          title: "Reply not sent",
+          description: "Check the recipients and reply fields.",
+        };
       }
       if (error.code === "unauthorized" || error.code === "forbidden") {
-        return { title: "Reply not sent", description: "Check your Mail access." };
+        return { rejected: true, title: "Reply not sent", description: "Check your Mail access." };
       }
     }
   }
@@ -127,6 +136,47 @@ export function MailReplyCard({
   const body = managedReplyText(active).trim();
   const complete =
     !!body && active.segments.every((s) => s.kind === "text" || s.value.trim().length > 0);
+  const [recovery, setRecovery] = useState<number | null>(null);
+  const [sent, setSent] = useState<number | null>(null);
+  const delivery = replyDelivery(owner ?? "", decision.threadId, revision);
+  // Refresh is a follow-up read. Its failure never changes a confirmed write.
+  async function sync() {
+    if (current()) await refresh().catch(() => undefined);
+  }
+  async function checkDelivery() {
+    try {
+      const state = await delivery.check(await api.listMailDrafts());
+      if (!current()) return false;
+      if (state === "sent") setSent(revision);
+      setRecovery(state === "ready" ? null : revision);
+      return state === "ready";
+    } catch {
+      if (current()) setRecovery(revision);
+      return false;
+    }
+  }
+  async function checkAgain() {
+    if (!current() || busy.current) return;
+    busy.current = true;
+    setPending(true);
+    onPending(true);
+    const id = actionToast("Checking delivery…").loading();
+    try {
+      const ready = await checkDelivery();
+      await sync();
+      if (!current()) return void dismissToast(id);
+      if (ready) actionToast("Ready for review").success({ id });
+      else
+        actionToast("Check Mail").info({
+          id,
+          description: "Check Sent Mail and open Drafts to review delivery.",
+        });
+    } finally {
+      busy.current = false;
+      setPending(false);
+      onPending(false);
+    }
+  }
   const ready =
     complete &&
     decision.recipients.length > 0 &&
@@ -171,7 +221,16 @@ export function MailReplyCard({
   async function prepare() {
     if (!current() || busy.current || !ready) return;
     if (prepared) {
-      setReviewVersion(revision);
+      busy.current = true;
+      setPending(true);
+      onPending(true);
+      try {
+        if (await checkDelivery()) setReviewVersion(revision);
+      } finally {
+        busy.current = false;
+        setPending(false);
+        onPending(false);
+      }
       return;
     }
     const own = candidates.find((c) => c.id === ownId);
@@ -202,7 +261,7 @@ export function MailReplyCard({
       setSelected(ownId);
       setDirty(false);
       setReviewVersion(result.version);
-      await refresh();
+      await sync();
       if (!current()) return void dismissToast(id);
       confirmWithUndo(
         "Draft saved",
@@ -212,18 +271,24 @@ export function MailReplyCard({
           revert: async () => {
             if (busy.current) return "refused";
             try {
-              await api.updateManagedMailDecision(decision.threadId, {
+              const restored = await api.updateManagedMailDecision(decision.threadId, {
                 action: "edit",
                 expectedVersion: result.version,
                 candidates: previous,
               });
+              if (current()) {
+                setReviewVersion(null);
+                setRevision(restored.version);
+                setCandidates(restored.candidates);
+                setSelected(active.id);
+              }
               return "undone";
             } catch (error) {
               if (error instanceof ApiClientError && error.status === 409) return "changed";
               if (error instanceof ApiClientError && error.status === 404) return "refused";
               return "failed";
             } finally {
-              if (current()) await refresh();
+              await sync();
             }
           },
         },
@@ -234,7 +299,7 @@ export function MailReplyCard({
         id,
         description: "Check your reply before trying again.",
       });
-      await refresh();
+      await sync();
     } finally {
       busy.current = false;
       setPending(false);
@@ -260,11 +325,30 @@ export function MailReplyCard({
         setDirty(false);
       }
       if (action === "send") {
+        if (!(await checkDelivery())) {
+          if (!current()) return void dismissToast(id);
+          return void actionToast("Check Mail").info({
+            id,
+            description: "Check Sent Mail and open Drafts to review delivery.",
+          });
+        }
+        try {
+          await delivery.mark();
+        } catch {
+          if (!current()) return void dismissToast(id);
+          return void actionToast("Reply not sent").error({
+            id,
+            description: "Couldn’t save the delivery check on this device.",
+          });
+        }
+        if (!current()) return void dismissToast(id);
         await api.sendManagedMailDecision(decision.threadId, {
           expectedVersion: version,
           candidateId: ownId,
           body,
         });
+        setSent(version);
+        await delivery.clear().catch(() => undefined);
       } else if (action !== "save")
         await api.updateManagedMailDecision(decision.threadId, {
           expectedVersion: version,
@@ -272,7 +356,7 @@ export function MailReplyCard({
           ...(action === "snooze" && duration !== 1 ? { days: duration } : {}),
         });
       if (!current()) return void dismissToast(id);
-      await refresh();
+      await sync();
       if (!current()) return void dismissToast(id);
       actionToast(
         {
@@ -291,8 +375,14 @@ export function MailReplyCard({
     } catch (error) {
       if (!current()) return void dismissToast(id);
       if (action === "send") {
-        const { title, description } = sendFailure(error);
-        actionToast(title).error({ id, description });
+        const failure = sendFailure(error);
+        if ("rejected" in failure) await delivery.clear().catch(() => undefined);
+        else {
+          setRecovery(revision);
+          await checkDelivery();
+        }
+        if (!current()) return void dismissToast(id);
+        actionToast(failure.title).error({ id, description: failure.description });
       } else {
         actionToast(
           action === "not_this_kind" && error instanceof Error && error.message
@@ -300,7 +390,7 @@ export function MailReplyCard({
             : "Couldn’t save this decision. Check for updated mail.",
         ).error({ id });
       }
-      await refresh();
+      await sync();
     } finally {
       if (action === "send") setReviewVersion(null);
       busy.current = false;
@@ -326,7 +416,7 @@ export function MailReplyCard({
       if (
         Math.abs(g.dx) < 88 ||
         Math.abs(g.dy) * 1.4 > Math.abs(g.dx) ||
-        (g.dx < 0 ? !leftReady : !ready)
+        (g.dx < 0 ? !leftReady || left === "resolve" || left === "dismiss" : !ready)
       )
         return restore();
       if (g.dx > 0) {
@@ -342,7 +432,21 @@ export function MailReplyCard({
       defer();
     },
   });
-  const accent = workspaceColor(theme, "mail");
+  if (sent === decision.version || recovery === decision.version) {
+    return (
+      <View style={{ gap: 12, padding: 18 }}>
+        <Text accessibilityRole="header" style={{ color: theme.ink }}>
+          {decision.title}
+        </Text>
+        <Action
+          label="Check Sent Mail and Drafts"
+          disabled={pending}
+          onPress={() => router.push("/mail/mailboxes")}
+        />
+        <Action label="Check again" disabled={pending} onPress={() => void checkAgain()} />
+      </View>
+    );
+  }
   if (reviewing) {
     return (
       <View style={{ gap: 12, padding: 18 }}>
@@ -589,7 +693,7 @@ export function MailReplyCard({
           <RowActions
             chevron
             placement="header"
-            label="Configure left swipe"
+            label="Configure left action"
             actions={(
               [
                 {
@@ -641,7 +745,7 @@ export function MailReplyCard({
             flex: 1,
             minHeight: 46,
             borderRadius: 12,
-            backgroundColor: accent,
+            backgroundColor: theme.mail,
             opacity: pending || !ready ? 0.4 : 1,
             flexDirection: "row",
             alignItems: "center",
@@ -649,8 +753,8 @@ export function MailReplyCard({
             gap: 8,
           }}
         >
-          <Text style={{ color: theme.canvas, fontWeight: "700" }}>{prepareLabel}</Text>
-          <Icon name="chevron" size={15} color={theme.canvas} />
+          <Text style={{ color: theme.white, fontWeight: "700" }}>{prepareLabel}</Text>
+          <Icon name="chevron" size={15} color={theme.white} />
         </Pressable>
       </View>
     </Animated.View>

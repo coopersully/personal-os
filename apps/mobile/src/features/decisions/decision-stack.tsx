@@ -127,6 +127,12 @@ export function DecisionStack<T extends StackDecision>({
     // Animation callbacks can arrive after a refresh or an account change.
     if (
       presented.current?.key !== decision.key ||
+      presented.current.workspace !== decision.workspace ||
+      presented.current.question !== decision.question ||
+      presented.current.detail !== decision.detail ||
+      presented.current.reason !== decision.reason ||
+      presented.current.yesLabel !== decision.yesLabel ||
+      presented.current.noLabel !== decision.noLabel ||
       busy.current ||
       (side === "yes" && presented.current.canYes === false)
     )
@@ -177,6 +183,7 @@ export function DecisionStack<T extends StackDecision>({
 
   if (!top) return null;
   const color = workspaceColor(t, top.workspace);
+  const fill = t[top.workspace];
   const yes = top.yesLabel ?? "Yes";
   const no = top.noLabel ?? "No";
   const canYes = top.canYes !== false;
@@ -202,11 +209,7 @@ export function DecisionStack<T extends StackDecision>({
   // The tint is a layer over an opaque card so the waiting cards never show through it.
   const tint = drag.interpolate({
     inputRange: [-90, 0, 90],
-    outputRange: [
-      withAlpha(t.destructive, 0.14),
-      withAlpha(t.surface, 0),
-      withAlpha(t.success, 0.14),
-    ],
+    outputRange: [withAlpha(t.destructive, 0.14), withAlpha(t.surface, 0), withAlpha(fill, 0.14)],
     extrapolate: "clamp",
   });
   return (
@@ -312,11 +315,11 @@ export function DecisionStack<T extends StackDecision>({
                     alignItems: "center",
                     justifyContent: "center",
                     borderRadius: 99,
-                    backgroundColor: side === "yes" ? t.ink : t.canvas,
+                    backgroundColor: side === "yes" ? fill : t.canvas,
                     opacity: side === "yes" && !canYes ? 0.5 : 1,
                   }}
                 >
-                  <Text style={{ color: side === "yes" ? t.canvas : t.ink, fontWeight: "600" }}>
+                  <Text style={{ color: side === "yes" ? t.white : t.ink, fontWeight: "600" }}>
                     {label}
                   </Text>
                 </Pressable>

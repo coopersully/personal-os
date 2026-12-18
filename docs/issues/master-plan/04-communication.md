@@ -123,6 +123,13 @@ The three files passed 50 tests. After adding send-failure cases,
 passed 35 tests. Fixtures cover Jo’s swipe without sending, Undo, stale confirmation,
 uncertain delivery, delayed gestures and editor isolation.
 
+After review,
+`pnpm exec vitest run --maxWorkers=1 --testTimeout=20000 apps/mobile/src/features/decisions/{decision-stack,finance-decisions}.test.tsx`
+passed 55 tests. These cover a rejected refresh after a confirmed write, recovery through
+Mail after a lost send response, button-only dismissal and resolution, workspace fills in
+both themes and a changed amount during a swipe. The device keeps a missing delivery
+record locked for that revision. Tests simulate reconciliation in Mail.
+
 **Still open.** Mail and Today must project the saved reply as direct work and verify
 seven needs, five decisions and the unchanged deadline together. Device accessibility,
 live provider recovery and release acceptance remain unverified.

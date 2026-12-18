@@ -45,7 +45,8 @@ describe.sequential("general SMS and Finance reply admission", () => {
       connectionId = crypto.randomUUID(),
       scheduleId = crypto.randomUUID();
     const phone = `+12125550${sequence++}`;
-    let current = new Date("2026-11-05T16:00:00Z");
+    // Claims and expiry sweeps use the database clock. Keep live bindings on either side of it.
+    let current = new Date(Date.now() - 3_600_000);
     const now = () => current;
     await database.db.insert(users).values({
       id: userId,
@@ -153,7 +154,7 @@ describe.sequential("general SMS and Finance reply admission", () => {
           actionRevision: "1",
           answerMode,
           answerVocabulary: answerMode === "choices" ? ["yes", "no"] : null,
-          expiresAt: new Date(current.getTime() + (lifetimes[index] ?? 60_000)),
+          expiresAt: new Date(current.getTime() + (lifetimes[index] ?? 7_200_000)),
           operationId: crypto.randomUUID(),
           createdAt: now(),
           updatedAt: now(),
@@ -211,7 +212,7 @@ describe.sequential("general SMS and Finance reply admission", () => {
       createFinanceSmsAcknowledgementDispatcher({
         db: database.db,
         enabled: () => true,
-        now,
+        now: () => new Date("2026-11-05T16:00:00Z"),
         recovery,
         texting: service,
       })();
@@ -302,7 +303,7 @@ describe.sequential("general SMS and Finance reply admission", () => {
     "requires the surviving item's number when item %i expires before receipt",
     async (expired) => {
       const f = await fixture();
-      await f.questions(["choices", "choices"], true, expired === 1 ? [500] : [60_000, 500]);
+      await f.questions(["choices", "choices"], true, expired === 1 ? [500] : [7_200_000, 500]);
       await f.inbound("yes");
       expect(await f.completions()).toMatchObject([{ disposition: "clarification_required" }]);
       expect((await f.bindings()).every((row) => !row.inboundClaimId)).toBe(true);

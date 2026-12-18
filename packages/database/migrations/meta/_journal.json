@@ -243,35 +243,42 @@
     {
       "idx": 34,
       "version": "7",
-      "when": 1797544545445,
-      "tag": "0220_waitlist_entries",
+      "when": 1797553054724,
+      "tag": "0229_finance_channel_outbox",
       "breakpoints": true
     },
     {
       "idx": 35,
       "version": "7",
-      "when": 1797544547937,
-      "tag": "0221_waitlist_contact_identity",
+      "when": 1797553054725,
+      "tag": "0220_waitlist_entries",
       "breakpoints": true
     },
     {
       "idx": 36,
       "version": "7",
-      "when": 1797544549898,
-      "tag": "0222_waitlist_verification",
+      "when": 1797553054726,
+      "tag": "0221_waitlist_contact_identity",
       "breakpoints": true
     },
     {
       "idx": 37,
       "version": "7",
-      "when": 1797544551961,
-      "tag": "0223_seal_invitation_phones",
+      "when": 1797553054727,
+      "tag": "0222_waitlist_verification",
       "breakpoints": true
     },
     {
       "idx": 38,
       "version": "7",
-      "when": 1797545000000,
+      "when": 1797553054728,
+      "tag": "0223_seal_invitation_phones",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797553054729,
       "tag": "0224_invitation_delivery",
       "breakpoints": true
     }

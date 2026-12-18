@@ -3,6 +3,7 @@ import { rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createDatabaseClient, type DatabaseClient, migrateDatabase } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { drainFinanceChannelOutbox } from "./finance/channel-outbox.js";
 import { createFinanceConversationService } from "./finance/conversation-persistence.js";
 import { migrationsWithout } from "./test-migrations.js";
 import { workspaceChat } from "./workspace-chat.js";
@@ -67,7 +68,10 @@ describe.sequential("Finance channel copy", () => {
     for (const size of [0, -1, 501, null])
       await expect(batch(size)).rejects.toMatchObject({ code: "22023" });
     expect(await batch(1)).toBe(1);
-    await source(1, other); // A new write behind the cursor still arrives via the trigger.
+    await source(1, other); // A new write behind the cursor is queued for the outbox drain.
+    expect(
+      (await database.pool.query("SELECT user_id, message_id FROM finance_channel_outbox")).rows,
+    ).toEqual([{ user_id: other, message_id: id(1) }]);
     await expect(batch(2)).rejects.toMatchObject({ code: "23505" });
     // A replacement worker must recover using only committed database state.
     await database.close();
@@ -138,20 +142,30 @@ describe.sequential("Finance channel copy", () => {
     await expect(history(owner, "mail", id(4))).rejects.toMatchObject({ code: "not_found" });
   });
 
-  it("rejects a live write when only the linked records differ", async () => {
+  it("accepts a live write when only the linked records differ and holds its delivery", async () => {
     const { pool } = database;
     await pool.query(
       `INSERT INTO workspace_chat_messages(user_id,workspace,id,body,author_kind,created_at)
        VALUES($1,'finances',$2,'message 8','person','2026-12-08 12:00:00.123+00')`,
       [owner, id(8)],
     );
-    await expect(source(8)).rejects.toMatchObject({
-      code: "23505",
-      message: "Finance channel message conflicts with existing record",
-    });
+    // Channel state never rolls back a Finance write; the conflict stays on the outbox row.
+    await source(8);
+    await expect(
+      drainFinanceChannelOutbox({
+        db: database.db,
+        userId: owner,
+        now: () => new Date(Date.now() + 60_000),
+      }),
+    ).resolves.toEqual({ delivered: 0, retried: 0, conflicts: 1 });
     expect(
-      (await pool.query("SELECT id FROM finance_conversation_messages WHERE id=$1", [id(8)])).rows,
-    ).toEqual([]);
+      (
+        await pool.query(
+          "SELECT attempts, last_error_code FROM finance_channel_outbox WHERE message_id=$1",
+          [id(8)],
+        )
+      ).rows,
+    ).toEqual([{ attempts: 1, last_error_code: "23505" }]);
     expect(
       (
         await pool.query("SELECT body,record_refs FROM workspace_chat_messages WHERE id=$1", [

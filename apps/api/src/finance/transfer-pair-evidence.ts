@@ -173,14 +173,45 @@ export async function readTransferPairEvidence(
         Math.abs(Date.parse(other.transactionDate) - Date.parse(row.transactionDate)) <=
           3 * 86400000,
     );
+  const leftCounterparts = counterparts(left);
+  const rightCounterparts = counterparts(right);
+  const unique =
+    leftCounterparts.length === 1 &&
+    leftCounterparts[0]?.id === right.id &&
+    rightCounterparts.length === 1 &&
+    rightCounterparts[0]?.id === left.id;
+  // Repeated bank movements (round-ups into a vault, two identical same-day moves between
+  // checking and savings) leave several counterparts that are interchangeable: pairing any
+  // one with any other gives the same ledger. Accept the requested pair only when both
+  // legs share one provider connection, every candidate on each side shares the requested
+  // leg's account, signed direction, amount, currency and posting date, and the group is
+  // closed: every leg on one side sees exactly the other side's legs as its counterparts.
+  // A closed group is complete bipartite, so any 1:1 choice keeps the most legs pairable
+  // and a surplus leg stays unpaired under every choice.
+  const ids = (rows: (typeof left)[]) =>
+    rows
+      .map((row) => row.id)
+      .sort()
+      .join();
+  const interchangeable = (row: typeof left, other: typeof left) =>
+    row.accountId === other.accountId &&
+    row.providerDirection === other.providerDirection &&
+    row.amount === other.amount &&
+    row.currencyCode === other.currencyCode &&
+    row.transactionDate === other.transactionDate;
+  const interchangeableDuplicates =
+    sameConnection(left, right) &&
+    leftCounterparts.some((row) => row.id === right.id) &&
+    rightCounterparts.some((row) => row.id === left.id) &&
+    leftCounterparts.every((row) => interchangeable(row, right)) &&
+    rightCounterparts.every((row) => interchangeable(row, left)) &&
+    leftCounterparts.every((row) => ids(counterparts(row)) === ids(rightCounterparts)) &&
+    rightCounterparts.every((row) => ids(counterparts(row)) === ids(leftCounterparts));
   if (
     !eligible(left) ||
     !eligible(right) ||
     left.amount !== right.amount ||
-    counterparts(left).length !== 1 ||
-    counterparts(left)[0]?.id !== right.id ||
-    counterparts(right).length !== 1 ||
-    counterparts(right)[0]?.id !== left.id
+    !(unique || interchangeableDuplicates)
   )
     throw new AppError(
       "invalid_request",

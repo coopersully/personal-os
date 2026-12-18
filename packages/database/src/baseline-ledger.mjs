@@ -41,8 +41,11 @@ export function planBaselineMigrations(rows, archive, migrations) {
     count++;
   const order = migrations.map((_, i) => i);
   if (count) {
-    // The canonical waitlist files follow 0228 in the current journal.
-    const start = migrations.findIndex(({ createdAt }) => createdAt === 1797544545445);
+    // The canonical waitlist files are appended after main's migrations in the current
+    // journal; locate them by the identical SQL hash so later renumbering cannot break this.
+    const start = migrations.findIndex(({ hash }) => hash === applied[16]?.hash);
+    if (start < 0)
+      throw new Error("The active migration history does not match the current release.");
     if (start < 16 || migrations.length < start + waitlistTimes.length)
       throw new Error("Missing canonical waitlist migration history.");
     const prior = order.splice(start, count);

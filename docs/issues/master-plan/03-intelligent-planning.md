@@ -6,6 +6,37 @@
 
 **Assume integrated.** Keep existing free-time and day checks, private busy mirrors, shared glance, coordinator ranking, local Sunday proposals, reversible decisions and Calendar additions from agreed Mail times. An event extracted from an invitation does not send an RSVP.
 
+### Calendar foundation candidate · Stage A · local review
+
+The branch starts from the merged plan at `6455c53610169656fdc60e0a1ec168e3981278f4`
+on the local `origin/main` reference. It retains the original branch histories. The
+published pull requests and their source branches have not changed.
+
+| Source | Integration evidence |
+| --- | --- |
+| P1 · [PR #654 — Protect hidden calendar time](https://github.com/coopersully/personal-os/pull/654) | `bcdbdf0b5` supplies occupancy and Next. P7 extends the mounted Next view and the editor time check extends the Today service. |
+| P2 · [PR #684 — Keep Calendar additions from Mail private](https://github.com/coopersully/personal-os/pull/684) | `a647e2136` supplies the local Mail action, guarded Undo and tests. The generated tool dictionary matches the earlier P1 and P2 combination `d634b1fee`. |
+| P6 · [PR #655 — Keep Calendar drafts accurate](https://github.com/coopersully/personal-os/pull/655) | `d6ee301c1` plus the isolated correction `8c47cca1f` at `3e25235b5`. All six editor files matched integrated editor `f3a6d4be9` before the availability work. |
+| P7 · Attendance | `7c619b897` supplies Join and Directions. All five implementation and test files match. |
+| P6 · Editor availability | `d85484126` through `ae9c21221` added time checks. `32ff5881e` bounded API inputs, `9b1db9bd9` restored source reads, `58dd1c506` fixed duplicate feedback and `4d7b928c9` stabilized the test harness. The final editor pin is `6c253c3f7`. |
+
+Checkpoint `2d1edcf24` combined the corrected editor, attendance, occupancy and private Mail.
+At `8b15bf333`, all 34 files from the integrated editor branch matched `6c253c3f7`, and all five
+private Mail files matched `a647e2136`, excluding the shared dictionary and this plan.
+Only the screen test in the six-file isolated editor correction changed for the new time check.
+
+At `ec6ccbabaf`, the visibility correction `e3bc9f596` reduced mirrors without a shown source
+to busy time. All 76 cases across the six Calendar API suites passed, including recurrence,
+availability, Today, the calendar route and service, and private Mail additions.
+Desktop correction `fc0d3e4ef` brought the source checkpoint to `35cc0d533` and changed
+only four desktop files. Mac CalendarNowTests passed 10/10 under the Swift interpreter
+with XCTest. Swift parsing and Rust formatting passed. Rust execution, native builds
+and desktop snapshots remain unverified.
+
+A full combined build, real-device checks and live provider acceptance remain open.
+The time check is advisory. A fresh occupancy check at booking and verified incoming
+Mail evidence are still needed. These branches do not start automations or send invitations.
+
 ## P1 · Explain the remaining day
 
 **Calendar occupancy and Next · Calendar owner · December 18 · partial.** At `bb7d45f75`,
@@ -117,8 +148,8 @@ bounded editor correction does not complete the P6 outcome boxes above.
   The runtime and test files were verified unchanged from that commit; only this evidence record
   changed during verification. This supersedes reliance on the historical/integrated receipts for
   the isolated correction. Real device and full acceptance limits below still apply.
-- Remaining: quick-entry parsing, templates, second-zone rails, display-zone switching,
-  zone/calendar-set availability rechecks and hidden busy-calendar integration. The editor
+- Remaining: quick-entry parsing, templates, second-zone rails, display-zone switching
+  and live verification of zone and hidden calendar changes. The editor
   cannot move existing events to another calendar and does not repair bad/missing provider-zone
   provenance, unsupported recurrence rules or provider exceptions. Provider recurrence expansion,
   native device appearance, narrow-screen and real assistive-technology behavior, live multi-client

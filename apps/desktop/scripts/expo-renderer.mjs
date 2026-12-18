@@ -1,6 +1,7 @@
 // The Mac app's renderer (NOH-300): the Expo web export, built for the webview with the
 // Expo-native shell on. `tauri.conf.json` runs `build` before packaging and `dev` for
-// `tauri dev`; `check` validates an existing export. `src-tauri/tauri.vite.conf.json` keeps the
+// `tauri dev`; `check` validates an existing export and `smoke` also starts it in headless
+// Chromium. `src-tauri/tauri.vite.conf.json` keeps the
 // Vite renderer for the release workflows until the desktop cutover is approved.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -37,6 +38,9 @@ export function rendererEnvironment(base = process.env) {
     EXPO_NO_TELEMETRY: "1",
   };
 }
+
+/** Window entries the smoke test opens signed out; each must reach the sign-in screen. */
+export const rendererSmokePaths = ["/", "/today"];
 
 /** `scripts/export-app.mjs` arguments, run from apps/mobile. `--clear` drops Metro's cache. */
 export const rendererExportArgs = [
@@ -88,6 +92,19 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     assertDesktopExport(rendererDist);
   } else if (mode === "check") {
     assertDesktopExport(rendererDist);
+  } else if (mode === "smoke") {
+    // Loads the export in headless Chromium: a bundle that throws while it starts leaves the
+    // window blank, which no static check sees.
+    assertDesktopExport(rendererDist);
+    const { smokeExport } = await import("./expo-renderer-smoke.mjs");
+    const problems = [];
+    for (const path of rendererSmokePaths)
+      problems.push(...(await smokeExport(rendererDist, { path })));
+    if (problems.length > 0) {
+      console.error(`The Expo desktop export does not start:\n- ${problems.join("\n- ")}`);
+      process.exit(1);
+    }
+    console.log(`The Expo desktop export renders sign-in at ${rendererSmokePaths.join(", ")}.`);
   } else if (mode === "dev") {
     run(["scripts/sync-web-public.mjs"], env);
     const cli = createRequire(join(mobile, "package.json")).resolve("expo/bin/cli");
@@ -99,7 +116,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => server.kill(signal));
     server.on("exit", (code) => process.exit(code ?? 0));
   } else {
-    console.error("Usage: node scripts/expo-renderer.mjs <build|check|dev>");
+    console.error("Usage: node scripts/expo-renderer.mjs <build|check|smoke|dev>");
     process.exit(2);
   }
 }

@@ -203,7 +203,8 @@ The Expo shell also covers what the Vite renderer did for the Mac app:
   `account.apple.com/account/manage` besides Google and GitHub releases.
 - **No service worker.** The desktop export contains no worker, registration script or install
   manifest, and no inline script (the release CSP allows only `script-src 'self'`);
-  `node apps/desktop/scripts/expo-renderer.mjs check` fails otherwise.
+  `node apps/desktop/scripts/expo-renderer.mjs check` fails otherwise, and `smoke` starts the
+  export in headless Chromium and requires the signed-out sign-in with Server settings.
 
 Hands-on checks still needed in the packaged app: the glass title bar buttons and View, Go and File
 menus against the Expo frame; Quick access and the ritual card; Server settings before sign-in and

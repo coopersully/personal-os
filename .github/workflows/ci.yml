@@ -530,10 +530,14 @@ jobs:
       - name: Compile native overlay
         working-directory: apps/desktop
         run: pnpm exec tauri build --debug --no-bundle ${{ matrix.tauri_config }}
-      - name: Check the Expo desktop export is webview-safe
+      # The static check plus a headless start: a bundle that throws during startup is a blank
+      # window that compiles cleanly.
+      - name: Check and start the Expo desktop export
         if: runner.os == 'macOS'
         working-directory: apps/desktop
-        run: node scripts/expo-renderer.mjs check
+        run: |
+          pnpm exec playwright install chromium
+          node scripts/expo-renderer.mjs smoke
       - name: Test native desktop contracts
         working-directory: apps/desktop
         run: |

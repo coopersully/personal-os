@@ -700,7 +700,21 @@ manifest or public site), `EXPO_PUBLIC_API_BASE_URL` empty and `.env` loading of
 reaches the API only through the native bridge, so no API origin is compiled in;
 `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_APP_URL` default to the hosted origins.
 `expo-renderer.mjs check` rejects an export with the worker, the manifest, an inline script (the
-release CSP is `script-src 'self'`) or no bundle. Production web is unchanged and stays on Vite.
+release CSP is `script-src 'self'`) or no bundle, and `expo-renderer.mjs smoke` also starts the
+export in headless Chromium with a stand-in native host and fails on any page or console error or
+a window that never reaches the signed-out sign-in screen. CI's macOS desktop job runs `smoke`.
+Production web is unchanged and stays on Vite.
+
+**Startup TDZ in every Expo web export (fixed here).** From #627 (sonner-native 0.27 to 0.28)
+every Expo web export, browser or desktop, shell on or off, threw
+`Cannot access '_' before initialization` at startup and rendered nothing. sonner-native 0.28's
+`swipe-utils` declares `export function elasticResistance` after the `getSwipeOffset` worklet that
+uses it. The worklets 0.13 Babel plugin rewrites each worklet function declaration in place as
+`const elasticResistance = factory(...)`, which is no longer hoisted, and a worklet's factory
+reads its closure (`[getSwipeDirection, elasticResistance]`) when the module runs, so the earlier
+worklet read the binding before initialization. `patches/sonner-native@0.28.0.patch` declares
+`elasticResistance` before its first worklet user. Drop the patch when sonner-native or the
+worklets plugin fixes the order; the smoke start catches a regression.
 
 What the Vite renderer gave the Mac app, and where it lives now:
 

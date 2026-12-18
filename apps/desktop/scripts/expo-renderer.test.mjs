@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -94,4 +94,39 @@ test("an inline script, which the release CSP refuses, is rejected", () => {
     () => assertDesktopExport(exportDir({ html: "<head><script>window.x = 1</script></head>" })),
     /inline script/,
   );
+});
+
+async function browserAvailable() {
+  try {
+    const { chromium } = await import("@playwright/test");
+    return existsSync(chromium.executablePath());
+  } catch {
+    return false;
+  }
+}
+
+// Needs Playwright's Chromium (CI's desktop job installs it before `expo-renderer.mjs smoke`).
+test("the smoke start fails an export that throws while it initializes", {
+  skip: !(await browserAvailable()) && "Playwright Chromium is not installed",
+}, async () => {
+  const { smokeExport } = await import("./expo-renderer-smoke.mjs");
+  const dist = exportDir({
+    html: '<html><head><script src="/_expo/static/js/web/entry-abc.js" defer></script></head><body><div id="root"></div></body></html>',
+  });
+  // The shape of the sonner-native 0.28 failure: a worklet closure reads a later `const`.
+  writeFileSync(
+    join(dist, "_expo/static/js/web/entry-abc.js"),
+    "const early = [late];\nconst late = 1;\n",
+  );
+  const problems = await smokeExport(dist, { timeout: 2_000 });
+  assert.ok(
+    problems.some((problem) => /before initialization/.test(problem)),
+    problems.join("\n"),
+  );
+  assert.ok(problems.some((problem) => /never rendered/.test(problem)));
+  writeFileSync(
+    join(dist, "_expo/static/js/web/entry-abc.js"),
+    'document.getElementById("root").innerHTML = "<p>Sign in to your account</p><button>Server settings</button>";',
+  );
+  assert.deepEqual(await smokeExport(dist, { timeout: 5_000 }), []);
 });

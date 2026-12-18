@@ -8,6 +8,8 @@
 
 ## I1 · Authority people can inspect
 
+**Intelligence and audit · local implementation.** Activity rechecks the live session or token on each read. [PostgreSQL tests](../../../apps/api/src/audit.integration.test.ts) cover revocation during traversal and exclusion of nested account details. Workspace, source and time restrictions use fixtures until Clients supplies F8 entitlements and each domain supplies its grant adapter and revocation locks. Existing `audit:read` access still applies in the app.
+
 - [ ] Register a Tasks-only coordinator. Put eight excluded messages ahead of an eligible summary. Apply current grants before reading, counting or limiting results. Revoke mid-run and invalidate derived context and cached rankings. No hidden content or count survives.
 - [ ] Apply a global preset, workspace override and narrower capability control. Show the effective authority for the next operation. Recheck existing grants, denials, approvals and excluded sources across clients. Verify no migration silently elevates access or permits social actions, credential changes or self-escalation.
 - [ ] **Identity** inventory browser sessions, devices, OAuth grants and tokens. Show exact scopes, source coverage, expiry, rotation, last use and revoke. Support one-device sign-out, logout everywhere and removal of memory access without losing unrelated access.
@@ -52,6 +54,8 @@
 
 [Product requirement](../../product/master-plan.md#auditability-and-access-to-your-data) · Extend the [Activity service](../../../apps/api/src/audit.ts) and I1. Measure coverage independently of what Activity happens to return.
 
+**Intelligence and audit · local evidence.** Activity and volume reads commit [disclosure receipts](../../../apps/api/src/scoped-read.ts) before returning data. Tests cover empty results, authenticated HTTP denials and a dropped receipt. A late commit that changes the eligible history requires a fresh traversal. Offline journals, tamper evidence and coverage across all operations remain open.
+
 - [ ] Record each app-controlled offline read, widget refresh, handoff and action before disclosure or effect. Journal the exact permitted OS payload by version and digest. OS redisplays without callbacks are unobservable. Never claim impressions. On journal failure withhold protected data and effects. Test revocation, account switch, expiry and interrupted upload.
 - [ ] Inventory every user and agent operation across app, API, MCP, native shortcuts, widgets, notifications, texting and background work. Include authentication, permissions, settings, reads, searches, file access, exports, suggestions, decisions, mutations, maintenance and recovery. Cover local and cached access. Require a coverage test for every registered operation, including newly added ones.
 - [ ] Give each intent, attempt and effect stable linked IDs. Record owner, initiator, delegated agent and host, actual executor, channel, time, target revisions, policy and grant versions, approval or rule, evidence references, reason and outcome. Preserve provider and system changes separately. A retry is another attempt on the same intent.
@@ -64,6 +68,8 @@
 ## I7 · Inspect and export all data
 
 Use the [workspace data inventory](../../product/workspaces.md#source-data-and-history) and I1 scopes. The [current Finance CSV collector](../../../apps/mobile/src/features/finances/transaction-csv.ts) stops at 5,000 rows. A bounded quick export cannot satisfy Export all.
+
+**Intelligence and audit · local evidence.** The original volume calculation counted 50 of 51 eligible groups. The regression verifies 51 with one excluded source and 50 displayed. All seven Activity and eight [balance export tests](../../../apps/api/src/finance/balance-export.integration.test.ts) passed together, including resume after edits, 5,001 rows on a fresh export, expiry and revocation. Production still needs export authority, encrypted staging and app, API and MCP integration. Only the balance adapter was exercised.
 
 - [ ] Use the same scope predicate and cutoff across Activity, MCP, audits and exports. Seed 51 eligible groups and one excluded source. Aggregate before the 50-group display limit. Reconcile the final page, revoke mid-export and deny further access. Record inspection of history once outside its own cutoff to avoid recursion.
 - [ ] Start with indefinite retention. Set a shorter period for one source, disconnect another and explicitly erase a third. Reconcile history, files, caches, derived knowledge, staged exports and restore behavior. Keep only permitted content-free markers for erased data.
@@ -79,6 +85,8 @@ Use the [workspace data inventory](../../product/workspaces.md#source-data-and-h
 ## I8 · Run a periodic audit
 
 [Review contract](../../product/workspace-stewardship.md#periodic-audits) · Use I6 history and I7 snapshots. Keep manual review available independently of an external host.
+
+**Intelligence and audit · Finance evidence.** [Forecast maintenance](../../../apps/api/src/finance/forecast-scoring-service.ts) no longer deletes observations after 400 days. PostgreSQL tests preserved a 401-day-old observation through maintenance and disconnection and exported disconnected history. Configurable retention, end-to-end erasure, backup restore and periodic review remain unverified.
 
 - [ ] Separate forecast scoring lookback from deletion. Run maintenance with a 401-day-old balance observation, disconnect and verify the original remains exportable. Shorten retention, erase and restore a backup. Verify removal across history, derived records and generated downloads.
 - [ ] Test continuous integrity checks, weekly exceptions, a monthly deep audit and repeated on-demand reviews. Verify a single reversible correction inside policy. Require a preview of affected revisions and exceptions before any material historical repair. Stop on a receipt failure.

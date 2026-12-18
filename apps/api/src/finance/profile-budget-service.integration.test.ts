@@ -271,62 +271,63 @@ describe.sequential("Finance profile and budget lifecycle", () => {
     { payFrequency: "monthly", expectedNetPay: 0, expectedMonthlyTakeHome: 0 },
     { payFrequency: "irregular", expectedNetPay: 3_000, expectedMonthlyTakeHome: 4_000 },
     { payFrequency: null, expectedNetPay: 3_000, expectedMonthlyTakeHome: 4_000 },
-  ] as const)("preserves omitted canonical facts on legacy updates with $payFrequency pay of $expectedNetPay", async ({
-    payFrequency,
-    expectedNetPay,
-    expectedMonthlyTakeHome,
-  }) => {
-    const [owner] = await database.db
-      .insert(users)
-      .values({
-        displayName: "Legacy profile preservation",
-        email: `legacy-profile-${crypto.randomUUID()}@example.com`,
-        passwordHash: "unused",
-      })
-      .returning();
-    if (!owner) throw new Error("Missing legacy profile owner");
-    const principal: Principal = {
-      actorId: owner.id,
-      actorType: "user",
-      userId: owner.id,
-      scopes: new Set(["finances:write"]),
-    };
-    const context = await loadFinanceAuthorization({
-      db: database.db,
-      principal,
-      requestId: "seed-profile",
-    });
-    const canonical = createProfileBudgetService({ db: database.db, now: () => now });
-    const first = await canonical.updateFinancialProfile(
-      {
-        expectedVersion: 0,
-        idempotencyKey: "seed-legacy-profile",
-        changes: { householdSize: 3, dependents: 2, expectedMonthlyTakeHome: 4_000 },
-      },
-      context,
-    );
-    const legacy = createFinanceService({ db: database.db, now: () => now });
-    await legacy.updateProfile(
-      updateFinanceProfileInputSchema.parse({
-        effectiveDate: "2026-08-01",
-        employer: "Updated employer",
-        expectedNetPay,
-        payFrequency,
-      }),
-      { principal, requestId: "legacy-update" },
-    );
-    const after = await canonical.getFinancialProfile(owner.id);
-    expect
-      .soft(after.data)
-      .toMatchObject({ householdSize: 3, dependents: 2, expectedMonthlyTakeHome });
-    expect.soft(after.data?.provenance.householdSize).toEqual(first.data.provenance.householdSize);
-    expect.soft(after.data?.provenance.dependents).toEqual(first.data.provenance.dependents);
-    if (payFrequency !== "monthly") {
-      expect.soft(after.data).toEqual(first.data);
-    } else {
-      expect(after.data?.version).toBe(first.data.version + 1);
-    }
-  });
+  ] as const)(
+    "preserves omitted canonical facts on legacy updates with $payFrequency pay of $expectedNetPay",
+    async ({ payFrequency, expectedNetPay, expectedMonthlyTakeHome }) => {
+      const [owner] = await database.db
+        .insert(users)
+        .values({
+          displayName: "Legacy profile preservation",
+          email: `legacy-profile-${crypto.randomUUID()}@example.com`,
+          passwordHash: "unused",
+        })
+        .returning();
+      if (!owner) throw new Error("Missing legacy profile owner");
+      const principal: Principal = {
+        actorId: owner.id,
+        actorType: "user",
+        userId: owner.id,
+        scopes: new Set(["finances:write"]),
+      };
+      const context = await loadFinanceAuthorization({
+        db: database.db,
+        principal,
+        requestId: "seed-profile",
+      });
+      const canonical = createProfileBudgetService({ db: database.db, now: () => now });
+      const first = await canonical.updateFinancialProfile(
+        {
+          expectedVersion: 0,
+          idempotencyKey: "seed-legacy-profile",
+          changes: { householdSize: 3, dependents: 2, expectedMonthlyTakeHome: 4_000 },
+        },
+        context,
+      );
+      const legacy = createFinanceService({ db: database.db, now: () => now });
+      await legacy.updateProfile(
+        updateFinanceProfileInputSchema.parse({
+          effectiveDate: "2026-08-01",
+          employer: "Updated employer",
+          expectedNetPay,
+          payFrequency,
+        }),
+        { principal, requestId: "legacy-update" },
+      );
+      const after = await canonical.getFinancialProfile(owner.id);
+      expect
+        .soft(after.data)
+        .toMatchObject({ householdSize: 3, dependents: 2, expectedMonthlyTakeHome });
+      expect
+        .soft(after.data?.provenance.householdSize)
+        .toEqual(first.data.provenance.householdSize);
+      expect.soft(after.data?.provenance.dependents).toEqual(first.data.provenance.dependents);
+      if (payFrequency !== "monthly") {
+        expect.soft(after.data).toEqual(first.data);
+      } else {
+        expect(after.data?.version).toBe(first.data.version + 1);
+      }
+    },
+  );
 
   it("reads and bridges today's payroll east of the UTC date boundary", async () => {
     const [owner] = await database.db

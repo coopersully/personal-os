@@ -76,19 +76,19 @@ describe("Finance active attention", () => {
       rawCounts: { transactionFlags: 2, reviewCases: 3 },
     });
   });
-  it.each([
-    "affects_current",
-    "unknown",
-  ] as const)("promotes historical %s dependencies", (dependency) => {
-    expect(
-      project([record({ date: "2026-10-31", dependency, workState: "technical_blocker" })]),
-    ).toMatchObject({
-      historicalRecordCount: 0,
-      activeTransactionCount: 1,
-      technicalBlockerCount: 1,
-      budgetReady: false,
-    });
-  });
+  it.each(["affects_current", "unknown"] as const)(
+    "promotes historical %s dependencies",
+    (dependency) => {
+      expect(
+        project([record({ date: "2026-10-31", dependency, workState: "technical_blocker" })]),
+      ).toMatchObject({
+        historicalRecordCount: 0,
+        activeTransactionCount: 1,
+        technicalBlockerCount: 1,
+        budgetReady: false,
+      });
+    },
+  );
   it.each([null, "not-a-date", "2026-02-30"])("keeps uncertain date %s in triage", (date) => {
     expect(project([record({ date })])).toMatchObject({
       historicalRecordCount: 0,
@@ -110,13 +110,12 @@ describe("Finance active attention", () => {
       budgetReady: true,
     });
   });
-  it.each([
-    { complete: false },
-    { openingPositionQualified: false },
-    { budgetApproved: false },
-  ])("does not call an empty inbox budget-ready with missing acceptance %j", (gate) => {
-    expect(project([], gate).budgetReady).toBe(false);
-  });
+  it.each([{ complete: false }, { openingPositionQualified: false }, { budgetApproved: false }])(
+    "does not call an empty inbox budget-ready with missing acceptance %j",
+    (gate) => {
+      expect(project([], gate).budgetReady).toBe(false);
+    },
+  );
   it("allows a qualified approved budget with only independent historical work", () => {
     expect(project([record({ date: "2026-10-31" })]).budgetReady).toBe(true);
   });

@@ -261,20 +261,20 @@ describe("exact baseline review confirmation", () => {
     expect(evidence.prepare).not.toHaveBeenCalled();
     expect(f.writes).toEqual([]);
   });
-  it.each([
-    "fingerprint",
-    "sourceFingerprint",
-  ] as const)("requires a new review when current %s changes", async (field) => {
-    const f = confirmationFixture();
-    evidence.prepare.mockResolvedValue({
-      snapshot: f.review.snapshot,
-      fingerprint: f.review.fingerprint,
-      sourceFingerprint: f.review.sourceFingerprint,
-      [field]: "changed",
-    });
-    await expect(f.confirm()).rejects.toMatchObject({ code: "conflict" });
-    expect(f.writes).toEqual([]);
-  });
+  it.each(["fingerprint", "sourceFingerprint"] as const)(
+    "requires a new review when current %s changes",
+    async (field) => {
+      const f = confirmationFixture();
+      evidence.prepare.mockResolvedValue({
+        snapshot: f.review.snapshot,
+        fingerprint: f.review.fingerprint,
+        sourceFingerprint: f.review.sourceFingerprint,
+        [field]: "changed",
+      });
+      await expect(f.confirm()).rejects.toMatchObject({ code: "conflict" });
+      expect(f.writes).toEqual([]);
+    },
+  );
   it("reports failed qualification persistence without adding a success audit", async () => {
     const f = confirmationFixture();
     f.failSave();

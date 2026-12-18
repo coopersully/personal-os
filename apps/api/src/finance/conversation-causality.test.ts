@@ -164,47 +164,47 @@ describe("server-validated Finance conversation causality", () => {
       },
     });
   });
-  it.each([
-    "schedule",
-    "connection",
-  ])("identifies a missing saved host %s without assigning a replacement", async (missing) => {
-    const f = await fixture();
-    if (missing === "schedule") f.run.automationScheduleId = null;
-    else f.run.authorizationConnectionId = null;
-    const saved = { ...f.run };
-    await expect(
-      requireFinanceEffectMessageProof(f.tx, f.run, f.principal, f.at),
-    ).rejects.toMatchObject({
-      code: "forbidden",
-      details: {
-        reason: "run_host_binding_missing",
-        recovery: "owner_inspection_required",
-        runId: f.run.id,
-      },
-    });
-    expect(f.run).toEqual(saved);
-  });
-  it.each([
-    "foreign",
-    "inactive",
-  ])("retains original-host denial for a fully bound run with an %s host", async (variant) => {
-    const f = await fixture();
-    if (variant === "foreign") f.principal.authorizationConnectionId = randomUUID();
-    else
-      f.rows.set(automationHostSchedules, [
-        {
-          id: f.run.automationScheduleId,
-          authorizationConnectionId: f.run.authorizationConnectionId,
-          schedule: { state: "paused" },
+  it.each(["schedule", "connection"])(
+    "identifies a missing saved host %s without assigning a replacement",
+    async (missing) => {
+      const f = await fixture();
+      if (missing === "schedule") f.run.automationScheduleId = null;
+      else f.run.authorizationConnectionId = null;
+      const saved = { ...f.run };
+      await expect(
+        requireFinanceEffectMessageProof(f.tx, f.run, f.principal, f.at),
+      ).rejects.toMatchObject({
+        code: "forbidden",
+        details: {
+          reason: "run_host_binding_missing",
+          recovery: "owner_inspection_required",
+          runId: f.run.id,
         },
-      ]);
-    await expect(
-      requireFinanceEffectMessageProof(f.tx, f.run, f.principal, f.at),
-    ).rejects.toMatchObject({
-      code: "forbidden",
-      message: "Use this run's original active host connection.",
-    });
-  });
+      });
+      expect(f.run).toEqual(saved);
+    },
+  );
+  it.each(["foreign", "inactive"])(
+    "retains original-host denial for a fully bound run with an %s host",
+    async (variant) => {
+      const f = await fixture();
+      if (variant === "foreign") f.principal.authorizationConnectionId = randomUUID();
+      else
+        f.rows.set(automationHostSchedules, [
+          {
+            id: f.run.automationScheduleId,
+            authorizationConnectionId: f.run.authorizationConnectionId,
+            schedule: { state: "paused" },
+          },
+        ]);
+      await expect(
+        requireFinanceEffectMessageProof(f.tx, f.run, f.principal, f.at),
+      ).rejects.toMatchObject({
+        code: "forbidden",
+        message: "Use this run's original active host connection.",
+      });
+    },
+  );
   it("requires current verified protocol proof even for the rightful live host", async () => {
     const f = await fixture();
     await expect(
@@ -218,21 +218,19 @@ describe("server-validated Finance conversation causality", () => {
       message: "Verify the current original-host Finance message protocol.",
     });
   });
-  it.each([
-    "revoked",
-    "expired",
-    "missing",
-    "connection",
-  ])("never restores unavailable original grant %s", async (variant) => {
-    const f = await fixture();
-    if (variant === "revoked") f.token.revokedAt = f.at;
-    if (variant === "expired") f.token.expiresAt = f.at;
-    if (variant === "missing") f.rows.set(accessTokens, []);
-    if (variant === "connection") f.token.authorizationConnectionId = randomUUID();
-    await expect(
-      loadFinanceEffectPrincipal(f.tx, f.run, f.principal, f.at, true),
-    ).rejects.toMatchObject({ code: variant === "expired" ? "conflict" : "forbidden" });
-  });
+  it.each(["revoked", "expired", "missing", "connection"])(
+    "never restores unavailable original grant %s",
+    async (variant) => {
+      const f = await fixture();
+      if (variant === "revoked") f.token.revokedAt = f.at;
+      if (variant === "expired") f.token.expiresAt = f.at;
+      if (variant === "missing") f.rows.set(accessTokens, []);
+      if (variant === "connection") f.token.authorizationConnectionId = randomUUID();
+      await expect(
+        loadFinanceEffectPrincipal(f.tx, f.run, f.principal, f.at, true),
+      ).rejects.toMatchObject({ code: variant === "expired" ? "conflict" : "forbidden" });
+    },
+  );
   it("reconstructs current persisted scopes and checks standing policy only when requested", async () => {
     const f = await fixture();
     expect(await loadFinanceEffectPrincipal(f.tx, f.run, f.principal, f.at, true)).toMatchObject({
@@ -247,30 +245,27 @@ describe("server-validated Finance conversation causality", () => {
       actorId: f.token.id,
     });
   });
-  it.each([
-    "missing",
-    "connection",
-    "schedule",
-  ])("rejects a nonoriginal fixed batch %s", async (variant) => {
-    const f = await fixture();
-    if (variant === "missing") f.rows.set(financeConversationBatches, []);
-    if (variant === "connection") f.batch.authorizationConnectionId = randomUUID();
-    if (variant === "schedule") f.batch.automationScheduleId = randomUUID();
-    await expect(f.validate()).rejects.toMatchObject({ code: "conflict" });
-  });
-  it.each([
-    "missing",
-    "late",
-    "undelivered",
-    "agent",
-  ])("requires actual current delivered owner context: %s", async (variant) => {
-    const f = await fixture();
-    if (variant === "missing") f.rows.set(financeChatMessages, []);
-    if (variant === "late") f.answer.sequence = 11n;
-    if (variant === "undelivered") f.rows.set(financeConversationBatchMessages, []);
-    if (variant === "agent") f.answer.authorKind = "agent";
-    await expect(f.validate()).rejects.toMatchObject({ code: "conflict" });
-  });
+  it.each(["missing", "connection", "schedule"])(
+    "rejects a nonoriginal fixed batch %s",
+    async (variant) => {
+      const f = await fixture();
+      if (variant === "missing") f.rows.set(financeConversationBatches, []);
+      if (variant === "connection") f.batch.authorizationConnectionId = randomUUID();
+      if (variant === "schedule") f.batch.automationScheduleId = randomUUID();
+      await expect(f.validate()).rejects.toMatchObject({ code: "conflict" });
+    },
+  );
+  it.each(["missing", "late", "undelivered", "agent"])(
+    "requires actual current delivered owner context: %s",
+    async (variant) => {
+      const f = await fixture();
+      if (variant === "missing") f.rows.set(financeChatMessages, []);
+      if (variant === "late") f.answer.sequence = 11n;
+      if (variant === "undelivered") f.rows.set(financeConversationBatchMessages, []);
+      if (variant === "agent") f.answer.authorKind = "agent";
+      await expect(f.validate()).rejects.toMatchObject({ code: "conflict" });
+    },
+  );
   it("accepts an actually delivered case-linked note without pretending it is a canonical accepted answer", async () => {
     const f = await fixture();
     expect(await f.validate()).toMatchObject({ batch: f.batch, messages: [f.answer] });
@@ -278,24 +273,21 @@ describe("server-validated Finance conversation causality", () => {
     f.answer.caseId = null;
     expect(await f.validate()).toMatchObject({ messages: [f.answer] });
   });
-  it.each([
-    "case",
-    "review",
-    "transaction",
-    "affected-record",
-    "record-ref",
-  ])("requires exact case/record provenance %s", async (variant) => {
-    const f = await fixture();
-    if (variant === "case") {
-      f.answer.caseId = null;
-      f.answer.recordRefs = [];
-    }
-    if (variant === "review") f.rows.set(financeReviewCases, []);
-    if (variant === "transaction") f.rows.set(financeTransactions, []);
-    if (variant === "affected-record") f.item.safeChanges = [];
-    if (variant === "record-ref") f.answer.recordRefs = [{ kind: "review_case", id: f.caseId }];
-    await expect(f.validate()).rejects.toMatchObject({ code: "conflict" });
-  });
+  it.each(["case", "review", "transaction", "affected-record", "record-ref"])(
+    "requires exact case/record provenance %s",
+    async (variant) => {
+      const f = await fixture();
+      if (variant === "case") {
+        f.answer.caseId = null;
+        f.answer.recordRefs = [];
+      }
+      if (variant === "review") f.rows.set(financeReviewCases, []);
+      if (variant === "transaction") f.rows.set(financeTransactions, []);
+      if (variant === "affected-record") f.item.safeChanges = [];
+      if (variant === "record-ref") f.answer.recordRefs = [{ kind: "review_case", id: f.caseId }];
+      await expect(f.validate()).rejects.toMatchObject({ code: "conflict" });
+    },
+  );
   async function priorQuestion(contextual: boolean) {
     const f = await fixture(),
       questionId = randomUUID();
@@ -327,55 +319,50 @@ describe("server-validated Finance conversation causality", () => {
     f.rows.set(financeReviewActionRequests, [{ id: randomUUID() }]);
     return { ...f, question };
   }
-  it.each([
-    false,
-    true,
-  ])("accepts only proven prior canonical question + delivered current answer, contextual=%s", async (contextual) => {
-    const f = await priorQuestion(contextual);
-    expect((await f.validate()).messages).toEqual([f.question, f.answer]);
-  });
-  it.each([
-    "operation",
-    "accepted-audit",
-    "question",
-    "creation-audit",
-  ])("rejects unproven contextual answer/question %s", async (variant) => {
-    const f = await priorQuestion(true);
-    if (variant === "operation") f.answer.sourceOperationId = null;
-    if (variant === "accepted-audit") f.rows.set(auditEvents, []);
-    if (variant === "question") f.rows.set(financeContextualQuestions, []);
-    if (variant === "creation-audit") f.queues.set(auditEvents, [[{ id: randomUUID() }], []]);
-    await expect(f.validate()).rejects.toMatchObject({ code: "conflict" });
-  });
-  it.each([
-    "unlinked",
-    "case",
-    "author",
-    "operation",
-    "question-ref",
-  ])("rejects a foreign or noncanonical prior message %s", async (variant) => {
-    const f = await priorQuestion(true);
-    if (variant === "unlinked") f.answer.sourceMessageIds = [];
-    if (variant === "case") f.question.caseId = randomUUID();
-    if (variant === "author") f.question.authorKind = "user";
-    if (variant === "operation") f.question.sourceOperationId = null;
-    if (variant === "question-ref")
-      f.answer.recordRefs = f.answer.recordRefs.filter((ref) => ref.kind !== "contextual_question");
-    await expect(f.validate()).rejects.toMatchObject({ code: "conflict" });
-  });
-  it.each([
-    "request",
-    "answer-operation",
-    "accepted-audit",
-    "creation-audit",
-  ])("does not manufacture prior ReviewCase lineage: %s", async (variant) => {
-    const f = await priorQuestion(false);
-    if (variant === "request") f.rows.set(financeReviewActionRequests, []);
-    if (variant === "answer-operation") f.answer.sourceOperationId = null;
-    if (variant === "accepted-audit") f.rows.set(auditEvents, []);
-    if (variant === "creation-audit") f.queues.set(auditEvents, [[{ id: randomUUID() }], []]);
-    await expect(f.validate()).rejects.toMatchObject({ code: "conflict" });
-  });
+  it.each([false, true])(
+    "accepts only proven prior canonical question + delivered current answer, contextual=%s",
+    async (contextual) => {
+      const f = await priorQuestion(contextual);
+      expect((await f.validate()).messages).toEqual([f.question, f.answer]);
+    },
+  );
+  it.each(["operation", "accepted-audit", "question", "creation-audit"])(
+    "rejects unproven contextual answer/question %s",
+    async (variant) => {
+      const f = await priorQuestion(true);
+      if (variant === "operation") f.answer.sourceOperationId = null;
+      if (variant === "accepted-audit") f.rows.set(auditEvents, []);
+      if (variant === "question") f.rows.set(financeContextualQuestions, []);
+      if (variant === "creation-audit") f.queues.set(auditEvents, [[{ id: randomUUID() }], []]);
+      await expect(f.validate()).rejects.toMatchObject({ code: "conflict" });
+    },
+  );
+  it.each(["unlinked", "case", "author", "operation", "question-ref"])(
+    "rejects a foreign or noncanonical prior message %s",
+    async (variant) => {
+      const f = await priorQuestion(true);
+      if (variant === "unlinked") f.answer.sourceMessageIds = [];
+      if (variant === "case") f.question.caseId = randomUUID();
+      if (variant === "author") f.question.authorKind = "user";
+      if (variant === "operation") f.question.sourceOperationId = null;
+      if (variant === "question-ref")
+        f.answer.recordRefs = f.answer.recordRefs.filter(
+          (ref) => ref.kind !== "contextual_question",
+        );
+      await expect(f.validate()).rejects.toMatchObject({ code: "conflict" });
+    },
+  );
+  it.each(["request", "answer-operation", "accepted-audit", "creation-audit"])(
+    "does not manufacture prior ReviewCase lineage: %s",
+    async (variant) => {
+      const f = await priorQuestion(false);
+      if (variant === "request") f.rows.set(financeReviewActionRequests, []);
+      if (variant === "answer-operation") f.answer.sourceOperationId = null;
+      if (variant === "accepted-audit") f.rows.set(auditEvents, []);
+      if (variant === "creation-audit") f.queues.set(auditEvents, [[{ id: randomUUID() }], []]);
+      await expect(f.validate()).rejects.toMatchObject({ code: "conflict" });
+    },
+  );
   it("retains prior question / accepted answer linkage after live case FK clearing", async () => {
     const f = await priorQuestion(true);
     f.question.caseId = null;

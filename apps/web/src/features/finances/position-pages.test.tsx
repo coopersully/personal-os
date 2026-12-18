@@ -248,36 +248,36 @@ beforeEach(() => {
 });
 
 describe("Finance position pages", () => {
-  it.each([
-    "prior failed key",
-    "failed envelope",
-  ])("keeps account corrections and renews their key after a confirmed %s", async (failure) => {
-    if (failure === "prior failed key")
-      api.updateFinanceAccount.mockRejectedValueOnce(
-        new Error("That Finance mutation previously failed; use a new idempotency key to retry."),
+  it.each(["prior failed key", "failed envelope"])(
+    "keeps account corrections and renews their key after a confirmed %s",
+    async (failure) => {
+      if (failure === "prior failed key")
+        api.updateFinanceAccount.mockRejectedValueOnce(
+          new Error("That Finance mutation previously failed; use a new idempotency key to retry."),
+        );
+      else
+        api.updateFinanceAccount.mockResolvedValueOnce({ ...envelope(account), outcome: "failed" });
+      mount(
+        <>
+          <FinanceCreateButton />
+          <FinanceAccountsPage />
+        </>,
       );
-    else
-      api.updateFinanceAccount.mockResolvedValueOnce({ ...envelope(account), outcome: "failed" });
-    mount(
-      <>
-        <FinanceCreateButton />
-        <FinanceAccountsPage />
-      </>,
-    );
-    fireEvent.click(await screen.findByRole("button", { name: "Edit Shared checking" }));
-    fireEvent.change(screen.getByLabelText("Account name"), {
-      target: { value: "Household checking" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save account" }));
-    await screen.findByText(/Couldn’t confirm whether we could save this account/);
-    expect(screen.getByLabelText("Account name")).toHaveValue("Household checking");
-    fireEvent.click(screen.getByRole("button", { name: "Save account" }));
-    await waitFor(() => expect(api.updateFinanceAccount).toHaveBeenCalledTimes(2));
-    const first = api.updateFinanceAccount.mock.calls[0]?.[1];
-    const second = api.updateFinanceAccount.mock.calls[1]?.[1];
-    expect(second).toEqual({ ...first, idempotencyKey: expect.any(String) });
-    expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
-  });
+      fireEvent.click(await screen.findByRole("button", { name: "Edit Shared checking" }));
+      fireEvent.change(screen.getByLabelText("Account name"), {
+        target: { value: "Household checking" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save account" }));
+      await screen.findByText(/Couldn’t confirm whether we could save this account/);
+      expect(screen.getByLabelText("Account name")).toHaveValue("Household checking");
+      fireEvent.click(screen.getByRole("button", { name: "Save account" }));
+      await waitFor(() => expect(api.updateFinanceAccount).toHaveBeenCalledTimes(2));
+      const first = api.updateFinanceAccount.mock.calls[0]?.[1];
+      const second = api.updateFinanceAccount.mock.calls[1]?.[1];
+      expect(second).toEqual({ ...first, idempotencyKey: expect.any(String) });
+      expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
+    },
+  );
 
   it("keeps the account retry key when the network outcome is uncertain", async () => {
     api.updateFinanceAccount.mockRejectedValueOnce(new Error("Network response lost"));
@@ -300,58 +300,57 @@ describe("Finance position pages", () => {
     );
   });
 
-  it.each([
-    "prior failed key",
-    "failed envelope",
-  ])("keeps goal edits and renews their key after a confirmed %s", async (failure) => {
-    if (failure === "prior failed key")
-      api.manageFinanceGoal.mockRejectedValueOnce(
-        new Error("That Finance mutation previously failed; use a new idempotency key to retry."),
-      );
-    else api.manageFinanceGoal.mockResolvedValueOnce({ ...envelope(goal), outcome: "failed" });
-    mount(<FinanceWealthPage />);
-    expect(
-      screen.getByRole("heading", { name: "Explore a hypothetical goal" }),
-    ).toBeInTheDocument();
-    expect(screen.getByLabelText("Hypothetical current amount (blank means unknown)")).toHaveValue(
-      "",
-    );
-    fireEvent.click(await screen.findByRole("button", { name: "Edit Emergency reserve" }));
-    fireEvent.change(screen.getByLabelText("Target amount"), { target: { value: "6500" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save goal" }));
-    await screen.findByText(/Couldn’t confirm whether we could save this goal/);
-    expect(screen.getByLabelText("Target amount")).toHaveValue("6,500.00");
-    fireEvent.click(screen.getByRole("button", { name: "Save goal" }));
-    await waitFor(() => expect(api.manageFinanceGoal).toHaveBeenCalledTimes(2));
-    const first = api.manageFinanceGoal.mock.calls[0]?.[0];
-    const second = api.manageFinanceGoal.mock.calls[1]?.[0];
-    expect(second).toEqual({ ...first, idempotencyKey: expect.any(String) });
-    expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
-  });
+  it.each(["prior failed key", "failed envelope"])(
+    "keeps goal edits and renews their key after a confirmed %s",
+    async (failure) => {
+      if (failure === "prior failed key")
+        api.manageFinanceGoal.mockRejectedValueOnce(
+          new Error("That Finance mutation previously failed; use a new idempotency key to retry."),
+        );
+      else api.manageFinanceGoal.mockResolvedValueOnce({ ...envelope(goal), outcome: "failed" });
+      mount(<FinanceWealthPage />);
+      expect(
+        screen.getByRole("heading", { name: "Explore a hypothetical goal" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByLabelText("Hypothetical current amount (blank means unknown)"),
+      ).toHaveValue("");
+      fireEvent.click(await screen.findByRole("button", { name: "Edit Emergency reserve" }));
+      fireEvent.change(screen.getByLabelText("Target amount"), { target: { value: "6500" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save goal" }));
+      await screen.findByText(/Couldn’t confirm whether we could save this goal/);
+      expect(screen.getByLabelText("Target amount")).toHaveValue("6,500.00");
+      fireEvent.click(screen.getByRole("button", { name: "Save goal" }));
+      await waitFor(() => expect(api.manageFinanceGoal).toHaveBeenCalledTimes(2));
+      const first = api.manageFinanceGoal.mock.calls[0]?.[0];
+      const second = api.manageFinanceGoal.mock.calls[1]?.[0];
+      expect(second).toEqual({ ...first, idempotencyKey: expect.any(String) });
+      expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
+    },
+  );
 
-  it.each([
-    "prior failed key",
-    "failed envelope",
-    "uncertain network",
-  ])("retries goal actions with the appropriate key after %s", async (failure) => {
-    if (failure === "prior failed key")
-      api.manageFinanceGoal.mockRejectedValueOnce(
-        new Error("That Finance mutation previously failed; use a new idempotency key to retry."),
-      );
-    else if (failure === "failed envelope")
-      api.manageFinanceGoal.mockResolvedValueOnce({ ...envelope(goal), outcome: "failed" });
-    else api.manageFinanceGoal.mockRejectedValueOnce(new Error("Network response lost"));
-    mount(<FinanceWealthPage />);
-    await selectGoalAction("Pause", "Emergency reserve");
-    await screen.findByText(/Couldn’t .*update this goal/);
-    await selectGoalAction("Pause", "Emergency reserve");
-    await waitFor(() => expect(api.manageFinanceGoal).toHaveBeenCalledTimes(2));
-    const first = api.manageFinanceGoal.mock.calls[0]?.[0];
-    const second = api.manageFinanceGoal.mock.calls[1]?.[0];
-    expect(second).toEqual({ ...first, idempotencyKey: expect.any(String) });
-    if (failure === "uncertain network") expect(second.idempotencyKey).toBe(first.idempotencyKey);
-    else expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
-  });
+  it.each(["prior failed key", "failed envelope", "uncertain network"])(
+    "retries goal actions with the appropriate key after %s",
+    async (failure) => {
+      if (failure === "prior failed key")
+        api.manageFinanceGoal.mockRejectedValueOnce(
+          new Error("That Finance mutation previously failed; use a new idempotency key to retry."),
+        );
+      else if (failure === "failed envelope")
+        api.manageFinanceGoal.mockResolvedValueOnce({ ...envelope(goal), outcome: "failed" });
+      else api.manageFinanceGoal.mockRejectedValueOnce(new Error("Network response lost"));
+      mount(<FinanceWealthPage />);
+      await selectGoalAction("Pause", "Emergency reserve");
+      await screen.findByText(/Couldn’t .*update this goal/);
+      await selectGoalAction("Pause", "Emergency reserve");
+      await waitFor(() => expect(api.manageFinanceGoal).toHaveBeenCalledTimes(2));
+      const first = api.manageFinanceGoal.mock.calls[0]?.[0];
+      const second = api.manageFinanceGoal.mock.calls[1]?.[0];
+      expect(second).toEqual({ ...first, idempotencyKey: expect.any(String) });
+      if (failure === "uncertain network") expect(second.idempotencyKey).toBe(first.idempotencyKey);
+      else expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
+    },
+  );
 
   it("keeps unknown amounts unavailable and summarizes the proposed plan without duplicate context", async () => {
     api.getFinanceStatus.mockResolvedValue({
@@ -678,99 +677,99 @@ describe("Finance position pages", () => {
     );
   });
 
-  it.each([
-    "finance_account_disconnected",
-    "finance_account_legacy_disconnected",
-  ])("does not offer disconnection for an account already marked %s", async (failureCode) => {
-    api.listFinanceAccounts.mockResolvedValue({
-      accounts: [{ ...account, synchronization: { ...account.synchronization, failureCode } }],
-      accountSemantics: {
-        trustworthy: false,
-        possibleDuplicateGroups: [],
-        excludedAccountIds: [],
-        unresolvedOwnershipAccountIds: [account.id],
-      },
-      totals: { cash: 1000, debt: 0, investments: 0, netWorth: 1000, otherAssets: 0 },
-    });
-    mount(
-      <>
-        <FinanceCreateButton />
-        <FinanceAccountsPage />
-      </>,
-    );
-    fireEvent.click(await screen.findByRole("button", { name: "Edit Shared checking" }));
-    expect(screen.queryByRole("button", { name: "Stop tracking account" })).not.toBeInTheDocument();
-  });
-
-  it.each([
-    "manual",
-    "paypal",
-    "venmo",
-    "zelle",
-  ])("does not offer Provider Item disconnection for a %s account", async (provider) => {
-    api.listFinanceAccounts.mockResolvedValue({
-      accounts: [{ ...account, provider }],
-      accountSemantics: {
-        trustworthy: false,
-        possibleDuplicateGroups: [],
-        excludedAccountIds: [],
-        unresolvedOwnershipAccountIds: [account.id],
-      },
-      totals: { cash: 1000, debt: 0, investments: 0, netWorth: 1000, otherAssets: 0 },
-    });
-    mount(
-      <>
-        <FinanceCreateButton />
-        <FinanceAccountsPage />
-      </>,
-    );
-    fireEvent.click(await screen.findByRole("button", { name: "Edit Shared checking" }));
-    expect(screen.queryByRole("button", { name: "Stop tracking account" })).not.toBeInTheDocument();
-  });
-
-  it.each([
-    "confirmed",
-    "application rejection",
-    "server failure",
-    "uncertain",
-  ])("retries a %s account disconnection with the safe idempotency key", async (failure) => {
-    if (failure === "confirmed")
-      api.disconnectFinanceAccount.mockResolvedValueOnce({
-        ...envelope(account),
-        outcome: "failed",
-        communication: {
-          headline: "Disconnection rejected",
-          requiredDisclosures: [],
-          optionalDetails: [],
+  it.each(["finance_account_disconnected", "finance_account_legacy_disconnected"])(
+    "does not offer disconnection for an account already marked %s",
+    async (failureCode) => {
+      api.listFinanceAccounts.mockResolvedValue({
+        accounts: [{ ...account, synchronization: { ...account.synchronization, failureCode } }],
+        accountSemantics: {
+          trustworthy: false,
+          possibleDuplicateGroups: [],
+          excludedAccountIds: [],
+          unresolvedOwnershipAccountIds: [account.id],
         },
+        totals: { cash: 1000, debt: 0, investments: 0, netWorth: 1000, otherAssets: 0 },
       });
-    else if (failure === "application rejection")
-      api.disconnectFinanceAccount.mockRejectedValueOnce(
-        new ApiClientError({ code: "conflict", message: "Synchronization active", status: 409 }),
+      mount(
+        <>
+          <FinanceCreateButton />
+          <FinanceAccountsPage />
+        </>,
       );
-    else if (failure === "server failure")
-      api.disconnectFinanceAccount.mockRejectedValueOnce(
-        new ApiClientError({ code: "internal_error", message: "Response failed", status: 503 }),
+      fireEvent.click(await screen.findByRole("button", { name: "Edit Shared checking" }));
+      expect(
+        screen.queryByRole("button", { name: "Stop tracking account" }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(["manual", "paypal", "venmo", "zelle"])(
+    "does not offer Provider Item disconnection for a %s account",
+    async (provider) => {
+      api.listFinanceAccounts.mockResolvedValue({
+        accounts: [{ ...account, provider }],
+        accountSemantics: {
+          trustworthy: false,
+          possibleDuplicateGroups: [],
+          excludedAccountIds: [],
+          unresolvedOwnershipAccountIds: [account.id],
+        },
+        totals: { cash: 1000, debt: 0, investments: 0, netWorth: 1000, otherAssets: 0 },
+      });
+      mount(
+        <>
+          <FinanceCreateButton />
+          <FinanceAccountsPage />
+        </>,
       );
-    else api.disconnectFinanceAccount.mockRejectedValueOnce(new Error("Network response lost"));
-    mount(
-      <>
-        <FinanceCreateButton />
-        <FinanceAccountsPage />
-      </>,
-    );
-    fireEvent.click(await screen.findByRole("button", { name: "Edit Shared checking" }));
-    fireEvent.click(screen.getByRole("button", { name: "Stop tracking account" }));
-    fireEvent.click(screen.getByRole("button", { name: "Stop tracking account" }));
-    expect(await screen.findByText(/Couldn’t .*disconnect this account/)).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Stop tracking account" }));
-    await waitFor(() => expect(api.disconnectFinanceAccount).toHaveBeenCalledTimes(2));
-    const firstKey = api.disconnectFinanceAccount.mock.calls[0]?.[1].idempotencyKey;
-    const secondKey = api.disconnectFinanceAccount.mock.calls[1]?.[1].idempotencyKey;
-    if (failure === "confirmed" || failure === "application rejection")
-      expect(secondKey).not.toBe(firstKey);
-    else expect(secondKey).toBe(firstKey);
-  });
+      fireEvent.click(await screen.findByRole("button", { name: "Edit Shared checking" }));
+      expect(
+        screen.queryByRole("button", { name: "Stop tracking account" }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(["confirmed", "application rejection", "server failure", "uncertain"])(
+    "retries a %s account disconnection with the safe idempotency key",
+    async (failure) => {
+      if (failure === "confirmed")
+        api.disconnectFinanceAccount.mockResolvedValueOnce({
+          ...envelope(account),
+          outcome: "failed",
+          communication: {
+            headline: "Disconnection rejected",
+            requiredDisclosures: [],
+            optionalDetails: [],
+          },
+        });
+      else if (failure === "application rejection")
+        api.disconnectFinanceAccount.mockRejectedValueOnce(
+          new ApiClientError({ code: "conflict", message: "Synchronization active", status: 409 }),
+        );
+      else if (failure === "server failure")
+        api.disconnectFinanceAccount.mockRejectedValueOnce(
+          new ApiClientError({ code: "internal_error", message: "Response failed", status: 503 }),
+        );
+      else api.disconnectFinanceAccount.mockRejectedValueOnce(new Error("Network response lost"));
+      mount(
+        <>
+          <FinanceCreateButton />
+          <FinanceAccountsPage />
+        </>,
+      );
+      fireEvent.click(await screen.findByRole("button", { name: "Edit Shared checking" }));
+      fireEvent.click(screen.getByRole("button", { name: "Stop tracking account" }));
+      fireEvent.click(screen.getByRole("button", { name: "Stop tracking account" }));
+      expect(await screen.findByText(/Couldn’t .*disconnect this account/)).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "Stop tracking account" }));
+      await waitFor(() => expect(api.disconnectFinanceAccount).toHaveBeenCalledTimes(2));
+      const firstKey = api.disconnectFinanceAccount.mock.calls[0]?.[1].idempotencyKey;
+      const secondKey = api.disconnectFinanceAccount.mock.calls[1]?.[1].idempotencyKey;
+      if (failure === "confirmed" || failure === "application rejection")
+        expect(secondKey).not.toBe(firstKey);
+      else expect(secondKey).toBe(firstKey);
+    },
+  );
 
   it("preserves an account correction after a conflict", async () => {
     api.updateFinanceAccount.mockRejectedValue(
@@ -1211,37 +1210,37 @@ describe("Finance position pages", () => {
   });
 });
 
-it.each([
-  "proposed",
-  "active",
-])("summarizes a %s plan and keeps trustworthy evidence in the totals disclosure", async (status) => {
-  const snapshot = await api.getFinanceSnapshot();
-  const plan = await api.getFinanceBudget();
-  api.getFinanceSnapshot.mockResolvedValue({
-    ...snapshot,
-    data: { ...snapshot.data, ledger: { ...snapshot.data.ledger, trustworthy: true } },
-  });
-  api.getFinanceBudget.mockResolvedValue({ ...plan, data: { ...plan.data, status } });
-  mount(<FinanceOverviewPage />);
-  const summary = await screen.findByRole("region", { name: "Complete plan" });
-  expect(await within(summary).findByText(status)).toBeVisible();
-  expect(within(summary).getByText("$1,000.00 allocated · $0.00 unassigned")).toBeVisible();
-  expect(within(summary).getByRole("link", { name: "View budget" })).toHaveAttribute(
-    "href",
-    "/finances/plan",
-  );
-  expect(screen.queryByRole("region", { name: "Next step" })).not.toBeInTheDocument();
-  expect(screen.queryByText("Current evidence")).not.toBeInTheDocument();
-  const totals = screen.getByRole("button", { name: "About these totals" });
-  expect(totals).toHaveAttribute("aria-expanded", "false");
-  fireEvent.click(totals);
-  expect(totals).toHaveAttribute("aria-expanded", "true");
-  expect(screen.getByText("Current evidence")).toBeVisible();
-  expect(screen.getByRole("link", { name: "Review accounts" })).toHaveAttribute(
-    "href",
-    "/finances/accounts",
-  );
-});
+it.each(["proposed", "active"])(
+  "summarizes a %s plan and keeps trustworthy evidence in the totals disclosure",
+  async (status) => {
+    const snapshot = await api.getFinanceSnapshot();
+    const plan = await api.getFinanceBudget();
+    api.getFinanceSnapshot.mockResolvedValue({
+      ...snapshot,
+      data: { ...snapshot.data, ledger: { ...snapshot.data.ledger, trustworthy: true } },
+    });
+    api.getFinanceBudget.mockResolvedValue({ ...plan, data: { ...plan.data, status } });
+    mount(<FinanceOverviewPage />);
+    const summary = await screen.findByRole("region", { name: "Complete plan" });
+    expect(await within(summary).findByText(status)).toBeVisible();
+    expect(within(summary).getByText("$1,000.00 allocated · $0.00 unassigned")).toBeVisible();
+    expect(within(summary).getByRole("link", { name: "View budget" })).toHaveAttribute(
+      "href",
+      "/finances/plan",
+    );
+    expect(screen.queryByRole("region", { name: "Next step" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Current evidence")).not.toBeInTheDocument();
+    const totals = screen.getByRole("button", { name: "About these totals" });
+    expect(totals).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(totals);
+    expect(totals).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Current evidence")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Review accounts" })).toHaveAttribute(
+      "href",
+      "/finances/accounts",
+    );
+  },
+);
 
 it("keeps account evidence visible when its refresh fails and allows source-specific recovery", async () => {
   const snapshot = await api.getFinanceSnapshot();
@@ -1600,108 +1599,108 @@ it("opens the new account when a different Chat link replaces an open editor", a
   expect(api.updateFinanceAccount).not.toHaveBeenCalled();
 });
 
-it.each([
-  "edit",
-  "compare",
-] as const)("replaces a manual %s dialog with the single linked account dialog", async (manual) => {
-  const linkedId = "next-account";
-  function OpenChatLink() {
-    const navigate = useNavigate();
-    return (
-      <button type="button" onClick={() => navigate(`/finances/accounts?accountId=${linkedId}`)}>
-        Follow Chat link
-      </button>
-    );
-  }
-  const original = await api.listFinanceAccounts();
-  const duplicate = { ...account, id: "duplicate", name: "Duplicate checking" };
-  const linked = { ...account, id: linkedId, name: "Linked checking" };
-  api.listFinanceAccounts.mockResolvedValue({
-    ...original,
-    accounts: [account, duplicate, linked],
-    accountSemantics: {
-      ...original.accountSemantics,
-      possibleDuplicateGroups: [
-        { accountIds: [manual === "edit" ? linkedId : account.id, duplicate.id] },
-      ],
-    },
-  });
-  mount(
-    <>
-      <OpenChatLink />
-      <FinanceAccountsPage />
-    </>,
-    "/finances/accounts",
-  );
-  const lateSave = Promise.withResolvers<ReturnType<typeof envelope>>();
-  if (manual === "edit") api.updateFinanceAccount.mockReturnValueOnce(lateSave.promise);
-  const manualAction =
-    manual === "edit" ? "Edit Shared checking" : "Compare duplicates for Shared checking";
-  fireEvent.click(await screen.findByRole("button", { name: manualAction }));
-  await screen.findByRole("dialog");
-  if (manual === "edit") {
-    fireEvent.change(screen.getByLabelText("Account name"), {
-      target: { value: "Edited checking" },
+it.each(["edit", "compare"] as const)(
+  "replaces a manual %s dialog with the single linked account dialog",
+  async (manual) => {
+    const linkedId = "next-account";
+    function OpenChatLink() {
+      const navigate = useNavigate();
+      return (
+        <button type="button" onClick={() => navigate(`/finances/accounts?accountId=${linkedId}`)}>
+          Follow Chat link
+        </button>
+      );
+    }
+    const original = await api.listFinanceAccounts();
+    const duplicate = { ...account, id: "duplicate", name: "Duplicate checking" };
+    const linked = { ...account, id: linkedId, name: "Linked checking" };
+    api.listFinanceAccounts.mockResolvedValue({
+      ...original,
+      accounts: [account, duplicate, linked],
+      accountSemantics: {
+        ...original.accountSemantics,
+        possibleDuplicateGroups: [
+          { accountIds: [manual === "edit" ? linkedId : account.id, duplicate.id] },
+        ],
+      },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save account" }));
-    await waitFor(() => expect(api.updateFinanceAccount).toHaveBeenCalledOnce());
-  }
-  fireEvent.click(screen.getByText("Follow Chat link"));
-  if (manual === "edit") {
-    const dialog = await screen.findByRole("dialog", { name: /Compare duplicates/ });
-    expect(within(dialog).getByRole("option", { name: /Duplicate checking/ })).toBeVisible();
-    expect(screen.queryByLabelText("Account name")).toBeNull();
-    await act(async () => lateSave.resolve(envelope({ ...account, name: "Edited checking" })));
-    expect(screen.getByRole("dialog", { name: /Compare duplicates/ })).toBeVisible();
-  } else {
-    await waitFor(() =>
-      expect(screen.getByLabelText("Account name")).toHaveValue("Linked checking"),
+    mount(
+      <>
+        <OpenChatLink />
+        <FinanceAccountsPage />
+      </>,
+      "/finances/accounts",
     );
-    expect(screen.queryByRole("button", { name: "Preview comparison" })).toBeNull();
-  }
-  expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(1);
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).toBeNull());
-});
+    const lateSave = Promise.withResolvers<ReturnType<typeof envelope>>();
+    if (manual === "edit") api.updateFinanceAccount.mockReturnValueOnce(lateSave.promise);
+    const manualAction =
+      manual === "edit" ? "Edit Shared checking" : "Compare duplicates for Shared checking";
+    fireEvent.click(await screen.findByRole("button", { name: manualAction }));
+    await screen.findByRole("dialog");
+    if (manual === "edit") {
+      fireEvent.change(screen.getByLabelText("Account name"), {
+        target: { value: "Edited checking" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Save account" }));
+      await waitFor(() => expect(api.updateFinanceAccount).toHaveBeenCalledOnce());
+    }
+    fireEvent.click(screen.getByText("Follow Chat link"));
+    if (manual === "edit") {
+      const dialog = await screen.findByRole("dialog", { name: /Compare duplicates/ });
+      expect(within(dialog).getByRole("option", { name: /Duplicate checking/ })).toBeVisible();
+      expect(screen.queryByLabelText("Account name")).toBeNull();
+      await act(async () => lateSave.resolve(envelope({ ...account, name: "Edited checking" })));
+      expect(screen.getByRole("dialog", { name: /Compare duplicates/ })).toBeVisible();
+    } else {
+      await waitFor(() =>
+        expect(screen.getByLabelText("Account name")).toHaveValue("Linked checking"),
+      );
+      expect(screen.queryByRole("button", { name: "Preview comparison" })).toBeNull();
+    }
+    expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).toBeNull());
+  },
+);
 
-it.each([
-  "missing-account",
-  "",
-])("lets a manual row action replace an unavailable Chat account link (%s)", async (id) => {
-  mount(<FinanceAccountsPage />, `/finances/accounts?accountId=${id}`);
-  fireEvent.click(await screen.findByRole("button", { name: "Edit Shared checking" }));
-  expect(await screen.findByLabelText("Account name")).toHaveValue("Shared checking");
-  expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(1);
-});
+it.each(["missing-account", ""])(
+  "lets a manual row action replace an unavailable Chat account link (%s)",
+  async (id) => {
+    mount(<FinanceAccountsPage />, `/finances/accounts?accountId=${id}`);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Shared checking" }));
+    expect(await screen.findByLabelText("Account name")).toHaveValue("Shared checking");
+    expect(screen.getAllByRole("dialog", { hidden: true })).toHaveLength(1);
+  },
+);
 
 // Canonical entry remains reachable regardless of financial snapshot readiness.
-it.each([
-  "partial",
-  "failed",
-])("discovers workspace view settings on the actual %s Finance overview", async (state) => {
-  if (state === "failed")
-    api.getFinanceSnapshot.mockRejectedValue(new Error("Snapshot unavailable"));
-  mount(<FinanceOverviewPage />);
-  // Authenticated identity settles before opening the owner-bound settings controls.
-  await screen.findByText("No unmatched scheduled money in this date range.");
-  const entry = screen.getByRole("button", { name: "Workspace view settings" });
-  expect(entry).toBeVisible();
-  fireEvent.click(entry);
-  expect(screen.getByText(/Saved account display selections do not change/)).toBeVisible();
-  expect(screen.getByRole("link", { name: "Open Finance settings" })).toHaveAttribute(
-    "href",
-    "/settings?page=finances",
-  );
-  if (state === "failed") {
-    expect(
-      await screen.findByRole("region", { name: "Financial position unavailable" }),
-    ).toBeVisible();
-  } else {
-    const metrics = await screen.findByRole("region", { name: "Finance key metrics" });
-    expect(within(metrics).getAllByText("Unavailable")).toHaveLength(2);
-  }
-  expect(entry).toBeVisible();
-});
+it.each(["partial", "failed"])(
+  "discovers workspace view settings on the actual %s Finance overview",
+  async (state) => {
+    if (state === "failed")
+      api.getFinanceSnapshot.mockRejectedValue(new Error("Snapshot unavailable"));
+    mount(<FinanceOverviewPage />);
+    // Authenticated identity settles before opening the owner-bound settings controls.
+    await screen.findByText("No unmatched scheduled money in this date range.");
+    const entry = screen.getByRole("button", { name: "Workspace view settings" });
+    expect(entry).toBeVisible();
+    fireEvent.click(entry);
+    expect(screen.getByText(/Saved account display selections do not change/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open Finance settings" })).toHaveAttribute(
+      "href",
+      "/settings?page=finances",
+    );
+    if (state === "failed") {
+      expect(
+        await screen.findByRole("region", { name: "Financial position unavailable" }),
+      ).toBeVisible();
+    } else {
+      const metrics = await screen.findByRole("region", { name: "Finance key metrics" });
+      expect(within(metrics).getAllByText("Unavailable")).toHaveLength(2);
+    }
+    expect(entry).toBeVisible();
+  },
+);
 
 it("retains account correction and bank linking while manual capture and imports are hidden", async () => {
   workspaceReadiness.mockReturnValue({
@@ -1718,25 +1717,27 @@ it("retains account correction and bank linking while manual capture and imports
   expect(screen.getByLabelText("Ownership")).toBeEnabled();
 });
 
-it.each([
-  "USD",
-  "EUR",
-])("passes explicitly stated %s manual currency without guessing", async (currencyCode) => {
-  mount(<FinanceCreateButton />, "/", "11111111-1111-4111-8111-111111111111");
-  fireEvent.click(screen.getByRole("button", { name: "Add in Finances" }));
-  fireEvent.click(screen.getByRole("button", { name: "Account" }));
-  fireEvent.click(screen.getByRole("button", { name: "Track account manually" }));
-  expect(screen.getByLabelText("Currency code")).toHaveValue("");
-  fireEvent.change(screen.getByLabelText("Account name"), { target: { value: "Travel cash" } });
-  fireEvent.change(screen.getByLabelText("Institution"), { target: { value: "Personal records" } });
-  fireEvent.change(screen.getByLabelText("Currency code"), { target: { value: currencyCode } });
-  fireEvent.click(screen.getByRole("button", { name: "Add account" }));
-  await waitFor(() =>
-    expect(api.createFinanceAccount).toHaveBeenCalledWith(
-      expect.objectContaining({ currencyCode, balance: null }),
-    ),
-  );
-});
+it.each(["USD", "EUR"])(
+  "passes explicitly stated %s manual currency without guessing",
+  async (currencyCode) => {
+    mount(<FinanceCreateButton />, "/", "11111111-1111-4111-8111-111111111111");
+    fireEvent.click(screen.getByRole("button", { name: "Add in Finances" }));
+    fireEvent.click(screen.getByRole("button", { name: "Account" }));
+    fireEvent.click(screen.getByRole("button", { name: "Track account manually" }));
+    expect(screen.getByLabelText("Currency code")).toHaveValue("");
+    fireEvent.change(screen.getByLabelText("Account name"), { target: { value: "Travel cash" } });
+    fireEvent.change(screen.getByLabelText("Institution"), {
+      target: { value: "Personal records" },
+    });
+    fireEvent.change(screen.getByLabelText("Currency code"), { target: { value: currencyCode } });
+    fireEvent.click(screen.getByRole("button", { name: "Add account" }));
+    await waitFor(() =>
+      expect(api.createFinanceAccount).toHaveBeenCalledWith(
+        expect.objectContaining({ currencyCode, balance: null }),
+      ),
+    );
+  },
+);
 
 it("confirms previously unknown goal progress and consumes refreshed canonical evidence in the connected explorer", async () => {
   const goalId = "22222222-2222-4222-8222-222222222222";
@@ -1819,131 +1820,141 @@ it("withholds saved-goal confirmation when authenticated planning context cannot
   expect(api.manageFinanceGoal).not.toHaveBeenCalled();
 });
 
-it.each([
-  "goals",
-  "me",
-])("suppresses cached saved-goal evidence and dismisses confirmation after an authoritative %s denial", async (deniedRead) => {
-  const ownerUserId = "11111111-1111-4111-8111-111111111111";
-  const goalId = "22222222-2222-4222-8222-222222222222";
-  const confirmed = {
-    ...goal,
-    id: goalId,
-    currentAmount: 0,
-    planningEvidence: {
-      kind: "goal",
-      evidenceId: "33333333-3333-4333-8333-333333333333",
-      ownerUserId,
-      actor: { type: "user", userId: ownerUserId },
-      provenance: "explicit_user",
-      currencyCode: "EUR",
-      asOf: "2026-01-01",
-      recordedAt: "2026-01-01T12:00:00Z",
-      goalId,
-      goalVersion: 7,
-      progressAmountCents: 0,
-    },
-  };
-  api.listFinanceGoals.mockResolvedValue(envelope([confirmed]));
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <TooltipProvider>
-        <MemoryRouter>
-          <FinanceWealthPage />
-        </MemoryRouter>
-      </TooltipProvider>
-    </QueryClientProvider>,
-  );
-  fireEvent.click(await screen.findByRole("button", { name: "Explore Emergency reserve" }));
-  expect(screen.getByLabelText("Confirmed goal currency")).toHaveValue("EUR");
-  fireEvent.click(screen.getByRole("button", { name: "Reconfirm saved progress" }));
-  expect(screen.getByRole("dialog")).toBeInTheDocument();
-  const denial = new ApiClientError({ code: "forbidden", message: "Access revoked", status: 403 });
-  if (deniedRead === "goals") api.listFinanceGoals.mockRejectedValue(denial);
-  else api.getMe.mockRejectedValue(denial);
-  await act(async () => {
-    await client.invalidateQueries({ queryKey: [deniedRead === "goals" ? "finance-goals" : "me"] });
-  });
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  expect(
-    screen.queryByRole("button", { name: "Explore Emergency reserve" }),
-  ).not.toBeInTheDocument();
-  expect(screen.queryByLabelText("Confirmed goal progress")).not.toBeInTheDocument();
-  expect(screen.queryByText(/Your statement as of/)).not.toBeInTheDocument();
-  expect(screen.queryByText(/Confirmed by you as of/)).not.toBeInTheDocument();
-  expect(api.manageFinanceGoal).not.toHaveBeenCalled();
-  api.listFinanceGoals.mockResolvedValue(envelope([confirmed]));
-  api.getMe.mockResolvedValue({ id: ownerUserId, planningTimezone: "America/New_York" });
-  await act(async () => {
-    await client.invalidateQueries({ queryKey: [deniedRead === "goals" ? "finance-goals" : "me"] });
-  });
-  await screen.findByRole("button", { name: "Explore Emergency reserve" });
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(screen.queryByLabelText("Confirmed goal progress")).not.toBeInTheDocument();
-});
-
-it.each([
-  "goals",
-  "me",
-])("retains saved-goal evidence and confirmation draft after a transient %s read failure", async (failedRead) => {
-  const ownerUserId = "11111111-1111-4111-8111-111111111111";
-  const goalId = "22222222-2222-4222-8222-222222222222";
-  api.listFinanceGoals.mockResolvedValue(
-    envelope([
-      {
-        ...goal,
-        id: goalId,
-        currentAmount: 0,
-        planningEvidence: {
-          kind: "goal",
-          evidenceId: "33333333-3333-4333-8333-333333333333",
-          ownerUserId,
-          actor: { type: "user", userId: ownerUserId },
-          provenance: "explicit_user",
-          currencyCode: "EUR",
-          asOf: "2026-01-01",
-          recordedAt: "2026-01-01T12:00:00Z",
-          goalId,
-          goalVersion: 7,
-          progressAmountCents: 0,
-        },
+it.each(["goals", "me"])(
+  "suppresses cached saved-goal evidence and dismisses confirmation after an authoritative %s denial",
+  async (deniedRead) => {
+    const ownerUserId = "11111111-1111-4111-8111-111111111111";
+    const goalId = "22222222-2222-4222-8222-222222222222";
+    const confirmed = {
+      ...goal,
+      id: goalId,
+      currentAmount: 0,
+      planningEvidence: {
+        kind: "goal",
+        evidenceId: "33333333-3333-4333-8333-333333333333",
+        ownerUserId,
+        actor: { type: "user", userId: ownerUserId },
+        provenance: "explicit_user",
+        currencyCode: "EUR",
+        asOf: "2026-01-01",
+        recordedAt: "2026-01-01T12:00:00Z",
+        goalId,
+        goalVersion: 7,
+        progressAmountCents: 0,
       },
-    ]),
-  );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <TooltipProvider>
-        <MemoryRouter>
-          <FinanceWealthPage />
-        </MemoryRouter>
-      </TooltipProvider>
-    </QueryClientProvider>,
-  );
-  fireEvent.click(await screen.findByRole("button", { name: "Explore Emergency reserve" }));
-  fireEvent.click(screen.getByRole("button", { name: "Reconfirm saved progress" }));
-  fireEvent.change(screen.getByLabelText("Current goal amount you confirm"), {
-    target: { value: "123" },
-  });
-  const failure = new ApiClientError({
-    code: "internal_error",
-    message: "Temporary service failure",
-    status: 503,
-  });
-  if (failedRead === "goals") api.listFinanceGoals.mockRejectedValue(failure);
-  else api.getMe.mockRejectedValue(failure);
-  await act(async () => {
-    await client.invalidateQueries({ queryKey: [failedRead === "goals" ? "finance-goals" : "me"] });
-  });
-  expect(screen.getByRole("dialog")).toBeInTheDocument();
-  expect(screen.getByLabelText("Current goal amount you confirm")).toHaveValue("123");
-  expect(screen.getByLabelText("Confirmed goal currency")).toHaveValue("EUR");
-  expect(api.manageFinanceGoal).not.toHaveBeenCalled();
-});
+    };
+    api.listFinanceGoals.mockResolvedValue(envelope([confirmed]));
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <TooltipProvider>
+          <MemoryRouter>
+            <FinanceWealthPage />
+          </MemoryRouter>
+        </TooltipProvider>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Explore Emergency reserve" }));
+    expect(screen.getByLabelText("Confirmed goal currency")).toHaveValue("EUR");
+    fireEvent.click(screen.getByRole("button", { name: "Reconfirm saved progress" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    const denial = new ApiClientError({
+      code: "forbidden",
+      message: "Access revoked",
+      status: 403,
+    });
+    if (deniedRead === "goals") api.listFinanceGoals.mockRejectedValue(denial);
+    else api.getMe.mockRejectedValue(denial);
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: [deniedRead === "goals" ? "finance-goals" : "me"],
+      });
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(
+      screen.queryByRole("button", { name: "Explore Emergency reserve" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Confirmed goal progress")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Your statement as of/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Confirmed by you as of/)).not.toBeInTheDocument();
+    expect(api.manageFinanceGoal).not.toHaveBeenCalled();
+    api.listFinanceGoals.mockResolvedValue(envelope([confirmed]));
+    api.getMe.mockResolvedValue({ id: ownerUserId, planningTimezone: "America/New_York" });
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: [deniedRead === "goals" ? "finance-goals" : "me"],
+      });
+    });
+    await screen.findByRole("button", { name: "Explore Emergency reserve" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Confirmed goal progress")).not.toBeInTheDocument();
+  },
+);
+
+it.each(["goals", "me"])(
+  "retains saved-goal evidence and confirmation draft after a transient %s read failure",
+  async (failedRead) => {
+    const ownerUserId = "11111111-1111-4111-8111-111111111111";
+    const goalId = "22222222-2222-4222-8222-222222222222";
+    api.listFinanceGoals.mockResolvedValue(
+      envelope([
+        {
+          ...goal,
+          id: goalId,
+          currentAmount: 0,
+          planningEvidence: {
+            kind: "goal",
+            evidenceId: "33333333-3333-4333-8333-333333333333",
+            ownerUserId,
+            actor: { type: "user", userId: ownerUserId },
+            provenance: "explicit_user",
+            currencyCode: "EUR",
+            asOf: "2026-01-01",
+            recordedAt: "2026-01-01T12:00:00Z",
+            goalId,
+            goalVersion: 7,
+            progressAmountCents: 0,
+          },
+        },
+      ]),
+    );
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <TooltipProvider>
+          <MemoryRouter>
+            <FinanceWealthPage />
+          </MemoryRouter>
+        </TooltipProvider>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Explore Emergency reserve" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reconfirm saved progress" }));
+    fireEvent.change(screen.getByLabelText("Current goal amount you confirm"), {
+      target: { value: "123" },
+    });
+    const failure = new ApiClientError({
+      code: "internal_error",
+      message: "Temporary service failure",
+      status: 503,
+    });
+    if (failedRead === "goals") api.listFinanceGoals.mockRejectedValue(failure);
+    else api.getMe.mockRejectedValue(failure);
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: [failedRead === "goals" ? "finance-goals" : "me"],
+      });
+    });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByLabelText("Current goal amount you confirm")).toHaveValue("123");
+    expect(screen.getByLabelText("Confirmed goal currency")).toHaveValue("EUR");
+    expect(api.manageFinanceGoal).not.toHaveBeenCalled();
+  },
+);
 
 it("waits for initial owner identity before exposing Overview view settings", async () => {
   let finishMe: ((value: unknown) => void) | undefined;

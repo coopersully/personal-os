@@ -463,67 +463,67 @@ describe.sequential("private native Finance delivery", () => {
     await database.db.delete(sessions).where(eq(sessions.id, String(principal.sessionId)));
     await expect(active.register(principal, input)).rejects.toMatchObject({ code: "unauthorized" });
   });
-  it.each([
-    "question",
-    "categorize_transaction",
-  ])("resolves pending %s to the typed actionable source without exposing private payloads", async (actionKind) => {
-    const key = actionKind === "question" ? "question" : "approval";
-    const principal = await owner(),
-      input = deviceInput(),
-      sourceId = randomUUID();
-    await service().register(principal, input);
-    await database.db.insert(financeAgentActionReviews).values({
-      id: sourceId,
-      userId: principal.userId,
-      requestingAgentId: randomUUID(),
-      actionKind,
-      privatePayload: { secret: "must-not-leak" },
-      fingerprint: randomUUID(),
-      createdAt: clock,
-      updatedAt: clock,
-    });
-    await database.db.transaction((tx) =>
-      enqueueNativePushEvent(tx, {
+  it.each(["question", "categorize_transaction"])(
+    "resolves pending %s to the typed actionable source without exposing private payloads",
+    async (actionKind) => {
+      const key = actionKind === "question" ? "question" : "approval";
+      const principal = await owner(),
+        input = deviceInput(),
+        sourceId = randomUUID();
+      await service().register(principal, input);
+      await database.db.insert(financeAgentActionReviews).values({
+        id: sourceId,
         userId: principal.userId,
-        sourceId,
-        sourceType: "action_review",
-        kind: "attention",
-        sourceRevision: String(clock.getTime()),
+        requestingAgentId: randomUUID(),
+        actionKind,
+        privatePayload: { secret: "must-not-leak" },
+        fingerprint: randomUUID(),
         createdAt: clock,
-      }),
-    );
-    const [push] = await database.db.select().from(nativePushEvents);
-    if (!push) throw new Error("missing event");
-    await service().dispatch();
-    const resolved = await service().resolve(principal, push.id, input.installationId);
-    expect(resolved).toMatchObject({
-      destination: "finance_attention",
-      detail: {
-        title:
-          actionKind === "question"
-            ? "A Finance question needs your answer"
-            : "An agent action needs your approval",
-        status: "pending",
-        webPath: `/finances/review?${key}=${sourceId}`,
-        webUrl: `https://app.example.com/finances/review?${key}=${sourceId}`,
-      },
-    });
-    expect(resolved.detail?.summary).toContain(
-      actionKind === "question" ? "Answer this question" : "categorize transaction",
-    );
-    expect(JSON.stringify(resolved)).not.toContain("must-not-leak");
-    const other = await owner();
-    await expect(service().resolve(other, push.id, input.installationId)).rejects.toMatchObject({
-      code: "not_found",
-    });
-    await database.db
-      .update(financeAgentActionReviews)
-      .set({ status: "dismissed" })
-      .where(eq(financeAgentActionReviews.id, sourceId));
-    await expect(service().resolve(principal, push.id, input.installationId)).rejects.toMatchObject(
-      { code: "not_found" },
-    );
-  });
+        updatedAt: clock,
+      });
+      await database.db.transaction((tx) =>
+        enqueueNativePushEvent(tx, {
+          userId: principal.userId,
+          sourceId,
+          sourceType: "action_review",
+          kind: "attention",
+          sourceRevision: String(clock.getTime()),
+          createdAt: clock,
+        }),
+      );
+      const [push] = await database.db.select().from(nativePushEvents);
+      if (!push) throw new Error("missing event");
+      await service().dispatch();
+      const resolved = await service().resolve(principal, push.id, input.installationId);
+      expect(resolved).toMatchObject({
+        destination: "finance_attention",
+        detail: {
+          title:
+            actionKind === "question"
+              ? "A Finance question needs your answer"
+              : "An agent action needs your approval",
+          status: "pending",
+          webPath: `/finances/review?${key}=${sourceId}`,
+          webUrl: `https://app.example.com/finances/review?${key}=${sourceId}`,
+        },
+      });
+      expect(resolved.detail?.summary).toContain(
+        actionKind === "question" ? "Answer this question" : "categorize transaction",
+      );
+      expect(JSON.stringify(resolved)).not.toContain("must-not-leak");
+      const other = await owner();
+      await expect(service().resolve(other, push.id, input.installationId)).rejects.toMatchObject({
+        code: "not_found",
+      });
+      await database.db
+        .update(financeAgentActionReviews)
+        .set({ status: "dismissed" })
+        .where(eq(financeAgentActionReviews.id, sourceId));
+      await expect(
+        service().resolve(principal, push.id, input.installationId),
+      ).rejects.toMatchObject({ code: "not_found" });
+    },
+  );
   it("bounds discovery to 25, resumes the cursor and honors disabled delivery", async () => {
     const principal = await owner(),
       input = deviceInput();

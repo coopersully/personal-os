@@ -104,8 +104,7 @@ export type FinanceAdmittedMutationOperation = {
 };
 
 export type FinanceMutationAdmission<TPrepared, TResult extends Record<string, unknown>> =
-  | { prepared: TPrepared; state: "admitted" }
-  | { result: TResult; state: "unavailable" };
+  { prepared: TPrepared; state: "admitted" } | { result: TResult; state: "unavailable" };
 
 async function admitFinanceUser(tx: FinanceTransaction, userId: string): Promise<boolean> {
   const [owner] = await tx

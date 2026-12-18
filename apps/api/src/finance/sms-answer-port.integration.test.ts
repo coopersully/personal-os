@@ -258,48 +258,48 @@ describe.sequential("Finance SMS atomic answer port", () => {
       command,
     };
   }
-  it.each([
-    false,
-    true,
-  ])("keeps bound question replies retryable when Finance SMS is disabled (maintenance=%s)", async (maintenance) => {
-    const f = await fixture("valid", maintenance);
-    const app = createApp({
-      db: database.db,
-      config: loadConfig({
-        APP_BASE_URL: "https://nohmi.test",
-        API_BASE_URL: "https://nohmi.test",
-        GOOGLE_REDIRECT_URI: "https://nohmi.test/google",
-        X_REDIRECT_URI: "https://nohmi.test/x",
-        APP_ENCRYPTION_KEY: Buffer.alloc(32, 9).toString("base64"),
-        DATABASE_URL: container.getConnectionUri(),
-        TEXTING_ENABLED: "true",
-        FINANCE_SMS_ENABLED: "false",
-        TWILIO_ACCOUNT_SID: `AC${"0".repeat(32)}`,
-        TWILIO_AUTH_TOKEN: "test",
-        TWILIO_MESSAGING_SERVICE_SID: "test",
-        TWILIO_VERIFY_SERVICE_SID: "test",
-        TWILIO_PHONE_NUMBER: "+12125550123",
-      }),
-    });
-    await expect(app.runTextingRecovery()).resolves.toBeUndefined();
-    const saved = await state(f);
-    expect(saved.answers).toEqual([]);
-    expect(saved.receipts).toEqual([]);
-    expect(
-      await database.db
-        .select()
-        .from(financeReviewAnswers)
-        .where(eq(financeReviewAnswers.userId, f.userId)),
-    ).toEqual([]);
-    expect(
-      await database.db
-        .select()
-        .from(financeAnswerContinuations)
-        .where(eq(financeAnswerContinuations.userId, f.userId)),
-    ).toEqual([]);
-    expect(saved.bindings[0]?.state).toBe("pending");
-    app.quiesceTextingRecovery();
-  });
+  it.each([false, true])(
+    "keeps bound question replies retryable when Finance SMS is disabled (maintenance=%s)",
+    async (maintenance) => {
+      const f = await fixture("valid", maintenance);
+      const app = createApp({
+        db: database.db,
+        config: loadConfig({
+          APP_BASE_URL: "https://nohmi.test",
+          API_BASE_URL: "https://nohmi.test",
+          GOOGLE_REDIRECT_URI: "https://nohmi.test/google",
+          X_REDIRECT_URI: "https://nohmi.test/x",
+          APP_ENCRYPTION_KEY: Buffer.alloc(32, 9).toString("base64"),
+          DATABASE_URL: container.getConnectionUri(),
+          TEXTING_ENABLED: "true",
+          FINANCE_SMS_ENABLED: "false",
+          TWILIO_ACCOUNT_SID: `AC${"0".repeat(32)}`,
+          TWILIO_AUTH_TOKEN: "test",
+          TWILIO_MESSAGING_SERVICE_SID: "test",
+          TWILIO_VERIFY_SERVICE_SID: "test",
+          TWILIO_PHONE_NUMBER: "+12125550123",
+        }),
+      });
+      await expect(app.runTextingRecovery()).resolves.toBeUndefined();
+      const saved = await state(f);
+      expect(saved.answers).toEqual([]);
+      expect(saved.receipts).toEqual([]);
+      expect(
+        await database.db
+          .select()
+          .from(financeReviewAnswers)
+          .where(eq(financeReviewAnswers.userId, f.userId)),
+      ).toEqual([]);
+      expect(
+        await database.db
+          .select()
+          .from(financeAnswerContinuations)
+          .where(eq(financeAnswerContinuations.userId, f.userId)),
+      ).toEqual([]);
+      expect(saved.bindings[0]?.state).toBe("pending");
+      app.quiesceTextingRecovery();
+    },
+  );
   function port(admitSmsAnswer: AdmitSmsAnswer = admit) {
     return createFinanceSmsPort({ db: database.db, admitSmsAnswer });
   }
@@ -529,47 +529,50 @@ describe.sequential("Finance SMS atomic answer port", () => {
     "unavailable_account",
     "finished_run",
     "unchallenged_candidate",
-  ] as const)("keeps a maintenance question stale after %s without consuming its binding", async (mode) => {
-    const f = await fixture("valid", true);
-    if (mode === "pending_transaction" || mode === "not_reviewable")
-      await database.db
-        .update(financeTransactions)
-        .set(mode === "pending_transaction" ? { pending: true } : { needsReview: false })
-        .where(eq(financeTransactions.id, f.transaction.id));
-    if (mode === "unavailable_account")
-      await database.db
-        .update(financeAccounts)
-        .set({ status: "needs_reauth" })
-        .where(eq(financeAccounts.id, f.transaction.accountId));
-    if (mode === "finished_run")
-      await database.db
-        .update(workspaceMaintenanceRuns)
-        .set({ status: "completed" })
-        .where(eq(workspaceMaintenanceRuns.userId, f.userId));
-    if (mode === "unchallenged_candidate")
-      await database.db
-        .update(financeMaintenanceCandidates)
-        .set({ state: "ready_for_challenge" })
-        .where(eq(financeMaintenanceCandidates.userId, f.userId));
-    const resolution = await database.db.transaction((tx) =>
-      resolveMaintenanceReviewQuestion(f.userId, f.command.work, tx),
-    );
-    expect(resolution).toEqual({ state: "stale" });
-    expect(await answer(f)).toMatchObject({ state: "blocked", reasonCode: "stale_revision" });
-    expect((await state(f)).bindings[0]?.state).toBe("pending");
-    expect(
-      await database.db
-        .select()
-        .from(financeReviewAnswers)
-        .where(eq(financeReviewAnswers.userId, f.userId)),
-    ).toEqual([]);
-    expect(
-      await database.db
-        .select()
-        .from(financeAnswerContinuations)
-        .where(eq(financeAnswerContinuations.userId, f.userId)),
-    ).toEqual([]);
-  });
+  ] as const)(
+    "keeps a maintenance question stale after %s without consuming its binding",
+    async (mode) => {
+      const f = await fixture("valid", true);
+      if (mode === "pending_transaction" || mode === "not_reviewable")
+        await database.db
+          .update(financeTransactions)
+          .set(mode === "pending_transaction" ? { pending: true } : { needsReview: false })
+          .where(eq(financeTransactions.id, f.transaction.id));
+      if (mode === "unavailable_account")
+        await database.db
+          .update(financeAccounts)
+          .set({ status: "needs_reauth" })
+          .where(eq(financeAccounts.id, f.transaction.accountId));
+      if (mode === "finished_run")
+        await database.db
+          .update(workspaceMaintenanceRuns)
+          .set({ status: "completed" })
+          .where(eq(workspaceMaintenanceRuns.userId, f.userId));
+      if (mode === "unchallenged_candidate")
+        await database.db
+          .update(financeMaintenanceCandidates)
+          .set({ state: "ready_for_challenge" })
+          .where(eq(financeMaintenanceCandidates.userId, f.userId));
+      const resolution = await database.db.transaction((tx) =>
+        resolveMaintenanceReviewQuestion(f.userId, f.command.work, tx),
+      );
+      expect(resolution).toEqual({ state: "stale" });
+      expect(await answer(f)).toMatchObject({ state: "blocked", reasonCode: "stale_revision" });
+      expect((await state(f)).bindings[0]?.state).toBe("pending");
+      expect(
+        await database.db
+          .select()
+          .from(financeReviewAnswers)
+          .where(eq(financeReviewAnswers.userId, f.userId)),
+      ).toEqual([]);
+      expect(
+        await database.db
+          .select()
+          .from(financeAnswerContinuations)
+          .where(eq(financeAnswerContinuations.userId, f.userId)),
+      ).toEqual([]);
+    },
+  );
   it("does not issue questions without current maintenance lineage or expose another owner's question", async () => {
     const ordinary = await fixture();
     await database.db.transaction((tx) =>
@@ -595,84 +598,81 @@ describe.sequential("Finance SMS atomic answer port", () => {
     await answer(f);
     expect(await resolve(f.userId)).toEqual({ state: "resolved" });
   });
-  it.each([
-    "finance_accounts",
-    "finance_transactions",
-    "finance_review_cases",
-  ] as const)("maps a busy canonical %s to a retryable conflict and resolves after release", async (table) => {
-    const f = await fixture("valid", true);
-    const id =
-      table === "finance_accounts"
-        ? f.transaction.accountId
-        : table === "finance_transactions"
-          ? f.transaction.id
-          : f.command.work.id;
-    const held = await database.pool.connect();
-    try {
-      await held.query("BEGIN");
-      await held.query(`SELECT id FROM ${table} WHERE id=$1 FOR UPDATE`, [id]);
-      await expect(
-        database.db.transaction((tx) => resolveFinanceWorks(f.userId, [f.command.work], tx)),
-      ).rejects.toMatchObject({ code: "conflict", details: { retryable: true } });
-    } finally {
-      await held.query("ROLLBACK");
-      held.release();
-    }
-    expect(
-      await database.db.transaction((tx) => resolveFinanceWorks(f.userId, [f.command.work], tx)),
-    ).toMatchObject([{ state: "current" }]);
-    expect((await state(f)).bindings[0]?.state).toBe("pending");
-    expect(
-      await database.db
-        .select()
-        .from(financeReviewAnswers)
-        .where(eq(financeReviewAnswers.userId, f.userId)),
-    ).toEqual([]);
-  });
-  it.each([
-    "serialization",
-    "unknown_error",
-    "non_error",
-    "cyclic_cause",
-  ] as const)("preserves resolver failure semantics for %s without saving an answer", async (mode) => {
-    const f = await fixture("valid", true);
-    const cycle: { code: string; cause?: unknown } = { code: "unknown" };
-    cycle.cause = cycle;
-    const failure =
-      mode === "serialization"
-        ? new Error("transaction aborted", { cause: { code: "40001" } })
-        : mode === "unknown_error"
-          ? new Error("database unavailable")
-          : mode === "cyclic_cause"
-            ? cycle
-            : null;
-    const result = database.db.transaction((tx) => {
-      const failed = new Proxy(tx, {
-        get(target, key) {
-          if (key === "select")
-            return () => {
-              throw failure;
-            };
-          const value = Reflect.get(target, key);
-          return typeof value === "function" ? value.bind(target) : value;
-        },
+  it.each(["finance_accounts", "finance_transactions", "finance_review_cases"] as const)(
+    "maps a busy canonical %s to a retryable conflict and resolves after release",
+    async (table) => {
+      const f = await fixture("valid", true);
+      const id =
+        table === "finance_accounts"
+          ? f.transaction.accountId
+          : table === "finance_transactions"
+            ? f.transaction.id
+            : f.command.work.id;
+      const held = await database.pool.connect();
+      try {
+        await held.query("BEGIN");
+        await held.query(`SELECT id FROM ${table} WHERE id=$1 FOR UPDATE`, [id]);
+        await expect(
+          database.db.transaction((tx) => resolveFinanceWorks(f.userId, [f.command.work], tx)),
+        ).rejects.toMatchObject({ code: "conflict", details: { retryable: true } });
+      } finally {
+        await held.query("ROLLBACK");
+        held.release();
+      }
+      expect(
+        await database.db.transaction((tx) => resolveFinanceWorks(f.userId, [f.command.work], tx)),
+      ).toMatchObject([{ state: "current" }]);
+      expect((await state(f)).bindings[0]?.state).toBe("pending");
+      expect(
+        await database.db
+          .select()
+          .from(financeReviewAnswers)
+          .where(eq(financeReviewAnswers.userId, f.userId)),
+      ).toEqual([]);
+    },
+  );
+  it.each(["serialization", "unknown_error", "non_error", "cyclic_cause"] as const)(
+    "preserves resolver failure semantics for %s without saving an answer",
+    async (mode) => {
+      const f = await fixture("valid", true);
+      const cycle: { code: string; cause?: unknown } = { code: "unknown" };
+      cycle.cause = cycle;
+      const failure =
+        mode === "serialization"
+          ? new Error("transaction aborted", { cause: { code: "40001" } })
+          : mode === "unknown_error"
+            ? new Error("database unavailable")
+            : mode === "cyclic_cause"
+              ? cycle
+              : null;
+      const result = database.db.transaction((tx) => {
+        const failed = new Proxy(tx, {
+          get(target, key) {
+            if (key === "select")
+              return () => {
+                throw failure;
+              };
+            const value = Reflect.get(target, key);
+            return typeof value === "function" ? value.bind(target) : value;
+          },
+        });
+        return resolveFinanceWorks(f.userId, [f.command.work], failed);
       });
-      return resolveFinanceWorks(f.userId, [f.command.work], failed);
-    });
-    if (mode === "serialization")
-      await expect(result).rejects.toMatchObject({
-        code: "conflict",
-        details: { retryable: true },
-      });
-    else await expect(result).rejects.toBe(failure);
-    expect(
-      await database.db
-        .select()
-        .from(financeReviewAnswers)
-        .where(eq(financeReviewAnswers.userId, f.userId)),
-    ).toEqual([]);
-    expect((await state(f)).bindings[0]?.state).toBe("pending");
-  });
+      if (mode === "serialization")
+        await expect(result).rejects.toMatchObject({
+          code: "conflict",
+          details: { retryable: true },
+        });
+      else await expect(result).rejects.toBe(failure);
+      expect(
+        await database.db
+          .select()
+          .from(financeReviewAnswers)
+          .where(eq(financeReviewAnswers.userId, f.userId)),
+      ).toEqual([]);
+      expect((await state(f)).bindings[0]?.state).toBe("pending");
+    },
+  );
   it("app clarification consumes the same authority once and persists its continuation", async () => {
     const f = await fixture("valid", true);
     const inbox = createInboxService({ db: database.db, now: () => new Date() });
@@ -908,87 +908,86 @@ describe.sequential("Finance SMS atomic answer port", () => {
       outcome: { state: "accepted" },
     });
   });
-  it.each([
-    "texting_connections",
-    "text_messages",
-    "text_reply_bindings",
-  ] as const)("aborts before receipts under %s contention", async (table) => {
-    const f = await fixture();
-    const before = await state(f);
-    const blocker = await database.pool.connect();
-    const id =
-      table === "texting_connections"
-        ? f.connection.id
-        : table === "text_messages"
-          ? f.outbound.id
-          : f.binding.id;
-    try {
-      await blocker.query("BEGIN");
-      await blocker.query(`SELECT id FROM ${table} WHERE id=$1 FOR UPDATE`, [id]);
-      await expect(answer(f)).rejects.toMatchObject({
-        code: "conflict",
-        details: { retryable: true },
+  it.each(["texting_connections", "text_messages", "text_reply_bindings"] as const)(
+    "aborts before receipts under %s contention",
+    async (table) => {
+      const f = await fixture();
+      const before = await state(f);
+      const blocker = await database.pool.connect();
+      const id =
+        table === "texting_connections"
+          ? f.connection.id
+          : table === "text_messages"
+            ? f.outbound.id
+            : f.binding.id;
+      try {
+        await blocker.query("BEGIN");
+        await blocker.query(`SELECT id FROM ${table} WHERE id=$1 FOR UPDATE`, [id]);
+        await expect(answer(f)).rejects.toMatchObject({
+          code: "conflict",
+          details: { retryable: true },
+        });
+        expect(await state(f)).toEqual(before);
+      } finally {
+        await blocker.query("ROLLBACK");
+        blocker.release();
+      }
+      expect(await answer(f)).toMatchObject({ state: "accepted" });
+    },
+  );
+  it.each(["disconnect", "delete"] as const)(
+    "holds admitted locks through commit against real %s writer",
+    async (writer) => {
+      const f = await fixture();
+      let release!: () => void;
+      let ready!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const locked = new Promise<void>((resolve) => {
+        ready = resolve;
+      });
+      const admission: AdmitSmsAnswer = async (tx, expected) => {
+        const result = await admit(tx, expected);
+        ready();
+        await gate;
+        return result;
+      };
+      const accepting = answer(f, admission);
+      await locked;
+      const writing =
+        writer === "disconnect"
+          ? texting().disconnect(f.userId)
+          : database.db.delete(users).where(eq(users.id, f.userId)).execute();
+      try {
+        await vi.waitFor(async () => {
+          const waiting = await database.pool.query(
+            "SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND (query ILIKE '%texting_connections%for update%' OR query ILIKE '%update%texting_connections%' OR query ILIKE '%delete%users%')",
+          );
+          expect(waiting.rows.length).toBeGreaterThan(0);
+        });
+      } finally {
+        release();
+      }
+      expect(await accepting).toMatchObject({ state: "accepted" });
+      await writing;
+      if (writer !== "delete") expect((await state(f)).answers).toHaveLength(1);
+      else expect((await state(f)).answers).toEqual([]);
+    },
+  );
+  it.each([false, true])(
+    "denies a STOP that committed before admission and retains no receipt (maintenance=%s)",
+    async (maintenance) => {
+      const f = await fixture("valid", maintenance);
+      await texting().inbound({ From: f.phone, MessageSid: randomUUID(), Body: "STOP" });
+      const before = await state(f);
+      expect(await answer(f)).toMatchObject({
+        state: "unavailable",
+        reasonCode: "blocked_by_policy",
       });
       expect(await state(f)).toEqual(before);
-    } finally {
-      await blocker.query("ROLLBACK");
-      blocker.release();
-    }
-    expect(await answer(f)).toMatchObject({ state: "accepted" });
-  });
-  it.each([
-    "disconnect",
-    "delete",
-  ] as const)("holds admitted locks through commit against real %s writer", async (writer) => {
-    const f = await fixture();
-    let release!: () => void;
-    let ready!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const locked = new Promise<void>((resolve) => {
-      ready = resolve;
-    });
-    const admission: AdmitSmsAnswer = async (tx, expected) => {
-      const result = await admit(tx, expected);
-      ready();
-      await gate;
-      return result;
-    };
-    const accepting = answer(f, admission);
-    await locked;
-    const writing =
-      writer === "disconnect"
-        ? texting().disconnect(f.userId)
-        : database.db.delete(users).where(eq(users.id, f.userId)).execute();
-    try {
-      await vi.waitFor(async () => {
-        const waiting = await database.pool.query(
-          "SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND (query ILIKE '%texting_connections%for update%' OR query ILIKE '%update%texting_connections%' OR query ILIKE '%delete%users%')",
-        );
-        expect(waiting.rows.length).toBeGreaterThan(0);
-      });
-    } finally {
-      release();
-    }
-    expect(await accepting).toMatchObject({ state: "accepted" });
-    await writing;
-    if (writer !== "delete") expect((await state(f)).answers).toHaveLength(1);
-    else expect((await state(f)).answers).toEqual([]);
-  });
-  it.each([
-    false,
-    true,
-  ])("denies a STOP that committed before admission and retains no receipt (maintenance=%s)", async (maintenance) => {
-    const f = await fixture("valid", maintenance);
-    await texting().inbound({ From: f.phone, MessageSid: randomUUID(), Body: "STOP" });
-    const before = await state(f);
-    expect(await answer(f)).toMatchObject({
-      state: "unavailable",
-      reasonCode: "blocked_by_policy",
-    });
-    expect(await state(f)).toEqual(before);
-  });
+    },
+  );
   it("serializes receipt inspection behind an in-flight answer and reads its committed outcome", async () => {
     const f = await fixture();
     let release!: () => void;
@@ -1021,35 +1020,34 @@ describe.sequential("Finance SMS atomic answer port", () => {
     const result = await accepting;
     expect(await inspection).toEqual({ state: "completed", outcome: result });
   });
-  it.each([
-    false,
-    true,
-  ])("denies an already disconnected owner and does not create a receipt (maintenance=%s)", async (maintenance) => {
-    const f = await fixture("valid", maintenance);
-    await texting().disconnect(f.userId);
-    const before = await state(f);
-    expect(await answer(f)).toMatchObject({
-      state: "unavailable",
-      reasonCode: "blocked_by_policy",
-    });
-    expect(await state(f)).toEqual(before);
-  });
-  it.each([
-    "missing",
-    "equal",
-    "future",
-  ] as const)("independently enforces %s provider chronology without a receipt", async (handoff) => {
-    const f = await fixture(handoff);
-    const before = await state(f);
-    if (handoff === "missing")
-      await expect(answer(f)).rejects.toMatchObject({ reasonCode: "delivery_unconfirmed" });
-    else
+  it.each([false, true])(
+    "denies an already disconnected owner and does not create a receipt (maintenance=%s)",
+    async (maintenance) => {
+      const f = await fixture("valid", maintenance);
+      await texting().disconnect(f.userId);
+      const before = await state(f);
       expect(await answer(f)).toMatchObject({
         state: "unavailable",
-        reasonCode: "permission_denied",
+        reasonCode: "blocked_by_policy",
       });
-    expect(await state(f)).toEqual(before);
-  });
+      expect(await state(f)).toEqual(before);
+    },
+  );
+  it.each(["missing", "equal", "future"] as const)(
+    "independently enforces %s provider chronology without a receipt",
+    async (handoff) => {
+      const f = await fixture(handoff);
+      const before = await state(f);
+      if (handoff === "missing")
+        await expect(answer(f)).rejects.toMatchObject({ reasonCode: "delivery_unconfirmed" });
+      else
+        expect(await answer(f)).toMatchObject({
+          state: "unavailable",
+          reasonCode: "permission_denied",
+        });
+      expect(await state(f)).toEqual(before);
+    },
+  );
   it("retains a historical binding fence independently of inbound message or operation", async () => {
     const f = await fixture();
     await answer(f);
@@ -1106,44 +1104,44 @@ describe.sequential("Finance SMS atomic answer port", () => {
       }),
     ).rejects.toMatchObject({ cause: { code: "23514" } });
   });
-  it.each([
-    false,
-    true,
-  ])("rejects foreign tuples, altered answers, unsupported kinds and missing scope without admission (maintenance=%s)", async (maintenance) => {
-    const f = await fixture("valid", maintenance);
-    const before = await state(f);
-    for (const patch of [
-      { replyBindingId: randomUUID() },
-      { inboundMessageId: randomUUID() },
-      { text: "not the attached answer" },
-      { work: { ...f.command.work, kind: "approval" as const } },
-    ]) {
-      expect(
-        await database.db.transaction((tx) =>
-          port().answerSmsWork({ ...f.command, ...patch }, f.context, tx),
+  it.each([false, true])(
+    "rejects foreign tuples, altered answers, unsupported kinds and missing scope without admission (maintenance=%s)",
+    async (maintenance) => {
+      const f = await fixture("valid", maintenance);
+      const before = await state(f);
+      for (const patch of [
+        { replyBindingId: randomUUID() },
+        { inboundMessageId: randomUUID() },
+        { text: "not the attached answer" },
+        { work: { ...f.command.work, kind: "approval" as const } },
+      ]) {
+        expect(
+          await database.db.transaction((tx) =>
+            port().answerSmsWork({ ...f.command, ...patch }, f.context, tx),
+          ),
+        ).toMatchObject({ state: "unavailable" });
+      }
+      await expect(
+        database.db.transaction((tx) =>
+          port().answerSmsWork(
+            f.command,
+            { ...f.context, principal: { ...f.context.principal, scopes: new Set() } },
+            tx,
+          ),
         ),
-      ).toMatchObject({ state: "unavailable" });
-    }
-    await expect(
-      database.db.transaction((tx) =>
-        port().answerSmsWork(
-          f.command,
-          { ...f.context, principal: { ...f.context.principal, scopes: new Set() } },
-          tx,
+      ).rejects.toMatchObject({ code: "forbidden" });
+      await expect(
+        database.db.transaction((tx) =>
+          port().answerSmsWork(
+            f.command,
+            { ...f.context, principal: { ...f.context.principal, actorId: randomUUID() } },
+            tx,
+          ),
         ),
-      ),
-    ).rejects.toMatchObject({ code: "forbidden" });
-    await expect(
-      database.db.transaction((tx) =>
-        port().answerSmsWork(
-          f.command,
-          { ...f.context, principal: { ...f.context.principal, actorId: randomUUID() } },
-          tx,
-        ),
-      ),
-    ).rejects.toMatchObject({ code: "forbidden" });
-    expect(await state(f)).toEqual(before);
-  });
+      ).rejects.toMatchObject({ code: "forbidden" });
+      expect(await state(f)).toEqual(before);
+    },
+  );
   it("canonicalizes mixed-case UUIDs before Texting admission and receipt hashing", async () => {
     const f = await fixture();
     const upper = {
@@ -1257,45 +1255,45 @@ describe.sequential("Finance SMS atomic answer port", () => {
     ).toEqual(result);
     expect(await state(f)).toEqual(before);
   });
-  it.each([
-    false,
-    true,
-  ])("rolls back Finance and Texting when consumption fails after accepting the child (maintenance=%s)", async (maintenance) => {
-    const f = await fixture("valid", maintenance);
-    const before = await state(f);
-    const faulty: AdmitSmsAnswer = async (tx, expected) => {
-      const admitted = await admit(tx, expected);
-      if (admitted.state !== "verified") return admitted;
-      return {
-        state: "verified",
-        consume: async (result) => {
-          await admitted.consume(result);
-          throw new Error("lost before receipt completion");
-        },
+  it.each([false, true])(
+    "rolls back Finance and Texting when consumption fails after accepting the child (maintenance=%s)",
+    async (maintenance) => {
+      const f = await fixture("valid", maintenance);
+      const before = await state(f);
+      const faulty: AdmitSmsAnswer = async (tx, expected) => {
+        const admitted = await admit(tx, expected);
+        if (admitted.state !== "verified") return admitted;
+        return {
+          state: "verified",
+          consume: async (result) => {
+            await admitted.consume(result);
+            throw new Error("lost before receipt completion");
+          },
+        };
       };
-    };
-    await expect(answer(f, faulty)).rejects.toThrow("lost before receipt completion");
-    expect(await state(f)).toEqual(before);
-    expect(await answer(f)).toMatchObject({ state: "accepted" });
-  });
-  it.each([
-    "texting_disabled",
-    "policy_check_failed",
-  ] as const)("propagates %s without a terminal receipt", async (reason) => {
-    const f = await fixture();
-    const before = await state(f);
-    const admission = createSmsAdmission({
-      enabled: () => {
-        if (reason === "policy_check_failed") throw new Error("policy outage");
-        return false;
-      },
-    });
-    const error = await answer(f, admission).catch((error) => error);
-    expect(isTextingSmsRetryableError(error)).toBe(true);
-    expect(error.reasonCode).toBe(reason);
-    expect(await state(f)).toEqual(before);
-    expect(await answer(f)).toMatchObject({ state: "accepted" });
-  });
+      await expect(answer(f, faulty)).rejects.toThrow("lost before receipt completion");
+      expect(await state(f)).toEqual(before);
+      expect(await answer(f)).toMatchObject({ state: "accepted" });
+    },
+  );
+  it.each(["texting_disabled", "policy_check_failed"] as const)(
+    "propagates %s without a terminal receipt",
+    async (reason) => {
+      const f = await fixture();
+      const before = await state(f);
+      const admission = createSmsAdmission({
+        enabled: () => {
+          if (reason === "policy_check_failed") throw new Error("policy outage");
+          return false;
+        },
+      });
+      const error = await answer(f, admission).catch((error) => error);
+      expect(isTextingSmsRetryableError(error)).toBe(true);
+      expect(error.reasonCode).toBe(reason);
+      expect(await state(f)).toEqual(before);
+      expect(await answer(f)).toMatchObject({ state: "accepted" });
+    },
+  );
   it("rolls back when disabled at consume and retries the unchanged pending command", async () => {
     const f = await fixture();
     const before = await state(f);
@@ -1306,46 +1304,45 @@ describe.sequential("Finance SMS atomic answer port", () => {
     expect(await state(f)).toEqual(before);
     expect(await answer(f)).toMatchObject({ state: "accepted" });
   });
-  it.each([
-    "text",
-    "inboundMessageId",
-    "replyBindingId",
-  ] as const)("binds completed receipts to the full canonical %s", async (key) => {
-    const f = await fixture();
-    await answer(f);
-    const before = await state(f);
-    await expect(
-      database.db.transaction((tx) =>
-        port().answerSmsWork(
-          { ...f.command, [key]: key === "text" ? "Different answer" : randomUUID() },
-          f.context,
-          tx,
+  it.each(["text", "inboundMessageId", "replyBindingId"] as const)(
+    "binds completed receipts to the full canonical %s",
+    async (key) => {
+      const f = await fixture();
+      await answer(f);
+      const before = await state(f);
+      await expect(
+        database.db.transaction((tx) =>
+          port().answerSmsWork(
+            { ...f.command, [key]: key === "text" ? "Different answer" : randomUUID() },
+            f.context,
+            tx,
+          ),
         ),
-      ),
-    ).rejects.toMatchObject({ code: "invalid_request" });
-    expect(await state(f)).toEqual(before);
-  });
-  it.each([
-    false,
-    true,
-  ])("returns blocked for stale Finance work without consuming and replays blocked without T (maintenance=%s)", async (maintenance) => {
-    const f = await fixture("valid", maintenance);
-    await database.db
-      .update(financeTransactions)
-      .set(maintenance ? { needsReview: false } : { notes: "changed" })
-      .where(eq(financeTransactions.id, f.transaction.id));
-    const result = await answer(f);
-    expect(result).toMatchObject({ state: "blocked" });
-    const saved = await state(f);
-    expect(saved.answers).toEqual([]);
-    expect(saved.bindings[0]?.state).toBe("pending");
-    expect(
-      await answer(f, async () => {
-        throw new Error("no T on replay");
-      }),
-    ).toEqual(result);
-    expect(await state(f)).toEqual(saved);
-  });
+      ).rejects.toMatchObject({ code: "invalid_request" });
+      expect(await state(f)).toEqual(before);
+    },
+  );
+  it.each([false, true])(
+    "returns blocked for stale Finance work without consuming and replays blocked without T (maintenance=%s)",
+    async (maintenance) => {
+      const f = await fixture("valid", maintenance);
+      await database.db
+        .update(financeTransactions)
+        .set(maintenance ? { needsReview: false } : { notes: "changed" })
+        .where(eq(financeTransactions.id, f.transaction.id));
+      const result = await answer(f);
+      expect(result).toMatchObject({ state: "blocked" });
+      const saved = await state(f);
+      expect(saved.answers).toEqual([]);
+      expect(saved.bindings[0]?.state).toBe("pending");
+      expect(
+        await answer(f, async () => {
+          throw new Error("no T on replay");
+        }),
+      ).toEqual(result);
+      expect(await state(f)).toEqual(saved);
+    },
+  );
   it("rejects public SMS assertions and non-user authority before T", async () => {
     const f = await fixture();
     const before = await state(f);

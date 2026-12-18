@@ -55,40 +55,40 @@ afterEach(() => {
   h.scheme = "light";
 });
 
-it.each([
-  "light",
-  "dark",
-] as const)("pairs %s swipe labels and icons with their tested contrast roles", (scheme) => {
-  h.scheme = scheme;
-  const roles = colorRoles[scheme];
-  render(
-    <SwipeConversation
-      actions={[
-        { id: "block", label: "Screen out", icon: "cancel", destructive: true, onPress: vi.fn() },
-        { id: "allow", label: "Let in", icon: "check", onPress: vi.fn() },
-      ]}
-      swipe={{ left: "block", right: "allow" }}
-      selecting={false}
-    >
-      Sender
-    </SwipeConversation>,
-  );
-  for (const [dx, label, background, foreground] of [
-    [-90, "Screen out", roles.destructive, roles.canvas],
-    [90, "Let in", roles.primary, roles.onPrimary],
-  ] as const) {
-    act(() =>
-      h.callbacks.onPanResponderMove?.(
-        {} as GestureResponderEvent,
-        { dx, dy: 0 } as PanResponderGestureState,
-      ),
+it.each(["light", "dark"] as const)(
+  "pairs %s swipe labels and icons with their tested contrast roles",
+  (scheme) => {
+    h.scheme = scheme;
+    const roles = colorRoles[scheme];
+    render(
+      <SwipeConversation
+        actions={[
+          { id: "block", label: "Screen out", icon: "cancel", destructive: true, onPress: vi.fn() },
+          { id: "allow", label: "Let in", icon: "check", onPress: vi.fn() },
+        ]}
+        swipe={{ left: "block", right: "allow" }}
+        selecting={false}
+      >
+        Sender
+      </SwipeConversation>,
     );
-    const text = screen.getByText(label);
-    expect(text.parentElement).toHaveAttribute("data-background", background);
-    expect(text).toHaveAttribute("data-color", foreground);
-    expect(screen.getByTestId("swipe-icon")).toHaveAttribute("data-color", foreground);
-  }
-});
+    for (const [dx, label, background, foreground] of [
+      [-90, "Screen out", roles.destructive, roles.canvas],
+      [90, "Let in", roles.primary, roles.onPrimary],
+    ] as const) {
+      act(() =>
+        h.callbacks.onPanResponderMove?.(
+          {} as GestureResponderEvent,
+          { dx, dy: 0 } as PanResponderGestureState,
+        ),
+      );
+      const text = screen.getByText(label);
+      expect(text.parentElement).toHaveAttribute("data-background", background);
+      expect(text).toHaveAttribute("data-color", foreground);
+      expect(screen.getByTestId("swipe-icon")).toHaveAttribute("data-color", foreground);
+    }
+  },
+);
 it("commits horizontal swipes once on release and ignores short, vertical and unavailable actions", () => {
   const read = vi.fn(),
     archive = vi.fn();

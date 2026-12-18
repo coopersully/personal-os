@@ -347,36 +347,36 @@ it("freezes ritual fields and open day choices during save, rejects late native 
   expect(h.save.mock.calls[1]?.[1].title).toBe("Submitted ritual");
 });
 
-it.each([
-  "morning",
-  "evening",
-])("configures an absent%s definition from honest native defaults with creation revision0", async (kind) => {
-  h.params = { kind };
-  h.definitions = [];
-  render(<RitualEditorScreen />);
-  expect(screen.getByLabelText("Title")).toHaveValue(kind === "morning" ? "Morning" : "Evening");
-  expect(screen.getByLabelText("Time")).toHaveValue(kind === "morning" ? "08:00" : "20:00");
-  expect(screen.getByLabelText("Enabled")).not.toBeChecked();
-  expect(screen.getByLabelText("Step 1")).toHaveValue("Check in");
-  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "My check-in" } });
-  fireEvent.click(screen.getByText("Save changes"));
-  await waitFor(() => expect(h.back).toHaveBeenCalled());
-  expect(h.save).toHaveBeenCalledWith(
-    "11111111-1111-4111-8111-111111111111",
-    expect.objectContaining({
-      owner: "today",
-      template: kind,
-      trigger: "schedule",
-      windowEnds: "next_ritual",
-      notify: true,
-      liveActivity: true,
-      title: "My check-in",
-      expectedRevision: 0,
-      enabled: false,
-      steps: [expect.objectContaining({ label: "Check in", kind: "checkbox" })],
-    }),
-  );
-});
+it.each(["morning", "evening"])(
+  "configures an absent%s definition from honest native defaults with creation revision0",
+  async (kind) => {
+    h.params = { kind };
+    h.definitions = [];
+    render(<RitualEditorScreen />);
+    expect(screen.getByLabelText("Title")).toHaveValue(kind === "morning" ? "Morning" : "Evening");
+    expect(screen.getByLabelText("Time")).toHaveValue(kind === "morning" ? "08:00" : "20:00");
+    expect(screen.getByLabelText("Enabled")).not.toBeChecked();
+    expect(screen.getByLabelText("Step 1")).toHaveValue("Check in");
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "My check-in" } });
+    fireEvent.click(screen.getByText("Save changes"));
+    await waitFor(() => expect(h.back).toHaveBeenCalled());
+    expect(h.save).toHaveBeenCalledWith(
+      "11111111-1111-4111-8111-111111111111",
+      expect.objectContaining({
+        owner: "today",
+        template: kind,
+        trigger: "schedule",
+        windowEnds: "next_ritual",
+        notify: true,
+        liveActivity: true,
+        title: "My check-in",
+        expectedRevision: 0,
+        enabled: false,
+        steps: [expect.objectContaining({ label: "Check in", kind: "checkbox" })],
+      }),
+    );
+  },
+);
 
 it("retains an unconfigured ritual draft but blocks persistence when Profile timezone is unavailable", () => {
   h.definitions = [];

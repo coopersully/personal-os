@@ -316,22 +316,20 @@ describe.sequential("workspace discovery and account preferences", () => {
     await container?.stop();
   });
 
-  it.each([
-    "calendar",
-    "tasks",
-    "mail",
-    "finances",
-  ] as SearchableWorkspace[])("finds %s records outside the visible view with bounded previews", async (workspace) => {
-    const page = await search.search(
-      userId,
-      workspace,
-      workspaceSearchQuerySchema.parse({ q: "search needle" }),
-    );
-    expect(page.items).toHaveLength(1);
-    expect(page.items[0]?.href).toMatch(/^\/(?!\/)/);
-    expect(page.items[0]?.preview.length).toBeLessThanOrEqual(240);
-    expect(page.items.map((item) => item.title).join()).not.toMatch(/deleted|private|trash/);
-  });
+  it.each(["calendar", "tasks", "mail", "finances"] as SearchableWorkspace[])(
+    "finds %s records outside the visible view with bounded previews",
+    async (workspace) => {
+      const page = await search.search(
+        userId,
+        workspace,
+        workspaceSearchQuerySchema.parse({ q: "search needle" }),
+      );
+      expect(page.items).toHaveLength(1);
+      expect(page.items[0]?.href).toMatch(/^\/(?!\/)/);
+      expect(page.items[0]?.preview.length).toBeLessThanOrEqual(240);
+      expect(page.items.map((item) => item.title).join()).not.toMatch(/deleted|private|trash/);
+    },
+  );
   it("formats deadlines in the owner's planning timezone", async () => {
     await database.db
       .update(users)
@@ -383,18 +381,18 @@ describe.sequential("workspace discovery and account preferences", () => {
     );
     expect(active.items).toEqual([]);
   });
-  it.each([
-    true,
-    false,
-  ])("finds hidden historical events independent of archive inclusion (%s)", async (includeArchived) => {
-    const page = await search.search(
-      userId,
-      "calendar",
-      workspaceSearchQuerySchema.parse({ q: "needle", includeArchived: String(includeArchived) }),
-    );
-    expect(page.items[0]).toMatchObject({ state: "Hidden calendar" });
-    expect(page.items[0]?.href).toContain("date=2020-01-01");
-  });
+  it.each([true, false])(
+    "finds hidden historical events independent of archive inclusion (%s)",
+    async (includeArchived) => {
+      const page = await search.search(
+        userId,
+        "calendar",
+        workspaceSearchQuerySchema.parse({ q: "needle", includeArchived: String(includeArchived) }),
+      );
+      expect(page.items[0]).toMatchObject({ state: "Hidden calendar" });
+      expect(page.items[0]?.href).toContain("date=2020-01-01");
+    },
+  );
   it("respects archived/completed filter and treats wildcard punctuation literally", async () => {
     expect(
       (
@@ -426,45 +424,47 @@ describe.sequential("workspace discovery and account preferences", () => {
     expect(second.nextOffset).toBeNull();
     expect(first.items[0]?.id).not.toBe(second.items[0]?.id);
   });
-  it.each([
-    "calendar",
-    "tasks",
-    "mail",
-    "finances",
-  ] as SearchableWorkspace[])("persists %s preferences without overwriting account defaults", async (workspace) => {
-    expect((await settings.get(userId, workspace)).revision).toBe(0);
-    const context = { principal, requestId: "preferences-test" };
-    const saved = await settings.update(
-      workspace,
-      { expectedRevision: 0, preferences: { includeArchivedInSearch: false } },
-      context,
-    );
-    expect(saved.revision).toBe(1);
-    expect((await settings.get(userId, workspace)).preferences.includeArchivedInSearch).toBe(false);
-    expect((await settings.get(otherId, workspace)).preferences.includeArchivedInSearch).toBe(true);
-    await expect(
-      settings.update(workspace, { expectedRevision: 0, preferences: {} }, context),
-    ).rejects.toMatchObject({ code: "conflict" });
-    const audits = await database.db
-      .select()
-      .from(auditEvents)
-      .where(
-        and(
-          eq(auditEvents.entityType, `${workspace}_workspace_settings`),
-          eq(auditEvents.entityId, userId),
-        ),
+  it.each(["calendar", "tasks", "mail", "finances"] as SearchableWorkspace[])(
+    "persists %s preferences without overwriting account defaults",
+    async (workspace) => {
+      expect((await settings.get(userId, workspace)).revision).toBe(0);
+      const context = { principal, requestId: "preferences-test" };
+      const saved = await settings.update(
+        workspace,
+        { expectedRevision: 0, preferences: { includeArchivedInSearch: false } },
+        context,
       );
-    expect(audits).toHaveLength(1);
-    const table = {
-      calendar: calendarWorkspaceSettings,
-      tasks: tasksWorkspaceSettings,
-      mail: mailWorkspaceSettings,
-      finances: financesWorkspaceSettings,
-    }[workspace];
-    const [persisted] = await database.db.select().from(table).where(eq(table.userId, userId));
-    expect(audits[0]?.before).toBeNull();
-    expect(audits[0]?.after).toEqual(JSON.parse(JSON.stringify(persisted)));
-  });
+      expect(saved.revision).toBe(1);
+      expect((await settings.get(userId, workspace)).preferences.includeArchivedInSearch).toBe(
+        false,
+      );
+      expect((await settings.get(otherId, workspace)).preferences.includeArchivedInSearch).toBe(
+        true,
+      );
+      await expect(
+        settings.update(workspace, { expectedRevision: 0, preferences: {} }, context),
+      ).rejects.toMatchObject({ code: "conflict" });
+      const audits = await database.db
+        .select()
+        .from(auditEvents)
+        .where(
+          and(
+            eq(auditEvents.entityType, `${workspace}_workspace_settings`),
+            eq(auditEvents.entityId, userId),
+          ),
+        );
+      expect(audits).toHaveLength(1);
+      const table = {
+        calendar: calendarWorkspaceSettings,
+        tasks: tasksWorkspaceSettings,
+        mail: mailWorkspaceSettings,
+        finances: financesWorkspaceSettings,
+      }[workspace];
+      const [persisted] = await database.db.select().from(table).where(eq(table.userId, userId));
+      expect(audits[0]?.before).toBeNull();
+      expect(audits[0]?.after).toEqual(JSON.parse(JSON.stringify(persisted)));
+    },
+  );
   it("persists Finance view and grouping with partial updates and workspace isolation", async () => {
     const context = { principal, requestId: "finance-display" };
     const before = await settings.get(userId, "finances");

@@ -3,8 +3,7 @@ import type { TaskList, TaskProject } from "@personal-os/domain";
 export type ContainerMode = "lists" | "projects" | "archive";
 export type ProjectStatus = "active" | "completed" | "cancelled" | "all";
 export type ContainerRow =
-  | { kind: "list"; record: TaskList }
-  | { kind: "project"; record: TaskProject };
+  { kind: "list"; record: TaskList } | { kind: "project"; record: TaskProject };
 
 export const projectStatuses: readonly { value: ProjectStatus; label: string; empty: string }[] = [
   {

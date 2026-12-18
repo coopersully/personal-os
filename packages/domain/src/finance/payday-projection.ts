@@ -1,10 +1,6 @@
 /** A calculation input, never proof that an adapter has established provider evidence. */
 export type PaydayClassification =
-  | "external_income"
-  | "external_expense"
-  | "internal_transfer"
-  | "card_payment"
-  | "unknown";
+  "external_income" | "external_expense" | "internal_transfer" | "card_payment" | "unknown";
 
 type MovementIdentity = {
   id: string;

@@ -272,86 +272,89 @@ describe.sequential("Texting agent lifecycle", () => {
       code: "forbidden",
     });
   });
-  it.each([
-    false,
-    true,
-  ])("keeps in-app replies in the conversation with SMS enabled=%s", async (smsEnabled) => {
-    const f = await fixture(smsEnabled);
-    const message = {
-      id: crypto.randomUUID(),
-      text: "Which email needs a reply?",
-      workspace: "mail" as const,
-    };
-    await f.service.postMessage(f.human, message);
-    if (smsEnabled) {
-      current = new Date(current.getTime() + 1000);
-      await f.inbound("An unrelated SMS");
-    }
-    current = new Date(current.getTime() + 6000);
-    await f.dispatch();
-    const run = (await f.service.status(f.human)).runs[0];
-    if (!run) throw new Error("Missing app run");
-    const invocationId = crypto.randomUUID();
-    const batch = await f.service.claim(f.agent, run.id, { invocationId });
-    expect(batch.messages.map((input) => input.id)).toEqual([message.id]);
-    expect(batch.messages[0]?.workspaces).toEqual(["mail"]);
-    await f.service.checkpoint(f.agent, run.id, {
-      invocationId,
-      annotations: [{ messageId: message.id, workspaces: ["calendar"] }],
-      work: [],
-    });
-    const reply = {
-      invocationId,
-      body: "Your calendar invite needs a reply.",
-      workspaces: ["calendar"],
-      replyToMessageIds: [message.id],
-    };
-    await f.service.reply(f.agent, run.id, reply);
-    await f.service.reply(f.agent, run.id, reply);
-    expect(
-      await database.db.select().from(textMessages).where(eq(textMessages.agentRunId, run.id)),
-    ).toMatchObject([
-      {
-        body: reply.body,
-        status: "delivered",
-        providerSubmittedAt: null,
-        providerMessageSid: null,
-        deliveredAt: now(),
-      },
-    ]);
-    const history = await f.texting.conversation(f.human, "UTC", { limit: 50, workspace: "mail" });
-    expect(history.messages.map((m) => m.text)).toEqual([message.text, reply.body]);
-    expect(f.twilio.sendMessage).not.toHaveBeenCalled();
-    expect((await f.service.status(f.human)).verifiedAt).toBe(now().toISOString());
-    if (smsEnabled) {
+  it.each([false, true])(
+    "keeps in-app replies in the conversation with SMS enabled=%s",
+    async (smsEnabled) => {
+      const f = await fixture(smsEnabled);
+      const message = {
+        id: crypto.randomUUID(),
+        text: "Which email needs a reply?",
+        workspace: "mail" as const,
+      };
+      await f.service.postMessage(f.human, message);
+      if (smsEnabled) {
+        current = new Date(current.getTime() + 1000);
+        await f.inbound("An unrelated SMS");
+      }
+      current = new Date(current.getTime() + 6000);
       await f.dispatch();
-      const sms = (await f.service.status(f.human)).runs.find(
-        (candidate) => candidate.id !== run.id,
-      );
-      if (!sms) throw new Error("Missing SMS run");
-      const smsBatch = await f.service.claim(f.agent, sms.id, { invocationId });
-      expect(smsBatch.messages.map((input) => input.text)).toEqual(["An unrelated SMS"]);
-      const smsMessageId = smsBatch.messages[0]?.id;
-      if (!smsMessageId) throw new Error("Missing SMS input");
-      await f.service.checkpoint(f.agent, sms.id, {
+      const run = (await f.service.status(f.human)).runs[0];
+      if (!run) throw new Error("Missing app run");
+      const invocationId = crypto.randomUUID();
+      const batch = await f.service.claim(f.agent, run.id, { invocationId });
+      expect(batch.messages.map((input) => input.id)).toEqual([message.id]);
+      expect(batch.messages[0]?.workspaces).toEqual(["mail"]);
+      await f.service.checkpoint(f.agent, run.id, {
         invocationId,
+        annotations: [{ messageId: message.id, workspaces: ["calendar"] }],
         work: [],
-        annotations: [{ messageId: smsMessageId, workspaces: [] }],
       });
-      await f.service.reply(f.agent, sms.id, {
+      const reply = {
         invocationId,
-        body: "SMS response",
-        workspaces: [],
-        replyToMessageIds: [smsMessageId],
-      });
-      expect(f.twilio.sendMessage).toHaveBeenCalledTimes(1);
+        body: "Your calendar invite needs a reply.",
+        workspaces: ["calendar"],
+        replyToMessageIds: [message.id],
+      };
+      await f.service.reply(f.agent, run.id, reply);
+      await f.service.reply(f.agent, run.id, reply);
       expect(
-        await database.db.query.textMessages.findFirst({
-          where: eq(textMessages.agentRunId, sms.id),
-        }),
-      ).toMatchObject({ body: "SMS response\nReply STOP to unsubscribe." });
-    }
-  });
+        await database.db.select().from(textMessages).where(eq(textMessages.agentRunId, run.id)),
+      ).toMatchObject([
+        {
+          body: reply.body,
+          status: "delivered",
+          providerSubmittedAt: null,
+          providerMessageSid: null,
+          deliveredAt: now(),
+        },
+      ]);
+      const history = await f.texting.conversation(f.human, "UTC", {
+        limit: 50,
+        workspace: "mail",
+      });
+      expect(history.messages.map((m) => m.text)).toEqual([message.text, reply.body]);
+      expect(f.twilio.sendMessage).not.toHaveBeenCalled();
+      expect((await f.service.status(f.human)).verifiedAt).toBe(now().toISOString());
+      if (smsEnabled) {
+        await f.dispatch();
+        const sms = (await f.service.status(f.human)).runs.find(
+          (candidate) => candidate.id !== run.id,
+        );
+        if (!sms) throw new Error("Missing SMS run");
+        const smsBatch = await f.service.claim(f.agent, sms.id, { invocationId });
+        expect(smsBatch.messages.map((input) => input.text)).toEqual(["An unrelated SMS"]);
+        const smsMessageId = smsBatch.messages[0]?.id;
+        if (!smsMessageId) throw new Error("Missing SMS input");
+        await f.service.checkpoint(f.agent, sms.id, {
+          invocationId,
+          work: [],
+          annotations: [{ messageId: smsMessageId, workspaces: [] }],
+        });
+        await f.service.reply(f.agent, sms.id, {
+          invocationId,
+          body: "SMS response",
+          workspaces: [],
+          replyToMessageIds: [smsMessageId],
+        });
+        expect(f.twilio.sendMessage).toHaveBeenCalledTimes(1);
+        expect(
+          await database.db.query.textMessages.findFirst({
+            where: eq(textMessages.agentRunId, sms.id),
+          }),
+        ).toMatchObject({ body: "SMS response\nReply STOP to unsubscribe." });
+      }
+    },
+  );
   async function runningFixture() {
     const f = await fixture();
     await f.inbound();

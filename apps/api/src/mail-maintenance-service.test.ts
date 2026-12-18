@@ -206,16 +206,19 @@ describe("Mail maintenance orchestration edges", () => {
       "Mail maintenance is blocked by source or provider-effect evidence.",
       "blocked",
     ],
-  ] as const)("settles evidence as %s", async (source, expectedStatus, expectedSummary, verificationStatus) => {
-    const { service } = harness([source]);
-    await expect(
-      service.maintain(userId, { scope: { type: "all_outstanding" } }),
-    ).resolves.toMatchObject({
-      run: { status: expectedStatus },
-      summary: expectedSummary,
-      verification: { status: verificationStatus },
-    });
-  });
+  ] as const)(
+    "settles evidence as %s",
+    async (source, expectedStatus, expectedSummary, verificationStatus) => {
+      const { service } = harness([source]);
+      await expect(
+        service.maintain(userId, { scope: { type: "all_outstanding" } }),
+      ).resolves.toMatchObject({
+        run: { status: expectedStatus },
+        summary: expectedSummary,
+        verification: { status: verificationStatus },
+      });
+    },
+  );
 
   it("describes a partial window pass without promising the status flag", async () => {
     const scope = { end: "2026-08-31", start: "2026-08-01", type: "window" } as const;
@@ -466,13 +469,21 @@ describe("Mail maintenance orchestration edges", () => {
       false,
       "Safe internal failure.",
     ],
-  ])("classifies maintenance failures without leaking internals", async (error, code, recoverable, summary) => {
-    const { service, workspace } = harness([snapshot()], { refreshError: error });
-    await expect(
-      service.maintain(userId, { scope: { type: "all_outstanding" } }),
-    ).resolves.toMatchObject({ summary });
-    expect(workspace.failStep).toHaveBeenCalledWith(
-      expect.objectContaining({ code, recoverable, safeMessage: summary, step: "refresh_sources" }),
-    );
-  });
+  ])(
+    "classifies maintenance failures without leaking internals",
+    async (error, code, recoverable, summary) => {
+      const { service, workspace } = harness([snapshot()], { refreshError: error });
+      await expect(
+        service.maintain(userId, { scope: { type: "all_outstanding" } }),
+      ).resolves.toMatchObject({ summary });
+      expect(workspace.failStep).toHaveBeenCalledWith(
+        expect.objectContaining({
+          code,
+          recoverable,
+          safeMessage: summary,
+          step: "refresh_sources",
+        }),
+      );
+    },
+  );
 });

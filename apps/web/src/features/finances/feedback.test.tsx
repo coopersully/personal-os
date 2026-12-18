@@ -263,47 +263,44 @@ function mockFinanceQueries() {
 }
 
 describe("Finance query recovery", () => {
-  it.each(queryCases)("retries $method in its affected panel after an initial failure", async ({
-    method,
-    route,
-    title,
-  }) => {
-    mockFinanceQueries();
-    const request = vi.mocked(api[method]);
-    request.mockRejectedValueOnce(new Error("private provider details"));
-    querySetup(route);
-    const message = await screen.findByText(title);
-    expect(screen.queryByText("private provider details")).not.toBeInTheDocument();
-    const status = message.closest('[role="region"]');
-    if (!status) throw new Error("Persistent query feedback is missing");
-    await userEvent.click(within(status as HTMLElement).getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(screen.queryByText(title)).not.toBeInTheDocument());
-    expect(request).toHaveBeenCalledTimes(2);
-  });
+  it.each(queryCases)(
+    "retries $method in its affected panel after an initial failure",
+    async ({ method, route, title }) => {
+      mockFinanceQueries();
+      const request = vi.mocked(api[method]);
+      request.mockRejectedValueOnce(new Error("private provider details"));
+      querySetup(route);
+      const message = await screen.findByText(title);
+      expect(screen.queryByText("private provider details")).not.toBeInTheDocument();
+      const status = message.closest('[role="region"]');
+      if (!status) throw new Error("Persistent query feedback is missing");
+      await userEvent.click(
+        within(status as HTMLElement).getByRole("button", { name: "Try again" }),
+      );
+      await waitFor(() => expect(screen.queryByText(title)).not.toBeInTheDocument());
+      expect(request).toHaveBeenCalledTimes(2);
+    },
+  );
 
-  it.each(
-    queryCases.filter(({ method }) => method !== "getPlaidStatus"),
-  )("retains cached $method and exposes background recovery", async ({
-    method,
-    route,
-    title,
-    key,
-  }) => {
-    mockFinanceQueries();
-    const request = vi.mocked(api[method]);
-    request.mockRejectedValueOnce(new Error("private background failure"));
-    const data = queryDefaults[method];
-    const client = querySetup(route, { key, value: data });
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(title, expect.any(Object)));
-    expect(screen.queryByText(title)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Showing the last available update/)).not.toBeInTheDocument();
-    expect(client.getQueryData(key)).toEqual(data);
-    const notice = vi.mocked(toast.error).mock.calls.findLast(([message]) => message === title);
-    const action = notice?.[1]?.action as Action;
-    await act(async () => action.onClick({} as Parameters<Action["onClick"]>[0]));
-    await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
-    expect(request).toHaveBeenCalledTimes(2);
-  });
+  it.each(queryCases.filter(({ method }) => method !== "getPlaidStatus"))(
+    "retains cached $method and exposes background recovery",
+    async ({ method, route, title, key }) => {
+      mockFinanceQueries();
+      const request = vi.mocked(api[method]);
+      request.mockRejectedValueOnce(new Error("private background failure"));
+      const data = queryDefaults[method];
+      const client = querySetup(route, { key, value: data });
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(title, expect.any(Object)));
+      expect(screen.queryByText(title)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Showing the last available update/)).not.toBeInTheDocument();
+      expect(client.getQueryData(key)).toEqual(data);
+      const notice = vi.mocked(toast.error).mock.calls.findLast(([message]) => message === title);
+      const action = notice?.[1]?.action as Action;
+      await act(async () => action.onClick({} as Parameters<Action["onClick"]>[0]));
+      await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+      expect(request).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it("keeps a scoped spending failure visible until its selected-account query recovers", async () => {
     mockFinanceQueries();

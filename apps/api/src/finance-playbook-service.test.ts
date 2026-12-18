@@ -112,35 +112,38 @@ describe("Finance playbook service", () => {
   it.each([
     ["proposed", "watch", "the unapproved 2026-11 proposal"],
     ["incomplete", "not_assessed", null],
-  ] as const)("uses a %s upcoming plan only as a disclosed fallback", async (status, expected, basis) => {
-    const service = createFinancePlaybookService({
-      finances: {
-        getFinanceBudgetStatus: vi.fn(async () => ({
-          planContext: {
-            current: null,
-            previous: null,
-            upcoming: { effectiveFrom: "2026-11", spendingTotal: 4_800, status },
-          },
-        })),
-        getFinancialProfile: vi.fn(async () => ({
-          data: {
-            debts: [],
-            expectedMonthlyTakeHome: 5_000,
-            incomeStability: "stable",
-            insurance: [],
-            jurisdiction: "US",
-            liquidReserves: 1_000,
-            preferences: { emergencyReserveMonths: null },
-            provenance: {},
-          },
-        })),
-        getProfile: vi.fn(async () => null),
-      } as never,
-      now: () => new Date("2026-11-13T12:00:00.000Z"),
-    });
-    const { assessment } = await service.get("11111111-1111-4111-8111-111111111111");
-    const spending = assessment.rubric.find((item) => item.id === "spending_within_income");
-    expect(spending?.status).toBe(expected);
-    if (basis) expect(spending?.detail).toContain(basis);
-  });
+  ] as const)(
+    "uses a %s upcoming plan only as a disclosed fallback",
+    async (status, expected, basis) => {
+      const service = createFinancePlaybookService({
+        finances: {
+          getFinanceBudgetStatus: vi.fn(async () => ({
+            planContext: {
+              current: null,
+              previous: null,
+              upcoming: { effectiveFrom: "2026-11", spendingTotal: 4_800, status },
+            },
+          })),
+          getFinancialProfile: vi.fn(async () => ({
+            data: {
+              debts: [],
+              expectedMonthlyTakeHome: 5_000,
+              incomeStability: "stable",
+              insurance: [],
+              jurisdiction: "US",
+              liquidReserves: 1_000,
+              preferences: { emergencyReserveMonths: null },
+              provenance: {},
+            },
+          })),
+          getProfile: vi.fn(async () => null),
+        } as never,
+        now: () => new Date("2026-11-13T12:00:00.000Z"),
+      });
+      const { assessment } = await service.get("11111111-1111-4111-8111-111111111111");
+      const spending = assessment.rubric.find((item) => item.id === "spending_within_income");
+      expect(spending?.status).toBe(expected);
+      if (basis) expect(spending?.detail).toContain(basis);
+    },
+  );
 });

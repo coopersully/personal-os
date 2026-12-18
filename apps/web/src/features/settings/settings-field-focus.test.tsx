@@ -25,21 +25,24 @@ describe("Settings field destinations", () => {
   it.each([
     ["goals", "goals:target-date", "Add goal", "goal-target-date"],
     ["goals", "goals:context", "Add motive", "motive-detail"],
-  ])("reveals the %s creation form before focusing its searched field", async (section, field, action, target) => {
-    function CreationForm() {
-      const [open, setOpen] = useState(false);
-      return (
-        <>
-          <button type="button" aria-label={action} onClick={() => setOpen(true)}>
-            +
-          </button>
-          {open ? <input id={target} aria-label="Requested field" /> : null}
-        </>
-      );
-    }
-    mount(field, <CreationForm />, section);
-    await waitFor(() => expect(screen.getByLabelText("Requested field")).toHaveFocus());
-  });
+  ])(
+    "reveals the %s creation form before focusing its searched field",
+    async (section, field, action, target) => {
+      function CreationForm() {
+        const [open, setOpen] = useState(false);
+        return (
+          <>
+            <button type="button" aria-label={action} onClick={() => setOpen(true)}>
+              +
+            </button>
+            {open ? <input id={target} aria-label="Requested field" /> : null}
+          </>
+        );
+      }
+      mount(field, <CreationForm />, section);
+      await waitFor(() => expect(screen.getByLabelText("Requested field")).toHaveFocus());
+    },
+  );
 
   it("focuses the matching field without changing its value", async () => {
     mount(

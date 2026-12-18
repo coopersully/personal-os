@@ -18,11 +18,7 @@ export interface GoalScenarioInput {
 }
 
 export type GoalScenarioReason =
-  | "achieved"
-  | "projected"
-  | "nonpositive_contribution"
-  | "progress_unknown"
-  | "beyond_horizon";
+  "achieved" | "projected" | "nonpositive_contribution" | "progress_unknown" | "beyond_horizon";
 
 const MAX_CENTS = 10_000_000_000;
 const PERIODS = 1200;

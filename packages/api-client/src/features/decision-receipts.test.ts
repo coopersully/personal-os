@@ -126,34 +126,37 @@ it.each([
   [[{ ...allocation, treatment: "reimbursable" }], true],
   [[{ ...allocation, categoryId: "other" }], true],
   [[{ ...allocation, amount: 10 }], true],
-] as const)("protects nontrivial allocations across quick decision surfaces %j", async (allocations, protectedBreakdown) => {
-  const row = {
-    ...review,
-    transaction: { ...source, allocations: [...allocations] },
-  } as FinanceReviewCase;
-  const api = {
-    ...reads(),
-    resolveFinanceReview: vi.fn().mockResolvedValue({ applied: true, transaction: source }),
-  };
-  expect(transactionReviewChoice(row).protectedBreakdown).toBe(protectedBreakdown);
-  if (protectedBreakdown) {
-    await expect(applyTransactionReview(api, row)).rejects.toThrow("Refresh");
-    await expect(applyTransactionReview(api, row, { categoryId: "other" })).rejects.toThrow(
-      "Refresh",
-    );
-    expect(api.resolveFinanceReview).not.toHaveBeenCalled();
-  } else {
-    await expect(applyTransactionReview(api, row)).resolves.toEqual(source);
-    expect(api.resolveFinanceReview).toHaveBeenCalledExactlyOnceWith(
-      "r",
-      expect.objectContaining({
-        action: "approve",
-        expectedEditRevision: "e".repeat(64),
-        expectedTransactionUpdatedAt: "v3",
-      }),
-    );
-  }
-});
+] as const)(
+  "protects nontrivial allocations across quick decision surfaces %j",
+  async (allocations, protectedBreakdown) => {
+    const row = {
+      ...review,
+      transaction: { ...source, allocations: [...allocations] },
+    } as FinanceReviewCase;
+    const api = {
+      ...reads(),
+      resolveFinanceReview: vi.fn().mockResolvedValue({ applied: true, transaction: source }),
+    };
+    expect(transactionReviewChoice(row).protectedBreakdown).toBe(protectedBreakdown);
+    if (protectedBreakdown) {
+      await expect(applyTransactionReview(api, row)).rejects.toThrow("Refresh");
+      await expect(applyTransactionReview(api, row, { categoryId: "other" })).rejects.toThrow(
+        "Refresh",
+      );
+      expect(api.resolveFinanceReview).not.toHaveBeenCalled();
+    } else {
+      await expect(applyTransactionReview(api, row)).resolves.toEqual(source);
+      expect(api.resolveFinanceReview).toHaveBeenCalledExactlyOnceWith(
+        "r",
+        expect.objectContaining({
+          action: "approve",
+          expectedEditRevision: "e".repeat(64),
+          expectedTransactionUpdatedAt: "v3",
+        }),
+      );
+    }
+  },
+);
 
 it("refuses uncertain transfer corrections, retired reviews and empty categories before sending", async () => {
   const api = { ...reads(), resolveFinanceReview: vi.fn() };
@@ -228,13 +231,16 @@ it.each([
   [resolved, { ...updated, id: "wrong" }],
   [resolved, { ...updated, categoryId: "wrong" }],
   [resolved, { ...updated, direction: "transfer" }],
-] as const)("leaves an ambiguous write unconfirmed without retrying %j %j", async (history, saved) => {
-  const api = lostResponse(history, saved);
-  await expect(applyTransactionReview(api, review, { categoryId: "other" })).rejects.toThrow(
-    "confirm",
-  );
-  expect(api.resolveFinanceReview).toHaveBeenCalledOnce();
-});
+] as const)(
+  "leaves an ambiguous write unconfirmed without retrying %j %j",
+  async (history, saved) => {
+    const api = lostResponse(history, saved);
+    await expect(applyTransactionReview(api, review, { categoryId: "other" })).rejects.toThrow(
+      "confirm",
+    );
+    expect(api.resolveFinanceReview).toHaveBeenCalledOnce();
+  },
+);
 it("does not treat unavailable history as a receipt", async () => {
   const api = lostResponse(resolved, updated);
   api.getFinanceReviewHistoryItem.mockRejectedValue(Error("offline"));

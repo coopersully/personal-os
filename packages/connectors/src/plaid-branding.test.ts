@@ -107,21 +107,20 @@ it("rejects oversized decoded PNG dimensions independently of other metadata", a
   expect(result).toMatchObject({ logo: null, primaryColor: "#004466" });
 });
 
-it.each([
-  null,
-  {},
-  undefined,
-])("keeps financial snapshots when optional institution metadata is absent: %j", async (item) => {
-  const account = {
-    account_id: "a",
-    balances: { current: 12, iso_currency_code: "USD" },
-    name: "Card",
-    official_name: null,
-    type: "credit",
-    subtype: "credit card",
-    mask: "1234",
-  };
-  expect(await connector({ accounts: [account], item }).getAccounts("access")).toEqual([
-    expect.objectContaining({ accountId: "a", balanceCurrent: 12, institutionId: null }),
-  ]);
-});
+it.each([null, {}, undefined])(
+  "keeps financial snapshots when optional institution metadata is absent: %j",
+  async (item) => {
+    const account = {
+      account_id: "a",
+      balances: { current: 12, iso_currency_code: "USD" },
+      name: "Card",
+      official_name: null,
+      type: "credit",
+      subtype: "credit card",
+      mask: "1234",
+    };
+    expect(await connector({ accounts: [account], item }).getAccounts("access")).toEqual([
+      expect.objectContaining({ accountId: "a", balanceCurrent: 12, institutionId: null }),
+    ]);
+  },
+);

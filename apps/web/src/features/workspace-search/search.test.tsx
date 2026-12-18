@@ -247,71 +247,71 @@ it("opens compact Mac search with Command-F and returns to its visible trigger o
   }
 });
 
-it.each([
-  true,
-  false,
-])("preserves mobile-to-desktop search focus only when the input owned it (focused=%s)", async (focused) => {
-  const originalWidth = window.innerWidth;
-  const media = new EventTarget();
-  vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
-    matches: window.innerWidth < 768,
-    media: query,
-    onchange: null,
-    addListener: vi.fn(),
-    removeListener: vi.fn(),
-    addEventListener: media.addEventListener.bind(media),
-    removeEventListener: media.removeEventListener.bind(media),
-    dispatchEvent: media.dispatchEvent.bind(media),
-  }));
-  Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
-  const outside = document.createElement("button");
-  outside.textContent = "Keep keyboard focus";
-  document.body.append(outside);
-  try {
-    renderSearch("tasks");
-    const mobile = await screen.findByRole("combobox", { name: "Search Tasks" });
-    await waitFor(() => expect(mobile).toHaveFocus());
-    fireEvent.change(mobile, { target: { value: "reviews" } });
-    act(() => {
-      if (!focused) outside.focus();
-      expect(focused ? mobile : outside).toHaveFocus();
-      Object.defineProperty(window, "innerWidth", { configurable: true, value: 1100 });
-      media.dispatchEvent(new Event("change"));
-    });
-    const desktop = screen.getByRole("combobox", { name: "Search Tasks" });
-    expect(desktop).not.toBe(mobile);
-    expect(desktop).toHaveValue("reviews");
-    await waitFor(() => expect(focused ? desktop : outside).toHaveFocus());
-  } finally {
-    outside.remove();
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
-  }
-});
+it.each([true, false])(
+  "preserves mobile-to-desktop search focus only when the input owned it (focused=%s)",
+  async (focused) => {
+    const originalWidth = window.innerWidth;
+    const media = new EventTarget();
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      matches: window.innerWidth < 768,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: media.addEventListener.bind(media),
+      removeEventListener: media.removeEventListener.bind(media),
+      dispatchEvent: media.dispatchEvent.bind(media),
+    }));
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    const outside = document.createElement("button");
+    outside.textContent = "Keep keyboard focus";
+    document.body.append(outside);
+    try {
+      renderSearch("tasks");
+      const mobile = await screen.findByRole("combobox", { name: "Search Tasks" });
+      await waitFor(() => expect(mobile).toHaveFocus());
+      fireEvent.change(mobile, { target: { value: "reviews" } });
+      act(() => {
+        if (!focused) outside.focus();
+        expect(focused ? mobile : outside).toHaveFocus();
+        Object.defineProperty(window, "innerWidth", { configurable: true, value: 1100 });
+        media.dispatchEvent(new Event("change"));
+      });
+      const desktop = screen.getByRole("combobox", { name: "Search Tasks" });
+      expect(desktop).not.toBe(mobile);
+      expect(desktop).toHaveValue("reviews");
+      await waitFor(() => expect(focused ? desktop : outside).toHaveFocus());
+    } finally {
+      outside.remove();
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
+    }
+  },
+);
 
-it.each([
-  "n",
-  "i",
-])("does not select results when typing %s on a closed compact trigger", async (key) => {
-  const originalWidth = window.innerWidth;
-  Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
-  try {
-    const user = userEvent.setup();
-    const onAction = renderSearch("tasks");
-    const trigger = screen.getByRole("button", { name: "Search Tasks" });
-    await screen.findByRole("option", { name: /New task/ });
-    await user.keyboard("{Escape}");
-    await waitFor(() => expect(trigger).toHaveFocus());
-    await user.keyboard(key);
-    expect(onAction).not.toHaveBeenCalled();
-    expect(screen.getByLabelText("Current route")).toHaveTextContent("/tasks?view=week");
-    expect(trigger).toHaveAttribute("aria-expanded", "false");
-    await user.keyboard("{Enter}");
-    await user.click(await screen.findByRole("option", { name: /New task/ }));
-    expect(onAction).toHaveBeenCalledExactlyOnceWith("new-task");
-  } finally {
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
-  }
-});
+it.each(["n", "i"])(
+  "does not select results when typing %s on a closed compact trigger",
+  async (key) => {
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    try {
+      const user = userEvent.setup();
+      const onAction = renderSearch("tasks");
+      const trigger = screen.getByRole("button", { name: "Search Tasks" });
+      await screen.findByRole("option", { name: /New task/ });
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(trigger).toHaveFocus());
+      await user.keyboard(key);
+      expect(onAction).not.toHaveBeenCalled();
+      expect(screen.getByLabelText("Current route")).toHaveTextContent("/tasks?view=week");
+      expect(trigger).toHaveAttribute("aria-expanded", "false");
+      await user.keyboard("{Enter}");
+      await user.click(await screen.findByRole("option", { name: /New task/ }));
+      expect(onAction).toHaveBeenCalledExactlyOnceWith("new-task");
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
+    }
+  },
+);
 
 it("filters discovery without changing the page and paginates server results", async () => {
   vi.mocked(api.searchWorkspace).mockResolvedValue({
@@ -342,19 +342,17 @@ it("filters discovery without changing the page and paginates server results", a
   expect(screen.getByLabelText("Current route")).toHaveTextContent("/mail?view=week");
 });
 
-it.each([
-  "calendar",
-  "tasks",
-  "mail",
-  "finances",
-] as const)("keeps %s search icon-only while retaining its accessible name", (workspace) => {
-  renderSearch(workspace);
-  const input = screen.getByRole("combobox", { name: /^Search / });
-  expect(input).toHaveAttribute("placeholder", "");
-  expect(
-    screen.queryByRole("button", { name: input.getAttribute("aria-label") ?? "" }),
-  ).not.toBeInTheDocument();
-});
+it.each(["calendar", "tasks", "mail", "finances"] as const)(
+  "keeps %s search icon-only while retaining its accessible name",
+  (workspace) => {
+    renderSearch(workspace);
+    const input = screen.getByRole("combobox", { name: /^Search / });
+    expect(input).toHaveAttribute("placeholder", "");
+    expect(
+      screen.queryByRole("button", { name: input.getAttribute("aria-label") ?? "" }),
+    ).not.toBeInTheDocument();
+  },
+);
 
 it.each([
   ["calendar", "Search events or enter a date"],

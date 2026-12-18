@@ -52,13 +52,14 @@ describe("Claude accepted-answer subscription transport", () => {
       }),
     );
   });
-  it.each([
-    400, 401, 403, 404, 429,
-  ])("retains definite rejection status %i without retry", async (status) => {
-    const f = fixture(new Response("PRIVATE PROVIDER BODY", { status }));
-    expect(await f.adapter.invoke(input)).toEqual({ state: "rejected", status });
-    expect(f.fetch).toHaveBeenCalledTimes(1);
-  });
+  it.each([400, 401, 403, 404, 429])(
+    "retains definite rejection status %i without retry",
+    async (status) => {
+      const f = fixture(new Response("PRIVATE PROVIDER BODY", { status }));
+      expect(await f.adapter.invoke(input)).toEqual({ state: "rejected", status });
+      expect(f.fetch).toHaveBeenCalledTimes(1);
+    },
+  );
   it.each([301, 408, 500, 503])("keeps unsupported status %i uncertain", async (status) => {
     const f = fixture(new Response("PRIVATE PROVIDER BODY", { status }));
     expect(await f.adapter.invoke(input)).toEqual({

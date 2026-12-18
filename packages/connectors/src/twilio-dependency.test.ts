@@ -13,16 +13,16 @@ const qs = sdkRequire("qs") as {
 };
 
 describe("Twilio runtime dependency boundary", () => {
-  it.each([
-    false,
-    true,
-  ])("serializes hostile comma-array values safely (encodeValuesOnly=%s)", (encodeValuesOnly) => {
-    const values = [{ toString: "not callable" }, Object.assign(Object.create(null), { b: "c" })];
-    for (const value of values) {
-      const encoded = qs.stringify({ a: [value] }, { arrayFormat: "comma", encodeValuesOnly });
-      expect(new URLSearchParams(encoded).get("a")).toBe("[object Object]");
-    }
-  });
+  it.each([false, true])(
+    "serializes hostile comma-array values safely (encodeValuesOnly=%s)",
+    (encodeValuesOnly) => {
+      const values = [{ toString: "not callable" }, Object.assign(Object.create(null), { b: "c" })];
+      for (const value of values) {
+        const encoded = qs.stringify({ a: [value] }, { arrayFormat: "comma", encodeValuesOnly });
+        expect(new URLSearchParams(encoded).get("a")).toBe("[object Object]");
+      }
+    },
+  );
 
   it("keeps the real SDK's repeated form fields and Unicode intact over loopback HTTP", async () => {
     let received = "";

@@ -63,15 +63,14 @@ it("moves iPhone page content horizontally inside the persistent shell", () => {
   expect(motion.region).toHaveBeenCalledWith("progress", 24, "x");
   expect(screen.getByTestId("stack")).toBeVisible();
 });
-it.each([
-  Tasks,
-  Mail,
-  Finances,
-])("uses shared chrome without nested headers or competing web stack animations", (Layout) => {
-  render(<Layout />);
-  expect(screen.getByTestId("stack")).toHaveAttribute("data-header", "false");
-  expect(screen.getByTestId("stack")).toHaveAttribute("data-animation", "none");
-});
+it.each([Tasks, Mail, Finances])(
+  "uses shared chrome without nested headers or competing web stack animations",
+  (Layout) => {
+    render(<Layout />);
+    expect(screen.getByTestId("stack")).toHaveAttribute("data-header", "false");
+    expect(screen.getByTestId("stack")).toHaveAttribute("data-animation", "none");
+  },
+);
 it("asks for a Finance sync when the Finances workspace opens", () => {
   render(<Finances />);
   expect(openSync).toHaveBeenCalled();

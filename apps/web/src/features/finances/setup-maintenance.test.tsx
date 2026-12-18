@@ -78,27 +78,27 @@ it.each([
   expect(screen.getByRole("button", { name: "Start initial maintenance" })).toBeDisabled();
   expect(api.maintainFinances).not.toHaveBeenCalled();
 });
-it.each([
-  "awaiting_approval",
-  "completed_with_questions",
-] as const)("routes %s to Review and resumes the same run", async (status) => {
-  api.maintainFinances.mockResolvedValue(response(run(status)));
-  const client = mount();
-  client.setQueryData(["finance-setup"], {});
-  client.setQueryData(["mail"], {});
-  fireEvent.click(screen.getByRole("button", { name: "Start initial maintenance" }));
-  expect(await screen.findByRole("link", { name: "Answer in Review" })).toHaveAttribute(
-    "href",
-    "/finances?review=open",
-  );
-  expect(screen.getByText("One account is still stale.")).toBeVisible();
-  expect(client.getQueryState(["finance-setup"])?.isInvalidated).toBe(true);
-  expect(client.getQueryState(["mail"])?.isInvalidated).toBe(false);
-  fireEvent.click(screen.getByRole("button", { name: "Check maintenance progress" }));
-  await waitFor(() =>
-    expect(api.maintainFinances).toHaveBeenLastCalledWith({ operation: "resume", runId: id }),
-  );
-});
+it.each(["awaiting_approval", "completed_with_questions"] as const)(
+  "routes %s to Review and resumes the same run",
+  async (status) => {
+    api.maintainFinances.mockResolvedValue(response(run(status)));
+    const client = mount();
+    client.setQueryData(["finance-setup"], {});
+    client.setQueryData(["mail"], {});
+    fireEvent.click(screen.getByRole("button", { name: "Start initial maintenance" }));
+    expect(await screen.findByRole("link", { name: "Answer in Review" })).toHaveAttribute(
+      "href",
+      "/finances?review=open",
+    );
+    expect(screen.getByText("One account is still stale.")).toBeVisible();
+    expect(client.getQueryState(["finance-setup"])?.isInvalidated).toBe(true);
+    expect(client.getQueryState(["mail"])?.isInvalidated).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Check maintenance progress" }));
+    await waitFor(() =>
+      expect(api.maintainFinances).toHaveBeenLastCalledWith({ operation: "resume", runId: id }),
+    );
+  },
+);
 it("shows the ledger challenge reason and connected-agent route", async () => {
   api.maintainFinances.mockResolvedValue(
     response({

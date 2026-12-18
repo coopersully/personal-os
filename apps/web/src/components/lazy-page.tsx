@@ -23,6 +23,7 @@ type Loader<P> = () => Promise<ComponentType<P>>;
 export function lazyPage<P extends object>(load: Loader<P>, compact = false): ComponentType<P> {
   const create = () => lazy(() => load().then((component) => ({ default: component })));
   let body: LazyExoticComponent<ComponentType<P>> = create();
+  // biome-ignore lint/correctness/noComponentHookFactories: lazyPage runs once at module scope, like React.lazy, so each page keeps one stable component.
   function LazyPage(props: P) {
     return (
       <PageChunkBoundary

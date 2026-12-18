@@ -109,33 +109,36 @@ afterEach(async () => {
 it.each([
   ["2026-10-26T00:15:00Z", "week", "2026-10-19", "2026-10-25"],
   ["2026-11-01T00:15:00Z", "month", "2026-10-01", "2026-10-31"],
-])("waits for the planning timezone at %s before requesting %s history", async (now, period, dateFrom, dateTo) => {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(new Date(now));
-  let resolveProfile!: (profile: { planningTimezone: string }) => void;
-  mocks.profile.mockReturnValue(
-    new Promise((resolve) => {
-      resolveProfile = resolve;
-    }),
-  );
-  mount(<RitualHistory />);
-  if (period === "month") {
-    fireEvent.click(screen.getByRole("button", { name: "Filters" }));
-    fireEvent.keyDown(screen.getByRole("button", { name: /^Period:/ }), { key: "ArrowDown" });
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "This Month" }));
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
-  }
-  expect(screen.getByRole("status", { name: "Loading ritual history" })).toBeInTheDocument();
-  expect(mocks.history).not.toHaveBeenCalled();
-  await act(async () => resolveProfile({ planningTimezone: "America/New_York" }));
-  await screen.findByRole("button", { name: /Good morning/ });
-  expect(mocks.history).toHaveBeenCalledExactlyOnceWith(undefined, {
-    dateFrom,
-    dateTo,
-    sort: "newest",
-    limit: 10,
-  });
-});
+])(
+  "waits for the planning timezone at %s before requesting %s history",
+  async (now, period, dateFrom, dateTo) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(now));
+    let resolveProfile!: (profile: { planningTimezone: string }) => void;
+    mocks.profile.mockReturnValue(
+      new Promise((resolve) => {
+        resolveProfile = resolve;
+      }),
+    );
+    mount(<RitualHistory />);
+    if (period === "month") {
+      fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+      fireEvent.keyDown(screen.getByRole("button", { name: /^Period:/ }), { key: "ArrowDown" });
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "This Month" }));
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    }
+    expect(screen.getByRole("status", { name: "Loading ritual history" })).toBeInTheDocument();
+    expect(mocks.history).not.toHaveBeenCalled();
+    await act(async () => resolveProfile({ planningTimezone: "America/New_York" }));
+    await screen.findByRole("button", { name: /Good morning/ });
+    expect(mocks.history).toHaveBeenCalledExactlyOnceWith(undefined, {
+      dateFrom,
+      dateTo,
+      sort: "newest",
+      limit: 10,
+    });
+  },
+);
 
 it("retries the missing planning profile before querying history", async () => {
   mocks.profile.mockRejectedValueOnce(new Error("private profile detail"));

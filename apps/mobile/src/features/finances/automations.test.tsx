@@ -392,16 +392,16 @@ it("announces a confirmed write without waiting for the list to be read again", 
   expect(h.success).toHaveBeenCalledTimes(1);
 });
 
-it.each([
-  "cancelled",
-  "revoked",
-] as const)("offers nothing to change on a %s registration", async (state) => {
-  await list(status(state));
-  expect(screen.queryByRole("button", { name: /^Rename/ })).toBeNull();
-  expect(screen.queryByRole("button", { name: /^Cancel setup/ })).toBeNull();
-  expect(screen.queryByRole("button", { name: /^Remove registration/ })).toBeNull();
-  expect(screen.queryByRole("button", { name: /^Enter host automation ID/ })).toBeNull();
-});
+it.each(["cancelled", "revoked"] as const)(
+  "offers nothing to change on a %s registration",
+  async (state) => {
+    await list(status(state));
+    expect(screen.queryByRole("button", { name: /^Rename/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Cancel setup/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Remove registration/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Enter host automation ID/ })).toBeNull();
+  },
+);
 
 // Cancel and remove
 
@@ -427,37 +427,37 @@ it("cancels only a registration that is still being set up, after a confirmation
   expectNoInlineResult();
 });
 
-it.each([
-  "active",
-  "paused",
-] as const)("removes a %s registration after a destructive confirmation", async (state) => {
-  await list(status(state));
-  expect(screen.queryByRole("button", { name: /^Cancel setup/ })).toBeNull();
-  press("Remove registration of Morning check");
-  const [title, , buttons] = h.alert.mock.calls.at(-1) as [
-    string,
-    string,
-    { text: string; style?: string }[],
-  ];
-  expect(title).toBe("Remove this registration?");
-  expect(buttons.find((item) => item.text === "Remove registration")?.style).toBe("destructive");
-  expect(h.api.revokeAutomationHostSchedule).not.toHaveBeenCalled();
-  h.api.revokeAutomationHostSchedule.mockResolvedValue(status("revoked"));
-  h.api.listAutomationHostSchedules.mockResolvedValue([status("revoked")]);
-  confirm("Remove registration");
-  await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith(
-      "Registration removed. Stop the external job in its host.",
-      expect.any(Object),
-    ),
-  );
-  expect(h.api.revokeAutomationHostSchedule).toHaveBeenCalledExactlyOnceWith(SCHEDULE, {
-    expectedVersion: 4,
-    expectedState: state,
-  });
-  expect(rowValue("State")).toBe("Revoked");
-  expectNoInlineResult();
-});
+it.each(["active", "paused"] as const)(
+  "removes a %s registration after a destructive confirmation",
+  async (state) => {
+    await list(status(state));
+    expect(screen.queryByRole("button", { name: /^Cancel setup/ })).toBeNull();
+    press("Remove registration of Morning check");
+    const [title, , buttons] = h.alert.mock.calls.at(-1) as [
+      string,
+      string,
+      { text: string; style?: string }[],
+    ];
+    expect(title).toBe("Remove this registration?");
+    expect(buttons.find((item) => item.text === "Remove registration")?.style).toBe("destructive");
+    expect(h.api.revokeAutomationHostSchedule).not.toHaveBeenCalled();
+    h.api.revokeAutomationHostSchedule.mockResolvedValue(status("revoked"));
+    h.api.listAutomationHostSchedules.mockResolvedValue([status("revoked")]);
+    confirm("Remove registration");
+    await waitFor(() =>
+      expect(h.success).toHaveBeenCalledWith(
+        "Registration removed. Stop the external job in its host.",
+        expect.any(Object),
+      ),
+    );
+    expect(h.api.revokeAutomationHostSchedule).toHaveBeenCalledExactlyOnceWith(SCHEDULE, {
+      expectedVersion: 4,
+      expectedState: state,
+    });
+    expect(rowValue("State")).toBe("Revoked");
+    expectNoInlineResult();
+  },
+);
 
 // Bind
 

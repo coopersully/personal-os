@@ -1594,10 +1594,8 @@
 }
 
 /* Header and footer sit on the same edges as the page's tiles. */
-.public-site:is(:has(.public-landing), :has(.public-editorial)) > :is(
-    .public-header,
-    .public-footer
-  )
+.public-site:is(:has(.public-landing), :has(.public-editorial))
+  > :is(.public-header, .public-footer)
   > div {
   max-width: calc(80rem + 2 * var(--site-gutter));
   padding-inline: var(--site-gutter);

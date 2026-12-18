@@ -117,32 +117,32 @@ describe("bounded Plaid historical evidence", () => {
     { item: { item_id: "item-1", billed_products: [] } },
     { item: { item_id: "item-1", products: ["transactions"] } },
     { ...initializedHistoryItem, status: { transactions: { last_successful_update: null } } },
-  ])("does not initialize Transactions when prior Item/initialization evidence is unavailable", async (item) => {
-    const { connector, requests } = historyConnector([], item);
-    const result = await historyRead(connector)(historyInput);
-    expect(requests.map((r) => r.path)).toEqual(["/item/get"]);
-    expect(result.coverage.state).toBe("unavailable");
-    expect(result.entries[0]?.status).toBe("unobserved");
-  });
+  ])(
+    "does not initialize Transactions when prior Item/initialization evidence is unavailable",
+    async (item) => {
+      const { connector, requests } = historyConnector([], item);
+      const result = await historyRead(connector)(historyInput);
+      expect(requests.map((r) => r.path)).toEqual(["/item/get"]);
+      expect(result.coverage.state).toBe("unavailable");
+      expect(result.entries[0]?.status).toBe("unobserved");
+    },
+  );
 
-  it.each([
-    undefined,
-    null,
-    "usd",
-    "ZZZ",
-    "XXX",
-  ])("holds missing or invalid explicit currency %s without account defaults", async (currency) => {
-    const { connector } = historyConnector([
-      historyPage([{ ...historyTransaction(), iso_currency_code: currency }]),
-    ]);
-    const result = await historyRead(connector)(historyInput);
-    expect(result.entries[0]).toMatchObject({
-      status: "invalid_currency",
-      sourceAmount: -12.5,
-      currencyCode: null,
-      normalizedAmount: null,
-    });
-  });
+  it.each([undefined, null, "usd", "ZZZ", "XXX"])(
+    "holds missing or invalid explicit currency %s without account defaults",
+    async (currency) => {
+      const { connector } = historyConnector([
+        historyPage([{ ...historyTransaction(), iso_currency_code: currency }]),
+      ]);
+      const result = await historyRead(connector)(historyInput);
+      expect(result.entries[0]).toMatchObject({
+        status: "invalid_currency",
+        sourceAmount: -12.5,
+        currencyCode: null,
+        normalizedAmount: null,
+      });
+    },
+  );
 
   it("does not echo unknown target fields into evidence", async () => {
     const { connector } = historyConnector([historyPage()]);
@@ -386,40 +386,40 @@ describe("bounded Plaid historical evidence", () => {
     }
   });
 
-  it.each([
-    "caller",
-    "deadline",
-  ] as const)("aborts a hanging response body within the aggregate budget (%s)", async (cause) => {
-    vi.useFakeTimers();
-    try {
-      let cancelled = false;
-      const abort = new AbortController();
-      const connector = createPlaidConnector({
-        clientId: "client",
-        secret: "secret",
-        environment: "sandbox",
-        fetch: async () =>
-          new Response(
-            new ReadableStream({
-              cancel() {
-                cancelled = true;
-              },
-            }),
-          ),
-      });
-      const pending = historyRead(connector)({ ...historyInput, signal: abort.signal });
-      await vi.advanceTimersByTimeAsync(0);
-      if (cause === "caller") abort.abort();
-      else await vi.advanceTimersByTimeAsync(15_000);
-      expect((await pending).coverage).toMatchObject({
-        state: "unavailable",
-        reason: cause === "caller" ? "aborted" : "deadline",
-      });
-      expect(cancelled).toBe(true);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+  it.each(["caller", "deadline"] as const)(
+    "aborts a hanging response body within the aggregate budget (%s)",
+    async (cause) => {
+      vi.useFakeTimers();
+      try {
+        let cancelled = false;
+        const abort = new AbortController();
+        const connector = createPlaidConnector({
+          clientId: "client",
+          secret: "secret",
+          environment: "sandbox",
+          fetch: async () =>
+            new Response(
+              new ReadableStream({
+                cancel() {
+                  cancelled = true;
+                },
+              }),
+            ),
+        });
+        const pending = historyRead(connector)({ ...historyInput, signal: abort.signal });
+        await vi.advanceTimersByTimeAsync(0);
+        if (cause === "caller") abort.abort();
+        else await vi.advanceTimersByTimeAsync(15_000);
+        expect((await pending).coverage).toMatchObject({
+          state: "unavailable",
+          reason: cause === "caller" ? "aborted" : "deadline",
+        });
+        expect(cancelled).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 });
 
 const linkInput = {
@@ -809,41 +809,41 @@ describe("Plaid connector", () => {
     expect(requests).toEqual(["/item/get", "/accounts/get"]);
   });
 
-  it.each([
-    undefined,
-    null,
-  ])("normalizes absent identity metadata (%s) to null", async (metadata) => {
-    const plaid = createPlaidConnector({
-      clientId: "client",
-      environment: "sandbox",
-      fetch: async () =>
-        Response.json({
-          item: { item_id: "item-1", institution_id: metadata },
-          accounts: [
-            {
-              account_id: "account-1",
-              balances: { current: null },
-              mask: metadata,
-              name: "Checking",
-              official_name: null,
-              persistent_account_id: metadata,
-              subtype: null,
-              type: "depository",
-            },
-          ],
-        }),
-      secret: "secret",
-    });
+  it.each([undefined, null])(
+    "normalizes absent identity metadata (%s) to null",
+    async (metadata) => {
+      const plaid = createPlaidConnector({
+        clientId: "client",
+        environment: "sandbox",
+        fetch: async () =>
+          Response.json({
+            item: { item_id: "item-1", institution_id: metadata },
+            accounts: [
+              {
+                account_id: "account-1",
+                balances: { current: null },
+                mask: metadata,
+                name: "Checking",
+                official_name: null,
+                persistent_account_id: metadata,
+                subtype: null,
+                type: "depository",
+              },
+            ],
+          }),
+        secret: "secret",
+      });
 
-    await expect(plaid.getItem("access-token")).resolves.toMatchObject({ institutionId: null });
-    await expect(plaid.getAccounts("access-token")).resolves.toMatchObject([
-      {
-        institutionId: null,
-        mask: null,
-        persistentAccountId: null,
-      },
-    ]);
-  });
+      await expect(plaid.getItem("access-token")).resolves.toMatchObject({ institutionId: null });
+      await expect(plaid.getAccounts("access-token")).resolves.toMatchObject([
+        {
+          institutionId: null,
+          mask: null,
+          persistentAccountId: null,
+        },
+      ]);
+    },
+  );
 
   it.each([
     ["mask", 42],

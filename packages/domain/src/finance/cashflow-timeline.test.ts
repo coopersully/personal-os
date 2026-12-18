@@ -67,21 +67,19 @@ describe("next expected Finance schedule", () => {
     });
     expect(view.projection).toEqual({ state: "unavailable", reason: "balance_basis_unavailable" });
   });
-  it.each([
-    "2028-02-29",
-    "2026-02-28",
-    "2026-01-31",
-    "2026-03-08",
-  ])("keeps date-only %s unchanged across timezone and cadence boundaries", (date) => {
-    const result = projectFinanceCashflowSchedule({
-      ...input,
-      from: date,
-      to: date,
-      timezone: "Pacific/Honolulu",
-      income: [{ ...income, nextExpectedDate: date }],
-    });
-    expect(result.dated.map((i) => i.date)).toEqual([date]);
-  });
+  it.each(["2028-02-29", "2026-02-28", "2026-01-31", "2026-03-08"])(
+    "keeps date-only %s unchanged across timezone and cadence boundaries",
+    (date) => {
+      const result = projectFinanceCashflowSchedule({
+        ...input,
+        from: date,
+        to: date,
+        timezone: "Pacific/Honolulu",
+        income: [{ ...income, nextExpectedDate: date }],
+      });
+      expect(result.dated.map((i) => i.date)).toEqual([date]);
+    },
+  );
   it("uses planning timezone for today and thirty local dates across DST", () => {
     expect(cashflowScheduleRange("2026-03-08T03:00:00Z", "America/New_York")).toEqual({
       from: "2026-03-07",

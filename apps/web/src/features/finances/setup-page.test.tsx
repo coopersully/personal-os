@@ -630,36 +630,32 @@ it("prepares a budget only after an explicit action and refreshes saved configur
   expect(await screen.findByText("Review before approval")).toBeVisible();
   await waitFor(() => expect(api.getFinanceConfiguration).toHaveBeenCalledTimes(2));
 });
-it.each([
-  "all",
-  "profile",
-  "income",
-  "accounts",
-  "execution",
-  "budget",
-] as const)("retries unavailable %s configuration without creating a budget", async (part) => {
-  if (part === "all") api.getFinanceConfiguration.mockRejectedValueOnce(new Error("Offline"));
-  else
-    api.getFinanceConfiguration.mockResolvedValueOnce({
-      ...configuration(),
-      [part]: { state: "unavailable" },
-    });
-  const section =
-    part === "accounts" || part === "execution"
-      ? "accounts"
-      : part === "budget"
-        ? "budget"
-        : "profile";
-  show(`/finances/setup?section=${section}`);
-  const user = userEvent.setup();
-  const retry = (await screen.findAllByRole("button", { name: "Retry" }))[0];
-  if (!retry) throw new Error("Missing recovery action");
-  await user.click(retry);
-  await waitFor(() =>
-    expect(api.getFinanceConfiguration.mock.calls.length).toBeGreaterThanOrEqual(2),
-  );
-  expect(api.setupFinances).not.toHaveBeenCalled();
-});
+it.each(["all", "profile", "income", "accounts", "execution", "budget"] as const)(
+  "retries unavailable %s configuration without creating a budget",
+  async (part) => {
+    if (part === "all") api.getFinanceConfiguration.mockRejectedValueOnce(new Error("Offline"));
+    else
+      api.getFinanceConfiguration.mockResolvedValueOnce({
+        ...configuration(),
+        [part]: { state: "unavailable" },
+      });
+    const section =
+      part === "accounts" || part === "execution"
+        ? "accounts"
+        : part === "budget"
+          ? "budget"
+          : "profile";
+    show(`/finances/setup?section=${section}`);
+    const user = userEvent.setup();
+    const retry = (await screen.findAllByRole("button", { name: "Retry" }))[0];
+    if (!retry) throw new Error("Missing recovery action");
+    await user.click(retry);
+    await waitFor(() =>
+      expect(api.getFinanceConfiguration.mock.calls.length).toBeGreaterThanOrEqual(2),
+    );
+    expect(api.setupFinances).not.toHaveBeenCalled();
+  },
+);
 it("renders account connection states and links an existing budget", async () => {
   const config = configuration();
   if (config.accounts.state !== "loaded") throw new Error("Missing fixture");
@@ -705,27 +701,27 @@ it("retries a rejected payroll change without losing the draft", async () => {
     expect.objectContaining({ expectedNetPay: 2000 }),
   );
 });
-it.each([
-  "Country and state or region",
-  "Expected net paycheck",
-])("discards the failed %s draft when reloading saved information", async (label) => {
-  api.updateFinancialProfile.mockRejectedValue(new Error("Offline"));
-  api.updateFinanceProfile.mockRejectedValue(new Error("Offline"));
-  show();
-  const user = userEvent.setup();
-  const field = await screen.findByLabelText(label);
-  await user.type(field, label === "Expected net paycheck" ? "2000" : "US-NY");
-  await user.tab();
-  const alert = await screen.findByRole("alert");
-  await user.click(within(alert).getByRole("button", { name: "Reload saved information" }));
-  await waitFor(() => expect(field).toHaveValue(""));
-  await user.click(field);
-  await user.tab();
-  expect(
-    api.updateFinancialProfile.mock.calls.length + api.updateFinanceProfile.mock.calls.length,
-  ).toBe(1);
-  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-});
+it.each(["Country and state or region", "Expected net paycheck"])(
+  "discards the failed %s draft when reloading saved information",
+  async (label) => {
+    api.updateFinancialProfile.mockRejectedValue(new Error("Offline"));
+    api.updateFinanceProfile.mockRejectedValue(new Error("Offline"));
+    show();
+    const user = userEvent.setup();
+    const field = await screen.findByLabelText(label);
+    await user.type(field, label === "Expected net paycheck" ? "2000" : "US-NY");
+    await user.tab();
+    const alert = await screen.findByRole("alert");
+    await user.click(within(alert).getByRole("button", { name: "Reload saved information" }));
+    await waitFor(() => expect(field).toHaveValue(""));
+    await user.click(field);
+    await user.tab();
+    expect(
+      api.updateFinancialProfile.mock.calls.length + api.updateFinanceProfile.mock.calls.length,
+    ).toBe(1);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  },
+);
 
 it("uses the real onboarding API adapter by default and advances only on server receipts", async () => {
   show();
@@ -794,15 +790,18 @@ it.each([
   ["/finances/plan?financeTask=approve", "/finances/plan?financeTask=approve"],
   ["https://evil.test", "/finances"],
   ["/finances/setup", "/finances"],
-])("continues to a validated destination only after durable completion: %s", async (returnTo, expected) => {
-  api.getFinanceOnboarding.mockResolvedValue({
-    ...onboarding(),
-    completedAt: "2026-10-18T12:00:00Z",
-    automationChoice: "later",
-  });
-  show(`/finances/setup?returnTo=${encodeURIComponent(returnTo)}`);
-  expect(await screen.findByRole("link", { name: "Continue" })).toHaveAttribute("href", expected);
-});
+])(
+  "continues to a validated destination only after durable completion: %s",
+  async (returnTo, expected) => {
+    api.getFinanceOnboarding.mockResolvedValue({
+      ...onboarding(),
+      completedAt: "2026-10-18T12:00:00Z",
+      automationChoice: "later",
+    });
+    show(`/finances/setup?returnTo=${encodeURIComponent(returnTo)}`);
+    expect(await screen.findByRole("link", { name: "Continue" })).toHaveAttribute("href", expected);
+  },
+);
 it("keeps grandfathered access distinct from completed setup navigation", async () => {
   api.getFinanceOnboarding.mockResolvedValue({ ...onboarding(), existingAccess: true });
   show("/finances/setup?returnTo=%2Ffinances%2Fplan");

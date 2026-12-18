@@ -212,91 +212,94 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
       match,
     };
   }
-  it.each([
-    "2026-03-01",
-    "2026-03-06",
-  ])("prevents a checking debit settling another bill when an observed card receives it on %s", async (receiptDate) => {
-    const f = await fixture(true);
-    const userId = f.user.id;
-    const query = { from: "2026-03-01", to: "2026-03-01", accountIds: [f.account.id] };
-    const [card] = await database.db
-      .insert(financeAccounts)
-      .values({
-        userId,
-        name: "Card",
-        institution: "Local fixture",
-        provider: "plaid",
-        kind: "debt",
-        providerType: "credit",
-        status: "connected",
-        currencyCode: "USD",
-        includeInPlanning: true,
-        ownershipType: "individual",
-        ownershipShareBps: 10000,
-      })
-      .returning();
-    if (!card) throw new Error("Missing card");
-    const selected = () => f.service.listFinanceCashflowSources(userId, query);
-    expect((await selected()).transactions[0]?.allocations[0]?.expenseEligibility.eligible).toBe(
-      true,
-    );
-    const priorMatch = receiptDate !== query.from;
-    if (priorMatch) await f.service.manageFinanceOccurrenceMatch(f.match, f.context);
-    const [receipt] = await database.db
-      .insert(financeTransactions)
-      .values({
-        userId,
-        accountId: card.id,
-        transactionDate: receiptDate,
-        merchant: "Payment received",
-        amount: f.actual.amount,
-        currencyCode: "USD",
-        direction: "income",
-        category: "LOAN_PAYMENTS",
-      })
-      .returning();
-    const reasons = expect.arrayContaining(["transfer_or_card_payment"]);
-    const full = await f.service.listFinanceCashflowSources(userId, {
-      from: query.from,
-      to: receiptDate,
-    });
-    expect(full.transactions.map((row) => row.id)).toContain(receipt?.id);
-    expect(
-      full.transactions.find((row) => row.id === f.actual.id)?.allocations[0]?.expenseEligibility,
-    ).toMatchObject({ eligible: false, reasons });
-    await expect(
-      f.service.manageFinanceOccurrenceMatch(
-        { ...f.match, idempotencyKey: randomUUID() },
-        f.context,
-      ),
-    ).rejects.toMatchObject({ code: "conflict", details: { reasons } });
-    for (const view of [
-      await selected(),
-      await f.service.listFinanceBalanceBasisSources(userId, { accountIds: query.accountIds }),
-    ]) {
-      expect(view.coverage.truncated).toBe(false);
-      expect(view.accounts.map((row) => row.id)).toEqual(query.accountIds);
-      expect(view.transactions).toMatchObject([
-        { id: f.actual.id, allocations: [{ expenseEligibility: { eligible: false, reasons } }] },
-      ]);
-    }
-    if (priorMatch) {
-      const day = await f.service.listFinanceCashflowSources(userId, {
+  it.each(["2026-03-01", "2026-03-06"])(
+    "prevents a checking debit settling another bill when an observed card receives it on %s",
+    async (receiptDate) => {
+      const f = await fixture(true);
+      const userId = f.user.id;
+      const query = { from: "2026-03-01", to: "2026-03-01", accountIds: [f.account.id] };
+      const [card] = await database.db
+        .insert(financeAccounts)
+        .values({
+          userId,
+          name: "Card",
+          institution: "Local fixture",
+          provider: "plaid",
+          kind: "debt",
+          providerType: "credit",
+          status: "connected",
+          currencyCode: "USD",
+          includeInPlanning: true,
+          ownershipType: "individual",
+          ownershipShareBps: 10000,
+        })
+        .returning();
+      if (!card) throw new Error("Missing card");
+      const selected = () => f.service.listFinanceCashflowSources(userId, query);
+      expect((await selected()).transactions[0]?.allocations[0]?.expenseEligibility.eligible).toBe(
+        true,
+      );
+      const priorMatch = receiptDate !== query.from;
+      if (priorMatch) await f.service.manageFinanceOccurrenceMatch(f.match, f.context);
+      const [receipt] = await database.db
+        .insert(financeTransactions)
+        .values({
+          userId,
+          accountId: card.id,
+          transactionDate: receiptDate,
+          merchant: "Payment received",
+          amount: f.actual.amount,
+          currencyCode: "USD",
+          direction: "income",
+          category: "LOAN_PAYMENTS",
+        })
+        .returning();
+      const reasons = expect.arrayContaining(["transfer_or_card_payment"]);
+      const full = await f.service.listFinanceCashflowSources(userId, {
         from: query.from,
-        to: query.to,
+        to: receiptDate,
       });
-      expect(day.transactions.map((row) => row.id)).toEqual([f.actual.id]);
-      expect(day.transactions[0]?.allocations[0]?.expenseEligibility).toMatchObject({
-        eligible: false,
-        reasons,
+      expect(full.transactions.map((row) => row.id)).toContain(receipt?.id);
+      expect(
+        full.transactions.find((row) => row.id === f.actual.id)?.allocations[0]?.expenseEligibility,
+      ).toMatchObject({ eligible: false, reasons });
+      await expect(
+        f.service.manageFinanceOccurrenceMatch(
+          { ...f.match, idempotencyKey: randomUUID() },
+          f.context,
+        ),
+      ).rejects.toMatchObject({ code: "conflict", details: { reasons } });
+      for (const view of [
+        await selected(),
+        await f.service.listFinanceBalanceBasisSources(userId, { accountIds: query.accountIds }),
+      ]) {
+        expect(view.coverage.truncated).toBe(false);
+        expect(view.accounts.map((row) => row.id)).toEqual(query.accountIds);
+        expect(view.transactions).toMatchObject([
+          { id: f.actual.id, allocations: [{ expenseEligibility: { eligible: false, reasons } }] },
+        ]);
+      }
+      if (priorMatch) {
+        const day = await f.service.listFinanceCashflowSources(userId, {
+          from: query.from,
+          to: query.to,
+        });
+        expect(day.transactions.map((row) => row.id)).toEqual([f.actual.id]);
+        expect(day.transactions[0]?.allocations[0]?.expenseEligibility).toMatchObject({
+          eligible: false,
+          reasons,
+        });
+      }
+      const schedule = await f.service.listFinanceRecurringOccurrences(userId, query);
+      expect(
+        schedule.occurrences.find((row) => row.scheduleVersionId === f.cost.data.id),
+      ).toMatchObject({
+        matchState: priorMatch ? "invalidated" : "expected",
+        matchedAmountCents: 0,
       });
-    }
-    const schedule = await f.service.listFinanceRecurringOccurrences(userId, query);
-    expect(
-      schedule.occurrences.find((row) => row.scheduleVersionId === f.cost.data.id),
-    ).toMatchObject({ matchState: priorMatch ? "invalidated" : "expected", matchedAmountCents: 0 });
-    expect(schedule.matchEvents).toHaveLength(priorMatch ? 1 : 0);
-  });
+      expect(schedule.matchEvents).toHaveLength(priorMatch ? 1 : 0);
+    },
+  );
   it("advances a confirmed bill across two paid dates and closes the prior missing alert only once", async () => {
     const f = await fixture();
     const userId = f.user.id;
@@ -600,128 +603,128 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
     );
   });
 
-  it.each([
-    "retained",
-    "replaced",
-  ] as const)("keeps persisted matches valid across scoped relationship history reads (%s)", async (transactionSet) => {
-    const f = await fixture();
-    const [peerAccount] = await database.db
-      .insert(financeAccounts)
-      .values({
-        userId: f.user.id,
-        provider: "manual",
-        name: "Excluded duplicate source",
-        institution: "Local fixture",
-        kind: "cash",
-        currencyCode: "USD",
-        ownershipType: "individual",
-        ownershipShareBps: 10000,
-        includeInPlanning: false,
-      })
-      .returning();
-    if (!peerAccount) throw new Error("Missing duplicate account");
-    const [peer, replacementPeer] = await database.db
-      .insert(financeTransactions)
-      .values(
-        Array.from({ length: 2 }, () => ({
+  it.each(["retained", "replaced"] as const)(
+    "keeps persisted matches valid across scoped relationship history reads (%s)",
+    async (transactionSet) => {
+      const f = await fixture();
+      const [peerAccount] = await database.db
+        .insert(financeAccounts)
+        .values({
           userId: f.user.id,
-          accountId: peerAccount.id,
-          merchant: "Duplicate synthetic bill",
-          amount: 10000,
+          provider: "manual",
+          name: "Excluded duplicate source",
+          institution: "Local fixture",
+          kind: "cash",
           currencyCode: "USD",
-          providerDirection: "expense" as const,
-          direction: "expense" as const,
-          transactionDate: "2026-03-01",
-          category: "Rent",
-          categorySource: "user" as const,
-        })),
-      )
-      .returning();
-    const [event] = await database.db
-      .insert(financeEconomicEvents)
-      .values({ userId: f.user.id, kind: "duplicate", stableKey: randomUUID() })
-      .returning();
-    if (!peer || !replacementPeer || !event) throw new Error("Missing duplicate evidence");
-    const relationship = {
-      userId: f.user.id,
-      economicEventId: event.id,
-      relationship: "duplicate" as const,
-      transactionIds: [f.actual.id, peer.id],
-      provenance: {
-        actorId: f.user.id,
-        actorType: "user",
-        confidence: 1,
-        evidence: {},
-        maintenanceRunId: null,
-        observedAt: now().toISOString(),
-        requestId: randomUUID(),
-        sourceId: null,
-      },
-    };
-    // Both versions predate the match. A superseding relationship can drop
-    // the selected transaction without changing its historical fingerprint.
-    await database.db.insert(financeTransactionRelationships).values([
-      {
-        ...relationship,
-        rationale: "Initial duplicate evidence",
-        createdAt: new Date(now().getTime() - 2000),
-      },
-      {
-        ...relationship,
-        transactionIds:
-          transactionSet === "replaced"
-            ? [peer.id, replacementPeer.id]
-            : relationship.transactionIds,
-        rationale: "Reviewed duplicate evidence",
-        createdAt: new Date(now().getTime() - 1000),
-      },
-    ]);
-    const matched = await f.service.manageFinanceOccurrenceMatch(f.match, f.context);
-    await statement(f);
-    const stored = await database.db.query.financeOccurrenceMatchEvents.findFirst({
-      where: eq(financeOccurrenceMatchEvents.id, matched.data.id),
-    });
-    if (!stored) throw new Error("Missing immutable occurrence match");
-    const query = {
-      from: "2026-03-01",
-      to: "2026-04-30",
-      accountIds: [f.account.id],
-      selectedIncomeStreamId: f.income.id,
-    };
-    const current = await f.service.getFinanceCashflowProjection(f.user.id, query);
-    expect(current.projection).toMatchObject({
-      status: "estimated",
-      endingBalanceMinorUnits: 360000,
-    });
-    expect(
-      current.schedule.occurrences.find(
-        (row) => row.scheduleVersionId === f.cost.data.id && row.localDate === "2026-03-01",
-      ),
-    ).toMatchObject({ matchState: "matched", matchedAmountCents: 10000 });
-    expect(
-      await database.db.query.financeOccurrenceMatchEvents.findFirst({
+          ownershipType: "individual",
+          ownershipShareBps: 10000,
+          includeInPlanning: false,
+        })
+        .returning();
+      if (!peerAccount) throw new Error("Missing duplicate account");
+      const [peer, replacementPeer] = await database.db
+        .insert(financeTransactions)
+        .values(
+          Array.from({ length: 2 }, () => ({
+            userId: f.user.id,
+            accountId: peerAccount.id,
+            merchant: "Duplicate synthetic bill",
+            amount: 10000,
+            currencyCode: "USD",
+            providerDirection: "expense" as const,
+            direction: "expense" as const,
+            transactionDate: "2026-03-01",
+            category: "Rent",
+            categorySource: "user" as const,
+          })),
+        )
+        .returning();
+      const [event] = await database.db
+        .insert(financeEconomicEvents)
+        .values({ userId: f.user.id, kind: "duplicate", stableKey: randomUUID() })
+        .returning();
+      if (!peer || !replacementPeer || !event) throw new Error("Missing duplicate evidence");
+      const relationship = {
+        userId: f.user.id,
+        economicEventId: event.id,
+        relationship: "duplicate" as const,
+        transactionIds: [f.actual.id, peer.id],
+        provenance: {
+          actorId: f.user.id,
+          actorType: "user",
+          confidence: 1,
+          evidence: {},
+          maintenanceRunId: null,
+          observedAt: now().toISOString(),
+          requestId: randomUUID(),
+          sourceId: null,
+        },
+      };
+      // Both versions predate the match. A superseding relationship can drop
+      // the selected transaction without changing its historical fingerprint.
+      await database.db.insert(financeTransactionRelationships).values([
+        {
+          ...relationship,
+          rationale: "Initial duplicate evidence",
+          createdAt: new Date(now().getTime() - 2000),
+        },
+        {
+          ...relationship,
+          transactionIds:
+            transactionSet === "replaced"
+              ? [peer.id, replacementPeer.id]
+              : relationship.transactionIds,
+          rationale: "Reviewed duplicate evidence",
+          createdAt: new Date(now().getTime() - 1000),
+        },
+      ]);
+      const matched = await f.service.manageFinanceOccurrenceMatch(f.match, f.context);
+      await statement(f);
+      const stored = await database.db.query.financeOccurrenceMatchEvents.findFirst({
         where: eq(financeOccurrenceMatchEvents.id, matched.data.id),
-      }),
-    ).toEqual(stored);
+      });
+      if (!stored) throw new Error("Missing immutable occurrence match");
+      const query = {
+        from: "2026-03-01",
+        to: "2026-04-30",
+        accountIds: [f.account.id],
+        selectedIncomeStreamId: f.income.id,
+      };
+      const current = await f.service.getFinanceCashflowProjection(f.user.id, query);
+      expect(current.projection).toMatchObject({
+        status: "estimated",
+        endingBalanceMinorUnits: 360000,
+      });
+      expect(
+        current.schedule.occurrences.find(
+          (row) => row.scheduleVersionId === f.cost.data.id && row.localDate === "2026-03-01",
+        ),
+      ).toMatchObject({ matchState: "matched", matchedAmountCents: 10000 });
+      expect(
+        await database.db.query.financeOccurrenceMatchEvents.findFirst({
+          where: eq(financeOccurrenceMatchEvents.id, matched.data.id),
+        }),
+      ).toEqual(stored);
 
-    // A real post-match recognition change must still invalidate confirmation.
-    await database.db.insert(financeTransactionRelationships).values({
-      ...relationship,
-      relationship: "split",
-      rationale: "The actual is now a split parent",
-      createdAt: now(),
-    });
-    const changed = await f.service.getFinanceCashflowProjection(f.user.id, query);
-    expect(
-      changed.schedule.occurrences.find(
-        (row) => row.scheduleVersionId === f.cost.data.id && row.localDate === "2026-03-01",
-      ),
-    ).toMatchObject({ matchState: "invalidated" });
-    expect(changed.projection).toMatchObject({
-      status: "unavailable",
-      reasons: [{ code: "unknown_amount" }],
-    });
-  });
+      // A real post-match recognition change must still invalidate confirmation.
+      await database.db.insert(financeTransactionRelationships).values({
+        ...relationship,
+        relationship: "split",
+        rationale: "The actual is now a split parent",
+        createdAt: now(),
+      });
+      const changed = await f.service.getFinanceCashflowProjection(f.user.id, query);
+      expect(
+        changed.schedule.occurrences.find(
+          (row) => row.scheduleVersionId === f.cost.data.id && row.localDate === "2026-03-01",
+        ),
+      ).toMatchObject({ matchState: "invalidated" });
+      expect(changed.projection).toMatchObject({
+        status: "unavailable",
+        reasons: [{ code: "unknown_amount" }],
+      });
+    },
+  );
 
   it("reviews historical current revisions separately and refuses an incomplete balance statement", async () => {
     const f = await fixture();
@@ -1206,124 +1209,124 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
     ).toBe("unavailable");
   });
 
-  it.each([
-    "repayment",
-    "refund",
-  ] as const)("keeps an included canonical %s in opening cash without adding recurring income", async (kind) => {
-    const f = await fixture();
-    const [credit] = await database.db
-      .insert(financeTransactions)
-      .values({
-        userId: f.user.id,
-        accountId: f.account.id,
-        merchant: `Synthetic ${kind}`,
-        amount: 2000,
-        currencyCode: "USD",
-        direction: "income",
-        transactionDate: "2026-03-01",
-        category: "Income",
-        categorySource: "user",
-      })
-      .returning();
-    if (!credit) throw new Error("Missing credit");
-    if (kind === "repayment") {
-      await database.db
-        .update(financeTransactionAllocations)
-        .set({ treatment: "reimbursable" })
-        .where(eq(financeTransactionAllocations.id, f.allocation.id));
-      const [reimbursement] = await database.db
-        .insert(financeReimbursements)
+  it.each(["repayment", "refund"] as const)(
+    "keeps an included canonical %s in opening cash without adding recurring income",
+    async (kind) => {
+      const f = await fixture();
+      const [credit] = await database.db
+        .insert(financeTransactions)
         .values({
           userId: f.user.id,
-          allocationId: f.allocation.id,
-          expectedAmount: 10000,
-          receivedAmount: 2000,
-          status: "partially_received",
-          rationale: "Synthetic repayment",
+          accountId: f.account.id,
+          merchant: `Synthetic ${kind}`,
+          amount: 2000,
+          currencyCode: "USD",
+          direction: "income",
+          transactionDate: "2026-03-01",
+          category: "Income",
+          categorySource: "user",
         })
         .returning();
-      if (!reimbursement) throw new Error("Missing reimbursement");
-      await database.db.insert(financeReimbursementMatches).values({
-        userId: f.user.id,
-        reimbursementId: reimbursement.id,
-        creditTransactionId: credit.id,
-        amount: 2000,
-        rationale: "Synthetic repayment link",
-      });
-    } else {
-      const [event] = await database.db
-        .insert(financeEconomicEvents)
-        .values({ userId: f.user.id, kind: "refund", stableKey: randomUUID() })
-        .returning();
-      if (!event) throw new Error("Missing refund event");
-      await database.db.insert(financeTransactionRelationships).values({
-        userId: f.user.id,
-        economicEventId: event.id,
-        relationship: "refund",
-        transactionIds: [f.actual.id, credit.id],
-        rationale: "Explicit synthetic refund",
-        provenance: {
-          actorId: f.user.id,
-          actorType: "user",
-          confidence: 1,
-          evidence: {},
-          maintenanceRunId: null,
-          observedAt: now().toISOString(),
-          requestId: randomUUID(),
-          sourceId: null,
-        },
-      });
-    }
-    const sources = await f.service.listFinanceBalanceBasisSources(f.user.id, {
-      accountIds: [f.account.id],
-    });
-    const currentCredit = sources.transactions.find((row) => row.id === credit.id);
-    expect(currentCredit?.incomeEligibility).toEqual({
-      eligible: false,
-      reasons: ["reimbursement_or_refund_credit"],
-    });
-    await statement(f);
-    const view = await f.service.getFinanceCashflowProjection(f.user.id, {
-      from: "2026-03-01",
-      to: "2026-03-31",
-      selectedIncomeStreamId: f.income.id,
-    });
-    expect(view.projection).toMatchObject({
-      status: "estimated",
-      openingBalanceMinorUnits: 100000,
-      endingBalanceMinorUnits: 350000,
-      expectedEndPaydayIncomeMinorUnits: 300000,
-    });
-    expect(
-      view.projection.status === "estimated" &&
-        view.projection.evidence.actualMovements.some(
-          (row) => row.id === `transaction:${credit.id}`,
-        ),
-    ).toBe(false);
-    const payday = view.schedule.occurrences.find((row) => row.source.kind === "income");
-    if (!payday || !currentCredit) throw new Error("Missing current income source");
-    await expect(
-      f.service.manageFinanceOccurrenceMatch(
-        {
-          operation: "match_income",
-          occurrence: {
-            scheduleVersionId: payday.scheduleVersionId,
-            localDate: payday.localDate,
-            slot: payday.slot,
+      if (!credit) throw new Error("Missing credit");
+      if (kind === "repayment") {
+        await database.db
+          .update(financeTransactionAllocations)
+          .set({ treatment: "reimbursable" })
+          .where(eq(financeTransactionAllocations.id, f.allocation.id));
+        const [reimbursement] = await database.db
+          .insert(financeReimbursements)
+          .values({
+            userId: f.user.id,
+            allocationId: f.allocation.id,
+            expectedAmount: 10000,
+            receivedAmount: 2000,
+            status: "partially_received",
+            rationale: "Synthetic repayment",
+          })
+          .returning();
+        if (!reimbursement) throw new Error("Missing reimbursement");
+        await database.db.insert(financeReimbursementMatches).values({
+          userId: f.user.id,
+          reimbursementId: reimbursement.id,
+          creditTransactionId: credit.id,
+          amount: 2000,
+          rationale: "Synthetic repayment link",
+        });
+      } else {
+        const [event] = await database.db
+          .insert(financeEconomicEvents)
+          .values({ userId: f.user.id, kind: "refund", stableKey: randomUUID() })
+          .returning();
+        if (!event) throw new Error("Missing refund event");
+        await database.db.insert(financeTransactionRelationships).values({
+          userId: f.user.id,
+          economicEventId: event.id,
+          relationship: "refund",
+          transactionIds: [f.actual.id, credit.id],
+          rationale: "Explicit synthetic refund",
+          provenance: {
+            actorId: f.user.id,
+            actorType: "user",
+            confidence: 1,
+            evidence: {},
+            maintenanceRunId: null,
+            observedAt: now().toISOString(),
+            requestId: randomUUID(),
+            sourceId: null,
           },
-          transactionId: credit.id,
-          expectedTransactionRevision: currentCredit.transactionRevision,
-          expectedReimbursementRelationshipRevision:
-            currentCredit.reimbursementRelationshipRevision,
-          amountCents: 2000,
-          currencyCode: "USD",
-          rationale: "Must not become recurring income",
-          idempotencyKey: randomUUID(),
-        },
-        f.context,
-      ),
-    ).rejects.toMatchObject({ code: "conflict" });
-  });
+        });
+      }
+      const sources = await f.service.listFinanceBalanceBasisSources(f.user.id, {
+        accountIds: [f.account.id],
+      });
+      const currentCredit = sources.transactions.find((row) => row.id === credit.id);
+      expect(currentCredit?.incomeEligibility).toEqual({
+        eligible: false,
+        reasons: ["reimbursement_or_refund_credit"],
+      });
+      await statement(f);
+      const view = await f.service.getFinanceCashflowProjection(f.user.id, {
+        from: "2026-03-01",
+        to: "2026-03-31",
+        selectedIncomeStreamId: f.income.id,
+      });
+      expect(view.projection).toMatchObject({
+        status: "estimated",
+        openingBalanceMinorUnits: 100000,
+        endingBalanceMinorUnits: 350000,
+        expectedEndPaydayIncomeMinorUnits: 300000,
+      });
+      expect(
+        view.projection.status === "estimated" &&
+          view.projection.evidence.actualMovements.some(
+            (row) => row.id === `transaction:${credit.id}`,
+          ),
+      ).toBe(false);
+      const payday = view.schedule.occurrences.find((row) => row.source.kind === "income");
+      if (!payday || !currentCredit) throw new Error("Missing current income source");
+      await expect(
+        f.service.manageFinanceOccurrenceMatch(
+          {
+            operation: "match_income",
+            occurrence: {
+              scheduleVersionId: payday.scheduleVersionId,
+              localDate: payday.localDate,
+              slot: payday.slot,
+            },
+            transactionId: credit.id,
+            expectedTransactionRevision: currentCredit.transactionRevision,
+            expectedReimbursementRelationshipRevision:
+              currentCredit.reimbursementRelationshipRevision,
+            amountCents: 2000,
+            currencyCode: "USD",
+            rationale: "Must not become recurring income",
+            idempotencyKey: randomUUID(),
+          },
+          f.context,
+        ),
+      ).rejects.toMatchObject({ code: "conflict" });
+    },
+  );
 
   it("keeps legacy NULL balance reflection generations unknown without inventing a current revision", async () => {
     const f = await fixture();
@@ -1513,123 +1516,125 @@ describe.sequential("recurring schedule actual matching and explicit balance bas
       inCurrentSchedule: true,
     });
   });
-  it.each([
-    5000, 10000,
-  ])("uses only the remaining weekly charge after %i reflected cents", async (amountCents) => {
-    const f = await fixture();
-    await f.service.manageFinanceOccurrenceMatch({ ...f.match, amountCents }, f.context);
-    await expect(f.service.getForecast(f.user.id)).resolves.toMatchObject({
-      safeToSpend: null,
-      unavailableReason: "balance_review",
-    });
-    await f.service.confirmFinanceBalanceBasis(
-      {
-        accountId: f.account.id,
-        kind: "current",
-        amountCents: 100000,
-        currencyCode: "USD",
-        asOf: now().toISOString(),
-        validUntil: "2026-04-01T00:00:00Z",
-        protectedFloorCents: 0,
-        expectedAccountRevision: f.account.contextualRevision.toString(),
-        expectedBasisRevision: 0,
-        reflections: [
-          {
-            transactionId: f.actual.id,
-            transactionRevision: f.actual.contextualRevision.toString(),
-            reimbursementRelationshipRevision:
-              f.actual.reimbursementRelationshipRevision.toString(),
-            reflection: "included",
-          },
-        ],
-        idempotencyKey: randomUUID(),
-      },
-      f.context,
-    );
-    await expect(f.service.getForecast(f.user.id)).resolves.toMatchObject({
-      safeToSpend: 500 + amountCents / 100,
-      upcomingObligations: 500 - amountCents / 100,
-    });
-    await database.db
-      .update(financeTransactions)
-      .set({ amount: 13000 })
-      .where(eq(financeTransactions.id, f.actual.id));
-    await expect(f.service.getForecast(f.user.id)).resolves.toMatchObject({
-      safeToSpend: null,
-      unavailableReason: "unconfirmed_schedule",
-    });
-  });
-  it.each([
-    5000, 10000,
-  ])("retains the outstanding remainder of an overdue bill after a %i cent reflected match", async (amountCents) => {
-    const f = await fixture(false, "2026-03-01");
-    const later = createFinanceService({
-      db: database.db,
-      now: () => new Date("2026-03-02T12:00:00Z"),
-    });
-    const read = () => later.getForecast(f.user.id);
-    const match = await f.service.manageFinanceOccurrenceMatch(
-      { ...f.match, amountCents },
-      f.context,
-    );
-    await expect(read()).resolves.toMatchObject({
-      safeToSpend: null,
-      unavailableReason: "balance_review",
-    });
-    await f.service.confirmFinanceBalanceBasis(
-      {
-        accountId: f.account.id,
-        kind: "current",
-        amountCents: 100000,
-        currencyCode: "USD",
-        asOf: now().toISOString(),
-        validUntil: "2026-04-01T00:00:00Z",
-        protectedFloorCents: 0,
-        expectedAccountRevision: f.account.contextualRevision.toString(),
-        expectedBasisRevision: 0,
-        reflections: [
-          {
-            transactionId: f.actual.id,
-            transactionRevision: f.actual.contextualRevision.toString(),
-            reimbursementRelationshipRevision:
-              f.actual.reimbursementRelationshipRevision.toString(),
-            reflection: "included",
-          },
-        ],
-        idempotencyKey: randomUUID(),
-      },
-      f.context,
-    );
-    await expect(read()).resolves.toMatchObject({
-      safeToSpend: 500 + amountCents / 100,
-      upcomingObligations: 500 - amountCents / 100,
-    });
-    await f.service.manageFinanceOccurrenceMatch(
-      {
-        operation: "reverse",
-        matchId: match.data.id,
-        rationale: "Undo bill assignment",
-        idempotencyKey: randomUUID(),
-      },
-      f.context,
-    );
-    await expect(read()).resolves.toMatchObject({ safeToSpend: 500, upcomingObligations: 500 });
-  });
-  it.each([
-    null,
-    "2026-03-08",
-  ])("carries confirmed dates past midnight even when the older source says %s", async (nextDate) => {
-    const f = await fixture(false, nextDate);
-    const later = createFinanceService({
-      db: database.db,
-      now: () => new Date("2026-03-02T12:00:00Z"),
-    });
-    await expect(later.getForecast(f.user.id)).resolves.toMatchObject({
-      safeToSpend: 500,
-      upcomingObligations: 500,
-      upcomingIncome: 3000,
-    });
-  });
+  it.each([5000, 10000])(
+    "uses only the remaining weekly charge after %i reflected cents",
+    async (amountCents) => {
+      const f = await fixture();
+      await f.service.manageFinanceOccurrenceMatch({ ...f.match, amountCents }, f.context);
+      await expect(f.service.getForecast(f.user.id)).resolves.toMatchObject({
+        safeToSpend: null,
+        unavailableReason: "balance_review",
+      });
+      await f.service.confirmFinanceBalanceBasis(
+        {
+          accountId: f.account.id,
+          kind: "current",
+          amountCents: 100000,
+          currencyCode: "USD",
+          asOf: now().toISOString(),
+          validUntil: "2026-04-01T00:00:00Z",
+          protectedFloorCents: 0,
+          expectedAccountRevision: f.account.contextualRevision.toString(),
+          expectedBasisRevision: 0,
+          reflections: [
+            {
+              transactionId: f.actual.id,
+              transactionRevision: f.actual.contextualRevision.toString(),
+              reimbursementRelationshipRevision:
+                f.actual.reimbursementRelationshipRevision.toString(),
+              reflection: "included",
+            },
+          ],
+          idempotencyKey: randomUUID(),
+        },
+        f.context,
+      );
+      await expect(f.service.getForecast(f.user.id)).resolves.toMatchObject({
+        safeToSpend: 500 + amountCents / 100,
+        upcomingObligations: 500 - amountCents / 100,
+      });
+      await database.db
+        .update(financeTransactions)
+        .set({ amount: 13000 })
+        .where(eq(financeTransactions.id, f.actual.id));
+      await expect(f.service.getForecast(f.user.id)).resolves.toMatchObject({
+        safeToSpend: null,
+        unavailableReason: "unconfirmed_schedule",
+      });
+    },
+  );
+  it.each([5000, 10000])(
+    "retains the outstanding remainder of an overdue bill after a %i cent reflected match",
+    async (amountCents) => {
+      const f = await fixture(false, "2026-03-01");
+      const later = createFinanceService({
+        db: database.db,
+        now: () => new Date("2026-03-02T12:00:00Z"),
+      });
+      const read = () => later.getForecast(f.user.id);
+      const match = await f.service.manageFinanceOccurrenceMatch(
+        { ...f.match, amountCents },
+        f.context,
+      );
+      await expect(read()).resolves.toMatchObject({
+        safeToSpend: null,
+        unavailableReason: "balance_review",
+      });
+      await f.service.confirmFinanceBalanceBasis(
+        {
+          accountId: f.account.id,
+          kind: "current",
+          amountCents: 100000,
+          currencyCode: "USD",
+          asOf: now().toISOString(),
+          validUntil: "2026-04-01T00:00:00Z",
+          protectedFloorCents: 0,
+          expectedAccountRevision: f.account.contextualRevision.toString(),
+          expectedBasisRevision: 0,
+          reflections: [
+            {
+              transactionId: f.actual.id,
+              transactionRevision: f.actual.contextualRevision.toString(),
+              reimbursementRelationshipRevision:
+                f.actual.reimbursementRelationshipRevision.toString(),
+              reflection: "included",
+            },
+          ],
+          idempotencyKey: randomUUID(),
+        },
+        f.context,
+      );
+      await expect(read()).resolves.toMatchObject({
+        safeToSpend: 500 + amountCents / 100,
+        upcomingObligations: 500 - amountCents / 100,
+      });
+      await f.service.manageFinanceOccurrenceMatch(
+        {
+          operation: "reverse",
+          matchId: match.data.id,
+          rationale: "Undo bill assignment",
+          idempotencyKey: randomUUID(),
+        },
+        f.context,
+      );
+      await expect(read()).resolves.toMatchObject({ safeToSpend: 500, upcomingObligations: 500 });
+    },
+  );
+  it.each([null, "2026-03-08"])(
+    "carries confirmed dates past midnight even when the older source says %s",
+    async (nextDate) => {
+      const f = await fixture(false, nextDate);
+      const later = createFinanceService({
+        db: database.db,
+        now: () => new Date("2026-03-02T12:00:00Z"),
+      });
+      await expect(later.getForecast(f.user.id)).resolves.toMatchObject({
+        safeToSpend: 500,
+        upcomingObligations: 500,
+        upcomingIncome: 3000,
+      });
+    },
+  );
   it("checks earlier bill versions across years, including settlements and later reversals", async () => {
     const f = await fixture(false, "2027-03-31");
     const db = database.db;

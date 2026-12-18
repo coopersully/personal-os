@@ -1184,34 +1184,37 @@ it.each([
     () => new TypeError("Network request failed"),
     "Couldn’t confirm the conversation was moved back to Inbox. It may have changed in your mailbox; check it once Mail refreshes before trying again.",
   ],
-])("keeps an archived conversation out of the inbox when Undo is %s", async (_name, fault, text) => {
-  h.toast.loading.mockReturnValueOnce("archive-toast").mockReturnValueOnce("undo-toast");
-  h.update.mockResolvedValueOnce(confirmedThread("one", { mailboxIds: [], unread: true }));
-  render(wrap(<InboxRoute />));
-  await screen.findByRole("button", unreadRow);
-  h.summaries.mockResolvedValue([summary("two")]);
-  choose("Actions for Board packet", "Archive");
-  await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
-  await waitFor(() => expect(h.summaries).toHaveBeenCalledTimes(2));
-  await waitFor(() => expect(h.accounts).toHaveBeenCalledTimes(2));
-  const undo = h.toast.success.mock.calls[0][1].action.onClick;
+])(
+  "keeps an archived conversation out of the inbox when Undo is %s",
+  async (_name, fault, text) => {
+    h.toast.loading.mockReturnValueOnce("archive-toast").mockReturnValueOnce("undo-toast");
+    h.update.mockResolvedValueOnce(confirmedThread("one", { mailboxIds: [], unread: true }));
+    render(wrap(<InboxRoute />));
+    await screen.findByRole("button", unreadRow);
+    h.summaries.mockResolvedValue([summary("two")]);
+    choose("Actions for Board packet", "Archive");
+    await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(h.summaries).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(h.accounts).toHaveBeenCalledTimes(2));
+    const undo = h.toast.success.mock.calls[0][1].action.onClick;
 
-  h.update.mockRejectedValueOnce(fault());
-  await act(async () => undo());
-  await waitFor(() =>
-    expect(h.toast.error).toHaveBeenCalledExactlyOnceWith(text, { id: "undo-toast" }),
-  );
-  // Nothing claims it is back: the row stays out, and only a fresh read can return it.
-  expect(h.toast.success).toHaveBeenCalledTimes(1);
-  expect(screen.queryByRole("button", unreadRow)).toBeNull();
-  await waitFor(() => expect(h.summaries).toHaveBeenCalledTimes(3));
-  await waitFor(() => expect(h.accounts).toHaveBeenCalledTimes(3));
-  expect(screen.queryByRole("button", unreadRow)).toBeNull();
-  // The failed Undo offers no further Undo, and the first one is spent.
-  await act(async () => undo());
-  expect(h.update).toHaveBeenCalledTimes(2);
-  noInlineResult();
-});
+    h.update.mockRejectedValueOnce(fault());
+    await act(async () => undo());
+    await waitFor(() =>
+      expect(h.toast.error).toHaveBeenCalledExactlyOnceWith(text, { id: "undo-toast" }),
+    );
+    // Nothing claims it is back: the row stays out, and only a fresh read can return it.
+    expect(h.toast.success).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", unreadRow)).toBeNull();
+    await waitFor(() => expect(h.summaries).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(h.accounts).toHaveBeenCalledTimes(3));
+    expect(screen.queryByRole("button", unreadRow)).toBeNull();
+    // The failed Undo offers no further Undo, and the first one is spent.
+    await act(async () => undo());
+    expect(h.update).toHaveBeenCalledTimes(2);
+    noInlineResult();
+  },
+);
 
 it("archives from the open conversation and closes it once confirmed", async () => {
   h.toast.loading.mockReturnValue("toast-1");
@@ -2122,39 +2125,39 @@ it("counts a conversation that already has a change in flight as not confirmed",
   );
 });
 
-it.each([
-  "revoked",
-  "active",
-])("routes the status control using the %s host state", async (state) => {
-  h.hosts.mockResolvedValue({ schedules: [{ state }] });
-  render(
-    wrap(
-      <InboxControls.Provider
-        value={{
-          accountIds: undefined,
-          title: "Inbox",
-          heading: "All conversations across all inboxes",
-        }}
-      >
-        <InboxRoute />
-      </InboxControls.Provider>,
-    ),
-  );
-  if (state === "active") {
-    expect(await screen.findByText("Your review is ready.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss inbox summary" }));
-    expect(screen.queryByText("Your review is ready.")).toBeNull();
-    choose("Inbox options", "Show summary");
-    expect(await screen.findByText("Your review is ready.")).toBeTruthy();
-  } else {
-    fireEvent.click(await screen.findByRole("button", { name: "Inbox options" }));
-    const show = screen.getByRole("button", { name: "Add an agent" });
-    await waitFor(() => expect(show).not.toBeDisabled());
-    fireEvent.click(show);
-    expect(h.push).toHaveBeenCalledWith("/mail/managed?view=automation");
-    expect(screen.queryByText("Your review is ready.")).toBeNull();
-  }
-});
+it.each(["revoked", "active"])(
+  "routes the status control using the %s host state",
+  async (state) => {
+    h.hosts.mockResolvedValue({ schedules: [{ state }] });
+    render(
+      wrap(
+        <InboxControls.Provider
+          value={{
+            accountIds: undefined,
+            title: "Inbox",
+            heading: "All conversations across all inboxes",
+          }}
+        >
+          <InboxRoute />
+        </InboxControls.Provider>,
+      ),
+    );
+    if (state === "active") {
+      expect(await screen.findByText("Your review is ready.")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss inbox summary" }));
+      expect(screen.queryByText("Your review is ready.")).toBeNull();
+      choose("Inbox options", "Show summary");
+      expect(await screen.findByText("Your review is ready.")).toBeTruthy();
+    } else {
+      fireEvent.click(await screen.findByRole("button", { name: "Inbox options" }));
+      const show = screen.getByRole("button", { name: "Add an agent" });
+      await waitFor(() => expect(show).not.toBeDisabled());
+      fireEvent.click(show);
+      expect(h.push).toHaveBeenCalledWith("/mail/managed?view=automation");
+      expect(screen.queryByText("Your review is ready.")).toBeNull();
+    }
+  },
+);
 
 it("filters the iPhone inbox by checked account and keeps an empty selection empty", async () => {
   const inbox = (accountIds: string[] | undefined) =>
@@ -2598,30 +2601,27 @@ it("merges scheduled folders by received date without duplicating conversations"
   expect(h.summaries).toHaveBeenCalledTimes(2);
 });
 
-it.each([
-  "spam",
-  "trash",
-  "archive",
-  "sent",
-  "drafts",
-] as const)("reads %s using the selected inboxes", async (kind) => {
-  render(
-    wrap(
-      <InboxControls.Provider
-        value={{ accountIds: ["work"], title: "Work", heading: "Work", scope: { kind } }}
-      >
-        <InboxRoute />
-      </InboxControls.Provider>,
-    ),
-  );
-  await waitFor(() =>
-    expect(h.summaries).toHaveBeenCalledWith({
-      mailboxRole: kind,
-      accountIds: ["work"],
-      limit: MAIL_PAGE_SIZE,
-    }),
-  );
-});
+it.each(["spam", "trash", "archive", "sent", "drafts"] as const)(
+  "reads %s using the selected inboxes",
+  async (kind) => {
+    render(
+      wrap(
+        <InboxControls.Provider
+          value={{ accountIds: ["work"], title: "Work", heading: "Work", scope: { kind } }}
+        >
+          <InboxRoute />
+        </InboxControls.Provider>,
+      ),
+    );
+    await waitFor(() =>
+      expect(h.summaries).toHaveBeenCalledWith({
+        mailboxRole: kind,
+        accountIds: ["work"],
+        limit: MAIL_PAGE_SIZE,
+      }),
+    );
+  },
+);
 
 it("exposes iPhone archive, reply, and forward controls directly in the rich message reader", async () => {
   const { Platform } = await import("../../../test/native");
@@ -3282,52 +3282,51 @@ it("moves the browser reader with j, k and Escape only while nothing else owns t
   expect(browser.open).not.toHaveBeenCalled();
 });
 
-it.each([
-  "available",
-  "gone",
-  "changed session",
-])("handles a conversation notification when the source is %s", async (outcome) => {
-  const id = "10000000-0000-4000-8000-000000000001";
-  const target = summary(id, {
-    accountId: "10000000-0000-4000-8000-000000000002",
-    mailboxIds: [],
-    subject: "From push",
-  });
-  h.params = { notification: "new-mail", mailThread: id };
-  h.getThread.mockImplementationOnce(async () => {
-    if (outcome === "changed session") h.epoch++;
-    if (outcome !== "available") throw rejection(404);
-    return target;
-  });
-  render(
-    wrap(
-      <InboxControls.Provider
-        value={{ accountIds: undefined, title: "Inbox", heading: "All conversations" }}
-      >
-        <InboxRoute />
-      </InboxControls.Provider>,
-    ),
-  );
-  await waitFor(() =>
-    expect(h.setParams).toHaveBeenCalledWith({
-      notification: "",
-      mailThread: "",
-      mailDraft: "",
-      reply: "",
-    }),
-  );
-  expect(h.getThread).toHaveBeenCalledExactlyOnceWith(id);
-  if (outcome === "available") {
-    expect(await screen.findByRole("heading", { name: "From push" })).toBeVisible();
-  } else {
-    expect(screen.queryByRole("dialog")).toBeNull();
-    if (outcome === "gone")
-      expect(h.toast.error).toHaveBeenCalledWith("This conversation is no longer available.", {
-        id: "mail-open-owner",
-      });
-    else expect(h.toast.error).not.toHaveBeenCalled();
-  }
-});
+it.each(["available", "gone", "changed session"])(
+  "handles a conversation notification when the source is %s",
+  async (outcome) => {
+    const id = "10000000-0000-4000-8000-000000000001";
+    const target = summary(id, {
+      accountId: "10000000-0000-4000-8000-000000000002",
+      mailboxIds: [],
+      subject: "From push",
+    });
+    h.params = { notification: "new-mail", mailThread: id };
+    h.getThread.mockImplementationOnce(async () => {
+      if (outcome === "changed session") h.epoch++;
+      if (outcome !== "available") throw rejection(404);
+      return target;
+    });
+    render(
+      wrap(
+        <InboxControls.Provider
+          value={{ accountIds: undefined, title: "Inbox", heading: "All conversations" }}
+        >
+          <InboxRoute />
+        </InboxControls.Provider>,
+      ),
+    );
+    await waitFor(() =>
+      expect(h.setParams).toHaveBeenCalledWith({
+        notification: "",
+        mailThread: "",
+        mailDraft: "",
+        reply: "",
+      }),
+    );
+    expect(h.getThread).toHaveBeenCalledExactlyOnceWith(id);
+    if (outcome === "available") {
+      expect(await screen.findByRole("heading", { name: "From push" })).toBeVisible();
+    } else {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      if (outcome === "gone")
+        expect(h.toast.error).toHaveBeenCalledWith("This conversation is no longer available.", {
+          id: "mail-open-owner",
+        });
+      else expect(h.toast.error).not.toHaveBeenCalled();
+    }
+  },
+);
 
 it.each([
   { link: "a nudge", params: { reply: "1" }, body: "", subject: "Re: From widget" },
@@ -3338,73 +3337,72 @@ it.each([
     subject: "Re: Lease",
   },
   { link: "a draft that was already sent", params: { mailDraft: "gone" }, body: null, subject: "" },
-])("opens $link from a widget or Siri link on its conversation", async ({
-  params,
-  body,
-  subject,
-}) => {
-  const id = "10000000-0000-4000-8000-000000000001";
-  h.params = { notification: "widget", mailThread: id, ...params };
-  // A reply needs the person's own address on the conversation's account.
-  h.accounts.mockResolvedValue({
-    accounts: [
-      ...accounts,
-      {
+])(
+  "opens $link from a widget or Siri link on its conversation",
+  async ({ params, body, subject }) => {
+    const id = "10000000-0000-4000-8000-000000000001";
+    h.params = { notification: "widget", mailThread: id, ...params };
+    // A reply needs the person's own address on the conversation's account.
+    h.accounts.mockResolvedValue({
+      accounts: [
+        ...accounts,
+        {
+          accountId: "10000000-0000-4000-8000-000000000002",
+          label: "Home",
+          email: "me@example.test",
+          mailboxes: [],
+        } as unknown as MailSetupAccount,
+      ],
+    });
+    h.getThread.mockResolvedValueOnce(
+      summary(id, {
         accountId: "10000000-0000-4000-8000-000000000002",
-        label: "Home",
-        email: "me@example.test",
-        mailboxes: [],
-      } as unknown as MailSetupAccount,
-    ],
-  });
-  h.getThread.mockResolvedValueOnce(
-    summary(id, {
-      accountId: "10000000-0000-4000-8000-000000000002",
-      subject: "From widget",
-      mailboxIds: [],
-    }),
-  );
-  h.drafts.mockResolvedValue([
-    {
-      accountId: "personal",
-      body: "Happy to sign Friday.",
-      cc: [],
-      createdAt: "2026-12-07T10:00:00.000Z",
-      id: "draft-9",
-      reconciliationState: "none",
-      sendClaimedAt: null,
-      sendStatus: "draft",
-      sentAt: null,
-      subject: "Re: Lease",
-      threadId: id,
-      to: [{ address: "sender@example.test", name: null }],
-      updatedAt: "2026-12-07T10:00:00.000Z",
-    },
-  ]);
-  render(
-    wrap(
-      <InboxControls.Provider
-        value={{ accountIds: undefined, title: "Inbox", heading: "All conversations" }}
-      >
-        <InboxRoute />
-      </InboxControls.Provider>,
-    ),
-  );
-  expect(await screen.findByRole("heading", { name: "From widget" })).toBeVisible();
-  const message = () =>
-    screen.queryByRole("textbox", { name: "Message" }) as HTMLTextAreaElement | null;
-  if (body === null) {
-    // Only the conversation opens; nothing is composed on the person's behalf.
-    await waitFor(() => expect(h.setParams).toHaveBeenCalled());
-    expect(message()).toBeNull();
-    return;
-  }
-  await waitFor(() => expect(message()).toBeTruthy());
-  expect(message()?.value).toBe(body);
-  expect((screen.getByRole("textbox", { name: "Subject" }) as HTMLInputElement).value).toBe(
-    subject,
-  );
-});
+        subject: "From widget",
+        mailboxIds: [],
+      }),
+    );
+    h.drafts.mockResolvedValue([
+      {
+        accountId: "personal",
+        body: "Happy to sign Friday.",
+        cc: [],
+        createdAt: "2026-12-07T10:00:00.000Z",
+        id: "draft-9",
+        reconciliationState: "none",
+        sendClaimedAt: null,
+        sendStatus: "draft",
+        sentAt: null,
+        subject: "Re: Lease",
+        threadId: id,
+        to: [{ address: "sender@example.test", name: null }],
+        updatedAt: "2026-12-07T10:00:00.000Z",
+      },
+    ]);
+    render(
+      wrap(
+        <InboxControls.Provider
+          value={{ accountIds: undefined, title: "Inbox", heading: "All conversations" }}
+        >
+          <InboxRoute />
+        </InboxControls.Provider>,
+      ),
+    );
+    expect(await screen.findByRole("heading", { name: "From widget" })).toBeVisible();
+    const message = () =>
+      screen.queryByRole("textbox", { name: "Message" }) as HTMLTextAreaElement | null;
+    if (body === null) {
+      // Only the conversation opens; nothing is composed on the person's behalf.
+      await waitFor(() => expect(h.setParams).toHaveBeenCalled());
+      expect(message()).toBeNull();
+      return;
+    }
+    await waitFor(() => expect(message()).toBeTruthy());
+    expect(message()?.value).toBe(body);
+    expect((screen.getByRole("textbox", { name: "Subject" }) as HTMLInputElement).value).toBe(
+      subject,
+    );
+  },
+);
 
 const linkedThread = "10000000-0000-4000-8000-000000000001";
 const savedDraft = (overrides: Partial<MailDraft> = {}): MailDraft => ({

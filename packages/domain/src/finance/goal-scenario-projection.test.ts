@@ -41,21 +41,18 @@ describe("projectGoalScenarios", () => {
     expect(result.firstContributionBasis).toBe("monthly_assumption_starting_as_of");
   });
 
-  it.each([
-    "confirmed",
-    "amountCents",
-    "provenance",
-    "asOfLocalDate",
-    "sourceRevision",
-  ] as const)("requires confirmed progress evidence: %s", (key) => {
-    const input = fixture();
-    if (key === "confirmed") input.progress.confirmed = false;
-    else input.progress[key] = null;
-    const result = projectGoalScenarios(input);
-    expect(result.remainingCents).toBeNull();
-    expect(result.scenarios[0]?.reason).toBe("progress_unknown");
-    expect(result.scenarios[0]?.curve).toEqual([]);
-  });
+  it.each(["confirmed", "amountCents", "provenance", "asOfLocalDate", "sourceRevision"] as const)(
+    "requires confirmed progress evidence: %s",
+    (key) => {
+      const input = fixture();
+      if (key === "confirmed") input.progress.confirmed = false;
+      else input.progress[key] = null;
+      const result = projectGoalScenarios(input);
+      expect(result.remainingCents).toBeNull();
+      expect(result.scenarios[0]?.reason).toBe("progress_unknown");
+      expect(result.scenarios[0]?.curve).toEqual([]);
+    },
+  );
 
   it("reports achieved, zero, negative and tiny contributions honestly", () => {
     const input = fixture();

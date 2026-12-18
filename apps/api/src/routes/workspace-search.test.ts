@@ -69,44 +69,44 @@ describe("workspace search projection admission", () => {
     );
   });
 
-  it.each([
-    "all",
-    "reviews",
-  ] as const)("keeps successful sources and reports unavailable review sources for %s search", async (kind) => {
-    const { app, workItems, principal } = testApp();
-    const reviews = [{ id: "mail-rule:rule", title: "Review rule" }];
-    workItems.searchItems.mockResolvedValue({
-      items: reviews,
-      unavailableSources: ["mailQuestions"],
-    });
-    const response = await app.request(`/v1/workspaces/mail/search?q=board&kind=${kind}`);
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ ...content, unavailable: ["reviews"] });
-    expect(workItems.searchItems).toHaveBeenCalledExactlyOnceWith(
-      principal,
-      "mail",
-      "search-route-request",
-    );
-    expect(search).toHaveBeenCalledExactlyOnceWith(
-      "reader",
-      "mail",
-      expect.objectContaining({ kind }),
-      reviews,
-    );
-  });
+  it.each(["all", "reviews"] as const)(
+    "keeps successful sources and reports unavailable review sources for %s search",
+    async (kind) => {
+      const { app, workItems, principal } = testApp();
+      const reviews = [{ id: "mail-rule:rule", title: "Review rule" }];
+      workItems.searchItems.mockResolvedValue({
+        items: reviews,
+        unavailableSources: ["mailQuestions"],
+      });
+      const response = await app.request(`/v1/workspaces/mail/search?q=board&kind=${kind}`);
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toEqual({ ...content, unavailable: ["reviews"] });
+      expect(workItems.searchItems).toHaveBeenCalledExactlyOnceWith(
+        principal,
+        "mail",
+        "search-route-request",
+      );
+      expect(search).toHaveBeenCalledExactlyOnceWith(
+        "reader",
+        "mail",
+        expect.objectContaining({ kind }),
+        reviews,
+      );
+    },
+  );
 
-  it.each([
-    "all",
-    "reviews",
-  ] as const)("keeps %s search available after a review projection failure", async (kind) => {
-    const { app, workItems } = testApp();
-    workItems.searchItems.mockRejectedValue(new Error("Review projection failed"));
-    const response = await app.request(`/v1/workspaces/mail/search?q=board&kind=${kind}`);
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ ...content, unavailable: ["reviews"] });
-    expect(workItems.searchItems).toHaveBeenCalledOnce();
-    expect(search).toHaveBeenCalledWith("reader", "mail", expect.objectContaining({ kind }), []);
-  });
+  it.each(["all", "reviews"] as const)(
+    "keeps %s search available after a review projection failure",
+    async (kind) => {
+      const { app, workItems } = testApp();
+      workItems.searchItems.mockRejectedValue(new Error("Review projection failed"));
+      const response = await app.request(`/v1/workspaces/mail/search?q=board&kind=${kind}`);
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toEqual({ ...content, unavailable: ["reviews"] });
+      expect(workItems.searchItems).toHaveBeenCalledOnce();
+      expect(search).toHaveBeenCalledWith("reader", "mail", expect.objectContaining({ kind }), []);
+    },
+  );
 });
 
 it("waits for superseded SQL and drops an aborted waiting query before searching the latest text", async () => {

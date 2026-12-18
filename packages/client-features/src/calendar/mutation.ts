@@ -23,12 +23,7 @@ import type { CalendarOccurrenceTarget } from "./occurrence.js";
  * the provider again. So nothing but `rejected` may be sent again from the same draft.
  */
 export type CalendarWriteFailure =
-  | "rejected"
-  | "conflict"
-  | "gone"
-  | "landed"
-  | "partial"
-  | "uncertain";
+  "rejected" | "conflict" | "gone" | "landed" | "partial" | "uncertain";
 
 const detailsOf = (error: ApiClientError) =>
   (error.details && typeof error.details === "object" ? error.details : {}) as Record<

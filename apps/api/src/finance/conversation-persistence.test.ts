@@ -218,21 +218,18 @@ function fixture(active = false) {
 }
 
 describe("Finance conversation persisted boundaries", () => {
-  it.each([
-    0,
-    -1,
-    101,
-    1.5,
-    Number.NaN,
-  ])("rejects invalid history and batch page size %s", async (limit) => {
-    const f = fixture();
-    await expect(f.service.history(owner, "0", limit)).rejects.toMatchObject({
-      code: "invalid_request",
-    });
-    await expect(f.service.pageBatch(agent, randomUUID(), "0", limit)).rejects.toMatchObject({
-      code: "invalid_request",
-    });
-  });
+  it.each([0, -1, 101, 1.5, Number.NaN])(
+    "rejects invalid history and batch page size %s",
+    async (limit) => {
+      const f = fixture();
+      await expect(f.service.history(owner, "0", limit)).rejects.toMatchObject({
+        code: "invalid_request",
+      });
+      await expect(f.service.pageBatch(agent, randomUUID(), "0", limit)).rejects.toMatchObject({
+        code: "invalid_request",
+      });
+    },
+  );
   it("serializes bigint sequences and original deleted case refs across paginated history", async () => {
     const f = fixture();
     const caseId = randomUUID();
@@ -264,17 +261,17 @@ describe("Finance conversation persisted boundaries", () => {
       code: "not_found",
     });
   });
-  it.each([
-    agent,
-    { ...human, actorId: actor },
-  ])("rejects nonowner send and rendered-read authority", async (principal) => {
-    const f = fixture();
-    await expect(f.service.send(principal, input)).rejects.toMatchObject({ code: "forbidden" });
-    await expect(f.service.markRendered(principal, "1")).rejects.toMatchObject({
-      code: "forbidden",
-    });
-    expect(f.inserted.size).toBe(0);
-  });
+  it.each([agent, { ...human, actorId: actor }])(
+    "rejects nonowner send and rendered-read authority",
+    async (principal) => {
+      const f = fixture();
+      await expect(f.service.send(principal, input)).rejects.toMatchObject({ code: "forbidden" });
+      await expect(f.service.markRendered(principal, "1")).rejects.toMatchObject({
+        code: "forbidden",
+      });
+      expect(f.inserted.size).toBe(0);
+    },
+  );
   it("keeps rendered reads bounded to saved sequences, including a missing conversation", async () => {
     const f = fixture();
     await expect(f.service.markRendered(human, "6")).rejects.toMatchObject({ code: "conflict" });
@@ -309,56 +306,50 @@ describe("Finance conversation persisted boundaries", () => {
     f.rows.set(financeChatMessages, []);
     await expect(f.service.send(human, input)).rejects.toMatchObject({ code: "conflict" });
   });
-  it.each([
-    "active",
-    "paused",
-    "setup_pending",
-    "revoked",
-  ])("projects registration %s without treating enrollment as proof", async (state) => {
-    const f = fixture(true);
-    f.schedule.schedule.state = state;
-    if (state !== "active") f.schedule.schedule.nextExpectedAt = null;
-    if (state === "setup_pending") f.schedule.schedule.hostAutomationId = null;
-    f.rows.set(financeConversationCapabilities, [
-      {
-        generation: 2n,
-        protocolVersion: FINANCE_CONVERSATION_PROTOCOL_VERSION,
-        verifiedAt: null,
-        expiresAt: new Date(now.getTime() + 60000),
-      },
-    ]);
-    const readiness = await f.service.getHostReadiness(owner, scheduleId);
-    expect(readiness.canSend).toBe(false);
-    expect(readiness.registrationState).toBe(state === "setup_pending" ? "missing" : state);
-  });
-  it.each([
-    "verified",
-    "expired",
-    "missing",
-    "upgrade",
-    "disconnected",
-    "policy",
-    "scope",
-  ])("projects actual message capability / authority %s", async (variant) => {
-    const f = fixture(true);
-    if (variant === "expired")
+  it.each(["active", "paused", "setup_pending", "revoked"])(
+    "projects registration %s without treating enrollment as proof",
+    async (state) => {
+      const f = fixture(true);
+      f.schedule.schedule.state = state;
+      if (state !== "active") f.schedule.schedule.nextExpectedAt = null;
+      if (state === "setup_pending") f.schedule.schedule.hostAutomationId = null;
       f.rows.set(financeConversationCapabilities, [
         {
           generation: 2n,
-          verifiedAt: null,
           protocolVersion: FINANCE_CONVERSATION_PROTOCOL_VERSION,
-          expiresAt: new Date(0),
+          verifiedAt: null,
+          expiresAt: new Date(now.getTime() + 60000),
         },
       ]);
-    if (variant === "missing") f.rows.set(financeConversationCapabilities, []);
-    if (variant === "upgrade")
-      f.queues.set(financeConversationCapabilities, [[], [{ id: randomUUID() }]]);
-    if (variant === "disconnected") f.rows.set(accessTokens, []);
-    if (variant === "policy") f.rows.set(executionPolicySettings, [{ reviewBypassEnabled: false }]);
-    if (variant === "scope") f.token.scopes = ["finances:read"];
-    const readiness = await f.service.getReadiness(owner);
-    expect(readiness.canSend).toBe(variant === "verified");
-  });
+      const readiness = await f.service.getHostReadiness(owner, scheduleId);
+      expect(readiness.canSend).toBe(false);
+      expect(readiness.registrationState).toBe(state === "setup_pending" ? "missing" : state);
+    },
+  );
+  it.each(["verified", "expired", "missing", "upgrade", "disconnected", "policy", "scope"])(
+    "projects actual message capability / authority %s",
+    async (variant) => {
+      const f = fixture(true);
+      if (variant === "expired")
+        f.rows.set(financeConversationCapabilities, [
+          {
+            generation: 2n,
+            verifiedAt: null,
+            protocolVersion: FINANCE_CONVERSATION_PROTOCOL_VERSION,
+            expiresAt: new Date(0),
+          },
+        ]);
+      if (variant === "missing") f.rows.set(financeConversationCapabilities, []);
+      if (variant === "upgrade")
+        f.queues.set(financeConversationCapabilities, [[], [{ id: randomUUID() }]]);
+      if (variant === "disconnected") f.rows.set(accessTokens, []);
+      if (variant === "policy")
+        f.rows.set(executionPolicySettings, [{ reviewBypassEnabled: false }]);
+      if (variant === "scope") f.token.scopes = ["finances:read"];
+      const readiness = await f.service.getReadiness(owner);
+      expect(readiness.canSend).toBe(variant === "verified");
+    },
+  );
   it("has readable missing enrollment and rejects a missing specific host", async () => {
     const f = fixture();
     expect(await f.service.getReadiness(owner)).toMatchObject({
@@ -369,32 +360,30 @@ describe("Finance conversation persisted boundaries", () => {
       code: "not_found",
     });
   });
-  it.each([
-    "transaction",
-    "account",
-    "review_case",
-    "contextual_question",
-  ] as const)("validates owner context reference %s before writing", async (kind) => {
-    const f = fixture(true),
-      id = randomUUID();
-    const table =
-      kind === "transaction"
-        ? financeTransactions
-        : kind === "account"
-          ? financeAccounts
-          : kind === "review_case"
-            ? financeReviewCases
-            : financeContextualQuestions;
-    await expect(
-      f.service.send(human, { ...input, recordRefs: [{ kind, id }] }),
-    ).rejects.toMatchObject({ code: "not_found" });
-    expect(f.inserted.size).toBe(0);
-    expect(f.updates.size).toBe(0);
-    f.rows.set(table, [{ id }]);
-    expect(await f.service.send(human, { ...input, recordRefs: [{ kind, id }] })).toMatchObject({
-      recordRefs: [{ kind, id }],
-    });
-  });
+  it.each(["transaction", "account", "review_case", "contextual_question"] as const)(
+    "validates owner context reference %s before writing",
+    async (kind) => {
+      const f = fixture(true),
+        id = randomUUID();
+      const table =
+        kind === "transaction"
+          ? financeTransactions
+          : kind === "account"
+            ? financeAccounts
+            : kind === "review_case"
+              ? financeReviewCases
+              : financeContextualQuestions;
+      await expect(
+        f.service.send(human, { ...input, recordRefs: [{ kind, id }] }),
+      ).rejects.toMatchObject({ code: "not_found" });
+      expect(f.inserted.size).toBe(0);
+      expect(f.updates.size).toBe(0);
+      f.rows.set(table, [{ id }]);
+      expect(await f.service.send(human, { ...input, recordRefs: [{ kind, id }] })).toMatchObject({
+        recordRefs: [{ kind, id }],
+      });
+    },
+  );
   it("adds immutable case provenance and rejects missing sequence or message writes", async () => {
     const f = fixture(true),
       id = randomUUID();
@@ -539,86 +528,80 @@ describe("Finance conversation persisted boundaries", () => {
       code: "internal_error",
     });
   });
-  it.each([
-    "run",
-    "text",
-    "case",
-    "sources",
-    "exact",
-  ])("compares immutable reply replay %s", async (variant) => {
-    const f = batchFixture(),
-      source = message(1n),
-      text = "Reply";
-    f.rows.set(financeConversationBatchMessages, [{ message: source }]);
-    const saved = message(2n, {
-      authorKind: "agent",
-      text,
-      runId: f.runId,
-      sourceMessageIds: [source.id],
-      idempotencyKey: "reply",
-    });
-    if (variant === "run") saved.runId = randomUUID();
-    if (variant === "text") saved.text = "Different";
-    if (variant === "case") saved.caseId = randomUUID();
-    if (variant === "sources") saved.sourceMessageIds = [randomUUID()];
-    f.rows.set(financeChatMessages, [saved]);
-    const replying = f.service.reply(agent, {
-      runId: f.runId,
-      text,
-      idempotencyKey: "reply",
-      sourceMessageIds: [source.id],
-    });
-    if (variant === "exact") expect(await replying).toMatchObject({ id: saved.id });
-    else await expect(replying).rejects.toMatchObject({ code: "conflict" });
-    expect(f.inserted.size).toBe(0);
-  });
-  it.each([
-    "grant",
-    "inactive",
-    "agent",
-    "wrong-owner",
-  ])("does not issue a challenge without enrollment authority: %s", async (variant) => {
-    const f = fixture(true);
-    if (variant === "grant") f.rows.set(accessTokens, []);
-    if (variant === "inactive") f.schedule.schedule.state = "paused";
-    await expect(
-      f.service.issueChallenge(
-        variant === "agent"
-          ? agent
-          : variant === "wrong-owner"
-            ? { ...human, actorId: actor }
-            : human,
-        scheduleId,
-      ),
-    ).rejects.toMatchObject({ code: "forbidden" });
-  });
-  it.each([
-    null,
-    "3",
-    "9223372036854775807",
-  ])("issues only the canonical next generation, previous=%s", async (previous) => {
-    const f = fixture(true);
-    f.rows.set(financeConversationCapabilities, [{ value: previous }]);
-    if (previous === "9223372036854775807") {
-      await expect(f.service.issueChallenge(human, scheduleId)).rejects.toMatchObject({
-        code: "conflict",
+  it.each(["run", "text", "case", "sources", "exact"])(
+    "compares immutable reply replay %s",
+    async (variant) => {
+      const f = batchFixture(),
+        source = message(1n),
+        text = "Reply";
+      f.rows.set(financeConversationBatchMessages, [{ message: source }]);
+      const saved = message(2n, {
+        authorKind: "agent",
+        text,
+        runId: f.runId,
+        sourceMessageIds: [source.id],
+        idempotencyKey: "reply",
       });
+      if (variant === "run") saved.runId = randomUUID();
+      if (variant === "text") saved.text = "Different";
+      if (variant === "case") saved.caseId = randomUUID();
+      if (variant === "sources") saved.sourceMessageIds = [randomUUID()];
+      f.rows.set(financeChatMessages, [saved]);
+      const replying = f.service.reply(agent, {
+        runId: f.runId,
+        text,
+        idempotencyKey: "reply",
+        sourceMessageIds: [source.id],
+      });
+      if (variant === "exact") expect(await replying).toMatchObject({ id: saved.id });
+      else await expect(replying).rejects.toMatchObject({ code: "conflict" });
       expect(f.inserted.size).toBe(0);
-      return;
-    }
-    const issued = await f.service.issueChallenge(human, scheduleId);
-    expect(issued.expiresAt).toBe(new Date(now.getTime() + 600000).toISOString());
-    expect(issued.nonce).toMatch(/^[a-f0-9]{64}$/);
-    expect(f.inserted.get(financeConversationCapabilities)?.[0]).toMatchObject({
-      generation: previous === null ? 1n : 4n,
-      createdAt: now,
-      nonceDigest: conversationNonceDigest(issued.nonce),
-    });
-    f.omitInsert.add(financeConversationCapabilities);
-    await expect(f.service.issueChallenge(human, scheduleId)).rejects.toMatchObject({
-      code: "internal_error",
-    });
-  });
+    },
+  );
+  it.each(["grant", "inactive", "agent", "wrong-owner"])(
+    "does not issue a challenge without enrollment authority: %s",
+    async (variant) => {
+      const f = fixture(true);
+      if (variant === "grant") f.rows.set(accessTokens, []);
+      if (variant === "inactive") f.schedule.schedule.state = "paused";
+      await expect(
+        f.service.issueChallenge(
+          variant === "agent"
+            ? agent
+            : variant === "wrong-owner"
+              ? { ...human, actorId: actor }
+              : human,
+          scheduleId,
+        ),
+      ).rejects.toMatchObject({ code: "forbidden" });
+    },
+  );
+  it.each([null, "3", "9223372036854775807"])(
+    "issues only the canonical next generation, previous=%s",
+    async (previous) => {
+      const f = fixture(true);
+      f.rows.set(financeConversationCapabilities, [{ value: previous }]);
+      if (previous === "9223372036854775807") {
+        await expect(f.service.issueChallenge(human, scheduleId)).rejects.toMatchObject({
+          code: "conflict",
+        });
+        expect(f.inserted.size).toBe(0);
+        return;
+      }
+      const issued = await f.service.issueChallenge(human, scheduleId);
+      expect(issued.expiresAt).toBe(new Date(now.getTime() + 600000).toISOString());
+      expect(issued.nonce).toMatch(/^[a-f0-9]{64}$/);
+      expect(f.inserted.get(financeConversationCapabilities)?.[0]).toMatchObject({
+        generation: previous === null ? 1n : 4n,
+        createdAt: now,
+        nonceDigest: conversationNonceDigest(issued.nonce),
+      });
+      f.omitInsert.add(financeConversationCapabilities);
+      await expect(f.service.issueChallenge(human, scheduleId)).rejects.toMatchObject({
+        code: "internal_error",
+      });
+    },
+  );
   function challengeFixture(generation: bigint | null = 1n) {
     const f = fixture(true),
       id = randomUUID();
@@ -642,40 +625,40 @@ describe("Finance conversation persisted boundaries", () => {
     f.rows.set(financeConversationCapabilities, [proof]);
     return { ...f, proof };
   }
-  it.each([
-    1n,
-    null,
-  ])("persists exact challenge fetch/ack/response with generation %s", async (generation) => {
-    const f = challengeFixture(generation);
-    expect(await f.service.advanceChallenge(agent, f.proof.id, { kind: "fetch" })).toMatchObject({
-      nonce: "nonce",
-      verified: false,
-    });
-    f.proof.fetchedAt = now;
-    expect(
-      await f.service.advanceChallenge(agent, f.proof.id, {
-        kind: "acknowledge",
-        challengeId: f.proof.id,
+  it.each([1n, null])(
+    "persists exact challenge fetch/ack/response with generation %s",
+    async (generation) => {
+      const f = challengeFixture(generation);
+      expect(await f.service.advanceChallenge(agent, f.proof.id, { kind: "fetch" })).toMatchObject({
         nonce: "nonce",
-      }),
-    ).toMatchObject({ verified: false });
-    f.proof.acknowledgedAt = now;
-    expect(
-      await f.service.advanceChallenge(agent, f.proof.id, {
-        kind: "respond",
-        challengeId: f.proof.id,
+        verified: false,
+      });
+      f.proof.fetchedAt = now;
+      expect(
+        await f.service.advanceChallenge(agent, f.proof.id, {
+          kind: "acknowledge",
+          challengeId: f.proof.id,
+          nonce: "nonce",
+        }),
+      ).toMatchObject({ verified: false });
+      f.proof.acknowledgedAt = now;
+      expect(
+        await f.service.advanceChallenge(agent, f.proof.id, {
+          kind: "respond",
+          challengeId: f.proof.id,
+          response: "Harmless protocol response",
+        }),
+      ).toMatchObject({ verified: true });
+      expect(f.updates.get(financeConversationCapabilities)).toMatchObject({
+        verifiedAt: now,
         response: "Harmless protocol response",
-      }),
-    ).toMatchObject({ verified: true });
-    expect(f.updates.get(financeConversationCapabilities)).toMatchObject({
-      verifiedAt: now,
-      response: "Harmless protocol response",
-    });
-    f.omitUpdate.add(financeConversationCapabilities);
-    await expect(
-      f.service.advanceChallenge(agent, f.proof.id, { kind: "fetch" }),
-    ).rejects.toMatchObject({ code: "conflict" });
-  });
+      });
+      f.omitUpdate.add(financeConversationCapabilities);
+      await expect(
+        f.service.advanceChallenge(agent, f.proof.id, { kind: "fetch" }),
+      ).rejects.toMatchObject({ code: "conflict" });
+    },
+  );
   it.each([
     "human",
     "missing-token",
@@ -712,33 +695,36 @@ describe("Finance conversation persisted boundaries", () => {
   it.each([
     new Error("policy storage unavailable"),
     new AppError("internal_error", "policy storage unavailable"),
-  ])("propagates policy storage failures rather than reporting a disconnected host", async (error) => {
-    const f = fixture(true);
-    f.failures.set(executionPolicySettings, error);
-    await expect(f.service.getReadiness(owner)).rejects.toBe(error);
-  });
-  it.each([
-    "human",
-    "missing-connection",
-  ])("denies all batch operations to unusable host principal %s", async (kind) => {
-    const principals = kind === "human" ? human : unboundAgent;
-    for (const operation of ["page", "acknowledge", "reply"] as const) {
-      const f = batchFixture();
-      const result =
-        operation === "page"
-          ? f.service.pageBatch(principals, f.runId)
-          : operation === "acknowledge"
-            ? f.service.acknowledgeBatch(principals, f.runId, [])
-            : f.service.reply(principals, {
-                runId: f.runId,
-                text: "Reply",
-                idempotencyKey: "reply",
-                sourceMessageIds: [randomUUID()],
-              });
-      await expect(result).rejects.toMatchObject({ code: "forbidden" });
-      expect(f.inserted.size).toBe(0);
-    }
-  });
+  ])(
+    "propagates policy storage failures rather than reporting a disconnected host",
+    async (error) => {
+      const f = fixture(true);
+      f.failures.set(executionPolicySettings, error);
+      await expect(f.service.getReadiness(owner)).rejects.toBe(error);
+    },
+  );
+  it.each(["human", "missing-connection"])(
+    "denies all batch operations to unusable host principal %s",
+    async (kind) => {
+      const principals = kind === "human" ? human : unboundAgent;
+      for (const operation of ["page", "acknowledge", "reply"] as const) {
+        const f = batchFixture();
+        const result =
+          operation === "page"
+            ? f.service.pageBatch(principals, f.runId)
+            : operation === "acknowledge"
+              ? f.service.acknowledgeBatch(principals, f.runId, [])
+              : f.service.reply(principals, {
+                  runId: f.runId,
+                  text: "Reply",
+                  idempotencyKey: "reply",
+                  sourceMessageIds: [randomUUID()],
+                });
+        await expect(result).rejects.toMatchObject({ code: "forbidden" });
+        expect(f.inserted.size).toBe(0);
+      }
+    },
+  );
   it("rejects absent challenges and an agent with no authenticated connection binding", async () => {
     const f = challengeFixture();
     f.rows.set(financeConversationCapabilities, []);
@@ -889,39 +875,36 @@ describe("Finance conversation turn and presentation boundaries", () => {
     ).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("committed") });
     expect(f.inserted.size).toBe(0);
   });
-  it.each([
-    "exact",
-    "run",
-    "text",
-    "sources",
-    "member",
-  ])("compares immutable turn reply replay %s", async (variant) => {
-    const f = turnFixture(),
-      source = message(2n);
-    const saved = message(4n, {
-      authorKind: "agent",
-      text: turnReply.text,
-      sourceMessageIds: [source.id],
-      idempotencyKey: turnReply.idempotencyKey,
-    });
-    if (variant === "run") saved.runId = randomUUID();
-    if (variant === "text") saved.text = "Different";
-    if (variant === "sources") saved.sourceMessageIds = [randomUUID()];
-    f.rows.set(financeConversationTurnMessages, [
-      {
-        member: { replyMessageId: variant === "member" ? randomUUID() : saved.id },
-        message: source,
-      },
-    ]);
-    f.rows.set(financeChatMessages, [saved]);
-    const replying = f.service.replyToTurn(agent, turnId, {
-      ...turnReply,
-      sourceMessageIds: [source.id],
-    });
-    if (variant === "exact") expect(await replying).toMatchObject({ id: saved.id });
-    else await expect(replying).rejects.toMatchObject({ code: "conflict" });
-    expect(f.inserted.size).toBe(0);
-  });
+  it.each(["exact", "run", "text", "sources", "member"])(
+    "compares immutable turn reply replay %s",
+    async (variant) => {
+      const f = turnFixture(),
+        source = message(2n);
+      const saved = message(4n, {
+        authorKind: "agent",
+        text: turnReply.text,
+        sourceMessageIds: [source.id],
+        idempotencyKey: turnReply.idempotencyKey,
+      });
+      if (variant === "run") saved.runId = randomUUID();
+      if (variant === "text") saved.text = "Different";
+      if (variant === "sources") saved.sourceMessageIds = [randomUUID()];
+      f.rows.set(financeConversationTurnMessages, [
+        {
+          member: { replyMessageId: variant === "member" ? randomUUID() : saved.id },
+          message: source,
+        },
+      ]);
+      f.rows.set(financeChatMessages, [saved]);
+      const replying = f.service.replyToTurn(agent, turnId, {
+        ...turnReply,
+        sourceMessageIds: [source.id],
+      });
+      if (variant === "exact") expect(await replying).toMatchObject({ id: saved.id });
+      else await expect(replying).rejects.toMatchObject({ code: "conflict" });
+      expect(f.inserted.size).toBe(0);
+    },
+  );
   it("labels owned account references with their mask and attaches exact SMS provenance", async () => {
     const f = fixture(),
       accountId = randomUUID(),

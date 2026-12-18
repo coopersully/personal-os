@@ -173,50 +173,43 @@ it("updates an actual Sonner loading toast to confirmed success under the same I
   expect(within(screen.getByRole("dialog")).queryByRole("status")).not.toBeInTheDocument();
   expect(within(screen.getByRole("dialog")).queryByRole("alert")).not.toBeInTheDocument();
 });
-it.each([
-  400,
-  401,
-  403,
-  409,
-  429,
-  500,
-  "network",
-  "failed_result",
-  "pending_result",
-])("uses actual Sonner without inline action results for %s", async (failure) => {
-  if (failure === "failed_result")
-    api.manageFinanceRecurringItem.mockResolvedValue({
-      outcome: "failed",
-      communication: { headline: "Rejected" },
-    });
-  else if (failure === "pending_result")
-    api.manageFinanceRecurringItem.mockResolvedValue({
-      outcome: "work_remaining",
-      communication: { headline: "Not complete" },
-    });
-  else
-    api.manageFinanceRecurringItem.mockRejectedValue(
-      typeof failure === "number"
-        ? new ApiClientError({
-            status: failure,
-            code: failure === 400 ? "invalid_request" : "failure",
-            message: "Rejected",
-          })
-        : new Error("Connection lost"),
-    );
-  const { close } = show();
-  fill();
-  fireEvent.click(screen.getByRole("button", { name: "Save cost statement" }));
-  await waitFor(() => expect(activeToasts().at(-1)?.type).toBe("error"));
-  const current = activeToasts().at(-1);
-  expect(current?.title).toEqual(expect.any(String));
-  expect(screen.getAllByText(current?.title as string)[0]).toBeInTheDocument();
-  const dialog = within(screen.getByRole("dialog"));
-  expect(dialog.queryByRole("alert")).not.toBeInTheDocument();
-  expect(dialog.queryByRole("status")).not.toBeInTheDocument();
-  expect(dialog.queryByText(/The result is unknown/)).not.toBeInTheDocument();
-  expect(close).not.toHaveBeenCalled();
-});
+it.each([400, 401, 403, 409, 429, 500, "network", "failed_result", "pending_result"])(
+  "uses actual Sonner without inline action results for %s",
+  async (failure) => {
+    if (failure === "failed_result")
+      api.manageFinanceRecurringItem.mockResolvedValue({
+        outcome: "failed",
+        communication: { headline: "Rejected" },
+      });
+    else if (failure === "pending_result")
+      api.manageFinanceRecurringItem.mockResolvedValue({
+        outcome: "work_remaining",
+        communication: { headline: "Not complete" },
+      });
+    else
+      api.manageFinanceRecurringItem.mockRejectedValue(
+        typeof failure === "number"
+          ? new ApiClientError({
+              status: failure,
+              code: failure === 400 ? "invalid_request" : "failure",
+              message: "Rejected",
+            })
+          : new Error("Connection lost"),
+      );
+    const { close } = show();
+    fill();
+    fireEvent.click(screen.getByRole("button", { name: "Save cost statement" }));
+    await waitFor(() => expect(activeToasts().at(-1)?.type).toBe("error"));
+    const current = activeToasts().at(-1);
+    expect(current?.title).toEqual(expect.any(String));
+    expect(screen.getAllByText(current?.title as string)[0]).toBeInTheDocument();
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.queryByRole("alert")).not.toBeInTheDocument();
+    expect(dialog.queryByRole("status")).not.toBeInTheDocument();
+    expect(dialog.queryByText(/The result is unknown/)).not.toBeInTheDocument();
+    expect(close).not.toHaveBeenCalled();
+  },
+);
 
 it("closes on Escape when idle", () => {
   const { close } = show();

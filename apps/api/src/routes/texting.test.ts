@@ -233,52 +233,56 @@ describe("Twilio public URL signatures behind the gateway", () => {
     }
   });
 
-  it.each([
-    "inbound",
-    "message-status",
-  ])("authenticates public HTTPS %s without trusting forwarding headers", async (route) => {
-    const app = new Hono<AppEnv>();
-    const inbound = vi.fn(async () => undefined);
-    const updateStatus = vi.fn(async () => undefined);
-    const texting = { inbound, updateStatus } as unknown as ReturnType<typeof createTextingService>;
-    registerTextingRoutes({
-      app,
-      texting,
-      apiBaseUrl: origin,
-      validateWebhook: connector.validateWebhook,
-    });
-    const path = `/v1/webhooks/twilio/${route}?token=a%2fb&space=a+b&repeat=1&repeat=2`;
-    const parameters = {
-      MessageSid: "SMsynthetic",
-      From: "+12125550123",
-      Body: "STOP",
-      MessageStatus: "delivered",
-    };
-    const request = (signedUrl: string, body = parameters) =>
-      app.request(`http://api.example.test${path}`, {
-        method: "POST",
-        headers: {
-          host: "api.example.test",
-          "x-forwarded-proto": "https",
-          "x-forwarded-host": "attacker.example.test",
-          forwarded: "host=attacker.example.test;proto=https",
-          "content-type": "application/x-www-form-urlencoded",
-          "x-twilio-signature": sign(signedUrl, parameters),
-        },
-        body: new URLSearchParams(body).toString(),
+  it.each(["inbound", "message-status"])(
+    "authenticates public HTTPS %s without trusting forwarding headers",
+    async (route) => {
+      const app = new Hono<AppEnv>();
+      const inbound = vi.fn(async () => undefined);
+      const updateStatus = vi.fn(async () => undefined);
+      const texting = { inbound, updateStatus } as unknown as ReturnType<
+        typeof createTextingService
+      >;
+      registerTextingRoutes({
+        app,
+        texting,
+        apiBaseUrl: origin,
+        validateWebhook: connector.validateWebhook,
       });
-    expect((await request(`${origin}${path}`)).status).toBe(204);
-    const handler = route === "inbound" ? inbound : updateStatus;
-    expect(handler).toHaveBeenCalledExactlyOnceWith(parameters);
-    for (const forgedUrl of [
-      `http://api.example.test${path}`,
-      `https://attacker.example.test${path}`,
-      `${origin}${path.replace("a%2fb", "a%2Fb")}`,
-      `${origin}${path.replace(route, "other")}`,
-    ]) {
-      expect((await request(forgedUrl)).status).toBe(403);
-    }
-    expect((await request(`${origin}${path}`, { ...parameters, Body: "START" })).status).toBe(403);
-    expect(handler).toHaveBeenCalledTimes(1);
-  });
+      const path = `/v1/webhooks/twilio/${route}?token=a%2fb&space=a+b&repeat=1&repeat=2`;
+      const parameters = {
+        MessageSid: "SMsynthetic",
+        From: "+12125550123",
+        Body: "STOP",
+        MessageStatus: "delivered",
+      };
+      const request = (signedUrl: string, body = parameters) =>
+        app.request(`http://api.example.test${path}`, {
+          method: "POST",
+          headers: {
+            host: "api.example.test",
+            "x-forwarded-proto": "https",
+            "x-forwarded-host": "attacker.example.test",
+            forwarded: "host=attacker.example.test;proto=https",
+            "content-type": "application/x-www-form-urlencoded",
+            "x-twilio-signature": sign(signedUrl, parameters),
+          },
+          body: new URLSearchParams(body).toString(),
+        });
+      expect((await request(`${origin}${path}`)).status).toBe(204);
+      const handler = route === "inbound" ? inbound : updateStatus;
+      expect(handler).toHaveBeenCalledExactlyOnceWith(parameters);
+      for (const forgedUrl of [
+        `http://api.example.test${path}`,
+        `https://attacker.example.test${path}`,
+        `${origin}${path.replace("a%2fb", "a%2Fb")}`,
+        `${origin}${path.replace(route, "other")}`,
+      ]) {
+        expect((await request(forgedUrl)).status).toBe(403);
+      }
+      expect((await request(`${origin}${path}`, { ...parameters, Body: "START" })).status).toBe(
+        403,
+      );
+      expect(handler).toHaveBeenCalledTimes(1);
+    },
+  );
 });

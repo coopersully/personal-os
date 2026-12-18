@@ -81,19 +81,22 @@ it.each([
   ["auto", 1, false],
   ["show", 1, true],
   ["hide", 0, false],
-] as const)("uses %s with %i registrations independent of unavailable health", async (mode, count, visible) => {
-  state.snapshot = snapshot(mode, count);
-  mount();
-  expect(!!screen.queryByRole("button", { name: "Add in Transactions" })).toBe(visible);
-  expect(screen.getByRole("button", { name: "Filters" })).toBeVisible();
-  expect(screen.getByRole("button", { name: "Export" })).toBeVisible();
-  await userEvent.click(
-    screen.getByRole("button", { name: visible ? "Add in Finances" : "Add account" }),
-  );
-  if (visible) await userEvent.click(screen.getByRole("button", { name: "Account" }));
-  expect(screen.getByRole("button", { name: "Connect bank" })).toBeVisible();
-  expect(!!screen.queryByRole("button", { name: "Track account manually" })).toBe(visible);
-});
+] as const)(
+  "uses %s with %i registrations independent of unavailable health",
+  async (mode, count, visible) => {
+    state.snapshot = snapshot(mode, count);
+    mount();
+    expect(!!screen.queryByRole("button", { name: "Add in Transactions" })).toBe(visible);
+    expect(screen.getByRole("button", { name: "Filters" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Export" })).toBeVisible();
+    await userEvent.click(
+      screen.getByRole("button", { name: visible ? "Add in Finances" : "Add account" }),
+    );
+    if (visible) await userEvent.click(screen.getByRole("button", { name: "Account" }));
+    expect(screen.getByRole("button", { name: "Connect bank" })).toBeVisible();
+    expect(!!screen.queryByRole("button", { name: "Track account manually" })).toBe(visible);
+  },
+);
 it("keeps unknown readiness from implying Auto without registrations while preserving linking", async () => {
   state.snapshot = undefined;
   mount();
@@ -119,16 +122,18 @@ it("keeps correction tasks free of ordinary creation while retaining correction 
   expect(screen.getByRole("button", { name: "Export" })).toBeVisible();
 });
 
-it.each([
-  "pending",
-  "error",
-] as const)("fails closed for capture during a %s readiness read while keeping linking available", async (queryState) => {
-  state.snapshot = snapshot("show", 1);
-  state.queryState = queryState;
-  mount();
-  expect(screen.queryByRole("button", { name: "Add in Transactions" })).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Filters" })).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "Add account" }));
-  expect(screen.getByRole("button", { name: "Connect bank" })).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Track account manually" })).not.toBeInTheDocument();
-});
+it.each(["pending", "error"] as const)(
+  "fails closed for capture during a %s readiness read while keeping linking available",
+  async (queryState) => {
+    state.snapshot = snapshot("show", 1);
+    state.queryState = queryState;
+    mount();
+    expect(screen.queryByRole("button", { name: "Add in Transactions" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Filters" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Add account" }));
+    expect(screen.getByRole("button", { name: "Connect bank" })).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Track account manually" }),
+    ).not.toBeInTheDocument();
+  },
+);

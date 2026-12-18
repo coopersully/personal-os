@@ -1013,114 +1013,113 @@ it.each([
   { withWindow: true, accountIds: [id], expectedIds: ["scoped"] },
   { withWindow: true, accountIds: [], expectedIds: [] },
   { withWindow: true, accountIds: undefined, expectedIds: ["scoped", "other", "unknown"] },
-])("reads qualified cash-flow window evidence with exact optional account scope: %j", async ({
-  withWindow,
-  accountIds,
-  expectedIds,
-}) => {
-  const window = {
-    from: "2026-10-01",
-    to: "2026-10-31",
-    ...(accountIds === undefined ? {} : { accountIds }),
-    selectedIncomeStreamId: null,
-  };
-  const qualified = {
-    schedule: {
-      from: window.from,
-      to: window.to,
-      occurrences: [],
-      matchEvents: [],
-      unavailableSources: [],
-    },
-    projection: {
-      status: "unavailable",
-      reasons: [{ code: "balance_basis_unavailable", evidenceId: null }],
-    },
-  };
-  const api = {
-    listFinanceAlerts: vi.fn(async () => []),
-    getFinanceForecast: vi.fn(async () => ({ legacy: true })),
-    listFinanceIncomeStreams: vi.fn(async () => []),
-    listFinanceRecurringObligations: vi.fn(async () => []),
-    getFinanceCashflowProjection: vi.fn(async () => qualified),
-    listFinanceRecurringSchedules: vi.fn(async () => [
-      { id: "scoped", accountId: id },
-      { id: "other", accountId: "22222222-2222-4222-8222-222222222222" },
-      { id: "unknown", accountId: null },
-    ]),
-    listFinanceBalanceBases: vi.fn(async () => []),
-    listFinanceBalanceBasisSources: vi.fn(async () => ({
-      accounts: [],
-      transactions: [],
-      coverage: { complete: false, truncated: true, transactionLimit: 1000 },
-    })),
-    listFinanceCashflowSources: vi.fn(async () => ({
-      from: window.from,
-      to: window.to,
-      accounts: [],
-      income: [],
-      obligations: [],
-      transactions: [],
-      coverage: { truncated: true, transactionLimit: 1000 },
-    })),
-  };
-  const server = new McpServer({ name: "cash-flow-window", version: "1" });
-  registerFinanceTools(server, api as unknown as PersonalOsApiClient);
-  const client = new Client({ name: "test", version: "1" });
-  const [ct, st] = InMemoryTransport.createLinkedPair();
-  await Promise.all([server.connect(st), client.connect(ct)]);
-  try {
-    const result = await client.callTool({
-      name: "get_finance_cashflow",
-      arguments: withWindow ? { window } : {},
-    });
-    expect(result.isError).not.toBe(true);
-    expect(result.structuredContent).toMatchObject({
-      data: { alerts: [], forecast: { legacy: true }, incomeStreams: [], recurringItems: [] },
-    });
-    if (withWindow) {
-      expect(api.getFinanceCashflowProjection).toHaveBeenCalledExactlyOnceWith(window);
-      expect(result.structuredContent).toMatchObject({
-        data: {
-          qualifiedCashflow: qualified,
-          rawCashflowContext: {
-            recurringSchedules: expectedIds.map((id) => ({ id })),
-            balanceBases: [],
-            balanceStatementSources: {
-              coverage: { complete: false, truncated: true, transactionLimit: 1000 },
-            },
-            cashflowSources: {
-              from: window.from,
-              to: window.to,
-              coverage: { truncated: true, transactionLimit: 1000 },
-            },
-          },
-        },
-      });
-      expect(api.listFinanceBalanceBases).toHaveBeenCalledExactlyOnceWith(accountIds);
-      expect(api.listFinanceBalanceBasisSources).toHaveBeenCalledExactlyOnceWith(
-        accountIds === undefined ? {} : { accountIds },
-      );
-      expect(api.listFinanceCashflowSources).toHaveBeenCalledExactlyOnceWith({
+])(
+  "reads qualified cash-flow window evidence with exact optional account scope: %j",
+  async ({ withWindow, accountIds, expectedIds }) => {
+    const window = {
+      from: "2026-10-01",
+      to: "2026-10-31",
+      ...(accountIds === undefined ? {} : { accountIds }),
+      selectedIncomeStreamId: null,
+    };
+    const qualified = {
+      schedule: {
         from: window.from,
         to: window.to,
-        ...(accountIds === undefined ? {} : { accountIds }),
+        occurrences: [],
+        matchEvents: [],
+        unavailableSources: [],
+      },
+      projection: {
+        status: "unavailable",
+        reasons: [{ code: "balance_basis_unavailable", evidenceId: null }],
+      },
+    };
+    const api = {
+      listFinanceAlerts: vi.fn(async () => []),
+      getFinanceForecast: vi.fn(async () => ({ legacy: true })),
+      listFinanceIncomeStreams: vi.fn(async () => []),
+      listFinanceRecurringObligations: vi.fn(async () => []),
+      getFinanceCashflowProjection: vi.fn(async () => qualified),
+      listFinanceRecurringSchedules: vi.fn(async () => [
+        { id: "scoped", accountId: id },
+        { id: "other", accountId: "22222222-2222-4222-8222-222222222222" },
+        { id: "unknown", accountId: null },
+      ]),
+      listFinanceBalanceBases: vi.fn(async () => []),
+      listFinanceBalanceBasisSources: vi.fn(async () => ({
+        accounts: [],
+        transactions: [],
+        coverage: { complete: false, truncated: true, transactionLimit: 1000 },
+      })),
+      listFinanceCashflowSources: vi.fn(async () => ({
+        from: window.from,
+        to: window.to,
+        accounts: [],
+        income: [],
+        obligations: [],
+        transactions: [],
+        coverage: { truncated: true, transactionLimit: 1000 },
+      })),
+    };
+    const server = new McpServer({ name: "cash-flow-window", version: "1" });
+    registerFinanceTools(server, api as unknown as PersonalOsApiClient);
+    const client = new Client({ name: "test", version: "1" });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(st), client.connect(ct)]);
+    try {
+      const result = await client.callTool({
+        name: "get_finance_cashflow",
+        arguments: withWindow ? { window } : {},
       });
-    } else {
-      expect(api.getFinanceCashflowProjection).not.toHaveBeenCalled();
-      expect(api.listFinanceRecurringSchedules).not.toHaveBeenCalled();
-      expect(api.listFinanceBalanceBases).not.toHaveBeenCalled();
-      expect(api.listFinanceBalanceBasisSources).not.toHaveBeenCalled();
-      expect(api.listFinanceCashflowSources).not.toHaveBeenCalled();
-      expect((result.structuredContent as { data: object }).data).not.toHaveProperty(
-        "qualifiedCashflow",
-      );
+      expect(result.isError).not.toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        data: { alerts: [], forecast: { legacy: true }, incomeStreams: [], recurringItems: [] },
+      });
+      if (withWindow) {
+        expect(api.getFinanceCashflowProjection).toHaveBeenCalledExactlyOnceWith(window);
+        expect(result.structuredContent).toMatchObject({
+          data: {
+            qualifiedCashflow: qualified,
+            rawCashflowContext: {
+              recurringSchedules: expectedIds.map((id) => ({ id })),
+              balanceBases: [],
+              balanceStatementSources: {
+                coverage: { complete: false, truncated: true, transactionLimit: 1000 },
+              },
+              cashflowSources: {
+                from: window.from,
+                to: window.to,
+                coverage: { truncated: true, transactionLimit: 1000 },
+              },
+            },
+          },
+        });
+        expect(api.listFinanceBalanceBases).toHaveBeenCalledExactlyOnceWith(accountIds);
+        expect(api.listFinanceBalanceBasisSources).toHaveBeenCalledExactlyOnceWith(
+          accountIds === undefined ? {} : { accountIds },
+        );
+        expect(api.listFinanceCashflowSources).toHaveBeenCalledExactlyOnceWith({
+          from: window.from,
+          to: window.to,
+          ...(accountIds === undefined ? {} : { accountIds }),
+        });
+      } else {
+        expect(api.getFinanceCashflowProjection).not.toHaveBeenCalled();
+        expect(api.listFinanceRecurringSchedules).not.toHaveBeenCalled();
+        expect(api.listFinanceBalanceBases).not.toHaveBeenCalled();
+        expect(api.listFinanceBalanceBasisSources).not.toHaveBeenCalled();
+        expect(api.listFinanceCashflowSources).not.toHaveBeenCalled();
+        expect((result.structuredContent as { data: object }).data).not.toHaveProperty(
+          "qualifiedCashflow",
+        );
+      }
+    } finally {
+      await client.close();
+      await server.close();
     }
-  } finally {
-    await client.close();
-    await server.close();
-  }
-});
+  },
+);
 
 it("rejects invalid or spoofed cash-flow windows before canonical projection reads", async () => {
   const getFinanceCashflowProjection = vi.fn();

@@ -15,27 +15,28 @@ function fixture() {
   return cache;
 }
 describe("Finance onboarding denial barrier", () => {
-  it.each([
-    401, 403,
-  ])("clears private snapshots on authoritative %s and fences older responses", (status) => {
-    const cache = fixture();
-    const old = captureFinanceOnboardingAccess(cache);
-    expect(
-      denyFinanceOnboardingAccess(
-        cache,
-        old,
-        new ApiClientError({ status, code: "forbidden", message: "Denied" }),
-      ),
-    ).toBe(true);
-    expect(cache.getQueryData(["finance-onboarding"])).toBeUndefined();
-    expect(isFinanceOnboardingAccessCurrent(cache, old)).toBe(false);
-    expect(confirmFinanceOnboardingRead(cache, old)).toBe(false);
-    const fresh = captureFinanceOnboardingAccess(cache);
-    expect(fresh.denied).toBe(true);
-    expect(confirmFinanceOnboardingRead(cache, fresh)).toBe(true);
-    expect(captureFinanceOnboardingAccess(cache).denied).toBe(false);
-    expect(confirmFinanceOnboardingRead(cache, old)).toBe(false);
-  });
+  it.each([401, 403])(
+    "clears private snapshots on authoritative %s and fences older responses",
+    (status) => {
+      const cache = fixture();
+      const old = captureFinanceOnboardingAccess(cache);
+      expect(
+        denyFinanceOnboardingAccess(
+          cache,
+          old,
+          new ApiClientError({ status, code: "forbidden", message: "Denied" }),
+        ),
+      ).toBe(true);
+      expect(cache.getQueryData(["finance-onboarding"])).toBeUndefined();
+      expect(isFinanceOnboardingAccessCurrent(cache, old)).toBe(false);
+      expect(confirmFinanceOnboardingRead(cache, old)).toBe(false);
+      const fresh = captureFinanceOnboardingAccess(cache);
+      expect(fresh.denied).toBe(true);
+      expect(confirmFinanceOnboardingRead(cache, fresh)).toBe(true);
+      expect(captureFinanceOnboardingAccess(cache).denied).toBe(false);
+      expect(confirmFinanceOnboardingRead(cache, old)).toBe(false);
+    },
+  );
   it("retains a valid snapshot for transient failures without creating denial", () => {
     const cache = fixture();
     const current = captureFinanceOnboardingAccess(cache);

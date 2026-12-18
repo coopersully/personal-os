@@ -226,27 +226,26 @@ describe.sequential("general SMS and Finance reply admission", () => {
       ),
     ).toBe(true);
   });
-  it.each([
-    "stop",
-    "disconnect",
-    "reverify",
-  ])("cancels queued work after %s without releasing its routing ownership", async (action) => {
-    const f = await fixture();
-    await f.inbound("Create a task for tomorrow");
-    if (action === "stop") await f.inbound("STOP");
-    else if (action === "disconnect") await f.service.disconnect(f.userId);
-    else {
-      const challenge = await f.service.startVerification(f.userId, {
-        country: "US",
-        phoneNumber: f.phone,
-        consentAccepted: true,
-        consentVersion: textingConsentVersion,
-      });
-      await f.service.checkVerification(f.userId, challenge.id, "123456");
-    }
-    const queued = await f.queue();
-    expect(queued).toHaveLength(1);
-    expect(queued[0]?.cancelledAt).toBeInstanceOf(Date);
-    expect(await f.legacyReply()).toMatchObject({ state: "unavailable" });
-  });
+  it.each(["stop", "disconnect", "reverify"])(
+    "cancels queued work after %s without releasing its routing ownership",
+    async (action) => {
+      const f = await fixture();
+      await f.inbound("Create a task for tomorrow");
+      if (action === "stop") await f.inbound("STOP");
+      else if (action === "disconnect") await f.service.disconnect(f.userId);
+      else {
+        const challenge = await f.service.startVerification(f.userId, {
+          country: "US",
+          phoneNumber: f.phone,
+          consentAccepted: true,
+          consentVersion: textingConsentVersion,
+        });
+        await f.service.checkVerification(f.userId, challenge.id, "123456");
+      }
+      const queued = await f.queue();
+      expect(queued).toHaveLength(1);
+      expect(queued[0]?.cancelledAt).toBeInstanceOf(Date);
+      expect(await f.legacyReply()).toMatchObject({ state: "unavailable" });
+    },
+  );
 });

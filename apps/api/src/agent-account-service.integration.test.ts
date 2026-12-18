@@ -81,62 +81,66 @@ describe.sequential("shared agent account identities", () => {
       }),
     });
   }
-  it.each([
-    "GET",
-    "POST",
-  ])("audits authenticated first-use %s once and correlates later platform changes", async (method) => {
-    const f = await fixture();
-    const app = httpApp();
-    const request = (method: string, requestId: string, body?: object) =>
-      app.request("/v1/agent-accounts/current", {
-        method,
-        headers: { authorization: `Bearer ${f.agent.actorId}`, "x-request-id": requestId },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-      });
-    const first = await request(method, "identity-first-use", method === "POST" ? {} : undefined);
-    expect(first.status).toBe(200);
-    const account = await first.json();
-    expect(account).toMatchObject({ userId: f.agent.userId, platform: "unknown" });
-    const events = () =>
-      database.db.select().from(auditEvents).where(eq(auditEvents.entityId, account.id));
-    expect(await events()).toEqual([
-      expect.objectContaining({
-        action: "agent_account.registered",
-        actorId: f.agent.actorId,
-        actorType: "agent",
-        userId: f.agent.userId,
-        requestId: "identity-first-use",
-        before: null,
-        after: { connectionId: f.connectionId, agentAccountId: account.id, platform: "unknown" },
-      }),
-    ]);
-    expect(await database.db.select().from(agentAccountConnections)).toEqual([
-      expect.objectContaining({
-        userId: f.agent.userId,
-        authorizationConnectionId: f.connectionId,
-        agentAccountId: account.id,
-      }),
-    ]);
-    expect((await request("POST", "unchanged-registration", {})).status).toBe(200);
-    expect((await request("GET", "repeated-read")).status).toBe(200);
-    expect(await events()).toHaveLength(1);
-    expect((await request("POST", "platform-declaration", { platform: "codex" })).status).toBe(200);
-    expect(await events()).toEqual(
-      expect.arrayContaining([
+  it.each(["GET", "POST"])(
+    "audits authenticated first-use %s once and correlates later platform changes",
+    async (method) => {
+      const f = await fixture();
+      const app = httpApp();
+      const request = (method: string, requestId: string, body?: object) =>
+        app.request("/v1/agent-accounts/current", {
+          method,
+          headers: { authorization: `Bearer ${f.agent.actorId}`, "x-request-id": requestId },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        });
+      const first = await request(method, "identity-first-use", method === "POST" ? {} : undefined);
+      expect(first.status).toBe(200);
+      const account = await first.json();
+      expect(account).toMatchObject({ userId: f.agent.userId, platform: "unknown" });
+      const events = () =>
+        database.db.select().from(auditEvents).where(eq(auditEvents.entityId, account.id));
+      expect(await events()).toEqual([
         expect.objectContaining({
-          action: "agent_account.updated",
+          action: "agent_account.registered",
           actorId: f.agent.actorId,
           actorType: "agent",
-          requestId: "platform-declaration",
-          before: { connectionId: f.connectionId, platform: "unknown" },
-          after: { connectionId: f.connectionId, platform: "codex" },
+          userId: f.agent.userId,
+          requestId: "identity-first-use",
+          before: null,
+          after: { connectionId: f.connectionId, agentAccountId: account.id, platform: "unknown" },
         }),
-      ]),
-    );
-    expect((await request("POST", "repeated-declaration", { platform: "codex" })).status).toBe(200);
-    expect((await request("GET", "final-read")).status).toBe(200);
-    expect(await events()).toHaveLength(2);
-  });
+      ]);
+      expect(await database.db.select().from(agentAccountConnections)).toEqual([
+        expect.objectContaining({
+          userId: f.agent.userId,
+          authorizationConnectionId: f.connectionId,
+          agentAccountId: account.id,
+        }),
+      ]);
+      expect((await request("POST", "unchanged-registration", {})).status).toBe(200);
+      expect((await request("GET", "repeated-read")).status).toBe(200);
+      expect(await events()).toHaveLength(1);
+      expect((await request("POST", "platform-declaration", { platform: "codex" })).status).toBe(
+        200,
+      );
+      expect(await events()).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            action: "agent_account.updated",
+            actorId: f.agent.actorId,
+            actorType: "agent",
+            requestId: "platform-declaration",
+            before: { connectionId: f.connectionId, platform: "unknown" },
+            after: { connectionId: f.connectionId, platform: "codex" },
+          }),
+        ]),
+      );
+      expect((await request("POST", "repeated-declaration", { platform: "codex" })).status).toBe(
+        200,
+      );
+      expect((await request("GET", "final-read")).status).toBe(200);
+      expect(await events()).toHaveLength(2);
+    },
+  );
   it("rolls back first-use identity and binding when their audit cannot persist", async () => {
     const f = await fixture();
     await database.db.execute(
@@ -196,40 +200,40 @@ describe.sequential("shared agent account identities", () => {
     await expect(f.service.register(f.agent, { agentAccountId: randomUUID() })).rejects.toThrow();
     await expect(f.service.register(f.human, {})).rejects.toMatchObject({ code: "forbidden" });
   });
-  it.each([
-    "codex",
-    "unknown",
-  ] as const)("preserves an owner's concurrent %s correction and returns the committed profile", async (platform) => {
-    const f = await fixture();
-    const account = await f.service.register(f.agent, {});
-    let registration: ReturnType<typeof f.service.register> | undefined;
-    try {
-      await database.db.transaction(async (tx) => {
-        // Keep the real owner update uncommitted: registration reads the old
-        // unknown profile, then waits on its UPDATE until this transaction commits.
-        const owner = createAgentAccountService({ db: tx, now });
-        await owner.update(f.human, account.id, { platform });
-        registration = f.service.register(f.agent, { platform: "claude" });
-        await vi.waitFor(async () => {
-          const waiting = await database.pool.query(
-            "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE 'update \"agent_accounts\"%'",
-          );
-          expect(waiting.rowCount).toBe(1);
+  it.each(["codex", "unknown"] as const)(
+    "preserves an owner's concurrent %s correction and returns the committed profile",
+    async (platform) => {
+      const f = await fixture();
+      const account = await f.service.register(f.agent, {});
+      let registration: ReturnType<typeof f.service.register> | undefined;
+      try {
+        await database.db.transaction(async (tx) => {
+          // Keep the real owner update uncommitted: registration reads the old
+          // unknown profile, then waits on its UPDATE until this transaction commits.
+          const owner = createAgentAccountService({ db: tx, now });
+          await owner.update(f.human, account.id, { platform });
+          registration = f.service.register(f.agent, { platform: "claude" });
+          await vi.waitFor(async () => {
+            const waiting = await database.pool.query(
+              "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE 'update \"agent_accounts\"%'",
+            );
+            expect(waiting.rowCount).toBe(1);
+          });
         });
-      });
-      expect(await registration).toMatchObject({
-        id: account.id,
-        platform,
-        identitySource: "user_confirmed",
-      });
-      expect(await f.service.current(f.agent)).toMatchObject({
-        platform,
-        identitySource: "user_confirmed",
-      });
-    } finally {
-      await registration;
-    }
-  });
+        expect(await registration).toMatchObject({
+          id: account.id,
+          platform,
+          identitySource: "user_confirmed",
+        });
+        expect(await f.service.current(f.agent)).toMatchObject({
+          platform,
+          identitySource: "user_confirmed",
+        });
+      } finally {
+        await registration;
+      }
+    },
+  );
   it("accepts one platform declaration but never replaces a known or owner-confirmed platform", async () => {
     const f = await fixture();
     const account = await f.service.register(f.agent, {});
@@ -257,68 +261,68 @@ describe.sequential("shared agent account identities", () => {
       });
     }
   });
-  it.each([
-    "register",
-    "link",
-  ] as const)("serializes first registration against owner linking with %s queued first", async (first) => {
-    const f = await fixture();
-    const target = await f.service.register(f.agent, { platform: "claude" });
-    const connectionId = randomUUID();
-    const [token] = await database.db
-      .insert(accessTokens)
-      .values({
-        userId: f.human.userId,
+  it.each(["register", "link"] as const)(
+    "serializes first registration against owner linking with %s queued first",
+    async (first) => {
+      const f = await fixture();
+      const target = await f.service.register(f.agent, { platform: "claude" });
+      const connectionId = randomUUID();
+      const [token] = await database.db
+        .insert(accessTokens)
+        .values({
+          userId: f.human.userId,
+          authorizationConnectionId: connectionId,
+          tokenHash: randomUUID(),
+          name: "Second surface",
+          scopes: ["mail:read"],
+        })
+        .returning();
+      if (!token) throw new Error("token");
+      const agent: Principal = {
+        ...f.agent,
+        actorId: token.id,
         authorizationConnectionId: connectionId,
-        tokenHash: randomUUID(),
-        name: "Second surface",
-        scopes: ["mail:read"],
-      })
-      .returning();
-    if (!token) throw new Error("token");
-    const agent: Principal = {
-      ...f.agent,
-      actorId: token.id,
-      authorizationConnectionId: connectionId,
-      scopes: new Set(["mail:read"]),
-    };
-    const pending: ReturnType<typeof f.service.register>[] = [];
-    const actions = {
-      register: () => f.service.register(agent, { platform: "claude" }),
-      link: () => f.service.link(f.human, connectionId, { agentAccountId: target.id }),
-    };
-    try {
-      await database.db.transaction(async (tx) => {
-        await tx.execute(
-          sql`select pg_advisory_xact_lock(hashtextextended(${`agent-account:${f.human.userId}:${connectionId}`}, 0))`,
-        );
-        for (const action of [first, first === "register" ? "link" : "register"] as const) {
-          pending.push(actions[action]());
-          await vi.waitFor(async () => {
-            const waiting = await database.pool.query(
-              "SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted",
-            );
-            expect(waiting.rowCount).toBe(pending.length);
-          });
-        }
-      });
-      const results = await Promise.all(pending);
-      expect(results[first === "link" ? 0 : 1]?.id).toBe(target.id);
-      if (first === "link") expect(results[1]?.id).toBe(target.id);
-      expect(await f.service.current(agent)).toMatchObject({
-        id: target.id,
-        identitySource: "user_confirmed",
-      });
-      expect(await f.service.register(agent, {})).toMatchObject({ id: target.id });
-      const directory = await f.service.list(f.human);
-      expect(directory.connections.find((c) => c.id === connectionId)).toMatchObject({
-        agentAccountId: target.id,
-        scopes: ["mail:read"],
-      });
-      expect(directory.accounts).toHaveLength(first === "link" ? 1 : 2);
-    } finally {
-      await Promise.allSettled(pending);
-    }
-  });
+        scopes: new Set(["mail:read"]),
+      };
+      const pending: ReturnType<typeof f.service.register>[] = [];
+      const actions = {
+        register: () => f.service.register(agent, { platform: "claude" }),
+        link: () => f.service.link(f.human, connectionId, { agentAccountId: target.id }),
+      };
+      try {
+        await database.db.transaction(async (tx) => {
+          await tx.execute(
+            sql`select pg_advisory_xact_lock(hashtextextended(${`agent-account:${f.human.userId}:${connectionId}`}, 0))`,
+          );
+          for (const action of [first, first === "register" ? "link" : "register"] as const) {
+            pending.push(actions[action]());
+            await vi.waitFor(async () => {
+              const waiting = await database.pool.query(
+                "SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted",
+              );
+              expect(waiting.rowCount).toBe(pending.length);
+            });
+          }
+        });
+        const results = await Promise.all(pending);
+        expect(results[first === "link" ? 0 : 1]?.id).toBe(target.id);
+        if (first === "link") expect(results[1]?.id).toBe(target.id);
+        expect(await f.service.current(agent)).toMatchObject({
+          id: target.id,
+          identitySource: "user_confirmed",
+        });
+        expect(await f.service.register(agent, {})).toMatchObject({ id: target.id });
+        const directory = await f.service.list(f.human);
+        expect(directory.connections.find((c) => c.id === connectionId)).toMatchObject({
+          agentAccountId: target.id,
+          scopes: ["mail:read"],
+        });
+        expect(directory.accounts).toHaveLength(first === "link" ? 1 : 2);
+      } finally {
+        await Promise.allSettled(pending);
+      }
+    },
+  );
   it("links two surfaces to one account without altering their scopes", async () => {
     const f = await fixture();
     const first = await f.service.register(f.agent, { platform: "claude" });

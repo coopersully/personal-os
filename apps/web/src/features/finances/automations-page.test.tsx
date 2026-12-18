@@ -169,43 +169,43 @@ it("registers only existing authorized connections and retains a failed draft wi
     }),
   );
 });
-it.each([
-  "event",
-  "scheduled",
-])("binds %s setup with the original registration revision and expected state", async (type) => {
-  const pending = status("setup_pending", true);
-  api.listAutomationHostSchedules.mockResolvedValue([
-    {
-      ...pending,
-      schedule: {
-        ...pending.schedule,
-        trigger:
-          type === "scheduled"
-            ? { type, localTimes: ["08:00", "20:00"], timeZone: "America/New_York" }
-            : pending.schedule.trigger,
+it.each(["event", "scheduled"])(
+  "binds %s setup with the original registration revision and expected state",
+  async (type) => {
+    const pending = status("setup_pending", true);
+    api.listAutomationHostSchedules.mockResolvedValue([
+      {
+        ...pending,
+        schedule: {
+          ...pending.schedule,
+          trigger:
+            type === "scheduled"
+              ? { type, localTimes: ["08:00", "20:00"], timeZone: "America/New_York" }
+              : pending.schedule.trigger,
+        },
       },
-    },
-  ]);
-  const user = open();
-  await user.click(await screen.findByRole("button", { name: "Finish setup" }));
-  if (type === "scheduled") {
-    expect(
-      screen.getByText(/Create the Claude schedule at 08:00 and 20:00 in America\/New_York/),
-    ).toBeInTheDocument();
-    expect(screen.queryByLabelText("Next run in your local time")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Routine API trigger token")).not.toBeInTheDocument();
-  }
-  await user.type(screen.getByLabelText("Host automation identifier"), "real-host-id");
-  await user.click(screen.getByRole("button", { name: "Bind existing host job" }));
-  await waitFor(() =>
-    expect(api.bindAutomationHostSchedule).toHaveBeenCalledWith("schedule-a", {
-      hostSurface: "claude_code_routine",
-      hostAutomationId: "real-host-id",
-      expectedVersion: 7,
-      expectedState: "setup_pending",
-    }),
-  );
-});
+    ]);
+    const user = open();
+    await user.click(await screen.findByRole("button", { name: "Finish setup" }));
+    if (type === "scheduled") {
+      expect(
+        screen.getByText(/Create the Claude schedule at 08:00 and 20:00 in America\/New_York/),
+      ).toBeInTheDocument();
+      expect(screen.queryByLabelText("Next run in your local time")).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("Routine API trigger token")).not.toBeInTheDocument();
+    }
+    await user.type(screen.getByLabelText("Host automation identifier"), "real-host-id");
+    await user.click(screen.getByRole("button", { name: "Bind existing host job" }));
+    await waitFor(() =>
+      expect(api.bindAutomationHostSchedule).toHaveBeenCalledWith("schedule-a", {
+        hostSurface: "claude_code_routine",
+        hostAutomationId: "real-host-id",
+        expectedVersion: 7,
+        expectedState: "setup_pending",
+      }),
+    );
+  },
+);
 it("requires removal confirmation and fences the original state/version", async () => {
   const user = open();
   await user.click(await screen.findByRole("button", { name: "Review host setup" }));
@@ -452,17 +452,17 @@ it("uses safe fallback feedback for a non-Error failure and retains cancellation
   expect(screen.getByRole("button", { name: "Confirm cancellation" })).toBeEnabled();
   expect(screen.queryByText(/must not render/)).not.toBeInTheDocument();
 });
-it.each([
-  "revoked",
-  "cancelled",
-])("retains %s history without offering name or removal mutations", async (state) => {
-  api.listAutomationHostSchedules.mockResolvedValue([status(state)]);
-  const user = open();
-  await user.click(await screen.findByRole("button", { name: "Review host setup" }));
-  expect(screen.queryByRole("button", { name: "Save name" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Remove registration" })).not.toBeInTheDocument();
-  expect(screen.getByText(connectionId)).toBeInTheDocument();
-});
+it.each(["revoked", "cancelled"])(
+  "retains %s history without offering name or removal mutations",
+  async (state) => {
+    api.listAutomationHostSchedules.mockResolvedValue([status(state)]);
+    const user = open();
+    await user.click(await screen.findByRole("button", { name: "Review host setup" }));
+    expect(screen.queryByRole("button", { name: "Save name" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove registration" })).not.toBeInTheDocument();
+    expect(screen.getByText(connectionId)).toBeInTheDocument();
+  },
+);
 it("reports missing observations and disables verification for an unavailable connection", async () => {
   const missing = status();
   api.listAutomationHostSchedules.mockResolvedValue([
@@ -486,19 +486,21 @@ it("reports missing observations and disables verification for an unavailable co
   expect(screen.getByText(/Host observation: Not reported/)).toBeInTheDocument();
   expect(screen.queryByText(/Grace:/)).not.toBeInTheDocument();
 });
-it.each([
-  false,
-  true,
-])("shows the saved prompt version and upgrade state %s", async (upgradeAvailable) => {
-  api.listAutomationHostSchedules.mockResolvedValue([
-    { ...status(), prompt: { latestIssued: { templateVersion: "v2" }, upgradeAvailable } },
-  ]);
-  const user = open();
-  await user.click(await screen.findByRole("button", { name: "Review host setup" }));
-  expect(
-    screen.getByText(upgradeAvailable ? "Saved version v2 · Update available" : "Saved version v2"),
-  ).toBeInTheDocument();
-});
+it.each([false, true])(
+  "shows the saved prompt version and upgrade state %s",
+  async (upgradeAvailable) => {
+    api.listAutomationHostSchedules.mockResolvedValue([
+      { ...status(), prompt: { latestIssued: { templateVersion: "v2" }, upgradeAvailable } },
+    ]);
+    const user = open();
+    await user.click(await screen.findByRole("button", { name: "Review host setup" }));
+    expect(
+      screen.getByText(
+        upgradeAvailable ? "Saved version v2 · Update available" : "Saved version v2",
+      ),
+    ).toBeInTheDocument();
+  },
+);
 
 it("routes an unavailable original connection to reconnection without offering verification", async () => {
   api.listAutomationHostSchedules.mockResolvedValue([{ ...status(), connectionAvailable: false }]);
@@ -514,34 +516,34 @@ it("routes an unavailable original connection to reconnection without offering v
   expect(api.issueFinanceConversationChallenge).not.toHaveBeenCalled();
 });
 
-it.each([
-  null,
-  "https://outside.example/",
-  "//outside.example/",
-  "/finances/chat?bad=%ZZ",
-])("keeps both host recovery links plain when contextual return is absent or unsafe: %s", async (returnTo) => {
-  api.getFinanceConversationReadiness.mockResolvedValue({
-    ...readiness,
-    reason: "connection_disconnected",
-  });
-  api.listAutomationHostSchedules.mockResolvedValue([{ ...status(), connectionAvailable: false }]);
-  api.getFinanceConversationHostReadiness.mockResolvedValue({
-    ...readiness,
-    reason: "connection_disconnected",
-    recovery: "reconnect",
-  });
-  open(
-    undefined,
-    `/finances/automations${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ""}`,
-  );
-  await waitFor(() =>
-    expect(screen.getAllByRole("link", { name: "Reconnect host" })).toHaveLength(2),
-  );
-  for (const link of screen.getAllByRole("link", { name: "Reconnect host" })) {
-    expect(link).toHaveAttribute("href", "/settings?section=agent-connections");
-  }
-  expect(screen.queryByRole("link", { name: "Return to conversation" })).not.toBeInTheDocument();
-});
+it.each([null, "https://outside.example/", "//outside.example/", "/finances/chat?bad=%ZZ"])(
+  "keeps both host recovery links plain when contextual return is absent or unsafe: %s",
+  async (returnTo) => {
+    api.getFinanceConversationReadiness.mockResolvedValue({
+      ...readiness,
+      reason: "connection_disconnected",
+    });
+    api.listAutomationHostSchedules.mockResolvedValue([
+      { ...status(), connectionAvailable: false },
+    ]);
+    api.getFinanceConversationHostReadiness.mockResolvedValue({
+      ...readiness,
+      reason: "connection_disconnected",
+      recovery: "reconnect",
+    });
+    open(
+      undefined,
+      `/finances/automations${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ""}`,
+    );
+    await waitFor(() =>
+      expect(screen.getAllByRole("link", { name: "Reconnect host" })).toHaveLength(2),
+    );
+    for (const link of screen.getAllByRole("link", { name: "Reconnect host" })) {
+      expect(link).toHaveAttribute("href", "/settings?section=agent-connections");
+    }
+    expect(screen.queryByRole("link", { name: "Return to conversation" })).not.toBeInTheDocument();
+  },
+);
 
 it("offers host setup for an overdue run without claiming to reschedule the external job", async () => {
   const user = open();
@@ -562,33 +564,35 @@ it("returns to the exact contextual conversation after recovery without allowing
   );
 });
 
-it.each([
-  "https://example.com",
-  "//example.com",
-  "/settings",
-])("does not offer an unsafe recovery return to %s", async (returnTo) => {
-  open(undefined, `/finances/automations?returnTo=${encodeURIComponent(returnTo)}`);
-  await screen.findByRole("heading", { name: "Finance host" });
-  expect(screen.queryByRole("link", { name: "Return to conversation" })).not.toBeInTheDocument();
-});
+it.each(["https://example.com", "//example.com", "/settings"])(
+  "does not offer an unsafe recovery return to %s",
+  async (returnTo) => {
+    open(undefined, `/finances/automations?returnTo=${encodeURIComponent(returnTo)}`);
+    await screen.findByRole("heading", { name: "Finance host" });
+    expect(screen.queryByRole("link", { name: "Return to conversation" })).not.toBeInTheDocument();
+  },
+);
 
 it.each([
   ["paused", "paused", "Review host setup"],
   ["active", "unknown", "Review host setup"],
   ["setup_pending", "setup_pending", "Finish setup"],
-])("keeps %s registration recovery inspectable without changing the host", async (state, healthState, action) => {
-  const record = status(state);
-  api.listAutomationHostSchedules.mockResolvedValue([
-    { ...record, health: { ...record.health, state: healthState } },
-  ]);
-  const user = open();
-  await user.click(await screen.findByRole("button", { name: action }));
-  expect(screen.getByRole("dialog")).toHaveTextContent(
-    /Create, change, or stop the external job in its host separately/,
-  );
-  expect(api.bindAutomationHostSchedule).not.toHaveBeenCalled();
-  expect(api.updateAutomationHostSchedule).not.toHaveBeenCalled();
-});
+])(
+  "keeps %s registration recovery inspectable without changing the host",
+  async (state, healthState, action) => {
+    const record = status(state);
+    api.listAutomationHostSchedules.mockResolvedValue([
+      { ...record, health: { ...record.health, state: healthState } },
+    ]);
+    const user = open();
+    await user.click(await screen.findByRole("button", { name: action }));
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      /Create, change, or stop the external job in its host separately/,
+    );
+    expect(api.bindAutomationHostSchedule).not.toHaveBeenCalled();
+    expect(api.updateAutomationHostSchedule).not.toHaveBeenCalled();
+  },
+);
 
 it("uses the actual registration control when no host is registered", async () => {
   api.listAutomationHostSchedules.mockResolvedValue([]);
@@ -617,48 +621,46 @@ it("shows the shared agent identity without replacing automation or host state",
   expect(screen.getByText(/This host missed its expected check-in/)).toBeVisible();
 });
 
-it.each([
-  { localTimes: ["08:00", "20:00"] },
-  { localTimes: ["07:30", "19:45"] },
-])("registers daily Claude wall times $localTimes without interval or API credentials", async ({
-  localTimes,
-}) => {
-  api.createAutomationHostSchedule.mockResolvedValue({});
-  const user = open();
-  await user.click(screen.getByRole("button", { name: "Register automation" }));
-  await user.selectOptions(screen.getByLabelText("Host"), "claude_scheduled");
-  await user.selectOptions(await screen.findByLabelText("Authorized connection"), connectionId);
-  await user.clear(screen.getByLabelText("Timezone"));
-  await user.type(screen.getByLabelText("Timezone"), "America/New_York");
-  await user.clear(screen.getByLabelText("Daily local times (HH:mm, comma-separated)"));
-  await user.type(
-    screen.getByLabelText("Daily local times (HH:mm, comma-separated)"),
-    localTimes.join(", "),
-  );
-  expect(screen.queryByLabelText("Interval in minutes")).not.toBeInTheDocument();
-  expect(screen.queryByLabelText("Maximum event latency in minutes")).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Register expected schedule" }));
-  await waitFor(() =>
-    expect(api.createAutomationHostSchedule).toHaveBeenCalledWith(
-      expect.objectContaining({
-        hostSurface: "claude_code_routine",
-        tenantAuthorizationConnectionId: connectionId,
-        trigger: {
-          type: "scheduled",
-          localTimes,
-          timeZone: "America/New_York",
-        },
-      }),
-    ),
-  );
-  expect(toast.success).toHaveBeenCalledWith(
-    "Automation registered. Set it up in your host.",
-    expect.anything(),
-  );
-  expect(
-    screen.queryByText("Automation registered. Set it up in your host."),
-  ).not.toBeInTheDocument();
-});
+it.each([{ localTimes: ["08:00", "20:00"] }, { localTimes: ["07:30", "19:45"] }])(
+  "registers daily Claude wall times $localTimes without interval or API credentials",
+  async ({ localTimes }) => {
+    api.createAutomationHostSchedule.mockResolvedValue({});
+    const user = open();
+    await user.click(screen.getByRole("button", { name: "Register automation" }));
+    await user.selectOptions(screen.getByLabelText("Host"), "claude_scheduled");
+    await user.selectOptions(await screen.findByLabelText("Authorized connection"), connectionId);
+    await user.clear(screen.getByLabelText("Timezone"));
+    await user.type(screen.getByLabelText("Timezone"), "America/New_York");
+    await user.clear(screen.getByLabelText("Daily local times (HH:mm, comma-separated)"));
+    await user.type(
+      screen.getByLabelText("Daily local times (HH:mm, comma-separated)"),
+      localTimes.join(", "),
+    );
+    expect(screen.queryByLabelText("Interval in minutes")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Maximum event latency in minutes")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Register expected schedule" }));
+    await waitFor(() =>
+      expect(api.createAutomationHostSchedule).toHaveBeenCalledWith(
+        expect.objectContaining({
+          hostSurface: "claude_code_routine",
+          tenantAuthorizationConnectionId: connectionId,
+          trigger: {
+            type: "scheduled",
+            localTimes,
+            timeZone: "America/New_York",
+          },
+        }),
+      ),
+    );
+    expect(toast.success).toHaveBeenCalledWith(
+      "Automation registered. Set it up in your host.",
+      expect.anything(),
+    );
+    expect(
+      screen.queryByText("Automation registered. Set it up in your host."),
+    ).not.toBeInTheDocument();
+  },
+);
 it("preserves scheduled cadence and delayed continuation with an optional Texting token", async () => {
   const scheduled = status("active", true);
   api.listAutomationHostSchedules.mockResolvedValue([
@@ -806,120 +808,128 @@ it("refreshes both projections without replacing proof and removes stale success
   expect(screen.queryByText("Readiness offline")).not.toBeInTheDocument();
 });
 
-it.each([
-  "ready",
-  "error",
-] as const)("dismisses stale %s refresh feedback after an account switch while a host read is pending", async (outcome) => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const user = open(undefined, "/finances/automations", client);
-  await screen.findByText("Not ready for Chat");
-  let finishHost!: (value: typeof readiness) => void;
-  const hostRead = new Promise<typeof readiness>((resolve) => {
-    finishHost = resolve;
-  });
-  api.getFinanceConversationHostReadiness.mockReturnValueOnce(hostRead);
-  if (outcome === "ready")
-    api.getFinanceConversationReadiness.mockResolvedValueOnce({
-      ...readiness,
-      canSend: true,
-      reason: "ready",
-      recovery: "none",
+it.each(["ready", "error"] as const)(
+  "dismisses stale %s refresh feedback after an account switch while a host read is pending",
+  async (outcome) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const user = open(undefined, "/finances/automations", client);
+    await screen.findByText("Not ready for Chat");
+    let finishHost!: (value: typeof readiness) => void;
+    const hostRead = new Promise<typeof readiness>((resolve) => {
+      finishHost = resolve;
     });
-  else
-    api.getFinanceConversationReadiness.mockRejectedValueOnce(new Error("Old account read failed"));
-  vi.mocked(toast.loading).mockReturnValueOnce("refresh-owner-a");
-  await user.click(screen.getByRole("button", { name: "Refresh readiness" }));
-  await waitFor(() => {
-    expect(api.getFinanceConversationHostReadiness).toHaveBeenCalledTimes(2);
-    expect(
-      client.getQueryState(["finance-conversation-readiness", "owner-a", 0])?.fetchStatus,
-    ).toBe("idle");
-  });
-  expect(toast.dismiss).not.toHaveBeenCalledWith("refresh-owner-a");
-  act(() => {
-    client.setQueryData(["me"], { id: "owner-b" });
-  });
-  await act(async () => {
-    finishHost(readiness);
-    await hostRead;
-  });
-  await waitFor(() => expect(toast.dismiss).toHaveBeenCalledWith("refresh-owner-a"));
-  expect(toast.success).not.toHaveBeenCalledWith("Chat is ready for the next eligible run.", {
-    id: "refresh-owner-a",
-  });
-  expect(toast.error).not.toHaveBeenCalledWith("Readiness could not be checked. Try again.", {
-    id: "refresh-owner-a",
-  });
-  expect(screen.queryByText("Old account read failed")).not.toBeInTheDocument();
-});
+    api.getFinanceConversationHostReadiness.mockReturnValueOnce(hostRead);
+    if (outcome === "ready")
+      api.getFinanceConversationReadiness.mockResolvedValueOnce({
+        ...readiness,
+        canSend: true,
+        reason: "ready",
+        recovery: "none",
+      });
+    else
+      api.getFinanceConversationReadiness.mockRejectedValueOnce(
+        new Error("Old account read failed"),
+      );
+    vi.mocked(toast.loading).mockReturnValueOnce("refresh-owner-a");
+    await user.click(screen.getByRole("button", { name: "Refresh readiness" }));
+    await waitFor(() => {
+      expect(api.getFinanceConversationHostReadiness).toHaveBeenCalledTimes(2);
+      expect(
+        client.getQueryState(["finance-conversation-readiness", "owner-a", 0])?.fetchStatus,
+      ).toBe("idle");
+    });
+    expect(toast.dismiss).not.toHaveBeenCalledWith("refresh-owner-a");
+    act(() => {
+      client.setQueryData(["me"], { id: "owner-b" });
+    });
+    await act(async () => {
+      finishHost(readiness);
+      await hostRead;
+    });
+    await waitFor(() => expect(toast.dismiss).toHaveBeenCalledWith("refresh-owner-a"));
+    expect(toast.success).not.toHaveBeenCalledWith("Chat is ready for the next eligible run.", {
+      id: "refresh-owner-a",
+    });
+    expect(toast.error).not.toHaveBeenCalledWith("Readiness could not be checked. Try again.", {
+      id: "refresh-owner-a",
+    });
+    expect(screen.queryByText("Old account read failed")).not.toBeInTheDocument();
+  },
+);
 
 it.each([
   ["ready", "Chat is ready for the next eligible run."],
   ["blocked", "Readiness checked. Review the next step."],
   ["error", "Readiness could not be checked. Try again."],
-] as const)("announces the ordinary %s refresh outcome through its original Sonner toast only", async (outcome, message) => {
-  const user = open();
-  await screen.findByText("Not ready for Chat");
-  if (outcome === "error")
-    api.getFinanceConversationReadiness.mockRejectedValueOnce(new Error("Read unavailable"));
-  else
-    api.getFinanceConversationReadiness.mockResolvedValueOnce(
-      outcome === "ready"
-        ? { ...readiness, canSend: true, reason: "ready", recovery: "none" }
-        : readiness,
+] as const)(
+  "announces the ordinary %s refresh outcome through its original Sonner toast only",
+  async (outcome, message) => {
+    const user = open();
+    await screen.findByText("Not ready for Chat");
+    if (outcome === "error")
+      api.getFinanceConversationReadiness.mockRejectedValueOnce(new Error("Read unavailable"));
+    else
+      api.getFinanceConversationReadiness.mockResolvedValueOnce(
+        outcome === "ready"
+          ? { ...readiness, canSend: true, reason: "ready", recovery: "none" }
+          : readiness,
+      );
+    vi.mocked(toast.loading).mockReturnValueOnce("ordinary-refresh");
+    await user.click(screen.getByRole("button", { name: "Refresh readiness" }));
+    await waitFor(() =>
+      expect(outcome === "error" ? toast.error : toast.success).toHaveBeenCalledWith(message, {
+        id: "ordinary-refresh",
+      }),
     );
-  vi.mocked(toast.loading).mockReturnValueOnce("ordinary-refresh");
-  await user.click(screen.getByRole("button", { name: "Refresh readiness" }));
-  await waitFor(() =>
-    expect(outcome === "error" ? toast.error : toast.success).toHaveBeenCalledWith(message, {
-      id: "ordinary-refresh",
-    }),
-  );
-  expect(toast.loading).toHaveBeenCalledWith("Checking readiness…");
-  expect(
-    vi
-      .mocked(outcome === "error" ? toast.success : toast.error)
-      .mock.calls.filter(([, options]) => options?.id === "ordinary-refresh"),
-  ).toHaveLength(0);
-  expect(toast.dismiss).not.toHaveBeenCalledWith("ordinary-refresh");
-  expect(screen.queryByText(message)).not.toBeInTheDocument();
-});
+    expect(toast.loading).toHaveBeenCalledWith("Checking readiness…");
+    expect(
+      vi
+        .mocked(outcome === "error" ? toast.success : toast.error)
+        .mock.calls.filter(([, options]) => options?.id === "ordinary-refresh"),
+    ).toHaveLength(0);
+    expect(toast.dismiss).not.toHaveBeenCalledWith("ordinary-refresh");
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+  },
+);
 
 it.each([
   ["texting:read", ["finances:read"]],
   ["finances:read", ["texting:read"]],
-] as const)("shows missing %s only from this host's exact original connection", async (missing, granted) => {
-  api.listAutomationHostConnections.mockResolvedValue([
-    {
-      id: "unrelated-connection",
-      label: "Another host",
-      scopes: ["texting:read", "finances:read"],
-    },
-    {
-      id: connectionId,
-      label: "Original host",
-      scopes: ["finances:maintain", ...granted],
-    },
-  ]);
-  open();
-  await waitFor(() =>
-    expect(
-      screen.getByRole("group", { name: "Notification delivery evidence access" }),
-    ).toHaveTextContent(
-      `Missing notification evidence read permissions on the original host connection: ${missing}.`,
-    ),
-  );
-  expect(screen.getByRole("link", { name: "Connected agents" })).toHaveAttribute(
-    "href",
-    "/settings?page=connections&subpage=agent-connections",
-  );
-  expect(screen.getByText(/Refreshing a connection cannot add permissions/)).toBeInTheDocument();
-  expect(screen.getByText(/This release has no control to add permissions/)).toBeInTheDocument();
-  expect(api.createAutomationHostSchedule).not.toHaveBeenCalled();
-  expect(api.bindAutomationHostSchedule).not.toHaveBeenCalled();
-  expect(api.issueFinanceConversationChallenge).not.toHaveBeenCalled();
-  expect(api.exchangeFinanceConversationChallenge).not.toHaveBeenCalled();
-});
+] as const)(
+  "shows missing %s only from this host's exact original connection",
+  async (missing, granted) => {
+    api.listAutomationHostConnections.mockResolvedValue([
+      {
+        id: "unrelated-connection",
+        label: "Another host",
+        scopes: ["texting:read", "finances:read"],
+      },
+      {
+        id: connectionId,
+        label: "Original host",
+        scopes: ["finances:maintain", ...granted],
+      },
+    ]);
+    open();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("group", { name: "Notification delivery evidence access" }),
+      ).toHaveTextContent(
+        `Missing notification evidence read permissions on the original host connection: ${missing}.`,
+      ),
+    );
+    expect(screen.getByRole("link", { name: "Connected agents" })).toHaveAttribute(
+      "href",
+      "/settings?page=connections&subpage=agent-connections",
+    );
+    expect(screen.getByText(/Refreshing a connection cannot add permissions/)).toBeInTheDocument();
+    expect(screen.getByText(/This release has no control to add permissions/)).toBeInTheDocument();
+    expect(api.createAutomationHostSchedule).not.toHaveBeenCalled();
+    expect(api.bindAutomationHostSchedule).not.toHaveBeenCalled();
+    expect(api.issueFinanceConversationChallenge).not.toHaveBeenCalled();
+    expect(api.exchangeFinanceConversationChallenge).not.toHaveBeenCalled();
+  },
+);
 
 it("keeps notification read access separate from Chat readiness and delivery", async () => {
   api.listAutomationHostConnections.mockResolvedValue([
@@ -943,41 +953,40 @@ it("keeps notification read access separate from Chat readiness and delivery", a
   expect(api.cancelAutomationHostSchedule).not.toHaveBeenCalled();
 });
 
-it.each([
-  "missing",
-  "unreadable",
-  "unavailable",
-] as const)("keeps %s original connection evidence unknown instead of inferring missing scopes", async (mode) => {
-  if (mode === "unreadable")
-    api.listAutomationHostConnections.mockRejectedValue(new Error("Read unavailable"));
-  else
-    api.listAutomationHostConnections.mockResolvedValue([
-      {
-        id: mode === "missing" ? "another-connection" : connectionId,
-        label: "Host",
-        scopes: [],
-      },
-    ]);
-  if (mode === "unavailable")
-    api.listAutomationHostSchedules.mockResolvedValue([
-      { ...status(), connectionAvailable: false },
-    ]);
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  open(undefined, "/finances/automations", client);
-  await waitFor(() => {
-    expect(client.getQueryState(["finance-host-connections", "owner-a", 0])).toMatchObject({
-      fetchStatus: "idle",
-      status: mode === "unreadable" ? "error" : "success",
+it.each(["missing", "unreadable", "unavailable"] as const)(
+  "keeps %s original connection evidence unknown instead of inferring missing scopes",
+  async (mode) => {
+    if (mode === "unreadable")
+      api.listAutomationHostConnections.mockRejectedValue(new Error("Read unavailable"));
+    else
+      api.listAutomationHostConnections.mockResolvedValue([
+        {
+          id: mode === "missing" ? "another-connection" : connectionId,
+          label: "Host",
+          scopes: [],
+        },
+      ]);
+    if (mode === "unavailable")
+      api.listAutomationHostSchedules.mockResolvedValue([
+        { ...status(), connectionAvailable: false },
+      ]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    open(undefined, "/finances/automations", client);
+    await waitFor(() => {
+      expect(client.getQueryState(["finance-host-connections", "owner-a", 0])).toMatchObject({
+        fetchStatus: "idle",
+        status: mode === "unreadable" ? "error" : "success",
+      });
+      expect(
+        screen.getByRole("group", { name: "Notification delivery evidence access" }),
+      ).toHaveTextContent("Notification delivery evidence access is unknown for this host.");
     });
     expect(
       screen.getByRole("group", { name: "Notification delivery evidence access" }),
-    ).toHaveTextContent("Notification delivery evidence access is unknown for this host.");
-  });
-  expect(
-    screen.getByRole("group", { name: "Notification delivery evidence access" }),
-  ).not.toHaveTextContent("Missing notification evidence read permissions");
-  expect(screen.queryByRole("link", { name: "Connected agents" })).not.toBeInTheDocument();
-});
+    ).not.toHaveTextContent("Missing notification evidence read permissions");
+    expect(screen.queryByRole("link", { name: "Connected agents" })).not.toBeInTheDocument();
+  },
+);
 
 it("discards a pending original-connection read across owner and epoch changes", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -1025,19 +1034,19 @@ it("asks to finish setup for a pending registration whose host is on schedule", 
   ).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Finish setup" })).toBeInTheDocument();
 });
-it.each([
-  "cancelled",
-  "revoked",
-])("explains that a %s registration no longer accepts runs", async (state) => {
-  api.listAutomationHostSchedules.mockResolvedValue([healthy(state)]);
-  open();
-  expect(
-    await screen.findByText(
-      "This registration no longer accepts runs. Register and verify an automation to use Chat.",
-    ),
-  ).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Details and setup" })).toBeInTheDocument();
-});
+it.each(["cancelled", "revoked"])(
+  "explains that a %s registration no longer accepts runs",
+  async (state) => {
+    api.listAutomationHostSchedules.mockResolvedValue([healthy(state)]);
+    open();
+    expect(
+      await screen.findByText(
+        "This registration no longer accepts runs. Register and verify an automation to use Chat.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Details and setup" })).toBeInTheDocument();
+  },
+);
 it("shows no recovery cause for an active registration on schedule", async () => {
   api.listAutomationHostSchedules.mockResolvedValue([healthy("active")]);
   open();

@@ -693,36 +693,37 @@ describe.sequential("Finances glance", () => {
     requestId: "finance-glance-settings",
   });
 
-  it.each([
-    8_200, 9_700,
-  ])("withholds the old payday until a new payroll candidate is resolved at confidence %i", async (confidence) => {
-    const { person, account } = await ready();
-    const read = () => service().getFinanceGlance(person.id);
-    expect((await read()).leftToSpend?.amountCents).toBe(130_000);
-    const [candidate] = await database.db
-      .insert(financeIncomeStreams)
-      .values({
-        userId: person.id,
-        accountId: account.id,
-        payer: "NEW PAYROLL",
-        displayName: "New payroll",
-        cadence: "biweekly",
-        expectedAmount: 215_000,
-        amountTolerance: 500,
-        lastObservedDate: "2026-12-04",
-        nextExpectedDate: "2026-12-18",
-        confidence,
-        source: "inferred",
-        status: "needs_review",
-      })
-      .returning();
-    expect((await read()).leftToSpend).toBeNull();
-    await database.db
-      .update(financeIncomeStreams)
-      .set({ status: "paused", setupPayReviewedAt: firstRead })
-      .where(eq(financeIncomeStreams.id, required(candidate).id));
-    expect((await read()).leftToSpend?.amountCents).toBe(130_000);
-  });
+  it.each([8_200, 9_700])(
+    "withholds the old payday until a new payroll candidate is resolved at confidence %i",
+    async (confidence) => {
+      const { person, account } = await ready();
+      const read = () => service().getFinanceGlance(person.id);
+      expect((await read()).leftToSpend?.amountCents).toBe(130_000);
+      const [candidate] = await database.db
+        .insert(financeIncomeStreams)
+        .values({
+          userId: person.id,
+          accountId: account.id,
+          payer: "NEW PAYROLL",
+          displayName: "New payroll",
+          cadence: "biweekly",
+          expectedAmount: 215_000,
+          amountTolerance: 500,
+          lastObservedDate: "2026-12-04",
+          nextExpectedDate: "2026-12-18",
+          confidence,
+          source: "inferred",
+          status: "needs_review",
+        })
+        .returning();
+      expect((await read()).leftToSpend).toBeNull();
+      await database.db
+        .update(financeIncomeStreams)
+        .set({ status: "paused", setupPayReviewedAt: firstRead })
+        .where(eq(financeIncomeStreams.id, required(candidate).id));
+      expect((await read()).leftToSpend?.amountCents).toBe(130_000);
+    },
+  );
 
   it("removes included future pending credits without reserving debits beyond payday", async () => {
     const { person, account } = await ready();

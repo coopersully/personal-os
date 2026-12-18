@@ -140,93 +140,84 @@ describe.sequential("exact Mail receipt source reads", () => {
       .where(eq(mailMessages.id, f.ref.messageId));
     expect(stored?.updatedAt).toEqual(stamp);
   });
-  it.each([
-    "body",
-    "provider_revision",
-    "message_revision",
-    "thread_revision",
-  ])("rejects changed %s against admitted identity", async (field) => {
-    const f = await fixture();
-    const [prior] = await read(f);
-    if (field === "thread_revision")
-      await database.db
-        .update(mailThreads)
-        .set({ updatedAt: new Date(stamp.getTime() + 1) })
-        .where(eq(mailThreads.id, f.ref.threadId));
-    else
-      await database.db
-        .update(mailMessages)
-        .set(
-          field === "body"
-            ? { bodyText: "Different source" }
-            : field === "provider_revision"
-              ? { providerRevision: "p2" }
-              : { updatedAt: new Date(stamp.getTime() + 1) },
-        )
-        .where(eq(mailMessages.id, f.ref.messageId));
-    await expect(read(f, [required(prior).version])).rejects.toMatchObject({ code: "conflict" });
-  });
-  it.each([
-    "foreign",
-    "membership",
-    "disabled",
-    "deleted_thread",
-    "deleted_message",
-  ])("does not disclose %s sources", async (variant) => {
-    const f = await fixture();
-    if (variant === "foreign") {
-      const other = (await fixture()).owner;
-      f.principal = { ...f.principal, userId: other, actorId: other };
-    }
-    if (variant === "membership") f.ref.threadId = (await fixture()).ref.threadId;
-    if (variant === "disabled")
-      await database.db
-        .update(calendarAccounts)
-        .set({ mailEnabled: false })
-        .where(eq(calendarAccounts.id, f.ref.accountId));
-    if (variant === "deleted_thread")
-      await database.db
-        .update(mailThreads)
-        .set({ deletedAt: stamp })
-        .where(eq(mailThreads.id, f.ref.threadId));
-    if (variant === "deleted_message")
-      await database.db.delete(mailMessages).where(eq(mailMessages.id, f.ref.messageId));
-    await expect(read(f)).rejects.toMatchObject({
-      code: "not_found",
-      message: "The requested Mail receipt sources are unavailable.",
-    });
-  });
-  it.each([
-    "scope",
-    "revoked",
-    "expired",
-    "connection",
-    "stored_scope",
-    "foreign_token",
-  ])("requires current exact read authority: %s", async (variant) => {
-    const f = await fixture();
-    const id = await agent(f);
-    if (variant === "scope") f.principal = { ...f.principal, scopes: new Set() };
-    if (variant === "revoked")
-      await database.db
-        .update(accessTokens)
-        .set({ revokedAt: stamp })
-        .where(eq(accessTokens.id, id));
-    if (variant === "expired")
-      await database.db
-        .update(accessTokens)
-        .set({ expiresAt: stamp })
-        .where(eq(accessTokens.id, id));
-    if (variant === "connection")
-      f.principal = { ...f.principal, authorizationConnectionId: randomUUID() };
-    if (variant === "stored_scope")
-      await database.db
-        .update(accessTokens)
-        .set({ scopes: ["finances:read"] })
-        .where(eq(accessTokens.id, id));
-    if (variant === "foreign_token") f.principal = { ...f.principal, actorId: randomUUID() };
-    await expect(read(f)).rejects.toMatchObject({ code: "forbidden" });
-  });
+  it.each(["body", "provider_revision", "message_revision", "thread_revision"])(
+    "rejects changed %s against admitted identity",
+    async (field) => {
+      const f = await fixture();
+      const [prior] = await read(f);
+      if (field === "thread_revision")
+        await database.db
+          .update(mailThreads)
+          .set({ updatedAt: new Date(stamp.getTime() + 1) })
+          .where(eq(mailThreads.id, f.ref.threadId));
+      else
+        await database.db
+          .update(mailMessages)
+          .set(
+            field === "body"
+              ? { bodyText: "Different source" }
+              : field === "provider_revision"
+                ? { providerRevision: "p2" }
+                : { updatedAt: new Date(stamp.getTime() + 1) },
+          )
+          .where(eq(mailMessages.id, f.ref.messageId));
+      await expect(read(f, [required(prior).version])).rejects.toMatchObject({ code: "conflict" });
+    },
+  );
+  it.each(["foreign", "membership", "disabled", "deleted_thread", "deleted_message"])(
+    "does not disclose %s sources",
+    async (variant) => {
+      const f = await fixture();
+      if (variant === "foreign") {
+        const other = (await fixture()).owner;
+        f.principal = { ...f.principal, userId: other, actorId: other };
+      }
+      if (variant === "membership") f.ref.threadId = (await fixture()).ref.threadId;
+      if (variant === "disabled")
+        await database.db
+          .update(calendarAccounts)
+          .set({ mailEnabled: false })
+          .where(eq(calendarAccounts.id, f.ref.accountId));
+      if (variant === "deleted_thread")
+        await database.db
+          .update(mailThreads)
+          .set({ deletedAt: stamp })
+          .where(eq(mailThreads.id, f.ref.threadId));
+      if (variant === "deleted_message")
+        await database.db.delete(mailMessages).where(eq(mailMessages.id, f.ref.messageId));
+      await expect(read(f)).rejects.toMatchObject({
+        code: "not_found",
+        message: "The requested Mail receipt sources are unavailable.",
+      });
+    },
+  );
+  it.each(["scope", "revoked", "expired", "connection", "stored_scope", "foreign_token"])(
+    "requires current exact read authority: %s",
+    async (variant) => {
+      const f = await fixture();
+      const id = await agent(f);
+      if (variant === "scope") f.principal = { ...f.principal, scopes: new Set() };
+      if (variant === "revoked")
+        await database.db
+          .update(accessTokens)
+          .set({ revokedAt: stamp })
+          .where(eq(accessTokens.id, id));
+      if (variant === "expired")
+        await database.db
+          .update(accessTokens)
+          .set({ expiresAt: stamp })
+          .where(eq(accessTokens.id, id));
+      if (variant === "connection")
+        f.principal = { ...f.principal, authorizationConnectionId: randomUUID() };
+      if (variant === "stored_scope")
+        await database.db
+          .update(accessTokens)
+          .set({ scopes: ["finances:read"] })
+          .where(eq(accessTokens.id, id));
+      if (variant === "foreign_token") f.principal = { ...f.principal, actorId: randomUUID() };
+      await expect(read(f)).rejects.toMatchObject({ code: "forbidden" });
+    },
+  );
   it("does not require provider reauthorization to read still-owned cached Mail", async () => {
     const f = await fixture();
     await agent(f);
@@ -264,76 +255,75 @@ describe.sequential("exact Mail receipt source reads", () => {
       ),
     ).rejects.toMatchObject({ code: "service_unavailable" });
   });
-  it.each([
-    "rewrite",
-    "delete",
-    "disable",
-    "revoke",
-  ])("retains real source/authority locks through the caller transaction: %s", async (operation) => {
-    const f = await fixture();
-    const token = await agent(f);
-    let unlock!: () => void, locked!: () => void;
-    const held = new Promise<void>((resolve) => {
-      locked = resolve;
-    });
-    const released = new Promise<void>((resolve) => {
-      unlock = resolve;
-    });
-    const reading = database.db.transaction(async (tx) => {
-      await tx
-        .select({ id: users.id })
-        .from(users)
-        .where(eq(users.id, f.owner))
-        .for("no key update");
-      const source = await reader.readLocked({ tx, principal: f.principal, sources: [f.ref] });
-      locked();
-      await released;
-      return source;
-    });
-    await held;
-    let pid = 0;
-    const writing = database.db.transaction(async (tx) => {
-      pid =
-        (await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`)).rows[0]?.pid ?? 0;
-      if (operation === "rewrite")
+  it.each(["rewrite", "delete", "disable", "revoke"])(
+    "retains real source/authority locks through the caller transaction: %s",
+    async (operation) => {
+      const f = await fixture();
+      const token = await agent(f);
+      let unlock!: () => void, locked!: () => void;
+      const held = new Promise<void>((resolve) => {
+        locked = resolve;
+      });
+      const released = new Promise<void>((resolve) => {
+        unlock = resolve;
+      });
+      const reading = database.db.transaction(async (tx) => {
         await tx
-          .update(mailMessages)
-          .set({ bodyText: "Changed after read" })
-          .where(eq(mailMessages.id, f.ref.messageId));
-      if (operation === "delete")
-        await tx.delete(mailThreads).where(eq(mailThreads.id, f.ref.threadId));
-      if (operation === "disable")
-        await tx
-          .update(calendarAccounts)
-          .set({ mailEnabled: false })
-          .where(eq(calendarAccounts.id, f.ref.accountId));
-      if (operation === "revoke")
-        await tx
-          .update(accessTokens)
-          .set({ revokedAt: new Date() })
-          .where(eq(accessTokens.id, token));
-    });
-    try {
-      await vi.waitFor(
-        async () => {
-          expect(pid).toBeGreaterThan(0);
-          const r = await database.db.execute<{ wait: string | null }>(
-            sql`select wait_event_type as wait from pg_stat_activity where pid=${pid}`,
-          );
-          expect(r.rows[0]?.wait).toBe("Lock");
-        },
-        { timeout: 2000, interval: 20 },
-      );
-    } finally {
-      unlock();
-    }
-    const [source] = await reading;
-    await writing;
-    await expect(read(f, [required(source).version])).rejects.toMatchObject({
-      code:
-        operation === "rewrite" ? "conflict" : operation === "revoke" ? "forbidden" : "not_found",
-    });
-  });
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.id, f.owner))
+          .for("no key update");
+        const source = await reader.readLocked({ tx, principal: f.principal, sources: [f.ref] });
+        locked();
+        await released;
+        return source;
+      });
+      await held;
+      let pid = 0;
+      const writing = database.db.transaction(async (tx) => {
+        pid =
+          (await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`)).rows[0]?.pid ??
+          0;
+        if (operation === "rewrite")
+          await tx
+            .update(mailMessages)
+            .set({ bodyText: "Changed after read" })
+            .where(eq(mailMessages.id, f.ref.messageId));
+        if (operation === "delete")
+          await tx.delete(mailThreads).where(eq(mailThreads.id, f.ref.threadId));
+        if (operation === "disable")
+          await tx
+            .update(calendarAccounts)
+            .set({ mailEnabled: false })
+            .where(eq(calendarAccounts.id, f.ref.accountId));
+        if (operation === "revoke")
+          await tx
+            .update(accessTokens)
+            .set({ revokedAt: new Date() })
+            .where(eq(accessTokens.id, token));
+      });
+      try {
+        await vi.waitFor(
+          async () => {
+            expect(pid).toBeGreaterThan(0);
+            const r = await database.db.execute<{ wait: string | null }>(
+              sql`select wait_event_type as wait from pg_stat_activity where pid=${pid}`,
+            );
+            expect(r.rows[0]?.wait).toBe("Lock");
+          },
+          { timeout: 2000, interval: 20 },
+        );
+      } finally {
+        unlock();
+      }
+      const [source] = await reading;
+      await writing;
+      await expect(read(f, [required(source).version])).rejects.toMatchObject({
+        code:
+          operation === "rewrite" ? "conflict" : operation === "revoke" ? "forbidden" : "not_found",
+      });
+    },
+  );
   it("keeps source hashes stable across request order and rejects any missing member", async () => {
     const f = await fixture();
     const messageId = randomUUID();

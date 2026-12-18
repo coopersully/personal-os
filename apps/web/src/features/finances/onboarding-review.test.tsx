@@ -410,40 +410,40 @@ it("does not replay load feedback when mounting cached setup state", async () =>
   expect(toast.dismiss).not.toHaveBeenCalled();
 });
 
-it.each([
-  "resolve",
-  "reject",
-] as const)("dismisses a held load immediately on unmount and suppresses its later %s outcome", async (outcome) => {
-  let resolveLoad!: (next: FinanceOnboardingSnapshot) => void;
-  let rejectLoad!: (error: Error) => void;
-  const held = new Promise<FinanceOnboardingSnapshot>((resolve, reject) => {
-    resolveLoad = resolve;
-    rejectLoad = reject;
-  });
-  const adapter = {
-    getFinanceOnboarding: vi.fn().mockReturnValue(held),
-    saveFinanceOnboardingAnswers: vi.fn(),
-    completeFinanceOnboarding: vi.fn(),
-  };
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = render(
-    <QueryClientProvider client={client}>
-      <FinanceOnboardingReview adapter={adapter} />
-    </QueryClientProvider>,
-  );
-  await waitFor(() =>
-    expect(toast.loading).toHaveBeenCalledExactlyOnceWith("Loading setup review…"),
-  );
-  view.unmount();
-  expect(toast.dismiss).toHaveBeenCalledExactlyOnceWith("setup-review-toast");
-  await act(async () => {
-    if (outcome === "resolve") resolveLoad(snapshot());
-    else rejectLoad(new Error("Late failed request"));
-  });
-  expect(toast.dismiss).toHaveBeenCalledTimes(1);
-  expect(toast.success).not.toHaveBeenCalled();
-  expect(toast.error).not.toHaveBeenCalled();
-});
+it.each(["resolve", "reject"] as const)(
+  "dismisses a held load immediately on unmount and suppresses its later %s outcome",
+  async (outcome) => {
+    let resolveLoad!: (next: FinanceOnboardingSnapshot) => void;
+    let rejectLoad!: (error: Error) => void;
+    const held = new Promise<FinanceOnboardingSnapshot>((resolve, reject) => {
+      resolveLoad = resolve;
+      rejectLoad = reject;
+    });
+    const adapter = {
+      getFinanceOnboarding: vi.fn().mockReturnValue(held),
+      saveFinanceOnboardingAnswers: vi.fn(),
+      completeFinanceOnboarding: vi.fn(),
+    };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = render(
+      <QueryClientProvider client={client}>
+        <FinanceOnboardingReview adapter={adapter} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() =>
+      expect(toast.loading).toHaveBeenCalledExactlyOnceWith("Loading setup review…"),
+    );
+    view.unmount();
+    expect(toast.dismiss).toHaveBeenCalledExactlyOnceWith("setup-review-toast");
+    await act(async () => {
+      if (outcome === "resolve") resolveLoad(snapshot());
+      else rejectLoad(new Error("Late failed request"));
+    });
+    expect(toast.dismiss).toHaveBeenCalledTimes(1);
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+  },
+);
 
 it("offers the initial manual/agent chooser without autosaving its selection", async () => {
   const adapter = show();
@@ -557,59 +557,62 @@ it.each([
   ["save", "reject"],
   ["complete", "resolve"],
   ["complete", "reject"],
-] as const)("suppresses a prior-owner default %s %s after account swap", async (operation, outcome) => {
-  const initial =
-    operation === "complete"
-      ? {
-          ...snapshot(),
-          questions: [],
-          displayPreferences: { reviewed: true, summary: [] },
-          automationChoice: "later" as const,
-        }
-      : snapshot();
-  defaultApi.getFinanceOnboarding.mockResolvedValueOnce(initial).mockResolvedValue(ownerB());
-  let resolveOld!: (next: FinanceOnboardingSnapshot) => void;
-  let rejectOld!: (error: Error) => void;
-  const pending = new Promise<FinanceOnboardingSnapshot>((resolve, reject) => {
-    resolveOld = resolve;
-    rejectOld = reject;
-  });
-  const mutation =
-    operation === "save"
-      ? defaultApi.saveFinanceOnboardingAnswers
-      : defaultApi.completeFinanceOnboarding;
-  mutation.mockReturnValue(pending);
-  const { client } = defaultReview();
-  const user = userEvent.setup();
-  await screen.findByRole("heading", { name: "Review your setup" });
-  if (operation === "save") {
-    await user.selectOptions(await screen.findByLabelText("Income"), "unknown");
-    await chooseAutomation(user, "later");
-    await user.click(screen.getByRole("button", { name: "Save review" }));
-  } else await user.click(await screen.findByRole("button", { name: "Finish setup" }));
-  await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
-  await act(async () => {
-    client.setQueryData(["me"], { id: "owner-b" });
-  });
-  await screen.findByText("Owner B source");
-  vi.clearAllMocks();
-  await act(async () => {
-    if (outcome === "resolve")
-      resolveOld({ ...initial, revision: 99, completedAt: "2026-10-18T12:00:00Z" });
-    else rejectOld(new Error("Old owner denied"));
-  });
-  expect(client.getQueryData(["finance-onboarding", financeOnboardingApiAdapter])).toEqual(
-    ownerB(),
-  );
-  expect(
-    screen.queryByText("Setup complete. Your workspace remains available."),
-  ).not.toBeInTheDocument();
-  expect(toast.success).not.toHaveBeenCalled();
-  expect(toast.error).not.toHaveBeenCalled();
-  expect(toast.dismiss).not.toHaveBeenCalled();
-  await user.click(screen.getByRole("button", { name: "Reload setup review" }));
-  await waitFor(() => expect(defaultApi.getFinanceOnboarding).toHaveBeenCalledTimes(1));
-});
+] as const)(
+  "suppresses a prior-owner default %s %s after account swap",
+  async (operation, outcome) => {
+    const initial =
+      operation === "complete"
+        ? {
+            ...snapshot(),
+            questions: [],
+            displayPreferences: { reviewed: true, summary: [] },
+            automationChoice: "later" as const,
+          }
+        : snapshot();
+    defaultApi.getFinanceOnboarding.mockResolvedValueOnce(initial).mockResolvedValue(ownerB());
+    let resolveOld!: (next: FinanceOnboardingSnapshot) => void;
+    let rejectOld!: (error: Error) => void;
+    const pending = new Promise<FinanceOnboardingSnapshot>((resolve, reject) => {
+      resolveOld = resolve;
+      rejectOld = reject;
+    });
+    const mutation =
+      operation === "save"
+        ? defaultApi.saveFinanceOnboardingAnswers
+        : defaultApi.completeFinanceOnboarding;
+    mutation.mockReturnValue(pending);
+    const { client } = defaultReview();
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: "Review your setup" });
+    if (operation === "save") {
+      await user.selectOptions(await screen.findByLabelText("Income"), "unknown");
+      await chooseAutomation(user, "later");
+      await user.click(screen.getByRole("button", { name: "Save review" }));
+    } else await user.click(await screen.findByRole("button", { name: "Finish setup" }));
+    await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      client.setQueryData(["me"], { id: "owner-b" });
+    });
+    await screen.findByText("Owner B source");
+    vi.clearAllMocks();
+    await act(async () => {
+      if (outcome === "resolve")
+        resolveOld({ ...initial, revision: 99, completedAt: "2026-10-18T12:00:00Z" });
+      else rejectOld(new Error("Old owner denied"));
+    });
+    expect(client.getQueryData(["finance-onboarding", financeOnboardingApiAdapter])).toEqual(
+      ownerB(),
+    );
+    expect(
+      screen.queryByText("Setup complete. Your workspace remains available."),
+    ).not.toBeInTheDocument();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.dismiss).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Reload setup review" }));
+    await waitFor(() => expect(defaultApi.getFinanceOnboarding).toHaveBeenCalledTimes(1));
+  },
+);
 
 it("rejects the old read epoch even when the same account signs back in", async () => {
   let resolveOld!: (next: FinanceOnboardingSnapshot) => void;
@@ -650,140 +653,149 @@ const privateSnapshot = () => ({
   ...snapshot(),
   source: { ...snapshot().source, summary: "Private owner source" },
 });
-it.each([
-  401, 403,
-] as const)("removes cached private source, questions, and dirty draft on default read %s", async (status) => {
-  defaultApi.getFinanceOnboarding.mockResolvedValue(privateSnapshot());
-  const { client } = defaultReview();
-  const user = userEvent.setup();
-  await user.selectOptions(await screen.findByLabelText("Income"), "unknown");
-  await chooseAutomation(user, "later");
-  defaultApi.getFinanceOnboarding.mockRejectedValueOnce(denial(status));
-  await user.click(screen.getByRole("button", { name: "Reload setup review" }));
-  await screen.findByRole("button", { name: "Retry setup review" });
-  expect(
-    client.getQueryData(financeOnboardingReviewKey(financeOnboardingApiAdapter)),
-  ).toBeUndefined();
-  expect(screen.queryByText("Private owner source")).not.toBeInTheDocument();
-  expect(screen.queryByLabelText("Income")).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Save review" })).not.toBeInTheDocument();
-  expect(screen.queryByText(/Finance setup access could not be confirmed/)).not.toBeInTheDocument();
-  expect(toast.error).toHaveBeenLastCalledWith(
-    "Finance setup access could not be confirmed. Retry to check your access.",
-    { id: "setup-review-toast" },
-  );
-  expect(defaultApi.getFinanceOnboarding).toHaveBeenCalledTimes(2);
-  await user.click(screen.getByRole("button", { name: "Retry setup review" }));
-  await screen.findByText("Private owner source");
-  expect(screen.getByLabelText("Income")).toHaveValue("unreviewed");
-});
+it.each([401, 403] as const)(
+  "removes cached private source, questions, and dirty draft on default read %s",
+  async (status) => {
+    defaultApi.getFinanceOnboarding.mockResolvedValue(privateSnapshot());
+    const { client } = defaultReview();
+    const user = userEvent.setup();
+    await user.selectOptions(await screen.findByLabelText("Income"), "unknown");
+    await chooseAutomation(user, "later");
+    defaultApi.getFinanceOnboarding.mockRejectedValueOnce(denial(status));
+    await user.click(screen.getByRole("button", { name: "Reload setup review" }));
+    await screen.findByRole("button", { name: "Retry setup review" });
+    expect(
+      client.getQueryData(financeOnboardingReviewKey(financeOnboardingApiAdapter)),
+    ).toBeUndefined();
+    expect(screen.queryByText("Private owner source")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Income")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save review" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Finance setup access could not be confirmed/),
+    ).not.toBeInTheDocument();
+    expect(toast.error).toHaveBeenLastCalledWith(
+      "Finance setup access could not be confirmed. Retry to check your access.",
+      { id: "setup-review-toast" },
+    );
+    expect(defaultApi.getFinanceOnboarding).toHaveBeenCalledTimes(2);
+    await user.click(screen.getByRole("button", { name: "Retry setup review" }));
+    await screen.findByText("Private owner source");
+    expect(screen.getByLabelText("Income")).toHaveValue("unreviewed");
+  },
+);
 it.each([
   ["save", 401],
   ["save", 403],
   ["complete", 401],
   ["complete", 403],
-] as const)("unmounts private default review after %s is denied with %s", async (operation, status) => {
-  const initial =
-    operation === "complete"
-      ? {
-          ...privateSnapshot(),
-          questions: [],
-          displayPreferences: { reviewed: true, summary: [] },
-          automationChoice: "later" as const,
-        }
-      : privateSnapshot();
-  defaultApi.getFinanceOnboarding.mockResolvedValue(initial);
-  const mutation =
-    operation === "save"
-      ? defaultApi.saveFinanceOnboardingAnswers
-      : defaultApi.completeFinanceOnboarding;
-  mutation.mockRejectedValueOnce(denial(status));
-  const { client } = defaultReview();
-  const user = userEvent.setup();
-  if (operation === "save") {
-    await user.selectOptions(await screen.findByLabelText("Income"), "unknown");
-    await chooseAutomation(user, "later");
-    await user.click(screen.getByRole("button", { name: "Save review" }));
-  } else await user.click(await screen.findByRole("button", { name: "Finish setup" }));
-  await screen.findByRole("button", { name: "Retry setup review" });
-  expect(
-    client.getQueryData(financeOnboardingReviewKey(financeOnboardingApiAdapter)),
-  ).toBeUndefined();
-  expect(screen.queryByText("Private owner source")).not.toBeInTheDocument();
-  expect(screen.queryByLabelText("Income")).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Finish setup" })).not.toBeInTheDocument();
-  expect(toast.error).toHaveBeenLastCalledWith(
-    "Finance setup access could not be confirmed. Retry to check your access.",
-    { id: "setup-review-toast" },
-  );
-});
+] as const)(
+  "unmounts private default review after %s is denied with %s",
+  async (operation, status) => {
+    const initial =
+      operation === "complete"
+        ? {
+            ...privateSnapshot(),
+            questions: [],
+            displayPreferences: { reviewed: true, summary: [] },
+            automationChoice: "later" as const,
+          }
+        : privateSnapshot();
+    defaultApi.getFinanceOnboarding.mockResolvedValue(initial);
+    const mutation =
+      operation === "save"
+        ? defaultApi.saveFinanceOnboardingAnswers
+        : defaultApi.completeFinanceOnboarding;
+    mutation.mockRejectedValueOnce(denial(status));
+    const { client } = defaultReview();
+    const user = userEvent.setup();
+    if (operation === "save") {
+      await user.selectOptions(await screen.findByLabelText("Income"), "unknown");
+      await chooseAutomation(user, "later");
+      await user.click(screen.getByRole("button", { name: "Save review" }));
+    } else await user.click(await screen.findByRole("button", { name: "Finish setup" }));
+    await screen.findByRole("button", { name: "Retry setup review" });
+    expect(
+      client.getQueryData(financeOnboardingReviewKey(financeOnboardingApiAdapter)),
+    ).toBeUndefined();
+    expect(screen.queryByText("Private owner source")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Income")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Finish setup" })).not.toBeInTheDocument();
+    expect(toast.error).toHaveBeenLastCalledWith(
+      "Finance setup access could not be confirmed. Retry to check your access.",
+      { id: "setup-review-toast" },
+    );
+  },
+);
 it.each([
   ["save", "resolve"],
   ["save", "reject"],
   ["complete", "resolve"],
   ["complete", "reject"],
-] as const)("does not resurrect a pre-denial %s %s after fresh same-owner recovery", async (operation, outcome) => {
-  const initial =
-    operation === "complete"
-      ? {
-          ...privateSnapshot(),
-          questions: [],
-          displayPreferences: { reviewed: true, summary: [] },
-          automationChoice: "later" as const,
-        }
-      : privateSnapshot();
-  defaultApi.getFinanceOnboarding.mockResolvedValue(initial);
-  let resolveOld!: (value: FinanceOnboardingSnapshot) => void;
-  let rejectOld!: (error: Error) => void;
-  const held = new Promise<FinanceOnboardingSnapshot>((resolve, reject) => {
-    resolveOld = resolve;
-    rejectOld = reject;
-  });
-  const mutation =
-    operation === "save"
-      ? defaultApi.saveFinanceOnboardingAnswers
-      : defaultApi.completeFinanceOnboarding;
-  mutation.mockReturnValueOnce(held);
-  const { client } = defaultReview();
-  const user = userEvent.setup();
-  if (operation === "save") {
-    await user.selectOptions(await screen.findByLabelText("Income"), "unknown");
-    await chooseAutomation(user, "later");
-    await user.click(screen.getByRole("button", { name: "Save review" }));
-  } else await user.click(await screen.findByRole("button", { name: "Finish setup" }));
-  await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
-  defaultApi.getFinanceOnboarding.mockRejectedValueOnce(denial(403));
-  await act(async () => {
-    await client.refetchQueries({
-      queryKey: financeOnboardingReviewKey(financeOnboardingApiAdapter),
-      exact: true,
+] as const)(
+  "does not resurrect a pre-denial %s %s after fresh same-owner recovery",
+  async (operation, outcome) => {
+    const initial =
+      operation === "complete"
+        ? {
+            ...privateSnapshot(),
+            questions: [],
+            displayPreferences: { reviewed: true, summary: [] },
+            automationChoice: "later" as const,
+          }
+        : privateSnapshot();
+    defaultApi.getFinanceOnboarding.mockResolvedValue(initial);
+    let resolveOld!: (value: FinanceOnboardingSnapshot) => void;
+    let rejectOld!: (error: Error) => void;
+    const held = new Promise<FinanceOnboardingSnapshot>((resolve, reject) => {
+      resolveOld = resolve;
+      rejectOld = reject;
     });
-  });
-  await screen.findByRole("button", { name: "Retry setup review" });
-  const recovered = {
-    ...snapshot(),
-    source: { ...snapshot().source, summary: "Fresh authorized source" },
-  };
-  defaultApi.getFinanceOnboarding.mockResolvedValue(recovered);
-  await user.click(screen.getByRole("button", { name: "Retry setup review" }));
-  await screen.findByText("Fresh authorized source");
-  vi.clearAllMocks();
-  await act(async () => {
-    if (outcome === "resolve")
-      resolveOld({ ...initial, revision: 99, completedAt: "2026-10-18T12:00:00Z" });
-    else rejectOld(denial(401));
-  });
-  expect(client.getQueryData(financeOnboardingReviewKey(financeOnboardingApiAdapter))).toEqual(
-    recovered,
-  );
-  expect(screen.getByLabelText("Income")).toHaveValue("unreviewed");
-  expect(
-    screen.queryByText("Setup complete. Your workspace remains available."),
-  ).not.toBeInTheDocument();
-  expect(toast.success).not.toHaveBeenCalled();
-  expect(toast.error).not.toHaveBeenCalled();
-  expect(toast.dismiss).not.toHaveBeenCalled();
-});
+    const mutation =
+      operation === "save"
+        ? defaultApi.saveFinanceOnboardingAnswers
+        : defaultApi.completeFinanceOnboarding;
+    mutation.mockReturnValueOnce(held);
+    const { client } = defaultReview();
+    const user = userEvent.setup();
+    if (operation === "save") {
+      await user.selectOptions(await screen.findByLabelText("Income"), "unknown");
+      await chooseAutomation(user, "later");
+      await user.click(screen.getByRole("button", { name: "Save review" }));
+    } else await user.click(await screen.findByRole("button", { name: "Finish setup" }));
+    await waitFor(() => expect(mutation).toHaveBeenCalledTimes(1));
+    defaultApi.getFinanceOnboarding.mockRejectedValueOnce(denial(403));
+    await act(async () => {
+      await client.refetchQueries({
+        queryKey: financeOnboardingReviewKey(financeOnboardingApiAdapter),
+        exact: true,
+      });
+    });
+    await screen.findByRole("button", { name: "Retry setup review" });
+    const recovered = {
+      ...snapshot(),
+      source: { ...snapshot().source, summary: "Fresh authorized source" },
+    };
+    defaultApi.getFinanceOnboarding.mockResolvedValue(recovered);
+    await user.click(screen.getByRole("button", { name: "Retry setup review" }));
+    await screen.findByText("Fresh authorized source");
+    vi.clearAllMocks();
+    await act(async () => {
+      if (outcome === "resolve")
+        resolveOld({ ...initial, revision: 99, completedAt: "2026-10-18T12:00:00Z" });
+      else rejectOld(denial(401));
+    });
+    expect(client.getQueryData(financeOnboardingReviewKey(financeOnboardingApiAdapter))).toEqual(
+      recovered,
+    );
+    expect(screen.getByLabelText("Income")).toHaveValue("unreviewed");
+    expect(
+      screen.queryByText("Setup complete. Your workspace remains available."),
+    ).not.toBeInTheDocument();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.dismiss).not.toHaveBeenCalled();
+  },
+);
 it("keeps a private draft after a transient default read failure without pretending it refreshed", async () => {
   defaultApi.getFinanceOnboarding.mockResolvedValue(privateSnapshot());
   const { client } = defaultReview();

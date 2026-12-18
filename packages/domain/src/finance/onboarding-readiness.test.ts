@@ -36,22 +36,22 @@ function ready(): FinanceOnboardingSnapshot {
 }
 
 describe("Finance onboarding readiness", () => {
-  it.each([
-    "usable",
-    "syncing",
-  ] as const)("allows manual-later completion with %s source and explicit unknown, without granting access early", (state) => {
-    const snapshot = ready();
-    snapshot.source.state = state;
-    const before = structuredClone(snapshot);
-    expect(deriveFinanceOnboardingReadiness(snapshot)).toEqual({
-      workspaceAccessible: false,
-      canComplete: true,
-      blockers: [],
-      chat: { canSend: false, historyReadable: false, reason: "verification_required" },
-      manualCreationVisible: true,
-    });
-    expect(snapshot).toEqual(before);
-  });
+  it.each(["usable", "syncing"] as const)(
+    "allows manual-later completion with %s source and explicit unknown, without granting access early",
+    (state) => {
+      const snapshot = ready();
+      snapshot.source.state = state;
+      const before = structuredClone(snapshot);
+      expect(deriveFinanceOnboardingReadiness(snapshot)).toEqual({
+        workspaceAccessible: false,
+        canComplete: true,
+        blockers: [],
+        chat: { canSend: false, historyReadable: false, reason: "verification_required" },
+        manualCreationVisible: true,
+      });
+      expect(snapshot).toEqual(before);
+    },
+  );
 
   it.each([
     ["missing", "source_required"],
@@ -156,16 +156,17 @@ describe("Finance onboarding readiness", () => {
     expect(deriveFinanceOnboardingReadiness(snapshot).manualCreationVisible).toBe(false);
   });
 
-  it.each([
-    0, 1,
-  ])("honors explicit Show and Hide independently of registration count %s", (count) => {
-    const snapshot = ready();
-    snapshot.automation.registrationCount = count;
-    snapshot.manualVisibility = "show";
-    expect(deriveFinanceOnboardingReadiness(snapshot).manualCreationVisible).toBe(true);
-    snapshot.manualVisibility = "hide";
-    expect(deriveFinanceOnboardingReadiness(snapshot).manualCreationVisible).toBe(false);
-  });
+  it.each([0, 1])(
+    "honors explicit Show and Hide independently of registration count %s",
+    (count) => {
+      const snapshot = ready();
+      snapshot.automation.registrationCount = count;
+      snapshot.manualVisibility = "show";
+      expect(deriveFinanceOnboardingReadiness(snapshot).manualCreationVisible).toBe(true);
+      snapshot.manualVisibility = "hide";
+      expect(deriveFinanceOnboardingReadiness(snapshot).manualCreationVisible).toBe(false);
+    },
+  );
 });
 
 describe("onboarding input boundaries", () => {

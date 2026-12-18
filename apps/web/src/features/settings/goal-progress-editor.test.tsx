@@ -4,27 +4,25 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { GoalProgressEditor } from "./goal-progress-editor";
 
-it.each([
-  "",
-  "-1",
-  "101",
-  "1.5",
-])("retains invalid progress %s without saving and supports cancellation", async (value) => {
-  const user = userEvent.setup();
-  const save = vi.fn();
-  render(<GoalProgressEditor value={20} pending={false} onSave={save} />);
-  const input = screen.getByRole("spinbutton", { name: "Progress" });
-  await user.click(input);
-  fireEvent.change(input, { target: { value } });
-  await user.keyboard("{Enter}");
-  expect(input).toHaveAttribute("aria-invalid", "true");
-  expect(input).toHaveAccessibleDescription("Enter a whole number from 0 to 100.");
-  expect(save).not.toHaveBeenCalled();
-  await user.click(input);
-  await user.keyboard("{Escape}");
-  expect(input).toHaveValue(20);
-  expect(input).not.toHaveAttribute("aria-invalid", "true");
-});
+it.each(["", "-1", "101", "1.5"])(
+  "retains invalid progress %s without saving and supports cancellation",
+  async (value) => {
+    const user = userEvent.setup();
+    const save = vi.fn();
+    render(<GoalProgressEditor value={20} pending={false} onSave={save} />);
+    const input = screen.getByRole("spinbutton", { name: "Progress" });
+    await user.click(input);
+    fireEvent.change(input, { target: { value } });
+    await user.keyboard("{Enter}");
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveAccessibleDescription("Enter a whole number from 0 to 100.");
+    expect(save).not.toHaveBeenCalled();
+    await user.click(input);
+    await user.keyboard("{Escape}");
+    expect(input).toHaveValue(20);
+    expect(input).not.toHaveAttribute("aria-invalid", "true");
+  },
+);
 it("ignores unchanged blur and serializes repeated blur while a valid boundary value saves", async () => {
   const user = userEvent.setup();
   let resolve!: () => void;

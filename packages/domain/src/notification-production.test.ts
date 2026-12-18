@@ -43,16 +43,19 @@ describe("owner-local receipt period identities", () => {
     ["2026-03-01T12:00:00Z", "2026-03-15", "2026-03-01", "2026-03-15"],
     ["2026-02-28T12:00:00Z", "2026-03-15", "2026-02-15", "2026-03-01"],
     ["2026-11-01T05:30:00Z", "2026-10-25", "2026-10-25", "2026-11-08"],
-  ] as const)("anchors fourteen local days at %s from %s", (instant, anchorLocalDate, start, end) => {
-    expect(
-      getNotificationReceiptPeriod({
-        cadence: "fortnightly",
-        timeZone: "America/New_York",
-        asOf: new Date(instant),
-        anchorLocalDate,
-      }),
-    ).toMatchObject({ startLocalDate: start, endLocalDateExclusive: end });
-  });
+  ] as const)(
+    "anchors fourteen local days at %s from %s",
+    (instant, anchorLocalDate, start, end) => {
+      expect(
+        getNotificationReceiptPeriod({
+          cadence: "fortnightly",
+          timeZone: "America/New_York",
+          asOf: new Date(instant),
+          anchorLocalDate,
+        }),
+      ).toMatchObject({ startLocalDate: start, endLocalDateExclusive: end });
+    },
+  );
 
   it("keeps both repeated DST hours in one anchored period without mutating the clock", () => {
     const first = new Date("2026-11-01T05:30:00Z");
@@ -112,23 +115,22 @@ describe("owner-local receipt period identities", () => {
     ).toThrow();
   });
 
-  it.each([
-    "0000",
-    "0001",
-    "0099",
-  ])("keeps a valid early-year anchor %s on its fourteen-day calendar grid", (year) => {
-    const anchorLocalDate = `${year}-01-01`;
-    const localAsOf = "2026-11-01";
-    const period = getNotificationReceiptPeriod({
-      cadence: "fortnightly",
-      timeZone: "UTC",
-      asOf: new Date(`${localAsOf}T12:00:00Z`),
-      anchorLocalDate,
-    });
-    expect(period.startLocalDate <= localAsOf).toBe(true);
-    expect(period.endLocalDateExclusive > localAsOf).toBe(true);
-    const day = (value: string) => new Date(`${value}T00:00:00Z`).getTime() / 86_400_000;
-    expect(day(period.endLocalDateExclusive) - day(period.startLocalDate)).toBe(14);
-    expect((day(period.startLocalDate) - day(anchorLocalDate)) % 14).toBe(0);
-  });
+  it.each(["0000", "0001", "0099"])(
+    "keeps a valid early-year anchor %s on its fourteen-day calendar grid",
+    (year) => {
+      const anchorLocalDate = `${year}-01-01`;
+      const localAsOf = "2026-11-01";
+      const period = getNotificationReceiptPeriod({
+        cadence: "fortnightly",
+        timeZone: "UTC",
+        asOf: new Date(`${localAsOf}T12:00:00Z`),
+        anchorLocalDate,
+      });
+      expect(period.startLocalDate <= localAsOf).toBe(true);
+      expect(period.endLocalDateExclusive > localAsOf).toBe(true);
+      const day = (value: string) => new Date(`${value}T00:00:00Z`).getTime() / 86_400_000;
+      expect(day(period.endLocalDateExclusive) - day(period.startLocalDate)).toBe(14);
+      expect((day(period.startLocalDate) - day(anchorLocalDate)) % 14).toBe(0);
+    },
+  );
 });

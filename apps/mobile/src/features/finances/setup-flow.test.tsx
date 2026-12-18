@@ -758,57 +758,60 @@ const recoveredBudget = {
   assumptions: ["Review this saved plan."],
 };
 
-it.each([
-  "native",
-  "browser",
-])("resumes the exact proposal after a lost approval reply and %s reload before reconfirming bills", async (platform) => {
-  adapter.browser = platform === "browser";
-  const confirmed = {
-    ...draft,
-    reviewRevision: "b".repeat(64),
-    bills: draft.bills.map((bill) => ({ ...bill, revision: bill.revision + 1 })),
-  };
-  h.api.confirmFinanceSetupDraft.mockResolvedValue({ draft: confirmed, profileVersion: 1 });
-  h.api.createFinanceBudget.mockResolvedValue(result(recoveredBudget));
-  h.api.approveFinanceBudget
-    .mockRejectedValueOnce(new Error("reply lost"))
-    .mockResolvedValue(result({ ...recoveredBudget, status: "active" }));
-  h.api.recoverFinanceSetupBudget.mockRejectedValue(new Error("offline"));
-  const ui = await reachApproval();
-  await waitFor(() => expect(h.error).toHaveBeenCalled());
-  expect(h.api.createFinanceBudget.mock.calls[0][0].resources[0].setupRevision).toBe(
-    confirmed.reviewRevision,
-  );
-  expect(retryStore.size).toBe(adapter.browser ? 0 : 1);
-  expect(localStorage.length).toBe(adapter.browser ? 1 : 0);
-  const [[key, raw]] = adapter.browser ? Object.entries(localStorage) : Array.from(retryStore);
-  expect(key).toMatch(/^finance-setup-v2\.[0-9a-f]{64}$/u);
-  const intent = {
-    create: h.api.createFinanceBudget.mock.calls[0][0].idempotencyKey,
-    approve: h.api.approveFinanceBudget.mock.calls[0][0].idempotencyKey,
-  };
-  expect(JSON.parse(raw)).toEqual(intent);
-  ui.unmount();
-  h.api.getFinanceSetupDraft.mockResolvedValue(confirmed);
-  h.api.getFinanceBudget.mockResolvedValue(result(recoveredBudget));
-  h.api.recoverFinanceSetupBudget.mockResolvedValue({ state: "proposal", budget: recoveredBudget });
-  mount();
-  await screen.findByText(/Review your saved budget for December/);
-  expect(screen.getByText("Review this saved plan.")).toBeTruthy();
-  expect(h.api.recoverFinanceSetupBudget).toHaveBeenLastCalledWith(intent);
-  expect(h.api.approveFinanceBudget).toHaveBeenCalledTimes(1);
-  press("Approve budget");
-  await screen.findByText("Moves money, pays bills, or signs in to your bank.");
-  expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledTimes(1);
-  expect(h.api.createFinanceBudget).toHaveBeenCalledTimes(1);
-  expect(h.api.approveFinanceBudget).toHaveBeenCalledTimes(2);
-  expect(h.api.approveFinanceBudget.mock.calls[1]).toEqual(
-    h.api.approveFinanceBudget.mock.calls[0],
-  );
-  expect(retryStore.size).toBe(0);
-  expect(localStorage.length).toBe(0);
-  expectNoInlineResult();
-});
+it.each(["native", "browser"])(
+  "resumes the exact proposal after a lost approval reply and %s reload before reconfirming bills",
+  async (platform) => {
+    adapter.browser = platform === "browser";
+    const confirmed = {
+      ...draft,
+      reviewRevision: "b".repeat(64),
+      bills: draft.bills.map((bill) => ({ ...bill, revision: bill.revision + 1 })),
+    };
+    h.api.confirmFinanceSetupDraft.mockResolvedValue({ draft: confirmed, profileVersion: 1 });
+    h.api.createFinanceBudget.mockResolvedValue(result(recoveredBudget));
+    h.api.approveFinanceBudget
+      .mockRejectedValueOnce(new Error("reply lost"))
+      .mockResolvedValue(result({ ...recoveredBudget, status: "active" }));
+    h.api.recoverFinanceSetupBudget.mockRejectedValue(new Error("offline"));
+    const ui = await reachApproval();
+    await waitFor(() => expect(h.error).toHaveBeenCalled());
+    expect(h.api.createFinanceBudget.mock.calls[0][0].resources[0].setupRevision).toBe(
+      confirmed.reviewRevision,
+    );
+    expect(retryStore.size).toBe(adapter.browser ? 0 : 1);
+    expect(localStorage.length).toBe(adapter.browser ? 1 : 0);
+    const [[key, raw]] = adapter.browser ? Object.entries(localStorage) : Array.from(retryStore);
+    expect(key).toMatch(/^finance-setup-v2\.[0-9a-f]{64}$/u);
+    const intent = {
+      create: h.api.createFinanceBudget.mock.calls[0][0].idempotencyKey,
+      approve: h.api.approveFinanceBudget.mock.calls[0][0].idempotencyKey,
+    };
+    expect(JSON.parse(raw)).toEqual(intent);
+    ui.unmount();
+    h.api.getFinanceSetupDraft.mockResolvedValue(confirmed);
+    h.api.getFinanceBudget.mockResolvedValue(result(recoveredBudget));
+    h.api.recoverFinanceSetupBudget.mockResolvedValue({
+      state: "proposal",
+      budget: recoveredBudget,
+    });
+    mount();
+    await screen.findByText(/Review your saved budget for December/);
+    expect(screen.getByText("Review this saved plan.")).toBeTruthy();
+    expect(h.api.recoverFinanceSetupBudget).toHaveBeenLastCalledWith(intent);
+    expect(h.api.approveFinanceBudget).toHaveBeenCalledTimes(1);
+    press("Approve budget");
+    await screen.findByText("Moves money, pays bills, or signs in to your bank.");
+    expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledTimes(1);
+    expect(h.api.createFinanceBudget).toHaveBeenCalledTimes(1);
+    expect(h.api.approveFinanceBudget).toHaveBeenCalledTimes(2);
+    expect(h.api.approveFinanceBudget.mock.calls[1]).toEqual(
+      h.api.approveFinanceBudget.mock.calls[0],
+    );
+    expect(retryStore.size).toBe(0);
+    expect(localStorage.length).toBe(0);
+    expectNoInlineResult();
+  },
+);
 
 it("reconciles a lost creation response without a proposal ID on the device", async () => {
   h.api.createFinanceBudget.mockRejectedValue(new Error("lost response"));
@@ -5387,41 +5390,41 @@ it("requires a replacement deposit date when both jobs continue after a payroll 
   ]);
 });
 
-it.each([
-  true,
-  false,
-])("offers bill review after direct pay confirmation without silently accepting bills (review %s)", async (review) => {
-  h.api.getFinanceSetupDraft.mockResolvedValue({
-    ...draft,
-    pay: [{ ...draft.pay[0], reviewed: false }],
-  });
-  h.api.confirmFinanceSetupDraft.mockResolvedValueOnce({
-    draft: { ...draft, verdict: { ...draft.verdict, billReviewRequired: true } },
-    profileVersion: 1,
-  });
-  const { client } = mount(<FinanceSetupFlow payOnly />);
-  const invalidate = vi.spyOn(client, "invalidateQueries");
-  await screen.findByText("Your pay");
-  fireEvent.click(screen.getByRole("radio", { name: "Current pay" }));
-  press("Confirm selected pay");
-  await screen.findByText("Review bills");
-  expect(h.back).not.toHaveBeenCalled();
-  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["today", h.owner, "glance"] });
-  expect(h.api.confirmFinanceSetupDraft.mock.calls[0][0].bills).toEqual([]);
-  expect(screen.getByText(/Review the bills due by payday/)).toBeTruthy();
-  if (review) {
-    press("Review bills");
-    await screen.findByText("Rent");
-    press("All correct");
-  } else press("Review later");
-  await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
-  expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledTimes(review ? 2 : 1);
-  if (review)
-    expect(h.api.confirmFinanceSetupDraft.mock.calls[1][0]).toMatchObject({
-      pay: [],
-      bills: draft.bills.map((row) => ({ id: row.id, revision: row.revision, keep: true })),
+it.each([true, false])(
+  "offers bill review after direct pay confirmation without silently accepting bills (review %s)",
+  async (review) => {
+    h.api.getFinanceSetupDraft.mockResolvedValue({
+      ...draft,
+      pay: [{ ...draft.pay[0], reviewed: false }],
     });
-});
+    h.api.confirmFinanceSetupDraft.mockResolvedValueOnce({
+      draft: { ...draft, verdict: { ...draft.verdict, billReviewRequired: true } },
+      profileVersion: 1,
+    });
+    const { client } = mount(<FinanceSetupFlow payOnly />);
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    await screen.findByText("Your pay");
+    fireEvent.click(screen.getByRole("radio", { name: "Current pay" }));
+    press("Confirm selected pay");
+    await screen.findByText("Review bills");
+    expect(h.back).not.toHaveBeenCalled();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["today", h.owner, "glance"] });
+    expect(h.api.confirmFinanceSetupDraft.mock.calls[0][0].bills).toEqual([]);
+    expect(screen.getByText(/Review the bills due by payday/)).toBeTruthy();
+    if (review) {
+      press("Review bills");
+      await screen.findByText("Rent");
+      press("All correct");
+    } else press("Review later");
+    await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
+    expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledTimes(review ? 2 : 1);
+    if (review)
+      expect(h.api.confirmFinanceSetupDraft.mock.calls[1][0]).toMatchObject({
+        pay: [],
+        bills: draft.bills.map((row) => ({ id: row.id, revision: row.revision, keep: true })),
+      });
+  },
+);
 
 it("explains a later selected payday using the lowest balance when earlier income covers a bill", async () => {
   h.api.getFinanceSetupDraft.mockResolvedValue({

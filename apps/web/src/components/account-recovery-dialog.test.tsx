@@ -59,29 +59,29 @@ it("requires confirmed recovery, prevents dismissal, and retains focus and works
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(toast.loading).toHaveBeenCalledOnce();
 });
-it.each([
-  "error-result",
-  "rejection",
-])("retains recovery and reports a safe retry failure for %s", async (mode) => {
-  const refetch =
-    mode === "rejection"
-      ? vi.fn().mockRejectedValue(new Error("private credentials"))
-      : vi.fn().mockResolvedValue({ isError: true });
-  render(<AccountRecoveryDialog query={{ ...failed, refetch }} />);
-  await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
-  await waitFor(() =>
-    expect(toast.error).toHaveBeenCalledWith(
-      "Couldn’t reconnect to your account.",
-      expect.any(Object),
-    ),
-  );
-  expect(screen.getByRole("dialog")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
-  expect(screen.queryByText(/private credentials/)).not.toBeInTheDocument();
-  expect(vi.mocked(toast.loading).mock.calls[0]?.[1]?.id).toBe(
-    vi.mocked(toast.error).mock.calls[0]?.[1]?.id,
-  );
-});
+it.each(["error-result", "rejection"])(
+  "retains recovery and reports a safe retry failure for %s",
+  async (mode) => {
+    const refetch =
+      mode === "rejection"
+        ? vi.fn().mockRejectedValue(new Error("private credentials"))
+        : vi.fn().mockResolvedValue({ isError: true });
+    render(<AccountRecoveryDialog query={{ ...failed, refetch }} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Couldn’t reconnect to your account.",
+        expect.any(Object),
+      ),
+    );
+    expect(screen.getByRole("dialog")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+    expect(screen.queryByText(/private credentials/)).not.toBeInTheDocument();
+    expect(vi.mocked(toast.loading).mock.calls[0]?.[1]?.id).toBe(
+      vi.mocked(toast.error).mock.calls[0]?.[1]?.id,
+    );
+  },
+);
 it("does not block excluded authentication flows or an already healthy account", () => {
   const refetch = vi.fn().mockResolvedValue({ isError: false });
   const view = render(<AccountRecoveryDialog enabled={false} query={{ ...failed, refetch }} />);

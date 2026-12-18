@@ -251,49 +251,52 @@ describe.sequential("contextual question storage", () => {
       ),
     ).rejects.toThrow();
   });
-  it.each([
-    "finance_accounts",
-    "finance_transactions",
-    "finance_review_cases",
-  ])("rejects generation overflow and reset on %s", async (table) => {
-    const f = await fixture();
-    const id =
-      table === "finance_accounts"
-        ? f.account.id
-        : table === "finance_transactions"
-          ? f.transaction.id
-          : f.review.id;
-    const semantic =
-      table === "finance_accounts"
-        ? "status='disconnected'"
-        : table === "finance_transactions"
-          ? "notes='overflow'"
-          : "rationale='overflow'";
-    // Privileged fixture setup only: the public insert/update path cannot manufacture MAX.
-    const connection = await database.pool.connect();
-    try {
-      await connection.query("BEGIN");
-      await connection.query(`ALTER TABLE ${table} DISABLE TRIGGER ${table}_contextual_generation`);
-      await connection.query(
-        `UPDATE ${table} SET contextual_revision=9223372036854775807 WHERE id=$1`,
-        [id],
-      );
-      await connection.query(`ALTER TABLE ${table} ENABLE TRIGGER ${table}_contextual_generation`);
-      await connection.query("COMMIT");
-    } finally {
-      connection.release();
-    }
-    await expect(
-      database.pool.query(`UPDATE ${table} SET ${semantic} WHERE id=$1`, [id]),
-    ).rejects.toMatchObject({ code: "23514" });
-    await expect(
-      database.pool.query(`UPDATE ${table} SET contextual_revision=1 WHERE id=$1`, [id]),
-    ).rejects.toMatchObject({ code: "23514" });
-    expect(
-      (await database.pool.query(`SELECT contextual_revision FROM ${table} WHERE id=$1`, [id]))
-        .rows,
-    ).toEqual([{ contextual_revision: "9223372036854775807" }]);
-  });
+  it.each(["finance_accounts", "finance_transactions", "finance_review_cases"])(
+    "rejects generation overflow and reset on %s",
+    async (table) => {
+      const f = await fixture();
+      const id =
+        table === "finance_accounts"
+          ? f.account.id
+          : table === "finance_transactions"
+            ? f.transaction.id
+            : f.review.id;
+      const semantic =
+        table === "finance_accounts"
+          ? "status='disconnected'"
+          : table === "finance_transactions"
+            ? "notes='overflow'"
+            : "rationale='overflow'";
+      // Privileged fixture setup only: the public insert/update path cannot manufacture MAX.
+      const connection = await database.pool.connect();
+      try {
+        await connection.query("BEGIN");
+        await connection.query(
+          `ALTER TABLE ${table} DISABLE TRIGGER ${table}_contextual_generation`,
+        );
+        await connection.query(
+          `UPDATE ${table} SET contextual_revision=9223372036854775807 WHERE id=$1`,
+          [id],
+        );
+        await connection.query(
+          `ALTER TABLE ${table} ENABLE TRIGGER ${table}_contextual_generation`,
+        );
+        await connection.query("COMMIT");
+      } finally {
+        connection.release();
+      }
+      await expect(
+        database.pool.query(`UPDATE ${table} SET ${semantic} WHERE id=$1`, [id]),
+      ).rejects.toMatchObject({ code: "23514" });
+      await expect(
+        database.pool.query(`UPDATE ${table} SET contextual_revision=1 WHERE id=$1`, [id]),
+      ).rejects.toMatchObject({ code: "23514" });
+      expect(
+        (await database.pool.query(`SELECT contextual_revision FROM ${table} WHERE id=$1`, [id]))
+          .rows,
+      ).toEqual([{ contextual_revision: "9223372036854775807" }]);
+    },
+  );
   it("rejects a same-owner case/transaction tuple mismatch independently of ownership", async () => {
     const f = await fixture();
     const [other] = await database.db

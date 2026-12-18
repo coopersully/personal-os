@@ -386,7 +386,7 @@ function SearchPanel({
               >
                 <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
                 <span data-user-content className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">{row.title}</span>
+                  <span className="block truncate font-medium">{row.title}</span>{" "}
                   {row.preview && (
                     <span className="block truncate text-xs text-muted-foreground">
                       {row.preview}

@@ -21,10 +21,7 @@ import { type ClientSessionScope, clientSessionScope, sameClientSessionScope } f
  */
 
 export type ClientSessionEndReason =
-  | "signed_out"
-  | "rejected"
-  | "account_replaced"
-  | "origin_changed";
+  "signed_out" | "rejected" | "account_replaced" | "origin_changed";
 
 export type ClientSessionState =
   | { status: "pending"; generation: number }

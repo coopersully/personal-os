@@ -46,56 +46,56 @@ function Harness({ onConfirm, menu = false }: { onConfirm: () => void; menu?: bo
 }
 
 describe("useConfirmAction", () => {
-  it.each([
-    false,
-    true,
-  ])("restores a context trigger after a disappearing item (deferred: %s)", async (deferred) => {
-    const user = userEvent.setup();
-    const action = vi.fn();
-    function ContextHarness() {
-      const { confirm, confirmation } = useConfirmAction();
-      const trigger = useRef<HTMLButtonElement>(null);
-      return (
-        <>
-          <ContextMenu>
-            <ContextMenuTrigger asChild>
-              <button ref={trigger} type="button">
-                Event
-              </button>
-            </ContextMenuTrigger>
-            <ContextMenuContent>
-              <ContextMenuItem
-                onSelect={() => {
-                  const request = () =>
-                    confirm({
-                      title: "Delete event?",
-                      description: "Removes this event.",
-                      actionLabel: "Delete event",
-                      onConfirm: action,
-                      ...(deferred ? { returnFocus: trigger.current } : {}),
-                    });
-                  if (deferred) setTimeout(request, 0);
-                  else request();
-                }}
-              >
-                Delete
-              </ContextMenuItem>
-            </ContextMenuContent>
-          </ContextMenu>
-          {confirmation}
-        </>
-      );
-    }
-    render(<ContextHarness />);
-    const trigger = screen.getByRole("button", { name: "Event" });
-    fireEvent.contextMenu(trigger);
-    await user.keyboard("{ArrowDown}{Enter}");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus());
-    expect(screen.queryByRole("menuitem")).not.toBeInTheDocument();
-    await user.keyboard("{Escape}");
-    await waitFor(() => expect(trigger).toHaveFocus());
-    expect(action).not.toHaveBeenCalled();
-  });
+  it.each([false, true])(
+    "restores a context trigger after a disappearing item (deferred: %s)",
+    async (deferred) => {
+      const user = userEvent.setup();
+      const action = vi.fn();
+      function ContextHarness() {
+        const { confirm, confirmation } = useConfirmAction();
+        const trigger = useRef<HTMLButtonElement>(null);
+        return (
+          <>
+            <ContextMenu>
+              <ContextMenuTrigger asChild>
+                <button ref={trigger} type="button">
+                  Event
+                </button>
+              </ContextMenuTrigger>
+              <ContextMenuContent>
+                <ContextMenuItem
+                  onSelect={() => {
+                    const request = () =>
+                      confirm({
+                        title: "Delete event?",
+                        description: "Removes this event.",
+                        actionLabel: "Delete event",
+                        onConfirm: action,
+                        ...(deferred ? { returnFocus: trigger.current } : {}),
+                      });
+                    if (deferred) setTimeout(request, 0);
+                    else request();
+                  }}
+                >
+                  Delete
+                </ContextMenuItem>
+              </ContextMenuContent>
+            </ContextMenu>
+            {confirmation}
+          </>
+        );
+      }
+      render(<ContextHarness />);
+      const trigger = screen.getByRole("button", { name: "Event" });
+      fireEvent.contextMenu(trigger);
+      await user.keyboard("{ArrowDown}{Enter}");
+      await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus());
+      expect(screen.queryByRole("menuitem")).not.toBeInTheDocument();
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(trigger).toHaveFocus());
+      expect(action).not.toHaveBeenCalled();
+    },
+  );
   it("focuses Cancel, describes the consequence, and restores focus after keyboard cancellation", async () => {
     const user = userEvent.setup();
     const action = vi.fn();

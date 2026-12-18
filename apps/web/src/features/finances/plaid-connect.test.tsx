@@ -255,20 +255,23 @@ it.each([
   ["check_connection", "Bank sign-in is already being saved. Check Accounts for its status."],
   ["restart_connection", "Check Accounts first. If the bank is missing, start a new sign-in."],
   ["complete_connection", "Bank sign-in was saved. Finish connecting from Accounts."],
-])("gives recovery instructions for %s without retrying the callback", async (recovery, message) => {
-  const exchange = await setup();
-  exchange.mockRejectedValueOnce(
-    new ApiClientError({
-      code: "conflict",
-      status: 409,
-      message: "internal",
-      details: { recovery },
-    }),
-  );
-  act(() => link.onSuccess("synthetic-public", {}));
-  await expectToast("error", message);
-  expect(exchange).toHaveBeenCalledTimes(1);
-});
+])(
+  "gives recovery instructions for %s without retrying the callback",
+  async (recovery, message) => {
+    const exchange = await setup();
+    exchange.mockRejectedValueOnce(
+      new ApiClientError({
+        code: "conflict",
+        status: 409,
+        message: "internal",
+        details: { recovery },
+      }),
+    );
+    act(() => link.onSuccess("synthetic-public", {}));
+    await expectToast("error", message);
+    expect(exchange).toHaveBeenCalledTimes(1);
+  },
+);
 
 it("recovers the compact bank control and labels a development connection before opening Link", async () => {
   vi.spyOn(api, "getPlaidStatus")
@@ -298,7 +301,7 @@ it("recovers the compact bank control and labels a development connection before
   const connect = await screen.findByRole("button", {
     name: "Reconnect Checking · Development test bank",
   });
-  expect(connect.textContent).toBe("");
+  expect(connect.textContent?.trim()).toBe("");
   act(() => connect.click());
   expect(await screen.findByRole("button", { name: "Connecting bank" })).toBeDisabled();
   expect(request).toHaveBeenCalledExactlyOnceWith("checking");
@@ -316,7 +319,7 @@ it("keeps the compact account control unavailable if the bank service is not con
     name: "Bank connection unavailable: Plaid needs keys",
   });
   expect(button).toBeDisabled();
-  expect(button.textContent).toBe("");
+  expect(button.textContent?.trim()).toBe("");
 });
 
 it("retries the saved authorizations read and prevents resubmitting a busy receipt", async () => {

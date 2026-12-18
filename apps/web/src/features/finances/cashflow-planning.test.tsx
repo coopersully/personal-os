@@ -264,11 +264,9 @@ it("lists cash flow account filters A–Z without changing the source response",
   await screen.findByRole("link", { name: "Private salary" });
   await user.click(screen.getByRole("button", { name: "Timeline options" }));
   await user.click(screen.getByRole("button", { name: "All source accounts" }));
-  expect((await screen.findAllByRole("menuitemcheckbox")).map((item) => item.textContent)).toEqual([
-    "checking 2",
-    "Checking 10",
-    "Private cash",
-  ]);
+  expect(
+    (await screen.findAllByRole("menuitemcheckbox")).map((item) => item.textContent?.trim()),
+  ).toEqual(["checking 2", "Checking 10", "Private cash"]);
   expect(accounts[0]).toBe(currentAccount);
 });
 it("uses canonical occurrences once while retaining unconfirmed next dates and undated records", async () => {
@@ -344,43 +342,43 @@ it("passes canonical candidates and immutable match events to occurrence inspect
     matchEvents: [],
   });
 });
-it.each([
-  "sources",
-  "me",
-])("hides cached private material and dismisses dialogs after same-owner %s 403", async (kind) => {
-  const user = userEvent.setup();
-  const { client, unmount } = mount();
-  await user.click(await screen.findByRole("button", { name: "Revise schedule" }));
-  expect(screen.getByRole("dialog")).toBeVisible();
-  const fn = kind === "sources" ? mock.api.listFinanceCashflowSources : mock.api.getMe;
-  fn.mockRejectedValue(new ApiClientError({ status: 403, code: "forbidden", message: "Denied" }));
-  await act(async () => {
-    await client.invalidateQueries({
-      queryKey: [kind === "sources" ? "finance-cashflow-sources" : "me"],
+it.each(["sources", "me"])(
+  "hides cached private material and dismisses dialogs after same-owner %s 403",
+  async (kind) => {
+    const user = userEvent.setup();
+    const { client, unmount } = mount();
+    await user.click(await screen.findByRole("button", { name: "Revise schedule" }));
+    expect(screen.getByRole("dialog")).toBeVisible();
+    const fn = kind === "sources" ? mock.api.listFinanceCashflowSources : mock.api.getMe;
+    fn.mockRejectedValue(new ApiClientError({ status: 403, code: "forbidden", message: "Denied" }));
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: [kind === "sources" ? "finance-cashflow-sources" : "me"],
+      });
     });
-  });
-  expect(await screen.findByText(/Cash flow planning access unavailable/)).toBeVisible();
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(screen.queryByRole("link", { name: "Private salary" })).not.toBeInTheDocument();
-  fn.mockResolvedValue(
-    kind === "sources"
-      ? structuredClone(sources)
-      : { id: owner, planningTimezone: "America/New_York" },
-  );
-  await act(async () => {
-    await client.invalidateQueries({
-      queryKey: [kind === "sources" ? "finance-cashflow-sources" : "me"],
-    });
-  });
-  if (kind === "sources") {
-    expect(screen.getByText(/Cash flow planning access unavailable/)).toBeVisible();
+    expect(await screen.findByText(/Cash flow planning access unavailable/)).toBeVisible();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Private salary" })).not.toBeInTheDocument();
-    unmount();
-    mount();
-  }
-  expect(await screen.findByRole("link", { name: "Private salary" })).toBeVisible();
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-});
+    fn.mockResolvedValue(
+      kind === "sources"
+        ? structuredClone(sources)
+        : { id: owner, planningTimezone: "America/New_York" },
+    );
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: [kind === "sources" ? "finance-cashflow-sources" : "me"],
+      });
+    });
+    if (kind === "sources") {
+      expect(screen.getByText(/Cash flow planning access unavailable/)).toBeVisible();
+      expect(screen.queryByRole("link", { name: "Private salary" })).not.toBeInTheDocument();
+      unmount();
+      mount();
+    }
+    expect(await screen.findByRole("link", { name: "Private salary" })).toBeVisible();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  },
+);
 it("retains cached material and opening state on a transient source failure", async () => {
   const user = userEvent.setup();
   const { client } = mount();

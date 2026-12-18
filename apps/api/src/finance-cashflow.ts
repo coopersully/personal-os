@@ -1,11 +1,6 @@
 import { nextPayCalendarDate } from "@personal-os/domain";
 export type CashflowCadence =
-  | "biweekly"
-  | "irregular"
-  | "monthly"
-  | "quarterly"
-  | "weekly"
-  | "yearly";
+  "biweekly" | "irregular" | "monthly" | "quarterly" | "weekly" | "yearly";
 
 type DatedRecord = { effectiveDate: string };
 

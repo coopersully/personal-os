@@ -187,22 +187,19 @@ describe("repair context V2 page shape (no runtime disclosure or cursor authorit
       );
   });
 
-  it.each([
-    "bad",
-    "-1",
-    "1.5",
-    "01",
-    "9223372036854775808",
-  ])("rejects malformed or overflow sequences without throwing: %s", (sequence) => {
-    for (const source of [
-      { ...page(), messages: [message(1, sequence)] },
-      { ...page(), heldEntries: [held(2, sequence)] },
-      { ...page(), batch: { ...page().batch, cutoffSequence: sequence } },
-    ]) {
-      expect(() => financeRepairContextPageV2Schema.safeParse(source)).not.toThrow();
-      expect(financeRepairContextPageV2Schema.safeParse(source).success).toBe(false);
-    }
-  });
+  it.each(["bad", "-1", "1.5", "01", "9223372036854775808"])(
+    "rejects malformed or overflow sequences without throwing: %s",
+    (sequence) => {
+      for (const source of [
+        { ...page(), messages: [message(1, sequence)] },
+        { ...page(), heldEntries: [held(2, sequence)] },
+        { ...page(), batch: { ...page().batch, cutoffSequence: sequence } },
+      ]) {
+        expect(() => financeRepairContextPageV2Schema.safeParse(source)).not.toThrow();
+        expect(financeRepairContextPageV2Schema.safeParse(source).success).toBe(false);
+      }
+    },
+  );
 
   it("accepts empty and all-held pages without claiming delivery or consumption", () => {
     for (const nextCursor of [null, "opaque-next-page"])

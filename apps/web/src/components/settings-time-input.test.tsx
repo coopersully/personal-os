@@ -38,32 +38,29 @@ it("accepts a non-quarter-hour time, dispatches the form change and resets to it
   expect(input).toHaveValue("9:00 AM");
   expect(ref.current).toHaveValue("09:00");
 });
-it.each([
-  "25:00",
-  "12:67",
-  "0 pm",
-  "13 am",
-  "not a time",
-])("does not commit invalid time %s", async (value) => {
-  const user = userEvent.setup();
-  const change = vi.fn();
-  render(
-    <SettingsTimeInput
-      type="time"
-      aria-label="Time"
-      defaultValue="10:00"
-      required
-      onChange={change}
-    />,
-  );
-  const input = screen.getByRole("combobox", { name: "Time" });
-  await user.click(input);
-  await user.type(input, value);
-  expect(await screen.findByText("No matching times.")).toBeVisible();
-  await user.keyboard("{Escape}");
-  expect(input).toHaveValue("10:00 AM");
-  expect(change).not.toHaveBeenCalled();
-});
+it.each(["25:00", "12:67", "0 pm", "13 am", "not a time"])(
+  "does not commit invalid time %s",
+  async (value) => {
+    const user = userEvent.setup();
+    const change = vi.fn();
+    render(
+      <SettingsTimeInput
+        type="time"
+        aria-label="Time"
+        defaultValue="10:00"
+        required
+        onChange={change}
+      />,
+    );
+    const input = screen.getByRole("combobox", { name: "Time" });
+    await user.click(input);
+    await user.type(input, value);
+    expect(await screen.findByText("No matching times.")).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(input).toHaveValue("10:00 AM");
+    expect(change).not.toHaveBeenCalled();
+  },
+);
 it("limits choices to the configured bounds and allows clearing an optional time", async () => {
   const user = userEvent.setup();
   const change = vi.fn();

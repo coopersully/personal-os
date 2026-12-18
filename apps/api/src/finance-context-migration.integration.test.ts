@@ -49,26 +49,26 @@ describe.sequential("Finance context migration integrity", () => {
   const pointerSql = "INSERT INTO finance_contexts(id,user_id,current_revision) VALUES($1,$2,$3)";
   const snapshotSql =
     "INSERT INTO finance_context_revisions(context_id,user_id,revision,text,status,source_kind,actor_type,actor_id,request_id,operation_id,recorded_at) VALUES($1,$2,$3,'Context','active','app','user','user','request',gen_random_uuid(),now())";
-  it.each([
-    false,
-    true,
-  ])("commits a complete deferred cycle in either insertion order (%s)", async (snapshotFirst) => {
-    const client = await database.pool.connect();
-    const id = randomUUID();
-    try {
-      await client.query("BEGIN");
-      await client.query(snapshotFirst ? snapshotSql : pointerSql, [id, owner, 1]);
-      await client.query(snapshotFirst ? pointerSql : snapshotSql, [id, owner, 1]);
-      await client.query("SET CONSTRAINTS ALL IMMEDIATE");
-      await client.query("COMMIT");
-      expect(
-        (await database.pool.query("SELECT id FROM finance_contexts WHERE id=$1", [id])).rowCount,
-      ).toBe(1);
-    } finally {
-      await client.query("ROLLBACK");
-      client.release();
-    }
-  });
+  it.each([false, true])(
+    "commits a complete deferred cycle in either insertion order (%s)",
+    async (snapshotFirst) => {
+      const client = await database.pool.connect();
+      const id = randomUUID();
+      try {
+        await client.query("BEGIN");
+        await client.query(snapshotFirst ? snapshotSql : pointerSql, [id, owner, 1]);
+        await client.query(snapshotFirst ? pointerSql : snapshotSql, [id, owner, 1]);
+        await client.query("SET CONSTRAINTS ALL IMMEDIATE");
+        await client.query("COMMIT");
+        expect(
+          (await database.pool.query("SELECT id FROM finance_contexts WHERE id=$1", [id])).rowCount,
+        ).toBe(1);
+      } finally {
+        await client.query("ROLLBACK");
+        client.release();
+      }
+    },
+  );
   it.each([
     "missing_snapshot",
     "orphan_snapshot",

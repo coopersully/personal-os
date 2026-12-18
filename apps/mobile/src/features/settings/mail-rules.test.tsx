@@ -450,37 +450,40 @@ it.each([
   ["a timeout", rejection(408, "Timed out")],
   ["a server failure", rejection(503, "Unavailable")],
   ["a network failure", new TypeError("Network request failed")],
-])("reports %s on create as not confirmed, never resends, and rereads the list", async (_name, failure) => {
-  h.accounts = [{ accountId: workAccount, email: "work@example.com", label: "Work" }];
-  // The server saved the rule even though the phone never heard back.
-  h.createRule.mockImplementation(async (input) => {
-    h.rules = [...h.rules, rule({ ...input, id: createdId, version: 1 })];
-    throw failure;
-  });
-  mount("new");
-  await fillRule();
-  await waitFor(() => expect(screen.getByLabelText("work@example.com")).toBeChecked());
-  await waitFor(() => expect(h.listRules).toHaveBeenCalledOnce());
-  fireEvent.click(screen.getByRole("button", { name: "Create rule" }));
-  await waitFor(() =>
-    expect(h.error).toHaveBeenCalledExactlyOnceWith(
-      "Couldn’t confirm the rule was created. Check Mail rules before trying again.",
-      { id: "toast-id" },
-    ),
-  );
-  expect(h.createRule).toHaveBeenCalledOnce();
-  await waitFor(() =>
-    expect(
-      client()
-        .getQueryData<MailRule[]>(key("mail-rules"))
-        ?.map((entry) => entry.id),
-    ).toEqual([ruleId, createdId]),
-  );
-  expect(screen.getByLabelText("Rule name")).toHaveValue("Receipts");
-  expect(h.back).not.toHaveBeenCalled();
-  expect(h.success).not.toHaveBeenCalled();
-  expectNoInlineResult();
-});
+])(
+  "reports %s on create as not confirmed, never resends, and rereads the list",
+  async (_name, failure) => {
+    h.accounts = [{ accountId: workAccount, email: "work@example.com", label: "Work" }];
+    // The server saved the rule even though the phone never heard back.
+    h.createRule.mockImplementation(async (input) => {
+      h.rules = [...h.rules, rule({ ...input, id: createdId, version: 1 })];
+      throw failure;
+    });
+    mount("new");
+    await fillRule();
+    await waitFor(() => expect(screen.getByLabelText("work@example.com")).toBeChecked());
+    await waitFor(() => expect(h.listRules).toHaveBeenCalledOnce());
+    fireEvent.click(screen.getByRole("button", { name: "Create rule" }));
+    await waitFor(() =>
+      expect(h.error).toHaveBeenCalledExactlyOnceWith(
+        "Couldn’t confirm the rule was created. Check Mail rules before trying again.",
+        { id: "toast-id" },
+      ),
+    );
+    expect(h.createRule).toHaveBeenCalledOnce();
+    await waitFor(() =>
+      expect(
+        client()
+          .getQueryData<MailRule[]>(key("mail-rules"))
+          ?.map((entry) => entry.id),
+      ).toEqual([ruleId, createdId]),
+    );
+    expect(screen.getByLabelText("Rule name")).toHaveValue("Receipts");
+    expect(h.back).not.toHaveBeenCalled();
+    expect(h.success).not.toHaveBeenCalled();
+    expectNoInlineResult();
+  },
+);
 
 it("links no profile when Mail guidance is missing and requires an account", async () => {
   h.profile = null;
@@ -723,26 +726,29 @@ it.each([
   ["a timeout", rejection(408, "Timed out")],
   ["a server failure", rejection(503, "Unavailable")],
   ["a network failure", new TypeError("Network request failed")],
-])("reports %s on Disable as not confirmed without retrying and rereads the rule", async (_name, failure) => {
-  h.rules = [rule({ enabled: true, policy: "approved_rule" })];
-  h.updateRule.mockRejectedValue(failure);
-  mount("rule");
-  fireEvent.click(await screen.findByRole("button", { name: "Disable Newsletters" }));
-  h.listRules.mockClear();
-  await approve();
-  await waitFor(() =>
-    expect(h.error).toHaveBeenCalledExactlyOnceWith(
-      "Couldn’t confirm the rule was disabled. Check its status before trying again.",
-      { id: "toast-id" },
-    ),
-  );
-  expect(h.loading).toHaveBeenCalledExactlyOnceWith("Disabling rule…");
-  expect(h.updateRule).toHaveBeenCalledOnce();
-  expect(h.success).not.toHaveBeenCalled();
-  // The rule may be off already, so its real state is read again.
-  await waitFor(() => expect(h.listRules).toHaveBeenCalledOnce());
-  expectNoInlineResult();
-});
+])(
+  "reports %s on Disable as not confirmed without retrying and rereads the rule",
+  async (_name, failure) => {
+    h.rules = [rule({ enabled: true, policy: "approved_rule" })];
+    h.updateRule.mockRejectedValue(failure);
+    mount("rule");
+    fireEvent.click(await screen.findByRole("button", { name: "Disable Newsletters" }));
+    h.listRules.mockClear();
+    await approve();
+    await waitFor(() =>
+      expect(h.error).toHaveBeenCalledExactlyOnceWith(
+        "Couldn’t confirm the rule was disabled. Check its status before trying again.",
+        { id: "toast-id" },
+      ),
+    );
+    expect(h.loading).toHaveBeenCalledExactlyOnceWith("Disabling rule…");
+    expect(h.updateRule).toHaveBeenCalledOnce();
+    expect(h.success).not.toHaveBeenCalled();
+    // The rule may be off already, so its real state is read again.
+    await waitFor(() => expect(h.listRules).toHaveBeenCalledOnce());
+    expectNoInlineResult();
+  },
+);
 
 it("reports a refused Disable with the server's reason and leaves the rule on", async () => {
   h.rules = [rule({ enabled: true, policy: "approved_rule" })];

@@ -156,17 +156,17 @@ describe("qualifyReimbursementPersonalCost", () => {
       scope: "whole_expense",
     });
   });
-  it.each([
-    "joint",
-    "unknown",
-  ])("refuses %s ownership rather than assuming full cost", (ownershipType) => {
-    const input = fixture();
-    if (input.accounts[0]) input.accounts[0].ownershipType = ownershipType;
-    expect(qualifyReimbursementPersonalCost(input)).toMatchObject({
-      state: "unavailable",
-      reason: "unknown_ownership",
-    });
-  });
+  it.each(["joint", "unknown"])(
+    "refuses %s ownership rather than assuming full cost",
+    (ownershipType) => {
+      const input = fixture();
+      if (input.accounts[0]) input.accounts[0].ownershipType = ownershipType;
+      expect(qualifyReimbursementPersonalCost(input)).toMatchObject({
+        state: "unavailable",
+        reason: "unknown_ownership",
+      });
+    },
+  );
   it.each([null, 5000])("refuses missing/partial ownership share %s", (ownershipShareBps) => {
     const input = fixture();
     if (input.accounts[0]) input.accounts[0].ownershipShareBps = ownershipShareBps;
@@ -261,20 +261,17 @@ describe("qualifyReimbursementPersonalCost", () => {
       reason: "corrupt_match",
     });
   });
-  it.each([
-    NaN,
-    Infinity,
-    -1,
-    0.5,
-    Number.MAX_SAFE_INTEGER,
-  ])("rejects invalid gross cents %s", (amount) => {
-    const input = fixture();
-    if (input.transactions[0]) input.transactions[0].amount = amount;
-    expect(qualifyReimbursementPersonalCost(input)).toMatchObject({
-      state: "unavailable",
-      reason: "invalid_money",
-    });
-  });
+  it.each([NaN, Infinity, -1, 0.5, Number.MAX_SAFE_INTEGER])(
+    "rejects invalid gross cents %s",
+    (amount) => {
+      const input = fixture();
+      if (input.transactions[0]) input.transactions[0].amount = amount;
+      expect(qualifyReimbursementPersonalCost(input)).toMatchObject({
+        state: "unavailable",
+        reason: "invalid_money",
+      });
+    },
+  );
   it("rejects duplicate source rows as corrupt rather than picking one", () => {
     const input = fixture();
     input.transactions = [...input.transactions, required(input.transactions[0])];

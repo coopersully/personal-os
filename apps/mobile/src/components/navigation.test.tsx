@@ -853,20 +853,21 @@ it("leaves the iPhone Mail dock and its inset to Mail alone", async () => {
   expect(screen.getByTestId("page-insets")).toHaveAttribute("data-bottom", "34");
 });
 
-it.each([
-  0, 4, 34,
-])("reserves the web row in flow at a %i-point inset and keeps blur off the composer", (bottom) => {
-  h.bottom = bottom;
-  h.path = "/finances/assistant";
-  const view = render(<WorkspaceDock />);
-  const slot = () => screen.getByTestId("page-bar-backdrop").parentElement;
-  const reserved = 52 + Math.max(8, bottom);
-  expect(slot()).toHaveStyle({ height: `${reserved}px`, marginTop: "0px" });
-  expect(slot()).not.toHaveStyle({ position: "absolute" });
-  h.path = "/finances/spending";
-  view.rerender(<WorkspaceDock />);
-  expect(slot()).toHaveStyle({ height: `${reserved + 56}px`, marginTop: "-56px" });
-});
+it.each([0, 4, 34])(
+  "reserves the web row in flow at a %i-point inset and keeps blur off the composer",
+  (bottom) => {
+    h.bottom = bottom;
+    h.path = "/finances/assistant";
+    const view = render(<WorkspaceDock />);
+    const slot = () => screen.getByTestId("page-bar-backdrop").parentElement;
+    const reserved = 52 + Math.max(8, bottom);
+    expect(slot()).toHaveStyle({ height: `${reserved}px`, marginTop: "0px" });
+    expect(slot()).not.toHaveStyle({ position: "absolute" });
+    h.path = "/finances/spending";
+    view.rerender(<WorkspaceDock />);
+    expect(slot()).toHaveStyle({ height: `${reserved + 56}px`, marginTop: "-56px" });
+  },
+);
 
 it.each([
   ["/tasks", 0, 120],
@@ -874,22 +875,25 @@ it.each([
   ["/tasks/lists", 50, 170],
   ["/tasks/views", 34, 142],
   ["/", 34, 100],
-] as const)("allows the final row on %s to scroll past the dock and capture with inset %i", async (path, bottom, padding) => {
-  h.path = path;
-  h.bottom = bottom;
-  h.platform.OS = "ios";
-  render(
-    <MobileDataProvider>
-      <WorkspaceLayout />
-    </MobileDataProvider>,
-  );
-  await act(async () => {});
-  expect(screen.getByTestId("page-stack")).toHaveAttribute("data-list-padding", String(padding));
-  expect(screen.getByTestId("page-insets")).toHaveAttribute(
-    "data-bottom",
-    String(bottom + (path === "/" ? 0 : 52)),
-  );
-});
+] as const)(
+  "allows the final row on %s to scroll past the dock and capture with inset %i",
+  async (path, bottom, padding) => {
+    h.path = path;
+    h.bottom = bottom;
+    h.platform.OS = "ios";
+    render(
+      <MobileDataProvider>
+        <WorkspaceLayout />
+      </MobileDataProvider>,
+    );
+    await act(async () => {});
+    expect(screen.getByTestId("page-stack")).toHaveAttribute("data-list-padding", String(padding));
+    expect(screen.getByTestId("page-insets")).toHaveAttribute(
+      "data-bottom",
+      String(bottom + (path === "/" ? 0 : 52)),
+    );
+  },
+);
 
 function SwitchProbe() {
   const motion = useWorkspaceMotion();

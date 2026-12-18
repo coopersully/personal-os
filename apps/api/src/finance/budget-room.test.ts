@@ -10,7 +10,7 @@ import { buildFinanceSpendingDashboard } from "./spending-service.js";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const asOf = "2026-11-02T16:00:00.000Z";
-function fixture(): BudgetRoomSources {
+function fixture(sameDayBillCents?: number): BudgetRoomSources {
   const account = {
     id: id(2),
     userId: id(1),
@@ -142,15 +142,15 @@ function fixture(): BudgetRoomSources {
       {
         id: id(12),
         version: "bill-1",
-        localDate: "2026-11-05",
-        amountMinorUnits: 17000,
+        localDate: sameDayBillCents ? "2026-11-10" : "2026-11-05",
+        amountMinorUnits: sameDayBillCents ?? 17000,
         currencyCode: "USD",
         accountId: id(2),
         direction: "outgoing",
         classification: "external_expense",
         incomeStreamId: null,
         pairedOccurrenceId: null,
-        remainingExpectedMinorUnits: 17000,
+        remainingExpectedMinorUnits: sameDayBillCents ?? 17000,
         matches: [],
       },
     ],
@@ -501,3 +501,41 @@ describe("budget room funding", () => {
     });
   });
 });
+
+it("caps room at the debit-first floor margin before same-day pay arrives", () => {
+  const room = projectFinanceBudgetRoom(fixture(19_500));
+  expect(room.categories[0]?.estimatedUsableCents).toBe(-500);
+});
+
+it("withholds room from an older projection missing the intraday floor margin", () => {
+  const input = fixture();
+  const projection = required(input.cashflow).projection;
+  if (projection.status !== "estimated" || projection.protectedFloor.status !== "confirmed")
+    throw Error("Missing projection");
+  delete projection.protectedFloor.lowestIntradayMarginMinorUnits;
+  expect(projectFinanceBudgetRoom(input)).toMatchObject({
+    reasons: ["protection_unknown"],
+    categories: [{ estimatedUsableCents: null }],
+  });
+});
+
+it.each([
+  [2_000, -500],
+  [1_000, 500],
+  [500, 500],
+] as const)(
+  "intersects a verified owner floor of %i with the same account's basis floor once",
+  (floor, expected) => {
+    const input = fixture(18_500);
+    const position = required(input.position);
+    position.protected.cents = floor;
+    position.spendable.cents = 20_000 - 17_000 - floor;
+    expect(projectFinanceBudgetRoom(input).categories[0]?.estimatedUsableCents).toBe(expected);
+    position.protected.quality = "qualified";
+    expect(projectFinanceBudgetRoom(input)).toMatchObject({
+      state: "unavailable",
+      reasons: expect.arrayContaining(["protection_unknown"]),
+      categories: [{ estimatedUsableCents: null }],
+    });
+  },
+);

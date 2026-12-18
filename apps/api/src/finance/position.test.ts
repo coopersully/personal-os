@@ -468,3 +468,83 @@ describe("qualified Finance position producer", () => {
     ]);
   });
 });
+
+describe("cash available before other reservations", () => {
+  it.each([
+    ["included", 50_000],
+    ["not_included", 60_000],
+  ] as const)("reserves a pending debit once when it is %s", (reflection, balance) => {
+    const input = {
+      ...base,
+      accounts: base.accounts.map((row) => (row.id === cashId ? { ...row, balance } : row)),
+      transactions: base.transactions.map((row) => ({
+        ...row,
+        amount: 10_000,
+        providerTransactionId: "hold",
+        pending: true,
+      })),
+      pendingReservations: new Map([
+        [
+          purchaseId,
+          {
+            cents: reflection === "included" ? 0 : 10_000,
+            basisId: "basis-1",
+            reflection,
+          },
+        ],
+      ]),
+      committed: { ...reservation(purchaseId), cents: 0 },
+      protected: { ...reservation(userId), cents: 0 },
+    };
+    const result = buildFinancePosition(input).position;
+    expect(result.pendingExposure.cents).toBe(10_000);
+    expect(result.spendable).toMatchObject({ cents: 50_000, quality: "qualified" });
+    const refreshed = buildFinancePosition({
+      ...input,
+      pendingReservations: new Map(
+        [...input.pendingReservations].map(([id, row]) => [id, { ...row, basisId: "basis-2" }]),
+      ),
+    }).position;
+    expect(refreshed.pendingExposure).toEqual(result.pendingExposure);
+    expect(refreshed.revision).not.toEqual(result.revision);
+    expect(
+      buildFinancePosition({ ...input, pendingReservations: null }).position.spendable,
+    ).toMatchObject({
+      cents: null,
+      quality: "unavailable",
+      reasons: expect.arrayContaining(["incomplete_evidence"]),
+    });
+  });
+});
+
+it("keeps a supplied floor intact and qualifies conflicts instead of authorizing room", () => {
+  const input = { ...base, committed: reservation(purchaseId), protected: reservation(userId) };
+  for (const [cents, room] of [
+    [500, 8_000],
+    [1_000, 8_000],
+    [2_000, 7_000],
+    [null, null],
+  ] as const) {
+    const { position } = buildFinancePosition({
+      ...input,
+      basisFloor: { cents, revision: "basis-v1" },
+    });
+    expect(position.protected).toEqual(input.protected);
+    expect(position.spendable).toMatchObject({
+      cents: room,
+      quality: room === null ? "unavailable" : cents === 1_000 ? "verified" : "qualified",
+    });
+  }
+  const [account] = base.accounts;
+  if (!account) throw new Error("Missing fixture");
+  const { position } = buildFinancePosition({
+    ...input,
+    accounts: [
+      ...base.accounts,
+      { ...account, id: purchaseId, source: { id: purchaseId, revision: "outside" } },
+    ],
+  });
+  expect(position.protected).toMatchObject({ cents: null, sources: [] });
+  expect(position.committed.cents).toBeNull();
+  expect(position.spendable.cents).toBeNull();
+});

@@ -760,3 +760,31 @@ describe("recognized Spending contributions", () => {
     expect(result.netCents).toBe(1000);
   });
 });
+
+it("retires only the matching account's hold when two banks reuse a provider ID", () => {
+  const evidence = input({
+    accounts: [account, { ...account, id: "second" }],
+    transactions: [
+      tx("cash-hold", { pending: true, providerTransactionId: "same-id" }),
+      tx("other-hold", {
+        accountId: "second",
+        pending: true,
+        providerTransactionId: "same-id",
+        amount: 700,
+      }),
+      tx("cash-posting", { pendingTransactionId: "same-id", amount: 1100 }),
+    ],
+  });
+  expect(recognizeFinanceActivity(evidence)).toMatchObject({
+    postedSpendCents: 1100,
+    pendingExposureCents: 700,
+  });
+  const spending = projectFinanceSpending(evidence, scope);
+  expect(spending.netCents).toBe(1800);
+  expect(spending.bins[1]).toMatchObject({ pendingCents: 700 });
+  expect(spending.contributions.map((row) => row.transactionId)).toEqual([
+    "cash-posting",
+    "other-hold",
+  ]);
+  expect(projectFinanceSpending(evidence, { ...scope, includePending: false }).netCents).toBe(1100);
+});

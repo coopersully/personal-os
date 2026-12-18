@@ -5458,3 +5458,22 @@ it("keeps the reviewed shortfall visible when setup finishes", async () => {
   expect(screen.getByText(headline ?? "")).toBeTruthy();
   expect(screen.queryByText(/About \$0.00 left/)).toBeNull();
 });
+
+it.each([
+  [-5_000, "Your lowest projected balance is $50.00. Your protected minimum is $100.00."],
+  [
+    -15_000,
+    "Your balance could drop $50.00 below zero. That’s $150.00 below your $100.00 protected minimum.",
+  ],
+] as const)(
+  "explains protected room of %i without confusing the checking balance",
+  async (amountCents, explanation) => {
+    h.api.getFinanceSetupDraft.mockResolvedValue({
+      ...draft,
+      verdict: { ...draft.verdict, spendingAccounts: [], amountCents, protectedFloorCents: 10_000 },
+    });
+    mount();
+    await screen.findByText(explanation);
+    expect(screen.queryByText(/more than your checking balance/)).toBeNull();
+  },
+);

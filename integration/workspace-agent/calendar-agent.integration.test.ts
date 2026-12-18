@@ -61,7 +61,13 @@ describe("Calendar agent", () => {
     const receivedAt = new Date("2026-10-11T14:00:00Z");
     const [account] = await f.db
       .insert(calendarAccounts)
-      .values({ userId: f.owner.id, provider: "google", label: subject, mailEnabled: true })
+      .values({
+        userId: f.owner.id,
+        provider: "google",
+        label: subject,
+        mailEnabled: true,
+        calendarEnabled: false,
+      })
       .returning();
     const [thread] = await f.db
       .insert(mailThreads)
@@ -571,6 +577,39 @@ describe("Calendar agent", () => {
     await expect(human.undoCalendarAgentEvent(edited.id)).rejects.toMatchObject({ status: 409 });
     expect((await human.getEvent(edited.eventId)).notes).toBe("Keep my edit");
 
+    // The losing message also stays suppressed if the owner changes or deletes the winner.
+    const copy = await mailMessage("Fwd: Edited show", booking);
+    const retryCopy = {
+      ...show,
+      mailMessageId: copy.id,
+      event: { ...show.event, title: "Edited show" },
+    };
+    expect(await agent.call("add_calendar_event_from_mail", retryCopy)).toMatchObject({
+      outcome: "already_on_calendar",
+      eventId: edited.eventId,
+    });
+    const noRecreation = async () => {
+      const error = await agent.refuse("add_calendar_event_from_mail", retryCopy);
+      expect(error).toContain("matching addition changed or was removed");
+      expect(error).not.toContain(edited.id);
+      expect(error).not.toContain(edited.eventId);
+      expect(await additions()).toHaveLength(before + 3);
+    };
+    await human.updateEvent(edited.eventId, {
+      title: "Rescheduled show",
+      startsAt: "2026-10-13T20:00:00Z",
+    });
+    await noRecreation();
+    // A later destination change cannot erase the original creation audit.
+    await f.db
+      .update(calendarEvents)
+      .set({ calendarId: other.id })
+      .where(eq(calendarEvents.id, edited.eventId));
+    await noRecreation();
+    await human.deleteEvent(edited.eventId);
+    await noRecreation();
+    await expect(human.getEvent(edited.eventId)).rejects.toMatchObject({ status: 404 });
+
     const legacy = await addPrivate("Older booking");
     await f.db
       .update(calendarAgentEvents)
@@ -624,6 +663,12 @@ describe("Calendar agent", () => {
     expect(google.createEvent).not.toHaveBeenCalled();
     expect(google.updateEvent).not.toHaveBeenCalled();
     expect(google.deleteEvent).not.toHaveBeenCalled();
+    // Leave no synthetic provider calendar in the shared availability fixture.
+    await f.db.delete(calendars).where(eq(calendars.id, remote.id));
+    await f.db
+      .update(calendarAccounts)
+      .set({ calendarEnabled: false, encryptedCredentials: null })
+      .where(eq(calendarAccounts.id, thread.accountId));
 
     // Another owner's message is not evidence.
     const otherMessage = await mailMessage("Flight", "Your flight departs 9am.");

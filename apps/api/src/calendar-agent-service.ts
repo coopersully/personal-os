@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  auditEvents,
   automationHostSchedules,
   calendarAgentEvents,
   calendarEvents,
@@ -221,28 +222,39 @@ export function createCalendarAgentService({
           )
           .limit(1);
         if (duplicate) return { duplicate: duplicate.id };
-        // A forward that lost the race has no receipt. Respect Undo without
-        // disclosing the original message or its evidence to the retry.
-        const [undone] = await tx
-          .select({ id: calendarAgentEvents.id })
+        // A forward that lost the race has no receipt. Honor the original title,
+        // instants and destination after edits or removal without exposing its source.
+        const [prior] = await tx
+          .select({ status: calendarAgentEvents.status })
           .from(calendarAgentEvents)
           .innerJoin(calendarEvents, eq(calendarEvents.id, calendarAgentEvents.eventId))
+          .leftJoin(
+            auditEvents,
+            and(
+              eq(auditEvents.userId, userId),
+              eq(auditEvents.entityType, "calendar_event"),
+              eq(auditEvents.entityId, calendarAgentEvents.eventId),
+              eq(auditEvents.action, "calendar_event.created"),
+            ),
+          )
           .where(
             and(
               eq(calendarAgentEvents.userId, userId),
               eq(calendarEvents.userId, userId),
-              eq(calendarEvents.calendarId, input.event.calendarId),
+              sql`coalesce(${auditEvents.after}->>'calendarId', ${calendarEvents.calendarId}::text) = ${input.event.calendarId.toLowerCase()}`,
               eq(calendarAgentEvents.title, input.event.title),
               eq(calendarAgentEvents.startsAt, startsAt),
               eq(calendarAgentEvents.endsAt, endsAt),
-              eq(calendarAgentEvents.status, "undone"),
+              inArray(calendarAgentEvents.status, ["added", "undone"]),
             ),
           )
           .limit(1);
-        if (undone)
+        if (prior)
           throw new AppError(
             "conflict",
-            "A matching addition was undone. Review it in Calendar before adding it again.",
+            prior.status === "undone"
+              ? "A matching addition was undone. Review it in Calendar before adding it again."
+              : "A matching addition changed or was removed. Review it in Calendar before adding it again.",
           );
         // Recheck after any lock waits, with the grant held through the local commit.
         await hosts.bind(tx, principal, input.host);

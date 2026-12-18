@@ -184,7 +184,7 @@ Activate the exact saved rule version and current bounded preview. Preserve the 
 
 ## add_calendar_event_from_mail
 
-Calendar agent only. Pass the host from your instructions. Use the exact Mail message showing an agreed or given time for a ticket, booking, registration or explicit acceptance. Never guess a time. If the source or time is unclear, ask in the Calendar channel. Calendar setup must enable this evidence kind and automatic additions to the writable local default calendar. Adds one private event per message with Undo. Omits notes, attendees, conferencing and recurrence. Sends no invitations or other messages to anyone else. Repeating the same call is safe.
+Calendar agent only. Pass the host from your instructions. Use the exact Mail message showing an agreed or given time for a ticket, booking, registration or explicit acceptance. Never guess a time. If the source or time is unclear, ask in the Calendar channel. Calendar setup must enable this evidence kind and automatic additions to the writable local default calendar. Adds one private event per message with Undo. Omits notes, attendees, conferencing and recurrence. Sends no invitations or other messages to anyone else. Retry with the same message. After a rename, reschedule, move, deletion or Undo, a matching forward returns a conflict.
 
 - Domain: calendar; stage: commit; policy: approved_rule.
 - Grants (all): calendar:read, calendar:write, mail:read.
@@ -22506,7 +22506,7 @@ Remove one linked destination block without deleting the source event.
 
 ## undo_calendar_agent_event
 
-Take an event the Calendar agent added off the calendar. Use when the person says no to it. Repeating it is safe; restore_event brings the event back.
+Remove the unchanged private local event the Calendar agent added when the person says no to it. Repeating Undo is safe. If the event changed, has linked blocks or its original revision cannot be verified, leave it in place and ask the person to review it in Calendar.
 
 - Domain: calendar; stage: recover; policy: approve_each.
 - Grants (all): calendar:write.

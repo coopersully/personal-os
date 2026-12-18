@@ -200,6 +200,11 @@ hourly pack with `load_workspace_instructions` and answers the Calendar channel 
   together. The receipt links the message, evidence, registration and Undo
   (`undo_calendar_agent_event`, `POST /v1/calendar/agent/events/:id/undo`). A retry returns the
   receipt. A second message matching the destination, title, start and end returns the existing event.
+  After a rename, reschedule, move, deletion or Undo, a retry of that second message returns a
+  conflict without revealing the first receipt.
+  Undo requires the original private local revision and no linked blocks. For an edited event,
+  published block or older receipt committed separately from its event, review the event in
+  Calendar. A separate receipt cannot prove the original event revision.
   This action relies on the agent’s assessment. It does not verify organizer identity, booking
   revisions or the time against attachments.
 - **Clashes.** `surface_calendar_conflict` asks about one clash between events, tasks, reminders

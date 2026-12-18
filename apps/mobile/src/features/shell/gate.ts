@@ -7,8 +7,20 @@ import type { User } from "@personal-os/domain";
 import { owns } from "../../navigation/dispatch";
 import type { SessionState } from "../auth/session";
 
-/** The sign-in screens the Expo shell draws itself; registration still opens the web host. */
-const shellSignInPaths: ReadonlySet<string> = new Set(["/login", "/forgot-password"]);
+/** The signed-out screens the Expo shell draws itself: sign-in, recovery and registration. */
+const shellSignInPaths: ReadonlySet<string> = new Set(["/login", "/forgot-password", "/signup"]);
+
+/** First-time account setup, which the shell draws full screen outside the workspace frame. */
+const setupPath = "/setup";
+
+/**
+ * Whether the shell draws `pathname` itself rather than through Expo Router or the web host, so
+ * an entry there needs neither preloaded.
+ */
+export function shellDraws(pathname: string): boolean {
+  const path = normalizedPath(pathname);
+  return shellSignInPaths.has(path) || path === setupPath;
+}
 
 export type WrittenLocation = { pathname: string; search: string; hash?: string };
 
@@ -25,16 +37,19 @@ export function authToken(
 }
 
 /**
- * Web pages that need no account check from the shell: the public landing page, registration,
- * desktop downloads and the error preview. The web host renders them, signed in or not.
+ * Web pages that need no account check from the shell: the public landing page, desktop
+ * downloads and the error preview. The web host renders them, signed in or not.
  */
-const publicWebPaths: ReadonlySet<string> = new Set(["/", "/signup", "/downloads", "/dev/errors"]);
+const publicWebPaths: ReadonlySet<string> = new Set(["/", "/downloads", "/dev/errors"]);
 
 export type ShellGate =
   | { kind: "checking" }
   | { kind: "unavailable" }
   | { kind: "token"; screen: "verify-email" | "reset-password"; token: string }
-  | { kind: "sign-in" }
+  /** A signed-out screen: sign-in (with recovery) or registration. */
+  | { kind: "sign-in"; screen: "sign-in" | "register" }
+  /** First-time setup, or its replay from Settings, drawn full screen by the shell. */
+  | { kind: "setup"; user: User }
   /** Replace the location inside the shell. */
   | { kind: "redirect"; href: string }
   /** The web host renders this location, loaded on demand under the same history. */
@@ -47,8 +62,9 @@ const written = ({ pathname, search, hash = "" }: WrittenLocation) => `${pathnam
  * The session gates of the web shell (`SessionApp`/`AppContent`/`AuthenticatedExperience` in
  * apps/web/src/app.tsx), decided for the Expo shell. A verification or reset link wins over the
  * session; public web pages open without a check; a signed-out visit goes to sign-in with its
- * return target; a signed-in visit to a sign-in screen returns to that target; an unfinished
- * account goes to setup; and a location Expo does not own opens in the web host.
+ * return target; a signed-in visit to a sign-in or registration screen returns to that target; an
+ * unfinished account goes to setup, which the shell draws; and a location Expo does not own opens
+ * in the web host.
  */
 export function shellGate(state: SessionState, location: WrittenLocation): ShellGate {
   const path = normalizedPath(location.pathname);
@@ -59,7 +75,8 @@ export function shellGate(state: SessionState, location: WrittenLocation): Shell
   if (state.status === "checking") return { kind: "checking" };
   if (state.status === "unavailable") return { kind: "unavailable" };
   if (state.status === "signedOut") {
-    if (shellSignInPaths.has(path)) return { kind: "sign-in" };
+    if (shellSignInPaths.has(path))
+      return { kind: "sign-in", screen: path === "/signup" ? "register" : "sign-in" };
     return { kind: "redirect", href: signInHref(written(location)) };
   }
   if (state.status !== "signedIn") return { kind: "checking" };
@@ -70,7 +87,8 @@ export function shellGate(state: SessionState, location: WrittenLocation): Shell
     return { kind: "redirect", href: next };
   }
   const unfinished = user.setup.status === "not_started" || user.setup.status === "in_progress";
-  if (unfinished && path !== "/setup") return { kind: "redirect", href: "/setup" };
+  if (unfinished && path !== setupPath) return { kind: "redirect", href: setupPath };
+  if (path === setupPath) return { kind: "setup", user };
   if (!owns(path, location.search)) return { kind: "web" };
   return { kind: "app", user };
 }

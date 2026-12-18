@@ -4,7 +4,7 @@
 
 **Job.** Know whether a figure or action can be trusted, repair the source when needed and switch devices without losing work. A verified zero is an amount. Missing evidence needs a reason and a way to recover.
 
-**Assume integrated.** Account repair, faster Plaid sync, bank snapshots, forecast scoring, channel outbox, the invitation flow, site and kits, native cards, widgets, Mac floating chat and dependency updates. Acceptance is still per provider, host and released client. No money movement, trading or bill payment.
+**Assume integrated.** Account repair, faster Plaid sync, bank snapshots, forecast scoring, [shared Finance chat](../pr-finance-chat-retire.md), [position input estimates](standalone.md#what-counts-as-underway), the invitation flow, site and kits, native cards, widgets, Mac floating chat and dependency updates. Acceptance is still per provider, host and released client. No money movement, trading or bill payment.
 
 ## F1 · One defensible Finance answer
 
@@ -33,9 +33,9 @@
 
 ## F4 · Finish the shared channel
 
-- [ ] **Finances** map existing message sequence, multiple source replies, runs, cases, batches, read marks and receipts onto I4. Compare owner-by-owner counts, ordering and causal links after history copy. Hold conflicts for recovery.
-- [ ] Switch API, tools and clients to the shared turn and show the actual answering agent. Test lag, lock contention, duplicate drain and restart. A delayed channel copy must not roll back a terminal Finance approval.
-- [ ] Stop legacy writes only after read parity, outbox drain and a rollback rehearsal. Retire tables in a later migration after checking deployed versions and recoverability.
+- [ ] **Finances** verify the migrated message sequence, multiple source replies, runs, cases, batches, read marks and receipts against I4. Compare owner-by-owner counts, ordering and causal links after history copy. Hold conflicts for recovery.
+- [ ] Verify API, tools and clients read the same shared turn and show the actual answering agent. Test lag, lock contention, duplicate drain and restart. A delayed channel copy must not roll back a terminal Finance approval.
+- [ ] Prove the frozen archive receives no writes. Check read parity, outbox drain, deployed versions and rollback before the [gated removal](../pr-finance-chat-retire.md#contract-step-follow-up-gated-not-in-this-release).
 - [ ] Demonstrate a bounded Finance question, reply, host wake, continuation and visible result independently on Claude and Codex, including after session expiry. Keep delivery consent and M4 general texting acceptance separate.
 
 ## F5 · One application and a safe cutover
@@ -65,9 +65,36 @@
 
 - [ ] **Release integration** collect scoped independent review, protected checks and deterministic verification for the candidate. Match the repository floors of 95% statements, functions and lines and 94% branches. Record build provenance, accountable observer, stop conditions and fallback per channel.
 - [ ] Audit WCAG 2.2 AA and run opt-in research with 5–8 representative people per high-impact workflow. Include a successful task and a failure. Require at least 85% critical-task completion and 100% understanding of policy and conflicts before default enablement.
+- [ ] Run the [matched workspace trials](standalone.md#prove-the-switch) and record the outcome per workspace and client. Return failed jobs to their individual checklists.
 - [ ] Measure time to next action, usability score against the design target of 80, mistaken triage, unexpected writes, rule reversals, schedule repairs, review burden and financial comprehension. Route failures to the owning slice and retest.
 - [ ] Verify deployed web, signed Mac and installed iPhone on the same journeys. Capture observed results separately from CI. Reconcile setup, export, provider limitations, recovery and accessibility documentation with what users can actually do.
 
+## F9 · Verify and correct a charge
+
+[Finances comparisons](standalone.md#finances) · Extend F1’s ledger checks and F3’s close.
+
+- [ ] Open a statement comparison from an account. Select closing date, currency and cleared balance. Explain opening balance plus signed postings, pending exclusions and remaining difference. Handle liabilities explicitly. Never plug a mismatch with a fabricated adjustment.
+- [ ] Jump from the difference to unmatched, duplicated, reversed or late rows. Save progress by statement and account. Require exact evidence for a reconciled checkpoint and reopen it when an underlying posting changes. Keep an unavailable statement distinct from a balanced one.
+- [ ] Review exceptions in sequence on phone or keyboard. Show original description, normalized merchant, category, split and the reason for review. Confirm, edit, skip or Undo in place. Restore the next unread row and keep a one-off fix separate from the I5 rule preview.
+- [ ] Link one or more partial refunds to a purchase without changing posting dates. Show original cost, credited amount and outstanding amount alongside the original and current period impacts. Prevent reuse as a reimbursement, transfer or second refund. Support unlink with a revision check.
+- [ ] Replay a pending charge becoming posted, a partial refund across a closed month and a later reversal. Verify account totals match the statement, the purchase shows net cost, and the historical close remains versioned.
+
+## F10 · See when money runs short
+
+- [ ] From Safe to spend, open a daily timeline through payday with an equivalent list. Mark pay, transfers, card payments, renewals and the first day below the protection floor. Open any point to its running arithmetic and source postings. Distinguish a positive balance below the floor from an overdraft.
+- [ ] Reuse the [commitments and protection floor inputs](standalone.md#what-counts-as-underway). Label estimated, agent-set and owner-set values with dates and basis. Let the person confirm or correct once. Recompute dependent views without overwriting a supplied value on refresh.
+- [ ] Start a scenario from that exact snapshot. Move a bill date, delay pay or vary a purchase. Compare the low day, shortfall, budget room and shared goal date side by side. Discard or reset in one action. Mark the comparison stale when a real posting changes.
+- [ ] Preview a payday amount or percentage split across named goals. Distinguish planned contributions, backed allocations and bank-observed deposits. Count each cent once across goals, protected funds and the spendable remainder. Show over-allocation and let the person resolve it before any separate plan approval.
+- [ ] Test insufficient history, a missing payday, a reversed transfer and two goals drawing on one account. Withhold unsupported verdicts. Verify no scenario writes to the live budget, linked bank, contribution history or goal progress.
+
+## F11 · Follow a charge to resolution
+
+- [ ] Open a recurring merchant from the charge. Show cadence, price history, trial end, next renewal and cancellation deadline when known. Let the person supply missing dates. Separate confirmed amounts from estimates and offer a single opt-in reminder.
+- [ ] Offer the verified merchant or store cancellation route and a manual record of the request. Track request, confirmation, effective end and later charges separately. Never count projected savings on a click or treat a hidden recurring item as cancelled.
+- [ ] From an unfamiliar posting show the account, date, merchant, amount and related receipts. Offer a verified handoff to the institution. Keep a private case reference, evidence and follow-up date. Mark bank status only from attributed evidence. No credentials, filing, payment or transfers through nohmi.
+- [ ] Reconcile a provisional credit, reversal or final refund through F9. Surface a later charge after a confirmed stop once. Let the person reopen or dismiss the match. Test a renamed merchant, two subscriptions at one merchant and a broken handoff.
+
 ## Acceptance journey
 
+- [ ] Start with $500 cleared and a $100 protected minimum. A $450 bill leaves $50, which is $50 below the minimum. Move it past payday in a scenario and verify the live figure stays put. Trace a later $20 refund to the original charge and verify a $430 net cost without rewriting either statement.
 - [ ] From an invited account, recover a disconnected bank, explain one withheld forecast, finish a monthly review and resume a queued task across an upgrade. Repeat with manual accounts and no agent. Exercise a failed release recovery and trace each affected record. Close under the [shared gates](README.md#how-to-close-a-slice).

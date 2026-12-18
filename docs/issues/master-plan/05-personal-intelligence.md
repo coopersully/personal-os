@@ -4,7 +4,7 @@
 
 **Job.** When a suggestion feels wrong, see why and correct it at the source. Ordinary use requires no memory management. The account keeps its knowledge, tools and receipts. External agents reason and schedule. Only the owning domain may authorize a change.
 
-**Assume integrated.** Persistent memory, tags, full-text retrieval, conflicts, Dream review and usage records, host registry, coordinator ranking, workspace channels and editable Finance steps. Reviewing a memory does not mean it influenced an answer. The Tasks draft still uses its own limited host.
+**Assume integrated.** Persistent memory, tags, full-text retrieval, conflicts, Dream review and usage records, host registry, coordinator ranking, workspace channels and editable Finance steps. Reviewing a memory does not mean it influenced an answer. The [shared Tasks agent](../pr-tasks-agent.md) supersedes the onboarding draft’s separate host.
 
 ## I1 · Authority people can inspect
 
@@ -24,7 +24,7 @@
 
 ## I3 · One registration and instruction path
 
-- [ ] **Host platform** register Tasks on the shared registry and channel with minimum grants. Migrate existing onboarding without silently granting writes. Offer reconsent for C6 close-out. Keep the manual list available when a host disconnects.
+- [ ] **Host platform** connect onboarding to the existing shared Tasks registry and channel. Verify a single registration path with minimum grants. Migrate the onboarding flow without silently granting writes. Offer reconsent for C6 close-out. Keep the manual list available when a host disconnects.
 - [ ] Move Finance through the shared instruction loader. Extend editable, ordered steps to Calendar and Tasks with restore defaults, version checks and clear consequences. A text override cannot remove domain safety rules.
 - [ ] Show one workspace identity and the actual answering connection when known. Test bylines on iPhone and web, including dark mode, screen readers, missing history and coordinator excerpts. Finish the main chat handoff from the existing texting routine without two responders.
 - [ ] Give each declared external schedule a stable identity independent of token rotation. Preserve multiple authorized hosts, coalesce overlapping compatible runs, distinguish missed check-ins from blockers and stop new work on revoke. Internal timers may only continue accepted work.
@@ -40,6 +40,7 @@
 
 - [ ] **Each workspace** expose the same guided setup state through app and tools. Learn source meanings and desired cadence, propose settings, ask only unresolved questions and keep a usable manual path. Re-read actual state after each save.
 - [ ] Require a dedicated versioned rule preview with sources, matches, exclusions, conflicts, authority, consequences and rollback. Allow deselection within a batch. Drift invalidates acceptance. Setup completion and review bypass never activate a rule.
+- [ ] Run the [four standalone journeys](standalone.md#prove-the-switch) with each integration disconnected and again with read-only grants. Verify no hidden send, invitation, task completion or financial change.
 - [ ] Audit UI and API/MCP parity for decisions, corrections, maintenance, settings, channels, recovery and activity. Document human-only effects. Confirm every list can reach its last item without a misleading empty result.
 - [ ] Rehearse [external host operation](../../product/automation-hosts.md) separately for each supported platform. Record original invocation, missed schedule, restart, expired credentials, response latency, cost and next observed check-in. Keep unsupported hosts unadvertised.
 

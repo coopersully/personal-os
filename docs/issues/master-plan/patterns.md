@@ -2,6 +2,8 @@
 
 [Plan](README.md) · [Design principles](../../design/principles.md)
 
+For the December 18 comparison of complete workflows, see [standalone workspace gaps](standalone.md).
+
 These comparisons inform the proposals. The last column is a design choice for nohmi. Each linked source describes the interaction in the middle column. The release study in F8 tests whether the choice actually saves work.
 
 | Reference | Familiar shortcut or default | Keep, improve or drop |
@@ -63,4 +65,4 @@ One Sonner toast follows a deliberate action through pending, confirmed or faile
 - C1 needs the next import provider. Prioritize the most requested source with stable external IDs. Until selected, prove re-import using fixtures and keep the iPhone copy unchanged.
 - P3 needs a supported provider and authority model for public booking. Start with private availability previews and disable external publication until cancellation and conflict handling are proven.
 - I2 needs a privacy and retention decision for semantic indexing. Prefer a rebuildable, owner-isolated index and keep text retrieval available without it.
-- F4 needs a choice between ordered channel fields and a Finance-owned side table. Prefer the side table until another workspace demonstrates the same ordering needs. Compare read and replay results before deciding.
+- M6 needs a cancellation window and a decision on how late a scheduled message can safely go out. Test a short hold and require review after a missed delivery window. Verify cancellation across devices before offering Undo.

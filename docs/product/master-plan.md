@@ -1,6 +1,6 @@
 # nohmi — Complete Implementation Plan
 
-## Remaining work · December 17, 2026
+## Remaining work · December 18, 2026
 
 Follow the [two product priorities](master-design.md#product-priorities) in order. First, make Mail, Tasks, Calendar and Finances each good enough to be someone's primary app for that part of life. Then use upkeep automations and one decision inbox to make each workspace take less effort to maintain. Judge each increment against the [direct and assisted journeys](workspaces.md#what-makes-a-workspace-worth-switching-to).
 
@@ -16,6 +16,19 @@ Follow the [two product priorities](master-design.md#product-priorities) in orde
 Under the [revised Tasks direction](../issues/master-plan/sources/product.md#goals-and-habits), Tasks owns Today, Lists and Projects, Habits and Goals as four views. Money goals share identity with Finances. Morning and evening charts are rituals. Sunday planning and payday arrive as automation decisions on Today.
 
 The numbered epics below retain the detailed requirements and their stable links. Newer [product decisions](../issues/master-plan/README.md#knowledge-and-decisions) govern conflicts, especially the December briefing, ownership of habits, the role of external agents and supported platforms. Keep acceptance evidence with the linked checklists.
+
+## Standalone workspace tests
+
+The [comparison of 19 products](../issues/master-plan/standalone.md) adds the following proposed requirements to the original plan. Use the [December 18 updates](../issues/master-plan/standalone.md#what-counts-as-underway) when interpreting the earlier PR snapshot. Test each job with upkeep off first. A person should be able to finish and correct it without opening another organizer. A bank or merchant may still need to execute an action.
+
+| Workspace | Close these gaps first | Next | Acceptance test |
+| --- | --- | --- | --- |
+| [Mail](../issues/master-plan/standalone.md#mail) | M5–M6 · Verified aliases, Reply all, Bcc, signatures, formatted drafts, outbound files, Undo and Send later | M7 · Editable search filters, grouped views, reply sessions, snippets and conditional follow-ups | Find an invoice across accounts, attach a correction, cancel on another device and reschedule. Exactly one copy arrives from the right address. |
+| [Tasks](../issues/master-plan/standalone.md#tasks) | C7 · Capture from another app, plan a day independently of a deadline, reorder and defer from Today or Upcoming | C7–C8 and D5 · Optional place cues, reusable projects, dependencies and timed habits | Capture a travel link and reuse a packing project. Move work to tonight without shifting the flight deadline. Time a walk and correct the weekly total. |
+| [Calendar](../issues/master-plan/standalone.md#calendar) | P6–P7 · Type an event, check both clocks and propose a better time directly from an invitation | P6–P7 · Event templates, travel estimates, private prep and one-action meeting entry | Cross a date boundary and a hidden conflict. Send one proposal, retain the current event until confirmed and reach the revised meeting with private notes intact. |
+| [Finances](../issues/master-plan/standalone.md#finances) | F9–F10 · Reconcile a statement, review exceptions, link refunds and trace the first low day to a bill | F10–F11 · Compare payday splits, detect over-allocation and follow subscription or dispute outcomes | Find a $50 gap below the protected minimum. Test a changed bill date without moving money. Follow a partial refund across statements without altering either posting date. |
+
+Repeat with upkeep. Count the fields people had to re-enter, trips to another app, decisions and mistakes. Carry the comparison into [release research](../issues/master-plan/06-product-completion.md#f8--release-and-research). A simpler inbox only succeeds when people can still find, explain and correct the result.
 
 ## Morning and evening rituals delivery slice — 2026-09-29
 

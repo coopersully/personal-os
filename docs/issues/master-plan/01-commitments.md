@@ -4,7 +4,7 @@
 
 **Job.** Capture a promise once, see when it matters and trust that completing it clears the right outstanding work. A new task needs only a title. Lists hold context, Projects have an end, and the Inbox stays usable with no agent.
 
-**Assume integrated.** Tasks onboarding, an iPhone copy of open Apple Reminders, stale and Mail suggestion cards, carried reservations, daily completion, local Sunday holds, active Mac cards and checklist widgets. These leave a separate Reminder domain and a human answering suggestions. Keep the [shared-project permissions](../../specs/friends-and-shared-projects.md).
+**Assume integrated.** Tasks onboarding, an iPhone copy of open Apple Reminders, stale and Mail suggestion cards, carried reservations, daily completion, local Sunday holds, active Mac cards and checklist widgets. Keep the separate Reminder domain through migration. Reconcile human suggestions with the [shared Tasks agent](../pr-tasks-agent.md) already on main. Keep the [shared-project permissions](../../specs/friends-and-shared-projects.md).
 
 ## C1 · Capture and import
 
@@ -44,12 +44,30 @@
 
 ## C6 · Evidence and collaboration
 
-- [ ] After I3 registration, add an explicit Tasks policy for closing an item with direct completion evidence. Record source revision, affected task, actor and reason. Do not widen existing read-only grants. Ambiguous evidence or an unresolved subtask produces “is this done?” instead.
+- [ ] After I3 reconciles onboarding, verify the existing Tasks close-out policy on imported and shared records with direct completion evidence. Record source revision, affected task, actor and reason. Do not widen existing read-only grants. Ambiguous evidence or an unresolved subtask produces “is this done?” instead.
 - [ ] Write one “handled for you” entry with Undo. Recheck access and version at execution and reversal. Test a forwarded message claiming completion, duplicate reports, a reopened task and a revoked host.
 - [ ] Connect the two outstanding [shared-project notifications](https://github.com/coopersully/personal-os/issues/542) to M2. Notify the current assignee or project owner on assignment or join only. Recheck membership at delivery and suppress ordinary edits and completions.
 - [ ] Hand eligible work and exclusions to P4. Preserve the person’s choices across a rerun. Verify an agent cannot invite, join, block or read another member’s personal records.
 
+## C7 · Capture and plan a day
+
+[Tasks comparisons](standalone.md#tasks) · Extend C1–C3 without adding a fifth view.
+
+- [ ] Accept a shared link or selection on iPhone and offer Mac Quick Entry over the current app. Show title and removable source preview, default to the private Inbox and restore the previous app on save or cancel. Keep title-only capture available when link access fails.
+- [ ] Deduplicate a replayed share, retain an offline draft for its owner and strip sensitive preview text before a shared move. Require separate permission to open a source. Test a signed-out share, account switch and deleted message.
+- [ ] Add an optional day to surface a task. Keep it independent of the hard deadline, prompt and C5 block. Parse “work on it Tuesday, due Friday” into two correctable values. Preserve undated tasks and existing deadlines during migration.
+- [ ] Let people reorder today’s work, move one item to this evening and skim Upcoming by day within Lists and Projects. Support keyboard and touch defer with Undo. Show a clash if the proposed day would miss a deadline. Keep overdue work visible and leave reserved time unchanged.
+- [ ] Prototype an opt-in arrival or departure cue on supported devices. Show the place before granting access, keep detection on device and offer a time cue when denied. Verify a noisy boundary, permission loss and completion elsewhere cannot create repeat alerts or expose a location to collaborators.
+
+## C8 · Reuse a project
+
+- [ ] Save a reusable List or Project with ordered tasks, headings, checklists and optional offsets from a chosen date. Preview the new dates and destination. Exclude completions, reservations, private links, assignees, invitations and previous reminders by default.
+- [ ] Create an independent copy with new IDs in one resumable operation. Apply template edits to future copies only. Test a retry after interruption and Undo after someone edits a child. Retain edits and explain any item that cannot be removed.
+- [ ] Add a “blocked by” link within a project. Reject cycles, show the reason and expose the first actionable step in the project and saved filters. Keep blocked deadlines visible. Recompute after reopening, deletion or loss of access without leaking a private title.
+- [ ] Pass readiness to P4 so a blocked step gets no automatic slot. Let a person inspect and change the link. Verify two prerequisites finishing in opposite orders unlock the step once without completing or scheduling it.
+
 ## Acceptance journey
 
+- [ ] Capture a travel link without leaving the source flow. Reuse a packing project twice. Move the second trip’s packing to tonight while keeping Friday’s cutoff, the first trip and Calendar unchanged. Complete a prerequisite offline and confirm the next step appears once.
 - [ ] Import twice, attach a source, reserve time, edit a single repetition and complete it from a widget. Confirm one history entry, one next occurrence and no stale alert. Undo from another device while offline, reconnect and resolve a version conflict without losing either edit.
 - [ ] Repeat without agent access. The same capture, organization, scheduling and completion operations still work. Verify with [shared gates](README.md#how-to-close-a-slice).

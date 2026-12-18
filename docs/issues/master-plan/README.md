@@ -6,8 +6,19 @@ This is a **proposed delivery sequence** against the [master design](../../produ
 
 ## Start here
 
+The [December 18 workspace comparison](standalone.md) reconciles newer main and open work, then maps 19 products to the [standalone acceptance tests](../../product/master-plan.md#standalone-workspace-tests). Use it alongside the original source register.
+
 1. **Prove the workspace.** Run the [everyday jobs](../../product/workspaces.md#what-makes-a-workspace-worth-switching-to) without an agent. Start with multi-account Mail in M1, Tasks capture and organization in C1–C2, Calendar editing and invitations in P2–P3, and the account-to-budget journey in F1–F3. Record where people need another app, redo work or cannot correct a result.
 2. **Prove the benefit of upkeep.** Repeat each job on the same data with authorized automation. Compare time, app switches, decisions and corrections. The [decision inbox](../../product/workspace-stewardship.md#what-belongs-in-the-decision-inbox) should remove routine steps while surfacing every unresolved choice. A lower count caused by missing data or hidden work fails the test.
+
+### Where the new work fits
+
+| Start from | Build the direct path | Then extend it |
+| --- | --- | --- |
+| M1 account capabilities | [M5 compose](04-communication.md#m5--finish-a-reply) → [M6 delivery](04-communication.md#m6--control-delivery) | [M7 search and replies](04-communication.md#m7--find-and-finish-a-batch) can start with search while delivery is in progress. |
+| C1 capture and C2 editing | [C7 day planning](01-commitments.md#c7--capture-and-plan-a-day) | [C8 project reuse](01-commitments.md#c8--reuse-a-project) feeds P4. [D5 sessions](02-personal-development.md#d5--measure-a-session) need C4 and D2. |
+| P1 availability and P2 editing | [P6 entry and zones](03-intelligent-planning.md#p6--enter-once-and-compare-zones) | [P7 invitations and attendance](03-intelligent-planning.md#p7--negotiate-and-attend) extends P3. |
+| F1 position and F3 close | [F9 statement review](06-product-completion.md#f9--verify-and-correct-a-charge) and [F10 cash flow](06-product-completion.md#f10--see-when-money-runs-short) | [F11 recurring charges and disputes](06-product-completion.md#f11--follow-a-charge-to-resolution) uses F9 credits and F10 projections. |
 
 ### Example across workspaces
 
@@ -29,8 +40,8 @@ The [December 13–14 refinements](sources/product.md#goals-and-habits) take pre
 ### Sequence and handoffs
 
 1. **Start independently.** C1–C3 establish task identity, D1–D2 link goals and observations, I1 defines source restrictions, M1 proves multi-account Mail and F1 checks Finance evidence. P1 can read existing commitments while P2–P3 exercise direct editing and invitation flows. Begin F5 inventory against the same baseline.
-2. **Connect records.** D3 consumes C3 prompts. C5 and P2 agree on reservation identity before Calendar writes externally. I3 registers the Tasks agent before C6 enables automatic close-out. M2 owns communication eligibility before channels consume it. P3 can use the Calendar read model independently.
-3. **Combine outcomes.** P4 consumes C5, C6 and P2. D4 consumes D3 and P1. M4 consumes M2–M3 and I4. P5 consumes F1 and D3. F4 migrates Finance chat against I4. Keep partial outcomes visible during mixed versions.
+2. **Connect records.** D3 consumes C3 prompts. C5 and P2 agree on reservation identity before Calendar writes externally. I3 reconciles onboarding with the shared Tasks agent before C6 verifies close-out. M2 owns communication eligibility before channels consume it. P3 can use the Calendar read model independently.
+3. **Combine outcomes.** P4 consumes C5, C6 and P2. D4 consumes D3 and P1. M4 consumes M2–M3 and I4. P5 consumes F1 and D3. F4 verifies the Finance channel against I4. Keep partial outcomes visible during mixed versions.
 4. **Prove the complete product.** Run the end-to-end journeys below on F5–F8 release candidates. New migrations, affected contracts or a new candidate invalidate affected evidence. A withheld capability stays unavailable until its own gates pass.
 
 Letters identify stable sections in the six files. Each lead is a proposed responsibility, never a staffing assignment. The domain named in a section owns its API, storage, UI, tools and tests. The receiving lead owns the integrated journey. Use one writer for each shared schema, migration journal, router or native target. Serialize changes at those boundaries. Release integration collects the final candidate evidence.
@@ -41,12 +52,12 @@ Begin at the owner that enforces the behavior. The letters link the plan to the 
 
 | Sections | Existing owner | First integration check |
 | --- | --- | --- |
-| C1–C6 | [Task service](../../../apps/api/src/task-service.ts) and [schedule proposals](../../../apps/api/src/routes/schedule-proposals.ts) | Reuse ownership and revision checks for import, completion, grants and reservations. |
-| D1–D4 | [Goals](../../../apps/api/src/routes/goals.ts), [weekly review](../../../apps/api/src/routes/weekly-review.ts) | Preserve existing goal identity and permission-filtered snapshots while introducing observations. |
-| P1–P5 | [Today glance](../../../apps/api/src/routes/today-glance.ts), [Calendar](../../../apps/api/src/calendar-service.ts), [rituals](../../../apps/api/src/ritual-service.ts) | Reuse the briefing across clients and keep provider effects inside Calendar. |
-| M1–M4 | [Mail service](../../../apps/api/src/mail-service.ts), [notification policy](../../../packages/domain/src/notification-policy.ts), [texting](../../../apps/api/src/routes/texting.ts) | Keep one work identity across a domain decision, notification and reply. |
+| C1–C8 | [Task service](../../../apps/api/src/task-service.ts) and [schedule proposals](../../../apps/api/src/routes/schedule-proposals.ts) | Reuse ownership and revision checks for import, completion, grants and reservations. |
+| D1–D5 | [Goals](../../../apps/api/src/routes/goals.ts), [weekly review](../../../apps/api/src/routes/weekly-review.ts) | Preserve existing goal identity and permission-filtered snapshots while introducing observations. |
+| P1–P7 | [Today glance](../../../apps/api/src/routes/today-glance.ts), [Calendar](../../../apps/api/src/calendar-service.ts), [rituals](../../../apps/api/src/ritual-service.ts) | Reuse the briefing across clients and keep provider effects inside Calendar. |
+| M1–M7 | [Mail service](../../../apps/api/src/mail-service.ts), [notification policy](../../../packages/domain/src/notification-policy.ts), [texting](../../../apps/api/src/routes/texting.ts) | Keep one work identity across a domain decision, notification and reply. |
 | I1–I5 | [Knowledge search](../../../apps/api/src/knowledge/search-service.ts), [host service](../../../apps/api/src/automation-host-service.ts) | Verify both a stale grant and a stale knowledge revision at the consuming operation. |
-| F1–F8 | [Finance position](../../../apps/api/src/finance/position.ts), [client route inventory](../../engineering/expo-route-inventory.md), [deployment](../../deployment.md) | Compare the same account and signed-in journey across deployed artifacts. |
+| F1–F11 | [Finance position](../../../apps/api/src/finance/position.ts), [client route inventory](../../engineering/expo-route-inventory.md), [deployment](../../deployment.md) | Compare the same account and signed-in journey across deployed artifacts. |
 
 ## Reconcile the original plan
 
@@ -55,14 +66,14 @@ Begin at the owner that enforces the behavior. The letters link the plan to the 
 | 0 · Contracts, migration and design system | F5 inventory and F6 platform consistency |
 | 1 · Identity, access, privacy and audit | I1–I2, F7 recovery |
 | 2 · Connectors and reconciliation | F2 common recovery, C1 imports, P2–P3 Calendar, M1 Mail |
-| 3 · Commitment graph | C1–C6, D2–D3 for observations |
-| 4 · Calendar | P1–P4 |
-| 5 · Mail | M1, C6 and P4 for source handoffs |
+| 3 · Commitment graph | C1–C8, D2–D3 for observations |
+| 4 · Calendar | P1–P4, P6–P7 |
+| 5 · Mail | M1, M5–M7, C6 and P4 for source handoffs |
 | 6 · Agent policy and reviews | I1–I5, M2–M4 and F4 |
 | 7 · Capacity and Today | P1, P4–P5, C4 focus |
-| 8 · Knowledge, goals and habits | D1–D4 and I2 |
-| 9 · Finance | F1–F4, P5 payday |
-| 10 · Devices and communication | C3, M2–M4, F5–F7 |
+| 8 · Knowledge, goals and habits | D1–D5 and I2 |
+| 9 · Finance | F1–F4, F9–F11, P5 payday |
+| 10 · Devices and communication | C3, C7, M2–M4, F5–F7 |
 | 11 · Assisted workflows | P4–P5 daily planning, M1 triage, P3 Calendar, C6 Tasks, D4 reflection, F3 monthly close, M4 texting, I3–I5 hosts |
 | 12 · Launch | F5–F8 and every epic's acceptance journey |
 

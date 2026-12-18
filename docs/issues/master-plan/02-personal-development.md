@@ -34,7 +34,17 @@
 - [ ] “keep the same target?” defaults to preservation. Changing a goal, making a follow-up task or reserving time requires a separate preview of the affected record. Send accepted planning work to P4. A dismissed suggestion stays dismissed for the same evidence.
 - [ ] Verify sparse history, contradictory sources, changed targets, revoked access, cross-month boundaries and a review saved twice. Check that withheld data is never described as zero.
 
+## D5 · Measure a session
+
+[Tasks comparisons](standalone.md#tasks) · Reuse C4 timing and D2 observations from Habits.
+
+- [ ] Offer Start next to direct entry for a duration habit. Show elapsed time, Pause and Stop without opening a task. Recover one session across sleep and restart. Use a generic locked preview by default and require opt-in for more detail.
+- [ ] On stop, preview active minutes with “log 18 minutes?” Allow correction or discard. Commit one observation only on confirmation. Reconcile with an existing ritual entry before counting the same activity twice.
+- [ ] Open a weekly total to see the contributing sessions by day and time, the target in effect and any pauses. Provide a readable list alongside the chart. Let a person correct one session and see the weekly and goal totals update together.
+- [ ] Verify a session spanning midnight, a device zone change, simultaneous stops and erasure. Show missing days as unknown. Keep D3’s one suggestion per week even after correcting a log.
+
 ## Acceptance journey
 
+- [ ] Pause a walk at 18 minutes, restart the app and record it once. Correct it to 15 minutes from the weekly chart and verify the shared Goal changes by exactly three minutes without manufacturing a task or a failed day.
 - [ ] Link “walk three times a week” to a goal. Log two walks, correct one, skip a cue and leave another day unknown. Show the exact supporting entries and one optional next step. Remove Calendar access and reopen the review. No private time or inferred habit leaks.
 - [ ] Export the history, trash and restore an entry, then erase it and verify derived totals and search update under the [shared gates](README.md#how-to-close-a-slice).

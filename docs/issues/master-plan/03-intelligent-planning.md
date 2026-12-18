@@ -44,7 +44,25 @@
 - [ ] **Finances** publish a confirmed paycheck event from F1 with a stable identity. Let the Finances automation post one payday decision set to Today per eligible receipt. Retire any legacy payday ritual without losing prior responses. Reconcile posted replacements, delayed imports and reversed payroll. Preview allocation choices and require exact budget approval.
 - [ ] Connect morning choices, midday repair and evening cleanup. Offer a bounded inbox preview and tomorrow's remaining work. Revalidate on return, support manual preparation and avoid duplicate morning and ritual alerts through M2.
 
+## P6 · Enter once and compare zones
+
+[Calendar comparisons](standalone.md#calendar) · Use P1 availability and P2’s event editor.
+
+- [ ] Open quick entry from a selected slot, keyboard or phone. Parse “dentist Tuesday 2–3 pm in London” into editable title, location, time and zone. Show the actual date, calendar, duration and conflicts on the grid before saving. Ask whether London means a place, a clock or both if ambiguous.
+- [ ] Save a reusable event template with duration, destination and reminder offsets. Preview the next instance. Leave guests, meeting credentials and private notes out by default. A changed calendar permission must leave the draft recoverable.
+- [ ] Pin a named second zone beside the time rail and show both dates at selection, including on narrow screens and in the accessible label. Offer a temporary display zone with a clear return to home. Changing display must never rewrite an instant or shift an all-day birthday.
+- [ ] Preserve the series’ local wall time and originating zone. Flag a skipped hour and offer both instants for a repeated hour. Recheck availability when the zone or calendar set changes. Test a hidden busy calendar and two regions changing daylight saving on different weeks.
+
+## P7 · Negotiate and attend
+
+- [ ] From a conflicting invitation offer the nearest viable time, then alternatives. Compare both local dates, guest availability where authorized, private buffers and unknown coverage. Never reveal a hidden event title or treat an inaccessible guest calendar as free.
+- [ ] Preview the organizer, note, affected occurrence and response status. Use a provider counterproposal when supported or open an editable Mail reply. Preserve the current invitation until the organizer updates it. Reconcile acceptance, refusal, cancellation and a crossed update using P3 identity.
+- [ ] Open a validated meeting link or directions from the next event in one action. Keep the original event accessible if the handoff fails. For hybrid events show both choices. Attach personal prep notes and linked tasks privately to the right occurrence and exclude them from guest updates and busy mirrors.
+- [ ] For an in-person event show travel mode, origin, estimate age and proposed leave time. Support a manual buffer without location access. Recompute after a move, count the interval once in P1 and retire a stale departure cue through M2.
+- [ ] Test a declined proposal, removed guest access, changed conference link, duplicate invitation and unavailable route. Never auto-send an alternative, start recording or infer attendance from opening a link.
+
 ## Acceptance journey
 
+- [ ] Create a meeting across midnight in two zones. Find a conflict, propose an alternative and accept an organizer revision. Confirm one occurrence, one updated departure cue and no private note in the invitation. Repeat as a remote meeting and join directly.
 - [ ] Run a Sunday proposal, receive a booking across a time change, repair the day, decline one suggestion and undo another. Verify no hard event moves, no duplicated time, and an honest partial result when the provider fails.
 - [ ] Replay a paycheck twice and reopen Today on another device. Confirm one payday decision set, one recorded answer and no budget mutation without approval. Measure orientation under [F8](06-product-completion.md#f8--release-and-research).

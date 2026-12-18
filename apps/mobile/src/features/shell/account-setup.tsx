@@ -28,7 +28,7 @@ import { useAuth } from "../auth/context";
 import { useBankLink } from "../finances/bank-link";
 import { canLinkBank } from "../finances/plaid-link";
 import { confirm } from "../tasks/ui";
-import { isDesktopHost } from "./desktop-host";
+import { isDesktopHost, openDesktopUrl } from "./desktop-host";
 import { shellNavigate } from "./navigate";
 import {
   adjacentStep,
@@ -81,7 +81,7 @@ export function openProviderAuthorization(url: string) {
   const parsed = new URL(url);
   if (parsed.protocol !== "https:" || parsed.username || parsed.password)
     throw new Error("The authorization address is invalid.");
-  if (isDesktopHost()) return Linking.openURL(url);
+  if (isDesktopHost()) return openDesktopUrl(url);
   window.location.assign(url);
 }
 
@@ -927,7 +927,12 @@ function ICloudStep({
       <Pressable
         accessibilityRole="link"
         accessibilityLabel="Create one with Apple"
-        onPress={() => void Linking.openURL("https://account.apple.com/account/manage")}
+        onPress={() => {
+          const url = "https://account.apple.com/account/manage";
+          void (isDesktopHost() ? openDesktopUrl(url) : Linking.openURL(url)).catch(() =>
+            actionToast("Open page").error("Couldn’t open the page in your browser. Try again."),
+          );
+        }}
       >
         <Text style={{ color: t.secondary }}>Create one with Apple</Text>
       </Pressable>

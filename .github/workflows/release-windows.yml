@@ -38,7 +38,8 @@ jobs:
         working-directory: apps/desktop
         env:
           VITE_API_BASE_URL: ${{ vars.PERSONAL_OS_API_BASE_URL }}
-        run: pnpm exec tauri build --bundles nsis --ci
+        # Windows stays on the Vite renderer (deferred platform; see expo-route-inventory.md).
+        run: pnpm exec tauri build --bundles nsis --ci --config src-tauri/tauri.vite.conf.json
       - name: Sign installer
         shell: pwsh
         env:

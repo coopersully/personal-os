@@ -2,7 +2,9 @@
 
 The [Mac follow-up checklist](../issues/pr-562-mac-liquid-glass.md) tracks this
 work in Markdown by explicit request. The target
-is the Tauri main window with its Vite renderer on macOS 26 and later. The audit uses the local full
+is the Tauri main window on macOS 26 and later. It was built against the Vite renderer; local and
+CI builds now load the Expo web export with the Expo-native shell (see "Expo renderer" below), and
+signed releases stay on Vite until the desktop cutover. The audit uses the local full
 demo account in the packaged app. No personal mailbox or hosted account is needed.
 
 ## Current Mac controls
@@ -165,6 +167,49 @@ All data is synthetic. Screenshots stay local.
 - The reader uses the current Mail pane width. Reapplying its saved proportions
   after expansion is a programmatic change. Only an actual resize by the user
   updates the preference.
+
+## Expo renderer (NOH-300)
+
+`tauri.conf.json` packages the Expo web export (`apps/mobile/dist-desktop`) built by
+`apps/desktop/scripts/expo-renderer.mjs` with `EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1` and
+`PERSONAL_OS_EXPO_DESKTOP=1`. `tauri dev` starts Expo's development server on port 5173, the
+debug origin `GlassOrigin` already accepts. `src-tauri/tauri.vite.conf.json` restores the Vite
+renderer; `release.yml` (through `PERSONAL_OS_TAURI_CONFIG`) and `release-windows.yml` use it.
+
+The bridge contract is unchanged. The shell frame (`apps/mobile/src/features/shell/shell-frame.tsx`
+with `mac-window.ts`) posts `{ controls }` to `nohmiGlass` (rail, sidebar, chat, Find, Compose and
+their open state; Automations stays unavailable), republishes on `nohmi-glass-ready`, focus,
+`pageshow`, `nohmi-window-visible` and after `nohmi-command-failed`, and cancels a
+`nohmi-command` event only when it ran the command. While AppKit accepts the controls the document
+carries `mac-titlebar`. A page the web host draws (an I-3 fallback such as Settings → Desktop App)
+withdraws the frame's controls so the web page shows its own.
+
+The Expo shell also covers what the Vite renderer did for the Mac app:
+
+- **Requests and session.** `desktop-host.ts` sends every request through `desktop_request`; the
+  native host selects the server and attaches the Keychain session. `desktop-settings-changed`
+  and `desktop-session-invalidated` re-read the account.
+- **Server settings.** The sign-in and reconnect screens show the web host's connection-only
+  Server settings (`DesktopServerSettings`), as the Vite sign-in did.
+- **Startup updates.** The shell waits behind the web `DesktopStartupGate`
+  (`DesktopStartupHold`) while an update blocks startup.
+- **Quick access and rituals.** `index.html#pet` and `index.html#ritual` render the web overlays
+  directly (`desktopOverlayWindow`), outside the shell's frame and session gates.
+- **Quick actions and deep links.** `nohmi://open`, tray, widget and notification actions arrive
+  through `desktop_take_action`; the shell frame runs them on Expo routes and the web host on its
+  pages.
+- **External pages.** Policy links, Google authorization and the Apple password page open through
+  the opener plugin (`plugin:opener|open_url`); the capability allows the public site and
+  `account.apple.com/account/manage` besides Google and GitHub releases.
+- **No service worker.** The desktop export contains no worker, registration script or install
+  manifest, and no inline script (the release CSP allows only `script-src 'self'`);
+  `node apps/desktop/scripts/expo-renderer.mjs check` fails otherwise, and `smoke` starts the
+  export in headless Chromium and requires the signed-out sign-in with Server settings.
+
+Hands-on checks still needed in the packaged app: the glass title bar buttons and View, Go and File
+menus against the Expo frame; Quick access and the ritual card; Server settings before sign-in and
+in recovery, including switching servers; a blocking update at startup; Google authorization from
+setup; policy links; and `nohmi://open` with the app hidden.
 
 ## Follow-up checks
 

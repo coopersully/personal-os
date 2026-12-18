@@ -4,9 +4,5 @@
   "identifier": "app.personal-os.desktop.expo-demo",
   "plugins": {
     "deep-link": { "desktop": { "schemes": ["personal-os-demo"] } }
-  },
-  "build": {
-    "beforeBuildCommand": "pnpm --dir ../.. --filter @personal-os/mobile run export:web --clear --max-workers 2",
-    "frontendDist": "../../mobile/dist"
   }
 }

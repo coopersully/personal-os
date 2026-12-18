@@ -1,6 +1,6 @@
 # nohmi for macOS
 
-The desktop app bundles the React interface with a resident Tauri/Rust process and a Swift companion. It supports macOS 14 or later. Windows still compiles, but the pet, WidgetKit extension, login registration and native wallpaper compositor are macOS features.
+The desktop app bundles the nohmi interface (the Expo web export with the Expo-native shell; signed releases still use the Vite build until the desktop cutover) with a resident Tauri/Rust process and a Swift companion. It supports macOS 14 or later. Windows still compiles, but the pet, WidgetKit extension, login registration and native wallpaper compositor are macOS features.
 
 ## Connection and daily use
 
@@ -66,7 +66,7 @@ pnpm env:start
 pnpm --filter @personal-os/desktop dev
 ```
 
-The checked-in lifecycle assigns this worktree one loopback origin and stores it in `.env.codex.local`; `pnpm env:status` reports it. In the desktop sign-in screen, save that origin as a custom server. Tauri runs its renderer on the standard Vite development URL while API calls use the selected native server. Use `pnpm env:logs` and `pnpm env:stop` to manage the worktree runtime. Debug desktop connections otherwise retain the last selected server and default to Hosted nohmi on a fresh install.
+The checked-in lifecycle assigns this worktree one loopback origin and stores it in `.env.codex.local`; `pnpm env:status` reports it. In the desktop sign-in screen, open Server settings and save that origin as a custom server. `tauri dev` starts Expo's development server for the renderer on `http://localhost:5173` (`node scripts/expo-renderer.mjs dev`) while API calls use the selected native server. Add `--config src-tauri/tauri.vite.conf.json` to run the Vite renderer instead. Use `pnpm env:logs` and `pnpm env:stop` to manage the worktree runtime. Debug desktop connections otherwise retain the last selected server and default to Hosted nohmi on a fresh install.
 
 ```sh
 pnpm verify
@@ -75,17 +75,20 @@ swift test --package-path apps/desktop/macos
 bash apps/desktop/macos/scripts/build-widgets.sh
 python3 -m unittest discover -s apps/desktop/macos/scripts -p 'test_*.py'
 pnpm --filter @personal-os/desktop exec tauri build --debug --bundles app --ci
+node apps/desktop/scripts/expo-renderer.mjs smoke
 ```
 
 `pnpm verify` covers the shared web/API/domain/client product, coverage gates and desktop/mobile browser acceptance. The native checks separately compile Rust/Swift and the WidgetKit extension. CI runs these native checks on macOS and preserves Windows compilation.
 
-## Expo renderer candidate
+## Renderer
 
-`pnpm --filter @personal-os/desktop build:expo-demo` packages the unchanged Tauri/Rust host and Swift companion with the Expo web export (`apps/mobile/dist`) instead of the Vite bundle. `src-tauri/tauri.expo-demo.conf.json` overrides only the product name, bundle identifier (`app.personal-os.desktop.expo-demo`), deep-link scheme (`personal-os-demo`) and frontend build; CSP, windows, private API use and the updater key come from the release configuration, which still embeds `apps/web/dist`. The build is an unsigned debug app with no notarization, updater archive or release upload. It needs a local API on the worktree's `LOCAL_WEB_PORT`, which seeds the debug host's first-run server.
+`tauri.conf.json` builds the renderer with `node scripts/expo-renderer.mjs build`: the Expo web export in `apps/mobile/dist-desktop`, kept apart from the browser export. It is built with `EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1`, so the window opens in the Expo-native shell, and `PERSONAL_OS_EXPO_DESKTOP=1`, so it contains no browser service worker, registration script or install manifest. `.env` loading is off and no API origin is compiled in: the renderer's requests use the `desktop-bridge` transport, so they cross Tauri IPC (`desktop_request`), the native host selects the server and attaches the Keychain session, and account caches are scoped by the server the host selected. `node scripts/expo-renderer.mjs check` fails on a worker, a manifest, an inline script (the CSP allows only bundled scripts) or a missing bundle; `node scripts/expo-renderer.mjs smoke` also starts the export in headless Chromium (`pnpm exec playwright install chromium` first) with a stand-in native host and fails unless the signed-out window renders sign-in without page or console errors; `node --test apps/desktop/scripts/*.test.mjs` guards the configuration.
 
-The export runs with `PERSONAL_OS_EXPO_DESKTOP=1`, so it contains no browser service worker, registration script or install manifest; the build fails if any appear. The renderer's Expo features use the `desktop-bridge` transport: requests cross Tauri IPC, the native host selects the server and attaches the Keychain session, and account caches are scoped by the server the host selected. `node --test apps/desktop/scripts/*.test.mjs` guards these invariants.
+The shell speaks the title bar contract from the Liquid Glass work: it posts which panes exist and are open through the `nohmiGlass` handler, and runs the `nohmi-command` events for the rail, sidebar, agent chat, Find, Go (Command-1 to 5) and File (new task, reminder, event and, where Mail can send, a message). Workspace Automations stays disabled until the shell owns it. Server settings appear on the sign-in and reconnect screens, a blocking update holds the window at startup, and Quick access and the ritual card load the web overlays directly. Desktop Settings pages still render through the web host. See [Mac Liquid Glass](../../docs/engineering/mac-liquid-glass.md#expo-renderer-noh-300) for the hands-on checks.
 
-The demo export also sets `EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1`, so the window opens in the Expo-native shell rather than the compatibility web host. The shell sends its requests through the same `desktop_request` command, and speaks the title bar contract from the Liquid Glass work: it posts which panes exist and are open through the `nohmiGlass` handler, and runs the `nohmi-command` events for the rail, sidebar, agent chat, Find, Go (Command-1 to 5) and File (new task, reminder, event). Compose and Workspace Automations stay disabled until the shell owns them.
+`src-tauri/tauri.vite.conf.json` restores the Vite renderer (`apps/web/dist`). Signed macOS releases (`release.yml`, through `PERSONAL_OS_TAURI_CONFIG` in `macos/scripts/release.sh`) and Windows use it until the desktop cutover is approved.
+
+`pnpm --filter @personal-os/desktop build:expo-demo` packages the same renderer as an unsigned debug app with a separate bundle identifier (`app.personal-os.desktop.expo-demo`) and deep-link scheme (`personal-os-demo`), so it never shares a native profile with an installed release. It needs a local API on the worktree's `LOCAL_WEB_PORT`, which seeds the debug host's first-run server.
 
 ## Signed releases
 

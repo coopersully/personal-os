@@ -17,6 +17,7 @@ import { radius, spacing, useTheme } from "../../theme";
 import { AuthField } from "../auth/auth-field";
 import { SignIn } from "../auth/sign-in";
 import type { BrowserSession } from "./browser-session";
+import { DesktopServerSettings } from "./desktop-window";
 import { shellNavigate } from "./navigate";
 import { PolicyLinks } from "./policy-links";
 
@@ -129,6 +130,7 @@ export function AccountRecovery({ retry }: { retry: () => Promise<void> }) {
           stays in place.
         </Text>
         <PrimaryButton label="Try again" busy={busy} onPress={() => void run()} />
+        <DesktopServerSettings />
       </View>
     </View>
   );
@@ -159,6 +161,7 @@ export function ShellSignIn() {
     <View style={{ flex: 1, backgroundColor: t.canvas }}>
       <SignIn />
       <SessionSwitch label="Have an invite? Create an account" path="/signup" />
+      <DesktopServerSettings />
       <PolicyLinks />
     </View>
   );

@@ -24,7 +24,9 @@ surfaced only for what truly needs him, so each item says whether it needs him.
   optional investment-insight automation.
 - Finances defaults built but not confirmed (see [Finances](workspaces/finances.md)).
 - Mail learning thresholds built but not confirmed (see [Mail](workspaces/mail.md)).
-- Today stale limits assumed: Mail 2 hours, Calendar 6 hours, Finances 36 hours.
+- [Today’s source policy](../../apps/api/src/today-glance-service.ts) uses Mail 2 hours,
+  Calendar 6 and Finances 24 or an earlier owner warning. The earlier 36-hour Finance estimate
+  is unconfirmed. Keep all surfaces aligned if the policy changes.
 - Upkeep: a per-workspace autonomy level vs the global review bypass; Finance's default level;
   whether "your steps" run at Watch level. (Edits on top of the subscribed version is settled in
   the [glossary](../product/glossary.md).)
@@ -37,14 +39,11 @@ surfaced only for what truly needs him, so each item says whether it needs him.
 
 ## Docs that still disagree with the glossary
 
-- `docs/product/master-design.md` sections 6.6 (Tasks) and 6.9 (texting) predate the Dec 13 and 14
-  decisions.
-- `docs/product/tasks-workspace-charter.md` predates the four-view design.
-- `docs/product/master-design.md` and `docs/product/finance-workspace-plan.md` still describe
-  manual accounts and CSV/OFX imports; the Dec 5 decision (finance data only from synced accounts,
-  typing only for fixes) supersedes them.
-- `docs/product/master-plan.md` is the July to September requirements plan; Cooper's draft PR 635
-  consolidates it into six delivery epics.
+The [Tasks charter](../product/tasks-workspace-charter.md) and master design §6.6 already
+describe four views. This revision aligns chart ownership, Agent Chat and synced financial
+sources. [Delivery checks](../issues/master-plan/reconciliation.md) remain open for older
+templates, imports, clients and tools. Preserve history when migrating them.
+
 - The redesign rules (`shared.md`, `desktop/spec.md`, `iphone/spec.md`) are not on main, yet the
   rituals spec cites them as the tiebreaker.
 
@@ -58,7 +57,7 @@ surfaced only for what truly needs him, so each item says whether it needs him.
 
 ## Not built yet
 
-- Tasks four-view UI (Habits, Goals) and slipping alerts; Tasks drafts 466, 470, 473.
+- Tasks four-view UI (Habits, Goals) and slipping alerts; [Tasks onboarding, checklist and Sunday drafts](../issues/master-plan/standalone.md#what-counts-as-underway).
 - Sunday plan and payday as automation jobs; "Continue with [agent]" split button; preferred-agent
   onboarding question.
 - Decision card inside ritual Decide steps; ritual pre-fill API.

@@ -24,6 +24,7 @@
 
 ## I3 · One registration and instruction path
 
+- [ ] Ask for the preferred agent during optional setup. Verify “Continue with [agent]” and its alternatives with a preview of the exact records shared. A disconnected host retains the draft. A different host inherits no grants and cannot trigger a metered fallback.
 - [ ] **Host platform** connect onboarding to the existing shared Tasks registry and channel. Verify a single registration path with minimum grants. Migrate the onboarding flow without silently granting writes. Offer reconsent for C6 close-out. Keep the manual list available when a host disconnects.
 - [ ] Move Finance through the shared instruction loader. Extend editable, ordered steps to Calendar and Tasks with restore defaults, version checks and clear consequences. A text override cannot remove domain safety rules.
 - [ ] Show one workspace identity and the actual answering connection when known. Test bylines on iPhone and web, including dark mode, screen readers, missing history and coordinator excerpts. Finish the main chat handoff from the existing texting routine without two responders.
@@ -84,6 +85,7 @@ Use the [workspace data inventory](../../product/workspaces.md#source-data-and-h
 
 [Shared contract](../../product/workspace-stewardship.md#upkeep-by-workspace) · Apply I1–I8 to all four workspace automations and the coordinator. Each workspace owns its judgment. Share the run mechanics and controls.
 
+- [ ] Fetch the latest published instructions and apply personal edits on top. Record both revisions. Preview conflicts on update, preserve edits on retry and suspend affected steps until resolved. Verify a changed schedule or instruction cannot widen access. Keep a single workspace identity across authorized connections.
 - [ ] Align [coordinator instructions](../../../apps/api/src/coordinator-instructions.ts) with P9. Accept only a complete, authorized permutation of the selected set with short evidence-backed reasons and valid time bounds. Reject dropped, repeated, invented or stale IDs and unsupported reasons. Record the applied order or fallback in I6. A rank cannot change permissions or notification eligibility.
 - [ ] Show one recommended automation per workspace with purpose, selected sources, permitted actions, examples of decisions, current host, expected cadence and last verified coverage. Support manual use and a test preview before connecting. Explain which steps work without an agent.
 - [ ] Let the owner inspect Sync, Sort, Plan, Ask and Report on web, Mac and iPhone. Version the instruction pack, playbook, rule set and editable preferences. Show what changed on update and allow restoring defaults. Protect core verification, privacy and recovery steps. A custom instruction cannot grant authority.

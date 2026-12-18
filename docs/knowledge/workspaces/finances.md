@@ -16,6 +16,11 @@ Canonical engineering docs: [finance-workspace-plan.md](../../product/finance-wo
   okay. Push only when the verdict flips. A 60-second payday stack is the only regular moment. A
   one-line month end.
 
+Follow [F1–F3 and F9–F12](../../issues/master-plan/06-product-completion.md) for proposed
+delivery checks. Keep complete history and export even for earlier manual or imported records.
+Verify the [approval boundary](../../design/pages/finances.md#accepted-direction-approvals-and-finance-activity)
+for each action. Tool parity grants no authority by itself.
+
 ## Decided
 
 - Dec 4: keep forecast, goals, net worth, reimbursements and policies, shown as a customizable

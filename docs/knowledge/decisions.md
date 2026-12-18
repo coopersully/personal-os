@@ -86,7 +86,7 @@ he never answered are in [open questions](open-questions.md), not here.
   coordinator may refine.
 - Agents' purposes must not overlap.
 - The Tasks agent may close a task itself when evidence shows it's done, with Undo.
-- Rituals redo (all answers): custom rituals; no step cap; Show and Decide steps; auto-done; skip is
+- Rituals redo (all answers): ~~custom rituals~~ (limited to morning and evening on Dec 13), no step cap, Show and Decide steps; auto-done; skip is
   one tap plus Undo; keep the streak number without warnings; remove snooze; Mac floating card off
   by default; nothing floats on web; agents read past answers by default; every ritual notifies by
   default. Rituals look special, not like a Needs you row.
@@ -151,3 +151,14 @@ he never answered are in [open questions](open-questions.md), not here.
 - Dec 17: everything can merge, including the app bar redo and Tasks. Only surface what truly
   needs Cooper.
 - Dec 18: consolidate all nohmi knowledge into repository docs (this knowledge base).
+
+## December 18 · Workspace priorities and accountability
+
+- First make Mail, Tasks, Calendar and Finances primary apps someone can use independently.
+  Then let upkeep reduce work to the simplest useful decisions across all four.
+- Make 100% of actions by people and agents auditable. Give the person and authorized agents
+  on-demand access to view and export the original records and inspect their history. Support
+  recurring reviews for omissions, misclassification and changes suggested by past corrections.
+- See [master requirements](../product/master-plan.md#auditability-and-access-to-your-data)
+  for coverage and [the delivery comparison](../issues/master-plan/reconciliation.md) for
+  proposals still awaiting implementation and validation.

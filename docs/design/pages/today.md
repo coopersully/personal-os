@@ -108,7 +108,7 @@ rituals spec cite them. The onboarding flow above is recorded separately and has
 | 4 | Up to three Tasks daily-checklist items, checkable in place. |
 | 5 | No timeline: only the next event with leave-by, linking to Calendar. Web Today is rebuilt to match iPhone. |
 | 6 | Rituals are resting cards everywhere. No full-screen takeover, no 30-second skip hold, no streak warnings. Dec 8: skip is one tap with Undo (decision 6), streak number kept without warnings (decision 7), snooze removed (decision 8). |
-| 7 | Ritual ownership: morning and evening live in Today, the Sunday plan in Tasks, the payday stack in Finances. Dec 8: people can make their own rituals, each owned by Today or one workspace (decision 1). |
+| 7 | Revised December 13. Edit the morning and evening charts in Tasks and present them on Today. The coordinator owns Sunday planning and Finances owns payday. Both are automation jobs. |
 | 8 | One morning notification every day, quiet days included, default 7:30, with an off switch and a time. |
 | 9 | Honest coverage: every source shows when it was checked; an unconnected or failed source never counts as clear; a stale result shows “Last checked 6:10”. |
 | 10 | Without an agent, fixed order. Ranking with reasons, the decision stack and ritual pre-fill appear only after an agent is added. |
@@ -117,7 +117,7 @@ rituals spec cite them. The onboarding flow above is recorded separately and has
 | 13 | A locked phone (widgets, Siri, Live Activity) shows counts only; titles are an opt-in setting. |
 | 14 | Siri phrases, each containing “nohmi”: “What needs me today in nohmi?”, “Play my nohmi briefing”, “Add to nohmi: …” (Tasks inbox without an agent). |
 | 15 | Mac: the “Today at a Glance” desktop widget becomes verdict-first, and a menu bar count drops down the briefing. “Tasks & Reminders Today” is unchanged. |
-| 16 | A due ritual on iPhone shows as a Live Activity. Dec 8: on by default only for morning, evening, Sunday plan and payday; every ritual also sends one notification when due, with a switch per ritual (decision 15). |
+| 16 | The December 8 Live Activity defaults now apply to morning and evening only. Respect each switch and combine the morning prompt with the briefing. The enabled morning briefing can cross quiet hours at its chosen time. Other proactive alerts retain their own limits. |
 | 17 | One glance payload feeds widgets, the morning notification, the Mac menu bar and Siri. It is built before those surfaces. |
 | 18 | What Siri speaks: the verdict and up to three items, or a briefing of about 20 seconds. |
 | 19 | Shortcuts actions: Get Today briefing, Get needs-you count and Start check-in. Siri reads only; no yes/no by voice yet. |

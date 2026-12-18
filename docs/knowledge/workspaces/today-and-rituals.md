@@ -5,6 +5,10 @@ Today issue notes are in [docs/issues/today/](../../issues/today/).
 
 ## Today
 
+The [proposed experience](../../design/pages/decision-inbox.md) exercises the glossary with
+seven needs, six reversible decisions and five visible rows. Questions and repairs link to
+their owners. The ranking examples and interaction tests are proposals.
+
 Today answers **"what needs me today, and is everything else fine?"** It is the home screen and owns
 no records.
 

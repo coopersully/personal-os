@@ -4,7 +4,7 @@
 
 **Job.** Understand why today's work matters, record a check-in with one tap and see progress without maintaining another dashboard. Keep Tasks as the home. A task is finite, an observation records what happened, a habit describes a desired pattern and a goal evaluates progress.
 
-**Assume integrated.** The goals draft establishes direction only. Preserve the existing simple goals, motives, Finance goals, chart answers and weekly snapshots as migration inputs. Never turn a remembered preference into a scheduled commitment.
+**Assume integrated.** The merged [Tasks direction](../../knowledge/workspaces/tasks.md) establishes the four views. Habits and Goals still need UI acceptance. Preserve the existing simple goals, motives, Finance goals, chart answers and weekly snapshots as migration inputs. Never turn a remembered preference into a scheduled commitment.
 
 ## D1 · One goal and its next action
 

@@ -226,7 +226,7 @@ Failure UX: expired OAuth, app-password rejection, partial capability grant, uns
 
 The proposed [Today and decision inbox experience](../design/pages/decision-inbox.md) extends
 the briefing below. Count distinct needs before the five-row limit. Decisions are the subset
-that require an answer, approval or intervention. Rank time-sensitive effects across the full
+with a reversible yes/no proposal. Keep repairs and open questions separate. Rank time-sensitive effects across the full
 eligible set. Keep one shared identity across surfaces and preserve the manual briefing without
 an agent. See the [master plan](master-plan.md#today-and-the-decision-inbox) for acceptance.
 
@@ -260,7 +260,8 @@ records what has shipped.
   and stay hidden before.
 - **Morning notification.** One notification every day, including quiet days
   (“You're clear”), with an off switch and a time. The default is 7:30, prefilled from
-  wake time when nohmi knows it.
+  wake time when nohmi knows it. This enabled notification can arrive during quiet hours.
+  Keep other proactive alerts under their own limits.
 - **One glance payload.** A single shared payload feeds widgets, the morning
   notification, the Mac menu bar and Siri: verdict, top five items, next event with
   leave-by, money line, handled count, and per-source checked-at time and coverage
@@ -496,9 +497,8 @@ delivery, Reminder migration and migration of existing goals and motives remain 
 #### Morning and evening rituals
 
 **Target (decided December 7, 2026, refined by Cooper on December 8, 2026).** This is target
-scope, not shipped behavior. The December 8 answers are recorded in the
-[rituals spec](../design/redesigns/rituals/spec.md#decisions-cooper-december-8) and win where
-they differ from December 7.
+scope, not shipped behavior. Use the [December 8 interactions](../design/redesigns/rituals/spec.md#decisions-cooper-december-8)
+with the [December 13 ownership changes](../knowledge/workspaces/today-and-rituals.md#rituals).
 
 - **Resting card.** A due ritual rests as a card. It never covers the screen and never opens by
   itself; the person opens it when ready. Remove the full-screen takeover and the 30-second
@@ -510,14 +510,14 @@ they differ from December 7.
 - **Snooze.** Removed, from the API too.
 - **Streak.** The card shows a quiet streak number. It never warns that a streak will end; a
   skipped or missed day resets it quietly. The 7-day dots strip goes away.
-- **Ownership.** People can make their own rituals. Each ritual is owned by Today or by one
-  workspace. Today owns morning and evening, Tasks owns the Sunday plan and Finances owns the
-  payday stack.
+- **Ownership.** Edit the morning and evening charts in Tasks and run them on Today.
+  An agent can pre-fill evidence. Only the person checks or skips a step. Sunday planning
+  belongs to the coordinator and payday to Finances. Both use decisions outside the charts.
 - **Notifications.** Every ritual sends one notification when it becomes due, never a
   follow-up, with a switch per ritual. The morning check-in rides on the morning briefing
   notification instead of sending a second one.
-- **Live Activity.** On by default on iPhone only for morning, evening, Sunday plan and payday.
-  Any other ritual can turn one on. When it is on, the ritual's notification still sends once.
+- **Live Activity.** Default to the morning and evening charts on iPhone when enabled.
+  A Sunday or payday decision does not start a ritual notification or Live Activity.
 
 **Current implementation (NOH-59, PR #509).** It replaces the earlier full-viewport takeover and
 implements part of December 8 decisions 6, 7, 10 and 11
@@ -583,7 +583,7 @@ useful predictions, and explorable choices, maintained through agent automation.
 foundation must make evidence, assumptions, uncertainty, and correction paths inspectable. More
 collection or more charts is not the objective; useful understanding and less repetitive work are.
 The [Finance intelligence principles](finance-workspace-plan.md#finance-intelligence-and-visual-exploration)
-define this target alongside supported manual operation and exact human approval of budget changes.
+define this target alongside agent-free operation and the [Finance approval policy](../design/pages/finances.md#accepted-direction-approvals-and-finance-activity).
 
 The first complete Finance release follows the [Finance MVP specification](finance-workspace-plan.md).
 It includes two-way day-to-day SMS with both Codex and Claude: durable questions and user context,
@@ -596,8 +596,8 @@ capability. The wider Finance features below remain the master product direction
   selected period, balances it against budgets and goals, updates income/recurring/cash-flow/wealth
   models, isolates questions, learns from explicit answers and reinforced safe patterns, and
   publishes a period review. Learned knowledge never grants financial action authority.
-- Connect Plaid-supported institutions and selected accounts; show connection health, consent, refresh time, duplicate detection, data removal, and the connector's production-cost state. Manual accounts and CSV/OFX import remain first-class so budgeting and review do not require a paid connector.
-- Normalize balances, pending/posted transactions, transfers, merchant, location, category confidence, recurring inflow/outflow, account type, investments, liabilities, and manual transactions.
+- Connect Plaid-supported institutions and selected accounts; show connection health, consent, refresh time, duplicate detection, data removal, and the connector's production-cost state. Use synced accounts for new financial records. Keep past imported and manually entered records accessible, correctable and exportable. Label gaps when a source is unavailable.
+- Normalize balances, pending/posted transactions, transfers, merchant, location, category confidence, recurring inflow/outflow, account type, investments, liabilities and source-linked adjustments.
 - The daily finance queue is: new/uncategorized, low-confidence, split-needed, suspected transfer, recurring/subscription change, unusual spend, bills due, and review-complete. It is never mixed into Today unless it requires a decision.
 - Categorization uses provider categories, deterministic merchant rules, and agent suggestions. The user can correct one transaction, apply a rule to matching future items, split transactions, exclude/transfers, tag projects, and review all changed history.
 - Budgets support category, flexible, envelope/zero-based optional modes, rollovers, targets, recurring bills/income, cash-flow forecast, safe-to-spend/left-this-month, savings goals, watchlists, net worth, investments, subscriptions, and reports.
@@ -682,14 +682,15 @@ The Activity view filters by material, actor, source, result, date, and reversib
 
 ### 6.9 Texting: the general nohmi inbox
 
-Agent Chat is the first-party conversation with the configured orchestrator. Connecting the routine and enabling replies unlocks chat in the app. Owners can optionally verify a phone number to use SMS. Messages sent in the app receive replies in the app, independently of carrier setup, consent and availability.
+Agent Chat is the coordinator’s channel. Each workspace has one specialist identity
+and one channel for runs, chat and replies. Show which connection and run produced each
+message. The coordinator can read authorized context and request work. The specialist
+checks its own grants. In-app replies work independently of optional verified SMS.
 
-Target decided December 4, 2026: each workspace has one agent channel. Every automation, manual
-run and chat about that workspace posts there as one identity, such as "Finances", with a small
-label showing which run or connection sent each message. Several automations never appear as
-several voices. Still open: whether the shared main Agent Chat stays alongside the workspace
-channels, and whether channels are separate places or filtered views of one conversation. Current
-Messages offers All plus per-workspace filters of one conversation.
+Ask for a preferred agent at onboarding. **Continue with [agent]** opens it for live work.
+The chevron offers other connected agents. Preview the minimum context, recheck consent and
+keep the draft on failure. Selecting a host grants no new access. Never fall back to metered
+inference. These are [target interactions](../knowledge/agents-and-automations.md). Earlier clients offered All plus workspace filters on one conversation.
 
 Texting is a shared conversational channel rather than a fifth workspace. One durable conversation
 accepts free-form requests, exact answers, and reversible reviews; its coordinator routes work to

@@ -1,8 +1,9 @@
 # Reviews and workspace decisions
 
-Reviews collect human decisions and actionable conditions, not a generic activity feed. The active
-experience is one shared flow in `features/reviews/flow.tsx`, using `ResponsiveDialog`: a dialog on
-desktop and a drawer on mobile. The underlying workspace or Settings page stays in place.
+Reviews collect human decisions and actionable conditions. Use the [Expo item review](../../../apps/mobile/src/features/decisions/item-review.tsx)
+and [decision stack](../../../apps/mobile/src/features/decisions/decision-stack.tsx) for new work.
+The Vite dialog and drawer in `features/reviews/flow.tsx` document earlier behavior to test
+during cutover. Preserve the originating page and focus on return.
 
 ## Proposed shared decision inbox
 

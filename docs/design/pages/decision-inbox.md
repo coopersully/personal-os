@@ -20,6 +20,23 @@ items. Show the source, its last success and any real repair. Keep waiting for s
 Show disconnected sources separately and qualify limited coverage. Never count an inaccessible
 source as empty or reveal a hidden count. First use with no sources offers setup.
 
+## Count the right kind of work
+
+Apply the [glossary](../../product/glossary.md#decisions-and-attention) before ranking.
+Needs you is a set of links. The decision inbox opens a stack, one card at a time.
+
+| What the person sees | Where the link goes | What resolves it |
+| --- | --- | --- |
+| “File these three purchases under travel?” | Decision stack | Yes applies the exact change. No declines it. Offer Undo for either answer. |
+| “What was Sam’s payment for?” | Workspace Question with a proposed answer such as “rent” and its source | An answer in the person’s words. At 14 days close the prompt with an explicit assumption or “unknown” if unsupported. Keep the evidence gap and block dependent effects. New evidence or a correction can reopen the case. |
+| “Reconnect Chase” | Account repair | A verified fresh connection. |
+| “Submit application” | Task or editor | The owning workspace verifies the result. |
+
+Count a question, repair or direct action once when it needs the person today. None adds to
+the decision total. Leave irreversible effects and external commitments in their explicit
+review flows. If preparation is a separate reversible choice, say exactly what it prepares.
+Expiry, opening an editor and dismissing a prompt never supply permission.
+
 ## A morning with seven needs
 
 At 8:10 am the person has a connected coordinator, current sources and no ritual due. The
@@ -34,14 +51,14 @@ needs you                                            6 decisions
   move report prep to 3 pm?                             calendar
   your flight now overlaps the 8:30 block
 
-  reply to jo about the lease?                              mail
+  draft a lease reply to jo?                                mail
   jo needs an answer by 9 am
 
   submit the application                                   tasks
   due at noon · allow 30 min
 
-  review the $40 shortfall?                             finances
-  decide by 1 pm to protect today’s bill
+  trim dining by $40 in the scenario?                   finances
+  $40 short for today’s bill · review by 1 pm
 
   add “collect the keys” for today?                         tasks
   jo asked for pickup before 5 pm
@@ -56,9 +73,12 @@ handled for you · 12                                    see what
 ```
 
 **Seven needs, six decisions.** The application is work to complete. The other four visible
-rows and two beyond the limit are decisions. The sixth need is a dinner invitation expiring at
-6 pm. The seventh is a review due today covering three related purchases. The review is one
-decision if one answer genuinely covers all three. The separate checklist items are planned,
+rows and two beyond the limit are decisions. Yes saves an editable draft for Jo. Sending
+still needs the person and remains a direct action with the original deadline. The $40 change
+edits a scenario only. Keep the actual shortfall visible until resolved. The sixth need is “hold time
+for dinner?” before an invitation expires at 6 pm. The hold is private. RSVP stays in Calendar
+with all response options. The seventh is “file these three purchases under travel?” only
+when one answer genuinely covers all three. The separate checklist items are planned,
 untimed work. The event is context. None adds to the seven.
 
 For this example the block must move by 8:30, the reply should go before departure at
@@ -67,7 +87,8 @@ pickup remains possible until 5 pm. The dinner invitation has a later cutoff and
 have no immediate consequence. The ordering follows these facts even if the flight update
 was the last item fetched.
 
-**See all 7** expands the complete ordered set for today, including direct actions.
+**See all 7** expands the complete ordered navigation summaries, including direct actions.
+Never render decision controls in a vertical list. Open the selected card in the stack.
 **6 decisions** opens the shared review flow filtered to choices due today, including work
 outside the first five. Its scope menu opens all active decisions or deferred items. Both
 counts are calculated before display limits. The full inbox remains accessible even when
@@ -82,6 +103,7 @@ Undo restores the reservation and recomputes the conflict.
 | --- | --- | --- | --- |
 | Tap Next or open the evidence | 7 | 6 | No answer. Keep the choice reachable. |
 | Confirm the move and verify the new slot | 6 | 5 | Retire one choice on every surface. |
+| Save Jo’s draft and leave sending open | 7 | 5 | Replace the proposal with a direct action. No email has left Mail. |
 | Complete only the application | 6 | 6 | Clear one direct task. No decision was answered. |
 | Defer the purchase review to tomorrow | 6 | 5 | Keep one deferred choice in the inbox. No transaction changed. |
 | Lose access to the bank feed | Unknown | Unknown | Show the last check and still-verifiable needs. Withhold unsupported totals. |
@@ -147,7 +169,7 @@ without inferred reasons. Preserve valid domain decisions. Never revive revoked 
 Default to priority across workspaces. Offer workspace, account and action filters on demand,
 plus direct search by person, merchant or record where permitted. Keep “today” and “all” scopes
 visible. Show a filtered total only for the selected scope and preserve the way back to the full
-list. If a source or page is missing, label partial results and offer Retry. Never imply zero or
+stack. If a source or page is missing, label partial results and offer Retry. Never imply zero or
 an exact total from the loaded page alone.
 
 ## Enter and leave a review
@@ -160,7 +182,7 @@ Workspace entry points retain their scope. Never force someone through one queue
 | Start here | What opens | On return |
 | --- | --- | --- |
 | Needs you row | Its exact card, task, draft or repair. Direct work skips the stack. | Keep the originating row in view or focus its successor after resolution. |
-| Decision count | Today’s decisions, with a compact list for jumping to any choice. | Preserve the selected scope, filters, scroll and unfinished input for this signed-in session. |
+| Decision count | Today’s stack with position, search and filters for jumping to a choice. | Preserve the selected scope, filters, scroll and unfinished input for this signed-in session. |
 | Mail, Tasks, Calendar or Finances | The same flow limited to that workspace. | Restore the original screen, search and selection. |
 | Message, chat or notification | The exact item or authorized set named in the message. | Resume the conversation. A closed item opens its permitted result. An inaccessible target never substitutes another question. |
 
@@ -170,7 +192,7 @@ private text or authority in a URL. Existing scoped links keep working. Replace 
 that fall back to Account only after the new destination is tested on each client.
 
 With no agent, the same domain actions remain accessible by row or through scoped Reviews.
-An explicit multi-workspace link can still open its authorized list. No agent ranking,
+An explicit multi-workspace link can still open the authorized records. No agent ranking,
 automatic prefills or assisted stack is needed to finish a review.
 
 ## One card at a time
@@ -192,7 +214,9 @@ next                                          show later
   color alone. Put the reason next to the evidence. Show the actual date and both zones
   where ambiguous. One tap opens the relevant source, original and history at the right
   revision. Back restores the edited choice and position.
-- Prefer specific verbs over a bare Yes or No. Right swipe equals the visible right action,
+- Show Yes in the workspace color and label both outcomes with specific verbs. Include
+  Yes and No in accessible names. Always support Undo of the answer. Route an effect
+  without a safe inverse to direct review. Right swipe equals the visible right action,
   left swipe the left action, only for safe binary choices. Provide buttons, keyboard and
   screen-reader actions. No swipe for payments, external sends, invitations, destructive
   operations or an uninspected batch. Keep provider alternatives such as Maybe. If a fact
@@ -207,7 +231,7 @@ next                                          show later
   invitation, show who receives the response and when. For a new promise, name the task and
   due date before adding it. For a protection shortfall, show the projected low day and
   what would change in the plan. Opening a preview never moves money.
-- A reply opens an editable draft. A repair opens the affected connection. A plan opens its
+- Saving a draft opens it for editing. Sending is a separate action. A repair opens the affected connection. A plan opens its
   exact preview. Return to the same card on cancel. A submitted reply, expired authorization
   page or opened bank app cannot prove that the underlying request was handled.
 - Keep the active card still during refresh, editing or a swipe. Freeze membership for the
@@ -234,8 +258,8 @@ briefing or workspace visible behind the review flow. Preserve the Mac chat draf
 reference. No automatic takeover. Widgets, Siri, menu bar and the single morning briefing read
 the same versioned snapshot and coverage. Locked surfaces default to counts only. Require current
 authority for any supported widget action. Siri stays read-only for decisions. Notification
-eligibility is independent of ranking. Honor quiet hours, interruption settings and delivery-time
-checks. Never alert again merely because an item rose in the list.
+eligibility is independent of ranking. Honor interruption settings and delivery-time checks. Only the enabled morning briefing uses
+the scheduled morning exception to quiet hours. Never alert again merely because an item rose in the list.
 
 ## Design references
 

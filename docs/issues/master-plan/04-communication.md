@@ -8,6 +8,7 @@
 
 ## M1 · Complete Mail triage
 
+- [ ] Verify live Fastmail and Yahoo sync, reconnect and production Mail push. Exercise generic IMAP before Outlook. Track Microsoft Entra registration and a real signed-in read and reply as separate gates.
 - [ ] Run [I6–I8](05-personal-intelligence.md#i6--trace-every-action) across two accounts including Sent, archived, spam and unlabelled messages. Compare provider message IDs, original headers, bodies and attachment bytes with the export and scoped agent reads. Count a message with two labels once. Detect a skipped page and a request incorrectly filed as a receipt, then trace the rule and reverse the filing without resending anything.
 - [ ] With upkeep off, find a receipt across two inboxes, inspect the attachment, reply from the receiving account and file the thread. Verify keyboard and phone flows preserve sender identity, search position and provider state. Count every avoidable trip to a provider app.
 
@@ -20,6 +21,7 @@
 
 ## M2 · One interruption policy
 
+- [ ] Schedule the enabled morning briefing inside quiet hours in the local zone. Verify one daily alert even on a clear day, no extra chart prompt, no bundled unrelated alert and silence when switched off or denied. Repeat across a clock change.
 - [ ] For one decision shown in chat, a chart and the inbox, verify one eligible alert and one resolution. Inject a rank change, a materially earlier deadline, quiet hours, deferral and resolution elsewhere. Recheck relevance at send time. Do not repeat an alert just for a new position or send a second morning ritual prompt.
 - [ ] **Messaging** accept a typed intent from each workspace with stable work ID, required action, consequence, urgency, privacy limit, expiry and deep link. Track channel attempts separately. Suppress repeats when only wording or confidence changes.
 - [ ] Combine global policy, explicit workspace overrides, local zone, consent and channel capabilities. Channels may narrow eligibility or detail. A locked phone defaults to counts. Keep push, in-app, email and SMS delivery receipts independent of work completion.
@@ -30,6 +32,7 @@
 
 [Routing and examples](../../product/workspace-stewardship.md#one-inbox-across-four-workspaces) · Integrate M8, C9, D6, P8 and F12.
 
+- [ ] Route a reversible proposal, a missing fact, a repair and a direct task through Needs you. Only the proposal increments the decision count. At day 14 retire an unanswered Question with the visible assumption or “unknown”. Reopen on correction or material evidence. Verify expiry never approves, posts, sends or unblocks dependent work.
 - [ ] Classify each outcome as handled, waiting, needs a choice, requires an explicit workflow or belongs in a report. Bind one stable owner and choice ID to the evidence. A shared message can yield distinct outcomes, never duplicate cards for the same choice.
 - [ ] Rank time-sensitive consequences and blockers before optional improvements. Enforce Today’s five-need limit without losing the full Reviews queue. Test a sixth item, a bounded Finance batch, deterministic ordering without a coordinator and an empty queue with a stale source.
 - [ ] Show recommendation, reason, consequence and source before acceptance. Support No, Edit and Later where meaningful. Preview recipients and outward effects separately. Preserve nonbinary provider replies. Deduplicate related questions without combining distinct decisions or approval scopes.
@@ -43,6 +46,7 @@
 
 ## M4 · General texting
 
+- [ ] Verify the coordinator’s in-app channel before phone setup, after SMS revocation and with a scheduled-only host. Keep workspace replies attributed to their specialist. A handoff must preserve context boundaries and produce one receipt even after redelivery.
 - [ ] **Messaging** persist inbound identity before acknowledging delivery. Verify sender binding and consent, handle stop requests, claim once and enqueue promptly. Add catch-up for missed messages, abandoned claims and uncertain sends. External schedules remain a fallback.
 - [ ] Classify an exact answer, new request or ambiguity. Bind each numbered reply to one outbound message, item and proposal revision. Accept unnumbered answers only for a single unambiguous question. Ask “which appointment?” before acting on multiple matches.
 - [ ] Route scoped child requests via I4. “move my errand and check the bill” should yield one reply that distinguishes a confirmed move from a pending lookup. Retry the failed child only. Keep in-app replies working without SMS enrollment.
@@ -77,6 +81,7 @@
 
 [Operating rules](../../product/workspace-stewardship.md#mail-upkeep) · Extend screening, waiting-on, M1 and M7. Verify local sorting independently of provider actions.
 
+- [ ] Before bank alerts can inform Finances, verify provider-attested sender authentication and discard untrusted authentication claims. Test conflicting and unverifiable evidence. Leave the message readable and produce no financial signal when verification fails.
 - [ ] At setup, show a real permitted example of needs a reply, waiting and handled. Save corrections, enabled lists, inbox goal and interruption preference. Keep the existing rule-based inbox working after disconnection.
 - [ ] Scan changed conversations and due obligations across selected accounts, including filed mail. Match the latest human response, aliases and duplicate deliveries. Preserve a new request inside a receipt or newsletter. Keep a stale account visible without blocking other accounts.
 - [ ] Protect prior screening answers and manual returns to Inbox. Exercise an unknown sender, an automated invoice, an already answered thread and a forward from a known sender. Broader sender rules need I5 examples and exceptions. Test the same message with no rule, an exact active rule and a revoked rule.
@@ -85,8 +90,9 @@
 
 ## M9 · Group the inbox and preserve the route
 
-[Grouping rules](../../design/pages/decision-inbox.md#group-by-what-the-person-can-resolve) · Extend M3 and the [scoped review flow](../../../apps/web/src/features/reviews/flow.tsx). Keep actions and permissions in their owners.
+[Grouping rules](../../design/pages/decision-inbox.md#group-by-what-the-person-can-resolve) · Extend M3 and the [Expo item review](../../../apps/mobile/src/features/decisions/item-review.tsx). Keep actions and permissions in their owners.
 
+- [ ] Use navigation summaries for Needs you and one decision stack for all entry points. Filter to a single owner and back without creating a second queue. Check that no screen presents a vertical list of decision cards.
 - [ ] Project each decision once from its owner, stable ID and current revision. Keep source references and presentations separate. Test Mail, Tasks, Calendar and Finances on one set of live choices, including a message that produces two legitimate outcomes.
 - [ ] Collapse exact duplicates before counting. Attach context for related choices while keeping distinct approvals separate. For an eligible batch show count, effect, examples, exceptions and a full selection preview. Bind the answer to each included revision. Recheck membership before acting and retain exclusions and per-item failures.
 - [ ] Keep ordered scopes for today, all active and deferred choices with optional workspace, account and action filters. Preserve scoped entry points, one-click reset and return position. Test an empty filter, an urgent item outside the filter and a revoked member. Never expose an unauthorized count.
@@ -97,6 +103,7 @@
 
 [Card and session behavior](../../design/pages/decision-inbox.md#one-card-at-a-time) · Reuse the [shared card](../../../apps/mobile/src/features/decisions/decision-stack.tsx), [deferral API](../../../apps/api/src/routes/decision-deferrals.ts) and [existing inverses](../pr-undo-decision-stack.md).
 
+- [ ] Use the workspace color for Yes plus explicit outcome labels. Verify Undo of both answers, restore the same choice and keep direct send, RSVP and repair outside swipe actions. Saving Jo’s draft leaves seven needs and five decisions.
 - [ ] Give every card a concrete title, consequence, domain action labels, supporting source and revision-safe edit path. Preserve accessible names when domain content supplies its own heading. Test one-tap binary answers, a category picker, a declined recommendation, three-way RSVP and a sensitive approval that requires opening its preview.
 - [ ] Distinguish Next for this pass, Show later across devices, and an explicit negative answer. Preserve existing day-based deferrals while adding timed return, early retrieval and cancellation. Recheck the local zone, cutoff and latest revision on return. Never move a real deadline, reset an ignored question on refresh or turn a deferral into notification consent.
 - [ ] Freeze the target while reading, swiping or editing. Announce a new urgent item without replacing the active card. Handle a concurrent answer, changed evidence, expired preview, account switch and revoked permission before accepting input. Never attach an unfinished response to the next card.

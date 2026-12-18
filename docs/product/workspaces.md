@@ -29,12 +29,10 @@ Today is the cross-workspace operating surface, not a fifth workspace. It presen
 commitments, decisions, exceptions, and completed work that matter now without flattening the four
 workspace models into one generic record type.
 
-As decided on December 7, 2026 (target scope), Today answers “what needs me today, and is
-everything else fine?” It owns no records: only the briefing order, the morning and evening
-rituals and the morning notification. People can make their own rituals, and each ritual is
-owned by Today or by one workspace (Sunday planning by Tasks, the payday stack by Finances); a
-due ritual's card shows at the top of Today and in its owning workspace. This follows Cooper's
-December 8 answers in the [rituals spec](../design/redesigns/rituals/spec.md#decisions-cooper-december-8).
+Today answers “what needs me today, and is everything else fine?” It owns no domain
+records. It orders the briefing, shows the morning and evening charts edited in Tasks and
+owns the morning notification. The [December revision](../knowledge/workspaces/today-and-rituals.md#rituals)
+routes Sunday planning through the coordinator and payday through Finances. Both publish decisions.
 Each workspace contributes rows, a checked-at time and a coverage state to one shared glance
 payload that feeds Today, widgets, the morning notification, the Mac menu bar and Siri. Without
 an agent, Today orders rows by fixed rules; ranking with reasons appears only after an agent is
@@ -42,15 +40,12 @@ added. See [master design 6.2](master-design.md#62-today-the-daily-operating-sur
 
 ## Shared agent conversation
 
-The target is a manager conversation available across windows. Each specialist retains
-its own agent, conversation, and schedule. The manager can read authorized specialist
-threads, send free-form requests, follow up across workspaces, and bring decisions back
-to the person. Specialist actions obey their existing permissions and approval rules.
+Agent Chat is the coordinator’s channel across windows. Each workspace keeps one specialist
+identity and channel. The coordinator reads authorized summaries, asks specialists for help
+and brings choices back to the person. Only the owning workspace executes an authorized change.
 
-The externally scheduled manager runs each morning. It reads current workspace records
-and available specialist results, publishes the Today brief, and notifies the person. (This
-earlier text called the manager's Today board “Today at a Glance”; it is not the Mac widget of that
-name, and the December 7 briefing above wins where they conflict.)
+On its external schedule the coordinator prepares the morning brief. Today still computes
+its fixed order and sends the enabled morning notification if no coordinator is connected.
 During the day it updates the brief quietly unless a decision is needed, waiting matters,
 or the person's plans for today change.
 
@@ -459,7 +454,7 @@ investment analysis, auditing, and coaching without claiming professional creden
 
 - Overview, transaction ledger, review inbox, budget and plan, cash flow, wealth, accounts, goals,
   and settings.
-- Unified balances and activity across connected institutions plus manual and file-import paths.
+- Unified balances and activity across connected institutions with correction, history and export for existing manual and imported records.
 - Explainable categorization, splits, transfers, recurring streams, subscriptions, reimbursements,
   ownership, exclusions, and rules.
 - Budget creation and refinement grounded in actual income, obligations, goals, reserves, debt,
@@ -557,15 +552,16 @@ or external-host acceptance; see the [implementation log](implementation-log.md)
 
 Finance navigation and disclosure: Financial profile owns durable planning inputs; Accounts owns
 connection health and account corrections; Transactions owns pending activity and transaction
-checks. Import opens in a responsive flow from a labeled header action alongside Export. The
+checks. Keep Export available. Existing Import controls describe the older client. The
+[December target](../knowledge/workspaces/finances.md#decided) connects a synced source for new data. The
 standalone Ledger health page is retired without dropping its checks. Budget displays each amount
 and assumption once, with visible blocking gaps and expandable supporting detail. Sidebar counts
 and attention indicators describe live connected accounts, missing planning inputs, and budget
 proposals awaiting approval; optional profile blanks and ordinary pending activity are not errors.
 
-Finance refinements: Accounts navigation counts all tracked accounts, including manual ones, and reflects unresolved ownership, missing balances, duplicate concerns, and connection freshness. Wealth shows current KPI cards without duplicating account records. Historical wealth views remain deferred pending reliable recorded balance history. Transaction pending/review shortcuts are omitted; only nonzero diagnostics not guaranteed to enter Reviews remain available on Transactions.
+Accounts navigation counts tracked accounts, including retained legacy accounts, and reflects unresolved ownership, missing balances, duplicate concerns, and connection freshness. Wealth shows current KPI cards without duplicating account records. Historical wealth views remain deferred pending reliable recorded balance history. Transaction pending/review shortcuts are omitted; only nonzero diagnostics not guaranteed to enter Reviews remain available on Transactions.
 
-Finance collection creation is contextual: transaction, account, budget bucket, and goal Add controls live in their collection card headers. Account attention is expressed on its record instead of a separate warning card. Posting state and decision-review state remain independent concepts and URL controls.
+Put Connect in Accounts, corrections in Transactions and budget and goal controls with their records. Account attention is expressed on its record instead of a separate warning card. Posting state and decision-review state remain independent concepts and URL controls.
 
 Finance backlog assessment, canonical profile precedence, grouped evidence and bounded execution
 follow [Finance review backlog](finance-review-backlog.md). Historical outstanding work and

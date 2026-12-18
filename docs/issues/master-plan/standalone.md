@@ -10,6 +10,9 @@ On December 18, 2026, we compared 19 products’ published workflows with the wo
 
 ### What counts as underway
 
+The [reconciliation](reconciliation.md) covers the subsequent knowledge base merge and maps
+the remaining acceptance work. The following implementation comparison predates that docs change.
+
 Start with the [original integration set](sources/README.md) and [main at 45f8e0330](https://github.com/coopersully/personal-os/tree/45f8e0330b0b9aea9d421a84bc8cd0e2095dbdaa). The three open Tasks branches match the register. Assume [PR #466 — Task onboarding](https://github.com/coopersully/personal-os/pull/466), [PR #470 — Daily checklist](https://github.com/coopersully/personal-os/pull/470) and [PR #473 — Sunday planning](https://github.com/coopersully/personal-os/pull/473) contribute their user flows once. Use the [shared Tasks agent](../pr-tasks-agent.md) for host registration and evidence-based completion. Follow the [current charter](../../product/tasks-workspace-charter.md) for Sunday ownership.
 
 Also credit [PR #651 — Finance commitments and protection floor](https://github.com/coopersully/personal-os/pull/651). Its [knowledge update](https://github.com/coopersully/personal-os/blob/8e2876a5717567a5fdda116131027dd6148ba881/docs/product/workspace-stewardship.md) and [evidence contract](https://github.com/coopersully/personal-os/blob/8e2876a5717567a5fdda116131027dd6148ba881/docs/engineering/finance-position-evidence.md) distinguish personal statements, agent judgment and estimates. Upkeep can estimate missing commitments and a protective minimum, explain them and ask for confirmation without overwriting a supplied figure. Carry those distinctions through every scenario. The remaining dependency change, [PR #649 — Dependency updates](https://github.com/coopersully/personal-os/pull/649), adds no workspace journey.

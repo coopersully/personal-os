@@ -11,6 +11,9 @@ here when you need the why behind the product, the current plan, or what is stil
 3. [Master plan](master-plan.md): north star, workstreams, what is next.
 4. [Decision log](decisions.md): every decision by date, with superseded ones struck through.
 5. [Open questions](open-questions.md): undecided, unbuilt and unproven.
+6. [Delivery comparison](../issues/master-plan/reconciliation.md) maps the five workstreams
+   to the [six checklists](../issues/master-plan/README.md) and records which earlier
+   assumptions changed when this knowledge base landed.
 
 ## By area
 

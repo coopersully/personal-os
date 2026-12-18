@@ -53,7 +53,7 @@ records, or only show them?
 | Decision | A yes/no card with the suggested answer in the question, Yes in the workspace's color, and Undo. Lives in that workspace's decision queue and always shows as a stack, never a vertical list. | An open question, a notice or a form | "File it under Subscriptions?" |
 | Question | Something only the person can answer in words. Asked rarely, always with a proposed answer, closed after 14 days with a stated assumption. Never "provide the missing detail" without a real question. | A decision with a guess you could tap | "Is this Venmo from Sam rent?" |
 | Attention item | A notice that something changed or broke, with an owner and a one-tap repair. Becomes a Needs you row. | A decision | "Chase needs reconnecting" |
-| MCP / tools | The typed way agents act on nohmi, with the same rules as the app. Everything you can do by hand has a tool, and a tool never shows less than the app. | A separate permission model | `create_task`, `maintain_finances` |
+| MCP / tools | The typed way agents act on nohmi, with the same rules as the app. Aim for the same records and actions within granted scopes. Human-only steps stay with the person. | A separate permission model | `create_task`, `maintain_finances` |
 
 ## Retired words
 
@@ -73,7 +73,7 @@ stay until a planned migration renames them. Do not add new ones.
 1. Who is it for? If the person opens it, it is a page, a ritual or a decision. If only an agent
    runs it, it is upkeep inside an automation.
 2. Where does the result live? The workspace that owns that kind of record owns it. Agents read
-   anything and write only their own. Mail never creates tasks or events.
+   authorized sources and write only their own. Mail never creates tasks or events.
 3. Does it work with no agent? It must. Agents add ranking, pre-fill and reasons on top.
 4. Is it one of each? One setup, one Needs you, one decision card, one channel per workspace, one
    verdict function. A second copy is a bug.

@@ -76,6 +76,7 @@
 
 [Priority rules](../../design/pages/decision-inbox.md#which-item-comes-first) · The [glance service](../../../apps/api/src/today-glance-service.ts) currently takes five before applying the coordinator’s order. Use the owner services for coverage and urgency facts. Apply the proposed order before the cut.
 
+- [ ] Use the owner’s earlier stale signal or the shared freshness limits of Mail 2 hours, Calendar 6 and Finances 24. Test just before and after the boundary on Today, widgets and the morning briefing. A stale source cannot support “you’re clear”. Verify a repair counts as a need only.
 - [ ] Define a dated candidate set per authorized caller with stable need and decision IDs, latest source revisions, current outcome, blocked dependencies, confirmed times, estimates and coverage. Combine M3 decisions with direct tasks and Mail actions. Collapse a task, reminder and decision only where the same action resolves them.
 - [ ] Establish the latest useful action time using P1 availability, travel, preparation, cutoffs and the planning zone. Handle date-only deadlines, missing durations, an overnight event, daylight saving and a future bill requiring attention today. If time has run out, ask the owner for a viable recovery.
 - [ ] Rank the complete set server-side or merge equivalent ordered pages with proof that no unseen row outranks the fifth. Require per-source totals and coverage separately. Test a Calendar clash on a late page against five routine Mail rows. Give the clash first place even if the coordinator cannot return a ranking.

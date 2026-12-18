@@ -22,8 +22,10 @@ follows the [glossary](../product/glossary.md). The approved engineering spec is
 
 ## Who owns what (Dec 8)
 
-Agents' purposes must not overlap. The owner is the workspace where the result lives. Every agent
-reads anything and writes only its own records.
+Agents' purposes must not overlap. The owner is the workspace where the result lives. Agents read only granted sources and write only their own workspace’s records.
+See [upkeep by workspace](../product/workspace-stewardship.md#upkeep-by-workspace)
+for proposed actions, evidence and escalation. Multiple authorized hosts retain one
+workspace identity. The external host owns scheduling.
 
 | Agent | Owns | Notes |
 | --- | --- | --- |
@@ -49,13 +51,15 @@ reads anything and writes only its own records.
   agent]" split button. Real-time chat inside nohmi would need the paid API, because a Claude
   subscription cannot power another app's chat. Routine triggers start a new session per message
   and are capped, so they suit decisions and status, not live conversation.
-- Dec 17: agents must be able to do everything. Owner-only approvals are a gap to close.
+- Dec 17: aim for agent parity. Track owner-only approvals as capability gaps.
+  The [current execution policy](../engineering/workspace-agent-capabilities.md#authority)
+  governs each action until a separate change is approved.
 
 ## Upkeep design details (Dec 4 doc)
 
 - Each automation has on/off, a version (official, or edited on top so nohmi's updates still
   arrive), when, priorities, and stages: Sync, Sort, Plan, Ask, Report.
-- Autonomy levels: Watch, Suggest, Act on my rules, Act and tell me.
+- Proposed autonomy levels pending policy decisions: Watch, Suggest, Act on my rules, Act and tell me.
 - Step kinds: nohmi step (locked, verified), agent step, rule, and "your step" (host connectors
   such as Notion, unverified).
 - Shown as readable stages and rules, editable like Apple Shortcuts with better UX.

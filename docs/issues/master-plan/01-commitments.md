@@ -44,6 +44,7 @@
 
 ## C6 · Evidence and collaboration
 
+- [ ] Preview a shared Project invite on Today. Open human-only membership controls, check the eight-person cap on concurrent joins and remove expired previews. Exercise owner deletion, transfer to an eligible member and the no-successor case without exposing private Lists.
 - [ ] Apply [I6–I8](05-personal-intelligence.md#i6--trace-every-action) to a repeated task imported from a list, moved into a shared project, completed by an agent and reopened by the owner. Compare original rows, exceptions, assignments, prompts and completion history in the app and export. Seed a skipped import and an unsupported close-out. Find both without exposing another member’s private work.
 - [ ] After I3 reconciles onboarding, verify the existing Tasks close-out policy on imported and shared records with direct completion evidence. Record source revision, affected task, actor and reason. Do not widen existing read-only grants. Ambiguous evidence or an unresolved subtask produces “is this done?” instead.
 - [ ] Write one “handled for you” entry with Undo. Recheck access and version at execution and reversal. Test a forwarded message claiming completion, duplicate reports, a reopened task and a revoked host.
@@ -75,7 +76,7 @@
 - [ ] Confirm eligible lists, source permissions, reminder handling and available suggestion capacity. Match new promises to existing tasks and prior answers by source, owner and obligation. A message that only asks for a reply belongs to Mail.
 - [ ] Show the proposed task, due date and source before creation. Consolidate related evidence into one suggestion. Preserve distinct steps in the preview. Never let an agent accept its own card. On a revised deadline show the delta on the existing task.
 - [ ] Check completion evidence against the requested outcome, current assignee, open steps, occurrence and latest revision. Test a submitted form receipt against an invitation to fill it out. Require direct proof for autonomous close-out, preserve Undo and never reclose a manually reopened task.
-- [ ] Keep ordinary rollover, due reminders and unblocked work on the list. Distinguish Keep, Someday, deadline change and cancellation. Preserve the meaning of older cards on migration. A declined proposal leaves the task intact. Honor cooldowns and suppress repeats across runs.
+- [ ] Keep ordinary rollover, due reminders and unblocked work on the list. Distinguish Keep, Someday, deadline change and cancellation. Preserve the meaning of older cards on migration. On the legacy “keep this active?” card, label No as “Move to Someday” and offer Undo. Rejecting a proposed move leaves the task in place. Neither answer cancels or deletes it. Honor cooldowns and suppress repeats across runs.
 - [ ] Exclude completed, blocked, declined and already reserved work from new time requests. Supply ranked eligible picks and reasons to P4. If a task becomes ineligible, withdraw its unaccepted proposal without silently changing existing holds.
 
 ## Acceptance journey

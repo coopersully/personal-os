@@ -6,6 +6,10 @@ This is a **proposed delivery sequence** against the [master design](../../produ
 
 ## Start here
 
+Read the [December 18 reconciliation](reconciliation.md) for the five workstreams, conflicts,
+remaining assumptions and changes since the snapshot. Follow the [glossary](../../product/glossary.md)
+for product terms. Use the [knowledge base](../../knowledge/README.md) for dated decisions and open questions.
+
 The [December 18 workspace comparison](standalone.md) reconciles newer main and open work, then maps 19 products to the [standalone acceptance tests](../../product/master-plan.md#standalone-workspace-tests). Use it alongside the original source register.
 
 1. **Prove the workspace.** Run the [everyday jobs](../../product/workspaces.md#what-makes-a-workspace-worth-switching-to) without an agent. Start with multi-account Mail in M1, Tasks capture and organization in C1–C2, Calendar editing and invitations in P2–P3, and the account-to-budget journey in F1–F3. Record where people need another app, redo work or cannot correct a result.
@@ -17,7 +21,7 @@ The [December 18 workspace comparison](standalone.md) reconciles newer main and 
 
 ### Upkeep delivery
 
-Use the [workspace operating rules](../../product/workspace-stewardship.md#upkeep-by-workspace) to decide what happens on each pass. The [19-product comparison](standalone.md) identifies the direct work each automation should save. The [incoming automation notes](https://github.com/coopersully/personal-os/blob/767a46f9e6510f3b234e15aa467d9e1b0d6f9af2/docs/knowledge/agents-and-automations.md) from [PR #652 — Consolidate the knowledge base](https://github.com/coopersully/personal-os/pull/652) describe one recommended automation per workspace and a separate coordinator. Proposed autonomy levels remain open. Use existing execution policy and explicit grants.
+Use the [workspace operating rules](../../product/workspace-stewardship.md#upkeep-by-workspace) to decide what happens on each pass. The [19-product comparison](standalone.md) identifies the direct work each automation should save. The [merged automation notes](../../knowledge/agents-and-automations.md) describe one recommended automation per workspace and a separate coordinator. Proposed autonomy levels remain open. Use existing execution policy and explicit grants.
 
 1. **Establish controls.** [I9](05-personal-intelligence.md#i9--upkeep-controls-and-run-history) uses I1, I3, I5 and I6. Build the [M3 inbox](04-communication.md#m3--one-decision-inbox) against the same decision and receipt IDs. Keep M2 notification settings independent.
 2. **Exercise each owner.** Run [Mail M8](04-communication.md#m8--mail-upkeep), [Tasks C9](01-commitments.md#c9--tasks-upkeep) with [habits and goals D6](02-personal-development.md#d6--habit-and-goal-upkeep), [Calendar P8](03-intelligent-planning.md#p8--calendar-upkeep) and [Finances F12](06-product-completion.md#f12--finances-upkeep) independently before combining their results.
@@ -31,7 +35,7 @@ and [supported Undo operations](../pr-undo-decision-stack.md). The following wor
 
 1. **Collect the choices.** [M9 grouping and navigation](04-communication.md#m9--group-the-inbox-and-preserve-the-route) extends M3 with shared decision identities, reviewed batches and exact routes. C9, D6, P8, M8 and F12 supply live eligible records.
 2. **One order.** [P9 priority](03-intelligent-planning.md#p9--prioritize-the-full-day) merges those choices with direct needs before the five-row limit. I9 constrains the coordinator. M2 independently applies notification rules.
-3. **Two ways to act.** [P10 briefing](03-intelligent-planning.md#p10--make-today-readable-at-a-glance) opens the right record or [M10 question](04-communication.md#m10--answer-one-question-and-leave). F6 checks cross-device behavior. F8 tests comprehension and recovery.
+3. **Two ways to act.** [P10 briefing](03-intelligent-planning.md#p10--make-today-readable-at-a-glance) opens the right record or [M10 decision card](04-communication.md#m10--answer-one-question-and-leave). F6 checks cross-device behavior. F8 tests comprehension and recovery.
 
 ### Where the new work fits
 
@@ -60,6 +64,9 @@ A booking arrives in Mail. Calendar recognizes the agreed time once, keeps its e
 The [December 13–14 refinements](sources/product.md#goals-and-habits) take precedence over the earlier ritual and tracking drafts. Tasks has four views — Today, Lists and Projects, Habits, and Goals. A reminder becomes a time on a task. A money goal is the same Goal seen in Finances. Morning and evening charts are edited in Tasks and shown in Today. The coordinator owns Sunday planning. Finances owns payday. Both automations post decisions to Today. Preserve older proposals and history when changing their presentation.
 
 ### Sequence and handoffs
+
+First agree on the glossary, Expo destination and migration order. Develop the independent
+checks below in parallel where possible. Integrate changes in the [workstream sequence](../../knowledge/master-plan.md#sequence-from-here).
 
 1. **Start independently.** C1–C3 establish task identity, D1–D2 link goals and observations, I1 defines source restrictions, M1 proves multi-account Mail and F1 checks Finance evidence. P1 can read existing commitments while P2–P3 exercise direct editing and invitation flows. Begin F5 inventory against the same baseline.
 2. **Connect records.** D3 consumes C3 prompts. C5 and P2 agree on reservation identity before Calendar writes externally. I3 reconciles onboarding with the shared Tasks agent before C6 verifies close-out. M2 owns communication eligibility before channels consume it. P3 can use the Calendar read model independently.

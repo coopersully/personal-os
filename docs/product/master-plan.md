@@ -4,7 +4,7 @@
 
 Follow the [two product priorities](master-design.md#product-priorities) in order. First, make Mail, Tasks, Calendar and Finances each good enough to be someone's primary app for that part of life. Then use upkeep automations and one decision inbox to make each workspace take less effort to maintain. Judge each increment against the [direct and assisted journeys](workspaces.md#what-makes-a-workspace-worth-switching-to).
 
-**Start with the [six-epic delivery plan](../issues/master-plan/README.md)** for the proposed build order, handoffs, acceptance journeys and the mapping from requirements 0–12 below. It assumes the [open PR snapshot](../issues/master-plan/sources/README.md) lands. Use the [implementation log](implementation-log.md), code and release evidence for actual availability.
+Read the [December workstreams](../knowledge/master-plan.md) for product decisions and release order. Use the [six-epic delivery plan](../issues/master-plan/README.md) for implementation steps, handoffs and acceptance across requirements 0–12. The [December 18 comparison](../issues/master-plan/reconciliation.md) records what landed, what changed and which open branches this plan still assumes. Verify availability against the [implementation log](implementation-log.md), code and release evidence.
 
 1. [Commitments](../issues/master-plan/01-commitments.md) covers capture, imports, recurrence, reminders, focus and completion.
 2. [Personal development](../issues/master-plan/02-personal-development.md) brings goals, observations, habits and reflection into Tasks.
@@ -22,14 +22,17 @@ The numbered epics below retain the detailed requirements and their stable links
 **In ten seconds, the person should know what to do first, why it matters and what can wait.**
 Today answers “what needs me today?” The decision inbox answers “what do I need to decide?”
 They read the same work. Each workspace owns its decisions and verifies the effects.
+Count only reversible yes/no proposals as decisions. Display one at a time with Undo.
+Needs you can also link to a direct action, a question in words or a repair. Those have
+their own completion checks and contribute nothing to the decision count.
 
 | Design choice | Proposed behavior |
 | --- | --- |
 | Prioritize by consequence | Rank the full eligible set before taking five. Protect the next closing window, then work that unblocks today, then lower-impact reviews. Use the last useful time to act, including travel and preparation. No workspace gets a reserved slot. Preserve fixed ordering without an agent. |
 | Group by the answer | Combine repeated requests for the same choice. Offer a batch only when one answer has the same effect and authority for every selected record. Link related decisions without combining their approvals. |
-| Make the day easy to scan | Give the verdict and coverage, up to five needs, up to three other checkable tasks, the next event with leave time, and a collapsed recap. A due chart rests above the verdict. Keep the entire list reachable in one tap. |
+| Make the day easy to scan | Give the verdict and coverage, up to five needs, up to three other checkable tasks, the next event with leave time, and a collapsed recap. A due chart rests above the verdict. Keep all Needs you links reachable in one tap. |
 | Make the next action obvious | Show one question, one consequence and clearly named actions. Keep source, edit, skip and return controls close. Never treat opening a draft, skipping a card or following a repair link as completion. |
-| Keep the result consistent | Resolve once across Today, Reviews, chat, widgets and alerts. Acknowledge only verified outcomes, preserve pending work and offer Undo when the owner supports it. Never show an all-clear from incomplete data. |
+| Keep the result consistent | Resolve once across Today, Reviews, chat, widgets and alerts. Acknowledge only verified outcomes, preserve pending work and offer Undo for every stack answer. Never show an all-clear from incomplete data. |
 
 In the [worked morning](../design/pages/decision-inbox.md#a-morning-with-seven-needs), seven
 things need attention, six require a decision and five appear immediately. Moving one private
@@ -45,12 +48,12 @@ The coordinator ranks and routes. A person can inspect and correct every result 
 agent. These are proposed responsibilities, subject to current grants and the
 [per-action rules](workspace-stewardship.md#upkeep-by-workspace).
 
-| Workspace | Quiet work on each pass | What can become a decision |
+| Workspace | Quiet work on each pass | What still needs the person |
 | --- | --- | --- |
-| [Mail](workspace-stewardship.md#mail-upkeep) · M8 | Sort locally, track replies and promises, apply exact approved filing rules, prepare a private brief. | Screen a new sender, answer an exception or follow up when due. A reply opens the composer. Upkeep never sends. |
+| [Mail](workspace-stewardship.md#mail-upkeep) · M8 | Sort locally, track replies and promises, apply exact approved filing rules, prepare a private brief. | Screen a new sender, review a draft or follow up when due. Sending stays in the composer. Upkeep never sends. |
 | [Tasks](workspace-stewardship.md#tasks-upkeep) · C9 and D6 | Find commitments, match duplicates, close eligible work with direct proof and Undo, check habits and prepare weekly picks. | Accept a new promise or changed due date, clarify completion, defer stale work or adjust a habit. |
 | [Calendar](workspace-stewardship.md#calendar-upkeep) · P8 | Match confirmed times, add an eligible private event with Undo, check travel and capacity, find feasible alternatives. | Resolve a time ambiguity, move a conflicting block or respond to an invitation. Confirm anything that reaches another person. |
-| [Finances](workspace-stewardship.md#finances-upkeep) · F12 | Reconcile accounts, match payments, apply authorized bookkeeping, check bills and budget pace, verify the forecast. | Clarify an ambiguous charge, confirm a missing fact, address a shortfall or approve an exact plan when required. |
+| [Finances](workspace-stewardship.md#finances-upkeep) · F12 | Reconcile accounts, match payments, apply authorized bookkeeping, check bills and budget pace, verify the forecast. | Confirm a proposed category or review a specific allocation. Route missing facts and full budget approvals separately. |
 
 **One decision can appear in several places.** The [decision inbox](workspace-stewardship.md#one-inbox-across-four-workspaces)
 keeps the same live choice across eligible views. Keep routine successes in Activity, waiting in status
@@ -375,7 +378,7 @@ delivery plan maps current capabilities and remaining work into independently re
 
 **Implement**
 
-- Add Plaid Link, encrypted access credential handling, webhooks/Transactions sync, source/account selection, data freshness, connection repair, duplicate detection, manual accounts/transactions, data deletion/export. Keep manual, CSV, and OFX imports as first-class no-connector paths; show connector freshness and applicable production-cost state rather than implying that Plaid is free or universally available.
+- Connect selected accounts through Plaid Link. Encrypt credentials, process webhooks and transaction sync, prevent duplicates and show freshness, cost, repair and deletion controls. Use synced accounts for balances and postings. Preserve prior manual and imported records with source labels, corrections and complete export. See the [December Finance decisions](../knowledge/workspaces/finances.md#decided) and F3 for onboarding.
 - Normalize balances, pending/posted transactions, merchant/location, category/confidence, transfer matching, recurring streams, account/investment/liability data, and financial source links.
 - Build finance review queue and transaction inspector: categorize, split, tag, ignore/exclude, match transfer, edit merchant, rule creation, bulk bounded review, confidence and provenance. Pending transactions remain provisional and cannot create a durable rule or final safe-to-spend/budget assertion until posting/reconciliation.
 - Add explainable over- and under-plan pacing signals. Tie each material variance to obligations,

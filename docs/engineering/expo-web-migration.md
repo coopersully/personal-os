@@ -458,12 +458,11 @@ pointing into `node_modules`.
 
 ### Vite worker handoff and critical precache (NOH-160)
 
-An installed Vite PWA runs a Workbox worker registered as `/sw.js` that answers every navigation
-from its precached `index.html`. Without help, the first Expo release would strand it: the
-browser re-fetches `/sw.js` to check for an update, production nginx answers the missing file
-with the HTML shell (`try_files $uri $uri/ /index.html`, status 200), the script update fails,
-and the tab keeps the old Vite shell indefinitely. `e2e/check-pwa-upgrade.mjs` reproduces that
-stuck shell as its control step.
+The Vite PWA registers a Workbox worker at `/sw.js` and serves app navigations from
+its precached `index.html`. If an Expo deployment omits `/sw.js`, `deploy/nginx.conf`
+returns HTTP 404 for that missing asset. Legacy hosts could return an HTML shell with
+HTTP 200 instead. Both responses fail the browser's script update and leave Vite in
+control. `e2e/check-pwa-upgrade.mjs` checks both cases.
 
 **When the update takes effect.** The export writes `apps/mobile/web-host/retire-vite-worker.js`
 to `/sw.js`. It lets the browser wait until every tab and installed app window controlled by
@@ -478,15 +477,20 @@ It has no fetch handler or network install step. The next online visit loads the
 document and registers `/expo-sw.js`. An interrupted update leaves the old shell in place
 for a later retry. An interrupted Expo install retries on the next online load.
 
-A public page can open from the new export beside an existing Vite tab.
+An Expo document can open beside an existing Vite tab.
 `apps/mobile/web-host/register-pwa.js` leaves an installing or waiting `/sw.js` alone.
 When Vite is active it requests the retiring `/sw.js`, replacing a waiting
 `/expo-sw.js` from an earlier attempt. That page never overwrites the retirement with
 an Expo registration, even if the update fails, becomes redundant or takes longer than
-ten seconds. The browser still checks for updates when the old page code cannot run.
+ten seconds. A pending retirement is quiet. Failed registration lookups, registration
+attempts and cache cleanup produce fixed warnings without URLs or cache names.
+Cleanup failure still allows unregistration. If unregistration fails, the activation
+handler reports a redacted error.
 
 **What the rehearsal covers.** `e2e/check-pwa-upgrade.mjs` uses fixture shells with
-the installed Vite registration client and the export's worker scripts. It holds a save
+the installed Vite registration client and the export's worker scripts. The fixture
+serves a synthetic Expo document at `/about` to bypass the Vite navigation fallback.
+The real `/about` is generated static HTML. The rehearsal holds a save
 open, types a newer change, advances the browser clock past the former deadline
 and checks that the first tab kept its edit and completed just one save. It also verifies
 Web Storage, IndexedDB and unrelated caches across the handoff. Closing a tab does not

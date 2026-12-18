@@ -50,7 +50,19 @@ export const mailMessageIngestedEventSchema = z
     textBody: z.string().max(MAIL_MESSAGE_INGESTED_TEXT_BODY_MAX_CHARS),
     providerRevision: z.string().max(512).nullable(),
   })
-  .strict();
+  .strict()
+  .transform((event) =>
+    event.schemaVersion === 1
+      ? {
+          ...event,
+          authentication: {
+            dkim: "unknown" as const,
+            dmarc: "unknown" as const,
+            spf: "unknown" as const,
+          } as MailMessageAuthentication,
+        }
+      : event,
+  );
 export type MailMessageIngestedEvent = z.infer<typeof mailMessageIngestedEventSchema>;
 
 /** A registered reaction to newly ingested inbound mail. Delivery is at least once. */
@@ -107,6 +119,12 @@ export function parseMailAuthenticationResults(
 ): MailMessageAuthentication {
   const trusted = (options.authservIds ?? []).map((id) => id.trim().toLowerCase()).filter(Boolean);
   if (evidence?.source !== "provider" || !trusted.length) return { ...UNKNOWN_AUTHENTICATION };
+  if (evidence.authenticationResults.length > 64) return { ...UNKNOWN_AUTHENTICATION };
+  let totalChars = 0;
+  for (const result of evidence.authenticationResults) {
+    totalChars += result.length;
+    if (totalChars > 131_072) return { ...UNKNOWN_AUTHENTICATION };
+  }
   const verdicts: Partial<Record<Method, MailAuthenticationVerdict>> = {};
   const domains = new Set<string>();
   const conflicts = new Set<Method>();

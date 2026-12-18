@@ -1,9 +1,9 @@
+import { mailMessageIngestedEventSchema } from "@personal-os/domain";
 import { describe, expect, it } from "vitest";
 import {
   buildMailMessageIngestedEvent,
   isInboundMailMessage,
   mailIngestDedupeKey,
-  mailIngestEventForDispatch,
   retryDelayMs,
 } from "./mail-ingest-outbox.js";
 
@@ -71,12 +71,12 @@ describe("mail ingest outbox helpers", () => {
       subject: "Receipt",
       threadId: "00000000-0000-4000-8000-000000000004",
     });
-    expect(mailIngestEventForDispatch({ ...event, schemaVersion: 1 })).toEqual({
+    expect(mailMessageIngestedEventSchema.parse({ ...event, schemaVersion: 1 })).toEqual({
       ...event,
       schemaVersion: 1,
       authentication: { dkim: "unknown", dmarc: "unknown", spf: "unknown" },
     });
-    expect(mailIngestEventForDispatch(event)).toBe(event);
+    expect(mailMessageIngestedEventSchema.parse(event)).toEqual(event);
     expect(event).toEqual({
       accountId: "00000000-0000-4000-8000-000000000001",
       authentication: { dkim: "pass", dmarc: "none", spf: "fail" },

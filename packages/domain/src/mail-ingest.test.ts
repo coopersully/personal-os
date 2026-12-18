@@ -128,6 +128,17 @@ describe("parseMailAuthenticationResults", () => {
     ).toBe("fail");
   });
 
+  it("caps result count and aggregate size before any passing result can be used", () => {
+    const pass = "mx.google.com; dmarc=pass header.from=bank.example";
+    const authenticate = (authenticationResults: string[]) =>
+      mailProviderAuthentication("google", { source: "provider", authenticationResults });
+    expect(authenticate([...Array(63).fill(""), pass]).dmarc).toBe("pass");
+    expect(authenticate([...Array(64).fill(""), pass]).dmarc).toBe("unknown");
+    const padding = "x".repeat(65_536);
+    expect(authenticate([padding, "x".repeat(65_536 - pass.length), pass]).dmarc).toBe("pass");
+    expect(authenticate([padding, "x".repeat(65_537 - pass.length), pass]).dmarc).toBe("unknown");
+  });
+
   it("reads Gmail verdicts and the aligned DMARC domain", () => {
     expect(
       parseAttestedResults(
@@ -262,7 +273,10 @@ describe("mailMessageIngestedEventSchema", () => {
       threadId: "00000000-0000-4000-8000-000000000004",
       to: ["me@example.com"],
     };
-    expect(mailMessageIngestedEventSchema.parse(event)).toEqual(event);
+    expect(mailMessageIngestedEventSchema.parse(event)).toEqual({
+      ...event,
+      authentication: { dkim: "unknown", dmarc: "unknown", spf: "unknown" },
+    });
     expect(() => mailMessageIngestedEventSchema.parse({ ...event, extra: true })).toThrow();
   });
 });

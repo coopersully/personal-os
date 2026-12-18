@@ -91,5 +91,13 @@ settable.
       combined domain/API/upkeep-race checkpoint batch 37 passed (36 unrelated upkeep tests skipped).
       The isolated replay rerun passed 3 after test clocks were isolated and explicit integration
       timeouts accommodated shared-host load.
-- [ ] Final boundary/MCP adoption batch and policy-complete verification remain pending.
+- [x] Final boundary/MCP adoption batch: 38 passed, 2 unrelated query cases skipped. Covers
+      anchored recurrence, inclusive 90-day floor, known payday calendar, USD fallback, foreign
+      and reserve pay exclusions, revision/provenance isolation, cleared checkpoint and both
+      explicit owner-zero and genuinely unseeded MCP adoption paths.
+      Command: `RAYON_NUM_THREADS=1 node node_modules/vitest/vitest.mjs run packages/domain/src/finance/person-facts.test.ts apps/api/src/finance/person-facts-service.integration.test.ts apps/api/src/finance-maintenance-person-facts.test.ts integration/workspace-agent/queries.integration.test.ts -t 'inferFinance|person fact|person-fact|Finance person facts|starts durable Finance maintenance|resumed Finance' --maxWorkers=1 --testTimeout=30000 --hookTimeout=60000`.
+- [x] Pinned Biome 2.6.11 checks and generated workspace-agent dictionary refreshed; migration
+      0239 remains byte-for-byte unchanged.
+- [ ] Policy-complete verification remains pending shared-runner admission; focused evidence
+      is not a full verification or production claim.
 - [ ] Independent review and production evidence pending.

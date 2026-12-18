@@ -81,3 +81,11 @@ settable.
 - [ ] Production confirmation: next scheduled upkeep after deploy settles `completed` (or
       `completed_with_questions` only for review questions) with `inferredPersonFacts`, and the two
       confirm questions appear.
+
+## PR #651 — provenance and revision hardening
+
+- [x] Per-item expectedRevision compared atomically under the owner lock before any batch write.
+- [x] Agent judgments remain qualified; forged person attribution and owner overwrite rejected.
+- [x] Unsupported inference withholds amounts and retains monotonic row revisions; manual zero preserved.
+- [ ] Focused tests and full verification pending shared runner admission.
+- [ ] Independent review and production evidence pending.

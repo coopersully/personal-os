@@ -82,7 +82,14 @@ describe("Finance attention client", () => {
       .mockImplementation(async () => Response.json({ facts: [], missing: [], inferred: [] }));
     const api = createApiClient({ baseUrl: "https://example.test", token: "fixture", fetch });
     const input = {
-      facts: [{ fact: "commitments" as const, amountCents: 10_000, basis: "Rent." }],
+      facts: [
+        {
+          fact: "commitments" as const,
+          expectedRevision: null,
+          amountCents: 10_000,
+          basis: "Rent.",
+        },
+      ],
     };
     await api.getFinancePersonFacts();
     await api.setFinancePersonFacts(input);

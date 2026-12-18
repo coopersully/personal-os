@@ -27,7 +27,13 @@ import type { FinancePersonFactQuestions } from "./person-fact-questions.js";
 import { readFinancePlanningDate } from "./posting-day.js";
 
 type Reader = Pick<Database, "select">;
+export const unsupportedFinancePersonFactEvidence = "finance_inference_unsupported";
+export const hasFinancePersonFactValue = (row: { evidence: string[] }) =>
+  !row.evidence.includes(unsupportedFinancePersonFactEvidence);
+
 type PersonFactRow = typeof financePersonFacts.$inferSelect;
+export const isOwnerConfirmedFinancePersonFact = (row: PersonFactRow) =>
+  row.source === "person" && row.recordedBy === "user" && row.recordedById === row.userId;
 
 export async function readFinancePersonFactRows(
   reader: Reader,
@@ -37,8 +43,8 @@ export async function readFinancePersonFactRows(
 }
 
 /**
- * The position's committed and protected inputs from stored person facts. A value the person or
- * an agent set is verified; an inferred default is qualified as `inferred_person_fact`, so it
+ * The position's committed and protected inputs. Only authenticated owner values are verified;
+ * agent and inferred values are qualified as `inferred_person_fact`, so each
  * still feeds spendable and upkeep completes, but budget changes treat it as unqualified.
  */
 export function financePersonFactMoneyFacts(rows: readonly PersonFactRow[]): {
@@ -48,12 +54,16 @@ export function financePersonFactMoneyFacts(rows: readonly PersonFactRow[]): {
   const money = (row: PersonFactRow): FinanceMoneyFact => ({
     cents: row.amountCents,
     currency: "USD",
-    quality: row.source === "inferred" ? "qualified" : "verified",
-    reasons: row.source === "inferred" ? ["inferred_person_fact"] : [],
+    quality: !isOwnerConfirmedFinancePersonFact(row) ? "qualified" : "verified",
+    reasons: !isOwnerConfirmedFinancePersonFact(row) ? ["inferred_person_fact"] : [],
     sources: [{ id: row.id, revision: String(row.revision) }],
   });
-  const commitments = rows.find((row) => row.fact === "commitments");
-  const protection = rows.find((row) => row.fact === "protection_policy");
+  const commitments = rows.find(
+    (row) => row.fact === "commitments" && hasFinancePersonFactValue(row),
+  );
+  const protection = rows.find(
+    (row) => row.fact === "protection_policy" && hasFinancePersonFactValue(row),
+  );
   return {
     ...(commitments ? { committed: money(commitments) } : {}),
     ...(protection ? { protected: money(protection) } : {}),
@@ -61,7 +71,9 @@ export function financePersonFactMoneyFacts(rows: readonly PersonFactRow[]): {
 }
 
 export function missingFinancePersonFacts(rows: readonly PersonFactRow[]): FinancePersonFactId[] {
-  return financePersonFactIds.filter((fact) => !rows.some((row) => row.fact === fact));
+  return financePersonFactIds.filter(
+    (fact) => !rows.some((row) => row.fact === fact && hasFinancePersonFactValue(row)),
+  );
 }
 
 /** `finance_person_facts.basis` holds at most this many characters. */
@@ -97,6 +109,7 @@ export function createFinancePersonFactsService({
       .where(eq(financeIncomeStreams.userId, userId));
     const obligations = await tx
       .select({
+        currencyCode: financeRecurringObligations.sourceCurrencyCode,
         displayName: financeRecurringObligations.displayName,
         kind: financeRecurringObligations.kind,
         status: financeRecurringObligations.status,
@@ -171,13 +184,18 @@ export function createFinancePersonFactsService({
     };
   }
 
-  async function view(userId: string, rows: readonly PersonFactRow[]): Promise<FinancePersonFacts> {
-    const open = questions ? await questions.openQuestionIds(userId) : {};
+  async function view(
+    userId: string,
+    rows: readonly PersonFactRow[],
+    tx?: Parameters<FinancePersonFactQuestions["openQuestionIds"]>[1],
+  ): Promise<FinancePersonFacts> {
+    const open = questions ? await questions.openQuestionIds(userId, tx) : {};
     const facts: FinancePersonFact[] = financePersonFactIds.map((fact) => {
       const row = rows.find((item) => item.fact === fact);
-      if (!row)
+      if (!row || !hasFinancePersonFactValue(row))
         return {
           fact,
+          revision: row?.revision ?? null,
           state: "missing",
           amountCents: null,
           source: null,
@@ -190,9 +208,11 @@ export function createFinancePersonFactsService({
         };
       return {
         fact,
-        state: row.source === "inferred" ? "inferred" : "set",
+        revision: row.revision,
+        state: !isOwnerConfirmedFinancePersonFact(row) ? "inferred" : "set",
         amountCents: row.amountCents,
-        source: row.source,
+        source:
+          row.source === "person" && !isOwnerConfirmedFinancePersonFact(row) ? "agent" : row.source,
         basis: row.basis,
         evidence: row.evidence,
         recordedBy: row.recordedBy,
@@ -230,6 +250,18 @@ export function createFinancePersonFactsService({
         for (const fact of financePersonFactIds) {
           const row = existing.find((item) => item.fact === fact);
           const next = inferred[fact];
+          if (!next) {
+            if (row?.source === "inferred" && hasFinancePersonFactValue(row))
+              await tx
+                .update(financePersonFacts)
+                .set({
+                  evidence: [unsupportedFinancePersonFactEvidence],
+                  revision: sql`${financePersonFacts.revision} + 1`,
+                  updatedAt: at,
+                })
+                .where(eq(financePersonFacts.id, row.id));
+            continue;
+          }
           if (!row) {
             await tx.insert(financePersonFacts).values({
               amountCents: next.amountCents,
@@ -246,6 +278,7 @@ export function createFinancePersonFactsService({
           } else if (
             row.source === "inferred" &&
             (row.amountCents !== next.amountCents ||
+              !hasFinancePersonFactValue(row) ||
               row.basis !== next.basis ||
               !sameEvidence(row.evidence, next.evidence))
           ) {
@@ -266,7 +299,12 @@ export function createFinancePersonFactsService({
       return {
         missing: missingFinancePersonFacts(rows),
         inferred: financePersonFactIds.filter((fact) =>
-          rows.some((row) => row.fact === fact && row.source === "inferred"),
+          rows.some(
+            (row) =>
+              row.fact === fact &&
+              !isOwnerConfirmedFinancePersonFact(row) &&
+              hasFinancePersonFactValue(row),
+          ),
         ),
       };
     },
@@ -276,9 +314,7 @@ export function createFinancePersonFactsService({
     },
 
     /**
-     * Set or confirm facts. The signed-in owner records `person`; an agent records `person` only
-     * with the person's own words, otherwise `agent` with its basis. Setting a fact resolves its
-     * open Finance question.
+     * Owner writes confirm facts. Agent writes remain estimates and cannot replace owner facts.
      */
     async set(
       principal: Principal,
@@ -287,29 +323,32 @@ export function createFinancePersonFactsService({
       const at = now();
       const userId = principal.userId;
       for (const item of input.facts) {
-        if (principal.actorType === "user" && item.statedByPerson)
+        if (item.statedByPerson)
           throw new AppError(
             "invalid_request",
-            "statedByPerson is for an agent recording what the person said.",
+            "Person attribution requires the authenticated owner's confirmation.",
           );
-        if (principal.actorType === "agent" && !item.statedByPerson && !item.basis)
-          throw new AppError(
-            "invalid_request",
-            "Give a basis for a fact the person did not state, or pass statedByPerson.",
-          );
+        if (principal.actorType === "agent" && !item.basis)
+          throw new AppError("invalid_request", "Give a basis for an agent estimate.");
       }
-      const rows = await db.transaction(async (tx) => {
+      return db.transaction(async (tx) => {
         await lock(tx, userId);
+        const existing = await readFinancePersonFactRows(tx, userId);
         for (const item of input.facts) {
-          const source: "person" | "agent" =
-            principal.actorType === "user" || item.statedByPerson ? "person" : "agent";
-          const said = item.statedByPerson
-            ? `The person said: "${item.statedByPerson.statement}"`
-            : null;
-          // The person's words are kept whole; only the agent's optional basis is shortened.
-          const room = maxBasisLength - (said ? [...said].length + 1 : 0);
-          const agentBasis = item.basis ? [...item.basis].slice(0, Math.max(0, room)).join("") : "";
-          const basis = [agentBasis, said].filter(Boolean).join(" ") || "Set by you in nohmi.";
+          const row = existing.find((row) => row.fact === item.fact);
+          if ((row?.revision ?? null) !== item.expectedRevision)
+            throw new AppError("conflict", "Finance fact changed. Read it again before updating.");
+          if (principal.actorType === "agent" && row?.source === "person")
+            throw new AppError(
+              "forbidden",
+              "An agent cannot overwrite an owner-confirmed Finance fact.",
+            );
+        }
+        for (const item of input.facts) {
+          const source: "person" | "agent" = principal.actorType === "user" ? "person" : "agent";
+          const basis = item.basis
+            ? [...item.basis].slice(0, maxBasisLength).join("")
+            : "Set by you in nohmi.";
           const values = {
             amountCents: item.amountCents,
             basis,
@@ -317,7 +356,7 @@ export function createFinancePersonFactsService({
             recordedBy: principal.actorType,
             recordedById: principal.actorId,
             source,
-            statedAt: item.statedByPerson ? new Date(item.statedByPerson.statedAt) : null,
+            statedAt: null,
             updatedAt: at,
           };
           await tx
@@ -328,11 +367,10 @@ export function createFinancePersonFactsService({
               set: { ...values, revision: sql`${financePersonFacts.revision} + 1` },
             });
         }
-        return readFinancePersonFactRows(tx, userId);
+        const rows = await readFinancePersonFactRows(tx, userId);
+        if (questions) await questions.raise(userId, missingFinancePersonFacts(rows), tx);
+        return view(userId, rows, tx);
       });
-      // The questions reconcile against the fact rows current when they run, not these rows.
-      if (questions) await questions.raise(userId, missingFinancePersonFacts(rows));
-      return view(userId, rows);
     },
   };
 }

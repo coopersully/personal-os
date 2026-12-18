@@ -126,6 +126,7 @@ describe("Finance attention MCP authority", () => {
           {
             fact: "commitments",
             amountCents: 120_000,
+            expectedRevision: null,
             statedByPerson: {
               statement: "Hold $1,200 for rent.",
               statedAt: "2026-12-18T09:00:00Z",

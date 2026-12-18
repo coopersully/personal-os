@@ -112,6 +112,7 @@ describe.sequential("Finance person facts", () => {
       kind: "bill" | "subscription" | "savings" = "bill",
     ) => ({
       userId,
+      sourceCurrencyCode: "USD",
       merchant: displayName,
       displayName,
       kind,
@@ -192,7 +193,11 @@ describe.sequential("Finance person facts", () => {
     });
     expect(read.facts[0]?.basis).toContain("before the next payday on 2026-12-18");
     // One month of fixed outflows is $1,650; the 10th-percentile balance is $500.
-    expect(read.facts[1]).toMatchObject({ fact: "protection_policy", amountCents: 50_000 });
+    expect(read.facts[1]).toMatchObject({
+      fact: "protection_policy",
+      expectedRevision: null,
+      amountCents: 50_000,
+    });
     expect(read.facts[1]?.basis).toContain("the lower of");
 
     const after = await position.readPosition(userId, scope);
@@ -235,6 +240,7 @@ describe.sequential("Finance person facts", () => {
     // A new bill refreshes the inferred commitments in place.
     await database.db.insert(financeRecurringObligations).values({
       userId,
+      sourceCurrencyCode: "USD",
       merchant: "Water",
       displayName: "Water",
       kind: "bill",
@@ -282,7 +288,9 @@ describe.sequential("Finance person facts", () => {
     const answer = await app.request("/v1/finances/person-facts", {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ facts: [{ fact: "protection_policy", amountCents: 80_000 }] }),
+      body: JSON.stringify({
+        facts: [{ fact: "protection_policy", expectedRevision: 1, amountCents: 80_000 }],
+      }),
     });
     expect(answer.status).toBe(200);
     expect(answer.headers.get("cache-control")).toBe("no-store");
@@ -313,7 +321,9 @@ describe.sequential("Finance person facts", () => {
     const denied = await app.request("/v1/finances/person-facts", {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ facts: [{ fact: "commitments", amountCents: 1 }] }),
+      body: JSON.stringify({
+        facts: [{ fact: "commitments", expectedRevision: null, amountCents: 1 }],
+      }),
     });
     expect(denied.status).toBe(403);
   });
@@ -340,30 +350,118 @@ describe.sequential("Finance person facts", () => {
     expect((await facts.read(userId)).facts[1]).toMatchObject({ amountCents: 50_000 });
   });
 
-  it("keeps the person's whole statement and shortens only the agent's basis", async () => {
+  it("rejects forged person attribution and preserves manual zero against fresh agents", async () => {
+    const { userId } = await owner();
+    const { facts, position } = services();
+    const agent: Principal = { actorId: "agent", actorType: "agent", scopes: new Set(), userId };
+    await expect(
+      facts.set(agent, {
+        facts: [
+          {
+            fact: "commitments",
+            expectedRevision: null,
+            amountCents: 10,
+            statedByPerson: { statement: "I said ten", statedAt: at.toISOString() },
+          },
+        ],
+      }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    await facts.set(
+      { ...agent, actorType: "user", actorId: userId },
+      { facts: [{ fact: "commitments", expectedRevision: null, amountCents: 0 }] },
+    );
+    await expect(
+      facts.set(agent, {
+        facts: [{ fact: "commitments", expectedRevision: 1, amountCents: 10, basis: "guess" }],
+      }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    expect((await facts.read(userId)).facts[0]).toMatchObject({
+      amountCents: 0,
+      source: "person",
+      revision: 1,
+    });
+    expect((await position.readPosition(userId, scope)).committed).toMatchObject({
+      cents: 0,
+      quality: "verified",
+    });
+  });
+
+  it("withholds obsolete inference without resetting revision and distrusts legacy attribution", async () => {
+    const { userId, accountId } = await owner();
+    await seed(userId, accountId);
+    const { facts, position } = services();
+    await facts.inferMissing(userId);
+    await database.db
+      .delete(financeRecurringObligations)
+      .where(eq(financeRecurringObligations.userId, userId));
+    await database.db
+      .delete(financeBalanceSnapshots)
+      .where(eq(financeBalanceSnapshots.userId, userId));
+    await facts.inferMissing(userId);
+    expect((await facts.read(userId)).facts[0]).toMatchObject({
+      state: "missing",
+      amountCents: null,
+      revision: 2,
+    });
+    await facts.inferMissing(userId);
+    expect((await facts.read(userId)).facts[0]?.revision).toBe(2);
+    await database.db
+      .update(financePersonFacts)
+      .set({
+        source: "person",
+        recordedBy: "agent",
+        recordedById: "legacy-agent",
+        evidence: [],
+        amountCents: 10,
+      })
+      .where(eq(financePersonFacts.userId, userId));
+    expect((await facts.read(userId)).facts[0]).toMatchObject({
+      source: "agent",
+      state: "inferred",
+    });
+    expect((await position.readPosition(userId, scope)).committed.quality).toBe("qualified");
+  });
+
+  it("serializes concurrent creation and rejects the whole stale batch", async () => {
     const { userId } = await owner();
     const { facts } = services();
-    const agent: Principal = {
-      actorId: "agent-3",
-      actorType: "agent",
-      scopes: new Set<AccessScope>(),
-      userId,
-    };
-    const statement = `${"s".repeat(999)}!`;
-    const result = await facts.set(agent, {
-      facts: [
-        {
-          fact: "commitments",
-          amountCents: 10_000,
-          basis: "b".repeat(1_000),
-          statedByPerson: { statement, statedAt: at.toISOString() },
-        },
-      ],
+    const principal: Principal = { actorId: userId, actorType: "user", scopes: new Set(), userId };
+    const results = await Promise.allSettled(
+      [10, 20].map((amountCents) =>
+        facts.set(principal, {
+          facts: [{ fact: "commitments", amountCents, expectedRevision: null }],
+        }),
+      ),
+    );
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
+    await expect(
+      facts.set(principal, {
+        facts: [
+          { fact: "protection_policy", amountCents: 30, expectedRevision: null },
+          { fact: "commitments", amountCents: 40, expectedRevision: null },
+        ],
+      }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect((await facts.read(userId)).facts[1]).toMatchObject({ state: "missing", revision: null });
+  });
+
+  it("keeps agent judgment qualified and an unanswered confirmation question", async () => {
+    const { userId } = await owner();
+    const { facts, position } = services();
+    await facts.set(
+      { actorId: "agent", actorType: "agent", scopes: new Set(), userId },
+      {
+        facts: [
+          { fact: "commitments", amountCents: 0, expectedRevision: null, basis: "estimated" },
+        ],
+      },
+    );
+    expect((await position.readPosition(userId, scope)).committed).toMatchObject({
+      cents: 0,
+      quality: "qualified",
     });
-    const basis = result.facts[0]?.basis ?? "";
-    expect(basis.length).toBe(2_000);
-    expect(basis.endsWith(`The person said: "${statement}"`)).toBe(true);
-    expect(basis.startsWith("b")).toBe(true);
+    expect(await openQuestions(userId)).toHaveLength(2);
   });
 
   it("reconciles questions against current facts, not a stale missing list", async () => {
@@ -375,7 +473,9 @@ describe.sequential("Finance person facts", () => {
       scopes: new Set<AccessScope>(),
       userId,
     };
-    await facts.set(principal, { facts: [{ fact: "protection_policy", amountCents: 1_000 }] });
+    await facts.set(principal, {
+      facts: [{ fact: "protection_policy", expectedRevision: null, amountCents: 1_000 }],
+    });
     // A caller that looked before the floor was set still lists it missing.
     const raised = await questions.raise(userId, ["commitments", "protection_policy"]);
     expect(raised).toMatchObject({ missing: ["commitments"], inferred: [], resolved: 0 });
@@ -395,7 +495,9 @@ describe.sequential("Finance person facts", () => {
       userId,
     };
     await expect(
-      facts.set(agent, { facts: [{ fact: "commitments", amountCents: 10_000 }] }),
+      facts.set(agent, {
+        facts: [{ fact: "commitments", expectedRevision: null, amountCents: 10_000 }],
+      }),
     ).rejects.toMatchObject({ code: "invalid_request" });
     const owned: Principal = { ...agent, actorId: userId, actorType: "user" };
     await expect(
@@ -403,17 +505,18 @@ describe.sequential("Finance person facts", () => {
         facts: [
           {
             fact: "commitments",
+            expectedRevision: null,
             amountCents: 10_000,
             statedByPerson: { statement: "ten", statedAt: at.toISOString() },
           },
         ],
       }),
     ).rejects.toMatchObject({ code: "invalid_request" });
-    // With nothing to infer from, both facts are still filled (zero) and stay open questions.
+    // With no evidence, both amounts remain unavailable.
     await expect(facts.inferMissing(userId)).resolves.toEqual({
-      inferred: ["commitments", "protection_policy"],
-      missing: [],
+      inferred: [],
+      missing: ["commitments", "protection_policy"],
     });
-    expect((await facts.read(userId)).facts.map((fact) => fact.amountCents)).toEqual([0, 0]);
+    expect((await facts.read(userId)).facts.map((fact) => fact.amountCents)).toEqual([null, null]);
   });
 });

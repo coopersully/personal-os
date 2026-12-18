@@ -748,13 +748,13 @@ nobody has set with nohmi's estimate (rules in `docs/engineering/finance-positio
 completes on it, and keeps one "confirm or correct" Finance question per inferred fact.
 
 `set_finance_person_facts` (`finances:read` and `finances:write`, `PUT /v1/finances/person-facts`)
-sets or confirms one or both facts in whole cents. It is a plain owner setting, so it has no
-preview; setting the fact again changes it. When the person told the agent the amount or confirmed
-the estimate, the agent passes `statedByPerson` with their words and when they said them: the fact
-is stored as `person`, with the agent as recorder. Otherwise the agent must give `basis` and the
-fact is stored as `agent`. The signed-in owner's own request stores `person`. Setting a fact
-resolves its open Finance question; the response lists both facts and anything still missing or
-inferred. Inference never overwrites a `person` or `agent` value.
+sets one or both facts in whole cents. Read first and supply each item's `expectedRevision`
+(`null` only when absent). Stale batches fail atomically with conflict. Agent requests require
+`basis`, remain qualified estimates and keep confirm-or-correct questions open. They cannot
+overwrite an owner-confirmed value. `statedByPerson` is rejected: quoted text does not authenticate
+owner intent. Only an authenticated owner write stores `person` and resolves the question.
+Responses expose per-fact `revision`; unsupported estimates withhold the amount while retaining
+the revision. Missing evidence never manufactures a zero; explicitly supplied zero is preserved.
 
 ## Receipt-aware Finance review
 

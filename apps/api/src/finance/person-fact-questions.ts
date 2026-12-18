@@ -113,13 +113,20 @@ export function createFinancePersonFactQuestions({ db, now }: { db: Database; no
           .from(financePersonFacts)
           .where(eq(financePersonFacts.userId, userId));
         const stillMissing = financePersonFactIds.filter(
-          (fact) => missing.includes(fact) && !factRows.some((row) => row.fact === fact && !row.evidence.includes("finance_inference_unsupported")),
+          (fact) =>
+            missing.includes(fact) &&
+            !factRows.some(
+              (row) => row.fact === fact && !row.evidence.includes("finance_inference_unsupported"),
+            ),
         );
         // A fact that is only inferred keeps its question open so the person can confirm or
         // correct nohmi's estimate; it never blocks upkeep.
         const inferred = new Map(
           factRows
-            .filter((row) => row.source !== "person" && !row.evidence.includes("finance_inference_unsupported"))
+            .filter(
+              (row) =>
+                row.source !== "person" && !row.evidence.includes("finance_inference_unsupported"),
+            )
             .map((row) => [row.fact, inferredCopy(row.fact, row.amountCents, row.basis)]),
         );
         const wanted = financePersonFactIds.filter(
@@ -151,12 +158,25 @@ export function createFinancePersonFactQuestions({ db, now }: { db: Database; no
           const text = inferred.get(fact) ?? copy[fact];
           const existing = byRemoteId.get(source.remoteId ?? "");
           let id = existing;
-          const latest = [...history].reverse().find((row) => row.source?.remoteId === source.remoteId);
+          const latest = [...history]
+            .reverse()
+            .find((row) => row.source?.remoteId === source.remoteId);
           const unchanged = latest?.title === text.title && latest?.summary === text.summary;
           // Keep the original deadline through replays; only materially changed evidence reopens.
-          const expired = latest && (latest.expiresAt?.getTime() ?? latest.createdAt.getTime() + 14 * 86400000) <= now().getTime();
+          const expired =
+            latest &&
+            (latest.expiresAt?.getTime() ?? latest.createdAt.getTime() + 14 * 86400000) <=
+              now().getTime();
           if (unchanged && (expired || latest.status !== "open")) {
-            if (existing) await tx.update(attentionItems).set({ status: "resolved", updatedAt: now(), version: sql`${attentionItems.version} + 1` }).where(and(eq(attentionItems.userId, userId), eq(attentionItems.id, existing)));
+            if (existing)
+              await tx
+                .update(attentionItems)
+                .set({
+                  status: "resolved",
+                  updatedAt: now(),
+                  version: sql`${attentionItems.version} + 1`,
+                })
+                .where(and(eq(attentionItems.userId, userId), eq(attentionItems.id, existing)));
             continue;
           }
           if (existing) {
@@ -211,7 +231,10 @@ export function createFinancePersonFactQuestions({ db, now }: { db: Database; no
     },
 
     /** The open question for each fact, if any. */
-    async openQuestionIds(userId: string, transaction?: Transaction): Promise<Partial<Record<FinancePersonFactId, string>>> {
+    async openQuestionIds(
+      userId: string,
+      transaction?: Transaction,
+    ): Promise<Partial<Record<FinancePersonFactId, string>>> {
       const rows = await (transaction ?? db)
         .select({ id: attentionItems.id, source: attentionItems.source })
         .from(attentionItems)

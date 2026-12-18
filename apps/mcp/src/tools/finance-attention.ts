@@ -64,7 +64,7 @@ export function registerFinanceAttentionTools(server: McpServer, api: PersonalOs
     {
       title: "Set commitments or protection floor",
       description:
-        "Set or confirm one or both owner-only Finance position inputs in whole cents: commitments (what to hold for bills before the next payday) and protection_policy (the cash floor to keep untouched). To confirm nohmi's estimate, pass its amountCents. When the person told you the amount or confirmed it, pass statedByPerson with their words and when they said it: the fact is recorded as source person, with you as recorder. Otherwise give basis; it is recorded as source agent. Setting a fact resolves its open Finance question; set it again to change it. Returns both facts and every fact still missing or inferred. Requires finances:read and finances:write.",
+        "Set one or both Finance position inputs in cents. Read current facts first and supply expectedRevision per item (null only for absent rows). Stale batches fail atomically. Agent writes require basis, remain qualified estimates and keep confirmation questions open. Agent writes cannot overwrite owner-confirmed facts. statedByPerson is rejected; only authenticated owner requests confirm facts. Returns both facts with current revisions. Requires finances:read and finances:write.",
       inputSchema: setFinancePersonFactsInputSchema,
     },
     async (input) => apiResult(() => api.setFinancePersonFacts(input)),

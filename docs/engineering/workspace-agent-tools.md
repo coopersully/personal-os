@@ -21240,7 +21240,7 @@ Set one complete monthly budget plan with its assumptions and rationale. nohmi r
 
 ## set_finance_person_facts
 
-Set or confirm one or both owner-only Finance position inputs in whole cents: commitments (what to hold for bills before the next payday) and protection_policy (the cash floor to keep untouched). To confirm nohmi's estimate, pass its amountCents. When the person told you the amount or confirmed it, pass statedByPerson with their words and when they said it: the fact is recorded as source person, with you as recorder. Otherwise give basis; it is recorded as source agent. Setting a fact resolves its open Finance question; set it again to change it. Returns both facts and every fact still missing or inferred. Requires finances:read and finances:write.
+Set one or both Finance position inputs in cents. Read current facts first and supply expectedRevision per item (null only for absent rows). Stale batches fail atomically. Agent writes require basis, remain qualified estimates and keep confirmation questions open. Agent writes cannot overwrite owner-confirmed facts. statedByPerson is rejected; only authenticated owner requests confirm facts. Returns both facts with current revisions. Requires finances:read and finances:write.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:read, finances:write.
@@ -21263,6 +21263,18 @@ Set or confirm one or both owner-only Finance position inputs in whole cents: co
             "enum": [
               "commitments",
               "protection_policy"
+            ]
+          },
+          "expectedRevision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "amountCents": {
@@ -21298,6 +21310,7 @@ Set or confirm one or both owner-only Finance position inputs in whole cents: co
         },
         "required": [
           "fact",
+          "expectedRevision",
           "amountCents"
         ],
         "additionalProperties": false

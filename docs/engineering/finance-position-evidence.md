@@ -89,7 +89,7 @@ Commitment and protection completeness are not established by an empty recurring
 a stated reserve target, or a missing record. They come only from `finance_person_facts` (one row
 per owner and fact, migration 0239). Each row records `source` (`person`, `agent` or `inferred`),
 `basis`, `evidence`, the recorder and `updatedAt`. `personFactInputs` reads it inside the position
-transaction: a `person` or `agent` value is a verified fact; an `inferred` value is qualified with
+transaction: only a `person` value is verified; `agent` and `inferred` values are qualified with
 `inferred_person_fact`. Each fact's single source reference is its row ID and revision, so a
 changed value changes the position revision. Without a row the producer returns
 `missing_commitments` or `missing_protection_policy` with null cents.
@@ -116,7 +116,7 @@ stores and refreshes before every upkeep preflight:
   10th-percentile (nearest rank) end-of-day owned balance of the spending accounts over the last
   90 days. Each account's last balance carries forward across days without a sync, and balance
   history needs at least 14 days to count. With one signal it uses that one; with neither the
-  floor is zero. It is rounded down to whole dollars and never negative. The rule keeps a month of
+  floor is unavailable. It is rounded down to whole dollars and never negative. The rule keeps a month of
   fixed costs protected but never asks the person to hold more than they actually kept on hand nine
   days in ten, so an estimate cannot turn every day into a shortfall.
 
@@ -126,7 +126,7 @@ revision alone so repeated runs keep the same position revision.
 Maintenance treats `missing_commitments` and `missing_protection_policy` as owner-only facts, not
 broken evidence (`classifyFinancePositionGaps`); `inferred_person_fact` is a qualification, never a
 gap. Preflight first calls `inferMissing`, then `readMissingPersonFacts`, the cheap read of the same
-table that feeds the position. With inference wired, nothing is missing: the run reads the
+table that feeds the position. When supported estimates exist, the run reads the
 position, evaluates budgets and completes, keeps one open "confirm or correct" Finance question per
 inferred fact, and records `inferredPersonFacts` (fact ids and question ids) on its preflight step
 and settled result. When a fact is still missing (inference not composed), maintenance raises or reuses one Finance question per fact, records the skip on the

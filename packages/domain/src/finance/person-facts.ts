@@ -22,6 +22,7 @@ export const financePersonFactAmountSchema = z.number().int().min(0).max(maxFact
 export const financePersonFactSchema = z
   .object({
     fact: financePersonFactIdSchema,
+    revision: z.number().int().positive().nullable(),
     /** `missing` has no amount; every other state carries the value upkeep uses. */
     state: z.enum(["set", "inferred", "missing"]),
     amountCents: financePersonFactAmountSchema.nullable(),
@@ -56,12 +57,12 @@ export type FinancePersonFacts = z.infer<typeof financePersonFactsSchema>;
 export const setFinancePersonFactInputSchema = z
   .object({
     fact: financePersonFactIdSchema,
+    expectedRevision: z.number().int().positive().nullable(),
     amountCents: financePersonFactAmountSchema,
     /** Why this amount. Required from an agent acting on its own judgment. */
     basis: z.string().trim().min(1).max(1_000).optional(),
     /**
-     * The person's own words when they told the agent the amount (or confirmed nohmi's estimate).
-     * Records the fact as `person`, with the agent as the recorder. Omit to record it as `agent`.
+     * Deprecated attribution input. Rejected by the service: text cannot authenticate owner intent.
      */
     statedByPerson: z
       .object({
@@ -100,6 +101,7 @@ export type FinancePersonFactInferenceInput = {
     nextExpectedDate: string | null;
   }[];
   obligations: readonly {
+    currencyCode?: string | null;
     displayName: string;
     kind: string;
     status: string;
@@ -199,7 +201,21 @@ function nextPayAfter(nextExpectedDate: string, cadence: string, today: string):
  */
 export function inferFinanceCommitments(
   input: FinancePersonFactInferenceInput,
-): FinancePersonFactInference {
+): FinancePersonFactInference | null {
+  if (
+    input.obligations.some(
+      (row) =>
+        row.status === "active" && row.currencyCode !== undefined && row.currencyCode !== "USD",
+    )
+  )
+    return null;
+  if (
+    !input.obligations.some(
+      (row) =>
+        row.status === "active" && row.nextExpectedDate !== null && row.cadence !== "irregular",
+    )
+  )
+    return null;
   const payday = input.incomeStreams
     .filter(
       (row) =>
@@ -242,14 +258,17 @@ export function inferFinanceCommitments(
  * bills and subscriptions) and the 10th-percentile end-of-day spending balance over the last 90
  * days. The floor covers a month of fixed costs, but never asks the person to keep more than they
  * have actually kept on hand nine days in ten, so an estimate can't turn every day into an alarm.
- * With only one of the two signals, that one is used; with neither, the floor is zero.
+ * With only one of the two signals, that one is used; with neither, the floor is unavailable.
  * Rounded down to whole dollars and never negative.
  */
 export function inferFinanceProtectionFloor(
   input: FinancePersonFactInferenceInput,
-): FinancePersonFactInference {
+): FinancePersonFactInference | null {
   const fixed = input.obligations.filter(
-    (row) => row.status === "active" && fixedOutflowKinds.has(row.kind),
+    (row) =>
+      row.status === "active" &&
+      fixedOutflowKinds.has(row.kind) &&
+      (row.currencyCode === undefined || row.currencyCode === "USD"),
   );
   let monthlyFixed: number | null = null;
   for (const row of fixed) {
@@ -280,7 +299,8 @@ export function inferFinanceProtectionFloor(
     lowBalance = sorted[rank - 1] ?? null;
   }
   const candidates = [monthlyFixed, lowBalance].filter((value): value is number => value !== null);
-  const raw = candidates.length ? Math.min(...candidates) : 0;
+  if (!candidates.length) return null;
+  const raw = Math.min(...candidates);
   const amountCents = Math.max(0, Math.floor(raw / 100) * 100);
   const parts: string[] = [];
   if (monthlyFixed !== null)
@@ -311,7 +331,7 @@ export function inferFinanceProtectionFloor(
 
 export function inferFinancePersonFacts(
   input: FinancePersonFactInferenceInput,
-): Record<FinancePersonFactId, FinancePersonFactInference> {
+): Record<FinancePersonFactId, FinancePersonFactInference | null> {
   return {
     commitments: inferFinanceCommitments(input),
     protection_policy: inferFinanceProtectionFloor(input),

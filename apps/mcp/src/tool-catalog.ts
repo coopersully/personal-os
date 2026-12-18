@@ -297,8 +297,7 @@ export const personalOsToolCatalog = {
   get_finance_attention: read("finances", ["finances:read"]),
   get_finance_glance: read("finances", ["finances:read"]),
   get_finance_person_facts: read("finances", ["finances:read"]),
-  // A plain, re-settable owner setting: no preview. A value the person stated is recorded with
-  // their words; anything else is labeled as the agent's own.
+  // Revision-checked estimates; only authenticated owner writes confirm a fact.
   set_finance_person_facts: write("finances", ["finances:read", "finances:write"], {
     idempotent: true,
     policy: "approved_rule",

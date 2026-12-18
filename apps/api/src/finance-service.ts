@@ -4295,16 +4295,14 @@ export function createFinanceService({
       // A retained inferred alias can keep its key when a withdrawn peer owns the
       // canonical key. Recover only one compatible, previously observed alias when
       // provider identity disappears; ambiguous/conflicting peers stay untouched.
-      const withdrawnKey = !lastRow?.merchantId
-        ? knownObligations.find(
-            (row) =>
-              row.accountId === lastRow?.accountId &&
-              row.merchant === merchant &&
-              !row.anchorTransactionId &&
-              row.source === "inferred" &&
-              row.status === "cancelled",
-          )
-        : undefined;
+      const withdrawnKey = knownObligations.find(
+        (row) =>
+          row.accountId === lastRow?.accountId &&
+          row.merchant === merchant &&
+          !row.anchorTransactionId &&
+          row.source === "inferred" &&
+          row.status === "cancelled",
+      );
       const potentialAliasPeers =
         withdrawnKey && lastRow
           ? knownObligations.filter(
@@ -4314,14 +4312,15 @@ export function createFinanceService({
                 row.source === "inferred" &&
                 row.status !== "cancelled" &&
                 row.lastObservedDate &&
-                row.merchantId &&
                 normalizedMerchant(row.displayName) === merchant,
             )
           : [];
       if (
         potentialAliasPeers.length > 1 ||
         (potentialAliasPeers[0] &&
-          (potentialAliasPeers[0].cadence !== cadence.cadence ||
+          (!potentialAliasPeers[0].merchantId ||
+            (lastRow?.merchantId && potentialAliasPeers[0].merchantId !== lastRow.merchantId) ||
+            potentialAliasPeers[0].cadence !== cadence.cadence ||
             !lastRow ||
             Math.abs(potentialAliasPeers[0].expectedAmount - lastRow.amount) >
               potentialAliasPeers[0].amountTolerance ||

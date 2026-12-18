@@ -2330,6 +2330,7 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       anchored: false,
       sole: false,
       subscription: false,
+      merged: false,
     },
     {
       source: "inferred" as const,
@@ -2337,6 +2338,7 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       anchored: false,
       sole: false,
       subscription: false,
+      merged: false,
     },
     {
       source: "inferred" as const,
@@ -2344,6 +2346,7 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       anchored: true,
       sole: false,
       subscription: false,
+      merged: false,
     },
     {
       source: "user" as const,
@@ -2351,6 +2354,7 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       anchored: false,
       sole: false,
       subscription: false,
+      merged: false,
     },
     {
       source: "user" as const,
@@ -2358,6 +2362,7 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       anchored: false,
       sole: false,
       subscription: false,
+      merged: false,
     },
     {
       source: "inferred" as const,
@@ -2365,6 +2370,7 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       anchored: false,
       sole: true,
       subscription: false,
+      merged: false,
     },
     {
       source: "inferred" as const,
@@ -2372,10 +2378,19 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       anchored: false,
       sole: false,
       subscription: true,
+      merged: false,
+    },
+    {
+      source: "inferred" as const,
+      status: "needs_review" as const,
+      anchored: false,
+      sole: false,
+      subscription: true,
+      merged: true,
     },
   ])(
-    "withdraws repeated or everyday inferred bills during attributed maintenance ($source/$status, anchored=$anchored, sole=$sole)",
-    async ({ source, status, anchored, sole, subscription }) => {
+    "withdraws repeated or everyday inferred bills during attributed maintenance ($source/$status, anchored=$anchored, sole=$sole, subscription=$subscription, merged=$merged)",
+    async ({ source, status, anchored, sole, subscription, merged }) => {
       const { account, create, ownerId, service } = await seedLedger("Withdrawn bills");
       const months = ["2026-03-05", "2026-04-05", "2026-05-05", "2026-06-05"];
       let gym: Awaited<ReturnType<typeof create>> | undefined;
@@ -2495,6 +2510,39 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
           ),
         );
       if (!otherMerchant?.merchantId) throw new Error("Distinct merchant fixture missing");
+      if (merged) {
+        if (!gymRow?.merchantId) throw new Error("Merge source fixture missing");
+        await service.mergeMerchants(
+          {
+            sourceMerchantId: gymRow.merchantId,
+            targetMerchantId: otherMerchant.merchantId,
+            rationale: "Combine attributed merchant records",
+          },
+          { principal: userPrincipal(ownerId), requestId: `merge:${ownerId}` },
+        );
+        const [mergedAlias] = await database.db
+          .select({ merchantId: financeRecurringObligations.merchantId })
+          .from(financeRecurringObligations)
+          .where(eq(financeRecurringObligations.id, alias.id));
+        expect(mergedAlias?.merchantId).toBeNull();
+        for (const phase of ["merged", "merged-replay"]) {
+          await service.refreshCashflowForUser(
+            ownerId,
+            { type: "all_outstanding" },
+            {
+              ...maintenanceContext,
+              maintenance: {
+                ...maintenanceContext.maintenance,
+                idempotencyKey: `finances:rules:v1:withdrawn:${phase}`,
+              },
+            },
+          );
+          expect(await readObligations()).toEqual(obligations);
+          expect((await readObligations()).filter((row) => row.status === "active")).toHaveLength(
+            1,
+          );
+        }
+      }
       if (sole || (aliasRetained && !anchored))
         await database.db
           .update(financeTransactions)
@@ -2516,7 +2564,7 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       expect(await readObligations()).toEqual(obligations);
       if (subscription)
         expect(obligations.filter((row) => row.status === "active")).toHaveLength(1);
-      if (subscription) {
+      if (subscription && !merged) {
         const [template] = await database.db
           .select()
           .from(financeTransactions)

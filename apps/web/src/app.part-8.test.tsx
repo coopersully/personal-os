@@ -1182,58 +1182,58 @@ describe("Personal OS web app", () => {
       screen.queryByRole("navigation", { name: "Workspace sections" }),
     ).not.toBeInTheDocument();
   });
-  it.each([
-    "login",
-    "recovery",
-  ] as const)("explains domain-invalid email on the %s form and clears the correction after editing", async (mode) => {
-    mocks.getMe.mockRejectedValueOnce(new Error("unauthorized"));
-    const browser = userEvent.setup();
-    setup();
-    await screen.findByRole("heading", { name: "Login" });
-    if (mode === "recovery") {
-      await browser.click(screen.getByRole("button", { name: "Forgot?" }));
-      mocks.requestPasswordReset.mockRejectedValueOnce(new Error("private recovery error"));
-    } else {
-      await browser.type(screen.getByLabelText("Password"), "LocalTestOnly123!");
-    }
-    const email = screen.getByLabelText("Email");
-    await browser.type(email, "sam@localhost");
-    expect((email as HTMLInputElement).validity.valid).toBe(true);
-    const submit = screen.getByRole("button", {
-      name: mode === "login" ? "Log in" : "Send reset link",
-    });
-    await browser.click(submit);
-    expect(email).toHaveAttribute("aria-invalid", "true");
-    expect(email).toHaveAccessibleDescription(
-      "Enter an email address in the format name@example.com.",
-    );
-    expect(email).toHaveFocus();
-    expect(mocks.login).not.toHaveBeenCalled();
-    expect(mocks.requestPasswordReset).not.toHaveBeenCalled();
-
-    await browser.clear(email);
-    await browser.type(email, "sam@example.com");
-    expect(email).not.toHaveAttribute("aria-invalid", "true");
-    await browser.click(submit);
-    if (mode === "recovery") {
-      expect(
-        await screen.findByText(/Couldn’t confirm whether we could send a password reset link/),
-      ).toBeInTheDocument();
-      expect(email).toHaveValue("sam@example.com");
-      expect(screen.queryByText("private recovery error")).not.toBeInTheDocument();
+  it.each(["login", "recovery"] as const)(
+    "explains domain-invalid email on the %s form and clears the correction after editing",
+    async (mode) => {
+      mocks.getMe.mockRejectedValueOnce(new Error("unauthorized"));
+      const browser = userEvent.setup();
+      setup();
+      await screen.findByRole("heading", { name: "Login" });
+      if (mode === "recovery") {
+        await browser.click(screen.getByRole("button", { name: "Forgot?" }));
+        mocks.requestPasswordReset.mockRejectedValueOnce(new Error("private recovery error"));
+      } else {
+        await browser.type(screen.getByLabelText("Password"), "LocalTestOnly123!");
+      }
+      const email = screen.getByLabelText("Email");
+      await browser.type(email, "sam@localhost");
+      expect((email as HTMLInputElement).validity.valid).toBe(true);
+      const submit = screen.getByRole("button", {
+        name: mode === "login" ? "Log in" : "Send reset link",
+      });
       await browser.click(submit);
-      await findToast(/password-reset link is on its way/);
-      expectNoInlineResult(/password-reset link is on its way/);
-      expect(mocks.requestPasswordReset).toHaveBeenCalledTimes(2);
-    } else {
-      await waitFor(() =>
-        expect(mocks.login).toHaveBeenCalledWith({
-          email: "sam@example.com",
-          password: "LocalTestOnly123!",
-        }),
+      expect(email).toHaveAttribute("aria-invalid", "true");
+      expect(email).toHaveAccessibleDescription(
+        "Enter an email address in the format name@example.com.",
       );
-    }
-  });
+      expect(email).toHaveFocus();
+      expect(mocks.login).not.toHaveBeenCalled();
+      expect(mocks.requestPasswordReset).not.toHaveBeenCalled();
+
+      await browser.clear(email);
+      await browser.type(email, "sam@example.com");
+      expect(email).not.toHaveAttribute("aria-invalid", "true");
+      await browser.click(submit);
+      if (mode === "recovery") {
+        expect(
+          await screen.findByText(/Couldn’t confirm whether we could send a password reset link/),
+        ).toBeInTheDocument();
+        expect(email).toHaveValue("sam@example.com");
+        expect(screen.queryByText("private recovery error")).not.toBeInTheDocument();
+        await browser.click(submit);
+        await findToast(/password-reset link is on its way/);
+        expectNoInlineResult(/password-reset link is on its way/);
+        expect(mocks.requestPasswordReset).toHaveBeenCalledTimes(2);
+      } else {
+        await waitFor(() =>
+          expect(mocks.login).toHaveBeenCalledWith({
+            email: "sam@example.com",
+            password: "LocalTestOnly123!",
+          }),
+        );
+      }
+    },
+  );
 
   it("corrects registration name and password fields before preserving a failed account creation for retry", async () => {
     mocks.getMe.mockRejectedValueOnce(new Error("unauthorized"));

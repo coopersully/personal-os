@@ -229,51 +229,51 @@ it("moves the source profile into Previous accounts after merging connections an
   );
 });
 
-it.each([
-  "codex",
-  "unknown",
-] as const)("filters incompatible accounts for a %s connection while allowing unknown platforms", async (platform) => {
-  api.listAgentAccounts.mockResolvedValue({
-    ...directory,
-    accounts: [
-      { ...account, platform },
-      { ...account, id: "claude", displayName: "Claude Profile", platform: "claude" },
-      {
-        ...account,
-        id: "unknown",
-        displayName: "Unknown Profile",
-        platform: "unknown",
-        accountLabel: null,
-      },
-    ],
-  });
-  const { user } = open();
-  await user.click(
-    await screen.findByRole("button", { name: "Change account for Desktop connection" }),
-  );
-  await user.click(screen.getByLabelText("Agent account"));
-  expect(
-    screen.getByRole("menuitemradio", { name: "Unknown Profile · Unknown platform" }),
-  ).toBeVisible();
-  if (platform === "codex") {
+it.each(["codex", "unknown"] as const)(
+  "filters incompatible accounts for a %s connection while allowing unknown platforms",
+  async (platform) => {
+    api.listAgentAccounts.mockResolvedValue({
+      ...directory,
+      accounts: [
+        { ...account, platform },
+        { ...account, id: "claude", displayName: "Claude Profile", platform: "claude" },
+        {
+          ...account,
+          id: "unknown",
+          displayName: "Unknown Profile",
+          platform: "unknown",
+          accountLabel: null,
+        },
+      ],
+    });
+    const { user } = open();
+    await user.click(
+      await screen.findByRole("button", { name: "Change account for Desktop connection" }),
+    );
+    await user.click(screen.getByLabelText("Agent account"));
     expect(
-      screen.queryByRole("menuitemradio", { name: "Claude Profile · Claude · Personal" }),
-    ).not.toBeInTheDocument();
-  } else {
-    expect(
-      screen.getByRole("menuitemradio", { name: "Claude Profile · Claude · Personal" }),
+      screen.getByRole("menuitemradio", { name: "Unknown Profile · Unknown platform" }),
     ).toBeVisible();
-  }
-  await user.click(
-    screen.getByRole("menuitemradio", { name: "Unknown Profile · Unknown platform" }),
-  );
-  await user.click(screen.getByRole("button", { name: "Save connection account" }));
-  await waitFor(() =>
-    expect(api.linkAgentAccountConnection).toHaveBeenCalledWith("connection", {
-      agentAccountId: "unknown",
-    }),
-  );
-});
+    if (platform === "codex") {
+      expect(
+        screen.queryByRole("menuitemradio", { name: "Claude Profile · Claude · Personal" }),
+      ).not.toBeInTheDocument();
+    } else {
+      expect(
+        screen.getByRole("menuitemradio", { name: "Claude Profile · Claude · Personal" }),
+      ).toBeVisible();
+    }
+    await user.click(
+      screen.getByRole("menuitemradio", { name: "Unknown Profile · Unknown platform" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Save connection account" }));
+    await waitFor(() =>
+      expect(api.linkAgentAccountConnection).toHaveBeenCalledWith("connection", {
+        agentAccountId: "unknown",
+      }),
+    );
+  },
+);
 
 it("falls back to a generic Sonner error when a save rejects without an Error", async () => {
   api.updateAgentAccount.mockRejectedValueOnce("offline");

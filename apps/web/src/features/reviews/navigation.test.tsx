@@ -61,19 +61,17 @@ it("surfaces failed counts instead of claiming there is no work", async () => {
   expect(button.querySelector(".review-navigation__count")).toHaveTextContent("!");
 });
 
-it.each([
-  "calendar",
-  "tasks",
-  "mail",
-  "finances",
-] as const)("hides zero-count entry points for %s", async (workspace) => {
-  mocks.listAgentAccessWorkItems.mockResolvedValue({
-    summary: { byDomain: { [workspace]: 0 } },
-    unavailableDomains: [],
-  });
-  renderEntry(workspace);
-  await waitFor(() => expect(screen.queryByRole("button")).not.toBeInTheDocument());
-});
+it.each(["calendar", "tasks", "mail", "finances"] as const)(
+  "hides zero-count entry points for %s",
+  async (workspace) => {
+    mocks.listAgentAccessWorkItems.mockResolvedValue({
+      summary: { byDomain: { [workspace]: 0 } },
+      unavailableDomains: [],
+    });
+    renderEntry(workspace);
+    await waitFor(() => expect(screen.queryByRole("button")).not.toBeInTheDocument());
+  },
+);
 function LocationProbe() {
   return <output aria-label="Review location">{useLocation().search}</output>;
 }

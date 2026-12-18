@@ -507,67 +507,66 @@ it("completes optional steps without requiring answers and sends only an opted-i
   expect(action.mock.calls[1]![0]).not.toHaveProperty("optionalReminderAt");
 });
 
-it.each([
-  "saved",
-  "queued",
-  "failure",
-] as const)("uses one Sonner toast for optional reminder completion: %s", async (outcome) => {
-  vi.mocked(toast.loading).mockClear();
-  vi.mocked(toast.success).mockClear();
-  const current = {
-    ...state.current!,
-    timeZone: "UTC",
-    definition: {
-      ...state.current!.definition,
+it.each(["saved", "queued", "failure"] as const)(
+  "uses one Sonner toast for optional reminder completion: %s",
+  async (outcome) => {
+    vi.mocked(toast.loading).mockClear();
+    vi.mocked(toast.success).mockClear();
+    const current = {
+      ...state.current!,
       timeZone: "UTC",
-      reminderTime: "12:00",
-      steps: [{ id: "one", label: "Stretch", kind: "checkbox" as const, optional: true }],
-    },
-  };
-  const initial = { ...state, current };
-  const action =
-    outcome === "failure"
-      ? vi.fn().mockRejectedValue(new Error("unavailable"))
-      : vi.fn().mockResolvedValue({
-          outcome: "applied",
-          state: {
-            ...initial,
-            syncStatus: outcome,
-            current: {
-              ...current,
-              status: "completed",
-              optionalFollowUp: {
-                dueAt: "2026-10-18T12:00:00Z",
-                stepIds: ["one"],
-                ...(outcome === "saved" ? { reminderIds: ["reminder"] } : {}),
+      definition: {
+        ...state.current!.definition,
+        timeZone: "UTC",
+        reminderTime: "12:00",
+        steps: [{ id: "one", label: "Stretch", kind: "checkbox" as const, optional: true }],
+      },
+    };
+    const initial = { ...state, current };
+    const action =
+      outcome === "failure"
+        ? vi.fn().mockRejectedValue(new Error("unavailable"))
+        : vi.fn().mockResolvedValue({
+            outcome: "applied",
+            state: {
+              ...initial,
+              syncStatus: outcome,
+              current: {
+                ...current,
+                status: "completed",
+                optionalFollowUp: {
+                  dueAt: "2026-10-18T12:00:00Z",
+                  stepIds: ["one"],
+                  ...(outcome === "saved" ? { reminderIds: ["reminder"] } : {}),
+                },
               },
             },
-          },
-        });
-  render(<RitualChecklist state={initial} saveResponse={vi.fn()} act={action} />);
-  fireEvent.click(screen.getByRole("button", { name: "Done" }));
-  fireEvent.click(screen.getByRole("checkbox", { name: "Remind me about these later" }));
-  fireEvent.click(screen.getByRole("button", { name: "Done" }));
-  expect(toast.loading).toHaveBeenCalledWith("Finishing ritual…", expect.anything());
-  const loadingId = vi.mocked(toast.loading).mock.calls[0]![1]!.id;
-  if (outcome === "failure") {
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(
-        expect.stringContaining("save your ritual answers"),
-        { id: loadingId },
-      ),
-    );
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "Remind me about these later" })).toBeChecked();
-  } else {
-    const message =
-      outcome === "saved"
-        ? "Ritual complete. Reminders saved."
-        : "Ritual saved on this Mac. Reminders are waiting to sync.";
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(message, { id: loadingId }));
-    expect(screen.queryByText(message)).not.toBeInTheDocument();
-  }
-});
+          });
+    render(<RitualChecklist state={initial} saveResponse={vi.fn()} act={action} />);
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Remind me about these later" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(toast.loading).toHaveBeenCalledWith("Finishing ritual…", expect.anything());
+    const loadingId = vi.mocked(toast.loading).mock.calls[0]![1]!.id;
+    if (outcome === "failure") {
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          expect.stringContaining("save your ritual answers"),
+          { id: loadingId },
+        ),
+      );
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByRole("checkbox", { name: "Remind me about these later" })).toBeChecked();
+    } else {
+      const message =
+        outcome === "saved"
+          ? "Ritual complete. Reminders saved."
+          : "Ritual saved on this Mac. Reminders are waiting to sync.";
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith(message, { id: loadingId }));
+      expect(screen.queryByText(message)).not.toBeInTheDocument();
+    }
+  },
+);
 
 it("keeps the streak as quiet information without warning copy", () => {
   render(

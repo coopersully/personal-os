@@ -251,53 +251,53 @@ describe.sequential("canonical OAuth rotation persistence and two-session serial
       );
     }
   });
-  it.each([
-    "code",
-    "refresh",
-  ] as const)("rejects %s that expires during grant-lock wait using decision-time now", async (kind) => {
-    const f = await fixture();
-    const gate = await database.pool.connect();
-    const other = await isolated();
-    let code = "";
-    if (kind === "code")
-      code = await service().authorize({
-        userId: f.userId,
-        clientId: f.clientId,
-        codeChallenge: createHash("sha256").update(verifier).digest("base64url"),
-        redirectUri: "https://client.example/callback",
-        scopes: ["finances:read"],
-      });
-    try {
-      await gate.query("BEGIN");
-      await gate.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
-        JSON.stringify([f.userId, f.clientId, resource]),
-      ]);
-      const oauth = createOAuthService({ db: other.client.db, now: () => current, resource });
-      const pending =
-        kind === "code"
-          ? oauth.exchangeCode({
-              clientId: f.clientId,
-              code,
-              codeVerifier: verifier,
-              redirectUri: "https://client.example/callback",
-              resource,
-            })
-          : oauth.refresh({
-              clientId: f.clientId,
-              refreshToken: f.response.refresh_token,
-              resource,
-            });
-      const rejected = expect(pending).rejects.toMatchObject({ code: "unauthorized" });
-      await waitForBlocked(other.pid);
-      current = new Date(current.getTime() + 31 * 86400000);
-      await gate.query("COMMIT");
-      await rejected;
-    } finally {
-      await gate.query("ROLLBACK");
-      gate.release();
-      await other.client.close();
-    }
-  });
+  it.each(["code", "refresh"] as const)(
+    "rejects %s that expires during grant-lock wait using decision-time now",
+    async (kind) => {
+      const f = await fixture();
+      const gate = await database.pool.connect();
+      const other = await isolated();
+      let code = "";
+      if (kind === "code")
+        code = await service().authorize({
+          userId: f.userId,
+          clientId: f.clientId,
+          codeChallenge: createHash("sha256").update(verifier).digest("base64url"),
+          redirectUri: "https://client.example/callback",
+          scopes: ["finances:read"],
+        });
+      try {
+        await gate.query("BEGIN");
+        await gate.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
+          JSON.stringify([f.userId, f.clientId, resource]),
+        ]);
+        const oauth = createOAuthService({ db: other.client.db, now: () => current, resource });
+        const pending =
+          kind === "code"
+            ? oauth.exchangeCode({
+                clientId: f.clientId,
+                code,
+                codeVerifier: verifier,
+                redirectUri: "https://client.example/callback",
+                resource,
+              })
+            : oauth.refresh({
+                clientId: f.clientId,
+                refreshToken: f.response.refresh_token,
+                resource,
+              });
+        const rejected = expect(pending).rejects.toMatchObject({ code: "unauthorized" });
+        await waitForBlocked(other.pid);
+        current = new Date(current.getTime() + 31 * 86400000);
+        await gate.query("COMMIT");
+        await rejected;
+      } finally {
+        await gate.query("ROLLBACK");
+        gate.release();
+        await other.client.close();
+      }
+    },
+  );
   it("audience revoke preserves other resource grants and pending valid code remains new authorization", async () => {
     const f = await fixture();
     const otherResource = "https://other.example/mcp";
@@ -367,69 +367,69 @@ describe.sequential("canonical OAuth rotation persistence and two-session serial
       await other.client.close();
     }
   });
-  it.each([
-    "refresh",
-    "code",
-  ] as const)("serializes audience revoke before waiting %s issuance", async (kind) => {
-    const f = await fixture();
-    const code =
-      kind === "code"
-        ? await service().authorize({
-            userId: f.userId,
-            clientId: f.clientId,
-            codeChallenge: createHash("sha256").update(verifier).digest("base64url"),
-            redirectUri: "https://client.example/callback",
-            scopes: ["finances:read"],
-          })
-        : "";
-    const gate = await database.pool.connect();
-    const revoker = await isolated();
-    const issuer = await isolated();
-    await gate.query("BEGIN");
-    await gate.query("SELECT pg_advisory_xact_lock(812345679)");
-    await database.pool.query(
-      "CREATE FUNCTION pause_test_revoke() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(812345679); RETURN NEW; END $$; CREATE TRIGGER pause_test_revoke BEFORE UPDATE ON access_tokens FOR EACH ROW EXECUTE FUNCTION pause_test_revoke()",
-    );
-    try {
-      const revoking = createOAuthService({
-        db: revoker.client.db,
-        now: () => current,
-        resource,
-      }).revokeAuthorizedClient(f.userId, f.clientId);
-      await waitForBlocked(revoker.pid);
-      const oauth = createOAuthService({ db: issuer.client.db, now: () => current, resource });
-      const issuing =
-        kind === "refresh"
-          ? oauth.refresh({
+  it.each(["refresh", "code"] as const)(
+    "serializes audience revoke before waiting %s issuance",
+    async (kind) => {
+      const f = await fixture();
+      const code =
+        kind === "code"
+          ? await service().authorize({
+              userId: f.userId,
               clientId: f.clientId,
-              refreshToken: f.response.refresh_token,
-              resource,
-            })
-          : oauth.exchangeCode({
-              clientId: f.clientId,
-              code,
-              codeVerifier: verifier,
+              codeChallenge: createHash("sha256").update(verifier).digest("base64url"),
               redirectUri: "https://client.example/callback",
-              resource,
-            });
-      const expected =
-        kind === "refresh"
-          ? expect(issuing).rejects.toMatchObject({ code: "unauthorized" })
-          : expect(issuing).resolves.toHaveProperty("access_token");
-      await waitForBlocked(issuer.pid);
-      await gate.query("COMMIT");
-      await revoking;
-      await expected;
-    } finally {
-      await gate.query("ROLLBACK");
-      gate.release();
-      await revoker.client.close();
-      await issuer.client.close();
+              scopes: ["finances:read"],
+            })
+          : "";
+      const gate = await database.pool.connect();
+      const revoker = await isolated();
+      const issuer = await isolated();
+      await gate.query("BEGIN");
+      await gate.query("SELECT pg_advisory_xact_lock(812345679)");
       await database.pool.query(
-        "DROP TRIGGER pause_test_revoke ON access_tokens; DROP FUNCTION pause_test_revoke()",
+        "CREATE FUNCTION pause_test_revoke() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(812345679); RETURN NEW; END $$; CREATE TRIGGER pause_test_revoke BEFORE UPDATE ON access_tokens FOR EACH ROW EXECUTE FUNCTION pause_test_revoke()",
       );
-    }
-  });
+      try {
+        const revoking = createOAuthService({
+          db: revoker.client.db,
+          now: () => current,
+          resource,
+        }).revokeAuthorizedClient(f.userId, f.clientId);
+        await waitForBlocked(revoker.pid);
+        const oauth = createOAuthService({ db: issuer.client.db, now: () => current, resource });
+        const issuing =
+          kind === "refresh"
+            ? oauth.refresh({
+                clientId: f.clientId,
+                refreshToken: f.response.refresh_token,
+                resource,
+              })
+            : oauth.exchangeCode({
+                clientId: f.clientId,
+                code,
+                codeVerifier: verifier,
+                redirectUri: "https://client.example/callback",
+                resource,
+              });
+        const expected =
+          kind === "refresh"
+            ? expect(issuing).rejects.toMatchObject({ code: "unauthorized" })
+            : expect(issuing).resolves.toHaveProperty("access_token");
+        await waitForBlocked(issuer.pid);
+        await gate.query("COMMIT");
+        await revoking;
+        await expected;
+      } finally {
+        await gate.query("ROLLBACK");
+        gate.release();
+        await revoker.client.close();
+        await issuer.client.close();
+        await database.pool.query(
+          "DROP TRIGGER pause_test_revoke ON access_tokens; DROP FUNCTION pause_test_revoke()",
+        );
+      }
+    },
+  );
   it("rejects refresh expiry after old-access row wait and rolls retirement back", async () => {
     const f = await fixture();
     const blocker = await database.pool.connect();
@@ -461,73 +461,73 @@ describe.sequential("canonical OAuth rotation persistence and two-session serial
       await other.client.close();
     }
   });
-  it.each([
-    "refresh",
-    "code",
-  ] as const)("includes a committed %s successor in a waiting audience revoke", async (kind) => {
-    const f = await fixture();
-    const issuer = await isolated();
-    const revoker = await isolated();
-    const gate = await database.pool.connect();
-    const code =
-      kind === "code"
-        ? await service().authorize({
-            userId: f.userId,
-            clientId: f.clientId,
-            codeChallenge: createHash("sha256").update(verifier).digest("base64url"),
-            redirectUri: "https://client.example/callback",
-            scopes: ["finances:read"],
-          })
-        : "";
-    await gate.query("BEGIN");
-    await gate.query("SELECT pg_advisory_xact_lock(812345680)");
-    await database.pool.query(
-      "CREATE FUNCTION pause_test_issue() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(812345680); RETURN NEW; END $$; CREATE TRIGGER pause_test_issue BEFORE INSERT ON access_tokens FOR EACH ROW EXECUTE FUNCTION pause_test_issue()",
-    );
-    try {
-      const oauth = createOAuthService({ db: issuer.client.db, now: () => current, resource });
-      const issuing =
-        kind === "refresh"
-          ? oauth.refresh({
+  it.each(["refresh", "code"] as const)(
+    "includes a committed %s successor in a waiting audience revoke",
+    async (kind) => {
+      const f = await fixture();
+      const issuer = await isolated();
+      const revoker = await isolated();
+      const gate = await database.pool.connect();
+      const code =
+        kind === "code"
+          ? await service().authorize({
+              userId: f.userId,
               clientId: f.clientId,
-              refreshToken: f.response.refresh_token,
-              resource,
-            })
-          : oauth.exchangeCode({
-              clientId: f.clientId,
-              code,
-              codeVerifier: verifier,
+              codeChallenge: createHash("sha256").update(verifier).digest("base64url"),
               redirectUri: "https://client.example/callback",
-              resource,
-            });
-      await waitForBlocked(issuer.pid);
-      const revoking = createOAuthService({
-        db: revoker.client.db,
-        now: () => current,
-        resource,
-      }).revokeAuthorizedClient(f.userId, f.clientId);
-      await waitForBlocked(revoker.pid);
-      await gate.query("COMMIT");
-      const issued = await issuing;
-      await revoking;
-      const [actor] = await database.db
-        .select()
-        .from(accessTokens)
-        .where(eq(accessTokens.tokenHash, hashToken(issued.access_token)));
-      expect(actor?.revokedAt).not.toBeNull();
-      await expect(
-        service().refresh({ clientId: f.clientId, refreshToken: issued.refresh_token, resource }),
-      ).rejects.toMatchObject({ code: "unauthorized" });
-    } finally {
-      await gate.query("ROLLBACK");
-      gate.release();
-      await issuer.client.close();
-      await revoker.client.close();
+              scopes: ["finances:read"],
+            })
+          : "";
+      await gate.query("BEGIN");
+      await gate.query("SELECT pg_advisory_xact_lock(812345680)");
       await database.pool.query(
-        "DROP TRIGGER pause_test_issue ON access_tokens; DROP FUNCTION pause_test_issue()",
+        "CREATE FUNCTION pause_test_issue() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(812345680); RETURN NEW; END $$; CREATE TRIGGER pause_test_issue BEFORE INSERT ON access_tokens FOR EACH ROW EXECUTE FUNCTION pause_test_issue()",
       );
-    }
-  });
+      try {
+        const oauth = createOAuthService({ db: issuer.client.db, now: () => current, resource });
+        const issuing =
+          kind === "refresh"
+            ? oauth.refresh({
+                clientId: f.clientId,
+                refreshToken: f.response.refresh_token,
+                resource,
+              })
+            : oauth.exchangeCode({
+                clientId: f.clientId,
+                code,
+                codeVerifier: verifier,
+                redirectUri: "https://client.example/callback",
+                resource,
+              });
+        await waitForBlocked(issuer.pid);
+        const revoking = createOAuthService({
+          db: revoker.client.db,
+          now: () => current,
+          resource,
+        }).revokeAuthorizedClient(f.userId, f.clientId);
+        await waitForBlocked(revoker.pid);
+        await gate.query("COMMIT");
+        const issued = await issuing;
+        await revoking;
+        const [actor] = await database.db
+          .select()
+          .from(accessTokens)
+          .where(eq(accessTokens.tokenHash, hashToken(issued.access_token)));
+        expect(actor?.revokedAt).not.toBeNull();
+        await expect(
+          service().refresh({ clientId: f.clientId, refreshToken: issued.refresh_token, resource }),
+        ).rejects.toMatchObject({ code: "unauthorized" });
+      } finally {
+        await gate.query("ROLLBACK");
+        gate.release();
+        await issuer.client.close();
+        await revoker.client.close();
+        await database.pool.query(
+          "DROP TRIGGER pause_test_issue ON access_tokens; DROP FUNCTION pause_test_issue()",
+        );
+      }
+    },
+  );
   it("owner erasure waits for retained issuance owner lock then removes tokens and immutable evidence", async () => {
     const f = await fixture();
     const issuer = await isolated();

@@ -32,7 +32,8 @@ it("moves one highlight with selection and hides it when no destination is selec
   );
   const view = render(content("one"));
   const indicator = view.container.querySelector(".navigation-highlight") as HTMLElement;
-  expect(indicator.style.transform).toBe("translate(0px, 0px)");
+  // jsdom 31 serializes a zero second translate argument away, as the CSSOM allows.
+  expect(indicator.style.transform).toMatch(/^translate\(0px(, 0px)?\)$/);
   view.rerender(content("two"));
   await waitFor(() => expect(indicator.style.transform).toBe("translate(0px, 60px)"));
   expect(view.container.querySelectorAll(".navigation-highlight")).toHaveLength(1);

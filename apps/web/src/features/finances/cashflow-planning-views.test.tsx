@@ -130,19 +130,17 @@ it.each([
     expected: "cash-a",
   },
   { scope: ["cash-a"], label: "1 selected accounts", accountName: "First cash", expected: "none" },
-])("changes $label without treating an empty selection as all accounts", async ({
-  scope,
-  label,
-  accountName,
-  expected,
-}) => {
-  const user = userEvent.setup();
-  const { onParamChange } = controls(scope);
-  await user.click(screen.getByRole("button", { name: "Timeline options" }));
-  await user.click(screen.getByRole("button", { name: label }));
-  await user.click(screen.getByRole("menuitemcheckbox", { name: accountName }));
-  expect(onParamChange).toHaveBeenCalledWith("cashflowAccounts", expected);
-});
+])(
+  "changes $label without treating an empty selection as all accounts",
+  async ({ scope, label, accountName, expected }) => {
+    const user = userEvent.setup();
+    const { onParamChange } = controls(scope);
+    await user.click(screen.getByRole("button", { name: "Timeline options" }));
+    await user.click(screen.getByRole("button", { name: label }));
+    await user.click(screen.getByRole("menuitemcheckbox", { name: accountName }));
+    expect(onParamChange).toHaveBeenCalledWith("cashflowAccounts", expected);
+  },
+);
 
 it.each([
   { menu: "Select no accounts", expected: "none" },

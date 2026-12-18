@@ -1455,20 +1455,20 @@ describe("Mail attachment retrieval", () => {
     });
     expect(Buffer.from(result!.value).toString()).toBe("hello");
   });
-  it.each([
-    "",
-    undefined,
-  ])("retrieves root inline attachment %s using its projected locator", async (partId) => {
-    const result = await connector(
-      queued(response({ payload: { partId, body: { data: "aGVsbG8" } } })),
-    ).downloadMailAttachment?.(fresh, "message", {
-      ...attachment,
-      id: "part:root",
-      providerAttachmentId: null,
-      providerPartId: "root",
-    });
-    expect(Buffer.from(result?.value ?? []).toString()).toBe("hello");
-  });
+  it.each(["", undefined])(
+    "retrieves root inline attachment %s using its projected locator",
+    async (partId) => {
+      const result = await connector(
+        queued(response({ payload: { partId, body: { data: "aGVsbG8" } } })),
+      ).downloadMailAttachment?.(fresh, "message", {
+        ...attachment,
+        id: "part:root",
+        providerAttachmentId: null,
+        providerPartId: "root",
+      });
+      expect(Buffer.from(result?.value ?? []).toString()).toBe("hello");
+    },
+  );
   it("classifies missing inline locators and missing MIME parts", async () => {
     for (const providerPartId of [null, "absent"]) {
       await expect(

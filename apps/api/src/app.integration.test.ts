@@ -3153,126 +3153,127 @@ describe.sequential("Personal OS API", () => {
       ).toHaveLength(auditBefore.length);
     });
 
-    it.each([
-      "move",
-      "complete",
-    ] as const)("task project %s and List move-active-contents archive avoid deadlock and preserve location", async (operation) => {
-      const sourceList = await createProjectList(`Concurrent ${operation} Source`);
-      const destinationList = await createProjectList(`Concurrent ${operation} Destination`);
-      const project = await createProject(sourceList.id, `Concurrent ${operation} Project`);
-      const task = await insertProjectTask(project, `Concurrent ${operation} Task`);
-      const preview =
-        operation === "move"
-          ? (
-              await payload(
-                await projectRequest(`/v1/task-projects/${project.id}/move/preview`, {
+    it.each(["move", "complete"] as const)(
+      "task project %s and List move-active-contents archive avoid deadlock and preserve location",
+      async (operation) => {
+        const sourceList = await createProjectList(`Concurrent ${operation} Source`);
+        const destinationList = await createProjectList(`Concurrent ${operation} Destination`);
+        const project = await createProject(sourceList.id, `Concurrent ${operation} Project`);
+        const task = await insertProjectTask(project, `Concurrent ${operation} Task`);
+        const preview =
+          operation === "move"
+            ? (
+                await payload(
+                  await projectRequest(`/v1/task-projects/${project.id}/move/preview`, {
+                    body: {
+                      destinationListId: destinationList.id,
+                      expectedRevision: project.revision,
+                    },
+                  }),
+                )
+              ).preview
+            : null;
+        const blocker = await database.pool.connect();
+        let archiveRequest: Promise<Response> | undefined;
+        let projectOperation: Promise<Response> | undefined;
+        let projectOperationResult: number | undefined;
+        try {
+          await blocker.query("BEGIN");
+          await blocker.query(
+            "SELECT id FROM task_lists WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE",
+            [[sourceList.id, destinationList.id]],
+          );
+          archiveRequest = projectRequest(`/v1/task-lists/${sourceList.id}/archive`, {
+            body: {
+              destinationListId: destinationList.id,
+              expectedRevision: sourceList.revision,
+              resolution: "move_active_contents",
+            },
+          });
+          void archiveRequest.catch(() => undefined);
+          await waitForTaskOrganizationLockWaiters(1);
+          projectOperation =
+            operation === "move"
+              ? projectRequest(`/v1/task-projects/${project.id}/move`, {
                   body: {
                     destinationListId: destinationList.id,
                     expectedRevision: project.revision,
+                    previewToken: preview.previewToken,
                   },
-                }),
-              )
-            ).preview
-          : null;
-      const blocker = await database.pool.connect();
-      let archiveRequest: Promise<Response> | undefined;
-      let projectOperation: Promise<Response> | undefined;
-      let projectOperationResult: number | undefined;
-      try {
-        await blocker.query("BEGIN");
-        await blocker.query(
-          "SELECT id FROM task_lists WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE",
-          [[sourceList.id, destinationList.id]],
-        );
-        archiveRequest = projectRequest(`/v1/task-lists/${sourceList.id}/archive`, {
-          body: {
-            destinationListId: destinationList.id,
-            expectedRevision: sourceList.revision,
-            resolution: "move_active_contents",
+                })
+              : projectRequest(`/v1/task-projects/${project.id}/complete`, {
+                  body: { expectedRevision: project.revision, resolution: "complete_open_tasks" },
+                });
+          void projectOperation.catch(() => undefined);
+          await waitForTaskOrganizationLockWaiters(2);
+          await blocker.query("COMMIT");
+          const [archiveResponse, operationResponse] = await Promise.all([
+            archiveRequest,
+            projectOperation,
+          ]);
+          expect(archiveResponse.status).toBe(200);
+          expect([200, 409]).toContain(operationResponse.status);
+          projectOperationResult = operationResponse.status;
+        } finally {
+          await blocker.query("ROLLBACK");
+          blocker.release();
+          await Promise.allSettled(
+            [archiveRequest, projectOperation].filter(
+              (candidate): candidate is Promise<Response> => candidate !== undefined,
+            ),
+          );
+        }
+        expect(
+          await database.db
+            .select({
+              lifecycle: taskProjects.lifecycle,
+              listId: taskProjects.listId,
+              revision: taskProjects.revision,
+            })
+            .from(taskProjects)
+            .where(eq(taskProjects.id, project.id)),
+        ).toEqual([
+          {
+            lifecycle:
+              operation === "complete" && projectOperationResult === 200 ? "completed" : "open",
+            listId:
+              operation === "complete" && projectOperationResult === 200
+                ? sourceList.id
+                : destinationList.id,
+            revision: 2,
           },
-        });
-        void archiveRequest.catch(() => undefined);
-        await waitForTaskOrganizationLockWaiters(1);
-        projectOperation =
-          operation === "move"
-            ? projectRequest(`/v1/task-projects/${project.id}/move`, {
-                body: {
-                  destinationListId: destinationList.id,
-                  expectedRevision: project.revision,
-                  previewToken: preview.previewToken,
-                },
-              })
-            : projectRequest(`/v1/task-projects/${project.id}/complete`, {
-                body: { expectedRevision: project.revision, resolution: "complete_open_tasks" },
-              });
-        void projectOperation.catch(() => undefined);
-        await waitForTaskOrganizationLockWaiters(2);
-        await blocker.query("COMMIT");
-        const [archiveResponse, operationResponse] = await Promise.all([
-          archiveRequest,
-          projectOperation,
         ]);
-        expect(archiveResponse.status).toBe(200);
-        expect([200, 409]).toContain(operationResponse.status);
-        projectOperationResult = operationResponse.status;
-      } finally {
-        await blocker.query("ROLLBACK");
-        blocker.release();
-        await Promise.allSettled(
-          [archiveRequest, projectOperation].filter(
-            (candidate): candidate is Promise<Response> => candidate !== undefined,
-          ),
-        );
-      }
-      expect(
-        await database.db
-          .select({
-            lifecycle: taskProjects.lifecycle,
-            listId: taskProjects.listId,
-            revision: taskProjects.revision,
-          })
-          .from(taskProjects)
-          .where(eq(taskProjects.id, project.id)),
-      ).toEqual([
-        {
-          lifecycle:
-            operation === "complete" && projectOperationResult === 200 ? "completed" : "open",
-          listId:
-            operation === "complete" && projectOperationResult === 200
-              ? sourceList.id
-              : destinationList.id,
-          revision: 2,
-        },
-      ]);
-      expect(
-        await database.db
-          .select({
-            lifecycle: reminders.taskLifecycle,
-            listId: reminders.taskListId,
-            projectId: reminders.taskProjectId,
-            revision: reminders.taskRevision,
-          })
-          .from(reminders)
-          .where(eq(reminders.id, task.id)),
-      ).toEqual([
-        {
-          lifecycle:
-            operation === "complete" && projectOperationResult === 200 ? "completed" : "open",
-          listId:
-            operation === "complete" && projectOperationResult === 200
-              ? sourceList.id
-              : destinationList.id,
-          projectId: project.id,
-          revision: 2,
-        },
-      ]);
-      expect(
-        await database.db
-          .select({ availability: taskLists.availability })
-          .from(taskLists)
-          .where(eq(taskLists.id, sourceList.id)),
-      ).toEqual([{ availability: "archived" }]);
-    }, 20_000);
+        expect(
+          await database.db
+            .select({
+              lifecycle: reminders.taskLifecycle,
+              listId: reminders.taskListId,
+              projectId: reminders.taskProjectId,
+              revision: reminders.taskRevision,
+            })
+            .from(reminders)
+            .where(eq(reminders.id, task.id)),
+        ).toEqual([
+          {
+            lifecycle:
+              operation === "complete" && projectOperationResult === 200 ? "completed" : "open",
+            listId:
+              operation === "complete" && projectOperationResult === 200
+                ? sourceList.id
+                : destinationList.id,
+            projectId: project.id,
+            revision: 2,
+          },
+        ]);
+        expect(
+          await database.db
+            .select({ availability: taskLists.availability })
+            .from(taskLists)
+            .where(eq(taskLists.id, sourceList.id)),
+        ).toEqual([{ availability: "archived" }]);
+      },
+      20_000,
+    );
   });
 
   describe("tasks", () => {

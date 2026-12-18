@@ -73,19 +73,19 @@ it("keeps exact Finance SMS reply status finite and free of private evidence", (
   ).toThrow();
 });
 
-it.each([
-  undefined,
-  "2026-09-12",
-])("rejects enrollment with missing or stale consent version %s", (consentVersion) => {
-  expect(
-    startTextingVerificationInputSchema.safeParse({
-      consentAccepted: true,
-      consentVersion,
-      country: "US",
-      phoneNumber: "+12125550123",
-    }).success,
-  ).toBe(false);
-});
+it.each([undefined, "2026-09-12"])(
+  "rejects enrollment with missing or stale consent version %s",
+  (consentVersion) => {
+    expect(
+      startTextingVerificationInputSchema.safeParse({
+        consentAccepted: true,
+        consentVersion,
+        country: "US",
+        phoneNumber: "+12125550123",
+      }).success,
+    ).toBe(false);
+  },
+);
 
 it("retains the consent version acknowledged by the enrollment screen", () => {
   expect(

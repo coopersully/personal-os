@@ -180,44 +180,47 @@ describe.sequential("durable notifications", () => {
     "completed_with_questions",
     "awaiting_approval",
     "queued",
-  ] as const)("discovers only actionable attention, deduplicates scans and honors default reminders: %s", async (status) => {
-    const [run] = await database.db
-      .insert(workspaceMaintenanceRuns)
-      .values({
-        userId: owner,
-        domain: "finances",
-        scope: { type: "all_outstanding" },
-        status,
-        rulebookVersion: "test",
-        createdAt: current,
-        updatedAt: current,
-      })
-      .returning();
-    if (!run) throw new Error("run");
-    service = makeService(resolveFinanceWorks);
-    const dispatch = () =>
-      createFinanceNotificationDispatcher({
-        db: database.db,
-        enabled: () => true,
-        notifications: service,
-      });
-    const scan = dispatch();
-    await scan();
-    await scan();
-    await dispatch()();
-    const actionable = status === "blocked" || status === "failed_terminal";
-    expect(send).toHaveBeenCalledTimes(actionable ? 1 : 0);
-    const state = await service.status(principal);
-    expect(state.intents).toHaveLength(actionable ? 1 : 0);
-    if (actionable) {
-      expect(state.intents[0]?.work).toMatchObject({
-        ...financeRunAttentionWork(run),
-      });
-      current = new Date(current.getTime() + 8 * 86400000);
+  ] as const)(
+    "discovers only actionable attention, deduplicates scans and honors default reminders: %s",
+    async (status) => {
+      const [run] = await database.db
+        .insert(workspaceMaintenanceRuns)
+        .values({
+          userId: owner,
+          domain: "finances",
+          scope: { type: "all_outstanding" },
+          status,
+          rulebookVersion: "test",
+          createdAt: current,
+          updatedAt: current,
+        })
+        .returning();
+      if (!run) throw new Error("run");
+      service = makeService(resolveFinanceWorks);
+      const dispatch = () =>
+        createFinanceNotificationDispatcher({
+          db: database.db,
+          enabled: () => true,
+          notifications: service,
+        });
+      const scan = dispatch();
       await scan();
-      expect(send).toHaveBeenCalledTimes(2);
-    }
-  });
+      await scan();
+      await dispatch()();
+      const actionable = status === "blocked" || status === "failed_terminal";
+      expect(send).toHaveBeenCalledTimes(actionable ? 1 : 0);
+      const state = await service.status(principal);
+      expect(state.intents).toHaveLength(actionable ? 1 : 0);
+      if (actionable) {
+        expect(state.intents[0]?.work).toMatchObject({
+          ...financeRunAttentionWork(run),
+        });
+        current = new Date(current.getTime() + 8 * 86400000);
+        await scan();
+        expect(send).toHaveBeenCalledTimes(2);
+      }
+    },
+  );
 
   async function attentionFixture(id?: string) {
     const [run] = await database.db
@@ -244,132 +247,141 @@ describe.sequential("durable notifications", () => {
     ["approval", false],
     ["question", true],
     ["approval", true],
-  ] as const)("preserves exact bindings for unrelated %s mixed with repair (legacy claim=%s)", async (kind, legacyClaim) => {
-    await attentionFixture();
-    const [account] = await database.db
-      .insert(financeAccounts)
-      .values({ userId: owner, provider: "manual", institution: "Cash", name: "Cash" })
-      .returning();
-    if (!account) throw new Error("account");
-    const [transaction] = await database.db
-      .insert(financeTransactions)
-      .values({
-        userId: owner,
-        accountId: account.id,
-        amount: 1200,
-        merchant: "Lunch",
-        direction: "expense",
-        transactionDate: "2026-03-08",
-      })
-      .returning();
-    if (!transaction) throw new Error("transaction");
-    let interactive: FinanceHumanWorkRef;
-    if (kind === "question") {
-      const result = await createFinanceContextualQuestionService({
-        db: database.db,
-        now,
-      }).createQuestion(
-        transaction.id,
-        { operationId: crypto.randomUUID() },
-        {
-          principal: { ...principal, scopes: new Set([...principal.scopes, "finances:write"]) },
-          requestId: "unrelated-question",
-        },
-      );
-      if (result.state !== "available") throw new Error("question");
-      interactive = result.question.work;
-    } else {
-      const [category] = await database.db
-        .insert(financeCategories)
-        .values({ userId: owner, group: "Expenses", name: "Dining", slug: "dining" })
+  ] as const)(
+    "preserves exact bindings for unrelated %s mixed with repair (legacy claim=%s)",
+    async (kind, legacyClaim) => {
+      await attentionFixture();
+      const [account] = await database.db
+        .insert(financeAccounts)
+        .values({ userId: owner, provider: "manual", institution: "Cash", name: "Cash" })
         .returning();
-      if (!category) throw new Error("category");
-      const [review] = await database.db
-        .insert(financeAgentActionReviews)
+      if (!account) throw new Error("account");
+      const [transaction] = await database.db
+        .insert(financeTransactions)
         .values({
           userId: owner,
-          requestingAgentId: "test-agent",
-          actionKind: "categorization",
-          fingerprint: crypto.randomUUID(),
-          privatePayload: {
-            input: {
-              decisions: [
-                { transactionId: transaction.id, categoryId: category.id, learnMerchant: "never" },
-              ],
-            },
-          },
-          safeChanges: [
-            {
-              entityType: "finance_transaction",
-              entityId: transaction.id,
-              summary: "Categorize Lunch as Dining.",
-            },
-          ],
-          createdAt: current,
-          updatedAt: current,
+          accountId: account.id,
+          amount: 1200,
+          merchant: "Lunch",
+          direction: "expense",
+          transactionDate: "2026-03-08",
         })
         .returning();
-      if (!review) throw new Error("review");
-      interactive = {
-        id: review.id,
-        domain: "finances",
-        kind: "approval",
-        revision: review.updatedAt.getTime().toString(),
-        actionRevision: review.updatedAt.getTime().toString(),
-      };
-    }
-    await service.publish(principal, { work: [interactive] });
-    let legacyId: string | null = null;
-    if (legacyClaim) {
-      const claim = await claimed();
-      legacyId = claim.id;
-      const repair = (await database.db.select().from(notificationIntents)).find(
-        (item) => item.work.kind === "repair",
+      if (!transaction) throw new Error("transaction");
+      let interactive: FinanceHumanWorkRef;
+      if (kind === "question") {
+        const result = await createFinanceContextualQuestionService({
+          db: database.db,
+          now,
+        }).createQuestion(
+          transaction.id,
+          { operationId: crypto.randomUUID() },
+          {
+            principal: { ...principal, scopes: new Set([...principal.scopes, "finances:write"]) },
+            requestId: "unrelated-question",
+          },
+        );
+        if (result.state !== "available") throw new Error("question");
+        interactive = result.question.work;
+      } else {
+        const [category] = await database.db
+          .insert(financeCategories)
+          .values({ userId: owner, group: "Expenses", name: "Dining", slug: "dining" })
+          .returning();
+        if (!category) throw new Error("category");
+        const [review] = await database.db
+          .insert(financeAgentActionReviews)
+          .values({
+            userId: owner,
+            requestingAgentId: "test-agent",
+            actionKind: "categorization",
+            fingerprint: crypto.randomUUID(),
+            privatePayload: {
+              input: {
+                decisions: [
+                  {
+                    transactionId: transaction.id,
+                    categoryId: category.id,
+                    learnMerchant: "never",
+                  },
+                ],
+              },
+            },
+            safeChanges: [
+              {
+                entityType: "finance_transaction",
+                entityId: transaction.id,
+                summary: "Categorize Lunch as Dining.",
+              },
+            ],
+            createdAt: current,
+            updatedAt: current,
+          })
+          .returning();
+        if (!review) throw new Error("review");
+        interactive = {
+          id: review.id,
+          domain: "finances",
+          kind: "approval",
+          revision: review.updatedAt.getTime().toString(),
+          actionRevision: review.updatedAt.getTime().toString(),
+        };
+      }
+      await service.publish(principal, { work: [interactive] });
+      let legacyId: string | null = null;
+      if (legacyClaim) {
+        const claim = await claimed();
+        legacyId = claim.id;
+        const repair = (await database.db.select().from(notificationIntents)).find(
+          (item) => item.work.kind === "repair",
+        );
+        if (!repair) throw new Error("repair");
+        // Reproduce the immutable mixed membership committed by a pre-partition process.
+        await database.db
+          .insert(notificationAttemptItems)
+          .values({ userId: owner, attemptId: claim.id, intentId: repair.id, work: repair.work });
+        await service.deliver(principal, claim);
+        expect(send).not.toHaveBeenCalled();
+        expect((await service.status(principal)).attempts[0]?.reason).toBe(
+          "unsupported_delivery_shape",
+        );
+      }
+      await service.drain(principal);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(
+        (await database.db.select().from(textMessages)).filter(
+          (message) => message.direction === "outbound",
+        ),
+      ).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ workspaces: ["finances"], senderKind: "system" }),
+        ]),
       );
-      if (!repair) throw new Error("repair");
-      // Reproduce the immutable mixed membership committed by a pre-partition process.
-      await database.db
-        .insert(notificationAttemptItems)
-        .values({ userId: owner, attemptId: claim.id, intentId: repair.id, work: repair.work });
-      await service.deliver(principal, claim);
-      expect(send).not.toHaveBeenCalled();
-      expect((await service.status(principal)).attempts[0]?.reason).toBe(
-        "unsupported_delivery_shape",
+      expect(send.mock.calls[0]?.[0].body).toContain(
+        kind === "question"
+          ? "Reply with the item number and answer"
+          : "Reply 1 approve or 1 reject",
       );
-    }
-    await service.drain(principal);
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(
-      (await database.db.select().from(textMessages)).filter(
-        (message) => message.direction === "outbound",
-      ),
-    ).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ workspaces: ["finances"], senderKind: "system" }),
-      ]),
-    );
-    expect(send.mock.calls[0]?.[0].body).toContain(
-      kind === "question" ? "Reply with the item number and answer" : "Reply 1 approve or 1 reject",
-    );
-    expect(await database.db.select().from(textReplyBindings)).toMatchObject([
-      {
-        workId: interactive.id,
-        workKind: kind,
-        itemNumber: 1,
-        state: "open",
-        answerMode: kind === "question" ? "free_text" : "choices",
-      },
-    ]);
-    expect(
-      (await database.db.select().from(notificationAttemptItems))
-        .filter((item) => item.attemptId !== legacyId)
-        .map((item) => item.work.id),
-    ).toEqual([interactive.id]);
-    await service.drain(principal);
-    expect(send).toHaveBeenCalledTimes(2);
-    expect(send.mock.calls[1]?.[0].body).toContain("maintenance needs attention");
-    expect(await database.db.select().from(textReplyBindings)).toHaveLength(1);
-  });
+      expect(await database.db.select().from(textReplyBindings)).toMatchObject([
+        {
+          workId: interactive.id,
+          workKind: kind,
+          itemNumber: 1,
+          state: "open",
+          answerMode: kind === "question" ? "free_text" : "choices",
+        },
+      ]);
+      expect(
+        (await database.db.select().from(notificationAttemptItems))
+          .filter((item) => item.attemptId !== legacyId)
+          .map((item) => item.work.id),
+      ).toEqual([interactive.id]);
+      await service.drain(principal);
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(send.mock.calls[1]?.[0].body).toContain("maintenance needs attention");
+      expect(await database.db.select().from(textReplyBindings)).toHaveLength(1);
+    },
+  );
 
   it("deduplicates the same unresolved action across runs and admits a material action change", async () => {
     const { run } = await attentionFixture();
@@ -420,137 +432,40 @@ describe.sequential("durable notifications", () => {
     ["completed", 7],
     ["completed_with_questions", 7],
     ["completed_with_questions", null],
-  ] as const)("opens a new same-code episode after %s with reminders %s", async (terminalStatus, reminderDays) => {
-    const { run } = await attentionFixture();
-    await service.savePreferences(principal, "global", {
-      expectedRevision: null,
-      preferences: { ...defaultNotificationPreferences, reminderDays },
-    });
-    await database.db
-      .update(workspaceMaintenanceRuns)
-      .set({
-        status: "failed_terminal",
-        lastSafeError: { code: "not_found", message: "Missing target" },
-      })
-      .where(eq(workspaceMaintenanceRuns.id, run.id));
-    const scan = createFinanceNotificationDispatcher({
-      db: database.db,
-      notifications: service,
-      enabled: () => true,
-    });
-    await scan();
-    const first = (await service.status(principal)).intents[0]?.work;
-    current = new Date(current.getTime() + 1000);
-    // A completed different target cannot resolve this broad-scope blocker.
-    await database.db.insert(workspaceMaintenanceRuns).values({
-      userId: owner,
-      domain: "finances",
-      scope: { type: "target", entityType: "transaction", id: crypto.randomUUID() },
-      status: "completed",
-      rulebookVersion: "test",
-      createdAt: current,
-    });
-    current = new Date(current.getTime() + 1000);
-    await database.db.insert(workspaceMaintenanceRuns).values({
-      userId: owner,
-      domain: "finances",
-      scope: run.scope,
-      status: "failed_terminal",
-      lastSafeError: { code: "not_found", message: "Missing target" },
-      rulebookVersion: "test",
-      createdAt: current,
-    });
-    await scan();
-    expect(send).toHaveBeenCalledTimes(1);
-    current = new Date(current.getTime() + 1000);
-    const [settled] = await database.db
-      .insert(workspaceMaintenanceRuns)
-      .values({
-        userId: owner,
-        domain: "finances",
-        scope: run.scope,
-        status: terminalStatus,
-        rulebookVersion: "test",
-        createdAt: current,
-      })
-      .returning();
-    if (!settled) throw new Error("settled");
-    let questionWork: FinanceHumanWorkRef | null = null;
-    if (terminalStatus === "completed_with_questions") {
-      const [account] = await database.db
-        .insert(financeAccounts)
-        .values({
-          userId: owner,
-          provider: "manual",
-          institution: "Manual",
-          name: "Cash",
-        })
-        .returning();
-      if (!account) throw new Error("account");
-      const [transaction] = await database.db
-        .insert(financeTransactions)
-        .values({
-          userId: owner,
-          accountId: account.id,
-          amount: 1200,
-          merchant: "Lunch",
-          direction: "expense",
-          transactionDate: "2026-03-08",
-        })
-        .returning();
-      if (!transaction) throw new Error("transaction");
-      const created = await createFinanceContextualQuestionService({
-        db: database.db,
-        now,
-      }).createQuestion(
-        transaction.id,
-        { operationId: crypto.randomUUID() },
-        {
-          principal: { ...principal, scopes: new Set([...principal.scopes, "finances:write"]) },
-          requestId: "settled-question-route",
-        },
-      );
-      if (created.state !== "available") throw new Error("question");
-      const [candidate] = await database.db
-        .insert(financeMaintenanceCandidates)
-        .values({
-          userId: owner,
-          runId: settled.id,
-          revision: "settled-test",
-          state: "challenged",
-        })
-        .returning();
-      if (!candidate) throw new Error("candidate");
-      await database.db
-        .delete(financeContextualQuestions)
-        .where(eq(financeContextualQuestions.id, created.question.id));
-      await database.db
-        .update(financeReviewCases)
-        .set({
-          evidence: {
-            maintenanceRunId: settled.id,
-            candidateId: candidate.id,
-            candidateRevision: candidate.revision,
-          },
-        })
-        .where(eq(financeReviewCases.id, created.question.reviewCaseId));
-      const issued = await database.db.transaction(async (tx) => {
-        await guardFinanceExecutionTransaction(tx, owner, {});
-        return issueMaintenanceReviewQuestion(tx, owner, created.question.reviewCaseId);
+  ] as const)(
+    "opens a new same-code episode after %s with reminders %s",
+    async (terminalStatus, reminderDays) => {
+      const { run } = await attentionFixture();
+      await service.savePreferences(principal, "global", {
+        expectedRevision: null,
+        preferences: { ...defaultNotificationPreferences, reminderDays },
       });
-      if (!issued) throw new Error("issued");
-      questionWork = issued.request.request.work;
+      await database.db
+        .update(workspaceMaintenanceRuns)
+        .set({
+          status: "failed_terminal",
+          lastSafeError: { code: "not_found", message: "Missing target" },
+        })
+        .where(eq(workspaceMaintenanceRuns.id, run.id));
+      const scan = createFinanceNotificationDispatcher({
+        db: database.db,
+        notifications: service,
+        enabled: () => true,
+      });
       await scan();
-      expect(send).toHaveBeenCalledTimes(2);
-      expect(send.mock.calls[1]?.[0].body).toContain("Reply with the item number and answer");
-      expect(await database.db.select().from(textReplyBindings)).toMatchObject([
-        { workId: questionWork.id, workKind: "question", state: "open" },
-      ]);
-    }
-    current = new Date(current.getTime() + 1000);
-    const [next] = await database.db
-      .insert(workspaceMaintenanceRuns)
-      .values({
+      const first = (await service.status(principal)).intents[0]?.work;
+      current = new Date(current.getTime() + 1000);
+      // A completed different target cannot resolve this broad-scope blocker.
+      await database.db.insert(workspaceMaintenanceRuns).values({
+        userId: owner,
+        domain: "finances",
+        scope: { type: "target", entityType: "transaction", id: crypto.randomUUID() },
+        status: "completed",
+        rulebookVersion: "test",
+        createdAt: current,
+      });
+      current = new Date(current.getTime() + 1000);
+      await database.db.insert(workspaceMaintenanceRuns).values({
         userId: owner,
         domain: "finances",
         scope: run.scope,
@@ -558,45 +473,145 @@ describe.sequential("durable notifications", () => {
         lastSafeError: { code: "not_found", message: "Missing target" },
         rulebookVersion: "test",
         createdAt: current,
-      })
-      .returning();
-    await scan();
-    const expectedSends = questionWork ? 3 : 2;
-    expect(send).toHaveBeenCalledTimes(expectedSends);
-    expect(send.mock.calls[expectedSends - 1]?.[0].body).toContain("maintenance needs attention");
-    if (questionWork) {
-      const exactQuestion = questionWork;
+      });
+      await scan();
+      expect(send).toHaveBeenCalledTimes(1);
+      current = new Date(current.getTime() + 1000);
+      const [settled] = await database.db
+        .insert(workspaceMaintenanceRuns)
+        .values({
+          userId: owner,
+          domain: "finances",
+          scope: run.scope,
+          status: terminalStatus,
+          rulebookVersion: "test",
+          createdAt: current,
+        })
+        .returning();
+      if (!settled) throw new Error("settled");
+      let questionWork: FinanceHumanWorkRef | null = null;
+      if (terminalStatus === "completed_with_questions") {
+        const [account] = await database.db
+          .insert(financeAccounts)
+          .values({
+            userId: owner,
+            provider: "manual",
+            institution: "Manual",
+            name: "Cash",
+          })
+          .returning();
+        if (!account) throw new Error("account");
+        const [transaction] = await database.db
+          .insert(financeTransactions)
+          .values({
+            userId: owner,
+            accountId: account.id,
+            amount: 1200,
+            merchant: "Lunch",
+            direction: "expense",
+            transactionDate: "2026-03-08",
+          })
+          .returning();
+        if (!transaction) throw new Error("transaction");
+        const created = await createFinanceContextualQuestionService({
+          db: database.db,
+          now,
+        }).createQuestion(
+          transaction.id,
+          { operationId: crypto.randomUUID() },
+          {
+            principal: { ...principal, scopes: new Set([...principal.scopes, "finances:write"]) },
+            requestId: "settled-question-route",
+          },
+        );
+        if (created.state !== "available") throw new Error("question");
+        const [candidate] = await database.db
+          .insert(financeMaintenanceCandidates)
+          .values({
+            userId: owner,
+            runId: settled.id,
+            revision: "settled-test",
+            state: "challenged",
+          })
+          .returning();
+        if (!candidate) throw new Error("candidate");
+        await database.db
+          .delete(financeContextualQuestions)
+          .where(eq(financeContextualQuestions.id, created.question.id));
+        await database.db
+          .update(financeReviewCases)
+          .set({
+            evidence: {
+              maintenanceRunId: settled.id,
+              candidateId: candidate.id,
+              candidateRevision: candidate.revision,
+            },
+          })
+          .where(eq(financeReviewCases.id, created.question.reviewCaseId));
+        const issued = await database.db.transaction(async (tx) => {
+          await guardFinanceExecutionTransaction(tx, owner, {});
+          return issueMaintenanceReviewQuestion(tx, owner, created.question.reviewCaseId);
+        });
+        if (!issued) throw new Error("issued");
+        questionWork = issued.request.request.work;
+        await scan();
+        expect(send).toHaveBeenCalledTimes(2);
+        expect(send.mock.calls[1]?.[0].body).toContain("Reply with the item number and answer");
+        expect(await database.db.select().from(textReplyBindings)).toMatchObject([
+          { workId: questionWork.id, workKind: "question", state: "open" },
+        ]);
+      }
+      current = new Date(current.getTime() + 1000);
+      const [next] = await database.db
+        .insert(workspaceMaintenanceRuns)
+        .values({
+          userId: owner,
+          domain: "finances",
+          scope: run.scope,
+          status: "failed_terminal",
+          lastSafeError: { code: "not_found", message: "Missing target" },
+          rulebookVersion: "test",
+          createdAt: current,
+        })
+        .returning();
+      await scan();
+      const expectedSends = questionWork ? 3 : 2;
+      expect(send).toHaveBeenCalledTimes(expectedSends);
+      expect(send.mock.calls[expectedSends - 1]?.[0].body).toContain("maintenance needs attention");
+      if (questionWork) {
+        const exactQuestion = questionWork;
+        expect(
+          await database.db.transaction((tx) => resolveFinanceWorks(owner, [exactQuestion], tx)),
+        ).toMatchObject([{ state: "current", value: { work: questionWork } }]);
+        expect(await database.db.select().from(textReplyBindings)).toHaveLength(1);
+      }
+      const state = await service.status(principal);
+      const repairs = state.intents.filter((item) => item.work.kind === "repair");
+      expect(repairs).toHaveLength(1);
+      expect(repairs[0]?.work.id).toBe(first?.id);
+      expect(repairs[0]?.work.actionRevision).not.toBe(first?.actionRevision);
+      expect(repairs[0]?.work.revision).toBe(next?.id);
+      // History pagination cannot truncate the completed episode boundary or reset its identity.
+      await database.db.insert(workspaceMaintenanceRuns).values(
+        Array.from({ length: 51 }, (_, i) => ({
+          userId: owner,
+          domain: "finances" as const,
+          scope: run.scope,
+          status: "failed_terminal" as const,
+          lastSafeError: { code: "not_found", message: "Missing target" },
+          rulebookVersion: "test",
+          createdAt: new Date(current.getTime() + (i + 1) * 1000),
+        })),
+      );
+      current = new Date(current.getTime() + 52_000);
+      await scan();
+      expect(send).toHaveBeenCalledTimes(expectedSends);
       expect(
-        await database.db.transaction((tx) => resolveFinanceWorks(owner, [exactQuestion], tx)),
-      ).toMatchObject([{ state: "current", value: { work: questionWork } }]);
-      expect(await database.db.select().from(textReplyBindings)).toHaveLength(1);
-    }
-    const state = await service.status(principal);
-    const repairs = state.intents.filter((item) => item.work.kind === "repair");
-    expect(repairs).toHaveLength(1);
-    expect(repairs[0]?.work.id).toBe(first?.id);
-    expect(repairs[0]?.work.actionRevision).not.toBe(first?.actionRevision);
-    expect(repairs[0]?.work.revision).toBe(next?.id);
-    // History pagination cannot truncate the completed episode boundary or reset its identity.
-    await database.db.insert(workspaceMaintenanceRuns).values(
-      Array.from({ length: 51 }, (_, i) => ({
-        userId: owner,
-        domain: "finances" as const,
-        scope: run.scope,
-        status: "failed_terminal" as const,
-        lastSafeError: { code: "not_found", message: "Missing target" },
-        rulebookVersion: "test",
-        createdAt: new Date(current.getTime() + (i + 1) * 1000),
-      })),
-    );
-    current = new Date(current.getTime() + 52_000);
-    await scan();
-    expect(send).toHaveBeenCalledTimes(expectedSends);
-    expect(
-      (await service.status(principal)).intents.find((item) => item.work.kind === "repair")?.work
-        .actionRevision,
-    ).toBe(repairs[0]?.work.actionRevision);
-  });
+        (await service.status(principal)).intents.find((item) => item.work.kind === "repair")?.work
+          .actionRevision,
+      ).toBe(repairs[0]?.work.actionRevision);
+    },
+  );
 
   it("distinguishes material canonical targets within all-outstanding without hashing evidence churn", async () => {
     const { run } = await attentionFixture();
@@ -798,133 +813,130 @@ describe.sequential("durable notifications", () => {
       (await service.status(principal)).intents.find((item) => item.work.id === work.id)?.state,
     ).toBe("resolved");
   });
-  it.each([
-    "current",
-    "terminal",
-    "orphan",
-    "page_before",
-    "page_after",
-  ] as const)("only a current actionable question suppresses repair: %s", async (mode) => {
-    const { run } = await attentionFixture(
-      mode === "page_before"
-        ? "00000000-0000-4000-8000-000000000001"
-        : mode === "page_after"
-          ? "ffffffff-ffff-4fff-8fff-ffffffffffff"
-          : undefined,
-    );
-    const [account] = await database.db
-      .insert(financeAccounts)
-      .values({ userId: owner, provider: "manual", institution: "Manual", name: "Cash" })
-      .returning();
-    if (!account) throw new Error("account");
-    const [transaction] = await database.db
-      .insert(financeTransactions)
-      .values({
-        userId: owner,
-        accountId: account.id,
-        amount: 1200,
-        merchant: "Lunch",
-        direction: "expense",
-        transactionDate: "2026-03-08",
-      })
-      .returning();
-    if (!transaction) throw new Error("transaction");
-    const created = await createFinanceContextualQuestionService({
-      db: database.db,
-      now,
-    }).createQuestion(
-      transaction.id,
-      { operationId: crypto.randomUUID() },
-      {
-        principal: { ...principal, scopes: new Set([...principal.scopes, "finances:write"]) },
-        requestId: "attention-question",
-      },
-    );
-    if (created.state !== "available") throw new Error("question");
-    const [candidate] = await database.db
-      .insert(financeMaintenanceCandidates)
-      .values({ userId: owner, runId: run.id, revision: "attention-test", state: "challenged" })
-      .returning();
-    if (!candidate) throw new Error("candidate");
-    await database.db
-      .delete(financeContextualQuestions)
-      .where(eq(financeContextualQuestions.id, created.question.id));
-    await database.db
-      .update(financeReviewCases)
-      .set({
-        evidence: {
-          maintenanceRunId: run.id,
-          candidateId: candidate.id,
-          candidateRevision: candidate.revision,
-          prompt: "What did this transaction represent?",
-        },
-      })
-      .where(eq(financeReviewCases.id, created.question.reviewCaseId));
-    await database.db.transaction(async (tx) => {
-      await guardFinanceExecutionTransaction(tx, owner, {});
-      await issueMaintenanceReviewQuestion(tx, owner, created.question.reviewCaseId);
-    });
-    if (mode === "terminal")
-      await database.db
-        .update(workspaceMaintenanceRuns)
-        .set({ status: "failed_terminal" })
-        .where(eq(workspaceMaintenanceRuns.id, run.id));
-    if (mode === "orphan")
-      await database.db
-        .update(financeMaintenanceCandidates)
-        .set({ state: "superseded" })
-        .where(eq(financeMaintenanceCandidates.id, candidate.id));
-    if (mode.startsWith("page_")) {
-      // Force 26 discovered stale rows strictly between the current question and source run.
-      const prefix =
-        Number.parseInt(created.question.reviewCaseId.slice(0, 8), 16) +
-        (mode === "page_before" ? -1 : 1);
-      for (let i = 0; i < 26; i++) {
-        const id = `${prefix.toString(16).padStart(8, "0")}-0000-4000-8000-${i.toString(16).padStart(12, "0")}`;
-        await database.db.insert(notificationIntents).values({
+  it.each(["current", "terminal", "orphan", "page_before", "page_after"] as const)(
+    "only a current actionable question suppresses repair: %s",
+    async (mode) => {
+      const { run } = await attentionFixture(
+        mode === "page_before"
+          ? "00000000-0000-4000-8000-000000000001"
+          : mode === "page_after"
+            ? "ffffffff-ffff-4fff-8fff-ffffffffffff"
+            : undefined,
+      );
+      const [account] = await database.db
+        .insert(financeAccounts)
+        .values({ userId: owner, provider: "manual", institution: "Manual", name: "Cash" })
+        .returning();
+      if (!account) throw new Error("account");
+      const [transaction] = await database.db
+        .insert(financeTransactions)
+        .values({
           userId: owner,
-          domain: "finances",
-          workId: id,
-          work: { id, domain: "finances", kind: "question", revision: "1", actionRevision: "1" },
-        });
-      }
-    }
-    const errors: unknown[] = [];
-    const scan = createFinanceNotificationDispatcher({
-      db: database.db,
-      notifications: {
-        publish: async (...args) => {
-          try {
-            return await service.publish(...args);
-          } catch (error) {
-            errors.push(error);
-            throw error;
-          }
+          accountId: account.id,
+          amount: 1200,
+          merchant: "Lunch",
+          direction: "expense",
+          transactionDate: "2026-03-08",
+        })
+        .returning();
+      if (!transaction) throw new Error("transaction");
+      const created = await createFinanceContextualQuestionService({
+        db: database.db,
+        now,
+      }).createQuestion(
+        transaction.id,
+        { operationId: crypto.randomUUID() },
+        {
+          principal: { ...principal, scopes: new Set([...principal.scopes, "finances:write"]) },
+          requestId: "attention-question",
         },
-        drain: (...args) => service.drain(...args),
-      },
-      enabled: () => true,
-    });
-    const scanResult = await scan();
-    if (mode.startsWith("page_")) {
-      expect(scanResult.processed).toBe(25);
-      // Drain through both boundaries and wrap the cursor: ordering cannot own currentness.
-      for (let i = 0; i < 4; i++) expect((await scan()).failed).toBe(0);
-    }
-    expect(errors).toEqual([]);
-    expect(scanResult.failed).toBe(0);
-    expect(send).toHaveBeenCalledTimes(1);
-    const bindings = await database.db.select().from(textReplyBindings);
-    if (mode === "current" || mode.startsWith("page_")) {
-      expect(send.mock.calls[0]?.[0].body).toContain("Reply with the item number and answer");
-      expect(bindings).toMatchObject([
-        { workKind: "question", workId: created.question.reviewCaseId },
-      ]);
-    } else {
-      expect(send.mock.calls[0]?.[0].body).toContain("maintenance needs attention");
-      expect(bindings).toEqual([]);
-    }
-  });
+      );
+      if (created.state !== "available") throw new Error("question");
+      const [candidate] = await database.db
+        .insert(financeMaintenanceCandidates)
+        .values({ userId: owner, runId: run.id, revision: "attention-test", state: "challenged" })
+        .returning();
+      if (!candidate) throw new Error("candidate");
+      await database.db
+        .delete(financeContextualQuestions)
+        .where(eq(financeContextualQuestions.id, created.question.id));
+      await database.db
+        .update(financeReviewCases)
+        .set({
+          evidence: {
+            maintenanceRunId: run.id,
+            candidateId: candidate.id,
+            candidateRevision: candidate.revision,
+            prompt: "What did this transaction represent?",
+          },
+        })
+        .where(eq(financeReviewCases.id, created.question.reviewCaseId));
+      await database.db.transaction(async (tx) => {
+        await guardFinanceExecutionTransaction(tx, owner, {});
+        await issueMaintenanceReviewQuestion(tx, owner, created.question.reviewCaseId);
+      });
+      if (mode === "terminal")
+        await database.db
+          .update(workspaceMaintenanceRuns)
+          .set({ status: "failed_terminal" })
+          .where(eq(workspaceMaintenanceRuns.id, run.id));
+      if (mode === "orphan")
+        await database.db
+          .update(financeMaintenanceCandidates)
+          .set({ state: "superseded" })
+          .where(eq(financeMaintenanceCandidates.id, candidate.id));
+      if (mode.startsWith("page_")) {
+        // Force 26 discovered stale rows strictly between the current question and source run.
+        const prefix =
+          Number.parseInt(created.question.reviewCaseId.slice(0, 8), 16) +
+          (mode === "page_before" ? -1 : 1);
+        for (let i = 0; i < 26; i++) {
+          const id = `${prefix.toString(16).padStart(8, "0")}-0000-4000-8000-${i.toString(16).padStart(12, "0")}`;
+          await database.db.insert(notificationIntents).values({
+            userId: owner,
+            domain: "finances",
+            workId: id,
+            work: { id, domain: "finances", kind: "question", revision: "1", actionRevision: "1" },
+          });
+        }
+      }
+      const errors: unknown[] = [];
+      const scan = createFinanceNotificationDispatcher({
+        db: database.db,
+        notifications: {
+          publish: async (...args) => {
+            try {
+              return await service.publish(...args);
+            } catch (error) {
+              errors.push(error);
+              throw error;
+            }
+          },
+          drain: (...args) => service.drain(...args),
+        },
+        enabled: () => true,
+      });
+      const scanResult = await scan();
+      if (mode.startsWith("page_")) {
+        expect(scanResult.processed).toBe(25);
+        // Drain through both boundaries and wrap the cursor: ordering cannot own currentness.
+        for (let i = 0; i < 4; i++) expect((await scan()).failed).toBe(0);
+      }
+      expect(errors).toEqual([]);
+      expect(scanResult.failed).toBe(0);
+      expect(send).toHaveBeenCalledTimes(1);
+      const bindings = await database.db.select().from(textReplyBindings);
+      if (mode === "current" || mode.startsWith("page_")) {
+        expect(send.mock.calls[0]?.[0].body).toContain("Reply with the item number and answer");
+        expect(bindings).toMatchObject([
+          { workKind: "question", workId: created.question.reviewCaseId },
+        ]);
+      } else {
+        expect(send.mock.calls[0]?.[0].body).toContain("maintenance needs attention");
+        expect(bindings).toEqual([]);
+      }
+    },
+  );
   it("bounds known provider rejections while retaining every correlated attempt", async () => {
     const { work } = await attentionFixture();
     send.mockRejectedValue({ status: 400, code: 21614, message: "private provider details" });
@@ -1281,28 +1293,28 @@ describe.sequential("durable notifications", () => {
     expect(await database.db.query.auditEvents.findMany()).toHaveLength(audits.length + 1);
     expect(send).not.toHaveBeenCalled();
   });
-  it.each([
-    "question",
-    "approval",
-  ] as const)("expires delayed %s replies with their Finance work and releases the namespace", async (kind) => {
-    const work = { ...ref, kind };
-    const expiry = new Date(current.getTime() + 60_000);
-    await putWork(work, {
-      expiresAt: expiry.toISOString(),
-      questionPrompt: kind === "question" ? "What was this purchase for?" : undefined,
-    });
-    await service.publish(principal, { work: [work] });
-    await service.drain(principal);
-    const original = await database.db.select().from(textReplyBindings);
-    expect(original).toHaveLength(1);
-    expect(original[0]?.expiresAt).toEqual(expiry);
-    current = new Date(expiry.getTime() + 1000);
-    await putWork(secondRef, { questionPrompt: "What was the next purchase for?" });
-    await service.publish(principal, { work: [secondRef] });
-    await service.drain(principal);
-    expect(send.mock.calls[1]?.[0].body).toContain("Reply with the item number and answer");
-    expect(await database.db.select().from(textReplyBindings)).toHaveLength(2);
-  });
+  it.each(["question", "approval"] as const)(
+    "expires delayed %s replies with their Finance work and releases the namespace",
+    async (kind) => {
+      const work = { ...ref, kind };
+      const expiry = new Date(current.getTime() + 60_000);
+      await putWork(work, {
+        expiresAt: expiry.toISOString(),
+        questionPrompt: kind === "question" ? "What was this purchase for?" : undefined,
+      });
+      await service.publish(principal, { work: [work] });
+      await service.drain(principal);
+      const original = await database.db.select().from(textReplyBindings);
+      expect(original).toHaveLength(1);
+      expect(original[0]?.expiresAt).toEqual(expiry);
+      current = new Date(expiry.getTime() + 1000);
+      await putWork(secondRef, { questionPrompt: "What was the next purchase for?" });
+      await service.publish(principal, { work: [secondRef] });
+      await service.drain(principal);
+      expect(send.mock.calls[1]?.[0].body).toContain("Reply with the item number and answer");
+      expect(await database.db.select().from(textReplyBindings)).toHaveLength(2);
+    },
+  );
   it("keeps successive question notifications in one reply namespace", async () => {
     await putWork(ref, { questionPrompt: "What was this purchase for?" });
     await service.publish(principal, { work: [ref] });

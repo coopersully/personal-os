@@ -101,38 +101,39 @@ it("forwards exact duplicate comparison and resolution through the typed HTTP cl
   }
 });
 
-it.each([
-  403, 409,
-])("preserves API authorization and stale revision recovery errors (%s)", async (status) => {
-  const session = await connect();
-  try {
-    const error = {
-      code: status === 403 ? "forbidden" : "conflict",
-      message: "Review the current account pair",
-      details: { recovery: "reload_preview" },
-      requestId: "duplicate-error",
-    };
-    session.fetch.mockResolvedValueOnce(Response.json({ error }, { status }));
-    const output = await session.client.callTool({
-      name: resolveName,
-      arguments: {
-        redundantAccountId,
-        keepAccountId,
-        revision,
-        idempotencyKey: "reviewed-duplicate",
-      },
-    });
-    expect(output.isError).toBe(true);
-    expect(output.structuredContent).toMatchObject({ error: { ...error, status } });
-    const text = output.content
-      .filter((item) => item.type === "text")
-      .map((item) => item.text)
-      .join("\n");
-    expect(JSON.parse(text)).toEqual({ error: { ...error, status } });
-  } finally {
-    await session.close();
-  }
-});
+it.each([403, 409])(
+  "preserves API authorization and stale revision recovery errors (%s)",
+  async (status) => {
+    const session = await connect();
+    try {
+      const error = {
+        code: status === 403 ? "forbidden" : "conflict",
+        message: "Review the current account pair",
+        details: { recovery: "reload_preview" },
+        requestId: "duplicate-error",
+      };
+      session.fetch.mockResolvedValueOnce(Response.json({ error }, { status }));
+      const output = await session.client.callTool({
+        name: resolveName,
+        arguments: {
+          redundantAccountId,
+          keepAccountId,
+          revision,
+          idempotencyKey: "reviewed-duplicate",
+        },
+      });
+      expect(output.isError).toBe(true);
+      expect(output.structuredContent).toMatchObject({ error: { ...error, status } });
+      const text = output.content
+        .filter((item) => item.type === "text")
+        .map((item) => item.text)
+        .join("\n");
+      expect(JSON.parse(text)).toEqual({ error: { ...error, status } });
+    } finally {
+      await session.close();
+    }
+  },
+);
 
 it("rejects invalid identifiers, missing preview revisions, and missing retry keys before HTTP", async () => {
   const session = await connect();

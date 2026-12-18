@@ -169,35 +169,34 @@ describe.sequential("Finance notification composition", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it.each([
-    "foreign",
-    "stale",
-    "unsupported",
-  ] as const)("rejects a mixed %s Finance batch before any notification write", async (kind) => {
-    const owner = await createOwner(`Invalid ${kind}`);
-    const current = await createQuestion(owner, "Current");
-    let invalid: FinanceHumanWorkRef;
-    if (kind === "foreign") {
-      const other = await createOwner("Other owner");
-      invalid = (await createQuestion(other, "Foreign")).question.work;
-    } else if (kind === "stale") {
-      const stale = await createQuestion(owner, "Stale");
-      invalid = { ...stale.question.work, actionRevision: "2" };
-    } else {
-      invalid = { ...current.question.work, id: randomUUID(), kind: "approval" };
-    }
+  it.each(["foreign", "stale", "unsupported"] as const)(
+    "rejects a mixed %s Finance batch before any notification write",
+    async (kind) => {
+      const owner = await createOwner(`Invalid ${kind}`);
+      const current = await createQuestion(owner, "Current");
+      let invalid: FinanceHumanWorkRef;
+      if (kind === "foreign") {
+        const other = await createOwner("Other owner");
+        invalid = (await createQuestion(other, "Foreign")).question.work;
+      } else if (kind === "stale") {
+        const stale = await createQuestion(owner, "Stale");
+        invalid = { ...stale.question.work, actionRevision: "2" };
+      } else {
+        invalid = { ...current.question.work, id: randomUUID(), kind: "approval" };
+      }
 
-    await expect(
-      notifications().publish(owner.principal, { work: [current.question.work, invalid] }),
-    ).rejects.toMatchObject({ code: "conflict" });
-    await expect(notificationRows()).resolves.toEqual({
-      attempts: [],
-      intents: [],
-      items: [],
-      messages: [],
-    });
-    expect(send).not.toHaveBeenCalled();
-  });
+      await expect(
+        notifications().publish(owner.principal, { work: [current.question.work, invalid] }),
+      ).rejects.toMatchObject({ code: "conflict" });
+      await expect(notificationRows()).resolves.toEqual({
+        attempts: [],
+        intents: [],
+        items: [],
+        messages: [],
+      });
+      expect(send).not.toHaveBeenCalled();
+    },
+  );
 
   it("rolls back a contended real Finance batch before notification writes", async () => {
     const owner = await createOwner("Contended batch");

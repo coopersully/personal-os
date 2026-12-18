@@ -111,16 +111,16 @@ it("retains readable text after stale issue and clipboard failures with toast-on
   expect(screen.getByLabelText("Host prompt")).toHaveValue(issue().text);
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
-it.each([
-  "revoked",
-  "cancelled",
-])("retains history but prevents new issuance for %s", async (state) => {
-  await open(status({ schedule: { id: "schedule-a", label: "My host", state, version: 7 } }));
-  expect(screen.getByLabelText("Host prompt")).toHaveValue(issue().text);
-  expect(
-    screen.queryByRole("button", { name: "Save latest instructions" }),
-  ).not.toBeInTheDocument();
-});
+it.each(["revoked", "cancelled"])(
+  "retains history but prevents new issuance for %s",
+  async (state) => {
+    await open(status({ schedule: { id: "schedule-a", label: "My host", state, version: 7 } }));
+    expect(screen.getByLabelText("Host prompt")).toHaveValue(issue().text);
+    expect(
+      screen.queryByRole("button", { name: "Save latest instructions" }),
+    ).not.toBeInTheDocument();
+  },
+);
 it("does not fabricate instructions when metadata is absent", async () => {
   await open(status({ prompt: undefined }));
   expect(screen.getByText(/Saved instructions are unavailable/)).toBeInTheDocument();

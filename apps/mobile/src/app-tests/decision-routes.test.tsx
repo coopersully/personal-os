@@ -97,10 +97,13 @@ it.each([
   [Tasks, "tasks list"],
   [Finance, "finance stack"],
   [Reviews, "all stack"],
-] as const)("opens workspace-specific review lists and the cross-workspace stack", (Route, scope) => {
-  render(<Route />);
-  expect(screen.getByText(scope)).toBeVisible();
-});
+] as const)(
+  "opens workspace-specific review lists and the cross-workspace stack",
+  (Route, scope) => {
+    render(<Route />);
+    expect(screen.getByText(scope)).toBeVisible();
+  },
+);
 it("keeps both manager bookmarks distinct from the Finance specialist and shows the Today sky on a cold link", () => {
   const view = render(<Chat />);
   expect(screen.getByRole("heading", { name: "Manager conversation" })).toBeVisible();

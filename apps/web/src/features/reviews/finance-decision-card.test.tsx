@@ -63,38 +63,38 @@ function setup(reason: string, id = "finance-review:r", to = "/finances/review/l
   return changed;
 }
 beforeEach(() => vi.resetAllMocks());
-it.each([
-  "Accept",
-  "Decline",
-])("applies %s directly to the displayed transfer review", async (label) => {
-  mocks.answerFinanceReview.mockResolvedValue({ outcome: "completed" });
-  mocks.resolveFinanceReview.mockResolvedValueOnce({
-    applied: true,
-    transaction: { id: "source", direction: "transfer" },
-  });
-  const changed = setup("possible_transfer");
-  expect(await screen.findByText("Checking transfer credit")).toBeVisible();
-  expect(screen.getByText("$375.00")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: label }));
-  await waitFor(() => expect(changed).toHaveBeenCalledOnce());
-  if (label === "Accept")
-    expect(mocks.resolveFinanceReview).toHaveBeenCalledWith(
-      "r",
-      expect.objectContaining({
-        action: "confirm_transfer",
-        expectedTransactionUpdatedAt: "revision",
-      }),
-    );
-  else
-    expect(mocks.answerFinanceReview).toHaveBeenCalledWith(
-      "r",
-      expect.objectContaining({
-        resolution: { type: "dismiss", rationale: "Declined in review." },
-        idempotencyKey: expect.any(String),
-      }),
-    );
-  expect(screen.queryByRole("dialog")).toBeNull();
-});
+it.each(["Accept", "Decline"])(
+  "applies %s directly to the displayed transfer review",
+  async (label) => {
+    mocks.answerFinanceReview.mockResolvedValue({ outcome: "completed" });
+    mocks.resolveFinanceReview.mockResolvedValueOnce({
+      applied: true,
+      transaction: { id: "source", direction: "transfer" },
+    });
+    const changed = setup("possible_transfer");
+    expect(await screen.findByText("Checking transfer credit")).toBeVisible();
+    expect(screen.getByText("$375.00")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: label }));
+    await waitFor(() => expect(changed).toHaveBeenCalledOnce());
+    if (label === "Accept")
+      expect(mocks.resolveFinanceReview).toHaveBeenCalledWith(
+        "r",
+        expect.objectContaining({
+          action: "confirm_transfer",
+          expectedTransactionUpdatedAt: "revision",
+        }),
+      );
+    else
+      expect(mocks.answerFinanceReview).toHaveBeenCalledWith(
+        "r",
+        expect.objectContaining({
+          resolution: { type: "dismiss", rationale: "Declined in review." },
+          idempotencyKey: expect.any(String),
+        }),
+      );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  },
+);
 it("opens a category picker when the transaction has no proposal", async () => {
   setup("unknown_merchant");
   await screen.findByText("Which category fits?");
@@ -133,40 +133,40 @@ const transaction = {
   direction: "expense",
 };
 const financeResult = (data: unknown) => ({ outcome: "completed", data });
-it.each([
-  "Accept",
-  "Decline",
-])("shows the affected transaction and applies %s to an action review", async (choice) => {
-  mocks.approveFinanceActionReview.mockResolvedValue({ status: "applied" });
-  mocks.dismissFinanceActionReview.mockResolvedValue({ status: "dismissed" });
-  mocks.listFinanceActionReviews.mockResolvedValue([
-    {
-      id: "r",
-      status: "pending",
-      changes: [
-        {
-          entityType: "transaction",
-          entityId: transaction.id,
-          summary: "Correct the posting date",
-        },
-      ],
-      sourceRefs: [{ sourceType: "finance_transaction", remoteId: transaction.id }],
-      rationale: "Bank correction.",
-      assumptions: ["Posted yesterday."],
-    },
-  ]);
-  mocks.getFinanceTransaction.mockResolvedValue(financeResult(transaction));
-  const changed = setup("", "finance-action:r", "/finances/review?action=r");
-  expect(await screen.findByText("Office shop")).toBeVisible();
-  expect(screen.getByText("Correct the posting date")).toBeVisible();
-  expect(screen.getByText("Bank correction. Posted yesterday.")).toBeVisible();
-  expect(mocks.getFinanceTransaction).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole("button", { name: choice }));
-  await waitFor(() => expect(changed).toHaveBeenCalledOnce());
-  expect(
-    choice === "Accept" ? mocks.approveFinanceActionReview : mocks.dismissFinanceActionReview,
-  ).toHaveBeenCalledWith("r");
-});
+it.each(["Accept", "Decline"])(
+  "shows the affected transaction and applies %s to an action review",
+  async (choice) => {
+    mocks.approveFinanceActionReview.mockResolvedValue({ status: "applied" });
+    mocks.dismissFinanceActionReview.mockResolvedValue({ status: "dismissed" });
+    mocks.listFinanceActionReviews.mockResolvedValue([
+      {
+        id: "r",
+        status: "pending",
+        changes: [
+          {
+            entityType: "transaction",
+            entityId: transaction.id,
+            summary: "Correct the posting date",
+          },
+        ],
+        sourceRefs: [{ sourceType: "finance_transaction", remoteId: transaction.id }],
+        rationale: "Bank correction.",
+        assumptions: ["Posted yesterday."],
+      },
+    ]);
+    mocks.getFinanceTransaction.mockResolvedValue(financeResult(transaction));
+    const changed = setup("", "finance-action:r", "/finances/review?action=r");
+    expect(await screen.findByText("Office shop")).toBeVisible();
+    expect(screen.getByText("Correct the posting date")).toBeVisible();
+    expect(screen.getByText("Bank correction. Posted yesterday.")).toBeVisible();
+    expect(mocks.getFinanceTransaction).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: choice }));
+    await waitFor(() => expect(changed).toHaveBeenCalledOnce());
+    expect(
+      choice === "Accept" ? mocks.approveFinanceActionReview : mocks.dismissFinanceActionReview,
+    ).toHaveBeenCalledWith("r");
+  },
+);
 const categoryId = "afa12bb0-a433-4ae4-9302-a94e60207cca";
 it.each([
   {
@@ -233,123 +233,126 @@ it.each([
     idempotencyKey: expect.any(String),
   });
 });
-it.each([
-  "action",
-  "contextual",
-])("shows the context for a %s question without inventing an affirmative choice", async (kind) => {
-  mocks.getFinanceContextualQuestion.mockResolvedValue({
-    state: "available",
-    question: { status: "open", prompt: "Was this reimbursed?", transactionId: transaction.id },
-  });
-  mocks.listFinanceQuestions.mockResolvedValue([
-    {
-      id: "r",
-      prompt: "Was this reimbursed?",
-      why: "Receipt mismatch",
-      sourceRefs: [
-        { sourceType: "finance_transaction", remoteId: transaction.id },
-        { sourceType: "note", remoteId: "unrelated" },
-      ],
-    },
-  ]);
-  mocks.getFinanceTransaction.mockResolvedValue(financeResult(transaction));
-  setup("", "finance-" + kind + ":r", "/finances/review?question=r");
-  expect(await screen.findByText("Was this reimbursed?")).toBeVisible();
-  expect(screen.getByText("Office shop")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Add info" })).toBeEnabled();
-  expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
-});
-
-it.each([
-  "current",
-  "suggested",
-  "split",
-])("uses the actual %s category state of a legacy transaction", async (mode) => {
-  mocks.getFinanceReviewQueue.mockResolvedValueOnce([
-    {
-      id: "r",
-      status: "open",
-      reason: "unknown_merchant",
-      suggestedCategory: { id: categoryId, name: "Business" },
-      transaction: {
-        ...transaction,
-        updatedAt: "current-revision",
-        categoryId: mode === "current" ? categoryId : null,
-        category: "Supplies",
-        allocations:
-          mode === "split"
-            ? [10, 10].map((amount) => ({
-                categoryId,
-                amount,
-                state: "active",
-                treatment: "personal",
-              }))
-            : mode === "current"
-              ? [{ categoryId, amount: transaction.amount, state: "active", treatment: "personal" }]
-              : [],
+it.each(["action", "contextual"])(
+  "shows the context for a %s question without inventing an affirmative choice",
+  async (kind) => {
+    mocks.getFinanceContextualQuestion.mockResolvedValue({
+      state: "available",
+      question: { status: "open", prompt: "Was this reimbursed?", transactionId: transaction.id },
+    });
+    mocks.listFinanceQuestions.mockResolvedValue([
+      {
+        id: "r",
+        prompt: "Was this reimbursed?",
+        why: "Receipt mismatch",
+        sourceRefs: [
+          { sourceType: "finance_transaction", remoteId: transaction.id },
+          { sourceType: "note", remoteId: "unrelated" },
+        ],
       },
-    },
-  ]);
-  mocks.resolveFinanceReview.mockResolvedValue({
-    applied: true,
-    transaction: { ...transaction, categoryId },
-  });
-  const changed = setup("unknown_merchant");
-  if (mode === "split") {
-    expect(await screen.findByText(/Keep breakdown/)).toBeVisible();
+    ]);
+    mocks.getFinanceTransaction.mockResolvedValue(financeResult(transaction));
+    setup("", "finance-" + kind + ":r", "/finances/review?question=r");
+    expect(await screen.findByText("Was this reimbursed?")).toBeVisible();
+    expect(screen.getByText("Office shop")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Add info" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Choose category" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Add info" }));
-    expect(await screen.findByRole("textbox")).toBeVisible();
-  } else {
-    expect(await screen.findByText("Use this category?")).toBeVisible();
-    expect(
-      screen.getAllByText(mode === "current" ? "Supplies" : "Business").length,
-    ).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
-    await waitFor(() => expect(changed).toHaveBeenCalledOnce());
-    await waitFor(() =>
-      expect(mocks.resolveFinanceReview).toHaveBeenCalledWith(
-        "r",
-        expect.objectContaining({
-          action: "approve",
-          expectedTransactionUpdatedAt: "current-revision",
-        }),
-      ),
+  },
+);
+
+it.each(["current", "suggested", "split"])(
+  "uses the actual %s category state of a legacy transaction",
+  async (mode) => {
+    mocks.getFinanceReviewQueue.mockResolvedValueOnce([
+      {
+        id: "r",
+        status: "open",
+        reason: "unknown_merchant",
+        suggestedCategory: { id: categoryId, name: "Business" },
+        transaction: {
+          ...transaction,
+          updatedAt: "current-revision",
+          categoryId: mode === "current" ? categoryId : null,
+          category: "Supplies",
+          allocations:
+            mode === "split"
+              ? [10, 10].map((amount) => ({
+                  categoryId,
+                  amount,
+                  state: "active",
+                  treatment: "personal",
+                }))
+              : mode === "current"
+                ? [
+                    {
+                      categoryId,
+                      amount: transaction.amount,
+                      state: "active",
+                      treatment: "personal",
+                    },
+                  ]
+                : [],
+        },
+      },
+    ]);
+    mocks.resolveFinanceReview.mockResolvedValue({
+      applied: true,
+      transaction: { ...transaction, categoryId },
+    });
+    const changed = setup("unknown_merchant");
+    if (mode === "split") {
+      expect(await screen.findByText(/Keep breakdown/)).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Choose category" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Add info" }));
+      expect(await screen.findByRole("textbox")).toBeVisible();
+    } else {
+      expect(await screen.findByText("Use this category?")).toBeVisible();
+      expect(
+        screen.getAllByText(mode === "current" ? "Supplies" : "Business").length,
+      ).toBeGreaterThan(0);
+      fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+      await waitFor(() => expect(changed).toHaveBeenCalledOnce());
+      await waitFor(() =>
+        expect(mocks.resolveFinanceReview).toHaveBeenCalledWith(
+          "r",
+          expect.objectContaining({
+            action: "approve",
+            expectedTransactionUpdatedAt: "current-revision",
+          }),
+        ),
+      );
+    }
+  },
+);
+it.each(["inbox", "legacy", "approval", "question", "contextual"])(
+  "disables decisions for a retired %s source",
+  async (kind) => {
+    mocks.getFinanceInbox.mockResolvedValue(financeResult([]));
+    mocks.getFinanceReviewQueue.mockResolvedValueOnce([]);
+    mocks.listFinanceActionReviews.mockResolvedValue([{ id: "r", status: "applied" }]);
+    mocks.listFinanceQuestions.mockResolvedValue([]);
+    mocks.getFinanceContextualQuestion.mockResolvedValue({
+      state: "available",
+      question: { status: "answered" },
+    });
+    const id =
+      kind === "approval" || kind === "question"
+        ? "finance-action:r"
+        : kind === "contextual"
+          ? "finance-contextual:r"
+          : "finance-review:r";
+    setup(
+      "",
+      id,
+      kind === "legacy" ? "/legacy" : kind === "question" ? "/review?question=r" : "/review",
     );
-  }
-});
-it.each([
-  "inbox",
-  "legacy",
-  "approval",
-  "question",
-  "contextual",
-])("disables decisions for a retired %s source", async (kind) => {
-  mocks.getFinanceInbox.mockResolvedValue(financeResult([]));
-  mocks.getFinanceReviewQueue.mockResolvedValueOnce([]);
-  mocks.listFinanceActionReviews.mockResolvedValue([{ id: "r", status: "applied" }]);
-  mocks.listFinanceQuestions.mockResolvedValue([]);
-  mocks.getFinanceContextualQuestion.mockResolvedValue({
-    state: "available",
-    question: { status: "answered" },
-  });
-  const id =
-    kind === "approval" || kind === "question"
-      ? "finance-action:r"
-      : kind === "contextual"
-        ? "finance-contextual:r"
-        : "finance-review:r";
-  setup(
-    "",
-    id,
-    kind === "legacy" ? "/legacy" : kind === "question" ? "/review?question=r" : "/review",
-  );
-  expect(
-    await screen.findByRole("region", { name: "Couldn’t load this finance decision." }),
-  ).toBeVisible();
-  expect(screen.getByRole("button", { name: "Add info" })).toBeDisabled();
-});
+    expect(
+      await screen.findByRole("region", { name: "Couldn’t load this finance decision." }),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Add info" })).toBeDisabled();
+  },
+);
 it.each([
   null,
   { type: "update_profile", changes: {} },

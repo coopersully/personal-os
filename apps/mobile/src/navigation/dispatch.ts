@@ -6,6 +6,7 @@ import {
 import { isExpoCalendarRoute } from "../features/calendar/web-route";
 import { expoFinanceAlias, isExpoFinanceRoute } from "../features/finances/web-route";
 import { isExpoMailRoute } from "../features/mail/web-route";
+import { expoSettingsAlias, isExpoSettingsRoute } from "../features/settings/web-route";
 import { isExpoTaskRoute } from "../features/tasks/web-route";
 
 /**
@@ -109,8 +110,9 @@ function managedMailAlias(params: URLSearchParams): string | undefined {
  * The Expo screen that replaces a legacy or web-only address (NOH-163), or undefined. Each alias
  * names the iPhone screen for the same content, so the browser opens it instead of the web
  * fallback: a workspace review link opens that workspace's decisions (`reviewAlias`), the managed
- * Mail pages open their Mail screens, and Finance review and notification links open their
- * Finance screens.
+ * Mail pages open their Mail screens, Finance review and notification links open their Finance
+ * screens, and an Expo Settings screen address with a canonical form (`/settings/profile`) becomes
+ * `/settings?page=…` (NOH-158).
  */
 export function expoAlias(path: string, search: string | URLSearchParams = ""): string | undefined {
   const query = String(search);
@@ -121,7 +123,7 @@ export function expoAlias(path: string, search: string | URLSearchParams = ""): 
       (path === "/mail" ? managedMailAlias(params) : undefined)
     );
   }
-  return expoFinanceAlias(path, query);
+  return expoFinanceAlias(path, query) ?? expoSettingsAlias(path, query);
 }
 
 /**
@@ -143,7 +145,8 @@ export function owns(path: string, search: string | URLSearchParams = ""): boole
     isExpoTaskRoute(path, query) ||
     isExpoMailRoute(path, query) ||
     isExpoCalendarRoute(path, query) ||
-    isExpoFinanceRoute(path, query)
+    isExpoFinanceRoute(path, query) ||
+    isExpoSettingsRoute(path, query)
   );
 }
 

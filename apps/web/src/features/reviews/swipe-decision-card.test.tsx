@@ -47,7 +47,7 @@ it("maps buttons and completed horizontal drags to the same choices", () => {
     pointer("pointermove", x, { y });
     if (Math.abs(x) === 120) {
       expect(card.dataset.swiping).toBe(x > 0 ? "right" : "left");
-      expect(card.querySelector(".decision-swipe-overlay")?.textContent).toBe(
+      expect(card.querySelector(".decision-swipe-overlay")?.textContent?.trim()).toBe(
         x > 0 ? "Highlight" : "Keep as is",
       );
       expect(card.contains(backing)).toBe(false);
@@ -60,7 +60,7 @@ it("maps buttons and completed horizontal drags to the same choices", () => {
   pointer("pointerup", 100);
   expect([no.mock.calls.length, yes.mock.calls.length]).toEqual([1, 1]);
   const buttons = screen.getAllByRole("button");
-  expect(buttons.map((button) => button.textContent)).toEqual(["Keep as is", "Highlight"]);
+  expect(buttons.map((button) => button.textContent?.trim())).toEqual(["Keep as is", "Highlight"]);
   const motion = { cancel: vi.fn(), onfinish: () => {} };
   const animate = vi.fn().mockReturnValue(motion);
   card.animate = animate;

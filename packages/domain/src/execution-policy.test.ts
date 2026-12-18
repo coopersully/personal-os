@@ -35,18 +35,15 @@ describe("global execution policy", () => {
     ).toEqual({ state: "queue_review", reasonCode: "review_required" });
   });
 
-  it.each([
-    "mail",
-    "calendar",
-    "reminders",
-    "tasks",
-    "goals",
-  ] as const)("does not widen %s authority when global bypass is enabled", (domain) => {
-    expect(evaluateExecutionPolicy(settings, { ...financeAction, domain })).toEqual({
-      state: "queue_review",
-      reasonCode: "review_required",
-    });
-  });
+  it.each(["mail", "calendar", "reminders", "tasks", "goals"] as const)(
+    "does not widen %s authority when global bypass is enabled",
+    (domain) => {
+      expect(evaluateExecutionPolicy(settings, { ...financeAction, domain })).toEqual({
+        state: "queue_review",
+        reasonCode: "review_required",
+      });
+    },
+  );
 
   it("does not widen an unregistered Finance operation", () => {
     expect(

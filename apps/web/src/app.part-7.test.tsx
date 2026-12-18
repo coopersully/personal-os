@@ -172,22 +172,22 @@ describe("Personal OS web app", () => {
     setupErrorView.unmount();
   });
 
-  it.each([
-    "mail",
-    "calendar",
-  ])("gates account read recovery in the %s workspace until retry succeeds", async (workspace) => {
-    mocks.listConnectors.mockRejectedValue(new Error("accounts unavailable"));
-    setup(`/${workspace}`);
-    const browser = userEvent.setup();
-    const recovery = await screen.findByRole("dialog", { name: "Let’s reconnect" });
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Reconnect 0 accounts" })).not.toBeInTheDocument();
-    const reads = mocks.listConnectors.mock.calls.length;
-    mocks.listConnectors.mockResolvedValue([]);
-    await browser.click(within(recovery).getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(mocks.listConnectors.mock.calls.length).toBeGreaterThan(reads));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  });
+  it.each(["mail", "calendar"])(
+    "gates account read recovery in the %s workspace until retry succeeds",
+    async (workspace) => {
+      mocks.listConnectors.mockRejectedValue(new Error("accounts unavailable"));
+      setup(`/${workspace}`);
+      const browser = userEvent.setup();
+      const recovery = await screen.findByRole("dialog", { name: "Let’s reconnect" });
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Reconnect 0 accounts" })).not.toBeInTheDocument();
+      const reads = mocks.listConnectors.mock.calls.length;
+      mocks.listConnectors.mockResolvedValue([]);
+      await browser.click(within(recovery).getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(mocks.listConnectors.mock.calls.length).toBeGreaterThan(reads));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    },
+  );
 
   it("keeps background mail account failures from reopening sync details", async () => {
     mocks.listConnectors.mockRejectedValue(new Error("accounts unavailable"));
@@ -209,158 +209,160 @@ describe("Personal OS web app", () => {
     expect(details).toHaveAttribute("aria-expanded", "false");
   });
 
-  it.each([
-    true,
-    false,
-  ])("announces Settings sync continuation honestly (pending=%s)", async (pending) => {
-    const successes = vi.spyOn(toast, "success");
-    mocks.syncConnector.mockResolvedValue({
-      changed: 25,
-      pending,
-      nextSyncAt: pending ? now : null,
-    });
-    const view = setup("/settings?page=connections");
-    const user = userEvent.setup();
-    let syncButton: HTMLElement;
-    try {
-      syncButton = await screen.findByRole("button", { name: "Sync Google" });
-    } catch (lookupError) {
-      // Inspect only after the unchanged default lookup fails; never replace its error.
+  it.each([true, false])(
+    "announces Settings sync continuation honestly (pending=%s)",
+    async (pending) => {
+      const successes = vi.spyOn(toast, "success");
+      mocks.syncConnector.mockResolvedValue({
+        changed: 25,
+        pending,
+        nextSyncAt: pending ? now : null,
+      });
+      const view = setup("/settings?page=connections");
+      const user = userEvent.setup();
+      let syncButton: HTMLElement;
       try {
-        const cap = (count: number) => Math.min(count, 20);
-        const route = new URL(view.location.value, "https://fixture.invalid");
-        const calls = [
-          ["getMe", mocks.getMe.mock],
-          ["listConnectors", mocks.listConnectors.mock],
-          ["syncConnector", mocks.syncConnector.mock],
-        ] as const;
-        const connectorData = view.queryClient.getQueryData(["connectors"]);
-        const queries = [["me"], ["connectors"]].map((queryKey) => {
-          const state = view.queryClient.getQueryState(queryKey);
-          return {
-            query: queryKey[0],
-            status: state?.status ?? "missing",
-            fetchStatus: state?.fetchStatus ?? "missing",
-            hasData: state?.data !== undefined,
-            hasError: state?.error != null,
-            errorClass:
-              state?.error == null
-                ? "none"
-                : state.error instanceof TypeError
-                  ? "type_error"
-                  : state.error instanceof Error
-                    ? "error"
-                    : "non_error",
+        syncButton = await screen.findByRole("button", { name: "Sync Google" });
+      } catch (lookupError) {
+        // Inspect only after the unchanged default lookup fails; never replace its error.
+        try {
+          const cap = (count: number) => Math.min(count, 20);
+          const route = new URL(view.location.value, "https://fixture.invalid");
+          const calls = [
+            ["getMe", mocks.getMe.mock],
+            ["listConnectors", mocks.listConnectors.mock],
+            ["syncConnector", mocks.syncConnector.mock],
+          ] as const;
+          const connectorData = view.queryClient.getQueryData(["connectors"]);
+          const queries = [["me"], ["connectors"]].map((queryKey) => {
+            const state = view.queryClient.getQueryState(queryKey);
+            return {
+              query: queryKey[0],
+              status: state?.status ?? "missing",
+              fetchStatus: state?.fetchStatus ?? "missing",
+              hasData: state?.data !== undefined,
+              hasError: state?.error != null,
+              errorClass:
+                state?.error == null
+                  ? "none"
+                  : state.error instanceof TypeError
+                    ? "type_error"
+                    : state.error instanceof Error
+                      ? "error"
+                      : "non_error",
+            };
+          });
+          const diagnostic = {
+            pending,
+            route: {
+              isSettings: route.pathname === "/settings",
+              isConnections: route.searchParams.get("page") === "connections",
+            },
+            queries,
+            calls: calls.map(([name, mock]) => ({
+              name,
+              count: cap(mock.calls.length),
+              truncated: mock.calls.length > 20,
+              results: mock.results.slice(-4).map((result) => result.type),
+              settledResults: mock.settledResults.slice(-4).map((result) => result.type),
+            })),
+            fixture: {
+              connectorArray: Array.isArray(connectorData),
+              connectorCount: Array.isArray(connectorData) ? cap(connectorData.length) : 0,
+              truncated: Array.isArray(connectorData) && connectorData.length > 20,
+              expectedGoogle:
+                Array.isArray(connectorData) &&
+                connectorData
+                  .slice(0, 20)
+                  .some(
+                    (account) =>
+                      typeof account === "object" &&
+                      account !== null &&
+                      "id" in account &&
+                      account.id === secondId &&
+                      "provider" in account &&
+                      account.provider === "google" &&
+                      "label" in account &&
+                      account.label === "Google",
+                  ),
+            },
+            render: {
+              containerConnected: view.container.isConnected,
+              main: cap(screen.queryAllByRole("main").length),
+              mainIncludingHidden: cap(screen.queryAllByRole("main", { hidden: true }).length),
+              connectionsHeading: cap(
+                screen.queryAllByRole("heading", { name: "Connections" }).length,
+              ),
+              connectionsHeadingIncludingHidden: cap(
+                screen.queryAllByRole("heading", {
+                  name: "Connections",
+                  hidden: true,
+                }).length,
+              ),
+              loadingLabel: cap(
+                screen.queryAllByText("Loading connections", { exact: true }).length,
+              ),
+              recoveryTitle: cap(
+                screen.queryAllByText("Couldn’t load connections.", { exact: true }).length,
+              ),
+              recoveryDialog: cap(
+                screen.queryAllByRole("dialog", { name: "Let’s reconnect" }).length,
+              ),
+              recoveryDialogIncludingHidden: cap(
+                screen.queryAllByRole("dialog", { name: "Let’s reconnect", hidden: true }).length,
+              ),
+              exactButton: cap(screen.queryAllByRole("button", { name: "Sync Google" }).length),
+              exactButtonIncludingHidden: cap(
+                screen.queryAllByRole("button", { name: "Sync Google", hidden: true }).length,
+              ),
+            },
           };
-        });
-        const diagnostic = {
-          pending,
-          route: {
-            isSettings: route.pathname === "/settings",
-            isConnections: route.searchParams.get("page") === "connections",
-          },
-          queries,
-          calls: calls.map(([name, mock]) => ({
-            name,
-            count: cap(mock.calls.length),
-            truncated: mock.calls.length > 20,
-            results: mock.results.slice(-4).map((result) => result.type),
-            settledResults: mock.settledResults.slice(-4).map((result) => result.type),
-          })),
-          fixture: {
-            connectorArray: Array.isArray(connectorData),
-            connectorCount: Array.isArray(connectorData) ? cap(connectorData.length) : 0,
-            truncated: Array.isArray(connectorData) && connectorData.length > 20,
-            expectedGoogle:
-              Array.isArray(connectorData) &&
-              connectorData
-                .slice(0, 20)
-                .some(
-                  (account) =>
-                    typeof account === "object" &&
-                    account !== null &&
-                    "id" in account &&
-                    account.id === secondId &&
-                    "provider" in account &&
-                    account.provider === "google" &&
-                    "label" in account &&
-                    account.label === "Google",
-                ),
-          },
-          render: {
-            containerConnected: view.container.isConnected,
-            main: cap(screen.queryAllByRole("main").length),
-            mainIncludingHidden: cap(screen.queryAllByRole("main", { hidden: true }).length),
-            connectionsHeading: cap(
-              screen.queryAllByRole("heading", { name: "Connections" }).length,
-            ),
-            connectionsHeadingIncludingHidden: cap(
-              screen.queryAllByRole("heading", {
-                name: "Connections",
-                hidden: true,
-              }).length,
-            ),
-            loadingLabel: cap(screen.queryAllByText("Loading connections", { exact: true }).length),
-            recoveryTitle: cap(
-              screen.queryAllByText("Couldn’t load connections.", { exact: true }).length,
-            ),
-            recoveryDialog: cap(
-              screen.queryAllByRole("dialog", { name: "Let’s reconnect" }).length,
-            ),
-            recoveryDialogIncludingHidden: cap(
-              screen.queryAllByRole("dialog", { name: "Let’s reconnect", hidden: true }).length,
-            ),
-            exactButton: cap(screen.queryAllByRole("button", { name: "Sync Google" }).length),
-            exactButtonIncludingHidden: cap(
-              screen.queryAllByRole("button", { name: "Sync Google", hidden: true }).length,
-            ),
-          },
-        };
-        const serialized = JSON.stringify(diagnostic);
-        console.error(
-          "SETTINGS_SYNC_LOOKUP_DIAGNOSTIC",
-          serialized.length <= 4096 ? serialized : "bounded_snapshot_unavailable",
-        );
-      } catch {
-        // Diagnostic collection must not hide or replace the original lookup failure.
+          const serialized = JSON.stringify(diagnostic);
+          console.error(
+            "SETTINGS_SYNC_LOOKUP_DIAGNOSTIC",
+            serialized.length <= 4096 ? serialized : "bounded_snapshot_unavailable",
+          );
+        } catch {
+          // Diagnostic collection must not hide or replace the original lookup failure.
+        }
+        throw lookupError;
       }
-      throw lookupError;
-    }
-    await user.click(syncButton);
-    const message = pending
-      ? "Updates saved. Mail synchronization will continue automatically."
-      : "Connection synced.";
-    await waitFor(() => expect(successes).toHaveBeenCalledWith(message));
-    expect(screen.getByRole("main")).not.toHaveTextContent(message);
-    if (pending) expect(successes).not.toHaveBeenCalledWith("Connection synced.");
-  });
+      await user.click(syncButton);
+      const message = pending
+        ? "Updates saved. Mail synchronization will continue automatically."
+        : "Connection synced.";
+      await waitFor(() => expect(successes).toHaveBeenCalledWith(message));
+      expect(screen.getByRole("main")).not.toHaveTextContent(message);
+      if (pending) expect(successes).not.toHaveBeenCalledWith("Connection synced.");
+    },
+  );
 
-  it.each([
-    true,
-    false,
-  ])("announces the settled Mail batch honestly (pending=%s)", async (pending) => {
-    const successes = vi.spyOn(toast, "success");
-    let finish: (result: ConnectorSyncResult) => void = () => {};
-    mocks.syncConnector.mockImplementation(
-      () =>
-        new Promise<ConnectorSyncResult>((resolve) => {
-          finish = resolve;
-        }),
-    );
-    setup("/mail");
-    await userEvent
-      .setup()
-      .click(await screen.findByRole("button", { name: "Sync all mail accounts" }));
-    await waitFor(() => expect(mocks.syncConnector).toHaveBeenCalled());
-    expect(successes).not.toHaveBeenCalled();
-    await act(async () => finish({ changed: 25, pending, nextSyncAt: pending ? now : null }));
-    const message = pending
-      ? "Updates saved. Mail synchronization will continue automatically."
-      : "Mail accounts synced.";
-    await waitFor(() => expect(successes).toHaveBeenCalledWith(message));
-    expect(screen.getByRole("main")).not.toHaveTextContent(message);
-    if (pending) expect(successes).not.toHaveBeenCalledWith("Mail accounts synced.");
-  });
+  it.each([true, false])(
+    "announces the settled Mail batch honestly (pending=%s)",
+    async (pending) => {
+      const successes = vi.spyOn(toast, "success");
+      let finish: (result: ConnectorSyncResult) => void = () => {};
+      mocks.syncConnector.mockImplementation(
+        () =>
+          new Promise<ConnectorSyncResult>((resolve) => {
+            finish = resolve;
+          }),
+      );
+      setup("/mail");
+      await userEvent
+        .setup()
+        .click(await screen.findByRole("button", { name: "Sync all mail accounts" }));
+      await waitFor(() => expect(mocks.syncConnector).toHaveBeenCalled());
+      expect(successes).not.toHaveBeenCalled();
+      await act(async () => finish({ changed: 25, pending, nextSyncAt: pending ? now : null }));
+      const message = pending
+        ? "Updates saved. Mail synchronization will continue automatically."
+        : "Mail accounts synced.";
+      await waitFor(() => expect(successes).toHaveBeenCalledWith(message));
+      expect(screen.getByRole("main")).not.toHaveTextContent(message);
+      if (pending) expect(successes).not.toHaveBeenCalledWith("Mail accounts synced.");
+    },
+  );
 
   it("refreshes partial mail sync results and retries only the failed account", async () => {
     const errors = vi.spyOn(toast, "error");

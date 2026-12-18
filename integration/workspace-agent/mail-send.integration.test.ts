@@ -185,77 +185,77 @@ describe("Mail sends through MCP and the connected provider boundary", () => {
       expect.arrayContaining([expect.objectContaining({ actorType: "agent" })]),
     );
   });
-  it.each([
-    "token",
-    "bypass",
-  ])("does not send when %s consent is withdrawn before the draft claim", async (kind) => {
-    await f.setBypass(true);
-    const [account] = await f.db
-      .insert(calendarAccounts)
-      .values({
-        userId: f.owner.id,
-        provider: "google",
-        label: "Claim race",
-        email: "sender@example.com",
-        mailEnabled: true,
-        encryptedCredentials: encryptJson(credentials, f.config.encryptionKey),
-      })
-      .returning();
-    const agent = await f.connectAgent(["mail:read", "mail:write", "mail:execute"]);
-    const draft = await agent.api.createMailDraft({
-      cc: [],
-      accountId: account!.id,
-      to: [{ address: "recipient@example.com", name: null }],
-      subject: "Race",
-      body: "Fixture",
-    });
-    const callsBefore = sendMail.mock.calls.length;
-    let release!: () => void;
-    let ready!: () => void;
-    const held = new Promise<void>((r) => {
-      release = r;
-    });
-    const acquired = new Promise<void>((r) => {
-      ready = r;
-    });
-    const lock = f.db.transaction(async (tx) => {
-      await tx.select().from(mailDrafts).where(eq(mailDrafts.id, draft.id)).for("update");
-      ready();
-      await held;
-    });
-    await acquired;
-    const sending = agent.client.callTool({
-      name: "send_mail_draft",
-      arguments: {
-        draftId: draft.id,
-        confirmedUpdatedAt: draft.updatedAt,
-      },
-    });
-    try {
-      let waiting = false;
-      for (let attempt = 0; attempt < 100; attempt++) {
-        const rows = await f.db.execute(
-          sql`select pid, query from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and query like '%mail_drafts%' and pid <> pg_backend_pid()`,
-        );
-        if (rows.rows.length) {
-          waiting = true;
-          break;
+  it.each(["token", "bypass"])(
+    "does not send when %s consent is withdrawn before the draft claim",
+    async (kind) => {
+      await f.setBypass(true);
+      const [account] = await f.db
+        .insert(calendarAccounts)
+        .values({
+          userId: f.owner.id,
+          provider: "google",
+          label: "Claim race",
+          email: "sender@example.com",
+          mailEnabled: true,
+          encryptedCredentials: encryptJson(credentials, f.config.encryptionKey),
+        })
+        .returning();
+      const agent = await f.connectAgent(["mail:read", "mail:write", "mail:execute"]);
+      const draft = await agent.api.createMailDraft({
+        cc: [],
+        accountId: account!.id,
+        to: [{ address: "recipient@example.com", name: null }],
+        subject: "Race",
+        body: "Fixture",
+      });
+      const callsBefore = sendMail.mock.calls.length;
+      let release!: () => void;
+      let ready!: () => void;
+      const held = new Promise<void>((r) => {
+        release = r;
+      });
+      const acquired = new Promise<void>((r) => {
+        ready = r;
+      });
+      const lock = f.db.transaction(async (tx) => {
+        await tx.select().from(mailDrafts).where(eq(mailDrafts.id, draft.id)).for("update");
+        ready();
+        await held;
+      });
+      await acquired;
+      const sending = agent.client.callTool({
+        name: "send_mail_draft",
+        arguments: {
+          draftId: draft.id,
+          confirmedUpdatedAt: draft.updatedAt,
+        },
+      });
+      try {
+        let waiting = false;
+        for (let attempt = 0; attempt < 100; attempt++) {
+          const rows = await f.db.execute(
+            sql`select pid, query from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and query like '%mail_drafts%' and pid <> pg_backend_pid()`,
+          );
+          if (rows.rows.length) {
+            waiting = true;
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 20));
         }
-        await new Promise((r) => setTimeout(r, 20));
+        expect(waiting).toBe(true);
+        if (kind === "token") await agent.revoke();
+        else await f.setBypass(false);
+      } finally {
+        release();
+        await lock;
       }
-      expect(waiting).toBe(true);
-      if (kind === "token") await agent.revoke();
-      else await f.setBypass(false);
-    } finally {
-      release();
-      await lock;
-    }
-    expect((await sending).isError).toBe(true);
-    expect(sendMail.mock.calls.length).toBe(callsBefore);
-    expect(
-      await f.db.query.mailDrafts.findFirst({ where: eq(mailDrafts.id, draft.id) }),
-    ).toMatchObject({ sendStatus: "draft", sendClaimId: null });
-  });
+      expect((await sending).isError).toBe(true);
+      expect(sendMail.mock.calls.length).toBe(callsBefore);
+      expect(
+        await f.db.query.mailDrafts.findFirst({ where: eq(mailDrafts.id, draft.id) }),
+      ).toMatchObject({ sendStatus: "draft", sendClaimId: null });
+    },
+  );
   it("downloads an attachment with a provider identifier and excludes foreign owners", async () => {
     const [account] = await f.db
       .insert(calendarAccounts)

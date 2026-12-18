@@ -385,13 +385,7 @@ export function useCalendarSelection() {
  * nothing was sent; "landed" means the provider has the new event although nohmi does not yet.
  */
 export type EventWriteFailure =
-  | "rejected"
-  | "conflict"
-  | "gone"
-  | "uncertain"
-  | "unchecked"
-  | "landed"
-  | "partial";
+  "rejected" | "conflict" | "gone" | "uncertain" | "unchecked" | "landed" | "partial";
 export type EventWriteResult<T> = { ok: true; value: T } | { ok: false; reason: EventWriteFailure };
 
 /**

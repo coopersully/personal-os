@@ -4151,144 +4151,150 @@ describe.sequential("finance service", () => {
     ["old-ref", "old-ref", "identified"],
     ["", "new-ref", "newly identified"],
     ["old-ref", "", "ID removed"],
-  ] as const)("holds a legacy date-only import across a month boundary (%s → %s, %s)", async (oldId, newId, _case) => {
-    const { service, context, userId } = await manualFinanceFixture("legacy-zone");
-    await database.db
-      .update(users)
-      .set({ planningTimezone: "America/New_York" })
-      .where(eq(users.id, userId));
-    const wallet = await service.createAccount(
-      {
-        balance: null,
-        currencyCode: "USD",
-        name: "Imported payments",
-        institution: "Zelle",
-        provider: "zelle",
-      },
-      context,
-    );
-    // The pre-migration importer stored the literal day, no transaction currency,
-    // and the source ID or a digest built from the signed amount and file index.
-    // The new export omits the first row, so index-based matching alone fails.
-    const createdAt = new Date("2026-12-03T10:00:00Z");
-    const providerTransactionId = createHash("sha256")
-      .update(`zelle:${oldId || "2026-12-01:Cloud:20:1"}`)
-      .digest("hex");
-    await database.db.insert(financeTransactions).values({
-      userId,
-      accountId: wallet.id,
-      providerTransactionId,
-      createdAt,
-      transactionDate: "2026-12-01",
-      merchant: "Cloud",
-      amount: 2000,
-      direction: "expense",
-    });
-    const input = {
-      provider: "zelle" as const,
-      accountId: wallet.id,
-      csv: `Date,Name,Amount,Transaction ID\n2026-12-01T04:59:00Z,Cloud,20,${newId}`,
-    };
-    if (oldId && newId)
-      await expect(
-        service.previewCsv(userId, { ...input, csv: input.csv.replace(oldId, "different") }),
-      ).resolves.toMatchObject({ importable: 0, ambiguous: 1 });
-    await database.db.insert(auditEvents).values({
-      userId,
-      createdAt,
-      entityId: wallet.id,
-      entityType: "finance_account",
-      action: "finance.csv_imported",
-      actorType: "user",
-      actorId: userId,
-      requestId: crypto.randomUUID(),
-      after: { imported: 1, skipped: 1, provider: "zelle" },
-    });
-    const preview = await service.previewCsv(userId, input);
-    expect(preview).toMatchObject({ importable: 0, duplicates: 0, ambiguous: 1 });
-    await expect(
-      service.importCsv({ ...input, previewRevision: preview.revision }, context),
-    ).resolves.toMatchObject({ imported: 0, ambiguous: 1 });
-    if (oldId && newId) {
-      // A matching ID cannot excuse different amounts or unrelated dates.
-      for (const csv of [input.csv.replace(",20,", ",21,"), input.csv.replace("12-01", "12-10")])
-        await expect(service.previewCsv(userId, { ...input, csv })).rejects.toMatchObject({
-          code: "conflict",
-        });
-      await expect(
-        service.previewCsv(userId, { ...input, csv: input.csv.replace(oldId, "different") }),
-      ).resolves.toMatchObject({ importable: 1, ambiguous: 0 });
-    }
-    expect(
+  ] as const)(
+    "holds a legacy date-only import across a month boundary (%s → %s, %s)",
+    async (oldId, newId, _case) => {
+      const { service, context, userId } = await manualFinanceFixture("legacy-zone");
       await database.db
-        .select()
-        .from(financeTransactions)
-        .where(eq(financeTransactions.accountId, wallet.id)),
-    ).toMatchObject([{ transactionDate: "2026-12-01", providerTransactionId }]);
-  });
+        .update(users)
+        .set({ planningTimezone: "America/New_York" })
+        .where(eq(users.id, userId));
+      const wallet = await service.createAccount(
+        {
+          balance: null,
+          currencyCode: "USD",
+          name: "Imported payments",
+          institution: "Zelle",
+          provider: "zelle",
+        },
+        context,
+      );
+      // The pre-migration importer stored the literal day, no transaction currency,
+      // and the source ID or a digest built from the signed amount and file index.
+      // The new export omits the first row, so index-based matching alone fails.
+      const createdAt = new Date("2026-12-03T10:00:00Z");
+      const providerTransactionId = createHash("sha256")
+        .update(`zelle:${oldId || "2026-12-01:Cloud:20:1"}`)
+        .digest("hex");
+      await database.db.insert(financeTransactions).values({
+        userId,
+        accountId: wallet.id,
+        providerTransactionId,
+        createdAt,
+        transactionDate: "2026-12-01",
+        merchant: "Cloud",
+        amount: 2000,
+        direction: "expense",
+      });
+      const input = {
+        provider: "zelle" as const,
+        accountId: wallet.id,
+        csv: `Date,Name,Amount,Transaction ID\n2026-12-01T04:59:00Z,Cloud,20,${newId}`,
+      };
+      if (oldId && newId)
+        await expect(
+          service.previewCsv(userId, { ...input, csv: input.csv.replace(oldId, "different") }),
+        ).resolves.toMatchObject({ importable: 0, ambiguous: 1 });
+      await database.db.insert(auditEvents).values({
+        userId,
+        createdAt,
+        entityId: wallet.id,
+        entityType: "finance_account",
+        action: "finance.csv_imported",
+        actorType: "user",
+        actorId: userId,
+        requestId: crypto.randomUUID(),
+        after: { imported: 1, skipped: 1, provider: "zelle" },
+      });
+      const preview = await service.previewCsv(userId, input);
+      expect(preview).toMatchObject({ importable: 0, duplicates: 0, ambiguous: 1 });
+      await expect(
+        service.importCsv({ ...input, previewRevision: preview.revision }, context),
+      ).resolves.toMatchObject({ imported: 0, ambiguous: 1 });
+      if (oldId && newId) {
+        // A matching ID cannot excuse different amounts or unrelated dates.
+        for (const csv of [input.csv.replace(",20,", ",21,"), input.csv.replace("12-01", "12-10")])
+          await expect(service.previewCsv(userId, { ...input, csv })).rejects.toMatchObject({
+            code: "conflict",
+          });
+        await expect(
+          service.previewCsv(userId, { ...input, csv: input.csv.replace(oldId, "different") }),
+        ).resolves.toMatchObject({ importable: 1, ambiguous: 0 });
+      }
+      expect(
+        await database.db
+          .select()
+          .from(financeTransactions)
+          .where(eq(financeTransactions.accountId, wallet.id)),
+      ).toMatchObject([{ transactionDate: "2026-12-01", providerTransactionId }]);
+    },
+  );
 
   it.each([
     ["", "", true],
     ["stable", "stable", true],
     ["", "stable", false],
     ["stable", "", false],
-  ] as const)("retains precise CSV instants and one posting across owner-zone changes (%s → %s)", async (first, second, identified) => {
-    const { service, context, userId } = await manualFinanceFixture("changed-zone");
-    const zone = (planningTimezone: string) =>
-      database.db.update(users).set({ planningTimezone }).where(eq(users.id, userId));
-    await zone("America/New_York");
-    const wallet = await service.createAccount(
-      {
-        balance: null,
-        currencyCode: "USD",
-        name: "Imported payments",
-        institution: "Zelle",
-        provider: "zelle",
-      },
-      context,
-    );
-    const input = (id: string, when = "2026-12-01T04:59:00.123Z") => ({
-      provider: "zelle" as const,
-      accountId: wallet.id,
-      csv: `Date,Name,Amount,Transaction ID\n${when},Cloud,20,${id}`,
-    });
-    await service.importCsv(input(first), context);
-    const stale = await service.previewCsv(userId, input(second));
-    await zone("Europe/London");
-    await expect(
-      service.importCsv({ ...input(second), previewRevision: stale.revision }, context),
-    ).rejects.toMatchObject({ code: "conflict" });
-    const equivalent = input(second, "2026-11-30T23:59:00.123-05:00");
-    const summary = await service.previewCsv(userId, equivalent);
-    expect(summary).toMatchObject({
-      importable: 0,
-      duplicates: identified ? 1 : 0,
-      ambiguous: identified ? 0 : 1,
-    });
-    await expect(
-      service.importCsv({ ...equivalent, previewRevision: summary.revision }, context),
-    ).resolves.toMatchObject({ imported: 0 });
-    const ledger = () =>
-      database.db
-        .select()
-        .from(financeTransactions)
-        .where(eq(financeTransactions.accountId, wallet.id));
-    expect(await ledger()).toMatchObject([{ transactionDate: "2026-12-01T04:59:00.123Z" }]);
-    if (first && second)
+  ] as const)(
+    "retains precise CSV instants and one posting across owner-zone changes (%s → %s)",
+    async (first, second, identified) => {
+      const { service, context, userId } = await manualFinanceFixture("changed-zone");
+      const zone = (planningTimezone: string) =>
+        database.db.update(users).set({ planningTimezone }).where(eq(users.id, userId));
+      await zone("America/New_York");
+      const wallet = await service.createAccount(
+        {
+          balance: null,
+          currencyCode: "USD",
+          name: "Imported payments",
+          institution: "Zelle",
+          provider: "zelle",
+        },
+        context,
+      );
+      const input = (id: string, when = "2026-12-01T04:59:00.123Z") => ({
+        provider: "zelle" as const,
+        accountId: wallet.id,
+        csv: `Date,Name,Amount,Transaction ID\n${when},Cloud,20,${id}`,
+      });
+      await service.importCsv(input(first), context);
+      const stale = await service.previewCsv(userId, input(second));
+      await zone("Europe/London");
       await expect(
-        service.previewCsv(userId, input(second, "2026-12-01T05:01Z")),
+        service.importCsv({ ...input(second), previewRevision: stale.revision }, context),
       ).rejects.toMatchObject({ code: "conflict" });
-    // A separate instant that originally landed the following day remains distinct.
-    await expect(service.importCsv(input("", "2026-12-01T05:01Z"), context)).resolves.toMatchObject(
-      { imported: 1 },
-    );
-    await zone("America/New_York");
-    await expect(service.previewCsv(userId, input(first))).resolves.toMatchObject({
-      duplicates: 1,
-      importable: 0,
-    });
-    expect(await ledger()).toHaveLength(2);
-  });
+      const equivalent = input(second, "2026-11-30T23:59:00.123-05:00");
+      const summary = await service.previewCsv(userId, equivalent);
+      expect(summary).toMatchObject({
+        importable: 0,
+        duplicates: identified ? 1 : 0,
+        ambiguous: identified ? 0 : 1,
+      });
+      await expect(
+        service.importCsv({ ...equivalent, previewRevision: summary.revision }, context),
+      ).resolves.toMatchObject({ imported: 0 });
+      const ledger = () =>
+        database.db
+          .select()
+          .from(financeTransactions)
+          .where(eq(financeTransactions.accountId, wallet.id));
+      expect(await ledger()).toMatchObject([{ transactionDate: "2026-12-01T04:59:00.123Z" }]);
+      if (first && second)
+        await expect(
+          service.previewCsv(userId, input(second, "2026-12-01T05:01Z")),
+        ).rejects.toMatchObject({ code: "conflict" });
+      // A separate instant that originally landed the following day remains distinct.
+      await expect(
+        service.importCsv(input("", "2026-12-01T05:01Z"), context),
+      ).resolves.toMatchObject({ imported: 1 });
+      await zone("America/New_York");
+      await expect(service.previewCsv(userId, input(first))).resolves.toMatchObject({
+        duplicates: 1,
+        importable: 0,
+      });
+      expect(await ledger()).toHaveLength(2);
+    },
+  );
 
   it("matches exact calendar rows before considering legacy alternate days, regardless of file order", async () => {
     const { service, context, userId } = await manualFinanceFixture("separate-dates");
@@ -4622,69 +4628,69 @@ describe.sequential("finance service", () => {
       ambiguous: 1,
     });
   });
-  it.each([
-    "2026-07-01",
-    "2026-07-01T16:00Z",
-  ])("reconciles opposite signed anonymous transfers by source direction on %s", async (date) => {
-    const { service, context, userId } = await manualFinanceFixture("transfer-sign");
-    const wallet = await service.createAccount(
-      {
-        balance: null,
-        currencyCode: "USD",
-        name: "Wallet",
-        institution: "Venmo",
-        provider: "venmo",
-      },
-      context,
-    );
-    const input = (...amounts: string[]) => ({
-      accountId: wallet.id,
-      provider: "venmo" as const,
-      csv: [
-        "Date,Type,Amount (total),Name",
-        ...amounts.map((amount) => date + ",Standard Transfer," + amount + ",Bank"),
-      ].join("\n"),
-    });
-    await service.importCsv(input("-20"), context);
-    await expect(service.previewCsv(userId, input("20"))).resolves.toMatchObject({
-      importable: 1,
-      duplicates: 0,
-      ambiguous: 0,
-    });
-    await service.importCsv(input("20"), context);
-    for (const amounts of [["20", "-20"], ["-20", "20"], ["20"], ["-20"]]) {
-      const next = input(...amounts);
-      const preview = await service.previewCsv(userId, next);
-      expect(preview).toMatchObject({ importable: 0, duplicates: amounts.length, ambiguous: 0 });
-      await expect(
-        service.importCsv({ ...next, previewRevision: preview.revision }, context),
-      ).resolves.toMatchObject({ imported: 0, skipped: amounts.length });
-    }
-    const prior = await database.db
-      .select()
-      .from(financeTransactions)
-      .where(eq(financeTransactions.accountId, wallet.id));
-    expect(prior).toHaveLength(2);
-    // Prior clients generated one unsigned ordinal sequence for both signs.
-    for (const [i, entry] of prior.entries()) {
-      const oldIdentity = JSON.stringify([date, "transfer", 2000, "USD", "Bank", null]);
-      const hash = createHash("sha256")
-        .update("venmo:anonymous:fallback:" + oldIdentity + ":" + (i + 1))
-        .digest("hex");
-      await database.db
-        .update(financeTransactions)
-        .set({ providerTransactionId: "anonymous:" + hash })
-        .where(eq(financeTransactions.id, entry.id));
-    }
-    await expect(service.previewCsv(userId, input("20", "-20"))).resolves.toMatchObject({
-      importable: 0,
-      ambiguous: 2,
-    });
-    await expect(service.previewCsv(userId, input("20", "20"))).resolves.toMatchObject({
-      importable: 1,
-      ambiguous: 1,
-    });
-  });
+  it.each(["2026-07-01", "2026-07-01T16:00Z"])(
+    "reconciles opposite signed anonymous transfers by source direction on %s",
+    async (date) => {
+      const { service, context, userId } = await manualFinanceFixture("transfer-sign");
+      const wallet = await service.createAccount(
+        {
+          balance: null,
+          currencyCode: "USD",
+          name: "Wallet",
+          institution: "Venmo",
+          provider: "venmo",
+        },
+        context,
+      );
+      const input = (...amounts: string[]) => ({
+        accountId: wallet.id,
+        provider: "venmo" as const,
+        csv: [
+          "Date,Type,Amount (total),Name",
+          ...amounts.map((amount) => date + ",Standard Transfer," + amount + ",Bank"),
+        ].join("\n"),
+      });
+      await service.importCsv(input("-20"), context);
+      await expect(service.previewCsv(userId, input("20"))).resolves.toMatchObject({
+        importable: 1,
+        duplicates: 0,
+        ambiguous: 0,
+      });
+      await service.importCsv(input("20"), context);
+      for (const amounts of [["20", "-20"], ["-20", "20"], ["20"], ["-20"]]) {
+        const next = input(...amounts);
+        const preview = await service.previewCsv(userId, next);
+        expect(preview).toMatchObject({ importable: 0, duplicates: amounts.length, ambiguous: 0 });
+        await expect(
+          service.importCsv({ ...next, previewRevision: preview.revision }, context),
+        ).resolves.toMatchObject({ imported: 0, skipped: amounts.length });
+      }
+      const prior = await database.db
+        .select()
+        .from(financeTransactions)
+        .where(eq(financeTransactions.accountId, wallet.id));
+      expect(prior).toHaveLength(2);
+      // Prior clients generated one unsigned ordinal sequence for both signs.
+      for (const [i, entry] of prior.entries()) {
+        const oldIdentity = JSON.stringify([date, "transfer", 2000, "USD", "Bank", null]);
+        const hash = createHash("sha256")
+          .update("venmo:anonymous:fallback:" + oldIdentity + ":" + (i + 1))
+          .digest("hex");
+        await database.db
+          .update(financeTransactions)
+          .set({ providerTransactionId: "anonymous:" + hash })
+          .where(eq(financeTransactions.id, entry.id));
+      }
+      await expect(service.previewCsv(userId, input("20", "-20"))).resolves.toMatchObject({
+        importable: 0,
+        ambiguous: 2,
+      });
+      await expect(service.previewCsv(userId, input("20", "20"))).resolves.toMatchObject({
+        importable: 1,
+        ambiguous: 1,
+      });
+    },
+  );
   it("holds anonymous transfer repairs, including legacy digests, apart from unrelated manual entries", async () => {
     const { service, context, userId } = await manualFinanceFixture("legacy-transfer");
     const wallet = await service.createAccount(
@@ -5887,86 +5893,86 @@ describe.sequential("finance service", () => {
     await database.db.delete(users).where(eq(users.id, userId));
   });
 
-  it.each([
-    false,
-    true,
-  ])("retires a Plaid receipt requiring new consent (first retained read fails transiently %s)", async (transient) => {
-    const id = crypto.randomUUID();
-    await database.db.insert(users).values({
-      id,
-      displayName: "Reconnect",
-      email: `${id}@example.com`,
-      passwordHash: "unused",
-      planningTimezone: "UTC",
-    });
-    const principal = await signInForBank(financePrincipal(id));
-    const context = { principal, requestId: crypto.randomUUID() };
-    const authorization = await loadFinanceAuthorization({ db: database.db, ...context });
-    const input = {
-      intentId: await directIntent(principal, `public-token-${id}`),
-      institution: null,
-      publicToken: `public-token-${id}`,
-    };
-    let reads = 0,
-      exchanges = 0;
-    const plaid = directPlaidConnector({
-      clientId: "client",
-      environment: "sandbox",
-      secret: "secret",
-      fetch: async (input) => {
-        switch (new URL(String(input)).pathname) {
-          case "/item/public_token/exchange":
-            exchanges++;
-            return Response.json({ access_token: "secret-token", item_id: "unusable-item" });
-          case "/accounts/get":
-            reads++;
-            return transient && reads === 1
-              ? Response.json({ error_code: "RATE_LIMIT_EXCEEDED" }, { status: 429 })
-              : Response.json(
-                  { error_code: "ITEM_LOGIN_REQUIRED", error_message: "sensitive" },
-                  { status: 400 },
-                );
-          default:
-            return Response.json({}, { status: 404 });
-        }
-      },
-    });
-    const runtime = () =>
-      createFinanceService({ db: database.db, now: () => now, encryptionKey: key, plaid });
-    if (transient) {
-      await expect(runtime().exchangePlaidToken(input, context)).rejects.toMatchObject({
-        details: { recovery: "complete_connection" },
+  it.each([false, true])(
+    "retires a Plaid receipt requiring new consent (first retained read fails transiently %s)",
+    async (transient) => {
+      const id = crypto.randomUUID();
+      await database.db.insert(users).values({
+        id,
+        displayName: "Reconnect",
+        email: `${id}@example.com`,
+        passwordHash: "unused",
+        planningTimezone: "UTC",
       });
-      expect(await runtime().listRecoverableFinanceConnections(id)).toHaveLength(1);
-    }
-    const restart = {
-      code: "conflict",
-      details: { connectionId: input.intentId, recovery: "restart_connection" },
-    };
-    await expect(
-      transient
-        ? runtime().completeFinanceAccountConnection(input.intentId, authorization)
-        : runtime().exchangePlaidToken(input, context),
-    ).rejects.toMatchObject(restart);
-    await expect(runtime().exchangePlaidToken(input, context)).rejects.toMatchObject(restart);
-    await expect(
-      runtime().completeFinanceAccountConnection(input.intentId, authorization),
-    ).rejects.toMatchObject(restart);
-    const row = await database.db.query.financeAccountConnections.findFirst({
-      where: eq(financeAccountConnections.id, input.intentId),
-    });
-    expect(row).toMatchObject({
-      status: "needs_reauth",
-      externalHandoffExpiresAt: null,
-      encryptedHandoffState: null,
-      lastError: { code: "plaid_authorization_failed", retryable: false },
-    });
-    expect(JSON.stringify(row)).not.toContain("sensitive");
-    expect(await runtime().listRecoverableFinanceConnections(id)).toEqual([]);
-    expect(exchanges).toBe(1);
-    expect(reads).toBe(transient ? 2 : 1);
-    await database.db.delete(users).where(eq(users.id, id));
-  });
+      const principal = await signInForBank(financePrincipal(id));
+      const context = { principal, requestId: crypto.randomUUID() };
+      const authorization = await loadFinanceAuthorization({ db: database.db, ...context });
+      const input = {
+        intentId: await directIntent(principal, `public-token-${id}`),
+        institution: null,
+        publicToken: `public-token-${id}`,
+      };
+      let reads = 0,
+        exchanges = 0;
+      const plaid = directPlaidConnector({
+        clientId: "client",
+        environment: "sandbox",
+        secret: "secret",
+        fetch: async (input) => {
+          switch (new URL(String(input)).pathname) {
+            case "/item/public_token/exchange":
+              exchanges++;
+              return Response.json({ access_token: "secret-token", item_id: "unusable-item" });
+            case "/accounts/get":
+              reads++;
+              return transient && reads === 1
+                ? Response.json({ error_code: "RATE_LIMIT_EXCEEDED" }, { status: 429 })
+                : Response.json(
+                    { error_code: "ITEM_LOGIN_REQUIRED", error_message: "sensitive" },
+                    { status: 400 },
+                  );
+            default:
+              return Response.json({}, { status: 404 });
+          }
+        },
+      });
+      const runtime = () =>
+        createFinanceService({ db: database.db, now: () => now, encryptionKey: key, plaid });
+      if (transient) {
+        await expect(runtime().exchangePlaidToken(input, context)).rejects.toMatchObject({
+          details: { recovery: "complete_connection" },
+        });
+        expect(await runtime().listRecoverableFinanceConnections(id)).toHaveLength(1);
+      }
+      const restart = {
+        code: "conflict",
+        details: { connectionId: input.intentId, recovery: "restart_connection" },
+      };
+      await expect(
+        transient
+          ? runtime().completeFinanceAccountConnection(input.intentId, authorization)
+          : runtime().exchangePlaidToken(input, context),
+      ).rejects.toMatchObject(restart);
+      await expect(runtime().exchangePlaidToken(input, context)).rejects.toMatchObject(restart);
+      await expect(
+        runtime().completeFinanceAccountConnection(input.intentId, authorization),
+      ).rejects.toMatchObject(restart);
+      const row = await database.db.query.financeAccountConnections.findFirst({
+        where: eq(financeAccountConnections.id, input.intentId),
+      });
+      expect(row).toMatchObject({
+        status: "needs_reauth",
+        externalHandoffExpiresAt: null,
+        encryptedHandoffState: null,
+        lastError: { code: "plaid_authorization_failed", retryable: false },
+      });
+      expect(JSON.stringify(row)).not.toContain("sensitive");
+      expect(await runtime().listRecoverableFinanceConnections(id)).toEqual([]);
+      expect(exchanges).toBe(1);
+      expect(reads).toBe(transient ? 2 : 1);
+      await database.db.delete(users).where(eq(users.id, id));
+    },
+  );
 
   it("disposes of duplicates and recovers retained direct Plaid exchanges without repeating consent", async () => {
     const ownerId = crypto.randomUUID();
@@ -8790,62 +8796,65 @@ describe.sequential("finance service", () => {
     }
   });
 
-  it.each([
-    "raw",
-    "legacy",
-    "manual",
-    "unidentified",
-  ] as const)("respects paused %s payroll without treating distinct numbered deposits as the old provider", async (mode) => {
-    const { account, userId, service } = await manualFinanceFixture("pay-legacy");
-    const id = crypto.randomUUID();
-    const payer =
-      mode === "raw"
-        ? ` ACME PAYROLL #123:${account.id.toUpperCase()}  `
-        : mode === "manual"
-          ? `manual:${id}`
-          : `acme payroll:${account.id}`;
-    await database.db.insert(financeIncomeStreams).values({
-      userId,
-      id,
-      accountId: account.id,
-      displayName: mode === "unidentified" ? "Acme Payroll" : "Acme Payroll #123",
-      payer,
-      cadence: "biweekly",
-      confidence: 10000,
-      expectedAmount: 125000,
-      amountTolerance: 0,
-      source: "user",
-      status: "paused",
-      sourceCurrencyCode: "USD",
-    });
-    await payrollDeposits(userId, account.id, "Acme   Payroll #123", 125000);
-    if (mode === "unidentified") {
-      // One deposit can arrive without the punctuation later used for the same reference.
-      // Inspect the full group, even when the first label does not need legacy normalization.
-      await database.db.insert(financeTransactions).values({
+  it.each(["raw", "legacy", "manual", "unidentified"] as const)(
+    "respects paused %s payroll without treating distinct numbered deposits as the old provider",
+    async (mode) => {
+      const { account, userId, service } = await manualFinanceFixture("pay-legacy");
+      const id = crypto.randomUUID();
+      const payer =
+        mode === "raw"
+          ? ` ACME PAYROLL #123:${account.id.toUpperCase()}  `
+          : mode === "manual"
+            ? `manual:${id}`
+            : `acme payroll:${account.id}`;
+      await database.db.insert(financeIncomeStreams).values({
         userId,
+        id,
         accountId: account.id,
-        transactionDate: "2026-05-22",
-        merchant: "Acme Payroll 123",
-        amount: 125000,
-        currencyCode: "USD",
-        direction: "income",
+        displayName: mode === "unidentified" ? "Acme Payroll" : "Acme Payroll #123",
+        payer,
+        cadence: "biweekly",
+        confidence: 10000,
+        expectedAmount: 125000,
+        amountTolerance: 0,
+        source: "user",
+        status: "paused",
+        sourceCurrencyCode: "USD",
       });
-    }
-    if (mode !== "unidentified")
-      await payrollDeposits(userId, account.id, "Acme Payroll #456", 250000);
-    // A legacy key that lost its digits still owns the unsuffixed storage slot.
-    if (mode === "legacy") await payrollDeposits(userId, account.id, "Acme Payroll", 125000);
-    for (let i = 0; i < 2; i++) {
-      await service.refreshCashflowForUser(userId, { type: "all_outstanding" });
-      const streams = await service.listIncomeStreams(userId);
-      expect(streams.find((row) => row.id === id)).toMatchObject({ status: "paused", revision: 1 });
-      const others = streams.filter((row) => row.id !== id);
-      if (mode === "unidentified") expect(others).toEqual([]);
-      else
-        expect(others).toMatchObject([{ displayName: "Acme Payroll #456", expectedAmount: 2500 }]);
-    }
-  });
+      await payrollDeposits(userId, account.id, "Acme   Payroll #123", 125000);
+      if (mode === "unidentified") {
+        // One deposit can arrive without the punctuation later used for the same reference.
+        // Inspect the full group, even when the first label does not need legacy normalization.
+        await database.db.insert(financeTransactions).values({
+          userId,
+          accountId: account.id,
+          transactionDate: "2026-05-22",
+          merchant: "Acme Payroll 123",
+          amount: 125000,
+          currencyCode: "USD",
+          direction: "income",
+        });
+      }
+      if (mode !== "unidentified")
+        await payrollDeposits(userId, account.id, "Acme Payroll #456", 250000);
+      // A legacy key that lost its digits still owns the unsuffixed storage slot.
+      if (mode === "legacy") await payrollDeposits(userId, account.id, "Acme Payroll", 125000);
+      for (let i = 0; i < 2; i++) {
+        await service.refreshCashflowForUser(userId, { type: "all_outstanding" });
+        const streams = await service.listIncomeStreams(userId);
+        expect(streams.find((row) => row.id === id)).toMatchObject({
+          status: "paused",
+          revision: 1,
+        });
+        const others = streams.filter((row) => row.id !== id);
+        if (mode === "unidentified") expect(others).toEqual([]);
+        else
+          expect(others).toMatchObject([
+            { displayName: "Acme Payroll #456", expectedAmount: 2500 },
+          ]);
+      }
+    },
+  );
 
   it("keeps the same payroll descriptor on different accounts available as separate review evidence", async () => {
     const userId = crypto.randomUUID();
@@ -8916,68 +8925,69 @@ describe.sequential("finance service", () => {
     expect(refreshed.find((row) => row.id === streams[1]?.id)?.status).toBe("paused");
   });
 
-  it.each([
-    0, 1,
-  ])("checks a same-merchant rule against pre-write history at batch index %i", async (ruleIndex) => {
-    const userId = crypto.randomUUID();
-    await database.db.insert(users).values({
-      id: userId,
-      displayName: "Rule scope",
-      email: `rule-${userId}@example.com`,
-      passwordHash: "hash",
-      planningTimezone: "UTC",
-    });
-    const service = createFinanceService({ db: database.db, now: () => now });
-    const context = { principal: financePrincipal(userId), requestId: "rule-scope" };
-    const [account] = await database.db
-      .insert(financeAccounts)
-      .values({ institution: "Bank", name: "Checking", provider: "manual", userId })
-      .returning();
-    const [category] = await database.db
-      .insert(financeCategories)
-      .values({ group: "Fixtures", name: "Groceries", slug: "groceries", userId })
-      .returning();
-    if (!account || !category) throw new Error("Missing categorization fixture");
-    const merchant = "Weekly groceries";
-    const rows = await database.db
-      .insert(financeTransactions)
-      .values(
-        [101, 202].map((amount) => ({
-          userId,
-          accountId: account.id,
-          merchant,
-          amount,
-          direction: "expense" as const,
-          transactionDate: "2026-07-05",
-        })),
-      )
-      .returning();
-    const rule = { operation: "create" as const, merchant, category: category.name };
-    const preview = await service.previewFinanceRule(userId, rule);
-    const apply = (revision: string) =>
-      database.db.transaction((tx) =>
-        service.applyCategorizations(
-          {
-            decisions: rows.map((row, index) => ({
-              transactionId: row.id,
-              expectedTransactionUpdatedAt: row.updatedAt.toISOString(),
-              confidence: 1,
-              categoryId: category.id,
-              learnMerchant: index === ruleIndex ? ("always" as const) : ("never" as const),
-              rulePreviewRevision: revision,
-              rationale: "Classify and learn once",
-            })),
-          },
-          context,
-          tx,
-        ),
-      );
-    await expect(apply("0".repeat(64))).rejects.toMatchObject({ code: "conflict" });
-    expect((await service.previewFinanceRule(userId, rule)).revision).toEqual(preview.revision);
-    const result = await apply(preview.revision);
-    expect(result.map((row) => row.applied)).toEqual([true, true]);
-    expect((await service.previewFinanceRule(userId, rule)).prior?.category).toBe(category.name);
-  });
+  it.each([0, 1])(
+    "checks a same-merchant rule against pre-write history at batch index %i",
+    async (ruleIndex) => {
+      const userId = crypto.randomUUID();
+      await database.db.insert(users).values({
+        id: userId,
+        displayName: "Rule scope",
+        email: `rule-${userId}@example.com`,
+        passwordHash: "hash",
+        planningTimezone: "UTC",
+      });
+      const service = createFinanceService({ db: database.db, now: () => now });
+      const context = { principal: financePrincipal(userId), requestId: "rule-scope" };
+      const [account] = await database.db
+        .insert(financeAccounts)
+        .values({ institution: "Bank", name: "Checking", provider: "manual", userId })
+        .returning();
+      const [category] = await database.db
+        .insert(financeCategories)
+        .values({ group: "Fixtures", name: "Groceries", slug: "groceries", userId })
+        .returning();
+      if (!account || !category) throw new Error("Missing categorization fixture");
+      const merchant = "Weekly groceries";
+      const rows = await database.db
+        .insert(financeTransactions)
+        .values(
+          [101, 202].map((amount) => ({
+            userId,
+            accountId: account.id,
+            merchant,
+            amount,
+            direction: "expense" as const,
+            transactionDate: "2026-07-05",
+          })),
+        )
+        .returning();
+      const rule = { operation: "create" as const, merchant, category: category.name };
+      const preview = await service.previewFinanceRule(userId, rule);
+      const apply = (revision: string) =>
+        database.db.transaction((tx) =>
+          service.applyCategorizations(
+            {
+              decisions: rows.map((row, index) => ({
+                transactionId: row.id,
+                expectedTransactionUpdatedAt: row.updatedAt.toISOString(),
+                confidence: 1,
+                categoryId: category.id,
+                learnMerchant: index === ruleIndex ? ("always" as const) : ("never" as const),
+                rulePreviewRevision: revision,
+                rationale: "Classify and learn once",
+              })),
+            },
+            context,
+            tx,
+          ),
+        );
+      await expect(apply("0".repeat(64))).rejects.toMatchObject({ code: "conflict" });
+      expect((await service.previewFinanceRule(userId, rule)).revision).toEqual(preview.revision);
+      const result = await apply(preview.revision);
+      expect(result.map((row) => row.applied)).toEqual([true, true]);
+      expect((await service.previewFinanceRule(userId, rule)).prior?.category).toBe(category.name);
+    },
+  );
 
   it("keeps payroll edit tokens distinct for two saves during one clock tick", async () => {
     const userId = crypto.randomUUID();
@@ -15046,36 +15056,35 @@ describe.sequential("finance service", () => {
       expect(f.transport).not.toHaveBeenCalled();
     });
 
-    it.each([
-      "before",
-      "after",
-      "entityType",
-    ] as const)("rejects a changed admission audit %s without another provider read", async (field) => {
-      const f = await admissionFixture();
-      await f.run();
-      const receipts = await f.receipts();
-      const audit = (await f.ledgerSnapshot()).audits.find(
-        (event) =>
-          event.action === "finance.source_facts_admitted" && event.entityId === receipts[0]?.id,
-      );
-      if (!audit) throw new Error("Missing admission audit.");
-      expect(audit.entityType).toBe("finance_source_admission");
-      expect(audit.before?.entries).toHaveLength(1);
-      expect(audit.after?.entries).toHaveLength(1);
-      await database.db
-        .update(auditEvents)
-        .set(
-          field === "entityType"
-            ? { entityType: "finance_transaction" }
-            : { [field]: { ...audit[field], entries: [] } },
-        )
-        .where(eq(auditEvents.id, audit.id));
-      const changed = await f.ledgerSnapshot();
-      await expect(f.run()).rejects.toMatchObject({ code: "conflict" });
-      expect(f.readHistory).toHaveBeenCalledTimes(1);
-      expect(await f.ledgerSnapshot()).toEqual(changed);
-      expect(await f.receipts()).toEqual(receipts);
-    });
+    it.each(["before", "after", "entityType"] as const)(
+      "rejects a changed admission audit %s without another provider read",
+      async (field) => {
+        const f = await admissionFixture();
+        await f.run();
+        const receipts = await f.receipts();
+        const audit = (await f.ledgerSnapshot()).audits.find(
+          (event) =>
+            event.action === "finance.source_facts_admitted" && event.entityId === receipts[0]?.id,
+        );
+        if (!audit) throw new Error("Missing admission audit.");
+        expect(audit.entityType).toBe("finance_source_admission");
+        expect(audit.before?.entries).toHaveLength(1);
+        expect(audit.after?.entries).toHaveLength(1);
+        await database.db
+          .update(auditEvents)
+          .set(
+            field === "entityType"
+              ? { entityType: "finance_transaction" }
+              : { [field]: { ...audit[field], entries: [] } },
+          )
+          .where(eq(auditEvents.id, audit.id));
+        const changed = await f.ledgerSnapshot();
+        await expect(f.run()).rejects.toMatchObject({ code: "conflict" });
+        expect(f.readHistory).toHaveBeenCalledTimes(1);
+        expect(await f.ledgerSnapshot()).toEqual(changed);
+        expect(await f.receipts()).toEqual(receipts);
+      },
+    );
 
     it("leaves the transaction row available while admission waits for a split revision lock", async () => {
       const f = await admissionFixture();
@@ -15137,41 +15146,44 @@ describe.sequential("finance service", () => {
       expect(await f.receipts()).toEqual([]);
     });
 
-    it.each([
-      "clone",
-      "native-change",
-      "invalid-result",
-    ])("rolls back invalid source application after acquisition (%s)", async (mode) => {
-      const f = await admissionFixture();
-      const before = await f.ledgerSnapshot();
-      const input = { ...f.input, operation: "admit_source_facts" as const };
-      const run = f.service.runProviderSourceAdmission(
-        input,
-        f.context,
-        async (tx, acquisition, hash) => {
-          if (mode === "invalid-result") return null;
-          if (mode === "native-change")
-            await tx
-              .update(financeTransactions)
-              .set({ amount: f.native.amount + 1 })
-              .where(eq(financeTransactions.id, f.native.id));
-          return f.service.applyProviderSourceFacts(
-            mode === "clone" ? structuredClone(acquisition) : acquisition,
-            hash,
-            input,
-            f.context,
-            tx,
-          );
-        },
-      );
-      await expect(run).rejects.toMatchObject({
-        code:
-          mode === "clone" ? "forbidden" : mode === "native-change" ? "conflict" : "internal_error",
-      });
-      expect(await f.ledgerSnapshot()).toEqual(before);
-      expect(await f.receipts()).toEqual([]);
-      expect(f.readHistory).toHaveBeenCalledOnce();
-    });
+    it.each(["clone", "native-change", "invalid-result"])(
+      "rolls back invalid source application after acquisition (%s)",
+      async (mode) => {
+        const f = await admissionFixture();
+        const before = await f.ledgerSnapshot();
+        const input = { ...f.input, operation: "admit_source_facts" as const };
+        const run = f.service.runProviderSourceAdmission(
+          input,
+          f.context,
+          async (tx, acquisition, hash) => {
+            if (mode === "invalid-result") return null;
+            if (mode === "native-change")
+              await tx
+                .update(financeTransactions)
+                .set({ amount: f.native.amount + 1 })
+                .where(eq(financeTransactions.id, f.native.id));
+            return f.service.applyProviderSourceFacts(
+              mode === "clone" ? structuredClone(acquisition) : acquisition,
+              hash,
+              input,
+              f.context,
+              tx,
+            );
+          },
+        );
+        await expect(run).rejects.toMatchObject({
+          code:
+            mode === "clone"
+              ? "forbidden"
+              : mode === "native-change"
+                ? "conflict"
+                : "internal_error",
+        });
+        expect(await f.ledgerSnapshot()).toEqual(before);
+        expect(await f.receipts()).toEqual([]);
+        expect(f.readHistory).toHaveBeenCalledOnce();
+      },
+    );
 
     it("does not reacquire a corrupt, unfinished or unaudited source receipt", async () => {
       const f = await admissionFixture();
@@ -15252,42 +15264,46 @@ describe.sequential("finance service", () => {
       expect(f.readHistory).toHaveBeenCalledTimes(1);
     });
 
-    it.each([
-      "source_changed",
-      "authority_expired",
-      "target_changed",
-    ])("rolls back all admission effects when %s occurs during the external read", async (change) => {
-      const f = await admissionFixture();
-      f.readHistory.mockImplementationOnce(async () => {
-        if (change === "authority_expired")
-          await database.db
-            .update(sessions)
-            .set({ expiresAt: new Date(now.getTime() - 1) })
-            .where(eq(sessions.id, f.session.id));
-        if (change === "target_changed")
-          await database.db
-            .update(financeTransactions)
-            .set({ notes: "Concurrent native edit" })
-            .where(eq(financeTransactions.id, f.native.id));
-        if (change === "source_changed")
-          await database.db
-            .update(financeAccounts)
-            .set({ providerAccountId: "different-private-account" })
-            .where(eq(financeAccounts.id, f.account.id));
-        return {
-          ...f.response,
-          coverage: { ...f.response.coverage, state: "complete", reason: "exhausted" },
-        };
-      });
-      await expect(f.run()).rejects.toMatchObject({
-        code: change === "authority_expired" ? "forbidden" : "conflict",
-      });
-      const after = await f.ledgerSnapshot();
-      expect(after.transactions[0]).toMatchObject({ currencyCode: null, providerDirection: null });
-      expect(await f.receipts()).toEqual([]);
-      expect(await f.revisions()).toEqual([]);
-      expect(after.audits.filter((a) => a.action === "finance.source_facts_admitted")).toEqual([]);
-    });
+    it.each(["source_changed", "authority_expired", "target_changed"])(
+      "rolls back all admission effects when %s occurs during the external read",
+      async (change) => {
+        const f = await admissionFixture();
+        f.readHistory.mockImplementationOnce(async () => {
+          if (change === "authority_expired")
+            await database.db
+              .update(sessions)
+              .set({ expiresAt: new Date(now.getTime() - 1) })
+              .where(eq(sessions.id, f.session.id));
+          if (change === "target_changed")
+            await database.db
+              .update(financeTransactions)
+              .set({ notes: "Concurrent native edit" })
+              .where(eq(financeTransactions.id, f.native.id));
+          if (change === "source_changed")
+            await database.db
+              .update(financeAccounts)
+              .set({ providerAccountId: "different-private-account" })
+              .where(eq(financeAccounts.id, f.account.id));
+          return {
+            ...f.response,
+            coverage: { ...f.response.coverage, state: "complete", reason: "exhausted" },
+          };
+        });
+        await expect(f.run()).rejects.toMatchObject({
+          code: change === "authority_expired" ? "forbidden" : "conflict",
+        });
+        const after = await f.ledgerSnapshot();
+        expect(after.transactions[0]).toMatchObject({
+          currencyCode: null,
+          providerDirection: null,
+        });
+        expect(await f.receipts()).toEqual([]);
+        expect(await f.revisions()).toEqual([]);
+        expect(after.audits.filter((a) => a.action === "finance.source_facts_admitted")).toEqual(
+          [],
+        );
+      },
+    );
 
     it("rolls back every native fill, revision and receipt after a later application failure, then atomically admits all targets", async () => {
       const f = await admissionFixture();

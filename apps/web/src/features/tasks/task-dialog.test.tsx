@@ -72,21 +72,21 @@ it.each([
   await waitFor(() => expect(screen.getByRole("combobox", { name: "List" })).toHaveValue(listId));
   expect(screen.getByRole("combobox", { name: "Project" })).toHaveValue(projectId);
 });
-it.each([
-  "Lists",
-  "Projects",
-] as const)("recovers a failed %s lookup without losing the task title", async (kind) => {
-  api[kind === "Lists" ? "listTaskLists" : "listTaskProjects"].mockRejectedValueOnce(
-    new Error("Offline"),
-  );
-  const { user } = setup("/tasks");
-  await user.type(screen.getByRole("textbox", { name: "Task" }), "Keep this draft");
-  await user.click(await screen.findByRole("button", { name: `Retry ${kind}` }));
-  await waitFor(() =>
-    expect(screen.queryByRole("button", { name: `Retry ${kind}` })).not.toBeInTheDocument(),
-  );
-  expect(screen.getByRole("textbox", { name: "Task" })).toHaveValue("Keep this draft");
-});
+it.each(["Lists", "Projects"] as const)(
+  "recovers a failed %s lookup without losing the task title",
+  async (kind) => {
+    api[kind === "Lists" ? "listTaskLists" : "listTaskProjects"].mockRejectedValueOnce(
+      new Error("Offline"),
+    );
+    const { user } = setup("/tasks");
+    await user.type(screen.getByRole("textbox", { name: "Task" }), "Keep this draft");
+    await user.click(await screen.findByRole("button", { name: `Retry ${kind}` }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: `Retry ${kind}` })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole("textbox", { name: "Task" })).toHaveValue("Keep this draft");
+  },
+);
 it("restores a trashed task with the current revision", async () => {
   const task = {
     id: "t",
@@ -106,26 +106,27 @@ it("restores a trashed task with the current revision", async () => {
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
 });
 
-it.each([
-  "missing",
-  "archived",
-  null,
-])("falls back to Inbox when the saved list is %s", async (defaultCaptureListId) => {
-  api.getWorkspaceSettings.mockResolvedValue({
-    workspace: "tasks",
-    revision: 1,
-    preferences: { defaultCaptureListId },
-  });
-  api.listTaskLists.mockResolvedValue({
-    items: [
-      { id: "inbox", name: "Inbox", kind: "inbox", availability: "active" },
-      { id: "archived", name: "Old work", kind: "standard", availability: "archived" },
-    ],
-    nextCursor: null,
-  });
-  setup("/tasks");
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "List" })).toHaveValue("inbox"));
-});
+it.each(["missing", "archived", null])(
+  "falls back to Inbox when the saved list is %s",
+  async (defaultCaptureListId) => {
+    api.getWorkspaceSettings.mockResolvedValue({
+      workspace: "tasks",
+      revision: 1,
+      preferences: { defaultCaptureListId },
+    });
+    api.listTaskLists.mockResolvedValue({
+      items: [
+        { id: "inbox", name: "Inbox", kind: "inbox", availability: "active" },
+        { id: "archived", name: "Old work", kind: "standard", availability: "archived" },
+      ],
+      nextCursor: null,
+    });
+    setup("/tasks");
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "List" })).toHaveValue("inbox"),
+    );
+  },
+);
 it("preserves an existing task destination despite saved capture settings", async () => {
   setup("/tasks", {
     id: "existing",

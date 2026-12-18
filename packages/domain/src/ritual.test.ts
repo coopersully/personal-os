@@ -36,7 +36,8 @@ describe("ritual schedule", () => {
   ])("selects one current boundary at %s", (now, kind) =>
     expect(currentRitualWindow([definition("morning"), definition("night")], now)?.ritualId).toBe(
       kind,
-    ));
+    ),
+  );
   it("expires a lone ritual at its next occurrence", () =>
     expect(currentRitualWindow([definition("morning")], "2026-09-29T12:00:00Z")?.expiresAt).toBe(
       "2026-09-30T10:00:00.000Z",

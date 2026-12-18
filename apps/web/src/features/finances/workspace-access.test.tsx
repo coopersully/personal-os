@@ -79,16 +79,13 @@ it("routes confirmed new owners to setup but preserves task-specific repairs", (
   show("/finances/spending?financeTask=correct");
   expect(screen.getByText("Setup route")).toBeTruthy();
 });
-it.each([
-  "accounts",
-  "chat",
-  "automations",
-  "review",
-  "activity",
-])("keeps %s repair/evidence reachable without access evidence", (section) => {
-  show(`/finances/${section}`);
-  expect(screen.getByText("Domain task")).toBeTruthy();
-});
+it.each(["accounts", "chat", "automations", "review", "activity"])(
+  "keeps %s repair/evidence reachable without access evidence",
+  (section) => {
+    show(`/finances/${section}`);
+    expect(screen.getByText("Domain task")).toBeTruthy();
+  },
+);
 it.each([
   { completedAt: "2026-10-18T00:00:00Z", existingAccess: false },
   { completedAt: null, existingAccess: true },

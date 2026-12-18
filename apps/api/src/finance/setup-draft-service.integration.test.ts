@@ -254,52 +254,55 @@ describe.sequential("Finance setup draft", () => {
   it.each([
     ["04:59", false],
     ["05:01", true],
-  ] as const)("recognizes the card receipt in local calendar days at %s UTC", async (clock, matched) => {
-    const f = await fixture();
-    const db = database.db;
-    await db
-      .update(financeAccounts)
-      .set({ kind: "debt", providerType: "credit", providerSubtype: "credit card" })
-      .where(eq(financeAccounts.id, f.vault.id));
-    const payment = {
-      userId: f.owner.id,
-      amount: 2050,
-      currencyCode: "USD",
-      category: "LOAN_PAYMENTS",
-      providerCategoryDetailed: "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
-    };
-    await db.insert(financeTransactions).values([
-      {
-        ...payment,
-        merchant: "Funding",
-        accountId: f.checking.id,
-        direction: "expense",
-        transactionDate: `2026-11-24T${clock}:00Z`,
-      },
-      {
-        ...payment,
-        merchant: "Receipt",
-        accountId: f.vault.id,
-        direction: "income",
-        transactionDate: "2026-11-29T05:01:00Z",
-      },
-    ]);
-    await db.insert(financeTransactionCoverage).values(
-      [f.checking, f.vault].map((account) => ({
+  ] as const)(
+    "recognizes the card receipt in local calendar days at %s UTC",
+    async (clock, matched) => {
+      const f = await fixture();
+      const db = database.db;
+      await db
+        .update(financeAccounts)
+        .set({ kind: "debt", providerType: "credit", providerSubtype: "credit card" })
+        .where(eq(financeAccounts.id, f.vault.id));
+      const payment = {
         userId: f.owner.id,
-        accountId: account.id,
-        fromDate: "2026-09-01",
-        throughDate: "2026-11-30",
-        timezone: "America/New_York",
+        amount: 2050,
         currencyCode: "USD",
-        recordedAt: now,
-        evidenceRef: "Reviewed after card posting",
-      })),
-    );
-    const draft = await f.service.getFinanceSetupDraft(f.owner.id);
-    expect(draft.notSpending.items.some((row) => row.name === "Funding")).toBe(matched);
-    expect(draft.plan.flexibleMonthlyCents).toBe(matched ? 30000 : 30683);
-  });
+        category: "LOAN_PAYMENTS",
+        providerCategoryDetailed: "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+      };
+      await db.insert(financeTransactions).values([
+        {
+          ...payment,
+          merchant: "Funding",
+          accountId: f.checking.id,
+          direction: "expense",
+          transactionDate: `2026-11-24T${clock}:00Z`,
+        },
+        {
+          ...payment,
+          merchant: "Receipt",
+          accountId: f.vault.id,
+          direction: "income",
+          transactionDate: "2026-11-29T05:01:00Z",
+        },
+      ]);
+      await db.insert(financeTransactionCoverage).values(
+        [f.checking, f.vault].map((account) => ({
+          userId: f.owner.id,
+          accountId: account.id,
+          fromDate: "2026-09-01",
+          throughDate: "2026-11-30",
+          timezone: "America/New_York",
+          currencyCode: "USD",
+          recordedAt: now,
+          evidenceRef: "Reviewed after card posting",
+        })),
+      );
+      const draft = await f.service.getFinanceSetupDraft(f.owner.id);
+      expect(draft.notSpending.items.some((row) => row.name === "Funding")).toBe(matched);
+      expect(draft.plan.flexibleMonthlyCents).toBe(matched ? 30000 : 30683);
+    },
+  );
 
   it("reads synced facts and withholds payday until explicit pay review", async () => {
     const f = await fixture();
@@ -322,119 +325,119 @@ describe.sequential("Finance setup draft", () => {
     });
   });
 
-  it.each([
-    "payroll_switch",
-    "job_change",
-    "concurrent",
-    "split_deposit",
-  ] as const)("uses the owner's %s answer on the same evidence and keeps it across reads", async (kind) => {
-    const f = await fixture();
-    const db = database.db;
-    const [later] = await db
-      .insert(financeIncomeStreams)
-      .values({
-        userId: f.owner.id,
-        accountId: kind === "split_deposit" ? f.vault.id : f.checking.id,
-        payer: "NEW PAYROLL",
-        displayName: "New payroll",
-        cadence: "biweekly",
-        expectedAmount: 215_000,
-        amountTolerance: 500,
-        confidence: 9_700,
-        lastObservedDate: "2026-12-04",
-        nextExpectedDate: kind === "split_deposit" ? "2026-12-11" : "2026-12-18",
-        source: "inferred",
-        status: "active",
-      })
-      .returning();
-    if (!later) throw new Error("Missing second pay source fixture.");
-    const previous = f.stream;
-    const both = kind === "concurrent" || kind === "split_deposit";
-    const input = {
-      idempotencyKey: `setup-${crypto.randomUUID()}`,
-      pay: [
-        { id: previous.id, revision: previous.revision, keep: both },
-        { id: later.id, revision: later.revision, keep: true },
-      ],
-      payReview: { transition: { previousId: previous.id, currentId: later.id, kind } },
-      bills: [],
-    };
-    const { draft } = await f.service.confirmFinanceSetupDraft(input, f.context);
-    expect(draft.verdict).toMatchObject({
-      state: "estimate",
-      untilDate: both ? "2026-12-11" : "2026-12-18",
-    });
-    expect(draft.pay.find((row) => row.id === later.id)?.transition?.kind).toBe(kind);
-    const original = [...draft.pay, ...(draft.pastPay ?? [])].find((row) => row.id === previous.id);
-    expect(original?.status).toBe(both ? "active" : "paused");
-    expect(draft.pay.find((row) => row.id === later.id)?.jobId).toBe(
-      kind === "payroll_switch" || kind === "split_deposit" ? previous.id : later.id,
-    );
-    const replay = await f.service.confirmFinanceSetupDraft(input, f.context);
-    expect(replay.draft).toEqual(draft);
-    await expect(
-      f.service.confirmFinanceSetupDraft(
-        {
-          ...input,
-          idempotencyKey: `setup-${crypto.randomUUID()}`,
-        },
-        f.context,
-      ),
-    ).rejects.toMatchObject({ code: "conflict" });
-    if (!original) throw new Error("Missing previous payroll");
-    const cashflow = createFinanceService({ db, now: () => now });
-    if (kind === "split_deposit") {
-      // Pay review alone has not acknowledged the inferred rent due before payday.
-      await expect(cashflow.getForecast(f.owner.id)).resolves.toMatchObject({
-        upcomingIncome: null,
-        unavailableReason: "unconfirmed_schedule",
+  it.each(["payroll_switch", "job_change", "concurrent", "split_deposit"] as const)(
+    "uses the owner's %s answer on the same evidence and keeps it across reads",
+    async (kind) => {
+      const f = await fixture();
+      const db = database.db;
+      const [later] = await db
+        .insert(financeIncomeStreams)
+        .values({
+          userId: f.owner.id,
+          accountId: kind === "split_deposit" ? f.vault.id : f.checking.id,
+          payer: "NEW PAYROLL",
+          displayName: "New payroll",
+          cadence: "biweekly",
+          expectedAmount: 215_000,
+          amountTolerance: 500,
+          confidence: 9_700,
+          lastObservedDate: "2026-12-04",
+          nextExpectedDate: kind === "split_deposit" ? "2026-12-11" : "2026-12-18",
+          source: "inferred",
+          status: "active",
+        })
+        .returning();
+      if (!later) throw new Error("Missing second pay source fixture.");
+      const previous = f.stream;
+      const both = kind === "concurrent" || kind === "split_deposit";
+      const input = {
+        idempotencyKey: `setup-${crypto.randomUUID()}`,
+        pay: [
+          { id: previous.id, revision: previous.revision, keep: both },
+          { id: later.id, revision: later.revision, keep: true },
+        ],
+        payReview: { transition: { previousId: previous.id, currentId: later.id, kind } },
+        bills: [],
+      };
+      const { draft } = await f.service.confirmFinanceSetupDraft(input, f.context);
+      expect(draft.verdict).toMatchObject({
+        state: "estimate",
+        untilDate: both ? "2026-12-11" : "2026-12-18",
       });
-      const resources = required(setupBudgetResources(draft) ?? undefined);
-      expect(resources.filter((row) => row.payday).map((row) => row.sourceId)).toEqual([
-        previous.id,
-      ]);
-      expect(resources).toHaveLength(2);
-      expect(setupBudgetResources(draft, later.id)).toBeNull();
-    }
-    const manage = (operation: "pause" | "resume", expectedRevision: number) =>
-      cashflow.manageFinanceRecurringItem(
-        {
-          operation,
-          itemType: "income",
-          itemId: previous.id,
-          expectedRevision,
-          idempotencyKey: crypto.randomUUID(),
-        },
-        f.context,
+      expect(draft.pay.find((row) => row.id === later.id)?.transition?.kind).toBe(kind);
+      const original = [...draft.pay, ...(draft.pastPay ?? [])].find(
+        (row) => row.id === previous.id,
       );
-    if (both) {
-      await manage("pause", original.revision);
-      await manage("resume", original.revision + 1);
-    } else {
-      await expect(manage("resume", original.revision)).rejects.toMatchObject({
-        code: "invalid_request",
-      });
-    }
-    const refreshed = await f.service.getFinanceSetupDraft(f.owner.id);
-    expect(refreshed.verdict).toEqual(draft.verdict);
-    expect(refreshed.plan.incomeMonthlyCents).toEqual(draft.plan.incomeMonthlyCents);
-    if (kind === "split_deposit") {
-      await f.service.confirmFinanceSetupDraft(
-        {
-          idempotencyKey: crypto.randomUUID(),
-          reviewRevision: required(refreshed.reviewRevision),
-          pay: [],
-          bills: refreshed.bills.map(({ id, revision }) => ({ id, revision, keep: true })),
-        },
-        f.context,
+      expect(original?.status).toBe(both ? "active" : "paused");
+      expect(draft.pay.find((row) => row.id === later.id)?.jobId).toBe(
+        kind === "payroll_switch" || kind === "split_deposit" ? previous.id : later.id,
       );
-      // The vault receives a second leg, but only checking is spendable.
-      await expect(cashflow.getForecast(f.owner.id)).resolves.toMatchObject({
-        upcomingIncome: 2000,
-        upcomingObligations: 1200,
-      });
-    }
-  });
+      const replay = await f.service.confirmFinanceSetupDraft(input, f.context);
+      expect(replay.draft).toEqual(draft);
+      await expect(
+        f.service.confirmFinanceSetupDraft(
+          {
+            ...input,
+            idempotencyKey: `setup-${crypto.randomUUID()}`,
+          },
+          f.context,
+        ),
+      ).rejects.toMatchObject({ code: "conflict" });
+      if (!original) throw new Error("Missing previous payroll");
+      const cashflow = createFinanceService({ db, now: () => now });
+      if (kind === "split_deposit") {
+        // Pay review alone has not acknowledged the inferred rent due before payday.
+        await expect(cashflow.getForecast(f.owner.id)).resolves.toMatchObject({
+          upcomingIncome: null,
+          unavailableReason: "unconfirmed_schedule",
+        });
+        const resources = required(setupBudgetResources(draft) ?? undefined);
+        expect(resources.filter((row) => row.payday).map((row) => row.sourceId)).toEqual([
+          previous.id,
+        ]);
+        expect(resources).toHaveLength(2);
+        expect(setupBudgetResources(draft, later.id)).toBeNull();
+      }
+      const manage = (operation: "pause" | "resume", expectedRevision: number) =>
+        cashflow.manageFinanceRecurringItem(
+          {
+            operation,
+            itemType: "income",
+            itemId: previous.id,
+            expectedRevision,
+            idempotencyKey: crypto.randomUUID(),
+          },
+          f.context,
+        );
+      if (both) {
+        await manage("pause", original.revision);
+        await manage("resume", original.revision + 1);
+      } else {
+        await expect(manage("resume", original.revision)).rejects.toMatchObject({
+          code: "invalid_request",
+        });
+      }
+      const refreshed = await f.service.getFinanceSetupDraft(f.owner.id);
+      expect(refreshed.verdict).toEqual(draft.verdict);
+      expect(refreshed.plan.incomeMonthlyCents).toEqual(draft.plan.incomeMonthlyCents);
+      if (kind === "split_deposit") {
+        await f.service.confirmFinanceSetupDraft(
+          {
+            idempotencyKey: crypto.randomUUID(),
+            reviewRevision: required(refreshed.reviewRevision),
+            pay: [],
+            bills: refreshed.bills.map(({ id, revision }) => ({ id, revision, keep: true })),
+          },
+          f.context,
+        );
+        // The vault receives a second leg, but only checking is spendable.
+        await expect(cashflow.getForecast(f.owner.id)).resolves.toMatchObject({
+          upcomingIncome: 2000,
+          upcomingObligations: 1200,
+        });
+      }
+    },
+  );
 
   it("retires every split component and recomputes later job identity after unlinking a processor", async () => {
     const f = await fixture();
@@ -1215,48 +1218,48 @@ describe.sequential("Finance setup draft", () => {
     expect(bills).toHaveLength(2);
   });
 
-  it.each([
-    "irregular",
-    "biweekly",
-  ] as const)("preserves an undecided %s deposit and withholds incomplete recurring totals", async (cadence) => {
-    const f = await fixture();
-    const [another] = await database.db
-      .insert(financeIncomeStreams)
-      .values({
-        ...f.stream,
-        id: crypto.randomUUID(),
-        payer: "CHECK",
-        displayName: "Other deposit",
-        cadence,
-        confidence: 4000,
-      })
-      .returning();
-    const deferred = required(another);
-    const first = await f.service.getFinanceSetupDraft(f.owner.id);
-    const { draft } = await f.service.confirmFinanceSetupDraft(
-      {
-        reviewRevision: first.reviewRevision,
-        idempotencyKey: crypto.randomUUID(),
-        pay: [
-          { id: f.stream.id, revision: 1, keep: true },
-          { id: deferred.id, revision: 1, keep: null },
-        ],
-        payReview: {},
-        bills: [],
-      },
-      f.context,
-    );
-    expect(draft.pay.find((item) => item.id === deferred.id)).toMatchObject({
-      reviewed: false,
-      revision: 1,
-    });
-    expect(draft.plan.incomeMonthlyCents).toBe(cadence === "irregular" ? 433333 : null);
-    expect(
-      await database.db.query.financeIncomeStreams.findFirst({
-        where: eq(financeIncomeStreams.id, deferred.id),
-      }),
-    ).toEqual(deferred);
-  });
+  it.each(["irregular", "biweekly"] as const)(
+    "preserves an undecided %s deposit and withholds incomplete recurring totals",
+    async (cadence) => {
+      const f = await fixture();
+      const [another] = await database.db
+        .insert(financeIncomeStreams)
+        .values({
+          ...f.stream,
+          id: crypto.randomUUID(),
+          payer: "CHECK",
+          displayName: "Other deposit",
+          cadence,
+          confidence: 4000,
+        })
+        .returning();
+      const deferred = required(another);
+      const first = await f.service.getFinanceSetupDraft(f.owner.id);
+      const { draft } = await f.service.confirmFinanceSetupDraft(
+        {
+          reviewRevision: first.reviewRevision,
+          idempotencyKey: crypto.randomUUID(),
+          pay: [
+            { id: f.stream.id, revision: 1, keep: true },
+            { id: deferred.id, revision: 1, keep: null },
+          ],
+          payReview: {},
+          bills: [],
+        },
+        f.context,
+      );
+      expect(draft.pay.find((item) => item.id === deferred.id)).toMatchObject({
+        reviewed: false,
+        revision: 1,
+      });
+      expect(draft.plan.incomeMonthlyCents).toBe(cadence === "irregular" ? 433333 : null);
+      expect(
+        await database.db.query.financeIncomeStreams.findFirst({
+          where: eq(financeIncomeStreams.id, deferred.id),
+        }),
+      ).toEqual(deferred);
+    },
+  );
 
   it("binds setup goal progress to the reviewed version and rechecks before approval", async () => {
     const f = await fixture();

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import CalendarRoute from "../../app/(workspaces)/calendar";
 import CalendarEventRoute from "../../app/calendar-event";
 import CalendarEventEditRoute from "../../app/calendar-event-edit";
+import { leaveEditor } from "../shell/leave-guard";
 import { eventWriteFailure } from "./data";
 
 vi.mock("react", async () => {
@@ -590,6 +591,18 @@ it("edits an event, sending only the change and the revision it was read at", as
     location: "Room 9",
   });
   expectNoInlineResult();
+});
+
+it("asks before a Mac window command leaves an edited event", async () => {
+  await openStandup();
+  const proceed = vi.fn();
+  leaveEditor(proceed);
+  expect(proceed).toHaveBeenCalledOnce();
+  type("Location", "Room 9");
+  vi.mocked(globalThis.confirm).mockReturnValueOnce(false);
+  leaveEditor(proceed);
+  expect(globalThis.confirm).toHaveBeenLastCalledWith(expect.stringContaining("Discard changes?"));
+  expect(proceed).toHaveBeenCalledOnce();
 });
 
 it("moves an event's time in the account timezone and says a repeating event changes as a whole", async () => {

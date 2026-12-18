@@ -1,6 +1,7 @@
 import { Children, type PropsWithChildren } from "react";
-import { ActivityIndicator, Alert } from "react-native";
+import { ActivityIndicator } from "react-native";
 import { Field as SharedField } from "../../components/forms/form-rows";
+import { confirmChoice } from "../finances/goal-confirm";
 import { SettingsActionRow } from "../settings/settings-row";
 
 export { Section, ToggleRow } from "../../components/forms/form-rows";
@@ -66,14 +67,22 @@ export function ReadState({
   ) : null;
 }
 export function confirmDiscard(close: () => void) {
-  Alert.alert("Discard changes?", "Your unsaved changes will be lost.", [
-    { text: "Keep editing", style: "cancel" },
-    { text: "Discard", style: "destructive", onPress: close },
-  ]);
+  confirmChoice({
+    title: "Discard changes?",
+    message: "Your unsaved changes will be lost.",
+    cancel: "Keep editing",
+    accept: "Discard",
+    destructive: true,
+    onAccept: close,
+  });
 }
 export function confirmDelete(title: string, remove: () => void) {
-  Alert.alert(`Delete ${title}?`, "This permanently deletes this record. This cannot be undone.", [
-    { text: "Cancel", style: "cancel" },
-    { text: "Delete", style: "destructive", onPress: remove },
-  ]);
+  confirmChoice({
+    title: `Delete ${title}?`,
+    message: "This permanently deletes this record. This cannot be undone.",
+    cancel: "Cancel",
+    accept: "Delete",
+    destructive: true,
+    onAccept: remove,
+  });
 }

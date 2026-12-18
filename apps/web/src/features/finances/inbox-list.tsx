@@ -71,7 +71,7 @@ export function FinanceInboxList({ result }: { result: FinanceToolResult<Finance
                     : formatMoney(item.impactAmount)}
               </span>
               <Button size="sm" variant="outline" onClick={() => setSelectedId(item.id)}>
-                Review<span className="sr-only"> {item.context?.merchant ?? "item"}</span>
+                Review <span className="sr-only">{item.context?.merchant ?? "item"}</span>
               </Button>
             </ItemActions>
           </Item>

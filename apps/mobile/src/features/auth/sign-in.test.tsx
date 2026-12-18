@@ -91,17 +91,20 @@ it.each([
   [401, "Email or password is incorrect."],
   [429, "Too many attempts. Please try again later."],
   [500, "Couldn’t sign in. Check your connection and try again."],
-])("reports a %i login failure and leaves credentials available for correction", async (status, message) => {
-  h.login.mockRejectedValue(
-    new ApiClientError({ status, code: "ERROR", message: "provider detail" }),
-  );
-  render(<SignIn />);
-  credentials();
-  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-  await waitFor(() => expect(h.error).toHaveBeenCalledWith(message, { id: "sign-in" }));
-  expect(screen.getByLabelText("Password")).toHaveValue("private-password");
-  expect(screen.queryByText(message)).not.toBeInTheDocument();
-});
+])(
+  "reports a %i login failure and leaves credentials available for correction",
+  async (status, message) => {
+    h.login.mockRejectedValue(
+      new ApiClientError({ status, code: "ERROR", message: "provider detail" }),
+    );
+    render(<SignIn />);
+    credentials();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(h.error).toHaveBeenCalledWith(message, { id: "sign-in" }));
+    expect(screen.getByLabelText("Password")).toHaveValue("private-password");
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+  },
+);
 it("recovers with email alone and gives an enumeration-safe confirmation", async () => {
   render(<SignIn />);
   fireEvent.change(screen.getByLabelText("Email"), { target: { value: " person@example.test " } });

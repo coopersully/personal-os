@@ -552,30 +552,30 @@ it("opens the Mail transcript and sends with Mail context independently of Today
   );
 });
 
-it.each([
-  "",
-  "What should I do?",
-])("sends an attached conversation with optional note %s", async (note) => {
-  const id = "10000000-0000-4000-8000-000000000001";
-  mailChatDraft.forOwner("owner").attach({ id, subject: "Friday board packet" });
-  mount(true, "mail");
-  await ready();
-  expect(screen.getByRole("button", { name: "Remove attached conversation" })).toBeEnabled();
-  type("temporary");
-  type(note);
-  submit();
-  await waitFor(() =>
-    expect(h.post).toHaveBeenCalledWith({
-      id: "request-id",
-      workspace: "mail",
-      text: `Mail conversation: Friday board packet [mail-thread:${id}]${note ? "\n\n" + note : ""}`,
-    }),
-  );
-  expect(h.run).not.toHaveBeenCalled();
-  await waitFor(() =>
-    expect(screen.queryByRole("button", { name: "Remove attached conversation" })).toBeNull(),
-  );
-});
+it.each(["", "What should I do?"])(
+  "sends an attached conversation with optional note %s",
+  async (note) => {
+    const id = "10000000-0000-4000-8000-000000000001";
+    mailChatDraft.forOwner("owner").attach({ id, subject: "Friday board packet" });
+    mount(true, "mail");
+    await ready();
+    expect(screen.getByRole("button", { name: "Remove attached conversation" })).toBeEnabled();
+    type("temporary");
+    type(note);
+    submit();
+    await waitFor(() =>
+      expect(h.post).toHaveBeenCalledWith({
+        id: "request-id",
+        workspace: "mail",
+        text: `Mail conversation: Friday board packet [mail-thread:${id}]${note ? "\n\n" + note : ""}`,
+      }),
+    );
+    expect(h.run).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Remove attached conversation" })).toBeNull(),
+    );
+  },
+);
 
 it("keeps a decision selected in Mail until its own chat consumes it", async () => {
   const host = window as Window & {
@@ -602,20 +602,22 @@ it("keeps a decision selected in Mail until its own chat consumes it", async () 
   }
 });
 
-it.each([
-  true,
-  false,
-])("explains queued Mail delivery with upkeep connected %s", async (upkeepConnected) => {
-  h.history.mockResolvedValue({ ...page, queued: true, upkeepConnected });
-  mount(true, "mail");
-  await ready();
-  if (upkeepConnected) {
-    expect(screen.getByText(/Queued for Mail · Your agent answers at its next check/)).toBeTruthy();
-  } else {
-    expect(screen.getByText("Add an agent")).toBeTruthy();
-    expect(screen.queryByText(/upkeep/i)).toBeNull();
-  }
-});
+it.each([true, false])(
+  "explains queued Mail delivery with upkeep connected %s",
+  async (upkeepConnected) => {
+    h.history.mockResolvedValue({ ...page, queued: true, upkeepConnected });
+    mount(true, "mail");
+    await ready();
+    if (upkeepConnected) {
+      expect(
+        screen.getByText(/Queued for Mail · Your agent answers at its next check/),
+      ).toBeTruthy();
+    } else {
+      expect(screen.getByText("Add an agent")).toBeTruthy();
+      expect(screen.queryByText(/upkeep/i)).toBeNull();
+    }
+  },
+);
 
 it("renders a sent conversation attachment as a link and preserves the optional note", async () => {
   const id = "10000000-0000-4000-8000-000000000001";

@@ -165,8 +165,8 @@ export function useFeedbackMutation<
   );
   function callbacks(
     caller?: MutateOptions<TData, TError, TVariables, TOnMutateResult>,
-  ): MutateOptions<TData, TError, TVariables, Attempt<TOnMutateResult>> | undefined {
-    if (!caller) return undefined;
+  ): MutateOptions<TData, TError, TVariables, Attempt<TOnMutateResult>> {
+    if (!caller) return {};
     return {
       onSuccess: (data, variables, attempt, context) =>
         caller.onSuccess?.(data, variables, attempt?.callerContext, context),

@@ -266,16 +266,15 @@ describe.sequential("persistent scoped knowledge", () => {
       ),
     ).resolves.toMatchObject({ outcome: "readable", record: { sensitivity: "sensitive" } });
   });
-  it.each<AccessScope[]>([
-    ["knowledge:read"],
-    ["knowledge:write"],
-    ["tasks:write"],
-  ])("does not expand existing grants (%j)", async (...scopes) => {
-    const f = await fixture(scopes);
-    await expect(save(f.agent, input({ evidence: [] }))).rejects.toMatchObject({
-      status: 403,
-    });
-  });
+  it.each<AccessScope[]>([["knowledge:read"], ["knowledge:write"], ["tasks:write"]])(
+    "does not expand existing grants (%j)",
+    async (...scopes) => {
+      const f = await fixture(scopes);
+      await expect(save(f.agent, input({ evidence: [] }))).rejects.toMatchObject({
+        status: 403,
+      });
+    },
+  );
   it("checks workspace, live scope narrowing and revoked credentials before retries", async () => {
     const f = await fixture(["knowledge:read", "knowledge:write", "finances:read"]),
       request = input({ scope: { workspace: "finances" }, evidence: [] });

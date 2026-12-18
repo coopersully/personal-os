@@ -11,9 +11,7 @@ export type DomainSupport = AgentDomainSupport["support"];
 export type DomainSetupStatus = AssistantSetupStatus["domains"][number];
 
 export type Loadable<T> =
-  | { state: "loading" }
-  | { state: "unavailable" }
-  | { data: T; state: "ready" };
+  { state: "loading" } | { state: "unavailable" } | { data: T; state: "ready" };
 
 export type ConnectedHostAuthority = {
   name: string;

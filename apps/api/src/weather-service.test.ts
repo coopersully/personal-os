@@ -113,30 +113,26 @@ describe("weather service", () => {
     });
   });
 
-  it.each([
-    undefined,
-    null,
-    "2026-07-21T16:00:00Z",
-    -1,
-    1.5,
-    253402300800,
-    1e100,
-  ])("omits atmosphere for invalid provider observation time %s", async (time) => {
-    const { result } = await atmosphericSnapshot({
-      current: { temperature_2m: 70, weather_code: 0, time },
-    });
-    expect(result).not.toHaveProperty("atmosphere");
-    expect(result.temperatureF).toBe(70);
-  });
+  it.each([undefined, null, "2026-07-21T16:00:00Z", -1, 1.5, 253402300800, 1e100])(
+    "omits atmosphere for invalid provider observation time %s",
+    async (time) => {
+      const { result } = await atmosphericSnapshot({
+        current: { temperature_2m: 70, weather_code: 0, time },
+      });
+      expect(result).not.toHaveProperty("atmosphere");
+      expect(result.temperatureF).toBe(70);
+    },
+  );
 
-  it.each([
-    0.5, 1e100,
-  ])("omits atmosphere for a non-domain weather code %s", async (weather_code) => {
-    const { result } = await atmosphericSnapshot({
-      current: { temperature_2m: 70, weather_code, time: seconds(now.toISOString()) },
-    });
-    expect(result).not.toHaveProperty("atmosphere");
-  });
+  it.each([0.5, 1e100])(
+    "omits atmosphere for a non-domain weather code %s",
+    async (weather_code) => {
+      const { result } = await atmosphericSnapshot({
+        current: { temperature_2m: 70, weather_code, time: seconds(now.toISOString()) },
+      });
+      expect(result).not.toHaveProperty("atmosphere");
+    },
+  );
 
   it("preserves polar night and unknown integer weather codes with missing solar data", async () => {
     const { result } = await atmosphericSnapshot({

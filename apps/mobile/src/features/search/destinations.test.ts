@@ -117,9 +117,12 @@ it.each([
     linked("Conversation", `/mail?view=all&thread=${id}`, "Archived"),
     { kind: "conversation", id },
   ],
-] as const)("opens a %s server link through the shared destination contract", (workspace, item, expected) => {
-  expect(searchDestination(workspace, item)).toEqual(expected);
-});
+] as const)(
+  "opens a %s server link through the shared destination contract",
+  (workspace, item, expected) => {
+    expect(searchDestination(workspace, item)).toEqual(expected);
+  },
+);
 
 it("falls back to the kind's nearest screen when the contract has no native screen", () => {
   // Containers, mailboxes, settings and the accounts page carry no record screen of their own.

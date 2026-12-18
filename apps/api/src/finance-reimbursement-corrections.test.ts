@@ -28,31 +28,31 @@ const input: ReconcileFinanceReimbursementInput = {
   },
 };
 describe("Explicit reimbursement correction admission", () => {
-  it.each([
-    "agent",
-    "foreign-user",
-  ])("rejects %s before any database or completed-receipt lookup", async (kind) => {
-    const db = new Proxy(
-      {},
-      {
-        get() {
-          throw new Error("Database accessed before authority guard");
+  it.each(["agent", "foreign-user"])(
+    "rejects %s before any database or completed-receipt lookup",
+    async (kind) => {
+      const db = new Proxy(
+        {},
+        {
+          get() {
+            throw new Error("Database accessed before authority guard");
+          },
         },
-      },
-    ) as Database;
-    const principal: Principal = {
-      actorId: "another-actor",
-      actorType: kind === "agent" ? "agent" : "user",
-      userId: owner,
-      scopes: new Set(["finances:write"]),
-    };
-    await expect(
-      createFinanceReimbursementService({ db, now: () => new Date() }).reconcile(input, {
-        principal,
-        requestId: "guard",
-      }),
-    ).rejects.toMatchObject({ code: "forbidden" });
-  });
+      ) as Database;
+      const principal: Principal = {
+        actorId: "another-actor",
+        actorType: kind === "agent" ? "agent" : "user",
+        userId: owner,
+        scopes: new Set(["finances:write"]),
+      };
+      await expect(
+        createFinanceReimbursementService({ db, now: () => new Date() }).reconcile(input, {
+          principal,
+          requestId: "guard",
+        }),
+      ).rejects.toMatchObject({ code: "forbidden" });
+    },
+  );
   it("requires bounded correction evidence, source version and stable retry key", () => {
     const valid = reconcileFinanceReimbursementInputSchema.safeParse(input);
     expect(valid.success).toBe(true);

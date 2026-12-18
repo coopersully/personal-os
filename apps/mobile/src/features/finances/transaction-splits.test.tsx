@@ -710,42 +710,42 @@ it("keeps a pending split transaction's parts read-only", async () => {
 it.each([
   ["answer", split],
   ["failure", new Error("timeout")],
-] as [
-  string,
-  unknown,
-][])("drops a late split %s after the account changes", async (_name, value) => {
-  let resolve: (value: unknown) => void = () => undefined;
-  let reject: (error: unknown) => void = () => undefined;
-  const request = new Promise((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  h.api.setFinanceTransactionBreakdown.mockReturnValue(request);
-  h.params = { id: transaction.id, field: "splits" };
-  h.api.getFinanceTransaction.mockResolvedValue({ data: split });
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-  const tree = () => (
-    <QueryClientProvider client={client}>
-      <FinanceTransactionEditor />
-    </QueryClientProvider>
-  );
-  const view = render(tree());
-  await screen.findByLabelText("Part 1 amount");
-  type("Part 1 amount", "30");
-  type("Part 2 amount", "30");
-  press("Save splits");
-  h.owner = "owner-b";
-  view.rerender(tree());
-  await act(async () => {
-    if (value instanceof Error) reject(value);
-    else resolve(value);
-    await request.catch(() => undefined);
-  });
-  expect(h.dismiss).toHaveBeenCalledWith("feedback");
-  expect(h.success).not.toHaveBeenCalled();
-  expect(h.error).not.toHaveBeenCalled();
-  expect(h.back).not.toHaveBeenCalled();
-});
+] as [string, unknown][])(
+  "drops a late split %s after the account changes",
+  async (_name, value) => {
+    let resolve: (value: unknown) => void = () => undefined;
+    let reject: (error: unknown) => void = () => undefined;
+    const request = new Promise((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    h.api.setFinanceTransactionBreakdown.mockReturnValue(request);
+    h.params = { id: transaction.id, field: "splits" };
+    h.api.getFinanceTransaction.mockResolvedValue({ data: split });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    const tree = () => (
+      <QueryClientProvider client={client}>
+        <FinanceTransactionEditor />
+      </QueryClientProvider>
+    );
+    const view = render(tree());
+    await screen.findByLabelText("Part 1 amount");
+    type("Part 1 amount", "30");
+    type("Part 2 amount", "30");
+    press("Save splits");
+    h.owner = "owner-b";
+    view.rerender(tree());
+    await act(async () => {
+      if (value instanceof Error) reject(value);
+      else resolve(value);
+      await request.catch(() => undefined);
+    });
+    expect(h.dismiss).toHaveBeenCalledWith("feedback");
+    expect(h.success).not.toHaveBeenCalled();
+    expect(h.error).not.toHaveBeenCalled();
+    expect(h.back).not.toHaveBeenCalled();
+  },
+);
 
 it("says an earlier save may have applied when a retry after an unconfirmed save conflicts", async () => {
   h.api.setFinanceTransactionBreakdown.mockRejectedValueOnce(new Error("timeout"));
@@ -912,28 +912,28 @@ it("locks a conflicted split if the transaction is now pending and a category di
   expectNoInlineResult();
 });
 
-it.each([
-  true,
-  false,
-])("drops feedback while refreshing a split after the editor closes (conflict %s)", async (conflict) => {
-  const ui = await openSplits(split);
-  type("Part 1 amount", "30");
-  type("Part 2 amount", "30");
-  let release!: (result: unknown) => void;
-  h.api.getFinanceTransaction.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        release = resolve;
-      }),
-  );
-  if (conflict) h.api.setFinanceTransactionBreakdown.mockRejectedValueOnce(rejection(409));
-  else h.api.setFinanceTransactionBreakdown.mockResolvedValueOnce(split);
-  press("Save splits");
-  await waitFor(() => expect(release).toBeDefined());
-  ui.unmount();
-  await act(async () => release({ data: split }));
-  await waitFor(() => expect(h.dismiss).toHaveBeenCalledWith("feedback"));
-  expect(h.error).not.toHaveBeenCalled();
-  expect(h.success).not.toHaveBeenCalled();
-  expect(h.back).not.toHaveBeenCalled();
-});
+it.each([true, false])(
+  "drops feedback while refreshing a split after the editor closes (conflict %s)",
+  async (conflict) => {
+    const ui = await openSplits(split);
+    type("Part 1 amount", "30");
+    type("Part 2 amount", "30");
+    let release!: (result: unknown) => void;
+    h.api.getFinanceTransaction.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    if (conflict) h.api.setFinanceTransactionBreakdown.mockRejectedValueOnce(rejection(409));
+    else h.api.setFinanceTransactionBreakdown.mockResolvedValueOnce(split);
+    press("Save splits");
+    await waitFor(() => expect(release).toBeDefined());
+    ui.unmount();
+    await act(async () => release({ data: split }));
+    await waitFor(() => expect(h.dismiss).toHaveBeenCalledWith("feedback"));
+    expect(h.error).not.toHaveBeenCalled();
+    expect(h.success).not.toHaveBeenCalled();
+    expect(h.back).not.toHaveBeenCalled();
+  },
+);

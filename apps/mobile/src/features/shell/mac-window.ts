@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { actionToast } from "../../components/action-toast";
 
 /**
@@ -143,3 +143,50 @@ export const macDestinations = {
   mail: "/mail",
   finances: "/finances",
 } as const;
+
+/**
+ * File > New Message belongs to the page that can write one. Mail registers its composer while
+ * an account can send; the frame reports `compose` and runs it on the command.
+ */
+let composer: { run: () => void } | null = null;
+const composerListeners = new Set<() => void>();
+const notifyComposer = () => {
+  for (const listener of composerListeners) listener();
+};
+
+export function useMacCompose(run: (() => void) | null) {
+  const latest = useRef(run);
+  latest.current = run;
+  const available = run !== null;
+  useEffect(() => {
+    if (!available) return;
+    const entry = { run: () => latest.current?.() };
+    composer = entry;
+    notifyComposer();
+    return () => {
+      if (composer !== entry) return;
+      composer = null;
+      notifyComposer();
+    };
+  }, [available]);
+}
+
+export function useMacComposeAvailable() {
+  return useSyncExternalStore(
+    (listener) => {
+      composerListeners.add(listener);
+      return () => {
+        composerListeners.delete(listener);
+      };
+    },
+    () => composer !== null,
+    () => false,
+  );
+}
+
+/** Opens the registered composer; false when no page can write a message. */
+export function runMacCompose() {
+  if (!composer) return false;
+  composer.run();
+  return true;
+}

@@ -88,16 +88,16 @@ describe("expandRecurringOccurrences", () => {
     [{ cadence: "irregular" }, "irregular_cadence"],
     [{ anchorLocalDate: null }, "missing_anchor"],
     [{ cadence: "semimonthly" }, "missing_semimonthly_days"],
-  ] satisfies [
-    Partial<RecurringScheduleEvidence>,
-    string,
-  ][])("reports unsupported schedule %j without fabrication", (changes, reason) => {
-    expect(expandRecurringOccurrences(schedule(changes), range)).toEqual({
-      status: "unavailable",
-      reason,
-      occurrences: [],
-    });
-  });
+  ] satisfies [Partial<RecurringScheduleEvidence>, string][])(
+    "reports unsupported schedule %j without fabrication",
+    (changes, reason) => {
+      expect(expandRecurringOccurrences(schedule(changes), range)).toEqual({
+        status: "unavailable",
+        reason,
+        occurrences: [],
+      });
+    },
+  );
   it("does not expand before an explicit anchor and supports historical/calendar bounds", () => {
     expect(
       expandRecurringOccurrences(schedule({ anchorLocalDate: "2029-01-01" }), range).occurrences,

@@ -161,20 +161,22 @@ it("compensates remote registration when persisting opt-in fails", async () => {
   await push.tap(payload);
   expect(ports.open).not.toHaveBeenCalled();
 });
-it.each([
-  "finance_chat",
-  "finance_attention",
-  "finance_activity",
-] as const)("routes the authenticated %s destination", async (destination) => {
-  const { ports, push } = setup();
-  await push.change(true);
-  vi.mocked(ports.api.getNativePushEvent).mockResolvedValue({ audience: "audience", destination });
-  await push.tap(payload);
-  expect(ports.open).toHaveBeenCalledWith(destination, {
-    eventId: "event",
-    installationId: "installation",
-  });
-});
+it.each(["finance_chat", "finance_attention", "finance_activity"] as const)(
+  "routes the authenticated %s destination",
+  async (destination) => {
+    const { ports, push } = setup();
+    await push.change(true);
+    vi.mocked(ports.api.getNativePushEvent).mockResolvedValue({
+      audience: "audience",
+      destination,
+    });
+    await push.tap(payload);
+    expect(ports.open).toHaveBeenCalledWith(destination, {
+      eventId: "event",
+      installationId: "installation",
+    });
+  },
+);
 it("still unregisters when persisting opt-out fails", async () => {
   const { ports, push } = setup();
   await push.change(true);

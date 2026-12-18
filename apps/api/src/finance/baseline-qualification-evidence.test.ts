@@ -41,31 +41,31 @@ describe("baseline qualification evidence", () => {
   it.each([
     { actorType: "agent", actorId: "agent" },
     { actorType: "user", actorId: "other" },
-  ] as const)("rejects unauthorized confirmation before any durable mutation", async ({
-    actorType,
-    actorId,
-  }) => {
-    const transaction = vi.fn();
-    const service = createFinanceBudgetBaselineQualificationService({
-      db: { transaction } as never,
-      now: () => new Date(),
-    });
-    await expect(
-      service.confirm(
-        {},
-        {
-          actorType,
-          actorId,
-          userId: "owner",
-          canMutate: true,
-          canSelfApprove: true,
-          bypassEnabled: true,
-          requestId: "forbidden",
-        },
-      ),
-    ).rejects.toMatchObject({ code: "forbidden" });
-    expect(transaction).not.toHaveBeenCalled();
-  });
+  ] as const)(
+    "rejects unauthorized confirmation before any durable mutation",
+    async ({ actorType, actorId }) => {
+      const transaction = vi.fn();
+      const service = createFinanceBudgetBaselineQualificationService({
+        db: { transaction } as never,
+        now: () => new Date(),
+      });
+      await expect(
+        service.confirm(
+          {},
+          {
+            actorType,
+            actorId,
+            userId: "owner",
+            canMutate: true,
+            canSelfApprove: true,
+            bypassEnabled: true,
+            requestId: "forbidden",
+          },
+        ),
+      ).rejects.toMatchObject({ code: "forbidden" });
+      expect(transaction).not.toHaveBeenCalled();
+    },
+  );
 });
 
 // These rows model the historical evidence boundary without starting PostgreSQL.

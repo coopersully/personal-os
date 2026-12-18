@@ -197,32 +197,32 @@ it("hides server-deferred decisions and defers through the shared server endpoin
   }
 });
 
-it.each([
-  "Accept",
-  "Decline",
-] as const)("applies %s to a schedule proposal and confirms the durable outcome", async (choice) => {
-  const side = choice === "Accept" ? "accept" : "decline";
-  h.answerScheduleProposal.mockResolvedValue({});
-  h.getScheduleProposal.mockResolvedValue({
-    ...calendar,
-    status: side === "accept" ? "accepted" : "declined",
-  });
-  const success = vi.spyOn(toast, "success");
-  try {
-    mount(<DemoDecisions userId={user} timeZone="UTC" workspace="calendar" stack />);
-    await screen.findByText("Roadmap check-in · Keeps the afternoon clear.");
-    h.listScheduleProposals.mockResolvedValue([]);
-    fireEvent.click(screen.getByRole("button", { name: choice }));
-    await screen.findByText("0 pending");
-    expect(h.answerScheduleProposal).toHaveBeenCalledWith("calendar", calendar.id, side);
-    expect(success).toHaveBeenCalledWith(
-      side === "accept" ? "Schedule updated" : "Proposal declined",
-      expect.anything(),
-    );
-  } finally {
-    success.mockRestore();
-  }
-});
+it.each(["Accept", "Decline"] as const)(
+  "applies %s to a schedule proposal and confirms the durable outcome",
+  async (choice) => {
+    const side = choice === "Accept" ? "accept" : "decline";
+    h.answerScheduleProposal.mockResolvedValue({});
+    h.getScheduleProposal.mockResolvedValue({
+      ...calendar,
+      status: side === "accept" ? "accepted" : "declined",
+    });
+    const success = vi.spyOn(toast, "success");
+    try {
+      mount(<DemoDecisions userId={user} timeZone="UTC" workspace="calendar" stack />);
+      await screen.findByText("Roadmap check-in · Keeps the afternoon clear.");
+      h.listScheduleProposals.mockResolvedValue([]);
+      fireEvent.click(screen.getByRole("button", { name: choice }));
+      await screen.findByText("0 pending");
+      expect(h.answerScheduleProposal).toHaveBeenCalledWith("calendar", calendar.id, side);
+      expect(success).toHaveBeenCalledWith(
+        side === "accept" ? "Schedule updated" : "Proposal declined",
+        expect.anything(),
+      );
+    } finally {
+      success.mockRestore();
+    }
+  },
+);
 
 it("declines a mail rule on the server rather than hiding it locally", async () => {
   h.declineMailRule.mockResolvedValue({});

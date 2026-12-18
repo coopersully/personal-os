@@ -331,54 +331,55 @@ it("announces explicit cached policy refresh once and preserves policy on denied
   expect(screen.queryByText("Cached refresh denied")).toBeNull();
 });
 
-it.each([
-  401, 403, 500,
-])("fails closed for authoritative %s after accumulating review pages, retaining only ordinary failures", async (status) => {
-  const first = {
-    id: "private-first",
-    domain: "tasks",
-    priority: "high",
-    kind: "review",
-    title: "Private first review",
-    summary: "Private first summary",
-    preview: [{ label: "Private field", value: "Private value" }],
-    action: { label: "Review", to: "/tasks/review?id=first" },
-  };
-  h.api.listAgentAccessWorkItems
-    .mockResolvedValueOnce({ items: [first], unavailableDomains: [], nextCursor: "second" })
-    .mockRejectedValueOnce(
-      new ApiClientError({
-        code: status === 500 ? "UNAVAILABLE" : "FORBIDDEN",
-        status,
-        message: "Review access denied",
-      }),
-    )
-    .mockResolvedValue({ items: [], unavailableDomains: [], nextCursor: null });
-  show(<AgentReviewsScreen />);
-  await screen.findByText("Private first summary");
-  fireEvent.click(screen.getByRole("button", { name: "Load more agent work" }));
-  await screen.findByRole("button", { name: "Retry loading agent work" });
-  expect(h.api.listAgentAccessWorkItems).toHaveBeenCalledTimes(2);
-  expect(h.error).toHaveBeenCalledOnce();
-  if (status === 500) expect(screen.getByText("Private first summary")).toBeTruthy();
-  else {
-    expect(screen.queryByText("Private first summary")).toBeNull();
-    expect(screen.queryByText(/Private field/)).toBeNull();
-    expect(screen.queryByRole("button", { name: "Review on the web" })).toBeNull();
-  }
-  fireEvent.click(screen.getByRole("button", { name: "Retry loading agent work" }));
-  await waitFor(() => expect(h.api.listAgentAccessWorkItems).toHaveBeenCalledTimes(3));
-  await waitFor(() =>
-    expect(screen.queryByRole("button", { name: "Retry loading agent work" })).toBeNull(),
-  );
-  if (status === 500) expect(screen.getByText("Private first summary")).toBeTruthy();
-  else {
-    await screen.findByText("No agent work on this page.");
-    expect(screen.queryByText("No agent work is waiting.")).toBeNull();
-    expect(screen.queryByText("Private first summary")).toBeNull();
-  }
-  expect(h.api.listAgentAccessWorkItems).toHaveBeenCalledTimes(3);
-});
+it.each([401, 403, 500])(
+  "fails closed for authoritative %s after accumulating review pages, retaining only ordinary failures",
+  async (status) => {
+    const first = {
+      id: "private-first",
+      domain: "tasks",
+      priority: "high",
+      kind: "review",
+      title: "Private first review",
+      summary: "Private first summary",
+      preview: [{ label: "Private field", value: "Private value" }],
+      action: { label: "Review", to: "/tasks/review?id=first" },
+    };
+    h.api.listAgentAccessWorkItems
+      .mockResolvedValueOnce({ items: [first], unavailableDomains: [], nextCursor: "second" })
+      .mockRejectedValueOnce(
+        new ApiClientError({
+          code: status === 500 ? "UNAVAILABLE" : "FORBIDDEN",
+          status,
+          message: "Review access denied",
+        }),
+      )
+      .mockResolvedValue({ items: [], unavailableDomains: [], nextCursor: null });
+    show(<AgentReviewsScreen />);
+    await screen.findByText("Private first summary");
+    fireEvent.click(screen.getByRole("button", { name: "Load more agent work" }));
+    await screen.findByRole("button", { name: "Retry loading agent work" });
+    expect(h.api.listAgentAccessWorkItems).toHaveBeenCalledTimes(2);
+    expect(h.error).toHaveBeenCalledOnce();
+    if (status === 500) expect(screen.getByText("Private first summary")).toBeTruthy();
+    else {
+      expect(screen.queryByText("Private first summary")).toBeNull();
+      expect(screen.queryByText(/Private field/)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Review on the web" })).toBeNull();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Retry loading agent work" }));
+    await waitFor(() => expect(h.api.listAgentAccessWorkItems).toHaveBeenCalledTimes(3));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Retry loading agent work" })).toBeNull(),
+    );
+    if (status === 500) expect(screen.getByText("Private first summary")).toBeTruthy();
+    else {
+      await screen.findByText("No agent work on this page.");
+      expect(screen.queryByText("No agent work is waiting.")).toBeNull();
+      expect(screen.queryByText("Private first summary")).toBeNull();
+    }
+    expect(h.api.listAgentAccessWorkItems).toHaveBeenCalledTimes(3);
+  },
+);
 
 it("fences queued page, review and confirmation callbacks through denial, pending retry and fresh authorization", async () => {
   const first = {

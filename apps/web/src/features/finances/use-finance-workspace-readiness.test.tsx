@@ -53,13 +53,16 @@ it.each([
   [1, "auto", false],
   [1, "show", true],
   [0, "hide", false],
-] as const)("uses actual registration count %s and preference %s", async (count, visibility, expected) => {
-  read.mockResolvedValue(snapshot(count, visibility));
-  const { wrapper } = fixture();
-  const { result } = renderHook(useFinanceWorkspaceReadiness, { wrapper });
-  await waitFor(() => expect(result.current.manualCreationVisible).toBe(expected));
-  expect(result.current.readiness?.workspaceAccessible).toBe(false);
-});
+] as const)(
+  "uses actual registration count %s and preference %s",
+  async (count, visibility, expected) => {
+    read.mockResolvedValue(snapshot(count, visibility));
+    const { wrapper } = fixture();
+    const { result } = renderHook(useFinanceWorkspaceReadiness, { wrapper });
+    await waitFor(() => expect(result.current.manualCreationVisible).toBe(expected));
+    expect(result.current.readiness?.workspaceAccessible).toBe(false);
+  },
+);
 it("does not fabricate readiness before owner identity or after transport failure", async () => {
   const { wrapper } = fixture(null);
   const { result } = renderHook(useFinanceWorkspaceReadiness, { wrapper });
@@ -89,30 +92,33 @@ it("discards an in-flight response when the account changes", async () => {
   expect(result.current.snapshot?.existingAccess).toBe(false);
 });
 
-it.each([
-  401, 403,
-])("suppresses same-owner cached access after authoritative %s and recovers only by fresh read", async (status) => {
-  read.mockResolvedValue({ ...snapshot(0), existingAccess: true });
-  const { wrapper, client } = fixture();
-  const { result } = renderHook(useFinanceWorkspaceReadiness, { wrapper });
-  await waitFor(() => expect(result.current.readiness?.workspaceAccessible).toBe(true));
-  read.mockRejectedValueOnce(new ApiClientError({ status, code: "forbidden", message: "Denied" }));
-  await act(async () => {
-    await result.current.reload().catch(() => undefined);
-  });
-  await waitFor(() => expect(result.current.isError).toBe(true));
-  expect(result.current.snapshot).toBeUndefined();
-  expect(result.current.readiness).toBeUndefined();
-  expect(result.current.manualCreationVisible).toBeUndefined();
-  expect(client.getQueryData(financeWorkspaceReadinessKey)).toBeUndefined();
-  expect(client.getQueryData(["me"])).toEqual({ id: "owner" });
-  read.mockResolvedValue({ ...snapshot(1), existingAccess: true });
-  await act(async () => {
-    await result.current.reload();
-  });
-  await waitFor(() => expect(result.current.readiness?.workspaceAccessible).toBe(true));
-  expect(result.current.manualCreationVisible).toBe(false);
-});
+it.each([401, 403])(
+  "suppresses same-owner cached access after authoritative %s and recovers only by fresh read",
+  async (status) => {
+    read.mockResolvedValue({ ...snapshot(0), existingAccess: true });
+    const { wrapper, client } = fixture();
+    const { result } = renderHook(useFinanceWorkspaceReadiness, { wrapper });
+    await waitFor(() => expect(result.current.readiness?.workspaceAccessible).toBe(true));
+    read.mockRejectedValueOnce(
+      new ApiClientError({ status, code: "forbidden", message: "Denied" }),
+    );
+    await act(async () => {
+      await result.current.reload().catch(() => undefined);
+    });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.snapshot).toBeUndefined();
+    expect(result.current.readiness).toBeUndefined();
+    expect(result.current.manualCreationVisible).toBeUndefined();
+    expect(client.getQueryData(financeWorkspaceReadinessKey)).toBeUndefined();
+    expect(client.getQueryData(["me"])).toEqual({ id: "owner" });
+    read.mockResolvedValue({ ...snapshot(1), existingAccess: true });
+    await act(async () => {
+      await result.current.reload();
+    });
+    await waitFor(() => expect(result.current.readiness?.workspaceAccessible).toBe(true));
+    expect(result.current.manualCreationVisible).toBe(false);
+  },
+);
 it("preserves the last valid same-owner projection after a transient failure", async () => {
   read.mockResolvedValue({ ...snapshot(0), existingAccess: true });
   const { wrapper } = fixture();

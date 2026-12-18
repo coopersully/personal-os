@@ -98,31 +98,31 @@ it("preserves edited context after failure and saves with the observed version",
   });
 });
 
-it.each([
-  "pending_review",
-  "needs_information",
-])("keeps context open for a %s response", async (status) => {
-  api.updateFinanceTransaction.mockResolvedValue({ status });
-  const onClose = vi.fn();
-  render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}
-    >
-      <TransactionContextEditor transaction={{ ...transaction, notes: null }} onClose={onClose} />
-    </QueryClientProvider>,
-  );
-  const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "Save context" }));
-  await waitFor(() =>
-    expect(api.updateFinanceTransaction).toHaveBeenCalledWith(
-      "meal",
-      expect.objectContaining({ notes: null }),
-    ),
-  );
-  expect(onClose).not.toHaveBeenCalled();
-  await user.keyboard("{Escape}");
-  expect(onClose).toHaveBeenCalledOnce();
-});
+it.each(["pending_review", "needs_information"])(
+  "keeps context open for a %s response",
+  async (status) => {
+    api.updateFinanceTransaction.mockResolvedValue({ status });
+    const onClose = vi.fn();
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}
+      >
+        <TransactionContextEditor transaction={{ ...transaction, notes: null }} onClose={onClose} />
+      </QueryClientProvider>,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Save context" }));
+    await waitFor(() =>
+      expect(api.updateFinanceTransaction).toHaveBeenCalledWith(
+        "meal",
+        expect.objectContaining({ notes: null }),
+      ),
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledOnce();
+  },
+);
 
 function mountDateEditor(manual: boolean, onSaved = vi.fn()) {
   render(
@@ -175,24 +175,27 @@ it.each([
     new Error("network"),
     "Couldn’t confirm whether we could save the transaction date. Check the latest state before trying again to avoid making the change twice.",
   ],
-])("reports a failed date change through Sonner only and keeps the draft: %s", async (error, message) => {
-  api.getFinanceTransaction.mockResolvedValue({ data: latest });
-  api.updateFinanceTransaction.mockRejectedValue(error);
-  const onSaved = mountDateEditor(true);
-  fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-09-27" } });
-  await userEvent.click(screen.getByRole("button", { name: "Save date" }));
-  await waitFor(() =>
-    expect(toast.error).toHaveBeenCalledExactlyOnceWith(
-      message,
-      expect.objectContaining({ id: toast.loading.mock.calls[0]?.[1].id }),
-    ),
-  );
-  expect(api.updateFinanceTransaction).toHaveBeenCalledOnce();
-  expect(onSaved).not.toHaveBeenCalled();
-  expect(toast.success).not.toHaveBeenCalled();
-  expect(screen.getByLabelText("Date")).toHaveValue("2026-09-27");
-  expectNoInlineResult();
-});
+])(
+  "reports a failed date change through Sonner only and keeps the draft: %s",
+  async (error, message) => {
+    api.getFinanceTransaction.mockResolvedValue({ data: latest });
+    api.updateFinanceTransaction.mockRejectedValue(error);
+    const onSaved = mountDateEditor(true);
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-09-27" } });
+    await userEvent.click(screen.getByRole("button", { name: "Save date" }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+        message,
+        expect.objectContaining({ id: toast.loading.mock.calls[0]?.[1].id }),
+      ),
+    );
+    expect(api.updateFinanceTransaction).toHaveBeenCalledOnce();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Date")).toHaveValue("2026-09-27");
+    expectNoInlineResult();
+  },
+);
 
 it("reports a date change that is awaiting review instead of claiming it was saved", async () => {
   api.updateFinanceTransaction.mockResolvedValue({ status: "pending_review" });

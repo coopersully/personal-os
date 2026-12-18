@@ -90,24 +90,24 @@ describe("existing connection scope consent DTOs (not runtime authorization)", (
     { ...change, afterScopes: [...change.afterScopes, "texting:execute"] },
     { ...change, beforeScopes: [...change.beforeScopes, "texting:read"] },
     { ...change, afterScopes: [...change.afterScopes, "knowledge:read"] },
-  ])("rejects missing baseline authority, dropped rights, preexisting additions and broader effects: %j", (value) => {
-    expect(connectionScopePermissionChangeSchema.safeParse(value).success).toBe(false);
-  });
-  it.each([
-    "texting:write",
-    "texting:execute",
-    "finances:write",
-    "knowledge:read",
-    "*",
-  ])("never treats %s as the allowed delta", (scope) => {
-    expect(
-      connectionScopePrepareInputSchema.safeParse({
-        operationId,
-        expectedEpoch: "0",
-        addScopes: [scope],
-      }).success,
-    ).toBe(false);
-  });
+  ])(
+    "rejects missing baseline authority, dropped rights, preexisting additions and broader effects: %j",
+    (value) => {
+      expect(connectionScopePermissionChangeSchema.safeParse(value).success).toBe(false);
+    },
+  );
+  it.each(["texting:write", "texting:execute", "finances:write", "knowledge:read", "*"])(
+    "never treats %s as the allowed delta",
+    (scope) => {
+      expect(
+        connectionScopePrepareInputSchema.safeParse({
+          operationId,
+          expectedEpoch: "0",
+          addScopes: [scope],
+        }).success,
+      ).toBe(false);
+    },
+  );
   it.each([
     { addScopes: [] },
     { addScopes: ["texting:read", "texting:read"] },
@@ -151,59 +151,46 @@ describe("existing connection scope consent DTOs (not runtime authorization)", (
       }),
     ).toEqual({ operationId, expectedEpoch: "0", addScopes: ["texting:read"] });
   });
-  it.each([
-    0,
-    -1,
-    "-1",
-    "01",
-    "1.5",
-    "1e3",
-    "9223372036854775808",
-    "x",
-    "",
-    "9".repeat(100),
-  ])("fails closed without throwing on invalid epoch %j", (epoch) => {
-    expect(() => connectionScopeEpochSchema.safeParse(epoch)).not.toThrow();
-    expect(connectionScopeEpochSchema.safeParse(epoch).success).toBe(false);
-  });
+  it.each([0, -1, "-1", "01", "1.5", "1e3", "9223372036854775808", "x", "", "9".repeat(100)])(
+    "fails closed without throwing on invalid epoch %j",
+    (epoch) => {
+      expect(() => connectionScopeEpochSchema.safeParse(epoch)).not.toThrow();
+      expect(connectionScopeEpochSchema.safeParse(epoch).success).toBe(false);
+    },
+  );
   it("keeps bigint epochs exact through the highest database value", () => {
     expect(connectionScopeEpochSchema.parse("9223372036854775807")).toBe("9223372036854775807");
   });
-  it.each([
-    false,
-    "true",
-    1,
-    null,
-  ])("requires a real explicit confirmation, not coercion: %j", (confirmed) => {
-    expect(
-      connectionScopeApprovalInputSchema.safeParse({ consentNonce: nonce, confirmed }).success,
-    ).toBe(false);
-  });
-  it.each([
-    "A".repeat(42),
-    "A".repeat(44),
-    "+".repeat(43),
-    `${"A".repeat(42)}B`,
-  ])("rejects a noncanonical consent nonce", (consentNonce) => {
-    expect(
-      connectionScopeApprovalInputSchema.safeParse({ consentNonce, confirmed: true }).success,
-    ).toBe(false);
-  });
+  it.each([false, "true", 1, null])(
+    "requires a real explicit confirmation, not coercion: %j",
+    (confirmed) => {
+      expect(
+        connectionScopeApprovalInputSchema.safeParse({ consentNonce: nonce, confirmed }).success,
+      ).toBe(false);
+    },
+  );
+  it.each(["A".repeat(42), "A".repeat(44), "+".repeat(43), `${"A".repeat(42)}B`])(
+    "rejects a noncanonical consent nonce",
+    (consentNonce) => {
+      expect(
+        connectionScopeApprovalInputSchema.safeParse({ consentNonce, confirmed: true }).success,
+      ).toBe(false);
+    },
+  );
   it("accepts the prepared five-minute interval and the exact confirmation shape", () => {
     expect(connectionScopePreparedIntentSchema.safeParse(prepared).success).toBe(true);
     expect(
       connectionScopeApprovalInputSchema.parse({ consentNonce: nonce, confirmed: true }),
     ).toEqual({ consentNonce: nonce, confirmed: true });
   });
-  it.each([
-    "2026-11-04T12:00:00Z",
-    "2026-11-04T11:59:59Z",
-    "2026-11-04T12:05:01Z",
-  ])("rejects nonpositive or overlong prepared eligibility %s", (expiresAt) => {
-    expect(connectionScopePreparedIntentSchema.safeParse({ ...prepared, expiresAt }).success).toBe(
-      false,
-    );
-  });
+  it.each(["2026-11-04T12:00:00Z", "2026-11-04T11:59:59Z", "2026-11-04T12:05:01Z"])(
+    "rejects nonpositive or overlong prepared eligibility %s",
+    (expiresAt) => {
+      expect(
+        connectionScopePreparedIntentSchema.safeParse({ ...prepared, expiresAt }).success,
+      ).toBe(false);
+    },
+  );
   it("requires broad-read disclosure and canonical identifiers", () => {
     expect(
       connectionScopePreparedIntentSchema.safeParse({
@@ -257,15 +244,14 @@ describe("existing connection scope consent DTOs (not runtime authorization)", (
       false,
     );
   });
-  it.each([
-    "personal",
-    "jwt",
-    "unknown",
-  ])("does not claim unsupported %s credential authority", (credentialKind) => {
-    expect(connectionScopeMetadataSchema.safeParse({ ...metadata, credentialKind }).success).toBe(
-      false,
-    );
-  });
+  it.each(["personal", "jwt", "unknown"])(
+    "does not claim unsupported %s credential authority",
+    (credentialKind) => {
+      expect(connectionScopeMetadataSchema.safeParse({ ...metadata, credentialKind }).success).toBe(
+        false,
+      );
+    },
+  );
   it.each([
     "https://user:password@example.com/mcp",
     "https://example.com/mcp#secret",

@@ -266,53 +266,59 @@ describe.sequential("Finance review backlog complete owner reads", () => {
     );
   });
 
-  it.each([
-    "resolution",
-    "evidence",
-  ] as const)("exposes saved %s clarification and revision timestamps without re-asking", async (source) => {
-    const row = await transaction({
-      merchant: "Payment",
-      updatedAt: new Date("2026-10-20T12:00:00.123Z"),
-    });
-    const answer = "A synthetic explanation ".repeat(70);
-    const caseRow = await review(row.id, {
-      ...(source === "resolution"
-        ? { resolution: { type: "clarify", answer } }
-        : { evidence: { clarification: answer } }),
-      updatedAt: new Date("2026-10-21T12:00:00.456Z"),
-    });
-    const page = await service().list(userId);
-    const item = page.items.find((entry) => entry.reviewCaseId === caseRow.id);
-    expect(item).toMatchObject({
-      savedClarification: { source, text: answer.slice(0, 1000), truncated: true },
-      provenance: {
-        expectedTransactionUpdatedAt: row.updatedAt.toISOString(),
-        expectedReviewUpdatedAt: caseRow.updatedAt.toISOString(),
-      },
-    });
-    expect(item?.recommendedOperations).toContain("review_saved_clarification");
-    expect(item?.recommendedOperations).not.toContain("ask_person");
-    expect(
-      page.items.find((entry) => entry.source === "transaction_flag")?.recommendedOperations,
-    ).not.toContain("ask_person");
-  });
+  it.each(["resolution", "evidence"] as const)(
+    "exposes saved %s clarification and revision timestamps without re-asking",
+    async (source) => {
+      const row = await transaction({
+        merchant: "Payment",
+        updatedAt: new Date("2026-10-20T12:00:00.123Z"),
+      });
+      const answer = "A synthetic explanation ".repeat(70);
+      const caseRow = await review(row.id, {
+        ...(source === "resolution"
+          ? { resolution: { type: "clarify", answer } }
+          : { evidence: { clarification: answer } }),
+        updatedAt: new Date("2026-10-21T12:00:00.456Z"),
+      });
+      const page = await service().list(userId);
+      const item = page.items.find((entry) => entry.reviewCaseId === caseRow.id);
+      expect(item).toMatchObject({
+        savedClarification: { source, text: answer.slice(0, 1000), truncated: true },
+        provenance: {
+          expectedTransactionUpdatedAt: row.updatedAt.toISOString(),
+          expectedReviewUpdatedAt: caseRow.updatedAt.toISOString(),
+        },
+      });
+      expect(item?.recommendedOperations).toContain("review_saved_clarification");
+      expect(item?.recommendedOperations).not.toContain("ask_person");
+      expect(
+        page.items.find((entry) => entry.source === "transaction_flag")?.recommendedOperations,
+      ).not.toContain("ask_person");
+    },
+  );
 
   it.each([
     ["America/New_York", "2026-10-01T00:30:00Z", "2026-09", 1, 1],
     ["Pacific/Kiritimati", "2026-09-30T12:30:00Z", "2026-10", 1, 0],
-  ] as const)("uses owner planning timezone %s at the month boundary", async (timezone, instant, month, currentMonth, future) => {
-    await database.db.update(users).set({ planningTimezone: timezone }).where(eq(users.id, userId));
-    await transaction({ transactionDate: "2026-09-30" });
-    await transaction({ transactionDate: "2026-10-01" });
-    const result = await createFinanceReviewBacklogService(database.db, {
-      now: () => new Date(instant),
-    }).assess(userId);
-    expect(result).toMatchObject({
-      month,
-      timezone,
-      counts: { currentMonth, future, historical: 1 - future },
-    });
-  });
+  ] as const)(
+    "uses owner planning timezone %s at the month boundary",
+    async (timezone, instant, month, currentMonth, future) => {
+      await database.db
+        .update(users)
+        .set({ planningTimezone: timezone })
+        .where(eq(users.id, userId));
+      await transaction({ transactionDate: "2026-09-30" });
+      await transaction({ transactionDate: "2026-10-01" });
+      const result = await createFinanceReviewBacklogService(database.db, {
+        now: () => new Date(instant),
+      }).assess(userId);
+      expect(result).toMatchObject({
+        month,
+        timezone,
+        counts: { currentMonth, future, historical: 1 - future },
+      });
+    },
+  );
 
   it("invalidates cursors when the owner timezone changes and refuses invalid or missing owner settings", async () => {
     await transaction();

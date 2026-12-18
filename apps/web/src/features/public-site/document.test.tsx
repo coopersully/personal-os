@@ -27,33 +27,28 @@ it("renders readable policy content and working public navigation without client
   expect(document.querySelectorAll("script")).toHaveLength(0);
 });
 
-it.each([
-  "about",
-  "manifesto",
-  "support",
-  "privacy",
-  "terms",
-  "data-use",
-  "sms",
-])("selects the intended reading layout for %s", (slug) => {
-  const html = renderToStaticMarkup(
-    <PublicDocument
-      slug={slug}
-      title="page"
-      intro="intro"
-      eyebrow="nohmi"
-      content="<h2>details</h2><p>readable content</p>"
-    />,
-  );
-  const document = new DOMParser().parseFromString(html, "text/html");
-  expect(Boolean(document.querySelector(".public-editorial"))).toBe(
-    ["about", "manifesto", "support"].includes(slug),
-  );
-  expect(document.querySelector("main")?.textContent).toContain("readable content");
-  expect(document.querySelector('[aria-current="page"]')?.getAttribute("href")).toBe(
-    slug === "manifesto" ? undefined : `/${slug}/`,
-  );
-});
+it.each(["about", "manifesto", "support", "privacy", "terms", "data-use", "sms"])(
+  "selects the intended reading layout for %s",
+  (slug) => {
+    const html = renderToStaticMarkup(
+      <PublicDocument
+        slug={slug}
+        title="page"
+        intro="intro"
+        eyebrow="nohmi"
+        content="<h2>details</h2><p>readable content</p>"
+      />,
+    );
+    const document = new DOMParser().parseFromString(html, "text/html");
+    expect(Boolean(document.querySelector(".public-editorial"))).toBe(
+      ["about", "manifesto", "support"].includes(slug),
+    );
+    expect(document.querySelector("main")?.textContent).toContain("readable content");
+    expect(document.querySelector('[aria-current="page"]')?.getAttribute("href")).toBe(
+      slug === "manifesto" ? undefined : `/${slug}/`,
+    );
+  },
+);
 
 it("renders the manifesto as one centered column with linked notes", () => {
   const html = renderToStaticMarkup(

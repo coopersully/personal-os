@@ -679,79 +679,79 @@ function loadPayroll() {
     },
   };
 }
-it.each([
-  "legacy",
-  "applied",
-])("saves payroll through the supported %s outcome with its reviewed revision and unrelated facts", async (mode) => {
-  loadPayroll();
-  h.payroll.mockImplementation(async (input) => {
-    const result = { ...payrollFixture(), ...input, updatedAt: "2026-11-11T00:00:00.000Z" };
-    return mode === "applied" ? { status: "applied", result } : result;
-  });
-  render(<PayrollSettingsScreen />);
-  for (const [label, value] of [
-    ["Employer", "New employer"],
-    ["Role", "Lead"],
-    ["Employment type", "contract"],
-    ["Gross annual income", "100000.50"],
-    ["Expected net paycheck", "3000.25"],
-    ["Pay frequency", "biweekly"],
-    ["Next payday", "2026-12-15"],
-    ["Pay account", id(9)],
-  ])
-    change(label ?? "", value ?? "");
-  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-  await waitFor(() => expect(h.payroll).toHaveBeenCalledOnce());
-  expect(h.payroll.mock.calls[0]?.[0]).toMatchObject({
-    expectedUpdatedAt: payrollFixture().updatedAt,
-    effectiveDate: "2026-10-01",
-    householdSize: 2,
-    employer: "New employer",
-    role: "Lead",
-    employmentType: "contract",
-    grossAnnualIncome: 100000.5,
-    expectedNetPay: 3000.25,
-    payFrequency: "biweekly",
-    nextPayday: "2026-12-15",
-    payAccountId: id(9),
-  });
-  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Payroll details saved"));
-  expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
-});
-it.each([
-  "pending_review",
-  "needs_input",
-])("does not call payroll %s a completed save and requires review before another attempt", async (status) => {
-  loadPayroll();
-  h.payroll.mockResolvedValue({ status });
-  h.reloadConfiguration
-    .mockResolvedValueOnce({ income: { state: "unavailable" } })
-    .mockResolvedValueOnce({
-      income: {
-        state: "loaded",
-        value: {
-          ...payrollFixture(),
-          role: "Reviewed remote role",
-          updatedAt: "2026-11-12T00:00:00.000Z",
-        },
-      },
+it.each(["legacy", "applied"])(
+  "saves payroll through the supported %s outcome with its reviewed revision and unrelated facts",
+  async (mode) => {
+    loadPayroll();
+    h.payroll.mockImplementation(async (input) => {
+      const result = { ...payrollFixture(), ...input, updatedAt: "2026-11-11T00:00:00.000Z" };
+      return mode === "applied" ? { status: "applied", result } : result;
     });
-  render(<PayrollSettingsScreen />);
-  change("Role", "Local draft");
-  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-  await waitFor(() => expect(h.error).toHaveBeenCalledOnce());
-  expect(screen.getByLabelText("Role")).toHaveValue("Local draft");
-  expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
-  expect(h.success).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Reload payroll details" }));
-  await accept();
-  expect(screen.getByLabelText("Role")).toHaveValue("Local draft");
-  fireEvent.click(screen.getByRole("button", { name: "Reload payroll details" }));
-  await accept();
-  expect(screen.getByLabelText("Role")).toHaveValue("Reviewed remote role");
-  expect(h.payroll).toHaveBeenCalledOnce();
-  expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
-});
+    render(<PayrollSettingsScreen />);
+    for (const [label, value] of [
+      ["Employer", "New employer"],
+      ["Role", "Lead"],
+      ["Employment type", "contract"],
+      ["Gross annual income", "100000.50"],
+      ["Expected net paycheck", "3000.25"],
+      ["Pay frequency", "biweekly"],
+      ["Next payday", "2026-12-15"],
+      ["Pay account", id(9)],
+    ])
+      change(label ?? "", value ?? "");
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(h.payroll).toHaveBeenCalledOnce());
+    expect(h.payroll.mock.calls[0]?.[0]).toMatchObject({
+      expectedUpdatedAt: payrollFixture().updatedAt,
+      effectiveDate: "2026-10-01",
+      householdSize: 2,
+      employer: "New employer",
+      role: "Lead",
+      employmentType: "contract",
+      grossAnnualIncome: 100000.5,
+      expectedNetPay: 3000.25,
+      payFrequency: "biweekly",
+      nextPayday: "2026-12-15",
+      payAccountId: id(9),
+    });
+    await waitFor(() => expect(h.success).toHaveBeenCalledWith("Payroll details saved"));
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  },
+);
+it.each(["pending_review", "needs_input"])(
+  "does not call payroll %s a completed save and requires review before another attempt",
+  async (status) => {
+    loadPayroll();
+    h.payroll.mockResolvedValue({ status });
+    h.reloadConfiguration
+      .mockResolvedValueOnce({ income: { state: "unavailable" } })
+      .mockResolvedValueOnce({
+        income: {
+          state: "loaded",
+          value: {
+            ...payrollFixture(),
+            role: "Reviewed remote role",
+            updatedAt: "2026-11-12T00:00:00.000Z",
+          },
+        },
+      });
+    render(<PayrollSettingsScreen />);
+    change("Role", "Local draft");
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(h.error).toHaveBeenCalledOnce());
+    expect(screen.getByLabelText("Role")).toHaveValue("Local draft");
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    expect(h.success).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Reload payroll details" }));
+    await accept();
+    expect(screen.getByLabelText("Role")).toHaveValue("Local draft");
+    fireEvent.click(screen.getByRole("button", { name: "Reload payroll details" }));
+    await accept();
+    expect(screen.getByLabelText("Role")).toHaveValue("Reviewed remote role");
+    expect(h.payroll).toHaveBeenCalledOnce();
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  },
+);
 
 it("preserves unknown numeric facts, rejects nonfinite values and avoids coercing blanks to zero", () => {
   expect(financeNumber("")).toBeNull();
@@ -881,51 +881,51 @@ it("offers initial profile and payroll loading recovery without rendering empty-
   expect(screen.queryByLabelText("Employer")).not.toBeInTheDocument();
 });
 
-it.each([
-  "financial",
-  "payroll",
-] as const)("retains an unsaved %s draft until discard is explicitly accepted", async (kind) => {
-  h.resources["finance-configuration"] = {
-    income: { state: "loaded", value: null },
-    accounts: { state: "loaded", value: { accounts: [] } },
-  };
-  render(kind === "financial" ? <FinancialProfileSettingsScreen /> : <PayrollSettingsScreen />);
-  const label = kind === "financial" ? "Country and state or region" : "Employer";
-  const value = kind === "financial" ? "US, NY" : "Fixture employer";
-  fireEvent.change(screen.getByLabelText(label), { target: { value } });
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(h.confirm).toHaveBeenCalledWith(
-    kind === "financial" ? "Discard financial changes?" : "Discard payroll changes?",
-    "Unsaved changes will be lost.",
-    expect.any(Function),
-    true,
-  );
-  expect(h.back).not.toHaveBeenCalled();
-  expect(h.allowDismiss).not.toHaveBeenCalled();
-  expect(screen.getByLabelText(label)).toHaveValue(value);
-  expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
-  await accept();
-  expect(h.allowDismiss).toHaveBeenCalledOnce();
-  expect(h.back).toHaveBeenCalledOnce();
-  expect(h.save).not.toHaveBeenCalled();
-  expect(h.payroll).not.toHaveBeenCalled();
-});
+it.each(["financial", "payroll"] as const)(
+  "retains an unsaved %s draft until discard is explicitly accepted",
+  async (kind) => {
+    h.resources["finance-configuration"] = {
+      income: { state: "loaded", value: null },
+      accounts: { state: "loaded", value: { accounts: [] } },
+    };
+    render(kind === "financial" ? <FinancialProfileSettingsScreen /> : <PayrollSettingsScreen />);
+    const label = kind === "financial" ? "Country and state or region" : "Employer";
+    const value = kind === "financial" ? "US, NY" : "Fixture employer";
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(h.confirm).toHaveBeenCalledWith(
+      kind === "financial" ? "Discard financial changes?" : "Discard payroll changes?",
+      "Unsaved changes will be lost.",
+      expect.any(Function),
+      true,
+    );
+    expect(h.back).not.toHaveBeenCalled();
+    expect(h.allowDismiss).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(label)).toHaveValue(value);
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+    await accept();
+    expect(h.allowDismiss).toHaveBeenCalledOnce();
+    expect(h.back).toHaveBeenCalledOnce();
+    expect(h.save).not.toHaveBeenCalled();
+    expect(h.payroll).not.toHaveBeenCalled();
+  },
+);
 
-it.each([
-  "financial",
-  "payroll",
-] as const)("leaves a pristine %s editor without a discard prompt or write", (kind) => {
-  h.resources["finance-configuration"] = {
-    income: { state: "loaded", value: null },
-    accounts: { state: "loaded", value: { accounts: [] } },
-  };
-  render(kind === "financial" ? <FinancialProfileSettingsScreen /> : <PayrollSettingsScreen />);
-  fireEvent.click(screen.getByRole("button", { name: "Back" }));
-  expect(h.back).toHaveBeenCalledOnce();
-  expect(h.confirm).not.toHaveBeenCalled();
-  expect(h.save).not.toHaveBeenCalled();
-  expect(h.payroll).not.toHaveBeenCalled();
-});
+it.each(["financial", "payroll"] as const)(
+  "leaves a pristine %s editor without a discard prompt or write",
+  (kind) => {
+    h.resources["finance-configuration"] = {
+      income: { state: "loaded", value: null },
+      accounts: { state: "loaded", value: { accounts: [] } },
+    };
+    render(kind === "financial" ? <FinancialProfileSettingsScreen /> : <PayrollSettingsScreen />);
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(h.back).toHaveBeenCalledOnce();
+    expect(h.confirm).not.toHaveBeenCalled();
+    expect(h.save).not.toHaveBeenCalled();
+    expect(h.payroll).not.toHaveBeenCalled();
+  },
+);
 
 it("retries missing related Finance reads while retaining an entered planning draft", () => {
   h.errors.add("finance-accounts");

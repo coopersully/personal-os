@@ -22,6 +22,7 @@ import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { expoBrowserHref, nativeDestination } from "../../navigation/destinations";
 import { useTheme } from "../../theme";
+import { useLeaveGuard } from "../shell/leave-guard";
 import { confirm } from "../tasks/ui";
 import {
   isNotFound,
@@ -202,6 +203,10 @@ function EventForm({
   const [event] = useState(latest);
   const [draft, setDraft] = useState(initial);
   const [edited, setEdited] = useState(false);
+  // Mac window commands (File, Go) leave through the same discard prompt as Cancel.
+  useLeaveGuard(edited, (proceed) =>
+    confirm("Discard changes?", "Unsaved edits will be lost.", proceed),
+  );
   const [blocked, setBlocked] = useState<"conflict" | "uncertain" | "landed" | null>(null);
   // An unconfirmed create is retried with exactly what was sent, never a changed draft.
   const sent = useRef<CreateEventInput | null>(null);

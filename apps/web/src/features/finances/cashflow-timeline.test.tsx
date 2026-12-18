@@ -110,18 +110,18 @@ it("does not silently substitute a timezone when user settings cannot load", asy
   expect(screen.queryByRole("link", { name: "Payroll" })).not.toBeInTheDocument();
 });
 
-it.each([
-  null,
-  "Invalid/Timezone",
-])("offers settings recovery for unavailable timezone %s without publishing expected records", async (planningTimezone) => {
-  api.getMe.mockResolvedValue({ planningTimezone });
-  show();
-  expect(await screen.findByRole("link", { name: "Review settings" })).toHaveAttribute(
-    "href",
-    "/settings",
-  );
-  expect(screen.queryByRole("link", { name: "Payroll" })).not.toBeInTheDocument();
-});
+it.each([null, "Invalid/Timezone"])(
+  "offers settings recovery for unavailable timezone %s without publishing expected records",
+  async (planningTimezone) => {
+    api.getMe.mockResolvedValue({ planningTimezone });
+    show();
+    expect(await screen.findByRole("link", { name: "Review settings" })).toHaveAttribute(
+      "href",
+      "/settings",
+    );
+    expect(screen.queryByRole("link", { name: "Payroll" })).not.toBeInTheDocument();
+  },
+);
 
 it("retries a failed identity read through the visible recovery button", async () => {
   api.getMe.mockRejectedValueOnce(new Error("Temporarily offline"));
@@ -131,24 +131,25 @@ it("retries a failed identity read through the visible recovery button", async (
   expect(api.getMe).toHaveBeenCalledTimes(2);
 });
 
-it.each([
-  1, 2,
-])("discloses %s excluded next dates and does not render them as in-range payments", async (count) => {
-  show("", true, {
-    income: Array.from({ length: count }, (_, index) => ({
-      ...income[0],
-      id: `11111111-1111-4111-8111-${String(index + 1).padStart(12, "0")}`,
-      nextExpectedDate: "2026-03-01",
-    })),
-    obligations: [],
-  });
-  expect(
-    await screen.findByText(
-      `${count} next expected ${count === 1 ? "item is" : "items are"} outside this date range.`,
-    ),
-  ).toBeVisible();
-  expect(screen.queryByRole("link", { name: "Payroll" })).not.toBeInTheDocument();
-});
+it.each([1, 2])(
+  "discloses %s excluded next dates and does not render them as in-range payments",
+  async (count) => {
+    show("", true, {
+      income: Array.from({ length: count }, (_, index) => ({
+        ...income[0],
+        id: `11111111-1111-4111-8111-${String(index + 1).padStart(12, "0")}`,
+        nextExpectedDate: "2026-03-01",
+      })),
+      obligations: [],
+    });
+    expect(
+      await screen.findByText(
+        `${count} next expected ${count === 1 ? "item is" : "items are"} outside this date range.`,
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Payroll" })).not.toBeInTheDocument();
+  },
+);
 
 it("shows inferred savings and unknown observation dates without treating them as confirmed income", async () => {
   show("", true, {

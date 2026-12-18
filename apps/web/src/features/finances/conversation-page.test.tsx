@@ -11,70 +11,70 @@ import { FinanceAutomationsPage } from "./automations-page.js";
 import { FinanceConversationPage } from "./conversation-page.js";
 import { FinanceRecoveryReturn } from "./finance-recovery-return.js";
 
-it.each([
-  "aggregate",
-  "registration",
-])("retains contextual drafts through Chat, Automations, %s host recovery and Settings return", async (recoveryLink) => {
-  const target = "/finances/chat?question=q&message=m";
-  const client = createAppQueryClient({ queries: { retry: false } });
-  client.setQueryData(["me"], { id: "owner" });
-  api.getFinanceConversationReadiness
-    .mockResolvedValueOnce({ canSend: false, reason: "registration_paused" })
-    .mockResolvedValue({ canSend: false, reason: "connection_disconnected" });
-  api.getFinanceConversationHostReadiness.mockResolvedValue({
-    canSend: false,
-    reason: "connection_disconnected",
-    recovery: "reconnect",
-    messageCapability: "unverified",
-  });
-  api.getFinanceContextualQuestion.mockResolvedValue({ state: "unavailable" });
-  api.getFinanceConversationMessageContext.mockResolvedValue({
-    targetMessageId: "m",
-    messages: [message],
-  });
-  api.listAutomationHostSchedules.mockResolvedValue([
-    {
-      schedule: {
-        id: "schedule-a",
-        label: "Original host",
-        state: "active",
-        hostSurface: "codex_desktop",
-        trigger: {
-          type: "recurring",
-          recurrence: { everyMinutes: 60, timeZone: "America/New_York" },
+it.each(["aggregate", "registration"])(
+  "retains contextual drafts through Chat, Automations, %s host recovery and Settings return",
+  async (recoveryLink) => {
+    const target = "/finances/chat?question=q&message=m";
+    const client = createAppQueryClient({ queries: { retry: false } });
+    client.setQueryData(["me"], { id: "owner" });
+    api.getFinanceConversationReadiness
+      .mockResolvedValueOnce({ canSend: false, reason: "registration_paused" })
+      .mockResolvedValue({ canSend: false, reason: "connection_disconnected" });
+    api.getFinanceConversationHostReadiness.mockResolvedValue({
+      canSend: false,
+      reason: "connection_disconnected",
+      recovery: "reconnect",
+      messageCapability: "unverified",
+    });
+    api.getFinanceContextualQuestion.mockResolvedValue({ state: "unavailable" });
+    api.getFinanceConversationMessageContext.mockResolvedValue({
+      targetMessageId: "m",
+      messages: [message],
+    });
+    api.listAutomationHostSchedules.mockResolvedValue([
+      {
+        schedule: {
+          id: "schedule-a",
+          label: "Original host",
+          state: "active",
+          hostSurface: "codex_desktop",
+          trigger: {
+            type: "recurring",
+            recurrence: { everyMinutes: 60, timeZone: "America/New_York" },
+          },
         },
+        connectionAvailable: false,
+        health: { state: "unknown", graceMilliseconds: null },
       },
-      connectionAvailable: false,
-      health: { state: "unknown", graceMilliseconds: null },
-    },
-  ]);
-  const user = userEvent.setup();
-  render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[target]}>
-        <Routes>
-          <Route path="/finances/chat" element={<FinanceConversationPage ownerId="owner" />} />
-          <Route path="/finances/automations" element={<FinanceAutomationsPage />} />
-          <Route path="/settings" element={<FinanceRecoveryReturn />} />
-        </Routes>
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-  await user.type(await screen.findByLabelText("Answer"), "Keep this contextual reply");
-  await user.click(await screen.findByRole("link", { name: "Review host setup" }));
-  const region = await screen.findByRole("region", {
-    name: recoveryLink === "aggregate" ? "Finance Chat readiness" : "Original host",
-  });
-  const reconnect = region.querySelector<HTMLAnchorElement>("a[href*='agent-connections']");
-  expect(reconnect).not.toBeNull();
-  await user.click(reconnect as HTMLAnchorElement);
-  const back = await screen.findByRole("link", { name: "Return to conversation" });
-  expect(back).toHaveAttribute("href", target);
-  await user.click(back);
-  expect(await screen.findByLabelText("Answer")).toHaveValue("Keep this contextual reply");
-  expect(api.sendFinanceConversationMessage).not.toHaveBeenCalled();
-  expect(api.answerFinanceContextualQuestion).not.toHaveBeenCalled();
-});
+    ]);
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[target]}>
+          <Routes>
+            <Route path="/finances/chat" element={<FinanceConversationPage ownerId="owner" />} />
+            <Route path="/finances/automations" element={<FinanceAutomationsPage />} />
+            <Route path="/settings" element={<FinanceRecoveryReturn />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await user.type(await screen.findByLabelText("Answer"), "Keep this contextual reply");
+    await user.click(await screen.findByRole("link", { name: "Review host setup" }));
+    const region = await screen.findByRole("region", {
+      name: recoveryLink === "aggregate" ? "Finance Chat readiness" : "Original host",
+    });
+    const reconnect = region.querySelector<HTMLAnchorElement>("a[href*='agent-connections']");
+    expect(reconnect).not.toBeNull();
+    await user.click(reconnect as HTMLAnchorElement);
+    const back = await screen.findByRole("link", { name: "Return to conversation" });
+    expect(back).toHaveAttribute("href", target);
+    await user.click(back);
+    expect(await screen.findByLabelText("Answer")).toHaveValue("Keep this contextual reply");
+    expect(api.sendFinanceConversationMessage).not.toHaveBeenCalled();
+    expect(api.answerFinanceContextualQuestion).not.toHaveBeenCalled();
+  },
+);
 
 const api = vi.hoisted(() => ({
   getFinanceConversationReadiness: vi.fn(),
@@ -358,41 +358,42 @@ it("reports initial history rejection through Sonner and provides a working retr
   await screen.findByText(message.text);
   expect(toast.success).toHaveBeenCalledWith("Conversation loaded", { id: "toast-id" });
 });
-it.each([
-  401, 403,
-])("hides paged and sent history on authoritative %s refresh denial using the app query client", async (status) => {
-  const second = {
-    ...message,
-    id: "second",
-    sequence: "9007199254740994",
-    text: "Private second page",
-  };
-  api.getFinanceConversationHistory
-    .mockResolvedValueOnce({ messages: [message], nextCursor: message.sequence })
-    .mockResolvedValueOnce({ messages: [second], nextCursor: null });
-  show();
-  const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "Load more messages" }));
-  await screen.findByText(second.text);
-  api.sendFinanceConversationMessage.mockResolvedValue({
-    ...message,
-    id: "sent",
-    sequence: "9007199254741999",
-    authorKind: "user",
-    text: "Private outgoing",
-  });
-  await user.type(screen.getByLabelText("Message"), "Private outgoing");
-  await user.click(screen.getByRole("button", { name: "Send message" }));
-  await screen.findByText("Private outgoing");
-  api.getFinanceConversationHistory.mockRejectedValue(
-    new ApiClientError({ status, code: "forbidden", message: "denied" }),
-  );
-  await user.click(screen.getByRole("button", { name: "Refresh conversation" }));
-  await waitFor(() => expect(screen.queryByText(second.text)).not.toBeInTheDocument());
-  expect(screen.queryByText(message.text)).not.toBeInTheDocument();
-  expect(screen.queryByText("Private outgoing")).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Load more messages" })).not.toBeInTheDocument();
-});
+it.each([401, 403])(
+  "hides paged and sent history on authoritative %s refresh denial using the app query client",
+  async (status) => {
+    const second = {
+      ...message,
+      id: "second",
+      sequence: "9007199254740994",
+      text: "Private second page",
+    };
+    api.getFinanceConversationHistory
+      .mockResolvedValueOnce({ messages: [message], nextCursor: message.sequence })
+      .mockResolvedValueOnce({ messages: [second], nextCursor: null });
+    show();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Load more messages" }));
+    await screen.findByText(second.text);
+    api.sendFinanceConversationMessage.mockResolvedValue({
+      ...message,
+      id: "sent",
+      sequence: "9007199254741999",
+      authorKind: "user",
+      text: "Private outgoing",
+    });
+    await user.type(screen.getByLabelText("Message"), "Private outgoing");
+    await user.click(screen.getByRole("button", { name: "Send message" }));
+    await screen.findByText("Private outgoing");
+    api.getFinanceConversationHistory.mockRejectedValue(
+      new ApiClientError({ status, code: "forbidden", message: "denied" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Refresh conversation" }));
+    await waitFor(() => expect(screen.queryByText(second.text)).not.toBeInTheDocument());
+    expect(screen.queryByText(message.text)).not.toBeInTheDocument();
+    expect(screen.queryByText("Private outgoing")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load more messages" })).not.toBeInTheDocument();
+  },
+);
 it.each([401, 403])("clears all history on direct pagination %s denial", async (status) => {
   api.getFinanceConversationHistory
     .mockResolvedValueOnce({ messages: [message], nextCursor: message.sequence })
@@ -526,25 +527,26 @@ it("follows the actual Activity source link to a bounded message beyond the firs
   expect(api.markFinanceConversationRendered).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
 });
-it.each([
-  404, 403,
-])("reports missing/foreign or denied source %s without fabricating target success", async (status) => {
-  api.getFinanceConversationMessageContext.mockRejectedValue(
-    new ApiClientError({
-      status,
-      code: status === 404 ? "not_found" : "forbidden",
-      message: "private detail",
-    }),
-  );
-  api.getFinanceContextualQuestion.mockResolvedValue({ state: "unavailable" });
-  show("/finances/chat?message=11111111-1111-4111-8111-111111111111&question=q");
-  await waitFor(() => expect(toast.error).toHaveBeenCalled());
-  expect(screen.getByRole("button", { name: "Retry source message" })).toBeInTheDocument();
-  expect(screen.queryByRole("listitem", { name: "Source message" })).not.toBeInTheDocument();
-  expect(toast.success).not.toHaveBeenCalledWith("Source message loaded", expect.anything());
-  expect(api.markFinanceConversationRendered).not.toHaveBeenCalled();
-  expect(screen.getByLabelText("Answer")).toBeInTheDocument();
-});
+it.each([404, 403])(
+  "reports missing/foreign or denied source %s without fabricating target success",
+  async (status) => {
+    api.getFinanceConversationMessageContext.mockRejectedValue(
+      new ApiClientError({
+        status,
+        code: status === 404 ? "not_found" : "forbidden",
+        message: "private detail",
+      }),
+    );
+    api.getFinanceContextualQuestion.mockResolvedValue({ state: "unavailable" });
+    show("/finances/chat?message=11111111-1111-4111-8111-111111111111&question=q");
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(screen.getByRole("button", { name: "Retry source message" })).toBeInTheDocument();
+    expect(screen.queryByRole("listitem", { name: "Source message" })).not.toBeInTheDocument();
+    expect(toast.success).not.toHaveBeenCalledWith("Source message loaded", expect.anything());
+    expect(api.markFinanceConversationRendered).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Answer")).toBeInTheDocument();
+  },
+);
 
 it("retains an answer draft through unavailable question reload and recovers current work", async () => {
   api.getFinanceContextualQuestion.mockResolvedValue({ state: "unavailable" });
@@ -883,21 +885,24 @@ it.each([
   ["challenge_required", "Verify message access", "/finances/automations"],
   ["message_protocol_unavailable", "Review message verification", "/finances/automations"],
   ["protocol_upgrade_required", "Review message verification", "/finances/automations"],
-])("keeps a draft locked with a precise recovery destination for %s", async (reason, action, href) => {
-  api.getFinanceConversationReadiness.mockResolvedValue({ canSend: false, reason });
-  const user = userEvent.setup();
-  show("/finances/chat?message=source-message");
-  const link = await screen.findByRole("link", { name: action });
-  const target = new URL(link.getAttribute("href") ?? "", "https://example.com");
-  expect(
-    `${target.pathname}${target.searchParams.has("section") ? `?section=${target.searchParams.get("section")}` : ""}`,
-  ).toBe(href);
-  expect(target.searchParams.get("returnTo")).toBe("/finances/chat?message=source-message");
-  await user.type(screen.getByLabelText("Message"), "Keep my own draft");
-  expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
-  expect(screen.getByLabelText("Message")).toHaveValue("Keep my own draft");
-  expect(api.sendFinanceConversationMessage).not.toHaveBeenCalled();
-});
+])(
+  "keeps a draft locked with a precise recovery destination for %s",
+  async (reason, action, href) => {
+    api.getFinanceConversationReadiness.mockResolvedValue({ canSend: false, reason });
+    const user = userEvent.setup();
+    show("/finances/chat?message=source-message");
+    const link = await screen.findByRole("link", { name: action });
+    const target = new URL(link.getAttribute("href") ?? "", "https://example.com");
+    expect(
+      `${target.pathname}${target.searchParams.has("section") ? `?section=${target.searchParams.get("section")}` : ""}`,
+    ).toBe(href);
+    expect(target.searchParams.get("returnTo")).toBe("/finances/chat?message=source-message");
+    await user.type(screen.getByLabelText("Message"), "Keep my own draft");
+    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+    expect(screen.getByLabelText("Message")).toHaveValue("Keep my own draft");
+    expect(api.sendFinanceConversationMessage).not.toHaveBeenCalled();
+  },
+);
 
 it("retains a failed message and exact retry command across recovery remount, then clears only after success", async () => {
   api.sendFinanceConversationMessage
@@ -963,56 +968,56 @@ it("does not expose another owner's draft and discards drafts when the auth cach
   expect(screen.getByLabelText("Message")).toHaveValue("");
 });
 
-it.each([
-  "resolve",
-  "reject",
-])("fences a late %s send after A to B to A and never restores its draft or retry key", async (outcome) => {
-  let finish!: (value: typeof message) => void;
-  let fail!: (reason: Error) => void;
-  api.sendFinanceConversationMessage.mockReturnValueOnce(
-    new Promise((resolve, reject) => {
-      finish = resolve;
-      fail = reject;
-    }),
-  );
-  const client = createAppQueryClient({ queries: { retry: false } });
-  const user = userEvent.setup();
-  let page = show("/finances/chat", "owner-a", client);
-  await user.type(screen.getByLabelText("Message"), "Old session message");
-  await user.click(screen.getByRole("button", { name: "Send message" }));
-  await waitFor(() => expect(api.sendFinanceConversationMessage).toHaveBeenCalledTimes(1));
-  const oldCommand = api.sendFinanceConversationMessage.mock.calls[0]?.[0];
-  page.unmount();
-  act(() => {
-    client.setQueryData(["me"], { id: "owner-b" });
-    client.setQueryData(["me"], { id: "owner-a" });
-  });
-  page = show("/finances/chat", "owner-a", client);
-  expect(screen.getByLabelText("Message")).toHaveValue("");
-  await user.type(screen.getByLabelText("Message"), "New session draft");
-  await act(async () => {
-    if (outcome === "resolve") finish({ ...message, id: "old-accepted" });
-    else fail(new Error("old failure"));
-  });
-  expect(screen.getByLabelText("Message")).toHaveValue("New session draft");
-  expect(toast.success).not.toHaveBeenCalledWith(
-    "Message saved for the next run",
-    expect.any(Object),
-  );
-  expect(toast.error).not.toHaveBeenCalledWith(
-    "Couldn’t save. Your draft is retained; try again.",
-    expect.any(Object),
-  );
-  page.unmount();
-  show("/finances/chat", "owner-a", client);
-  expect(screen.getByLabelText("Message")).toHaveValue("New session draft");
-  api.sendFinanceConversationMessage.mockResolvedValue({ ...message, id: "new-accepted" });
-  await user.click(screen.getByRole("button", { name: "Send message" }));
-  await waitFor(() => expect(api.sendFinanceConversationMessage).toHaveBeenCalledTimes(2));
-  expect(api.sendFinanceConversationMessage.mock.calls[1]?.[0].idempotencyKey).not.toBe(
-    oldCommand.idempotencyKey,
-  );
-});
+it.each(["resolve", "reject"])(
+  "fences a late %s send after A to B to A and never restores its draft or retry key",
+  async (outcome) => {
+    let finish!: (value: typeof message) => void;
+    let fail!: (reason: Error) => void;
+    api.sendFinanceConversationMessage.mockReturnValueOnce(
+      new Promise((resolve, reject) => {
+        finish = resolve;
+        fail = reject;
+      }),
+    );
+    const client = createAppQueryClient({ queries: { retry: false } });
+    const user = userEvent.setup();
+    let page = show("/finances/chat", "owner-a", client);
+    await user.type(screen.getByLabelText("Message"), "Old session message");
+    await user.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(api.sendFinanceConversationMessage).toHaveBeenCalledTimes(1));
+    const oldCommand = api.sendFinanceConversationMessage.mock.calls[0]?.[0];
+    page.unmount();
+    act(() => {
+      client.setQueryData(["me"], { id: "owner-b" });
+      client.setQueryData(["me"], { id: "owner-a" });
+    });
+    page = show("/finances/chat", "owner-a", client);
+    expect(screen.getByLabelText("Message")).toHaveValue("");
+    await user.type(screen.getByLabelText("Message"), "New session draft");
+    await act(async () => {
+      if (outcome === "resolve") finish({ ...message, id: "old-accepted" });
+      else fail(new Error("old failure"));
+    });
+    expect(screen.getByLabelText("Message")).toHaveValue("New session draft");
+    expect(toast.success).not.toHaveBeenCalledWith(
+      "Message saved for the next run",
+      expect.any(Object),
+    );
+    expect(toast.error).not.toHaveBeenCalledWith(
+      "Couldn’t save. Your draft is retained; try again.",
+      expect.any(Object),
+    );
+    page.unmount();
+    show("/finances/chat", "owner-a", client);
+    expect(screen.getByLabelText("Message")).toHaveValue("New session draft");
+    api.sendFinanceConversationMessage.mockResolvedValue({ ...message, id: "new-accepted" });
+    await user.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(api.sendFinanceConversationMessage).toHaveBeenCalledTimes(2));
+    expect(api.sendFinanceConversationMessage.mock.calls[1]?.[0].idempotencyKey).not.toBe(
+      oldCommand.idempotencyKey,
+    );
+  },
+);
 
 it("retains a draft after a scoped403 but discards it on401 session expiry", async () => {
   const client = createAppQueryClient({ queries: { retry: false } });
@@ -1066,85 +1071,85 @@ it("preserves the contextual answer through actual Automations navigation and re
   expect(api.markFinanceConversationRendered).not.toHaveBeenCalled();
 });
 
-it.each([
-  "accepted",
-  "rejected",
-])("ignores a late %s contextual answer after the owner session changes", async (outcome) => {
-  let finish!: (value: { state: string }) => void;
-  let fail!: (reason: Error) => void;
-  const client = createAppQueryClient({ queries: { retry: false } });
-  api.getFinanceContextualQuestion.mockResolvedValue({
-    state: "available",
-    question: {
-      id: "q",
-      prompt: "Purpose?",
-      transactionId: "t",
-      status: "open",
-      work: { id: "q", revision: "1" },
-    },
-  });
-  api.answerFinanceContextualQuestion.mockReturnValue(
-    new Promise((resolve, reject) => {
-      finish = resolve;
-      fail = reject;
-    }),
-  );
-  const user = userEvent.setup();
-  const page = show("/finances/chat?question=q", "owner-a", client);
-  await screen.findByText("Purpose?");
-  await user.type(screen.getByLabelText("Answer"), "Old answer");
-  await user.click(screen.getByRole("button", { name: "Save answer" }));
-  await waitFor(() => expect(api.answerFinanceContextualQuestion).toHaveBeenCalledTimes(1));
-  page.unmount();
-  show("/finances/chat?question=q", "owner-b", client);
-  await user.type(screen.getByLabelText("Answer"), "New owner's draft");
-  await act(async () => {
-    if (outcome === "accepted") finish({ state: "accepted" });
-    else fail(new Error("Old answer failed"));
-  });
-  expect(screen.getByLabelText("Answer")).toHaveValue("New owner's draft");
-  expect(toast.success).not.toHaveBeenCalledWith("Answer saved", expect.any(Object));
-  expect(toast.error).not.toHaveBeenCalledWith(
-    "Couldn’t save. Your draft is retained; try again.",
-    expect.any(Object),
-  );
-});
+it.each(["accepted", "rejected"])(
+  "ignores a late %s contextual answer after the owner session changes",
+  async (outcome) => {
+    let finish!: (value: { state: string }) => void;
+    let fail!: (reason: Error) => void;
+    const client = createAppQueryClient({ queries: { retry: false } });
+    api.getFinanceContextualQuestion.mockResolvedValue({
+      state: "available",
+      question: {
+        id: "q",
+        prompt: "Purpose?",
+        transactionId: "t",
+        status: "open",
+        work: { id: "q", revision: "1" },
+      },
+    });
+    api.answerFinanceContextualQuestion.mockReturnValue(
+      new Promise((resolve, reject) => {
+        finish = resolve;
+        fail = reject;
+      }),
+    );
+    const user = userEvent.setup();
+    const page = show("/finances/chat?question=q", "owner-a", client);
+    await screen.findByText("Purpose?");
+    await user.type(screen.getByLabelText("Answer"), "Old answer");
+    await user.click(screen.getByRole("button", { name: "Save answer" }));
+    await waitFor(() => expect(api.answerFinanceContextualQuestion).toHaveBeenCalledTimes(1));
+    page.unmount();
+    show("/finances/chat?question=q", "owner-b", client);
+    await user.type(screen.getByLabelText("Answer"), "New owner's draft");
+    await act(async () => {
+      if (outcome === "accepted") finish({ state: "accepted" });
+      else fail(new Error("Old answer failed"));
+    });
+    expect(screen.getByLabelText("Answer")).toHaveValue("New owner's draft");
+    expect(toast.success).not.toHaveBeenCalledWith("Answer saved", expect.any(Object));
+    expect(toast.error).not.toHaveBeenCalledWith(
+      "Couldn’t save. Your draft is retained; try again.",
+      expect.any(Object),
+    );
+  },
+);
 
-it.each([
-  "unchanged",
-  "edited",
-])("reconciles an in-flight accepted send across a same-session remount with an %s draft", async (kind) => {
-  let finish!: (value: typeof message) => void;
-  api.sendFinanceConversationMessage.mockReturnValue(
-    new Promise((resolve) => {
-      finish = resolve;
-    }),
-  );
-  const client = createAppQueryClient({ queries: { retry: false } });
-  const user = userEvent.setup();
-  let page = show("/finances/chat", "owner", client);
-  await user.type(screen.getByLabelText("Message"), "Original pending message");
-  await user.click(screen.getByRole("button", { name: "Send message" }));
-  await waitFor(() => expect(api.sendFinanceConversationMessage).toHaveBeenCalledTimes(1));
-  page.unmount();
-  page = show("/finances/chat", "owner", client);
-  expect(screen.getByLabelText("Message")).toHaveValue("Original pending message");
-  if (kind === "edited") {
-    await user.clear(screen.getByLabelText("Message"));
-    await user.type(screen.getByLabelText("Message"), "Newer unsent draft");
-  }
-  await act(async () =>
-    finish({ ...message, id: "accepted-original", text: "Original pending message" }),
-  );
-  const expected = kind === "edited" ? "Newer unsent draft" : "";
-  expect(screen.getByLabelText("Message")).toHaveValue(expected);
-  page.unmount();
-  show("/finances/chat", "owner", client);
-  expect(screen.getByLabelText("Message")).toHaveValue(expected);
-  if (kind === "unchanged")
-    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
-  expect(api.sendFinanceConversationMessage).toHaveBeenCalledTimes(1);
-});
+it.each(["unchanged", "edited"])(
+  "reconciles an in-flight accepted send across a same-session remount with an %s draft",
+  async (kind) => {
+    let finish!: (value: typeof message) => void;
+    api.sendFinanceConversationMessage.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const client = createAppQueryClient({ queries: { retry: false } });
+    const user = userEvent.setup();
+    let page = show("/finances/chat", "owner", client);
+    await user.type(screen.getByLabelText("Message"), "Original pending message");
+    await user.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(api.sendFinanceConversationMessage).toHaveBeenCalledTimes(1));
+    page.unmount();
+    page = show("/finances/chat", "owner", client);
+    expect(screen.getByLabelText("Message")).toHaveValue("Original pending message");
+    if (kind === "edited") {
+      await user.clear(screen.getByLabelText("Message"));
+      await user.type(screen.getByLabelText("Message"), "Newer unsent draft");
+    }
+    await act(async () =>
+      finish({ ...message, id: "accepted-original", text: "Original pending message" }),
+    );
+    const expected = kind === "edited" ? "Newer unsent draft" : "";
+    expect(screen.getByLabelText("Message")).toHaveValue(expected);
+    page.unmount();
+    show("/finances/chat", "owner", client);
+    expect(screen.getByLabelText("Message")).toHaveValue(expected);
+    if (kind === "unchanged")
+      expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+    expect(api.sendFinanceConversationMessage).toHaveBeenCalledTimes(1);
+  },
+);
 
 it("recovers effective readiness through Automations while retaining the exact draft and selected host", async () => {
   const host = {

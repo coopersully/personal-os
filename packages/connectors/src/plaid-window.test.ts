@@ -139,11 +139,14 @@ describe("bounded Plaid transaction window", () => {
     page([tx("a", { date: "2025-12-31" })]),
     page([tx("a")], 1, { item: { item_id: "other" } }),
     page([tx("a")], 1, { accounts: [{ account_id: "account-2" }] }),
-  ])("discards every observation when the provider identity or window mismatches", async (value) => {
-    const result = await connector([value]).read(input);
-    expect(result.coverage).toMatchObject({ state: "unavailable", reason: "identity_mismatch" });
-    expect(result.transactions).toEqual([]);
-  });
+  ])(
+    "discards every observation when the provider identity or window mismatches",
+    async (value) => {
+      const result = await connector([value]).read(input);
+      expect(result.coverage).toMatchObject({ state: "unavailable", reason: "identity_mismatch" });
+      expect(result.transactions).toEqual([]);
+    },
+  );
 
   it("keeps earlier observations as partial when a later page fails", async () => {
     const first = Array.from({ length: 25 }, (_, i) => tx(`t-${i}`));

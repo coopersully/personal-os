@@ -805,74 +805,77 @@ describe.sequential("durable Finance conversation intake", () => {
     "revoked",
     "scope",
     "bypass",
-  ] as const)("locks sending after %s even with verified messaging and an expired bearer", async (loss) => {
-    const f = await refreshableHost();
-    if (loss === "expired_refresh" || loss === "replaced_refresh")
-      await database.db
-        .update(oauthRefreshTokens)
-        .set(loss === "expired_refresh" ? { expiresAt: new Date(0) } : { replacedAt: new Date() })
-        .where(eq(oauthRefreshTokens.id, f.refresh.id));
-    if (loss === "foreign_refresh_user") {
-      const other = await fixture();
-      await database.db
-        .update(oauthRefreshTokens)
-        .set({ userId: other.userId })
-        .where(eq(oauthRefreshTokens.id, f.refresh.id));
-    }
-    if (loss === "foreign_refresh_client") {
-      const clientId = randomUUID();
-      await database.db.insert(oauthClients).values({
-        id: clientId,
-        name: "Other host",
-        redirectUris: ["https://other.test/callback"],
+  ] as const)(
+    "locks sending after %s even with verified messaging and an expired bearer",
+    async (loss) => {
+      const f = await refreshableHost();
+      if (loss === "expired_refresh" || loss === "replaced_refresh")
+        await database.db
+          .update(oauthRefreshTokens)
+          .set(loss === "expired_refresh" ? { expiresAt: new Date(0) } : { replacedAt: new Date() })
+          .where(eq(oauthRefreshTokens.id, f.refresh.id));
+      if (loss === "foreign_refresh_user") {
+        const other = await fixture();
+        await database.db
+          .update(oauthRefreshTokens)
+          .set({ userId: other.userId })
+          .where(eq(oauthRefreshTokens.id, f.refresh.id));
+      }
+      if (loss === "foreign_refresh_client") {
+        const clientId = randomUUID();
+        await database.db.insert(oauthClients).values({
+          id: clientId,
+          name: "Other host",
+          redirectUris: ["https://other.test/callback"],
+        });
+        await database.db
+          .update(oauthRefreshTokens)
+          .set({ clientId })
+          .where(eq(oauthRefreshTokens.id, f.refresh.id));
+      }
+      if (loss === "missing_audience")
+        await database.db
+          .update(accessTokens)
+          .set({ audience: null })
+          .where(eq(accessTokens.id, f.token.id));
+      if (loss === "revoked")
+        await database.db
+          .update(accessTokens)
+          .set({ revokedAt: new Date() })
+          .where(eq(accessTokens.id, f.token.id));
+      if (loss === "scope")
+        await database.db
+          .update(accessTokens)
+          .set({ scopes: ["finances:maintain", "finances:read", "finances:write"] })
+          .where(eq(accessTokens.id, f.token.id));
+      if (loss === "bypass")
+        await database.db
+          .update(executionPolicySettings)
+          .set({ reviewBypassEnabled: false })
+          .where(eq(executionPolicySettings.userId, f.userId));
+      const reason =
+        loss === "scope" || loss === "bypass"
+          ? "execution_not_authorized"
+          : "connection_disconnected";
+      expect(await f.conversation.getReadiness(f.userId)).toMatchObject({
+        canSend: false,
+        reason,
+        messageCapability: "verified",
       });
-      await database.db
-        .update(oauthRefreshTokens)
-        .set({ clientId })
-        .where(eq(oauthRefreshTokens.id, f.refresh.id));
-    }
-    if (loss === "missing_audience")
-      await database.db
-        .update(accessTokens)
-        .set({ audience: null })
-        .where(eq(accessTokens.id, f.token.id));
-    if (loss === "revoked")
-      await database.db
-        .update(accessTokens)
-        .set({ revokedAt: new Date() })
-        .where(eq(accessTokens.id, f.token.id));
-    if (loss === "scope")
-      await database.db
-        .update(accessTokens)
-        .set({ scopes: ["finances:maintain", "finances:read", "finances:write"] })
-        .where(eq(accessTokens.id, f.token.id));
-    if (loss === "bypass")
-      await database.db
-        .update(executionPolicySettings)
-        .set({ reviewBypassEnabled: false })
-        .where(eq(executionPolicySettings.userId, f.userId));
-    const reason =
-      loss === "scope" || loss === "bypass"
-        ? "execution_not_authorized"
-        : "connection_disconnected";
-    expect(await f.conversation.getReadiness(f.userId)).toMatchObject({
-      canSend: false,
-      reason,
-      messageCapability: "verified",
-    });
-    expect(await f.conversation.getHostReadiness(f.userId, f.scheduleId)).toMatchObject({
-      canSend: false,
-      reason,
-    });
-    await expect(
-      f.conversation.send(f.principal, {
-        text: "Do not accept",
-        idempotencyKey: randomUUID(),
-        caseId: null,
-        recordRefs: [],
-      }),
-    ).rejects.toMatchObject({ code: "conflict" });
-  });
+      expect(await f.conversation.getHostReadiness(f.userId, f.scheduleId)).toMatchObject({
+        canSend: false,
+        reason,
+      });
+      await expect(
+        f.conversation.send(f.principal, {
+          text: "Do not accept",
+          idempotencyKey: randomUUID(),
+          caseId: null,
+          recordRefs: [],
+        }),
+      ).rejects.toMatchObject({ code: "conflict" });
+    },
+  );
   it("keeps protocol traffic outside history and freezes sending on original grant loss", async () => {
     const f = await hostFixture();
     expect((await f.conversation.getReadiness(f.userId)).canSend).toBe(true);

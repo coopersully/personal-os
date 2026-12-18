@@ -508,39 +508,44 @@ describe.sequential("real contextual question producer", () => {
     "finance_transactions",
     "finance_review_cases",
     "finance_contextual_questions",
-  ])("aborts NOWAIT contention on %s before receipt insertion and retries the same command", async (table) => {
-    const f = await questionFixture();
-    const id =
-      table === "finance_accounts"
-        ? f.account.id
-        : table === "finance_transactions"
-          ? f.transaction.id
-          : table === "finance_review_cases"
-            ? f.question.reviewCaseId
-            : f.question.id;
-    const blocker = await database.pool.connect();
-    try {
-      await blocker.query("BEGIN");
-      await blocker.query(`SELECT id FROM ${table} WHERE id=$1 FOR UPDATE`, [id]);
-      await expect(f.service.answerWork(f.answer, f.context)).rejects.toMatchObject({
-        code: "conflict",
-        details: { retryable: true },
-      });
-      expect(
-        (
-          await database.pool.query(
-            "SELECT id FROM finance_mutation_records WHERE idempotency_key=$1",
-            [f.answer.operationId],
-          )
-        ).rows,
-      ).toEqual([]);
-      await blocker.query("ROLLBACK");
-      expect(await f.service.answerWork(f.answer, f.context)).toMatchObject({ state: "accepted" });
-    } finally {
-      await blocker.query("ROLLBACK");
-      blocker.release();
-    }
-  });
+  ])(
+    "aborts NOWAIT contention on %s before receipt insertion and retries the same command",
+    async (table) => {
+      const f = await questionFixture();
+      const id =
+        table === "finance_accounts"
+          ? f.account.id
+          : table === "finance_transactions"
+            ? f.transaction.id
+            : table === "finance_review_cases"
+              ? f.question.reviewCaseId
+              : f.question.id;
+      const blocker = await database.pool.connect();
+      try {
+        await blocker.query("BEGIN");
+        await blocker.query(`SELECT id FROM ${table} WHERE id=$1 FOR UPDATE`, [id]);
+        await expect(f.service.answerWork(f.answer, f.context)).rejects.toMatchObject({
+          code: "conflict",
+          details: { retryable: true },
+        });
+        expect(
+          (
+            await database.pool.query(
+              "SELECT id FROM finance_mutation_records WHERE idempotency_key=$1",
+              [f.answer.operationId],
+            )
+          ).rows,
+        ).toEqual([]);
+        await blocker.query("ROLLBACK");
+        expect(await f.service.answerWork(f.answer, f.context)).toMatchObject({
+          state: "accepted",
+        });
+      } finally {
+        await blocker.query("ROLLBACK");
+        blocker.release();
+      }
+    },
+  );
   it("resolves SMS questions with minimal disclosure and preserves exact lifecycle states", async () => {
     const f = await questionFixture();
     const resolveSms = (work: FinanceHumanWorkRef = f.question.work, userId = f.userId) =>
@@ -884,83 +889,85 @@ describe.sequential("real contextual question producer", () => {
         "INSERT INTO finance_provider_items (id,user_id,provider,provider_item_id,encrypted_credentials) VALUES ($1::uuid,$2,'plaid',($1::uuid)::text,'{}')",
     },
   ];
-  it.each(
-    setNullCases,
-  )("fences the real $child / $column SET NULL cascade in both lock directions", async ({
-    child,
-    column,
-    parent,
-    insert,
-  }) => {
-    const f = await questionFixture();
-    const parentId = randomUUID();
-    const childId =
-      child === "finance_transactions"
-        ? f.transaction.id
-        : child === "finance_accounts"
-          ? f.account.id
-          : f.question.reviewCaseId;
-    await database.pool.query(insert, [parentId, f.userId]);
-    await database.pool.query(`UPDATE ${child} SET ${column}=$1 WHERE id=$2`, [parentId, childId]);
-    const revision = async () =>
-      (await database.pool.query(`SELECT contextual_revision FROM ${child} WHERE id=$1`, [childId]))
-        .rows[0].contextual_revision;
-    expect(await revision()).toBe("2");
-    const blocker = await database.pool.connect();
-    try {
-      await blocker.query("BEGIN");
-      await blocker.query(`DELETE FROM ${parent} WHERE id=$1`, [parentId]);
-      await expect(f.service.answerWork(f.answer, f.context)).rejects.toMatchObject({
-        code: "conflict",
-        details: { retryable: true },
-      });
-      expect(
+  it.each(setNullCases)(
+    "fences the real $child / $column SET NULL cascade in both lock directions",
+    async ({ child, column, parent, insert }) => {
+      const f = await questionFixture();
+      const parentId = randomUUID();
+      const childId =
+        child === "finance_transactions"
+          ? f.transaction.id
+          : child === "finance_accounts"
+            ? f.account.id
+            : f.question.reviewCaseId;
+      await database.pool.query(insert, [parentId, f.userId]);
+      await database.pool.query(`UPDATE ${child} SET ${column}=$1 WHERE id=$2`, [
+        parentId,
+        childId,
+      ]);
+      const revision = async () =>
         (
-          await database.pool.query(
-            "SELECT id FROM finance_mutation_records WHERE idempotency_key=$1",
-            [f.answer.operationId],
-          )
-        ).rows,
-      ).toEqual([]);
-      await blocker.query("ROLLBACK");
-    } finally {
-      blocker.release();
-    }
-    let release!: () => void;
-    let ready!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const admitted = new Promise<void>((resolve) => {
-      ready = resolve;
-    });
-    const answering = database.db.transaction(async (tx) => {
-      expect(await f.service.answerWork(f.answer, f.context, tx)).toMatchObject({
-        state: "blocked",
+          await database.pool.query(`SELECT contextual_revision FROM ${child} WHERE id=$1`, [
+            childId,
+          ])
+        ).rows[0].contextual_revision;
+      expect(await revision()).toBe("2");
+      const blocker = await database.pool.connect();
+      try {
+        await blocker.query("BEGIN");
+        await blocker.query(`DELETE FROM ${parent} WHERE id=$1`, [parentId]);
+        await expect(f.service.answerWork(f.answer, f.context)).rejects.toMatchObject({
+          code: "conflict",
+          details: { retryable: true },
+        });
+        expect(
+          (
+            await database.pool.query(
+              "SELECT id FROM finance_mutation_records WHERE idempotency_key=$1",
+              [f.answer.operationId],
+            )
+          ).rows,
+        ).toEqual([]);
+        await blocker.query("ROLLBACK");
+      } finally {
+        blocker.release();
+      }
+      let release!: () => void;
+      let ready!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
       });
-      ready();
-      await gate;
-    });
-    await admitted;
-    const deletion = database.pool.query(`DELETE FROM ${parent} WHERE id=$1`, [parentId]);
-    try {
-      await vi.waitFor(async () => {
-        const waiting = await database.pool.query(
-          "SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query=$1",
-          [`DELETE FROM ${parent} WHERE id=$1`],
-        );
-        expect(waiting.rows.length).toBeGreaterThan(0);
+      const admitted = new Promise<void>((resolve) => {
+        ready = resolve;
       });
-    } finally {
-      release();
-    }
-    await answering;
-    await deletion;
-    expect(await revision()).toBe("3");
-    expect(
-      await database.db.transaction((tx) => f.service.resolveWork(f.userId, f.question.work, tx)),
-    ).toEqual({ state: "stale" });
-  });
+      const answering = database.db.transaction(async (tx) => {
+        expect(await f.service.answerWork(f.answer, f.context, tx)).toMatchObject({
+          state: "blocked",
+        });
+        ready();
+        await gate;
+      });
+      await admitted;
+      const deletion = database.pool.query(`DELETE FROM ${parent} WHERE id=$1`, [parentId]);
+      try {
+        await vi.waitFor(async () => {
+          const waiting = await database.pool.query(
+            "SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query=$1",
+            [`DELETE FROM ${parent} WHERE id=$1`],
+          );
+          expect(waiting.rows.length).toBeGreaterThan(0);
+        });
+      } finally {
+        release();
+      }
+      await answering;
+      await deletion;
+      expect(await revision()).toBe("3");
+      expect(
+        await database.db.transaction((tx) => f.service.resolveWork(f.userId, f.question.work, tx)),
+      ).toEqual({ state: "stale" });
+    },
+  );
 
   it("aborts membership churn after the owned preview without leaving an unavailable receipt", async () => {
     const f = await questionFixture();
@@ -1067,155 +1074,155 @@ describe.sequential("real contextual question producer", () => {
       await database.db.transaction((tx) => f.service.resolveWork(f.userId, f.question.work, tx)),
     ).toEqual({ state: "resolved" });
   });
-  it.each([
-    "maintenance first",
-    "answer first",
-  ])("closes the real multi-item maintenance X1/R1 to X2 graph: %s", async (order) => {
-    const f = await questionFixture();
-    const [second] = await database.db
-      .insert(financeTransactions)
-      .values({
-        userId: f.userId,
-        accountId: f.account.id,
-        amount: 100,
-        merchant: "Second",
-        direction: "expense",
-        transactionDate: "2026-09-21",
-      })
-      .returning();
-    if (!second) throw new Error("Missing second transaction");
-    const secondQuestion = await f.service.createQuestion(
-      second.id,
-      { operationId: randomUUID() },
-      f.context,
-    );
-    if (secondQuestion.state !== "available") throw new Error("Missing question");
-    const runId = randomUUID();
-    const claimId = randomUUID();
-    await database.db.insert(workspaceMaintenanceRuns).values({
-      id: runId,
-      userId: f.userId,
-      domain: "finances",
-      status: "running",
-      scope: { type: "all_outstanding" },
-      rulebookVersion: "rules:v1",
-      leaseClaimId: claimId,
-      leaseExpiresAt: new Date(Date.now() + 60000),
-    });
-    const revision = `sha256:${"a".repeat(64)}`;
-    const [candidate] = await database.db
-      .insert(financeMaintenanceCandidates)
-      .values({ userId: f.userId, runId, revision, state: "challenged" })
-      .returning();
-    if (!candidate) throw new Error("Missing candidate");
-    await database.db.insert(financeMaintenanceCandidateItems).values(
-      [f.transaction, second].map((transaction, ordinal) => ({
-        candidateId: candidate.id,
-        actionKind: "question" as const,
-        disposition: "question" as const,
-        expectedRevision: transaction.updatedAt.toISOString(),
-        fingerprint: `sha256:${String(ordinal + 1).repeat(64)}`,
-        ordinal,
-        privatePayload: {
-          prompt: "What was this for?",
-          reviewCaseId:
-            ordinal === 0 ? f.question.reviewCaseId : secondQuestion.question.reviewCaseId,
-          transactionId: transaction.id,
-          underlyingAction: "transaction",
-        },
-        sourceRefs: [],
-      })),
-    );
-    const input = {
-      candidateId: candidate.id,
-      candidateRevision: revision,
-      runId,
-      userId: f.userId,
-      context: { ...f.context, maintenanceClaim: { claimId, runId } },
-    };
-    let release!: () => void;
-    let ready!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const admitted = new Promise<void>((resolve) => {
-      ready = resolve;
-    });
-    if (order === "maintenance first") {
-      const wrapped = new Proxy(database.db, {
-        get(target, key, receiver) {
-          if (key === "transaction")
-            return (run: (tx: FinanceTransaction) => Promise<unknown>) =>
-              target.transaction(async (tx) => {
-                const result = await run(tx);
-                ready();
-                await gate;
-                return result;
-              });
-          return Reflect.get(target, key, receiver);
-        },
-      });
-      const projecting = createFinanceService({
-        db: wrapped,
-        now: () => new Date(),
-      }).projectMaintenanceCandidateQuestionsForUser(input);
-      await admitted;
-      const answers = [f.question.work, secondQuestion.question.work].map((work) =>
-        f.service.answerWork({ ...f.answer, operationId: randomUUID(), work }, f.context),
+  it.each(["maintenance first", "answer first"])(
+    "closes the real multi-item maintenance X1/R1 to X2 graph: %s",
+    async (order) => {
+      const f = await questionFixture();
+      const [second] = await database.db
+        .insert(financeTransactions)
+        .values({
+          userId: f.userId,
+          accountId: f.account.id,
+          amount: 100,
+          merchant: "Second",
+          direction: "expense",
+          transactionDate: "2026-09-21",
+        })
+        .returning();
+      if (!second) throw new Error("Missing second transaction");
+      const secondQuestion = await f.service.createQuestion(
+        second.id,
+        { operationId: randomUUID() },
+        f.context,
       );
-      try {
-        await vi.waitFor(async () => {
-          const blocked = await database.pool.query(
-            "SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND cardinality(pg_blocking_pids(pid))>0 AND query ILIKE '%users%' AND query ILIKE '%no key update%'",
-          );
-          expect(blocked.rows).toHaveLength(2);
-        });
-      } finally {
-        release();
-      }
-      expect(await projecting).toEqual({ created: 2, total: 2 });
-      for (const answer of await Promise.all(answers))
-        expect(answer).toMatchObject({ state: "blocked" });
-      expect(await f.service.answerWork(f.answer, f.context)).toMatchObject({ state: "blocked" });
-    } else {
-      const accepting = database.db.transaction(async (tx) => {
-        await f.service.answerWork(
-          { ...f.answer, operationId: randomUUID(), work: secondQuestion.question.work },
-          f.context,
-          tx,
-        );
-        ready();
-        await gate;
+      if (secondQuestion.state !== "available") throw new Error("Missing question");
+      const runId = randomUUID();
+      const claimId = randomUUID();
+      await database.db.insert(workspaceMaintenanceRuns).values({
+        id: runId,
+        userId: f.userId,
+        domain: "finances",
+        status: "running",
+        scope: { type: "all_outstanding" },
+        rulebookVersion: "rules:v1",
+        leaseClaimId: claimId,
+        leaseExpiresAt: new Date(Date.now() + 60000),
       });
-      await admitted;
-      const projecting = createFinanceService({
-        db: database.db,
-        now: () => new Date(),
-      }).projectMaintenanceCandidateQuestionsForUser(input);
-      try {
-        await vi.waitFor(async () => {
-          expect(
-            (
-              await database.pool.query(
-                "SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query ILIKE '%users%' AND query ILIKE '%no key update%'",
-              )
-            ).rows.length,
-          ).toBeGreaterThan(0);
+      const revision = `sha256:${"a".repeat(64)}`;
+      const [candidate] = await database.db
+        .insert(financeMaintenanceCandidates)
+        .values({ userId: f.userId, runId, revision, state: "challenged" })
+        .returning();
+      if (!candidate) throw new Error("Missing candidate");
+      await database.db.insert(financeMaintenanceCandidateItems).values(
+        [f.transaction, second].map((transaction, ordinal) => ({
+          candidateId: candidate.id,
+          actionKind: "question" as const,
+          disposition: "question" as const,
+          expectedRevision: transaction.updatedAt.toISOString(),
+          fingerprint: `sha256:${String(ordinal + 1).repeat(64)}`,
+          ordinal,
+          privatePayload: {
+            prompt: "What was this for?",
+            reviewCaseId:
+              ordinal === 0 ? f.question.reviewCaseId : secondQuestion.question.reviewCaseId,
+            transactionId: transaction.id,
+            underlyingAction: "transaction",
+          },
+          sourceRefs: [],
+        })),
+      );
+      const input = {
+        candidateId: candidate.id,
+        candidateRevision: revision,
+        runId,
+        userId: f.userId,
+        context: { ...f.context, maintenanceClaim: { claimId, runId } },
+      };
+      let release!: () => void;
+      let ready!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const admitted = new Promise<void>((resolve) => {
+        ready = resolve;
+      });
+      if (order === "maintenance first") {
+        const wrapped = new Proxy(database.db, {
+          get(target, key, receiver) {
+            if (key === "transaction")
+              return (run: (tx: FinanceTransaction) => Promise<unknown>) =>
+                target.transaction(async (tx) => {
+                  const result = await run(tx);
+                  ready();
+                  await gate;
+                  return result;
+                });
+            return Reflect.get(target, key, receiver);
+          },
         });
-        // The outer owner guard serializes projection before any source-row locks.
-        // Releasing the accepted answer lets projection reread the committed revision.
-      } finally {
-        release();
+        const projecting = createFinanceService({
+          db: wrapped,
+          now: () => new Date(),
+        }).projectMaintenanceCandidateQuestionsForUser(input);
+        await admitted;
+        const answers = [f.question.work, secondQuestion.question.work].map((work) =>
+          f.service.answerWork({ ...f.answer, operationId: randomUUID(), work }, f.context),
+        );
+        try {
+          await vi.waitFor(async () => {
+            const blocked = await database.pool.query(
+              "SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND cardinality(pg_blocking_pids(pid))>0 AND query ILIKE '%users%' AND query ILIKE '%no key update%'",
+            );
+            expect(blocked.rows).toHaveLength(2);
+          });
+        } finally {
+          release();
+        }
+        expect(await projecting).toEqual({ created: 2, total: 2 });
+        for (const answer of await Promise.all(answers))
+          expect(answer).toMatchObject({ state: "blocked" });
+        expect(await f.service.answerWork(f.answer, f.context)).toMatchObject({ state: "blocked" });
+      } else {
+        const accepting = database.db.transaction(async (tx) => {
+          await f.service.answerWork(
+            { ...f.answer, operationId: randomUUID(), work: secondQuestion.question.work },
+            f.context,
+            tx,
+          );
+          ready();
+          await gate;
+        });
+        await admitted;
+        const projecting = createFinanceService({
+          db: database.db,
+          now: () => new Date(),
+        }).projectMaintenanceCandidateQuestionsForUser(input);
+        try {
+          await vi.waitFor(async () => {
+            expect(
+              (
+                await database.pool.query(
+                  "SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query ILIKE '%users%' AND query ILIKE '%no key update%'",
+                )
+              ).rows.length,
+            ).toBeGreaterThan(0);
+          });
+          // The outer owner guard serializes projection before any source-row locks.
+          // Releasing the accepted answer lets projection reread the committed revision.
+        } finally {
+          release();
+        }
+        await accepting;
+        expect(await projecting).toEqual({ created: 2, total: 2 });
+        expect(
+          await database.db.transaction((tx) =>
+            f.service.resolveWork(f.userId, secondQuestion.question.work, tx),
+          ),
+        ).toEqual({ state: "resolved" });
       }
-      await accepting;
-      expect(await projecting).toEqual({ created: 2, total: 2 });
-      expect(
-        await database.db.transaction((tx) =>
-          f.service.resolveWork(f.userId, secondQuestion.question.work, tx),
-        ),
-      ).toEqual({ state: "resolved" });
-    }
-  });
+    },
+  );
 
   it("admits agent answers with server actor provenance and rejects unsupported work without receipts", async () => {
     const f = await questionFixture();
@@ -1658,77 +1665,77 @@ describe.sequential("real contextual question producer", () => {
     expect(after.rationale === "Backfilled without a confident category.").toBe(true);
   });
 
-  it.each([
-    "reason",
-    "suggested category",
-  ] as const)("retains meaningful %s review refreshes even with an open native question", async (change) => {
-    const f = await fixture();
-    const writer = createFinanceService({ db: database.db, now: () => new Date() });
-    const target = await writer.createTransaction(
-      createFinanceTransactionInputSchema.parse({
-        accountId: f.account.id,
-        amount: 120,
-        date: "2026-09-15",
-        direction: "expense",
-        merchant: "Unclassified fixture",
-      }),
-      f.context,
-    );
-    const service = createFinanceContextualQuestionService({ db: database.db });
-    const created = await service.createQuestion(
-      target.id,
-      { operationId: randomUUID() },
-      f.context,
-    );
-    if (created.state !== "available") throw new Error("Protected fixture question unavailable.");
-    if (change === "reason") {
-      await database.db
-        .update(financeReviewCases)
-        .set({ reason: "low_confidence" })
+  it.each(["reason", "suggested category"] as const)(
+    "retains meaningful %s review refreshes even with an open native question",
+    async (change) => {
+      const f = await fixture();
+      const writer = createFinanceService({ db: database.db, now: () => new Date() });
+      const target = await writer.createTransaction(
+        createFinanceTransactionInputSchema.parse({
+          accountId: f.account.id,
+          amount: 120,
+          date: "2026-09-15",
+          direction: "expense",
+          merchant: "Unclassified fixture",
+        }),
+        f.context,
+      );
+      const service = createFinanceContextualQuestionService({ db: database.db });
+      const created = await service.createQuestion(
+        target.id,
+        { operationId: randomUUID() },
+        f.context,
+      );
+      if (created.state !== "available") throw new Error("Protected fixture question unavailable.");
+      if (change === "reason") {
+        await database.db
+          .update(financeReviewCases)
+          .set({ reason: "low_confidence" })
+          .where(eq(financeReviewCases.id, created.question.reviewCaseId));
+      } else {
+        const [category] = await database.db
+          .insert(financeCategories)
+          .values({
+            userId: f.userId,
+            name: "Fixture suggestion",
+            slug: "fixture-suggestion",
+            group: "needs",
+          })
+          .returning();
+        if (!category) throw new Error("Fixture category unavailable.");
+        await database.db
+          .update(financeReviewCases)
+          .set({ suggestedCategoryId: category.id })
+          .where(eq(financeReviewCases.id, created.question.reviewCaseId));
+      }
+      const [before] = await database.db
+        .select()
+        .from(financeReviewCases)
         .where(eq(financeReviewCases.id, created.question.reviewCaseId));
-    } else {
-      const [category] = await database.db
-        .insert(financeCategories)
-        .values({
-          userId: f.userId,
-          name: "Fixture suggestion",
-          slug: "fixture-suggestion",
-          group: "needs",
-        })
-        .returning();
-      if (!category) throw new Error("Fixture category unavailable.");
-      await database.db
-        .update(financeReviewCases)
-        .set({ suggestedCategoryId: category.id })
-        .where(eq(financeReviewCases.id, created.question.reviewCaseId));
-    }
-    const [before] = await database.db
-      .select()
-      .from(financeReviewCases)
-      .where(eq(financeReviewCases.id, created.question.reviewCaseId));
-    if (!before) throw new Error("Protected fixture review unavailable.");
-    expect(
-      change === "reason"
-        ? before.reason !== "unknown_merchant"
-        : before.suggestedCategoryId !== null,
-    ).toBe(true);
-    await writer.backfillLearning(100);
-    const [after] = await database.db
-      .select()
-      .from(financeReviewCases)
-      .where(eq(financeReviewCases.id, before.id));
-    if (!after) throw new Error("Protected fixture review unavailable.");
-    expect(after.contextualRevision === before.contextualRevision + 1n).toBe(true);
-    expect(
-      after.reason === "unknown_merchant" &&
-        after.suggestedCategoryId === null &&
-        after.rationale === "Backfilled without a confident category.",
-    ).toBe(true);
-    const result = await service.getQuestion(created.question.id, f.context);
-    expect(result.state).toBe("available");
-    if (result.state !== "available") throw new Error("Protected fixture question unavailable.");
-    expect(result.question.status).toBe("stale");
-  });
+      if (!before) throw new Error("Protected fixture review unavailable.");
+      expect(
+        change === "reason"
+          ? before.reason !== "unknown_merchant"
+          : before.suggestedCategoryId !== null,
+      ).toBe(true);
+      await writer.backfillLearning(100);
+      const [after] = await database.db
+        .select()
+        .from(financeReviewCases)
+        .where(eq(financeReviewCases.id, before.id));
+      if (!after) throw new Error("Protected fixture review unavailable.");
+      expect(after.contextualRevision === before.contextualRevision + 1n).toBe(true);
+      expect(
+        after.reason === "unknown_merchant" &&
+          after.suggestedCategoryId === null &&
+          after.rationale === "Backfilled without a confident category.",
+      ).toBe(true);
+      const result = await service.getQuestion(created.question.id, f.context);
+      expect(result.state).toBe("available");
+      if (result.state !== "available") throw new Error("Protected fixture question unavailable.");
+      expect(result.question.status).toBe("stale");
+    },
+  );
 
   it("serializes background refresh behind an uncommitted contextual owner without clobbering it", async () => {
     const f = await fixture();

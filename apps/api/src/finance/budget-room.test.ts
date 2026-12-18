@@ -245,19 +245,19 @@ describe("Qualified category room", () => {
     });
     expect(result.assumptions).toContain("Future cashflow is estimated, not permission to spend.");
   });
-  it.each([
-    "partial",
-    "unknown",
-  ] as const)("retains observed amounts but withholds room for %s coverage", (coverage) => {
-    const input = fixture();
-    required(input.spending).snapshot.coverage = coverage;
-    const result = projectFinanceBudgetRoom(input);
-    expect(result.reasons).toContain("transaction_history_incomplete");
-    expect(result.categories[0]).toMatchObject({
-      observedRemainingCents: 9000,
-      estimatedUsableCents: null,
-    });
-  });
+  it.each(["partial", "unknown"] as const)(
+    "retains observed amounts but withholds room for %s coverage",
+    (coverage) => {
+      const input = fixture();
+      required(input.spending).snapshot.coverage = coverage;
+      const result = projectFinanceBudgetRoom(input);
+      expect(result.reasons).toContain("transaction_history_incomplete");
+      expect(result.categories[0]).toMatchObject({
+        observedRemainingCents: 9000,
+        estimatedUsableCents: null,
+      });
+    },
+  );
   it("never treats unknown commitments or protected floor as zero", () => {
     const input = fixture();
     const position = required(input.position);
@@ -287,23 +287,20 @@ describe("Qualified category room", () => {
     expect(result.reasons).toContain("payday:income_selection_required");
     expect(result.categories[0]?.estimatedUsableCents).toBeNull();
   });
-  it.each([
-    "source",
-    "recognition",
-    "revision",
-    "scope",
-    "instant",
-  ])("withholds usable room for incompatible %s evidence", (kind) => {
-    const input = fixture();
-    const spending = required(input.spending);
-    if (kind === "source") spending.source.freshness = "stale";
-    if (kind === "recognition")
-      spending.snapshot.qualifications.push({ code: "ownership_unknown", sourceIds: [id(2)] });
-    if (kind === "revision") delete spending.referenceRevision;
-    if (kind === "scope") spending.snapshot.scope.accountIds = [id(99)];
-    if (kind === "instant") spending.snapshot.asOf = "2026-11-01T16:00:00.000Z";
-    expect(projectFinanceBudgetRoom(input).categories[0]?.estimatedUsableCents).toBeNull();
-  });
+  it.each(["source", "recognition", "revision", "scope", "instant"])(
+    "withholds usable room for incompatible %s evidence",
+    (kind) => {
+      const input = fixture();
+      const spending = required(input.spending);
+      if (kind === "source") spending.source.freshness = "stale";
+      if (kind === "recognition")
+        spending.snapshot.qualifications.push({ code: "ownership_unknown", sourceIds: [id(2)] });
+      if (kind === "revision") delete spending.referenceRevision;
+      if (kind === "scope") spending.snapshot.scope.accountIds = [id(99)];
+      if (kind === "instant") spending.snapshot.asOf = "2026-11-01T16:00:00.000Z";
+      expect(projectFinanceBudgetRoom(input).categories[0]?.estimatedUsableCents).toBeNull();
+    },
+  );
   it("keeps a shortfall negative and uses the current allocation instead of an immutable older comparison target", () => {
     const input = fixture();
     required(input.budget.allocations[0]).amount = 5;
@@ -368,19 +365,19 @@ describe("Qualified category room", () => {
       "Usable category room is unavailable",
     );
   });
-  it.each([
-    "different",
-    "missing",
-  ])("rejects a payday whose income identity is %s from the approved resources", (kind) => {
-    const input = fixture();
-    const forecast = required(input.cashflow).projection;
-    if (forecast.status !== "estimated") throw new Error("Missing fixture forecast");
-    if (kind === "different") forecast.selectedIncomeStreamId = id(99);
-    else delete required(input.budget.resources[0]).sourceId;
-    const room = projectFinanceBudgetRoom(input);
-    expect(room.reasons).toContain("income_scope_unqualified");
-    expect(room.categories[0]?.estimatedUsableCents).toBeNull();
-  });
+  it.each(["different", "missing"])(
+    "rejects a payday whose income identity is %s from the approved resources",
+    (kind) => {
+      const input = fixture();
+      const forecast = required(input.cashflow).projection;
+      if (forecast.status !== "estimated") throw new Error("Missing fixture forecast");
+      if (kind === "different") forecast.selectedIncomeStreamId = id(99);
+      else delete required(input.budget.resources[0]).sourceId;
+      const room = projectFinanceBudgetRoom(input);
+      expect(room.reasons).toContain("income_scope_unqualified");
+      expect(room.categories[0]?.estimatedUsableCents).toBeNull();
+    },
+  );
   it("keeps estimated communication qualified and exposes the shared-funding assumption", () => {
     const room = projectFinanceBudgetRoom(fixture());
     const message = budgetRoomCommunication(room);

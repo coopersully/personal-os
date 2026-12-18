@@ -736,43 +736,40 @@ describe.sequential("Canonical budget status category room", () => {
     });
     expect((await readRoom(f)).categories[0]?.observedCents).toBe(0);
   });
-  it.each([
-    "missing",
-    "foreign",
-    "malformed",
-    "foreign_event",
-    "malformed_provenance",
-  ] as const)("withholds a closure with %s required evidence", async (kind) => {
-    const f = await qualifiedFixture();
-    const selected = await transaction(f);
-    const other = await qualifiedFixture();
-    const foreign = await transaction(other);
-    const target =
-      kind === "foreign" ? foreign.id : kind === "malformed" ? "not-a-uuid" : crypto.randomUUID();
-    const linked = await relationship(
-      f,
-      ["foreign_event", "malformed_provenance"].includes(kind)
-        ? [selected.id]
-        : [selected.id, target],
-    );
-    if (kind === "malformed_provenance")
-      await database.db
-        .update(financeTransactionRelationships)
-        .set({ provenance: {} })
-        .where(eq(financeTransactionRelationships.id, linked.row.id));
-    if (kind === "foreign_event")
-      await database.db
-        .update(financeEconomicEvents)
-        .set({ userId: other.owner.id })
-        .where(eq(financeEconomicEvents.id, linked.event.id));
-    expect(await readLedger(f)).toMatchObject({
-      state: "unavailable",
-      reason: "ledger_evidence_incomplete",
-    });
-    const room = await readRoom(f);
-    expect(room.reasons).toContain("ledger_evidence_incomplete");
-    expect(room.categories[0]?.observedCents).toBeNull();
-  });
+  it.each(["missing", "foreign", "malformed", "foreign_event", "malformed_provenance"] as const)(
+    "withholds a closure with %s required evidence",
+    async (kind) => {
+      const f = await qualifiedFixture();
+      const selected = await transaction(f);
+      const other = await qualifiedFixture();
+      const foreign = await transaction(other);
+      const target =
+        kind === "foreign" ? foreign.id : kind === "malformed" ? "not-a-uuid" : crypto.randomUUID();
+      const linked = await relationship(
+        f,
+        ["foreign_event", "malformed_provenance"].includes(kind)
+          ? [selected.id]
+          : [selected.id, target],
+      );
+      if (kind === "malformed_provenance")
+        await database.db
+          .update(financeTransactionRelationships)
+          .set({ provenance: {} })
+          .where(eq(financeTransactionRelationships.id, linked.row.id));
+      if (kind === "foreign_event")
+        await database.db
+          .update(financeEconomicEvents)
+          .set({ userId: other.owner.id })
+          .where(eq(financeEconomicEvents.id, linked.event.id));
+      expect(await readLedger(f)).toMatchObject({
+        state: "unavailable",
+        reason: "ledger_evidence_incomplete",
+      });
+      const room = await readRoom(f);
+      expect(room.reasons).toContain("ledger_evidence_incomplete");
+      expect(room.categories[0]?.observedCents).toBeNull();
+    },
+  );
   it("ignores foreign-owner edges without disclosing their records", async () => {
     const f = await qualifiedFixture();
     const selected = await transaction(f);
@@ -933,49 +930,49 @@ describe.sequential("Canonical budget status category room", () => {
     );
     expect(none).toMatchObject({ state: "complete", ledger: { transactions: [], accounts: [] } });
   });
-  it.each([
-    "transactions",
-    "categories",
-  ] as const)("refuses an oversized owner snapshot of %s before loading complete ledger projections", async (kind) => {
-    const f = await qualifiedFixture();
-    if (kind === "transactions") {
-      await database.db.insert(financeTransactions).values(
-        Array.from({ length: 1001 }, (_, index) => ({
+  it.each(["transactions", "categories"] as const)(
+    "refuses an oversized owner snapshot of %s before loading complete ledger projections",
+    async (kind) => {
+      const f = await qualifiedFixture();
+      if (kind === "transactions") {
+        await database.db.insert(financeTransactions).values(
+          Array.from({ length: 1001 }, (_, index) => ({
+            userId: f.owner.id,
+            accountId: f.account.id,
+            categoryId: f.category.id,
+            amount: 1,
+            direction: "expense" as const,
+            providerDirection: "expense" as const,
+            currencyCode: "USD",
+            merchant: `Synthetic${index}`,
+            transactionDate: "2026-11-01",
+          })),
+        );
+      } else {
+        await database.db.insert(financeCategories).values(
+          Array.from({ length: 1000 }, (_, index) => ({
+            userId: f.owner.id,
+            name: `Category${index}`,
+            slug: `category-${index}`,
+            group: "living",
+          })),
+        );
+      }
+      const room = await database.db.transaction((tx) =>
+        readFinanceBudgetRoom({
+          db: database.db,
+          tx,
           userId: f.owner.id,
-          accountId: f.account.id,
-          categoryId: f.category.id,
-          amount: 1,
-          direction: "expense" as const,
-          providerDirection: "expense" as const,
-          currencyCode: "USD",
-          merchant: `Synthetic${index}`,
-          transactionDate: "2026-11-01",
-        })),
+          asOf: now,
+          context: f.status.planContext,
+          budget: f.data,
+        }),
       );
-    } else {
-      await database.db.insert(financeCategories).values(
-        Array.from({ length: 1000 }, (_, index) => ({
-          userId: f.owner.id,
-          name: `Category${index}`,
-          slug: `category-${index}`,
-          group: "living",
-        })),
-      );
-    }
-    const room = await database.db.transaction((tx) =>
-      readFinanceBudgetRoom({
-        db: database.db,
-        tx,
-        userId: f.owner.id,
-        asOf: now,
-        context: f.status.planContext,
-        budget: f.data,
-      }),
-    );
-    expect(room.sources.positionRevision).toBeNull();
-    expect(room.reasons).toContain("ledger_bound_exceeded");
-    expect(room.categories[0]?.observedCents).toBeNull();
-  });
+      expect(room.sources.positionRevision).toBeNull();
+      expect(room.reasons).toContain("ledger_bound_exceeded");
+      expect(room.categories[0]?.observedCents).toBeNull();
+    },
+  );
   async function closedOctober(f: RoomFixture) {
     const plan = required(
       (

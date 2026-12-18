@@ -544,28 +544,29 @@ describe.sequential("Finance whole-candidate effect lineage", () => {
       }),
     ).toMatchObject({ reviewBypassEnabled: false });
   });
-  it.each([
-    "finances:maintain",
-    "finances:write",
-    "finances:execute",
-  ] as const)("exact human approval cannot restore a bound grant that lost %s", async (lostScope) => {
-    const setup = await boundReview();
-    await database.db
-      .update(accessTokens)
-      .set({
-        scopes: [...setup.context.principal.scopes].filter((scope) => scope !== lostScope),
-      })
-      .where(eq(accessTokens.id, setup.context.principal.actorId));
-    await expect(setup.actions.approve(setup.queued.review.id, setup.human)).rejects.toMatchObject({
-      code: "forbidden",
-    });
-    await assertNoBoundEffects(setup);
-    expect(
-      await database.db.query.financeAgentActionReviews.findFirst({
-        where: eq(financeAgentActionReviews.id, setup.queued.review.id),
-      }),
-    ).toMatchObject({ status: "pending" });
-  });
+  it.each(["finances:maintain", "finances:write", "finances:execute"] as const)(
+    "exact human approval cannot restore a bound grant that lost %s",
+    async (lostScope) => {
+      const setup = await boundReview();
+      await database.db
+        .update(accessTokens)
+        .set({
+          scopes: [...setup.context.principal.scopes].filter((scope) => scope !== lostScope),
+        })
+        .where(eq(accessTokens.id, setup.context.principal.actorId));
+      await expect(
+        setup.actions.approve(setup.queued.review.id, setup.human),
+      ).rejects.toMatchObject({
+        code: "forbidden",
+      });
+      await assertNoBoundEffects(setup);
+      expect(
+        await database.db.query.financeAgentActionReviews.findFirst({
+          where: eq(financeAgentActionReviews.id, setup.queued.review.id),
+        }),
+      ).toMatchObject({ status: "pending" });
+    },
+  );
   it("exact human approval cannot revive a revoked bound token", async () => {
     const setup = await boundReview();
     await database.db
@@ -635,22 +636,24 @@ describe.sequential("Finance whole-candidate effect lineage", () => {
     ).rejects.toMatchObject({ code: "forbidden" });
     await assertNoBoundEffects(setup);
   });
-  it.each([
-    false,
-    true,
-  ])("latest unverified proof blocks bound no-batch approval even when its handshake expired=%s", async (expired) => {
-    const setup = await boundReview();
-    if (!setup.scheduleId) throw new Error("Missing bound host.");
-    const replacement = createFinanceConversationService({
-      db: database.db,
-      now: () => new Date(Date.now() - (expired ? 11 * 60_000 : 0)),
-    });
-    await replacement.issueChallenge(setup.human.principal, setup.scheduleId);
-    await expect(setup.actions.approve(setup.queued.review.id, setup.human)).rejects.toMatchObject({
-      code: "forbidden",
-    });
-    await assertNoBoundEffects(setup);
-  });
+  it.each([false, true])(
+    "latest unverified proof blocks bound no-batch approval even when its handshake expired=%s",
+    async (expired) => {
+      const setup = await boundReview();
+      if (!setup.scheduleId) throw new Error("Missing bound host.");
+      const replacement = createFinanceConversationService({
+        db: database.db,
+        now: () => new Date(Date.now() - (expired ? 11 * 60_000 : 0)),
+      });
+      await replacement.issueChallenge(setup.human.principal, setup.scheduleId);
+      await expect(
+        setup.actions.approve(setup.queued.review.id, setup.human),
+      ).rejects.toMatchObject({
+        code: "forbidden",
+      });
+      await assertNoBoundEffects(setup);
+    },
+  );
   it("rolls back the actual no-batch approved effect loop if its bound grant loses execute before final receipt commit", async () => {
     const setup = await boundReview();
     await database.db.execute(

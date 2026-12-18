@@ -150,16 +150,19 @@ vi.mock("sonner-native", () => ({ toast: { error: vi.fn() } }));
 it.each([
   ["ios", 142],
   ["web", 56],
-] as const)("lets the final %s row scroll clear of the fade without double counting the inset", (platform, clearance) => {
-  h.platform.OS = platform;
-  render(
-    <WorkspaceClearance.Provider value={clearance}>
-      <Screen chrome tabBar>
-        Spending
-      </Screen>
-    </WorkspaceClearance.Provider>,
-  );
-  expect(h.scroll.contentContainerStyle).toEqual(
-    expect.arrayContaining([expect.objectContaining({ paddingBottom: clearance })]),
-  );
-});
+] as const)(
+  "lets the final %s row scroll clear of the fade without double counting the inset",
+  (platform, clearance) => {
+    h.platform.OS = platform;
+    render(
+      <WorkspaceClearance.Provider value={clearance}>
+        <Screen chrome tabBar>
+          Spending
+        </Screen>
+      </WorkspaceClearance.Provider>,
+    );
+    expect(h.scroll.contentContainerStyle).toEqual(
+      expect.arrayContaining([expect.objectContaining({ paddingBottom: clearance })]),
+    );
+  },
+);

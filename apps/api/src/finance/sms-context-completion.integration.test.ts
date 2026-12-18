@@ -150,30 +150,28 @@ describe.sequential("signed Finance context SMS and durable completion", () => {
       }),
     };
   }
-  it.each([
-    "\u200B",
-    "\u200D",
-    "\uFE0F",
-    "paid\u0001",
-  ])("terminalizes invalid context with one clarification and no financial evidence %j", async (text) => {
-    await fixture(`Finance: ${text}`);
-    const run = dispatch();
-    await run();
-    await run();
-    await dispatch()();
-    expect(await database.db.select().from(financeContexts)).toEqual([]);
-    expect(await database.db.select().from(financeSmsCompletions)).toMatchObject([
-      { disposition: "clarification_required", contextId: null },
-    ]);
-    const ack = acknowledge();
-    await ack.run();
-    await ack.run();
-    expect(ack.send).toHaveBeenCalledTimes(1);
-    expect(ack.send).toHaveBeenCalledWith(
-      expect.objectContaining({ body: expect.stringContaining("could not safely attach") }),
-    );
-    expect(await database.db.select().from(financeMutationRecords)).toEqual([]);
-  });
+  it.each(["\u200B", "\u200D", "\uFE0F", "paid\u0001"])(
+    "terminalizes invalid context with one clarification and no financial evidence %j",
+    async (text) => {
+      await fixture(`Finance: ${text}`);
+      const run = dispatch();
+      await run();
+      await run();
+      await dispatch()();
+      expect(await database.db.select().from(financeContexts)).toEqual([]);
+      expect(await database.db.select().from(financeSmsCompletions)).toMatchObject([
+        { disposition: "clarification_required", contextId: null },
+      ]);
+      const ack = acknowledge();
+      await ack.run();
+      await ack.run();
+      expect(ack.send).toHaveBeenCalledTimes(1);
+      expect(ack.send).toHaveBeenCalledWith(
+        expect.objectContaining({ body: expect.stringContaining("could not safely attach") }),
+      );
+      expect(await database.db.select().from(financeMutationRecords)).toEqual([]);
+    },
+  );
   it("captures verbatim prospective context once with SMS provenance and no inferred financial fields", async () => {
     const f = await fixture();
     const run = dispatch();
@@ -318,32 +316,31 @@ describe.sequential("signed Finance context SMS and durable completion", () => {
     expect(await database.db.select().from(financeConversationBatchMessages)).toHaveLength(1);
   });
 
-  it.each([
-    "disabled",
-    "revoked",
-    "epoch_changed",
-  ])("does not capture under %s transport authority", async (mode) => {
-    const f = await fixture();
-    if (mode === "revoked")
-      await database.db
-        .update(textingConnections)
-        .set({ state: "opted_out" })
-        .where(eq(textingConnections.id, f.connection.id));
-    if (mode === "epoch_changed")
-      await database.db
-        .update(textingConnections)
-        .set({ consentEpoch: f.connection.consentEpoch + 1 })
-        .where(eq(textingConnections.id, f.connection.id));
-    if (mode === "disabled") await dispatch(() => false)();
-    else await dispatch()();
-    expect(await database.db.select().from(financeContexts)).toHaveLength(0);
-    expect(await database.db.select().from(financeChatMessages)).toHaveLength(0);
-    expect(await database.db.select().from(financeContextRevisions)).toHaveLength(0);
-    expect(await database.db.select().from(financeSmsCompletions)).toHaveLength(0);
-    const ack = acknowledge();
-    await ack.run();
-    expect(ack.send).not.toHaveBeenCalled();
-  });
+  it.each(["disabled", "revoked", "epoch_changed"])(
+    "does not capture under %s transport authority",
+    async (mode) => {
+      const f = await fixture();
+      if (mode === "revoked")
+        await database.db
+          .update(textingConnections)
+          .set({ state: "opted_out" })
+          .where(eq(textingConnections.id, f.connection.id));
+      if (mode === "epoch_changed")
+        await database.db
+          .update(textingConnections)
+          .set({ consentEpoch: f.connection.consentEpoch + 1 })
+          .where(eq(textingConnections.id, f.connection.id));
+      if (mode === "disabled") await dispatch(() => false)();
+      else await dispatch()();
+      expect(await database.db.select().from(financeContexts)).toHaveLength(0);
+      expect(await database.db.select().from(financeChatMessages)).toHaveLength(0);
+      expect(await database.db.select().from(financeContextRevisions)).toHaveLength(0);
+      expect(await database.db.select().from(financeSmsCompletions)).toHaveLength(0);
+      const ack = acknowledge();
+      await ack.run();
+      expect(ack.send).not.toHaveBeenCalled();
+    },
+  );
 
   it("skips a revoked epoch while capturing another owner and retries a locked owner without starving healthy work", async () => {
     const revoked = await fixture();
@@ -687,44 +684,44 @@ describe.sequential("signed Finance context SMS and durable completion", () => {
       .where(eq(textReplyBindings.id, f.binding.id));
     expect(binding?.state).toBe("accepted");
   });
-  it.each([
-    "approve",
-    "reject",
-  ] as const)("applies only the exact reversible %s decision and replays its immutable receipt", async (decision) => {
-    const f = await approvalFixture(decision);
-    const result = await database.db.transaction((tx) => f.decide(f.command, f.context, tx));
-    expect(result.state).toBe("accepted");
-    expect(await database.db.transaction((tx) => f.decide(f.command, f.context, tx))).toEqual(
-      result,
-    );
-    expect(
-      await database.db
+  it.each(["approve", "reject"] as const)(
+    "applies only the exact reversible %s decision and replays its immutable receipt",
+    async (decision) => {
+      const f = await approvalFixture(decision);
+      const result = await database.db.transaction((tx) => f.decide(f.command, f.context, tx));
+      expect(result.state).toBe("accepted");
+      expect(await database.db.transaction((tx) => f.decide(f.command, f.context, tx))).toEqual(
+        result,
+      );
+      expect(
+        await database.db
+          .select()
+          .from(financeMutationRecords)
+          .where(eq(financeMutationRecords.idempotencyKey, f.command.operationId)),
+      ).toHaveLength(1);
+      expect(
+        (
+          await database.db
+            .select()
+            .from(financeAgentActionReviews)
+            .where(eq(financeAgentActionReviews.id, f.review.id))
+        )[0]?.status,
+      ).toBe(decision === "approve" ? "applied" : "dismissed");
+      expect(
+        (
+          await database.db
+            .select()
+            .from(textReplyBindings)
+            .where(eq(textReplyBindings.id, f.binding.id))
+        )[0]?.state,
+      ).toBe("accepted");
+      const [transaction] = await database.db
         .select()
-        .from(financeMutationRecords)
-        .where(eq(financeMutationRecords.idempotencyKey, f.command.operationId)),
-    ).toHaveLength(1);
-    expect(
-      (
-        await database.db
-          .select()
-          .from(financeAgentActionReviews)
-          .where(eq(financeAgentActionReviews.id, f.review.id))
-      )[0]?.status,
-    ).toBe(decision === "approve" ? "applied" : "dismissed");
-    expect(
-      (
-        await database.db
-          .select()
-          .from(textReplyBindings)
-          .where(eq(textReplyBindings.id, f.binding.id))
-      )[0]?.state,
-    ).toBe("accepted");
-    const [transaction] = await database.db
-      .select()
-      .from(financeTransactions)
-      .where(eq(financeTransactions.id, f.transaction.id));
-    expect(transaction?.categoryId).toBe(decision === "approve" ? f.category.id : null);
-  });
+        .from(financeTransactions)
+        .where(eq(financeTransactions.id, f.transaction.id));
+      expect(transaction?.categoryId).toBe(decision === "approve" ? f.category.id : null);
+    },
+  );
   it.each([
     "accepted",
     "blocked",
@@ -733,145 +730,146 @@ describe.sequential("signed Finance context SMS and durable completion", () => {
     "multiple_accepted",
     "multiple_blocked",
     "waiting",
-  ] as const)("acknowledges %s receipt state once without claiming financial completion", async (mode) => {
-    const f = await approvalFixture();
-    await database.db.transaction((tx) => f.decide(f.command, f.context, tx));
-    const child = (
-      state: "accepted" | "blocked" | "unavailable" | "waiting",
-      itemNumber: number,
-    ) => ({
-      bindingId: randomUUID(),
-      operationId: randomUUID(),
-      itemNumber,
-      state,
-      reason: null,
-      terminal: state !== "waiting",
-    });
-    const children =
-      mode === "waiting"
-        ? [child("accepted", 1), child("waiting", 2)]
-        : mode === "blocked"
-          ? [child("blocked", 1)]
-          : mode === "mixed"
-            ? [child("accepted", 1), child("blocked", 2)]
-            : mode === "mixed_unavailable"
-              ? [child("accepted", 1), child("unavailable", 2)]
-              : mode === "multiple_accepted"
-                ? [child("accepted", 1), child("accepted", 2)]
-                : mode === "multiple_blocked"
-                  ? [child("accepted", 1), child("blocked", 2), child("blocked", 3)]
-                  : [child("accepted", 1)];
-    const ack = acknowledge(undefined, undefined, {
-      inspectClaim: async () => ({
-        inboundMessageId: f.message.id,
-        state: "attached",
+  ] as const)(
+    "acknowledges %s receipt state once without claiming financial completion",
+    async (mode) => {
+      const f = await approvalFixture();
+      await database.db.transaction((tx) => f.decide(f.command, f.context, tx));
+      const child = (
+        state: "accepted" | "blocked" | "unavailable" | "waiting",
+        itemNumber: number,
+      ) => ({
+        bindingId: randomUUID(),
+        operationId: randomUUID(),
+        itemNumber,
+        state,
         reason: null,
-        children,
-      }),
-    });
-    await ack.run();
-    await ack.run();
-    expect(ack.send).toHaveBeenCalledTimes(mode === "waiting" ? 0 : 1);
-    const outbound = (await database.db.select().from(textMessages)).filter(
-      (row) => row.direction === "outbound" && row.id !== f.binding.outboundMessageId,
-    );
-    if (mode === "waiting") {
-      expect(outbound).toEqual([]);
-      return;
-    }
-    const body = outbound[0]?.body;
-    expect(body).not.toContain("completed");
-    if (mode === "blocked") expect(body).toContain("No decision was applied");
-    else {
-      expect(body).toContain("maintenance may still be waiting");
-      if (mode === "multiple_accepted") expect(body).toContain("Saved 2 replies");
-      if (mode === "mixed" || mode === "mixed_unavailable")
-        expect(body).toContain("1 other reply needs review");
-      if (mode === "multiple_blocked") expect(body).toContain("2 other replies need review");
-    }
-  });
-  it.each([
-    "missing",
-    "empty",
-    "unavailable",
-  ] as const)("keeps acknowledgment pending without a terminal decision receipt: %s", async (mode) => {
-    const f = await approvalFixture();
-    await database.db.transaction((tx) => f.decide(f.command, f.context, tx));
-    const ack = acknowledge(undefined, undefined, {
-      inspectClaim: async () =>
-        mode === "missing"
-          ? null
-          : {
-              inboundMessageId: f.message.id,
-              state: "attached",
-              reason: null,
-              children:
-                mode === "empty"
-                  ? []
-                  : [
-                      {
-                        bindingId: f.binding.id,
-                        operationId: f.command.operationId,
-                        itemNumber: 1,
-                        state: "unavailable",
-                        reason: null,
-                        terminal: true,
-                      },
-                    ],
-            },
-    });
-    await ack.run();
-    expect(ack.send).not.toHaveBeenCalled();
-    expect(await database.db.select().from(financeSmsCompletions)).toEqual([]);
-  });
-  it.each([
-    "before_scan",
-    "after_scan",
-    "before_write",
-  ] as const)("stops context capture and acknowledgments at the %s shutdown boundary", async (mode) => {
-    const f = await fixture();
-    let checks = 0;
-    const stopAt = mode === "before_scan" ? 1 : mode === "after_scan" ? 2 : 3;
-    await dispatch()(() => ++checks < stopAt);
-    expect(await database.db.select().from(financeContexts)).toEqual([]);
-    expect(await database.db.select().from(financeSmsCompletions)).toEqual([]);
-    await dispatch()();
-    const ack = acknowledge();
-    checks = 0;
-    await ack.run(() => ++checks < stopAt);
-    expect(ack.send).not.toHaveBeenCalled();
-    expect(
-      (await database.db.select().from(financeSmsCompletions))[0]?.acknowledgementMessageId,
-    ).toBeNull();
-    await ack.run();
-    await ack.run();
-    expect(ack.send).toHaveBeenCalledTimes(1);
-    expect((await database.db.select().from(financeContexts))[0]?.userId).toBe(f.userId);
-  });
-  it.each([
-    "disabled",
-    "new_consent_epoch",
-  ] as const)("rechecks %s after receipt inspection before queuing the acknowledgment", async (mode) => {
-    const f = await approvalFixture();
-    await f.recovery.recoverClaim(f.userId, f.claim.id);
-    let enabled = true;
-    const ack = acknowledge(undefined, () => enabled, {
-      inspectClaim: async (userId, messageId) => {
-        const receipt = await f.recovery.inspectClaim(userId, messageId);
-        if (mode === "disabled") enabled = false;
-        else
-          await database.db
-            .update(textingConnections)
-            .set({ consentEpoch: f.connection.consentEpoch + 1 })
-            .where(eq(textingConnections.id, f.connection.id));
-        return receipt;
-      },
-    });
-    await ack.run();
-    expect(ack.send).not.toHaveBeenCalled();
-    expect(await database.db.select().from(financeSmsCompletions)).toEqual([]);
-    expect((await database.db.select().from(textReplyBindings))[0]?.state).toBe("accepted");
-  });
+        terminal: state !== "waiting",
+      });
+      const children =
+        mode === "waiting"
+          ? [child("accepted", 1), child("waiting", 2)]
+          : mode === "blocked"
+            ? [child("blocked", 1)]
+            : mode === "mixed"
+              ? [child("accepted", 1), child("blocked", 2)]
+              : mode === "mixed_unavailable"
+                ? [child("accepted", 1), child("unavailable", 2)]
+                : mode === "multiple_accepted"
+                  ? [child("accepted", 1), child("accepted", 2)]
+                  : mode === "multiple_blocked"
+                    ? [child("accepted", 1), child("blocked", 2), child("blocked", 3)]
+                    : [child("accepted", 1)];
+      const ack = acknowledge(undefined, undefined, {
+        inspectClaim: async () => ({
+          inboundMessageId: f.message.id,
+          state: "attached",
+          reason: null,
+          children,
+        }),
+      });
+      await ack.run();
+      await ack.run();
+      expect(ack.send).toHaveBeenCalledTimes(mode === "waiting" ? 0 : 1);
+      const outbound = (await database.db.select().from(textMessages)).filter(
+        (row) => row.direction === "outbound" && row.id !== f.binding.outboundMessageId,
+      );
+      if (mode === "waiting") {
+        expect(outbound).toEqual([]);
+        return;
+      }
+      const body = outbound[0]?.body;
+      expect(body).not.toContain("completed");
+      if (mode === "blocked") expect(body).toContain("No decision was applied");
+      else {
+        expect(body).toContain("maintenance may still be waiting");
+        if (mode === "multiple_accepted") expect(body).toContain("Saved 2 replies");
+        if (mode === "mixed" || mode === "mixed_unavailable")
+          expect(body).toContain("1 other reply needs review");
+        if (mode === "multiple_blocked") expect(body).toContain("2 other replies need review");
+      }
+    },
+  );
+  it.each(["missing", "empty", "unavailable"] as const)(
+    "keeps acknowledgment pending without a terminal decision receipt: %s",
+    async (mode) => {
+      const f = await approvalFixture();
+      await database.db.transaction((tx) => f.decide(f.command, f.context, tx));
+      const ack = acknowledge(undefined, undefined, {
+        inspectClaim: async () =>
+          mode === "missing"
+            ? null
+            : {
+                inboundMessageId: f.message.id,
+                state: "attached",
+                reason: null,
+                children:
+                  mode === "empty"
+                    ? []
+                    : [
+                        {
+                          bindingId: f.binding.id,
+                          operationId: f.command.operationId,
+                          itemNumber: 1,
+                          state: "unavailable",
+                          reason: null,
+                          terminal: true,
+                        },
+                      ],
+              },
+      });
+      await ack.run();
+      expect(ack.send).not.toHaveBeenCalled();
+      expect(await database.db.select().from(financeSmsCompletions)).toEqual([]);
+    },
+  );
+  it.each(["before_scan", "after_scan", "before_write"] as const)(
+    "stops context capture and acknowledgments at the %s shutdown boundary",
+    async (mode) => {
+      const f = await fixture();
+      let checks = 0;
+      const stopAt = mode === "before_scan" ? 1 : mode === "after_scan" ? 2 : 3;
+      await dispatch()(() => ++checks < stopAt);
+      expect(await database.db.select().from(financeContexts)).toEqual([]);
+      expect(await database.db.select().from(financeSmsCompletions)).toEqual([]);
+      await dispatch()();
+      const ack = acknowledge();
+      checks = 0;
+      await ack.run(() => ++checks < stopAt);
+      expect(ack.send).not.toHaveBeenCalled();
+      expect(
+        (await database.db.select().from(financeSmsCompletions))[0]?.acknowledgementMessageId,
+      ).toBeNull();
+      await ack.run();
+      await ack.run();
+      expect(ack.send).toHaveBeenCalledTimes(1);
+      expect((await database.db.select().from(financeContexts))[0]?.userId).toBe(f.userId);
+    },
+  );
+  it.each(["disabled", "new_consent_epoch"] as const)(
+    "rechecks %s after receipt inspection before queuing the acknowledgment",
+    async (mode) => {
+      const f = await approvalFixture();
+      await f.recovery.recoverClaim(f.userId, f.claim.id);
+      let enabled = true;
+      const ack = acknowledge(undefined, () => enabled, {
+        inspectClaim: async (userId, messageId) => {
+          const receipt = await f.recovery.inspectClaim(userId, messageId);
+          if (mode === "disabled") enabled = false;
+          else
+            await database.db
+              .update(textingConnections)
+              .set({ consentEpoch: f.connection.consentEpoch + 1 })
+              .where(eq(textingConnections.id, f.connection.id));
+          return receipt;
+        },
+      });
+      await ack.run();
+      expect(ack.send).not.toHaveBeenCalled();
+      expect(await database.db.select().from(financeSmsCompletions)).toEqual([]);
+      expect((await database.db.select().from(textReplyBindings))[0]?.state).toBe("accepted");
+    },
+  );
   it("honors Finance-specific notification disablement over an enabled global preference", async () => {
     await fixture();
     await dispatch()();
@@ -914,96 +912,96 @@ describe.sequential("signed Finance context SMS and durable completion", () => {
       )[0]?.categoryId,
     ).toBeNull();
   });
-  it.each([
-    "accepted",
-    "blocked",
-  ] as const)("acknowledges the real immutable %s approval receipt once", async (expected) => {
-    const f = await approvalFixture();
-    if (expected === "blocked")
-      await database.db
-        .update(financeTransactions)
-        .set({ amount: 1500, updatedAt: new Date(now().getTime() + 1000) })
-        .where(eq(financeTransactions.id, f.transaction.id));
-    const recovered = await f.recovery.recoverClaim(f.userId, f.claim.id);
-    expect(recovered?.children).toMatchObject([{ state: expected, terminal: true }]);
-    const send = vi.fn(async () => ({ sid: `SM${randomUUID()}`, status: "queued" }));
-    const ack = acknowledge(send, () => true, f.recovery);
-    await ack.run();
-    await ack.run();
-    await acknowledge(send, () => true, f.recovery).run();
-    expect(send).toHaveBeenCalledTimes(1);
-    const [completion] = await database.db.select().from(financeSmsCompletions);
-    if (!completion?.acknowledgementMessageId) throw new Error("missing acknowledgment evidence");
-    const [message] = await database.db
-      .select()
-      .from(textMessages)
-      .where(eq(textMessages.id, completion.acknowledgementMessageId));
-    expect(message).toMatchObject({ workspaces: ["finances"], senderKind: "system" });
-    expect(message?.replyToMessageIds).toHaveLength(1);
-    expect(message?.body).toContain(
-      expected === "accepted" ? "Saved your reply" : "No decision was applied",
-    );
-  });
-  it.each([
-    "context",
-    "minimal",
-  ] as const)("publishes complete approval choices only under %s disclosure", async (detail) => {
-    const f = await approvalFixture();
-    const send = vi.fn(async () => ({ sid: `SM${randomUUID()}`, status: "queued" }));
-    const texting = createTextingService({
-      db: database.db,
-      apiBaseUrl: "https://nohmi.test",
-      enabled: true,
-      encryptionKey,
-      senderPhoneNumber: "+12125550124",
-      now,
-      twilio: { sendMessage: send } as unknown as TwilioConnector,
-    });
-    const notifications = createNotificationService({
-      db: database.db,
-      origin: "https://nohmi.test",
-      transport: texting,
-      now,
-      resolveWork: resolveFinanceWorks,
-    });
-    await database.db.insert(notificationPreferences).values({
-      userId: f.userId,
-      scope: "global",
-      revision: 1,
-      preferences: { ...defaultNotificationPreferences, detail },
-    });
-    const principal: Principal = {
-      ...f.context.principal,
-      scopes: new Set(["finances:read", "finances:write", "texting:read", "texting:write"]),
-    };
-    await notifications.publish(principal, { work: [f.work] });
-    await notifications.drain(principal);
-    expect(send).toHaveBeenCalledTimes(1);
-    const [sent] = (await database.db.select().from(textMessages)).filter(
-      (message) => message.direction === "outbound" && message.id !== f.binding.outboundMessageId,
-    );
-    if (!sent) throw new Error("missing notification");
-    const bindings = await database.db
-      .select()
-      .from(textReplyBindings)
-      .where(eq(textReplyBindings.outboundMessageId, sent.id));
-    if (detail === "context") {
-      expect(sent.body).toContain(f.review.safeChanges[0]?.summary);
-      expect(sent.body).toContain("1 approve or 1 reject");
-      expect(bindings).toMatchObject([
-        {
-          workKind: "approval",
-          workId: f.review.id,
-          answerMode: "choices",
-          answerVocabulary: ["approve", "reject"],
-        },
-      ]);
-    } else {
-      expect(sent.body).not.toContain("approve or");
-      expect(sent.body).not.toContain("Cafe");
-      expect(bindings).toHaveLength(0);
-    }
-  });
+  it.each(["accepted", "blocked"] as const)(
+    "acknowledges the real immutable %s approval receipt once",
+    async (expected) => {
+      const f = await approvalFixture();
+      if (expected === "blocked")
+        await database.db
+          .update(financeTransactions)
+          .set({ amount: 1500, updatedAt: new Date(now().getTime() + 1000) })
+          .where(eq(financeTransactions.id, f.transaction.id));
+      const recovered = await f.recovery.recoverClaim(f.userId, f.claim.id);
+      expect(recovered?.children).toMatchObject([{ state: expected, terminal: true }]);
+      const send = vi.fn(async () => ({ sid: `SM${randomUUID()}`, status: "queued" }));
+      const ack = acknowledge(send, () => true, f.recovery);
+      await ack.run();
+      await ack.run();
+      await acknowledge(send, () => true, f.recovery).run();
+      expect(send).toHaveBeenCalledTimes(1);
+      const [completion] = await database.db.select().from(financeSmsCompletions);
+      if (!completion?.acknowledgementMessageId) throw new Error("missing acknowledgment evidence");
+      const [message] = await database.db
+        .select()
+        .from(textMessages)
+        .where(eq(textMessages.id, completion.acknowledgementMessageId));
+      expect(message).toMatchObject({ workspaces: ["finances"], senderKind: "system" });
+      expect(message?.replyToMessageIds).toHaveLength(1);
+      expect(message?.body).toContain(
+        expected === "accepted" ? "Saved your reply" : "No decision was applied",
+      );
+    },
+  );
+  it.each(["context", "minimal"] as const)(
+    "publishes complete approval choices only under %s disclosure",
+    async (detail) => {
+      const f = await approvalFixture();
+      const send = vi.fn(async () => ({ sid: `SM${randomUUID()}`, status: "queued" }));
+      const texting = createTextingService({
+        db: database.db,
+        apiBaseUrl: "https://nohmi.test",
+        enabled: true,
+        encryptionKey,
+        senderPhoneNumber: "+12125550124",
+        now,
+        twilio: { sendMessage: send } as unknown as TwilioConnector,
+      });
+      const notifications = createNotificationService({
+        db: database.db,
+        origin: "https://nohmi.test",
+        transport: texting,
+        now,
+        resolveWork: resolveFinanceWorks,
+      });
+      await database.db.insert(notificationPreferences).values({
+        userId: f.userId,
+        scope: "global",
+        revision: 1,
+        preferences: { ...defaultNotificationPreferences, detail },
+      });
+      const principal: Principal = {
+        ...f.context.principal,
+        scopes: new Set(["finances:read", "finances:write", "texting:read", "texting:write"]),
+      };
+      await notifications.publish(principal, { work: [f.work] });
+      await notifications.drain(principal);
+      expect(send).toHaveBeenCalledTimes(1);
+      const [sent] = (await database.db.select().from(textMessages)).filter(
+        (message) => message.direction === "outbound" && message.id !== f.binding.outboundMessageId,
+      );
+      if (!sent) throw new Error("missing notification");
+      const bindings = await database.db
+        .select()
+        .from(textReplyBindings)
+        .where(eq(textReplyBindings.outboundMessageId, sent.id));
+      if (detail === "context") {
+        expect(sent.body).toContain(f.review.safeChanges[0]?.summary);
+        expect(sent.body).toContain("1 approve or 1 reject");
+        expect(bindings).toMatchObject([
+          {
+            workKind: "approval",
+            workId: f.review.id,
+            answerMode: "choices",
+            answerVocabulary: ["approve", "reject"],
+          },
+        ]);
+      } else {
+        expect(sent.body).not.toContain("approve or");
+        expect(sent.body).not.toContain("Cafe");
+        expect(bindings).toHaveLength(0);
+      }
+    },
+  );
   it("rolls back the writer, receipt and consumed binding together before a successful retry", async () => {
     const f = await approvalFixture();
     await expect(
@@ -1046,38 +1044,37 @@ describe.sequential("signed Finance context SMS and durable completion", () => {
       "accepted",
     );
   });
-  it.each([
-    "expired",
-    "opted_out",
-    "epoch_changed",
-  ])("does not apply under %s authority", async (mode) => {
-    const f = await approvalFixture();
-    if (mode === "expired")
-      await database.db
-        .update(financeAgentActionReviews)
-        .set({ createdAt: new Date(now().getTime() - 86400001) })
-        .where(eq(financeAgentActionReviews.id, f.review.id));
-    else
-      await database.db
-        .update(textingConnections)
-        .set(
-          mode === "opted_out"
-            ? { state: "opted_out" }
-            : { consentEpoch: f.connection.consentEpoch + 1 },
-        )
-        .where(eq(textingConnections.id, f.connection.id));
-    expect((await database.db.transaction((tx) => f.decide(f.command, f.context, tx))).state).toBe(
-      mode === "expired" ? "blocked" : "unavailable",
-    );
-    expect(
-      (
+  it.each(["expired", "opted_out", "epoch_changed"])(
+    "does not apply under %s authority",
+    async (mode) => {
+      const f = await approvalFixture();
+      if (mode === "expired")
         await database.db
-          .select()
-          .from(financeTransactions)
-          .where(eq(financeTransactions.id, f.transaction.id))
-      )[0]?.categoryId,
-    ).toBeNull();
-  });
+          .update(financeAgentActionReviews)
+          .set({ createdAt: new Date(now().getTime() - 86400001) })
+          .where(eq(financeAgentActionReviews.id, f.review.id));
+      else
+        await database.db
+          .update(textingConnections)
+          .set(
+            mode === "opted_out"
+              ? { state: "opted_out" }
+              : { consentEpoch: f.connection.consentEpoch + 1 },
+          )
+          .where(eq(textingConnections.id, f.connection.id));
+      expect(
+        (await database.db.transaction((tx) => f.decide(f.command, f.context, tx))).state,
+      ).toBe(mode === "expired" ? "blocked" : "unavailable");
+      expect(
+        (
+          await database.db
+            .select()
+            .from(financeTransactions)
+            .where(eq(financeTransactions.id, f.transaction.id))
+        )[0]?.categoryId,
+      ).toBeNull();
+    },
+  );
   it("withholds private or malformed categorization details from SMS and requires app review", async () => {
     const f = await approvalFixture();
     expect(smsCategorizationSummary(f.review)).toBeTruthy();

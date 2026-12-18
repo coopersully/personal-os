@@ -569,11 +569,7 @@ function FinancialProfileEditor({ initial }: { initial: FinanceProfileVersion | 
   );
 }
 type PlanningKind =
-  | "uncertainIncome"
-  | "exceptionalResources"
-  | "obligations"
-  | "contributions"
-  | "priorities";
+  "uncertainIncome" | "exceptionalResources" | "obligations" | "contributions" | "priorities";
 export function FinancialCollections({
   draft,
   update,

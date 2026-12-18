@@ -219,10 +219,10 @@ describe.sequential("Finance balance evidence", () => {
       recordIds: page.records.map((row) => row.id),
       resultDigest: manifest.parts.at(-1)?.sha256,
     });
-    const receipts = await db
-      .select()
-      .from(auditEvents)
-      .where(eq(auditEvents.requestId, manifest.id));
+    const intent = api.recordDisclosure.mock.calls[0]?.[2].intentId;
+    if (!intent) throw new Error("Missing export intent");
+    expect(intent).not.toBe(manifest.id);
+    const receipts = await db.select().from(auditEvents).where(eq(auditEvents.requestId, intent));
     const retrievals = receipts.filter((row) => row.action === "finance.balance.export.retrieve");
     expect(retrievals).toHaveLength(20);
     expect(retrievals.map((row) => row.after?.resultDigest).sort()).toEqual(
@@ -308,6 +308,69 @@ describe.sequential("Finance balance evidence", () => {
     }
   });
 
+  it("keeps two agents' intents separate when they retry the same external UUID", async () => {
+    const { db, principal, accountId } = await fixture();
+    const one: Principal = { ...principal, actorType: "agent", actorId: randomUUID() };
+    const two: Principal = { ...one, actorId: randomUUID() };
+    const api = exporter(one, [accountId]);
+    const id = randomUUID();
+    const manifest = await api.create(one, id);
+    await api.create(two, id);
+    expect(await api.create(one, id)).toEqual(manifest);
+    await api.retrieve(two, id, 0);
+    await api.retrieve(one, id, 0);
+    const rows = await db
+      .select()
+      .from(auditEvents)
+      .where(eq(auditEvents.userId, principal.userId));
+    const receipts = rows.filter((row) => row.entityType === "disclosure");
+    expect(receipts).toHaveLength(5);
+    const first = receipts.filter((row) => row.actorId === one.actorId);
+    const second = receipts.filter((row) => row.actorId === two.actorId);
+    expect(first).toHaveLength(3);
+    expect(second).toHaveLength(2);
+    expect(new Set(first.map((row) => row.requestId)).size).toBe(1);
+    expect(new Set(second.map((row) => row.requestId)).size).toBe(1);
+    expect(first[0]?.requestId).not.toBe(second[0]?.requestId);
+    expect(receipts.every((row) => row.requestId !== id)).toBe(true);
+  });
+
+  it("invalidates and denies a part that expires while storage is reading", async () => {
+    const { db, principal, accountId } = await fixture();
+    const api = exporter(principal, [accountId]);
+    const manifest = await api.create(principal, randomUUID());
+    let at = now();
+    const get = api.deps.store.get;
+    const late = createBalanceExport({
+      ...api.deps,
+      now: () => at,
+      store: {
+        ...api.deps.store,
+        async get(...args) {
+          const result = await get(...args);
+          if (args[2] === 0) at = new Date(manifest.expiresAt);
+          return result;
+        },
+      },
+    });
+    await expect(late.retrieve(principal, manifest.id, 0)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await expect(api.retrieve(principal, manifest.id, 0)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    const rows = await db
+      .select()
+      .from(auditEvents)
+      .where(eq(auditEvents.userId, principal.userId));
+    const attempts = rows.filter((row) => row.action === "finance.balance.export.retrieve");
+    expect(attempts).toHaveLength(2);
+    expect(
+      attempts.every((row) => row.after?.outcome === "denied" && !("recordIds" in row.after)),
+    ).toBe(true);
+    expect(JSON.stringify(attempts)).not.toContain(manifest.id);
+  });
+
   it("refuses an altered part, stale cutoff and expired snapshot", async () => {
     const { principal, accountId } = await fixture();
     const api = exporter(principal, [accountId]);
@@ -318,10 +381,12 @@ describe.sequential("Finance balance evidence", () => {
       if (!part || part === "invalidated" || args[2] !== 0) return part;
       return { ...part, tag: "tampered" };
     };
+    const intent = api.recordDisclosure.mock.calls[0]?.[2].intentId;
+    if (!intent) throw new Error("Missing export intent");
     await expect(api.retrieve(principal, first.id, 0)).rejects.toThrow();
     expect(api.recordDisclosure.mock.calls.at(-1)?.[2]).toMatchObject({
       outcome: "failed",
-      intentId: first.id,
+      intentId: intent,
       cutoff: new Date(first.cutoff),
       fields: [],
       recordIds: [],
@@ -329,7 +394,7 @@ describe.sequential("Finance balance evidence", () => {
     const attempts = await database.db
       .select()
       .from(auditEvents)
-      .where(eq(auditEvents.requestId, first.id));
+      .where(eq(auditEvents.requestId, intent));
     const failures = attempts.filter((row) => row.after?.outcome === "failed");
     expect(failures).toHaveLength(1);
     expect(failures[0]?.after).toEqual({

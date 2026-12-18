@@ -152,6 +152,18 @@ function storageKey(principal: Principal, id: string) {
   ]);
 }
 
+// The external UUID is a retry key scoped to one actor. Activity groups on the
+// intent alone, so use a distinct namespace from the encrypted storage key.
+function receiptIntent(principal: Principal, id: string) {
+  return digest([
+    "finance.balance.export.intent.v1",
+    principal.userId,
+    principal.actorType,
+    principal.actorId,
+    id,
+  ]);
+}
+
 type Access = {
   tx: Tx;
   key: string;
@@ -182,7 +194,7 @@ export function createBalanceExport({
     principal: Principal,
     id: string,
     operation: "create" | "retrieve",
-    work: (context: Access) => Promise<T | "failed" | "missing">,
+    work: (context: Access) => Promise<T | "failed" | "missing" | "denied">,
   ) {
     z.uuid().parse(id);
     const key = storageKey(principal, id);
@@ -200,7 +212,9 @@ export function createBalanceExport({
           await recordDisclosure(tx, principal, {
             ...base,
             // Only a verified, authorized manifest may link a failed part to the original intent.
-            ...(reason === "failed" && verified ? { intentId: verified.id } : {}),
+            ...(reason === "failed" && verified
+              ? { intentId: receiptIntent(principal, verified.id) }
+              : {}),
             cutoff: verified ? new Date(verified.cutoff) : grant.cutoff,
             outcome: reason === "failed" ? "failed" : "denied",
             recordIds: [],
@@ -233,7 +247,7 @@ export function createBalanceExport({
             const resultDigest = digest(records);
             await recordDisclosure(tx, principal, {
               ...base,
-              intentId: id,
+              intentId: receiptIntent(principal, id),
               cutoff,
               outcome: "allowed",
               resultDigest,
@@ -265,7 +279,7 @@ export function createBalanceExport({
           if (manifest) {
             await recordDisclosure(tx, principal, {
               operation: "finance.balance.export.resume",
-              intentId: id,
+              intentId: receiptIntent(principal, id),
               scopeRevision: grant.scopeRevision,
               cutoff: new Date(manifest.cutoff),
               outcome: "allowed",
@@ -326,6 +340,8 @@ export function createBalanceExport({
           if (!part || part === "invalidated") return "failed";
           const records = unseal<Records>(part, encryptionKey);
           if (!records || digest(records) !== descriptor.sha256) return "failed";
+          // Fetching and validating a part may outlive its authorized lifetime.
+          if (Date.parse(manifest.expiresAt) <= now().getTime()) return "denied";
           await record(records, new Date(manifest.cutoff));
           return {
             cutoff: manifest.cutoff,

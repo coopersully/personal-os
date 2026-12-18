@@ -2382,38 +2382,61 @@ describe.sequential("Finance maintenance service", () => {
     expect(deps.budget.evaluateMaintenance).toHaveBeenCalledTimes(1);
   });
 
-  it("uses reconciled gaps when the owner answers after the missing-facts read", async () => {
-    const ownerId = await createUser("Owner answers during preflight");
-    const workspace = createWorkspaceMaintenanceService({ db: database.db, now: () => now });
-    const deps = personFactDeps();
-    const questions = createFinancePersonFactQuestions({ db: database.db, now: () => now });
-    const facts = createFinancePersonFactsService({ db: database.db, now: () => now, questions });
-    let answered = false;
-    const service = createFinanceMaintenanceService({
-      ...deps,
-      maintenance: workspace,
-      now: () => now,
-      status: { getFinanceStatus: async () => status() },
-      position: { ...deps.position, readMissingPersonFacts: async () => ["commitments"] },
-      personFactQuestions: {
-        raise: async (userId, missing) => {
-          if (!answered) {
-            answered = true;
-            await facts.set(
-              { actorId: ownerId, actorType: "user", scopes: new Set(), userId: ownerId },
-              { facts: [{ fact: "commitments", amountCents: 0, expectedRevision: null }] },
-            );
-          }
-          return questions.raise(userId, missing);
+  it.each(["preflight", "projection"])(
+    "uses reconciled gaps when the owner answers after the %s read",
+    async (stage) => {
+      const ownerId = await createUser("Owner answers during preflight");
+      const workspace = createWorkspaceMaintenanceService({ db: database.db, now: () => now });
+      const deps = personFactDeps();
+      const questions = createFinancePersonFactQuestions({ db: database.db, now: () => now });
+      const facts = createFinancePersonFactsService({ db: database.db, now: () => now, questions });
+      let answered = false;
+      deps.position.readPosition.mockImplementation(async (_userId, scope) => {
+        const evidence = positionEvidence({ ...scope, accountIds: scope.accountIds ?? [] });
+        if (stage === "projection" && !answered)
+          evidence.committed = {
+            ...evidence.committed,
+            cents: null,
+            quality: "unavailable",
+            reasons: ["missing_commitments"],
+          };
+        return evidence;
+      });
+      const service = createFinanceMaintenanceService({
+        ...deps,
+        finances: operations({
+          projectMaintenanceCandidateQuestionsForUser: async () => ({ created: 0, total: 0 }),
+        }),
+        maintenance: workspace,
+        now: () => now,
+        status: { getFinanceStatus: async () => status() },
+        position: {
+          ...deps.position,
+          readMissingPersonFacts: async () => (stage === "preflight" ? ["commitments"] : []),
         },
-      },
-    });
-    const first = await service.startOrResume(ownerId, { type: "all_outstanding" });
-    const settled = await completeQuestionRun(service, workspace, first.id);
-    expect(settled?.status).toBe("completed");
-    expect(deps.position.readPosition).toHaveBeenCalled();
-    expect(settled?.settledResult).not.toMatchObject({ recovery: "needs_person_facts" });
-  });
+        personFactQuestions: {
+          raise: async (userId, missing) => {
+            if (
+              !answered &&
+              (stage === "preflight" || deps.position.readPosition.mock.calls.length > 0)
+            ) {
+              answered = true;
+              await facts.set(
+                { actorId: ownerId, actorType: "user", scopes: new Set(), userId: ownerId },
+                { facts: [{ fact: "commitments", amountCents: 0, expectedRevision: null }] },
+              );
+            }
+            return questions.raise(userId, missing);
+          },
+        },
+      });
+      const first = await service.startOrResume(ownerId, { type: "all_outstanding" });
+      const settled = await completeQuestionRun(service, workspace, first.id);
+      expect(settled?.status).toBe("completed");
+      expect(deps.position.readPosition).toHaveBeenCalled();
+      expect(settled?.settledResult).not.toMatchObject({ recovery: "needs_person_facts" });
+    },
+  );
 
   it("completes upkeep on inferred owner-only facts and keeps one confirm question per fact", async () => {
     const ownerId = await createUser("Inferred owner facts");
@@ -2539,11 +2562,11 @@ describe.sequential("Finance maintenance service", () => {
         {
           amountCents: 100_000,
           fact: "commitments",
-          expectedRevision: facts.facts[0]!.revision,
+          expectedRevision: facts.facts[0]?.revision ?? null,
         },
         {
           amountCents: 50_000,
-          expectedRevision: facts.facts[1]!.revision,
+          expectedRevision: facts.facts[1]?.revision ?? null,
           fact: "protection_policy",
         },
       ],

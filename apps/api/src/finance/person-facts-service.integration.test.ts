@@ -308,23 +308,21 @@ describe.sequential("Finance person facts", () => {
         status: "active",
       },
     ]);
-    await database.db
-      .insert(financeRecurringObligations)
-      .values({
-        userId,
-        accountId,
-        sourceCurrencyCode: null,
-        merchant: "Bill",
-        displayName: "Bill",
-        kind: "bill",
-        cadence: "monthly",
-        expectedAmount: 5000,
-        amountTolerance: 0,
-        nextExpectedDate: "2026-12-18",
-        confidence: 9000,
-        source: "user",
-        status: "active",
-      });
+    await database.db.insert(financeRecurringObligations).values({
+      userId,
+      accountId,
+      sourceCurrencyCode: null,
+      merchant: "Bill",
+      displayName: "Bill",
+      kind: "bill",
+      cadence: "monthly",
+      expectedAmount: 5000,
+      amountTolerance: 0,
+      nextExpectedDate: "2026-12-18",
+      confidence: 9000,
+      source: "user",
+      status: "active",
+    });
     const { facts } = services();
     await facts.inferMissing(userId);
     expect((await facts.read(userId)).facts[0]).toMatchObject({ amountCents: 161000 });

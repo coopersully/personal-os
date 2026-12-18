@@ -10,9 +10,13 @@ self.addEventListener("activate", (event) => {
           if (name.startsWith("workbox-")) await caches.delete(name);
         }
       } catch {
-        // A storage failure must not strand this registration.
+        console.warn("nohmi Workbox cache cleanup failed. Continuing retirement.");
       }
-      await self.registration.unregister();
+      try {
+        await self.registration.unregister();
+      } catch {
+        throw new Error("nohmi service worker unregistration failed.");
+      }
     })(),
   );
 });

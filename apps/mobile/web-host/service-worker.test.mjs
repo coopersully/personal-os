@@ -335,11 +335,12 @@ function registration({
   active,
   readyState = "complete",
   tauri = false,
-  failRetire = false,
+  fail,
   pending,
   installing,
 }) {
   const events = [];
+  const warnings = [];
   const waiting = [];
   const worker = (path, state) => path && { scriptURL: `https://nohmi.test${path}`, state };
   const current = {
@@ -350,25 +351,27 @@ function registration({
   const serviceWorker = {
     getRegistration: async (scope) => {
       events.push(`getRegistration ${scope}`);
+      if (fail === "lookup") throw new TypeError("private scope");
       return active || pending || installing ? current : undefined;
     },
     register: async (url) => {
       events.push(`register ${url}`);
+      if (fail === url) throw new TypeError("private worker URL");
       if (url !== "/sw.js") return current;
-      if (failRetire) throw new TypeError("bad script MIME type");
       return { installing: worker(url, "redundant") };
     },
   };
   const window = { addEventListener: (type, listener) => waiting.push([type, listener]) };
   if (tauri) window.__TAURI_INTERNALS__ = {};
   runInNewContext(registerScript, {
+    console: { warn: (...args) => warnings.push(args) },
     document: { readyState },
     navigator: { serviceWorker },
     window,
     URL,
   });
   const settle = () => new Promise((done) => setImmediate(done));
-  return { events, settle, waiting };
+  return { events, settle, waiting, warnings };
 }
 
 test("the page registers the Expo worker only after load", async () => {
@@ -389,12 +392,28 @@ test("the page registers the Expo worker only after load", async () => {
   assert.deepEqual(desktop.events, [], "never inside the desktop webview");
 });
 
-test("a failed or redundant retirement never switches the registration to Expo", async () => {
-  for (const failRetire of [false, true]) {
-    const page = registration({ active: "/sw.js", pending: "/expo-sw.js", failRetire });
+test("lookup and registration failures report a fixed warning without changing workers", async () => {
+  for (const [fail, operation] of [
+    ["lookup", "registration lookup"],
+    ["/sw.js", "Vite retirement"],
+    ["/expo-sw.js", "Expo registration"],
+  ]) {
+    const page = registration({ active: fail === "/expo-sw.js" ? null : "/sw.js", fail });
     await page.settle();
-    assert.deepEqual(page.events, ["getRegistration /", "register /sw.js"]);
+    assert.deepEqual(
+      page.events,
+      fail === "lookup" ? ["getRegistration /"] : ["getRegistration /", `register ${fail}`],
+    );
+    assert.deepEqual(page.warnings, [
+      [`nohmi service worker ${operation} failed. Retrying on the next load.`],
+    ]);
   }
+});
+
+test("a redundant retirement never switches the registration to Expo", async () => {
+  const page = registration({ active: "/sw.js", pending: "/expo-sw.js" });
+  await page.settle();
+  assert.deepEqual(page.events, ["getRegistration /", "register /sw.js"]);
 });
 
 test("a pending retirement stays in place until the last controlled tab closes", async () => {
@@ -402,10 +421,12 @@ test("a pending retirement stays in place until the last controlled tab closes",
     const page = registration({ active: "/sw.js", ...state });
     await page.settle();
     assert.deepEqual(page.events, ["getRegistration /"]);
+    assert.deepEqual(page.warnings, []);
   }
 });
 
-function retiringHarness({ cacheNames, failCacheKeys = false }) {
+function retiringHarness({ cacheNames, fail }) {
+  const warnings = [];
   const stores = new Set(cacheNames);
   const events = [];
   const listeners = {};
@@ -414,7 +435,12 @@ function retiringHarness({ cacheNames, failCacheKeys = false }) {
       listeners[type] = listener;
     },
     skipWaiting: async () => events.push("skipWaiting"),
-    registration: { unregister: async () => events.push("unregister") },
+    registration: {
+      unregister: async () => {
+        events.push("unregister");
+        if (fail === "unregister") throw new Error("private registration URL");
+      },
+    },
     clients: {
       claim: async () => events.push("claim"),
       matchAll: async (options) => {
@@ -424,13 +450,15 @@ function retiringHarness({ cacheNames, failCacheKeys = false }) {
     },
   };
   const context = {
+    console: { warn: (...args) => warnings.push(args) },
     self,
     caches: {
       keys: async () => {
-        if (failCacheKeys) throw new Error("storage unavailable");
+        if (fail === "keys") throw new Error("private storage URL");
         return [...stores];
       },
       delete: async (name) => {
+        if (fail === "delete") throw new Error(name);
         events.push(`delete ${name}`);
         return stores.delete(name);
       },
@@ -442,7 +470,7 @@ function retiringHarness({ cacheNames, failCacheKeys = false }) {
     listeners[type]({ waitUntil: (promise) => (done = promise) });
     await done;
   };
-  return { events, lifecycle, listeners, stores };
+  return { events, lifecycle, listeners, stores, warnings };
 }
 
 test("retirement waits for all clients and cleans only Workbox caches on activation", async () => {
@@ -465,11 +493,20 @@ test("retirement waits for all clients and cleans only Workbox caches on activat
   assert.deepEqual([...harness.stores], ["nohmi-expo-shell-current", "nohmi-mail-outbox"]);
 });
 
-test("a storage failure still retires the Vite registration", async () => {
-  const harness = retiringHarness({
-    cacheNames: ["workbox-precache-v2-https://nohmi.test/"],
-    failCacheKeys: true,
+test("a storage failure reports no cache details and still retires the Vite registration", async () => {
+  for (const fail of ["keys", "delete"]) {
+    const harness = retiringHarness({ cacheNames: ["workbox-private-name"], fail });
+    await harness.lifecycle("activate");
+    assert.deepEqual(harness.events, ["unregister"]);
+    assert.deepEqual(harness.warnings, [
+      ["nohmi Workbox cache cleanup failed. Continuing retirement."],
+    ]);
+  }
+});
+
+test("a failed unregister rejects activation without exposing the registration URL", async () => {
+  const harness = retiringHarness({ cacheNames: [], fail: "unregister" });
+  await assert.rejects(harness.lifecycle("activate"), {
+    message: "nohmi service worker unregistration failed.",
   });
-  await harness.lifecycle("activate");
-  assert.deepEqual(harness.events, ["unregister"]);
 });

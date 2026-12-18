@@ -6,17 +6,24 @@
   const container = navigator.serviceWorker;
   const isVite = (worker) => worker && new URL(worker.scriptURL).pathname === "/sw.js";
   async function register() {
-    const current = await container.getRegistration("/");
-    if (isVite(current?.installing) || isVite(current?.waiting)) return;
-    if (isVite(current?.active)) {
-      // Replace even a waiting /expo-sw.js from an earlier handoff. The retiring
-      // worker unregisters after controlled tabs close. A later visit installs Expo.
-      if (current.active.state === "activated") await container.register("/sw.js");
-      return;
+    let operation = "registration lookup";
+    try {
+      const current = await container.getRegistration("/");
+      if (isVite(current?.installing) || isVite(current?.waiting)) return;
+      if (isVite(current?.active)) {
+        // Replace even a waiting /expo-sw.js from an earlier handoff. The retiring
+        // worker unregisters after controlled tabs close. A later visit installs Expo.
+        operation = "Vite retirement";
+        if (current.active.state === "activated") await container.register("/sw.js");
+        return;
+      }
+      operation = "Expo registration";
+      await container.register("/expo-sw.js");
+    } catch {
+      // Browser exceptions can contain the page or worker URL.
+      console.warn(`nohmi service worker ${operation} failed. Retrying on the next load.`);
     }
-    await container.register("/expo-sw.js");
   }
-  const start = () => register().catch(() => {});
-  if (document.readyState === "complete") start();
-  else window.addEventListener("load", start, { once: true });
+  if (document.readyState === "complete") void register();
+  else window.addEventListener("load", register, { once: true });
 })();

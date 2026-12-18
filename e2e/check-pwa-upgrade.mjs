@@ -1,7 +1,7 @@
 // Upgrade rehearsal for the Vite PWA → Expo export cutover, in Chromium, on fixture builds (no
 // Vite build or Expo export needed). An installed tab runs a Workbox-style `/sw.js` that answers
-// every navigation from its cached shell, then the host starts serving the Expo export with the
-// production nginx fallback (`try_files $uri $uri/ /index.html`). Run: `node e2e/check-pwa-upgrade.mjs`.
+// app navigations from its cached shell. The fixture host models the nginx missing-worker
+// response and a legacy HTML fallback. Run: `node e2e/check-pwa-upgrade.mjs`.
 import assert from "node:assert/strict";
 import { createReadStream } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
@@ -86,6 +86,7 @@ await addExportPwa(expoRoot);
 let serving = viteRoot;
 let hideRetiringWorker = false;
 const failOnce = new Set();
+let legacyWorkerHtml = false;
 const saves = [];
 const held = Promise.withResolvers();
 const mime = {
@@ -119,8 +120,14 @@ const server = createServer(async (request, response) => {
     return;
   }
   const missing = !(await stat(file).catch(() => null))?.isFile();
-  // nginx today: every miss, extension or not, falls back to the shell with status 200.
-  if (missing || (hideRetiringWorker && path === "/sw.js")) file = join(serving, "index.html");
+  if (missing || (hideRetiringWorker && path === "/sw.js")) {
+    // deploy/nginx.conf returns 404 for a missing asset, including /sw.js.
+    if (extname(path) && !(legacyWorkerHtml && path === "/sw.js")) {
+      response.writeHead(404, { "Cache-Control": "no-cache" }).end();
+      return;
+    }
+    file = join(serving, "index.html");
+  }
   response.writeHead(200, {
     "Content-Type": mime[extname(file)] ?? "application/octet-stream",
     "Cache-Control": "no-cache",
@@ -206,11 +213,10 @@ try {
     await (await caches.open("nohmi-mail-outbox")).put("/outbox/1", new Response("queued"));
   });
 
-  // 2. Control: an Expo deploy without the retiring worker leaves the tab on the Vite shell,
-  // because the shell fallback answers /sw.js with HTML and the worker update fails.
+  // 2. Both the current 404 and a legacy HTML response prevent the browser
+  // from installing a missing retiring worker. The old shell remains available.
   serving = expoRoot;
   hideRetiringWorker = true;
-  await page.reload();
   const updateRejected = () =>
     page.evaluate(async () => {
       const registration = await navigator.serviceWorker.getRegistration("/");
@@ -219,13 +225,17 @@ try {
         () => true,
       );
     });
-  assert.equal(await updateRejected(), true);
-  assert.equal(
-    await page.evaluate(shell),
-    "vite",
-    "control: the old shell is stuck without /sw.js",
-  );
-  assert.match(await page.evaluate(controller), /\/sw\.js$/);
+  for (const status of [404, 200]) {
+    legacyWorkerHtml = status === 200;
+    const response = await context.request.get(`${origin}/sw.js`);
+    assert.equal(response.status(), status);
+    if (legacyWorkerHtml) assert.equal(response.headers()["content-type"], "text/html");
+    await page.reload();
+    assert.equal(await updateRejected(), true);
+    assert.equal(await page.evaluate(shell), "vite");
+    assert.match(await page.evaluate(controller), /\/sw\.js$/);
+  }
+  legacyWorkerHtml = false;
   hideRetiringWorker = false;
 
   // 3. Interrupted handoff: the retiring worker's download fails once. The tab keeps the
@@ -337,6 +347,8 @@ try {
       return register(url, options);
     };
   });
+  // Synthetic Expo document on a path the Vite worker passes through.
+  // The real /about is generated static HTML and does not run this fixture.
   await publicTab.goto(`${origin}/about`);
   assert.equal(await publicTab.evaluate(shell), "expo");
   await publicTab.evaluate(() => navigator.serviceWorker.register("/expo-sw.js"));

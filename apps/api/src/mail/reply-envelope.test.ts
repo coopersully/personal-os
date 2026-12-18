@@ -1,5 +1,12 @@
+import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { prepareReplyEnvelope, type ReplyEnvelopeInput } from "./reply-envelope.js";
+import {
+  confirmReplyEnvelope,
+  prepareReplyEnvelope,
+  type ReplyApprovalPort,
+  type ReplyApprovalRecord,
+  type ReplyEnvelopeInput,
+} from "./reply-envelope.js";
 
 const fixture = (): ReplyEnvelopeInput => ({
   id: "confirmation",
@@ -53,6 +60,56 @@ const fixture = (): ReplyEnvelopeInput => ({
   expiresAt: 200,
 });
 
+function approval(current: ReplyEnvelopeInput) {
+  const preview = prepareReplyEnvelope(current);
+  if (preview.state !== "review") throw new Error("Missing review fixture");
+  const claimId = randomUUID();
+  let record: ReplyApprovalRecord | null = {
+    claimId,
+    ownerId: "owner",
+    sessionId: "session",
+    reviewHash: preview.reviewHash,
+    consumed: false,
+  };
+  let tail = Promise.resolve();
+  const port: ReplyApprovalPort = {
+    consume<T>(
+      _owner: string,
+      _claim: string,
+      operation: (
+        record: ReplyApprovalRecord | null,
+        current: ReplyEnvelopeInput | null,
+      ) => { record: ReplyApprovalRecord | null; result: T },
+    ): Promise<T> {
+      const serverTime = current.now;
+      const run = tail.then(() => {
+        const next = operation(record, { ...current, now: serverTime });
+        record = next.record;
+        return next.result;
+      });
+      tail = run.then(
+        () => undefined,
+        () => undefined,
+      );
+      return run;
+    },
+  };
+  return {
+    claimId,
+    port,
+    preview,
+    current,
+    confirm: (
+      kind: "human_session" | "agent" = "human_session",
+      ownerId = "owner",
+      sessionId = "session",
+    ) => confirmReplyEnvelope(port, { claimId, principal: { kind, ownerId, sessionId } }),
+    get record() {
+      return record;
+    },
+  };
+}
+
 describe("reply envelope preparation", () => {
   it("preserves Reply-To and visible Cc, deduplicates all personal aliases, and ignores parent Bcc", () => {
     const input = fixture();
@@ -84,75 +141,71 @@ describe("reply envelope preparation", () => {
     });
   });
 
-  it("preserves edited envelope and requires exact consent including body and added outside recipients", () => {
+  it("requires an authenticated human claim over exact edited content and outside recipients", async () => {
     const input = fixture();
-    input.edited = {
-      to: ["outside@example.net"],
-      cc: ["cc@example.com"],
-      bcc: ["private@example.net"],
-    };
-    const review = prepareReplyEnvelope(input);
-    if (!("reviewHash" in review)) throw new Error("No review");
-    expect(review.outsideRecipients).toEqual(["outside@example.net", "private@example.net"]);
-    expect(prepareReplyEnvelope({ ...input, consentHash: review.reviewHash }).state).toBe(
-      "confirmed",
-    );
-    input.draft.bodyText = "Changed";
-    expect(prepareReplyEnvelope({ ...input, consentHash: review.reviewHash }).state).toBe("review");
-    expect(prepareReplyEnvelope({ ...input, consentHash: "other" }).state).toBe("review");
+    input.edited = { to: ["outside@example.net"], cc: [], bcc: ["private@example.net"] };
+    const a = approval(input);
+    expect(a.preview.outsideRecipients).toEqual(["outside@example.net", "private@example.net"]);
+    expect(await a.confirm("agent")).toEqual({ state: "unavailable" });
+    expect(await a.confirm("human_session", "other")).toEqual({ state: "unavailable" });
+    expect(await a.confirm("human_session", "owner", "other-session")).toEqual({
+      state: "unavailable",
+    });
+    expect(await a.confirm()).toMatchObject({ state: "confirmed" });
+    expect(await a.confirm()).toEqual({ state: "unavailable" });
+    const stale = approval(fixture());
+    stale.current.draft.bodyText = "Changed";
+    expect(await stale.confirm()).toMatchObject({ state: "held", reason: "stale_review" });
+    stale.current.draft.bodyText = "Body";
+    expect(await stale.confirm()).toEqual({ state: "unavailable" });
   });
 
-  it("keeps review consent stable as server time advances without shifting hold or expiry", () => {
+  it("preserves scheduled terms after review and consumes the opaque claim once", async () => {
     const input = fixture();
     input.timing = { kind: "scheduled", holdUntil: 150 };
-    const review = prepareReplyEnvelope(input);
-    if (review.state !== "review") throw new Error("Missing preview");
-    const confirmed = prepareReplyEnvelope({ ...input, now: 120, consentHash: review.reviewHash });
-    expect(confirmed.state).toBe("confirmed");
-    if (confirmed.state !== "confirmed") throw new Error("Missing confirmation");
-    expect(confirmed.confirmation).toMatchObject({
-      confirmedAt: 120,
-      holdUntil: 150,
-      expiresAt: 200,
+    const a = approval(input);
+    input.now = 120;
+    expect(await a.confirm()).toMatchObject({
+      state: "confirmed",
+      confirmation: { confirmedAt: 120, holdUntil: 150, expiresAt: 200 },
     });
-    expect(
-      prepareReplyEnvelope({ ...input, now: 151, consentHash: review.reviewHash }),
-    ).toMatchObject({ state: "held", reason: "expired" });
-    expect(
-      prepareReplyEnvelope({
-        ...input,
-        timing: { kind: "scheduled", holdUntil: 160 },
-        consentHash: review.reviewHash,
-      }).state,
-    ).toBe("review");
-    expect(prepareReplyEnvelope({ ...input, now: 201, consentHash: review.reviewHash }).state).toBe(
-      "held",
-    );
+    const elapsed = fixture();
+    elapsed.timing = { kind: "scheduled", holdUntil: 150 };
+    const late = approval(elapsed);
+    elapsed.now = 151;
+    expect(await late.confirm()).toMatchObject({ state: "held" });
+    const changed = approval(fixture());
+    changed.current.timing = { kind: "scheduled", holdUntil: 160 };
+    expect(await changed.confirm()).toMatchObject({ state: "held" });
   });
 
-  it("confirms explicit immediate intent after human review but never defaults missing timing", () => {
+  it("allows later immediate confirmation once and never treats a digest or omitted timing as consent", async () => {
     const input = fixture();
-    const preview = prepareReplyEnvelope(input);
-    if (preview.state !== "review") throw new Error("Missing preview");
-    expect(preview.preview.terms).toEqual({
+    const a = approval(input);
+    input.now = 120;
+    const first = a.confirm();
+    input.now = 130;
+    const second = a.confirm();
+    const results = await Promise.all([first, second]);
+    expect(results.filter((result) => result.state === "confirmed")).toHaveLength(1);
+    expect(results.filter((result) => result.state === "unavailable")).toHaveLength(1);
+    expect(a.record?.confirmation).toMatchObject({
       id: "confirmation",
-      timing: { kind: "immediate" },
-      expiresAt: 200,
+      holdUntil: 120,
+      confirmedAt: 120,
     });
-    const approved = prepareReplyEnvelope({ ...input, now: 120, consentHash: preview.reviewHash });
-    expect(approved.state).toBe("confirmed");
-    if (approved.state === "confirmed")
-      expect(approved.confirmation).toMatchObject({
-        confirmedAt: 120,
-        holdUntil: 120,
-        expiresAt: 200,
-      });
-    const { timing: _timing, ...missing } = input;
-    // @ts-expect-error Timing intent is required, including at runtime.
+    expect(
+      prepareReplyEnvelope({ ...fixture(), ...{ consentHash: a.preview.reviewHash } }).state,
+    ).toBe("review");
+    const { timing: _timing, ...missing } = fixture();
+    // @ts-expect-error Explicit timing is required even at runtime.
     expect(prepareReplyEnvelope(missing)).toMatchObject({
       state: "held",
       reason: "missing_timing",
     });
+    const expired = approval(fixture());
+    expired.current.now = 201;
+    expect(await expired.confirm()).toMatchObject({ state: "held" });
   });
 
   it("holds stale parent, unverified Reply-To, revoked aliases and another account without fallback", () => {

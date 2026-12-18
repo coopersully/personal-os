@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mailRecipientInputSchema } from "@personal-os/domain";
 import {
   confirmMailDelivery,
+  type MailDeliveryConfirmation,
   type MailDeliveryDraft,
   type MailSendingEvidence,
 } from "./delivery-confirmation.js";
@@ -40,7 +41,6 @@ export type ReplyEnvelopeInput = {
   now: number;
   timing: { kind: "immediate" } | { kind: "scheduled"; holdUntil: number };
   expiresAt: number;
-  consentHash?: string;
 };
 
 function address(value: string): string {
@@ -48,7 +48,8 @@ function address(value: string): string {
 }
 
 /** Deterministic server preparation only. Re-run with fresh scoped reads and the person's exact
- * review hash to confirm. No provider, draft persistence, picker fallback or dispatch is invoked.
+ * review to issue an owner/session-bound claim. A hash alone never confirms. No provider, draft
+ * persistence, picker fallback or dispatch is invoked.
  * Recipient ordering mirrors the existing Expo reply helpers; authority checks live here.
  */
 export function prepareReplyEnvelope(input: ReplyEnvelopeInput) {
@@ -131,13 +132,6 @@ export function prepareReplyEnvelope(input: ReplyEnvelopeInput) {
         ]),
       )
       .digest("hex");
-    if (input.consentHash === reviewHash)
-      return {
-        state: "confirmed" as const,
-        confirmation: candidate.confirmation,
-        reviewHash,
-        outsideRecipients,
-      };
     return {
       state: "review" as const,
       reviewHash,
@@ -154,4 +148,79 @@ export function prepareReplyEnvelope(input: ReplyEnvelopeInput) {
   } catch {
     return held("invalid_recipient");
   }
+}
+
+export type ReplyApprovalRecord = {
+  claimId: string;
+  ownerId: string;
+  sessionId: string;
+  reviewHash: string;
+  consumed: boolean;
+  confirmation?: MailDeliveryConfirmation;
+};
+
+export type ReplyApprovalResult =
+  | { state: "confirmed"; confirmation: MailDeliveryConfirmation }
+  | { state: "unavailable" }
+  | { state: "held"; reason: string };
+
+/** Only an authenticated HTTP human-session adapter may supply this principal. It must issue
+ * an opaque claim bound to the reviewed digest/owner/session and atomically load fresh evidence.
+ * Neither a digest nor a client-supplied principal is authorization. No agent adapter is eligible.
+ */
+export type ReplyApprovalPort = {
+  consume<T>(
+    ownerId: string,
+    claimId: string,
+    operation: (
+      record: ReplyApprovalRecord | null,
+      current: ReplyEnvelopeInput | null,
+    ) => { record: ReplyApprovalRecord | null; result: T },
+  ): Promise<T>;
+};
+
+export function confirmReplyEnvelope(
+  port: ReplyApprovalPort,
+  input: {
+    principal: { kind: "human_session" | "agent"; ownerId: string; sessionId: string };
+    claimId: string;
+  },
+): Promise<ReplyApprovalResult> {
+  if (input.principal.kind !== "human_session") return Promise.resolve({ state: "unavailable" });
+  return port.consume<ReplyApprovalResult>(
+    input.principal.ownerId,
+    input.claimId,
+    (record, current) => {
+      if (
+        !record ||
+        record.consumed ||
+        record.ownerId !== input.principal.ownerId ||
+        record.sessionId !== input.principal.sessionId ||
+        record.claimId !== input.claimId
+      )
+        return { record, result: { state: "unavailable" } };
+      const consumed = { ...record, consumed: true };
+      if (!current || current.draft.ownerId !== record.ownerId)
+        return { record: consumed, result: { state: "held", reason: "stale_review" } };
+      const review = prepareReplyEnvelope(current);
+      if (review.state !== "review" || review.reviewHash !== record.reviewHash)
+        return { record: consumed, result: { state: "held", reason: "stale_review" } };
+      const snapshot = review.preview.snapshot;
+      const result = confirmMailDelivery({
+        id: current.id,
+        identity: current.identity,
+        draft: { ...current.draft, to: snapshot.to, cc: snapshot.cc, bcc: snapshot.bcc },
+        now: current.now,
+        holdUntil: current.timing.kind === "immediate" ? current.now : current.timing.holdUntil,
+        expiresAt: current.expiresAt,
+      });
+      return {
+        record:
+          result.state === "confirmed"
+            ? { ...consumed, confirmation: result.confirmation }
+            : consumed,
+        result,
+      };
+    },
+  );
 }

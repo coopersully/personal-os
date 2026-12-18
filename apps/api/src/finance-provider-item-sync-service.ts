@@ -1774,8 +1774,11 @@ export function createFinanceProviderItemSyncService(options: Options) {
       };
       const candidates: string[] = [];
       const marked: string[] = [];
+      // Without a configured provider no scheduled sync can succeed. Making Items due would only
+      // turn healthy connections into failed, retrying ones, so leave their schedule untouched.
+      const providerConfigured = options.plaid !== undefined;
       for (const item of items) {
-        if (item.recovery !== null) counts.unavailable += 1;
+        if (!providerConfigured || item.recovery !== null) counts.unavailable += 1;
         else if (item.activeClaim) counts.inFlight += 1;
         else if (item.nextSyncAt !== null && item.nextSyncAt <= at) counts.alreadyDue += 1;
         else if (
@@ -1789,7 +1792,7 @@ export function createFinanceProviderItemSyncService(options: Options) {
           continue;
         }
         // Only a webhook carries news a running or retrying sync may have missed.
-        if (source === "webhook") marked.push(item.id);
+        if (source === "webhook" && providerConfigured) marked.push(item.id);
       }
       if (candidates.length > 0) {
         await tx

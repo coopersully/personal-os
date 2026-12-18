@@ -120,7 +120,7 @@ describe.sequential("Finance fast sync requests", () => {
   }
 
   function service(
-    provider: PlaidConnector = plaid(),
+    provider: PlaidConnector | null = plaid(),
     log?: (entry: RequestLog) => void,
     beforeClaim?: () => Promise<void>,
   ) {
@@ -130,7 +130,7 @@ describe.sequential("Finance fast sync requests", () => {
       encryptionKey: key,
       ...(log ? { log } : {}),
       now: () => now,
-      plaid: provider,
+      ...(provider ? { plaid: provider } : {}),
       prepareTransaction: async (remote) => ({
         category: null,
         categoryConfidence: null,
@@ -433,6 +433,33 @@ describe.sequential("Finance fast sync requests", () => {
       alreadyDue: 3,
       requested: 0,
     });
+  });
+
+  it("leaves every schedule untouched when no provider is configured", async () => {
+    await database.db.update(financeProviderItems).set({ nextSyncAt: null });
+    const stale = await fixture({ lastSyncedAt: new Date(now.getTime() - 60 * 60_000) });
+    const never = await fixture({ lastSyncedAt: null, nextSyncAt: null, userId: stale.userId });
+    const subject = service(null);
+
+    await expect(subject.requestSyncForUser(stale.userId)).resolves.toEqual({
+      alreadyDue: 0,
+      fresh: 0,
+      inFlight: 0,
+      requested: 0,
+      unavailable: 2,
+    });
+    await expect(subject.requestSyncForProviderItem(stale.providerItemId)).resolves.toMatchObject({
+      requested: 0,
+      unavailable: 1,
+    });
+    for (const id of [stale.item.id, never.item.id]) {
+      const row = await item(id);
+      expect(row.syncRequestedAt).toBeNull();
+      expect(row.syncState).toBe("current");
+    }
+    expect((await item(stale.item.id)).nextSyncAt).toEqual(later);
+    expect((await item(never.item.id)).nextSyncAt).toBeNull();
+    await expect(subject.syncDueItems()).resolves.toMatchObject({ attempted: 0 });
   });
 
   it("registers the configured webhook once per Item and never fails a sync over it", async () => {

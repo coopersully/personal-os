@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { ApiClientError } from "@personal-os/api-client";
 import type { Calendar, CalendarEvent } from "@personal-os/domain";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -177,6 +177,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  onlineManager.setOnline(true);
   vi.useRealTimers();
 });
 
@@ -611,5 +612,21 @@ it("keeps hybrid event detail available when directions cannot open", async () =
     expect(h.error).toHaveBeenCalledWith("Couldn’t open directions.", expect.anything()),
   );
   expect(screen.queryByText("Couldn’t open directions.")).toBeNull();
+  expect(screen.getByRole("heading", { name: "Standup" })).toBeVisible();
+});
+
+it("retains location and meeting metadata offline while suppressing handoffs", async () => {
+  h.params = { id: "Standup" };
+  h.api.getEvent.mockResolvedValue({
+    ...standup,
+    location: "Room 4",
+    conferenceUrl: "https://meet.example.test/standup",
+  });
+  mount(<CalendarEventRoute />);
+  await screen.findByRole("button", { name: /Directions/ });
+  act(() => onlineManager.setOnline(false));
+  expect(screen.queryByRole("button", { name: /Directions|Join video call/ })).toBeNull();
+  expect(screen.getByText("Room 4")).toBeVisible();
+  expect(screen.getByText("https://meet.example.test/standup")).toBeVisible();
   expect(screen.getByRole("heading", { name: "Standup" })).toBeVisible();
 });

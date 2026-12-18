@@ -92,7 +92,10 @@ failure. No provider write, guest response or attendance inference is introduced
 Focused verification is pending the shared test slot. Real OS/browser handoff, native layout,
 assistive technology and route availability remain unverified. Counterproposals, private prep,
 travel estimates and the wider P7 acceptance journey remain open; the outcome lead owns integration
-and final acceptance. All P7 outcome boxes above remain open.
+and final acceptance. The event contract does not identify the current person's attendee response;
+a guest's decline cannot establish that the owner declined. Owner-declined filtering remains a
+contract dependency. Offline metadata stays readable while actions are suppressed, including while
+a paused read reconnects. All P7 outcome boxes above remain open.
 
 ## P8 · Calendar upkeep
 

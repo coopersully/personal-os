@@ -93,7 +93,6 @@ export function AttendanceActions({
       {directions && (
         <RecordRow
           title="Directions · Google Maps"
-          subtitle={event.location ?? undefined}
           accessibilityHint="Opens directions to the event location"
           leading={<Icon name="location" color={t.secondary} />}
           onPress={() => void handoff(directions, "directions")}

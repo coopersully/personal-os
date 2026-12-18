@@ -8,7 +8,7 @@ import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import { confirm } from "../tasks/ui";
-import { AttendanceActions, attendanceLinks } from "./attendance";
+import { AttendanceActions } from "./attendance";
 import {
   isNotFound,
   useCalendarEvent,
@@ -184,12 +184,19 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
               .join(" · ")}
             leading={icon("clock")}
           />
-          {!!event.location && !attendanceLinks(event).directions && (
+          {!!event.location && (
             <RecordRow title={event.location} subtitle="Location" leading={icon("location")} />
+          )}
+          {!!event.conferenceUrl && (
+            <RecordRow
+              title={event.conferenceUrl}
+              subtitle="Meeting link"
+              leading={icon("people")}
+            />
           )}
           <AttendanceActions
             event={event}
-            enabled={confirmed && !query.isError && query.fetchStatus !== "paused"}
+            enabled={confirmed && !query.isError && query.fetchStatus === "idle"}
           />
           {!event.conferenceUrl && !!conferenceState && (
             <RecordRow title="Video call" subtitle={conferenceState} leading={icon("people")} />

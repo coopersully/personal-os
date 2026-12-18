@@ -72,7 +72,10 @@ export function TodayView({ calendars }: { calendars: CalendarsById }) {
       now={now}
       calendars={calendars}
       attendanceEnabled={
-        !read.isError && !read.isPlaceholderData && !read.isPaused && read.failureCount === 0
+        !read.isError &&
+        !read.isPlaceholderData &&
+        read.fetchStatus === "idle" &&
+        read.failureCount === 0
       }
     />
   );

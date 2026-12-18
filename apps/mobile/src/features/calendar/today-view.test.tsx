@@ -704,3 +704,75 @@ it("hides cached attendance actions offline and restores them only while online"
   expect(screen.queryByRole("button", { name: /Join video call|Directions/ })).toBeNull();
   expect(screen.getByRole("button", { name: /Weekly 1:1/ })).toBeVisible();
 });
+
+it("retires removed links and keeps a guest decline separate from the owner's attendance", async () => {
+  const today = answer();
+  const next = today.next;
+  if (!next) throw new Error("Missing next event fixture");
+  const hybrid = answer({
+    next: {
+      ...next,
+      occurrence: {
+        ...next.occurrence,
+        event: {
+          ...next.occurrence.event,
+          location: "Room 4",
+          conferenceUrl: "https://meet.example.test/old",
+          attendees: [
+            {
+              email: "guest@example.test",
+              name: "Guest",
+              response: "declined",
+              isOrganizer: false,
+            },
+          ],
+        },
+      },
+    },
+  });
+  h.api.getCalendarToday.mockResolvedValue(hybrid);
+  mount(<CalendarRoute />);
+  await screen.findByRole("button", { name: /Join video call/ });
+  h.api.getCalendarToday.mockResolvedValue(today);
+  await act(async () => {
+    await client.refetchQueries({ queryKey: ["calendar"] });
+  });
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: /Join video call|Directions/ })).toBeNull(),
+  );
+  expect(screen.getByRole("button", { name: /Weekly 1:1/ })).toBeVisible();
+});
+
+it("withholds cached Join while reconnecting until a fresh link arrives", async () => {
+  vi.useRealTimers();
+  vi.useFakeTimers({ now: new Date(answer().generatedAt) });
+  const today = answer();
+  const next = today.next;
+  if (!next) throw new Error("Missing next event fixture");
+  h.api.getCalendarToday.mockResolvedValue(
+    answer({
+      next: {
+        ...next,
+        occurrence: {
+          ...next.occurrence,
+          event: { ...next.occurrence.event, conferenceUrl: "https://meet.example.test/old" },
+        },
+      },
+    }),
+  );
+  mount(<CalendarRoute />);
+  await act(() => vi.advanceTimersByTimeAsync(10));
+  expect(screen.getByRole("button", { name: /Join video call/ })).toBeVisible();
+  const fresh = Promise.withResolvers<CalendarToday>();
+  h.api.getCalendarToday.mockReturnValue(fresh.promise);
+  act(() => onlineManager.setOnline(false));
+  press("Pull to refresh");
+  await act(() => vi.advanceTimersByTimeAsync(10));
+  act(() => onlineManager.setOnline(true));
+  await act(() => vi.advanceTimersByTimeAsync(10));
+  expect(screen.queryByRole("button", { name: /Join video call/ })).toBeNull();
+  expect(screen.getByRole("button", { name: /Weekly 1:1/ })).toBeVisible();
+  fresh.resolve(today);
+  await act(() => vi.advanceTimersByTimeAsync(10));
+  expect(screen.queryByRole("button", { name: /Join video call/ })).toBeNull();
+});

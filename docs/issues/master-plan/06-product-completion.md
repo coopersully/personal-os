@@ -67,6 +67,11 @@
 
 ## F7 · Security and recovery
 
+**Clients and release · synthetic restore.** At `69f0dbde6`, the PostgreSQL restore test
+passed. Replaying erasure and revocations denied stale access. Mail recorded one simulated
+delivery across reconciliation and restart. Repeat with the real I6 journal and I7 staged
+downloads when available. Production-derived rehearsals remain SQL-only.
+
 - [ ] Keep the SQL-only rehearsal. Separately boot an isolated synthetic restore with external dispatch disabled. Replay erasure and grant revocations newer than the snapshot, including a revoked download. Reconcile a lost provider acknowledgement against a simulator. Require denied access and one effect before reopening.
 - [ ] Before moving traffic to nohmi.xyz, verify [domain and host readiness](../../knowledge/operations.md#domain-and-host-readiness). Check public delegation, zone activation, edge certificates, ingress, auth callbacks, cookies, links, webhooks and mail records. Replace the temporary parking redirect and www target during cutover. Test the intended hosts and rollback with existing origins still working.
 - [ ] Compare the installed production controller to the intended revision and verify a real eligible deployment. Check the deployed revision, restore path and post-deploy observations against [operations](../../knowledge/operations.md). Track pinned UI dependencies there until upstream fixes pass compatibility checks.

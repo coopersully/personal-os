@@ -5,6 +5,7 @@ import {
   createDatabaseClient,
   migrateDatabase,
   reminders,
+  users,
   workspaceDecisionDeferrals,
   workspaceScheduleProposals,
 } from "@personal-os/database";
@@ -25,7 +26,10 @@ it("invalidates prior deferrals on answer and rejects an offline deferral after 
   try {
     await migrateDatabase(db, resolve(process.cwd(), "packages/database/migrations"));
     const accounts = qaFixtureAccounts.filter((account) => account.key === "demo-full");
-    await loadQaFixtures(db, { accounts });
+    const start = Date.parse("2026-12-18T15:00:00Z");
+    let clock = start;
+    const now = () => new Date(clock);
+    await loadQaFixtures(db, { accounts, now: now() });
     const userId = accounts[0]?.id;
     if (!userId) throw Error("Missing fixture owner");
     const scopes = new Set<AccessScope>(["calendar:read", "tasks:read"]);
@@ -36,7 +40,7 @@ it("invalidates prior deferrals on answer and rejects an offline deferral after 
       await next();
     });
     app.onError(errorResponse);
-    registerDecisionDeferrals(app, db, () => new Date("2026-12-18T15:00:00Z"));
+    registerDecisionDeferrals(app, db, now);
     const path = "/v1/decisions/deferred";
     const read = async () => (await (await app.request(path)).json()) as DecisionDeferrals;
     const { date } = await read();
@@ -80,6 +84,55 @@ it("invalidates prior deferrals on answer and rejects an offline deferral after 
       expect((await read()).deferred.some((d) => d.id === id)).toBe(false);
       expect((await defer("3")).status).toBe(403);
       scopes.add(`${workspace}:read`);
+      const blockedPut = async (tx: typeof db) => {
+        const response = defer("3");
+        await vi.waitFor(
+          async () => {
+            await tx.execute(sql`SELECT pg_stat_clear_snapshot()`);
+            const blocked = await tx.execute(sql`SELECT 1 FROM pg_stat_activity
+              WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))`);
+            expect(blocked.rows).toHaveLength(1);
+          },
+          { timeout: 5000 },
+        );
+        return { response };
+      };
+      if (workspace === "tasks") {
+        for (const change of ["midnight", "zone"]) {
+          clock = Date.parse("2026-12-19T04:59:59Z");
+          // The stale PUT is already past eligibility and blocked on the saved
+          // row when the other writer commits tomorrow's deferral.
+          const { response } = await db.transaction(async (tx) => {
+            await tx
+              .update(workspaceDecisionDeferrals)
+              .set({ planningDate: "2026-12-19" })
+              .where(
+                and(
+                  eq(workspaceDecisionDeferrals.userId, userId),
+                  eq(workspaceDecisionDeferrals.workspace, workspace),
+                  eq(workspaceDecisionDeferrals.id, id),
+                ),
+              );
+            const blocked = await blockedPut(tx);
+            if (change === "midnight") clock += 1000;
+            else
+              await tx.update(users).set({ planningTimezone: "UTC" }).where(eq(users.id, userId));
+            return blocked;
+          });
+          expect((await response).status, change).toBe(409);
+          expect(await read()).toMatchObject({
+            date: "2026-12-19",
+            deferred: [{ workspace, id, revision: "3" }],
+          });
+          clock = start;
+          if (change === "zone")
+            await db
+              .update(users)
+              .set({ planningTimezone: "America/New_York" })
+              .where(eq(users.id, userId));
+          expect((await defer("3")).status).toBe(200);
+        }
+      }
       // A racing editor can commit a source change with no proposal write. A
       // deferral must wait, read the committed eligibility, and leave revision 3 intact.
       const savedDeferral = () =>
@@ -104,16 +157,7 @@ it("invalidates prior deferrals on answer and rejects an offline deferral after 
       ) => {
         const { response } = await db.transaction(async (tx) => {
           await edit(tx);
-          const response = defer("3");
-          await vi.waitFor(
-            async () => {
-              await tx.execute(sql`SELECT pg_stat_clear_snapshot()`);
-              const blocked = await tx.execute(sql`SELECT 1 FROM pg_stat_activity
-              WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))`);
-              expect(blocked.rows).toHaveLength(1);
-            },
-            { timeout: 5000 },
-          );
+          const { response } = await blockedPut(tx);
           await whileBlocked?.(tx);
           // An owner settling the edit must still be able to lock the proposal last.
           await tx

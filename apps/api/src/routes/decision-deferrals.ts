@@ -86,8 +86,8 @@ async function lockScheduleChoice(
 }
 
 export function registerDecisionDeferrals(app: Hono<AppEnv>, db: Database, now: () => Date) {
-  async function localDate(userId: string) {
-    const owner = await db.query.users.findFirst({
+  async function localDate(userId: string, reader: Database = db) {
+    const owner = await reader.query.users.findFirst({
       where: eq(users.id, userId),
       columns: { planningTimezone: true },
     });
@@ -183,6 +183,10 @@ export function registerDecisionDeferrals(app: Hono<AppEnv>, db: Database, now: 
           ],
           set: { revision: input.revision, planningDate: date },
         });
+      // The upsert itself can wait past local midnight or a time-zone edit.
+      // Re-read after that wait without locking the owner behind the decision.
+      if ((await localDate(userId, tx)) !== date)
+        throw new AppError("conflict", "Your planning day changed.");
     });
     return c.json({ date });
   });

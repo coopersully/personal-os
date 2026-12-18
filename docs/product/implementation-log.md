@@ -3,15 +3,28 @@
 ## 2026-12-17 — Finance balances must reconcile before Safe to spend shows an amount
 
 - Every bank sync records each account's reported balance in the same transaction that projects
-  it (`finance_balance_snapshots`, migration 0234).
+  it (`finance_balance_snapshots`, migration 0235).
 - Safe to spend, the glance and the forecast withhold the amount when a spending account's posted
   transactions do not explain its balance change over the last 35 days (settled days only, one
   cent tolerance). The glance names the account; ledger health lists each account's
   reconciliation and suggests a repair. Too little history does not withhold.
 - Completed Finance maintenance records the day's forecast and scores it against later daily
-  balances once payday has passed (`finance_forecast_predictions`, migration 0235); ledger health
+  balances once payday has passed (`finance_forecast_predictions`, migration 0236); ledger health
   reports the hit rate. Replaces stale draft #533. See the
   [checklist](../issues/finance-balance-reconciliation.md). Not yet released.
+
+## 2026-12-17 — iPhone Tasks checklist widget
+
+[PR #508 — iPhone checklist](https://github.com/coopersully/personal-os/pull/508) adds a small and
+medium Home Screen checklist alongside the other widgets. The personal Tasks workspace supplies
+assigned tasks and reminders. Items due or reserved today appear first, then earlier unfinished
+items. Only tasks due before today say “late”. Medium also shows the nearest upcoming deadline.
+Rows open the item and the header opens Today. The circle checks off the displayed revision.
+
+The widget shows only a count when reading a locked session. A refused session invalidates its
+cache and an incomplete read cannot report a clear day. See the
+[Markdown checklist](../engineering/issues/2026-12-09-tasks-widgets-siri.md) for evidence and
+remaining device checks. Not yet tried on a device.
 
 ## 2026-12-17 — Agents record stated categories without per-call approval
 
@@ -845,7 +858,7 @@ Corrections to the iPhone work in the entry below, on the same branch.
 
 ## Active cards reconciliation on the feature branch
 
-The current baseline uses 0232 and 0233 for card storage and defaults (the branch originally used 0187 and 0188, which main assigned elsewhere). Earlier branch histories below are historical evidence only. The [preview procedure](../issues/pr-345-active-cards.md) completes the archived ledger before adoption.
+The current baseline uses 0233 and 0234 for card storage and defaults (the branch originally used 0187 and 0188, which main assigned elsewhere). Earlier branch histories below are historical evidence only. The [preview procedure](../issues/pr-345-active-cards.md) completes the archived ledger before adoption.
 The daily brief, desktop card inventory and fallback source reads filter shared Tasks by assignment.
 These changes are pending release.
 

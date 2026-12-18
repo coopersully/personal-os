@@ -66,6 +66,8 @@ const names = [
   "Target",
   "Eye",
   "EyeOff",
+  "FloatChat",
+  "DockChat",
 ];
 const directory = resolve(import.meta.dirname, "../assets/navigation");
 await mkdir(directory, { recursive: true });

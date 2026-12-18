@@ -309,6 +309,14 @@ vi.mock("sonner-native", () => ({ toast: h }));
 vi.mock("../../components/app-toaster", () => ({
   AppToaster: () => <div data-testid="editor-feedback" />,
 }));
+// The browser transaction route reads its address through the web renderer.
+vi.mock("@personal-os/web/renderer", () => ({
+  useRendererLocation: () => ({
+    pathname: "/finances/transactions",
+    search: `?${new URLSearchParams(h.params)}`,
+  }),
+  useRendererNavigate: () => h.push,
+}));
 vi.mock("expo-router", () => ({
   router: h,
   useLocalSearchParams: () => h.params,

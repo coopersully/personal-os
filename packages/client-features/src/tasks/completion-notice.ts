@@ -11,9 +11,7 @@ import type { TaskCompletionOutcome } from "./query.js";
 
 /** The shared outcome, a definitive rejection, or a result that arrived for a replaced account. */
 export type TaskCompletionResult =
-  | TaskCompletionOutcome
-  | { kind: "rejected"; error: unknown }
-  | { kind: "abandoned" };
+  TaskCompletionOutcome | { kind: "rejected"; error: unknown } | { kind: "abandoned" };
 
 export type TaskCompletionNoticeAction =
   /** Reopen the exact revision this client completed. Expo offers it for ten seconds. */

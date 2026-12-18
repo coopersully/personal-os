@@ -34,9 +34,11 @@ export const coordinatorHostConfig: WorkspaceAgentHostConfig = {
       channels.push({
         workspace,
         messages: (await workspaceChat(tx, userId, workspace).recent()).map(
-          ({ id, authorKind, text }) => ({
+          ({ id, authorKind, author, answeredBy, text }) => ({
             id,
             authorKind,
+            // Keep who answered so the coordinator reads the same attribution the person sees.
+            ...(author === undefined ? {} : { author, answeredBy: answeredBy ?? null }),
             text: text.slice(0, 500),
             truncated: text.length > 500,
           }),

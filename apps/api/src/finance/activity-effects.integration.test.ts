@@ -7,7 +7,6 @@ import {
   type DatabaseClient,
   financeConversationBatches,
   financeConversationEvidence,
-  financeConversationMessages,
   financeMutationRecords,
   migrateDatabase,
   users,
@@ -18,6 +17,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { eq, sql } from "drizzle-orm";
 import { createAgentAccountService } from "../agent-account-service.js";
 import { createFinanceActivityService } from "./activity-service.js";
+import { insertFinanceChatMessages } from "./chat-messages.js";
 
 /** AUTHORED, NOT RUN: real PostgreSQL projection/source-binding gate, scheduled by the Lead.
  * Core producer atomicity is separately exercised by finance-effect-lineage.integration.test.ts.
@@ -64,15 +64,17 @@ describe.sequential("Finance Activity actual receipt and immutable-source projec
       capturedAt: stamp,
     });
     if (source)
-      await database.db.insert(financeConversationMessages).values({
-        id: messageId,
-        userId: owner,
-        sequence: 9223372036854775807n,
-        authorKind: "user",
-        text: "Immutable exact source",
-        idempotencyKey: randomUUID(),
-        createdAt: stamp,
-      });
+      await insertFinanceChatMessages(database.db, [
+        {
+          id: messageId,
+          userId: owner,
+          sequence: 9223372036854775807n,
+          authorKind: "user",
+          text: "Immutable exact source",
+          idempotencyKey: randomUUID(),
+          createdAt: stamp,
+        },
+      ]);
     const audits = Array.from({ length: count }, () => ({
       id: randomUUID(),
       userId: owner,
@@ -302,16 +304,18 @@ describe.sequential("Finance Activity actual receipt and immutable-source projec
       after: { state: "accepted", operationId, answerId, revision: "2" },
       createdAt: sql`'2026-10-18T10:00:00.000123Z'::timestamptz`,
     });
-    await database.db.insert(financeConversationMessages).values({
-      userId: f.owner,
-      sequence: 1n,
-      authorKind: "user",
-      text: "Human answer retained separately",
-      sourceOperationId: operationId,
-      idempotencyKey: `answer:${operationId}`,
-      recordRefs: [{ kind: "contextual_question", id: questionId }],
-      createdAt: new Date("2026-10-18T10:00:00Z"),
-    });
+    await insertFinanceChatMessages(database.db, [
+      {
+        userId: f.owner,
+        sequence: 1n,
+        authorKind: "user",
+        text: "Human answer retained separately",
+        sourceOperationId: operationId,
+        idempotencyKey: `answer:${operationId}`,
+        recordRefs: [{ kind: "contextual_question", id: questionId }],
+        createdAt: new Date("2026-10-18T10:00:00Z"),
+      },
+    ]);
     await database.db.insert(financeMutationRecords).values({
       userId: f.owner,
       idempotencyKey: operationId,

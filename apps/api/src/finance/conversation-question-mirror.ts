@@ -1,12 +1,9 @@
-import {
-  type Database,
-  financeConversationMessages,
-  financeConversations,
-} from "@personal-os/database";
+import { type Database, financeChatMessages, financeConversations } from "@personal-os/database";
 import { and, eq, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
 import { requireWorkspaceExecution } from "../workspace-execution.js";
+import { insertFinanceChatMessages } from "./chat-messages.js";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 /** New canonical question creation only; never a backfill or an independent queue. */
@@ -30,12 +27,12 @@ export async function mirrorCreatedFinanceQuestion(
   if (!key) throw new AppError("internal_error", "A canonical question identity is required.");
   const [existing] = await tx
     .select()
-    .from(financeConversationMessages)
+    .from(financeChatMessages)
     .where(
       and(
-        eq(financeConversationMessages.userId, principal.userId),
-        eq(financeConversationMessages.authorKind, "agent"),
-        eq(financeConversationMessages.idempotencyKey, key),
+        eq(financeChatMessages.userId, principal.userId),
+        eq(financeChatMessages.authorKind, "agent"),
+        eq(financeChatMessages.idempotencyKey, key),
       ),
     );
   if (existing) {
@@ -56,9 +53,8 @@ export async function mirrorCreatedFinanceQuestion(
     .returning();
   if (!conversation)
     throw new AppError("internal_error", "The canonical question sequence was not allocated.");
-  const [message] = await tx
-    .insert(financeConversationMessages)
-    .values({
+  const [message] = await insertFinanceChatMessages(tx, [
+    {
       userId: principal.userId,
       sequence: conversation.nextSequence,
       authorKind: "agent",
@@ -77,8 +73,8 @@ export async function mirrorCreatedFinanceQuestion(
       ],
       sourceMessageIds: [],
       createdAt: input.createdAt,
-    })
-    .returning();
+    },
+  ]);
   if (!message)
     throw new AppError("internal_error", "The actual Finance question message was not recorded.");
   return message;

@@ -3,11 +3,13 @@ import {
   createDatabaseClient,
   financeAccounts,
   financeBalanceInclusions,
+  financeBalanceSnapshots,
   financeBudgetPlans,
   financeBudgets,
   financeBudgetVersions,
   financeCashBalanceBases,
   financeCategories,
+  financeForecastPredictions,
   financeGlanceVerdicts,
   financeGoals,
   financeIncomeStreams,
@@ -24,6 +26,7 @@ import { eq } from "drizzle-orm";
 import { createFinanceService } from "../finance-service.js";
 import type { Principal } from "../types.js";
 import { createWorkspaceSettingsService } from "../workspace-settings/service.js";
+import { createFinanceForecastScoringService } from "./forecast-scoring-service.js";
 import { createFinanceGlanceService } from "./glance-service.js";
 import {
   qualifyPayday,
@@ -180,6 +183,126 @@ describe.sequential("Finances glance", () => {
     const rentBill = await bill(person.id, account.id, "Rent", rent, "2026-12-08");
     return { person, account, rentBill };
   }
+  it("withholds the amount until posted transactions explain the bank balance", async () => {
+    const { person, account } = await ready();
+    const db = database.db;
+    const budgets = createFinanceService({ db, now });
+    const snapshot = (observedOn: string, balanceCents: number) => ({
+      userId: person.id,
+      accountId: account.id,
+      observedAt: new Date(`${observedOn}T20:00:00Z`),
+      observedOn,
+      balanceCents,
+      currencyCode: "USD",
+    });
+    // The balance fell $100 between two settled days with no transaction to explain it.
+    await db
+      .insert(financeBalanceSnapshots)
+      .values([snapshot("2026-12-01", 260_000), snapshot("2026-12-05", 250_000)]);
+    await expect(service().getFinanceGlance(person.id)).resolves.toMatchObject({
+      state: "cant_tell",
+      reasonCode: "balance_review",
+      reason: "Checking’s balance changed by more than its transactions explain",
+      leftToSpend: null,
+    });
+    await expect(budgets.getForecast(person.id)).resolves.toMatchObject({
+      safeToSpend: null,
+      unavailableReason: "balance_review",
+      unreconciledAccounts: ["Checking"],
+    });
+    const health = await budgets.getLedgerHealth(person.id);
+    expect(health.balanceReconciliation).toEqual([
+      {
+        state: "broken",
+        accountId: account.id,
+        from: "2026-12-01",
+        through: "2026-12-05",
+        gapCents: -10_000,
+      },
+    ]);
+    expect(health.repairSuggestions).toEqual([
+      expect.objectContaining({ accountId: account.id, reason: "balance_mismatch" }),
+    ]);
+    // The bank delivers the charge; the ledger now explains the balance.
+    await db.insert(financeTransactions).values({
+      userId: person.id,
+      accountId: account.id,
+      merchant: "Grocer",
+      amount: 10_000,
+      direction: "expense",
+      providerDirection: "expense",
+      currencyCode: "USD",
+      pending: false,
+      transactionDate: "2026-12-03",
+    });
+    await expect(service().getFinanceGlance(person.id)).resolves.toMatchObject({
+      state: "okay",
+      leftToSpend: { amountCents: 130_000 },
+    });
+    await expect(budgets.getForecast(person.id)).resolves.not.toHaveProperty(
+      "unreconciledAccounts",
+    );
+    expect((await budgets.getLedgerHealth(person.id)).balanceReconciliation).toEqual([
+      { state: "reconciled", accountId: account.id, from: "2026-12-01", through: "2026-12-05" },
+    ]);
+  });
+  it("records a forecast once a day and scores it after payday from later balances", async () => {
+    const { person, account } = await ready();
+    const db = database.db;
+    const scoring = createFinanceForecastScoringService({
+      db,
+      finances: createFinanceService({ db, now }),
+    });
+    await expect(scoring.recordAndScoreFinanceForecasts(person.id, clock)).resolves.toEqual({
+      recorded: true,
+      scored: 0,
+    });
+    await expect(scoring.recordAndScoreFinanceForecasts(person.id, clock)).resolves.toEqual({
+      recorded: false,
+      scored: 0,
+    });
+    const [prediction] = await db
+      .select()
+      .from(financeForecastPredictions)
+      .where(eq(financeForecastPredictions.userId, person.id));
+    expect(prediction).toMatchObject({
+      recordedOn: "2026-12-07",
+      untilDate: "2026-12-11",
+      predictedLowestCents: 130_000,
+      currencyCode: "USD",
+      accounts: [{ accountId: account.id, shareBps: 10_000 }],
+      outcome: null,
+    });
+    await expect(
+      createFinanceService({ db, now }).getLedgerHealth(person.id),
+    ).resolves.toMatchObject({
+      forecastAccuracy: { scored: 0, pending: 1, hitRate: null },
+    });
+    // Daily balances through payday never went below zero.
+    await db.insert(financeBalanceSnapshots).values(
+      ["2026-12-07", "2026-12-08", "2026-12-10", "2026-12-11"].map((observedOn, index) => ({
+        userId: person.id,
+        accountId: account.id,
+        observedAt: new Date(`${observedOn}T20:00:00Z`),
+        observedOn,
+        balanceCents: 250_000 - index * 40_000,
+        currencyCode: "USD",
+      })),
+    );
+    clock = new Date("2026-12-14T16:00:00Z");
+    await scoring.recordAndScoreFinanceForecasts(person.id, clock);
+    const [scored] = await db
+      .select()
+      .from(financeForecastPredictions)
+      .where(eq(financeForecastPredictions.id, required(prediction).id));
+    expect(scored).toMatchObject({ outcome: "hit", actualLowestCents: 130_000 });
+    expect(scored?.scoredAt).toEqual(clock);
+    await expect(
+      createFinanceService({ db, now }).getLedgerHealth(person.id),
+    ).resolves.toMatchObject({
+      forecastAccuracy: { scored: 1, hits: 1, hitRate: 1, unmeasured: 0 },
+    });
+  });
   it("keeps overlapping Today reads available when a bill changes the verdict", async () => {
     const { person, rentBill } = await ready();
     const read = () => service().getFinanceGlance(person.id);
@@ -570,36 +693,37 @@ describe.sequential("Finances glance", () => {
     requestId: "finance-glance-settings",
   });
 
-  it.each([
-    8_200, 9_700,
-  ])("withholds the old payday until a new payroll candidate is resolved at confidence %i", async (confidence) => {
-    const { person, account } = await ready();
-    const read = () => service().getFinanceGlance(person.id);
-    expect((await read()).leftToSpend?.amountCents).toBe(130_000);
-    const [candidate] = await database.db
-      .insert(financeIncomeStreams)
-      .values({
-        userId: person.id,
-        accountId: account.id,
-        payer: "NEW PAYROLL",
-        displayName: "New payroll",
-        cadence: "biweekly",
-        expectedAmount: 215_000,
-        amountTolerance: 500,
-        lastObservedDate: "2026-12-04",
-        nextExpectedDate: "2026-12-18",
-        confidence,
-        source: "inferred",
-        status: "needs_review",
-      })
-      .returning();
-    expect((await read()).leftToSpend).toBeNull();
-    await database.db
-      .update(financeIncomeStreams)
-      .set({ status: "paused", setupPayReviewedAt: firstRead })
-      .where(eq(financeIncomeStreams.id, required(candidate).id));
-    expect((await read()).leftToSpend?.amountCents).toBe(130_000);
-  });
+  it.each([8_200, 9_700])(
+    "withholds the old payday until a new payroll candidate is resolved at confidence %i",
+    async (confidence) => {
+      const { person, account } = await ready();
+      const read = () => service().getFinanceGlance(person.id);
+      expect((await read()).leftToSpend?.amountCents).toBe(130_000);
+      const [candidate] = await database.db
+        .insert(financeIncomeStreams)
+        .values({
+          userId: person.id,
+          accountId: account.id,
+          payer: "NEW PAYROLL",
+          displayName: "New payroll",
+          cadence: "biweekly",
+          expectedAmount: 215_000,
+          amountTolerance: 500,
+          lastObservedDate: "2026-12-04",
+          nextExpectedDate: "2026-12-18",
+          confidence,
+          source: "inferred",
+          status: "needs_review",
+        })
+        .returning();
+      expect((await read()).leftToSpend).toBeNull();
+      await database.db
+        .update(financeIncomeStreams)
+        .set({ status: "paused", setupPayReviewedAt: firstRead })
+        .where(eq(financeIncomeStreams.id, required(candidate).id));
+      expect((await read()).leftToSpend?.amountCents).toBe(130_000);
+    },
+  );
 
   it("removes included future pending credits without reserving debits beyond payday", async () => {
     const { person, account } = await ready();

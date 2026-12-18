@@ -37,41 +37,42 @@ describe("connector failure boundary", () => {
     [408, "temporary", "retry", "google_temporary_failure"],
     [429, "rate_limited", "retry", "google_rate_limited"],
     [500, "temporary", "retry", "google_temporary_failure"],
-  ] as const)("classifies Google status %i without provider-authored text", async (status, category, disposition, code) => {
-    const error = await connectorHttpError(
-      new Response("provider-authored secret", { status }),
-      "google",
-    );
+  ] as const)(
+    "classifies Google status %i without provider-authored text",
+    async (status, category, disposition, code) => {
+      const error = await connectorHttpError(
+        new Response("provider-authored secret", { status }),
+        "google",
+      );
 
-    expect(error).toMatchObject({ category, code, disposition, status });
-    expect(error.message).not.toContain("provider-authored secret");
-  });
+      expect(error).toMatchObject({ category, code, disposition, status });
+      expect(error.message).not.toContain("provider-authored secret");
+    },
+  );
 
-  it.each([
-    "rateLimitExceeded",
-    "userRateLimitExceeded",
-    "dailyLimitExceeded",
-    "quotaExceeded",
-  ])("retries Google 403 %s without invalidating authorization", async (reason) => {
-    const error = await connectorHttpError(
-      Response.json(
-        {
-          error: {
-            errors: [{ reason }],
-            message: "private-token-canary",
+  it.each(["rateLimitExceeded", "userRateLimitExceeded", "dailyLimitExceeded", "quotaExceeded"])(
+    "retries Google 403 %s without invalidating authorization",
+    async (reason) => {
+      const error = await connectorHttpError(
+        Response.json(
+          {
+            error: {
+              errors: [{ reason }],
+              message: "private-token-canary",
+            },
           },
-        },
-        { status: 403, headers: { "retry-after": "120" } },
-      ),
-      "google",
-    );
-    expect(error).toMatchObject({
-      category: "rate_limited",
-      disposition: "retry",
-      retryAfterMs: 120_000,
-    });
-    expect(JSON.stringify(error)).not.toContain("private-token-canary");
-  });
+          { status: 403, headers: { "retry-after": "120" } },
+        ),
+        "google",
+      );
+      expect(error).toMatchObject({
+        category: "rate_limited",
+        disposition: "retry",
+        retryAfterMs: 120_000,
+      });
+      expect(JSON.stringify(error)).not.toContain("private-token-canary");
+    },
+  );
 
   it.each([
     { error: { status: "PERMISSION_DENIED", message: "private-token-canary" } },

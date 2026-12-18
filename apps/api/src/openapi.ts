@@ -1,11 +1,19 @@
 import {
+  addCalendarEventFromMailResultSchema,
+  addCalendarEventFromMailSchema,
   agentAccountLinkSchema,
   agentAccountRegistrationSchema,
   agentAccountSchema,
   agentAccountUpdateSchema,
+  answerTasksAgentItemSchema,
   applyFinanceBudgetStartInputSchema,
   approveFinanceReviewBatchInputSchema,
+  askAboutStaleTaskSchema,
   automationHostScheduleSchema,
+  calendarAgentEventSchema,
+  calendarConflictResultSchema,
+  calendarHostScopes,
+  closeOutTaskSchema,
   confirmFinanceOpeningStatementInputSchema,
   coordinatorChannelsSchema,
   coordinatorHostScopes,
@@ -45,6 +53,7 @@ import {
   managedMailProfileSchema,
   managedMailStateSchema,
   morningTimeSchema,
+  planWeekTasksSchema,
   prepareFinanceEvidenceRefreshInputSchema,
   previewFinanceBudgetStartInputSchema,
   previewFinanceReviewBatchInputSchema,
@@ -61,6 +70,12 @@ import {
   specialistPromptSchema,
   specialistResultSchema,
   specialistWorkspaceSchema,
+  suggestTaskFromMailSchema,
+  surfaceCalendarConflictSchema,
+  tasksAgentAnswerResultSchema,
+  tasksAgentItemSchema,
+  tasksAgentWriteResultSchema,
+  tasksHostScopes,
   taskWorkspacePageSchema,
   textingRoutineRegistrationSchema,
   todayGlanceSchema,
@@ -77,10 +92,13 @@ import {
   updateWorkspaceSettingsSchema,
   upsertManagedMailDecisionSchema,
   weeklyPreferenceSchema,
+  weekTaskPicksSchema,
   workspaceChatTurnSchema,
   workspaceSettingsSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
+import { invitationPhoneChallenge, invitationPhoneInput } from "./invitation-phone.js";
+import { waitlistConfirmInput, waitlistInput } from "./waitlist.js";
 
 export function createOpenApiDocument(apiBaseUrl: string) {
   const security = [{ bearerAuth: [] }, { cookieAuth: [] }, { sessionAuth: [] }];
@@ -187,6 +205,25 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           { io: "input" },
         ),
         RegisterCoordinatorHost: z.toJSONSchema(registerWorkspaceAgentHostSchema, { io: "input" }),
+        AddCalendarEventFromMail: z.toJSONSchema(addCalendarEventFromMailSchema, { io: "input" }),
+        AddedCalendarEventFromMail: z.toJSONSchema(addCalendarEventFromMailResultSchema),
+        CalendarAgentEvents: z.toJSONSchema(
+          z.object({ events: z.array(calendarAgentEventSchema) }),
+        ),
+        CalendarAgentEvent: z.toJSONSchema(z.object({ event: calendarAgentEventSchema })),
+        SurfaceCalendarConflict: z.toJSONSchema(surfaceCalendarConflictSchema, { io: "input" }),
+        CalendarConflictResult: z.toJSONSchema(calendarConflictResultSchema),
+        SuggestTaskFromMail: z.toJSONSchema(suggestTaskFromMailSchema, { io: "input" }),
+        CloseOutTask: z.toJSONSchema(closeOutTaskSchema, { io: "input" }),
+        AskAboutStaleTask: z.toJSONSchema(askAboutStaleTaskSchema, { io: "input" }),
+        TasksAgentWriteResult: z.toJSONSchema(tasksAgentWriteResultSchema),
+        TasksAgentItems: z.toJSONSchema(z.object({ items: z.array(tasksAgentItemSchema) })),
+        TasksAgentItem: z.toJSONSchema(z.object({ item: tasksAgentItemSchema })),
+        AnswerTasksAgentItem: z.toJSONSchema(answerTasksAgentItemSchema, { io: "input" }),
+        TasksAgentAnswerResult: z.toJSONSchema(tasksAgentAnswerResultSchema),
+        PlanWeekTasks: z.toJSONSchema(planWeekTasksSchema, { io: "input" }),
+        WeekTaskPicks: z.toJSONSchema(weekTaskPicksSchema),
+        WeekTaskPlan: z.toJSONSchema(z.object({ plan: weekTaskPicksSchema.nullable() })),
         CoordinatorInstructions: z.toJSONSchema(
           z.object({
             instructions: z.string(),
@@ -344,6 +381,10 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           io: "input",
         }),
 
+        WaitlistRequest: z.toJSONSchema(waitlistInput, { io: "input" }),
+        WaitlistConfirmation: z.toJSONSchema(waitlistConfirmInput, { io: "input" }),
+        InvitationPhoneVerification: z.toJSONSchema(invitationPhoneInput, { io: "input" }),
+        InvitationPhoneChallenge: z.toJSONSchema(invitationPhoneChallenge),
         AgentAccount: z.toJSONSchema(agentAccountSchema),
         AgentAccountRegistration: z.toJSONSchema(agentAccountRegistrationSchema),
         AgentAccountUpdate: z.toJSONSchema(agentAccountUpdateSchema),
@@ -481,6 +522,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         TaskCreateInput: {
           additionalProperties: false,
           properties: {
+            activeReminder: { type: "boolean" },
             dueAt: { format: "date-time", type: ["string", "null"] },
             estimateMinutes: { maximum: 1440, minimum: 5, type: ["integer", "null"] },
             idempotencyKey: { format: "uuid", type: "string" },
@@ -528,6 +570,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           additionalProperties: false,
           minProperties: 1,
           properties: {
+            activeReminder: { type: "boolean" },
             dueAt: { format: "date-time", type: ["string", "null"] },
             estimateMinutes: { maximum: 1440, minimum: 5, type: ["integer", "null"] },
             expectedRevision: { minimum: 1, type: "integer" },
@@ -1133,7 +1176,54 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           },
         },
       },
+      "/v1/waitlist": {
+        post: {
+          security: [],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": { schema: { $ref: "#/components/schemas/WaitlistRequest" } },
+              "application/x-www-form-urlencoded": {
+                schema: { $ref: "#/components/schemas/WaitlistRequest" },
+              },
+            },
+          },
+          responses: {
+            200: { description: "Confirmation email accepted for a form submission" },
+            204: { description: "Confirmation email accepted for a JSON submission" },
+            503: { description: "Email delivery unavailable" },
+            400: { description: "Invalid contact details" },
+            429: { description: "Too many requests" },
+          },
+        },
+      },
+      "/v1/waitlist/confirm": {
+        post: {
+          security: [],
+          requestBody: jsonRequest("WaitlistConfirmation"),
+          responses: {
+            204: { description: "Email confirmed" },
+            400: { description: "Expired or invalid confirmation" },
+          },
+        },
+      },
       "/v1/auth/register": { post: { responses: { 201: { description: "Account created" } } } },
+      "/v1/auth/invitations/phone": {
+        post: {
+          security: [],
+          requestBody: jsonRequest("InvitationPhoneVerification"),
+          responses: {
+            200: {
+              description: "Phone verification challenge issued for a waitlist invitation",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/InvitationPhoneChallenge" },
+                },
+              },
+            },
+          },
+        },
+      },
       "/v1/auth/invitations/validate": {
         post: { responses: { 200: { description: "Invitation validity checked" } } },
       },
@@ -1176,6 +1266,96 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       },
       "/v1/access-tokens/{id}": {
         delete: { security, responses: { 204: { description: "Agent token revoked" } } },
+      },
+      "/v1/active-reminders/preferences": {
+        get: {
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+          responses: {
+            200: {
+              description:
+                "Independent account creation defaults and revision. The legacy default is true only when both defaults are true.",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: [
+                      "defaultActiveReminder",
+                      "defaultTaskActiveReminder",
+                      "defaultReminderActiveReminder",
+                      "revision",
+                    ],
+                    properties: {
+                      defaultActiveReminder: { type: "boolean", deprecated: true },
+                      defaultTaskActiveReminder: { type: "boolean" },
+                      defaultReminderActiveReminder: { type: "boolean" },
+                      revision: { type: "integer", minimum: 0 },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        patch: {
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  oneOf: [
+                    {
+                      type: "object",
+                      required: [
+                        "defaultTaskActiveReminder",
+                        "defaultReminderActiveReminder",
+                        "expectedRevision",
+                      ],
+                      additionalProperties: false,
+                      properties: {
+                        defaultTaskActiveReminder: { type: "boolean" },
+                        defaultReminderActiveReminder: { type: "boolean" },
+                        expectedRevision: { type: "integer", minimum: 0 },
+                      },
+                    },
+                    {
+                      type: "object",
+                      description: "Legacy writes set both creation defaults.",
+                      required: ["defaultActiveReminder", "expectedRevision"],
+                      additionalProperties: false,
+                      properties: {
+                        defaultActiveReminder: { type: "boolean" },
+                        expectedRevision: { type: "integer", minimum: 0 },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+          responses: {
+            200: { description: "Saved active reminder preference" },
+            409: { description: "Preference revision conflict" },
+          },
+        },
+      },
+      "/v1/desktop/active-reminders": {
+        get: {
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+          description:
+            "Human-session-only paginated inventory of opted-in incomplete tasks/reminders, including all overdue ages and the next 24 hours. Shared tasks alert only their current assignee. Unassigned shared tasks are excluded. Cursors are owner-bound and expire after five minutes.",
+          parameters: [
+            { name: "cursor", in: "query", schema: { type: "string" } },
+            {
+              name: "limit",
+              in: "query",
+              schema: { type: "integer", minimum: 1, maximum: 100, default: 100 },
+            },
+          ],
+          responses: {
+            200: { description: "Active reminder candidate page with source concurrency tokens" },
+          },
+        },
       },
       "/v1/desktop/activity": {
         get: {
@@ -1569,7 +1749,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       "/v1/workspaces/{workspace}/chat/turn": {
         post: {
           ...workspaceOperation(
-            "Read or answer queued messages in a workspace's channel as its agent. Mail is served; other workspaces answer 404 until their channel moves here.",
+            "Read or answer queued messages in a workspace's channel as its agent. Mail (mail:read, mail:write) and Calendar (the Calendar agent's exact grant) are served; other workspaces answer 404 until their channel moves here.",
             "MailChatPending",
             ["mail:read", "mail:write"],
             "MailChatTurn",
@@ -1688,6 +1868,238 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           "CoordinatorInstructions",
           [...coordinatorHostScopes],
           "LoadManagedMailHost",
+          200,
+          false,
+        ),
+      },
+      "/v1/calendar/agent/hosts": {
+        get: workspaceOperation(
+          "Read the Calendar agent's external schedules and install instructions",
+          "ManagedMailSetup",
+          ["calendar:read"],
+          undefined,
+          200,
+          false,
+        ),
+        post: workspaceOperation(
+          "Register the calling external Calendar agent host (exact Calendar agent grant)",
+          "ManagedMailHost",
+          [...calendarHostScopes],
+          "RegisterCoordinatorHost",
+          200,
+          false,
+        ),
+      },
+      "/v1/calendar/agent/hosts/{id}/cancel": {
+        post: workspaceOperation(
+          "Owner disconnects the Calendar agent",
+          "CancelledManagedMailHost",
+          ["calendar:write"],
+          "CancelManagedMailHost",
+          200,
+          true,
+        ),
+      },
+      "/v1/calendar/agent/hosts/instructions": {
+        post: workspaceOperation(
+          "Record this invocation and load fresh Calendar agent instructions",
+          "ManagedMailInstructions",
+          [...calendarHostScopes],
+          "LoadManagedMailHost",
+          200,
+          false,
+        ),
+      },
+      "/v1/calendar/chat": {
+        get: workspaceOperation(
+          "Owner reads the Calendar channel",
+          "MailChatPage",
+          ["calendar:read"],
+          undefined,
+          200,
+          false,
+        ),
+      },
+      "/v1/calendar/chat/messages": {
+        post: workspaceOperation(
+          "Owner writes to the Calendar channel",
+          "MailChatReceipt",
+          ["calendar:read"],
+          "MailChatInput",
+          201,
+          false,
+        ),
+      },
+      "/v1/calendar/agent/events": {
+        get: workspaceOperation(
+          "Read events the Calendar agent added from Mail, with Undo state",
+          "CalendarAgentEvents",
+          ["calendar:read"],
+          undefined,
+          200,
+          false,
+        ),
+        post: workspaceOperation(
+          "Calendar agent adds one event because a Mail message shows an agreed or given time",
+          "AddedCalendarEventFromMail",
+          [...calendarHostScopes],
+          "AddCalendarEventFromMail",
+          200,
+          false,
+        ),
+      },
+      "/v1/calendar/agent/events/{id}/undo": {
+        post: workspaceOperation(
+          "Undo an event the Calendar agent added",
+          "CalendarAgentEvent",
+          ["calendar:write"],
+          undefined,
+          200,
+          true,
+        ),
+      },
+      "/v1/calendar/agent/conflicts": {
+        post: workspaceOperation(
+          "Calendar agent asks about a time clash once in the Calendar channel",
+          "CalendarConflictResult",
+          [...calendarHostScopes],
+          "SurfaceCalendarConflict",
+          200,
+          false,
+        ),
+      },
+      "/v1/tasks/agent/hosts": {
+        get: workspaceOperation(
+          "Read the Tasks agent's external schedules and install instructions",
+          "ManagedMailSetup",
+          ["tasks:read"],
+          undefined,
+          200,
+          false,
+        ),
+        post: workspaceOperation(
+          "Register the calling external Tasks agent host (exact Tasks agent grant)",
+          "ManagedMailHost",
+          [...tasksHostScopes],
+          "RegisterCoordinatorHost",
+          200,
+          false,
+        ),
+      },
+      "/v1/tasks/agent/hosts/{id}/cancel": {
+        post: workspaceOperation(
+          "Owner disconnects the Tasks agent",
+          "CancelledManagedMailHost",
+          ["tasks:write"],
+          "CancelManagedMailHost",
+          200,
+          true,
+        ),
+      },
+      "/v1/tasks/agent/hosts/instructions": {
+        post: workspaceOperation(
+          "Record this invocation and load fresh Tasks agent instructions",
+          "ManagedMailInstructions",
+          [...tasksHostScopes],
+          "LoadManagedMailHost",
+          200,
+          false,
+        ),
+      },
+      "/v1/tasks/agent/chat": {
+        get: workspaceOperation(
+          "Owner reads the Tasks channel",
+          "MailChatPage",
+          ["tasks:read"],
+          undefined,
+          200,
+          false,
+        ),
+      },
+      "/v1/tasks/agent/chat/messages": {
+        post: workspaceOperation(
+          "Owner writes to the Tasks channel",
+          "MailChatReceipt",
+          ["tasks:read"],
+          "MailChatInput",
+          201,
+          false,
+        ),
+      },
+      "/v1/tasks/agent/items": {
+        get: workspaceOperation(
+          "Read every waiting Tasks agent card and the 50 most recent handled items",
+          "TasksAgentItems",
+          ["tasks:read"],
+          undefined,
+          200,
+          false,
+        ),
+      },
+      "/v1/tasks/agent/suggestions": {
+        post: workspaceOperation(
+          "Tasks agent offers one to-do found in a Mail message as a yes/no card",
+          "TasksAgentWriteResult",
+          [...tasksHostScopes],
+          "SuggestTaskFromMail",
+          200,
+          false,
+        ),
+      },
+      "/v1/tasks/agent/close-outs": {
+        post: workspaceOperation(
+          "Tasks agent completes a task that evidence shows is done, with Undo",
+          "TasksAgentWriteResult",
+          [...tasksHostScopes],
+          "CloseOutTask",
+          200,
+          false,
+        ),
+      },
+      "/v1/tasks/agent/stale": {
+        post: workspaceOperation(
+          "Tasks agent asks once whether to drop a stale task or move its due date",
+          "TasksAgentWriteResult",
+          [...tasksHostScopes],
+          "AskAboutStaleTask",
+          200,
+          false,
+        ),
+      },
+      "/v1/tasks/agent/items/{id}/answer": {
+        post: workspaceOperation(
+          "Answer a Tasks agent card yes or no",
+          "TasksAgentAnswerResult",
+          ["tasks:write"],
+          "AnswerTasksAgentItem",
+          200,
+          true,
+        ),
+      },
+      "/v1/tasks/agent/items/{id}/undo": {
+        post: workspaceOperation(
+          "Undo a close-out, or an answer within the decision Undo window",
+          "TasksAgentItem",
+          ["tasks:write"],
+          undefined,
+          200,
+          true,
+        ),
+      },
+      "/v1/tasks/agent/week": {
+        get: workspaceOperation(
+          "Read the Sunday plan's task picks for a week (weekOf) or the latest week",
+          "WeekTaskPlan",
+          ["tasks:read"],
+          undefined,
+          200,
+          false,
+        ),
+        post: workspaceOperation(
+          "Tasks agent picks which tasks get time this week; Calendar picks when",
+          "WeekTaskPicks",
+          [...tasksHostScopes],
+          "PlanWeekTasks",
           200,
           false,
         ),
@@ -2120,7 +2532,18 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           requestBody: jsonRequest("TaskRevisionInput", false),
           "x-successor-operation": "POST /v1/tasks/{id}/trash",
         },
-        get: { ...taskRead("Task"), parameters: [taskIdParameter] },
+        get: {
+          ...taskRead("Task"),
+          parameters: [
+            taskIdParameter,
+            queryParameter("purpose", {
+              type: "string",
+              enum: ["due-alert"],
+              description:
+                "Restrict a fallback read to the current alert recipient. Other readers receive 404.",
+            }),
+          ],
+        },
         patch: {
           ...taskWrite("Task updated", "TaskUpdateInput"),
           parameters: [taskIdParameter],

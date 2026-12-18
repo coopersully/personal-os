@@ -231,25 +231,25 @@ it("deduplicates web handoff while revalidation is pending and stops it after lo
   expect(h.success).not.toHaveBeenCalled();
 });
 
-it.each([
-  "resolve",
-  "reject",
-] as const)("dismisses a browser handoff that completes after unmount (%s)", async (outcome) => {
-  const view = mount();
-  await screen.findByText(detail.summary);
-  const browser = Promise.withResolvers<void>();
-  h.open.mockReturnValueOnce(browser.promise);
-  fireEvent.click(screen.getByRole("button", { name: /Open in web/ }));
-  await waitFor(() => expect(h.open).toHaveBeenCalledOnce());
-  view.unmount();
-  await act(async () => {
-    if (outcome === "resolve") browser.resolve();
-    else browser.reject(new Error("Browser unavailable"));
-  });
-  await waitFor(() => expect(h.dismiss).toHaveBeenCalledWith("web-toast"));
-  expect(h.success).not.toHaveBeenCalled();
-  expect(h.error).not.toHaveBeenCalled();
-});
+it.each(["resolve", "reject"] as const)(
+  "dismisses a browser handoff that completes after unmount (%s)",
+  async (outcome) => {
+    const view = mount();
+    await screen.findByText(detail.summary);
+    const browser = Promise.withResolvers<void>();
+    h.open.mockReturnValueOnce(browser.promise);
+    fireEvent.click(screen.getByRole("button", { name: /Open in web/ }));
+    await waitFor(() => expect(h.open).toHaveBeenCalledOnce());
+    view.unmount();
+    await act(async () => {
+      if (outcome === "resolve") browser.resolve();
+      else browser.reject(new Error("Browser unavailable"));
+    });
+    await waitFor(() => expect(h.dismiss).toHaveBeenCalledWith("web-toast"));
+    expect(h.success).not.toHaveBeenCalled();
+    expect(h.error).not.toHaveBeenCalled();
+  },
+);
 
 it("shows a readable fallback for a newer server status", async () => {
   h.get.mockResolvedValue({ detail: { ...detail, status: "unknown_provider_state" } });

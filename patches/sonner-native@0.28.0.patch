@@ -1,0 +1,80 @@
+diff --git a/lib/module/swipe-utils.js b/lib/module/swipe-utils.js
+index 6503e0f555470e69221e933983ed0815d5f5911a..54b8686f11716451339e0dc29c306813dde1922d 100644
+--- a/lib/module/swipe-utils.js
++++ b/lib/module/swipe-utils.js
+@@ -15,6 +15,20 @@ export const SWIPE_AXIS_LOCK_DISTANCE = 4;
+  * as with `"left"`.
+  */
+ export const VERTICAL_DISMISS_DISTANCE = 16;
++// Declared before its first worklet user: the worklets Babel plugin rewrites this
++// declaration into a `const` in place, so a later position is no longer hoisted and the
++// earlier worklet's closure would read it before initialization (a startup TDZ error).
++// Apply progressive elastic resistance (Apple-style)
++// This function provides diminishing returns as the drag distance increases
++export function elasticResistance(distance) {
++  'worklet';
++
++  // Base resistance factor
++  const baseResistance = 0.4;
++  // Progressive dampening - the further you drag, the more resistance
++  const progressiveFactor = 1 / (1 + distance * 0.02);
++  return distance * baseResistance * progressiveFactor;
++}
+ export const getSwipeAxis = (translationX, translationY) => {
+   'worklet';
+ 
+@@ -56,15 +70,4 @@ export const shouldDismissSwipe = (axis, offset, directions, windowWidth) => {
+   return Math.abs(offset) > threshold;
+ };
+ 
+-// Apply progressive elastic resistance (Apple-style)
+-// This function provides diminishing returns as the drag distance increases
+-export function elasticResistance(distance) {
+-  'worklet';
+-
+-  // Base resistance factor
+-  const baseResistance = 0.4;
+-  // Progressive dampening - the further you drag, the more resistance
+-  const progressiveFactor = 1 / (1 + distance * 0.02);
+-  return distance * baseResistance * progressiveFactor;
+-}
+ //# sourceMappingURL=swipe-utils.js.map
+\ No newline at end of file
+diff --git a/src/swipe-utils.ts b/src/swipe-utils.ts
+index b3a169f9d6c7fb5d54cabbf7c581d7e6f555875c..bb96cdd611d233787fd8d28cce48cd8530467ded 100644
+--- a/src/swipe-utils.ts
++++ b/src/swipe-utils.ts
+@@ -18,6 +18,19 @@ export const SWIPE_AXIS_LOCK_DISTANCE = 4;
+  */
+ export const VERTICAL_DISMISS_DISTANCE = 16;
+ 
++// Declared before its first worklet user: the worklets Babel plugin rewrites this
++// declaration into a `const` in place, so a later position is no longer hoisted and the
++// earlier worklet's closure would read it before initialization (a startup TDZ error).
++// Apply progressive elastic resistance (Apple-style)
++// This function provides diminishing returns as the drag distance increases
++export function elasticResistance(distance: number) {
++  'worklet';
++  // Base resistance factor
++  const baseResistance = 0.4;
++  // Progressive dampening - the further you drag, the more resistance
++  const progressiveFactor = 1 / (1 + distance * 0.02);
++  return distance * baseResistance * progressiveFactor;
++}
+ export const getSwipeAxis = (
+   translationX: number,
+   translationY: number
+@@ -73,13 +86,3 @@ export const shouldDismissSwipe = (
+   return Math.abs(offset) > threshold;
+ };
+ 
+-// Apply progressive elastic resistance (Apple-style)
+-// This function provides diminishing returns as the drag distance increases
+-export function elasticResistance(distance: number) {
+-  'worklet';
+-  // Base resistance factor
+-  const baseResistance = 0.4;
+-  // Progressive dampening - the further you drag, the more resistance
+-  const progressiveFactor = 1 / (1 + distance * 0.02);
+-  return distance * baseResistance * progressiveFactor;
+-}

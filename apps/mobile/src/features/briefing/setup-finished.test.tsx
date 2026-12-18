@@ -73,19 +73,27 @@ it("finishes with the saved briefing time and offers widgets and each agent not 
   expect(h.push).toHaveBeenCalledWith("/mail/managed");
   fireEvent.click(screen.getByRole("button", { name: "Add the Finances agent" }));
   expect(h.push).toHaveBeenCalledWith("/finance-automations");
-  // Tasks and Calendar agents aren't built yet, so they are never offered.
-  expect(screen.queryByRole("button", { name: /Tasks agent|Calendar agent/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Add the Calendar agent" }));
+  expect(h.push).toHaveBeenCalledWith("/calendar/agent");
+  fireEvent.click(screen.getByRole("button", { name: "Add the Tasks agent" }));
+  expect(h.push).toHaveBeenCalledWith("/tasks/agent");
   fireEvent.click(screen.getByRole("button", { name: "Go to Today" }));
   expect(h.replace).toHaveBeenCalledWith("/");
 });
 
-it("offers no agent rows once every runnable agent is added", () => {
+it("offers no agent rows once every agent is added", () => {
+  expect(
+    agentOffers(
+      { finances: true, mail: true, tasks: true, calendar: true, coordinator: true },
+      () => {},
+    ),
+  ).toEqual([]);
   expect(
     agentOffers(
       { finances: true, mail: true, tasks: false, calendar: false, coordinator: true },
       () => {},
-    ),
-  ).toEqual([]);
+    ).map((offer) => offer.label),
+  ).toEqual(["Add the Tasks agent", "Add the Calendar agent"]);
   expect(agentOffers(undefined, () => {}).map((offer) => offer.label)).toEqual(["Add an agent"]);
 });
 

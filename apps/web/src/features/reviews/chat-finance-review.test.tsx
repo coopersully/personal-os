@@ -193,73 +193,72 @@ it("answers an inbox category question with both current revisions", async () =>
   );
 });
 
-it.each([
-  "single",
-  "split",
-  "reimbursable",
-])("distinguishes a %s allocation before offering a transfer change", async (kind) => {
-  const allocation = {
-    categoryId: "food",
-    amount: tx.amount,
-    state: "active",
-    treatment: kind === "reimbursable" ? kind : "personal",
-  };
-  const transaction = {
-    ...tx,
-    categoryId: "food",
-    providerDirection: "expense",
-    currencyCode: "USD",
-    allocations:
-      kind === "split"
-        ? [
-            { ...allocation, amount: 60 },
-            { ...allocation, amount: 60 },
-          ]
-        : [allocation],
-  };
-  mocks.getFinanceReviewQueue.mockResolvedValue([
-    { id: "r", reason: "possible_transfer", transaction },
-  ]);
-  setup();
-  if (kind === "single") {
-    await screen.findByText("Between your accounts?");
-    expect(screen.getByRole("button", { name: "Yes" })).toBeEnabled();
-    await click("No");
-    expect(await screen.findByRole("combobox", { name: "Category" })).toBeVisible();
-  } else {
-    expect(await screen.findByText(/Keep breakdown/)).toBeVisible();
-    expect(screen.getByRole("button", { name: "Save note" })).toBeDisabled();
-    mocks.getFinanceReviewHistoryItem
-      .mockResolvedValueOnce({
-        id: "r",
-        status: "open",
-        transactionId: "t",
-        revision: "3",
-        context: { ...tx, revision: "4" },
-      })
-      .mockResolvedValueOnce({
-        status: "open",
-        resolution: { answer: "Keep split", type: "clarify", clarification: "Keep split" },
+it.each(["single", "split", "reimbursable"])(
+  "distinguishes a %s allocation before offering a transfer change",
+  async (kind) => {
+    const allocation = {
+      categoryId: "food",
+      amount: tx.amount,
+      state: "active",
+      treatment: kind === "reimbursable" ? kind : "personal",
+    };
+    const transaction = {
+      ...tx,
+      categoryId: "food",
+      providerDirection: "expense",
+      currencyCode: "USD",
+      allocations:
+        kind === "split"
+          ? [
+              { ...allocation, amount: 60 },
+              { ...allocation, amount: 60 },
+            ]
+          : [allocation],
+    };
+    mocks.getFinanceReviewQueue.mockResolvedValue([
+      { id: "r", reason: "possible_transfer", transaction },
+    ]);
+    setup();
+    if (kind === "single") {
+      await screen.findByText("Between your accounts?");
+      expect(screen.getByRole("button", { name: "Yes" })).toBeEnabled();
+      await click("No");
+      expect(await screen.findByRole("combobox", { name: "Category" })).toBeVisible();
+    } else {
+      expect(await screen.findByText(/Keep breakdown/)).toBeVisible();
+      expect(screen.getByRole("button", { name: "Save note" })).toBeDisabled();
+      mocks.getFinanceReviewHistoryItem
+        .mockResolvedValueOnce({
+          id: "r",
+          status: "open",
+          transactionId: "t",
+          revision: "3",
+          context: { ...tx, revision: "4" },
+        })
+        .mockResolvedValueOnce({
+          status: "open",
+          resolution: { answer: "Keep split", type: "clarify", clarification: "Keep split" },
+        });
+      fireEvent.change(screen.getByRole("textbox", { name: "Transaction note" }), {
+        target: { value: "Keep split" },
       });
-    fireEvent.change(screen.getByRole("textbox", { name: "Transaction note" }), {
-      target: { value: "Keep split" },
-    });
-    await click("Save note");
-    await waitFor(() =>
-      expect(mocks.answerFinanceReview).toHaveBeenCalledWith(
-        "r",
-        expect.objectContaining({
-          expectedTransactionRevision: "4",
-          expectedRevision: "3",
-          resolution: { type: "clarify", clarification: "Keep split" },
-        }),
-      ),
-    );
+      await click("Save note");
+      await waitFor(() =>
+        expect(mocks.answerFinanceReview).toHaveBeenCalledWith(
+          "r",
+          expect.objectContaining({
+            expectedTransactionRevision: "4",
+            expectedRevision: "3",
+            resolution: { type: "clarify", clarification: "Keep split" },
+          }),
+        ),
+      );
 
-    expect(screen.queryByRole("button", { name: "Yes" })).toBeNull();
-  }
-  expect(mocks.resolveFinanceReview).not.toHaveBeenCalled();
-});
+      expect(screen.queryByRole("button", { name: "Yes" })).toBeNull();
+    }
+    expect(mocks.resolveFinanceReview).not.toHaveBeenCalled();
+  },
+);
 
 it.each([
   { id: "different" },
@@ -324,54 +323,54 @@ it("keeps an unrelated review in context mode even with a saved category", async
   expect(mocks.resolveFinanceReview).not.toHaveBeenCalled();
 });
 
-it.each([
-  true,
-  false,
-])("checks the exact answer after accepting a suggested category (confirmed %s)", async (confirmed) => {
-  const proposal = {
-    type: "confirm_classification",
-    categoryId: "406a11cf-0fa5-4b38-85fd-02aadf91b725",
-  };
-  mocks.getFinanceCategories.mockResolvedValueOnce([{ id: proposal.categoryId, name: "Food" }]);
-  mocks.getFinanceReviewHistoryItem
-    .mockResolvedValueOnce({
-      id: "r",
-      status: "open",
-      reason: "category_ambiguity",
-      economicEventId: "event",
-      transactionId: "t",
-      revision: "7",
-      proposedResolution: proposal,
-      context: {
-        ...tx,
-        pending: true,
-        revision: "5",
-        accountName: "Checking",
-        currencyCode: "USD",
-      },
-    })
-    .mockResolvedValueOnce({
-      id: "r",
-      status: "resolved",
-      resolution: { ...proposal, answer: confirmed ? "Use Food" : "Decline category" },
-    });
-  const changed = setup(false);
-  expect(await screen.findByText("Use Food?")).toBeVisible();
-  expect(screen.getByText(/Pending/)).toBeVisible();
-  expect(screen.getByText("Transfer")).toBeVisible();
-  await click("Yes");
-  await waitFor(() => expect(mocks.getFinanceReviewHistoryItem).toHaveBeenCalledTimes(2));
-  expect(mocks.answerFinanceReview).toHaveBeenCalledExactlyOnceWith(
-    "r",
-    expect.objectContaining({
-      resolution: proposal,
-      expectedRevision: "7",
-      expectedTransactionRevision: "5",
-    }),
-  );
-  await waitFor(() => expect(screen.getByRole("button", { name: "Yes" })).toBeEnabled());
-  expect(changed).toHaveBeenCalledTimes(confirmed ? 1 : 0);
-});
+it.each([true, false])(
+  "checks the exact answer after accepting a suggested category (confirmed %s)",
+  async (confirmed) => {
+    const proposal = {
+      type: "confirm_classification",
+      categoryId: "406a11cf-0fa5-4b38-85fd-02aadf91b725",
+    };
+    mocks.getFinanceCategories.mockResolvedValueOnce([{ id: proposal.categoryId, name: "Food" }]);
+    mocks.getFinanceReviewHistoryItem
+      .mockResolvedValueOnce({
+        id: "r",
+        status: "open",
+        reason: "category_ambiguity",
+        economicEventId: "event",
+        transactionId: "t",
+        revision: "7",
+        proposedResolution: proposal,
+        context: {
+          ...tx,
+          pending: true,
+          revision: "5",
+          accountName: "Checking",
+          currencyCode: "USD",
+        },
+      })
+      .mockResolvedValueOnce({
+        id: "r",
+        status: "resolved",
+        resolution: { ...proposal, answer: confirmed ? "Use Food" : "Decline category" },
+      });
+    const changed = setup(false);
+    expect(await screen.findByText("Use Food?")).toBeVisible();
+    expect(screen.getByText(/Pending/)).toBeVisible();
+    expect(screen.getByText("Transfer")).toBeVisible();
+    await click("Yes");
+    await waitFor(() => expect(mocks.getFinanceReviewHistoryItem).toHaveBeenCalledTimes(2));
+    expect(mocks.answerFinanceReview).toHaveBeenCalledExactlyOnceWith(
+      "r",
+      expect.objectContaining({
+        resolution: proposal,
+        expectedRevision: "7",
+        expectedTransactionRevision: "5",
+      }),
+    );
+    await waitFor(() => expect(screen.getByRole("button", { name: "Yes" })).toBeEnabled());
+    expect(changed).toHaveBeenCalledTimes(confirmed ? 1 : 0);
+  },
+);
 it("recovers from a retired legacy record with a bounded refresh", async () => {
   mocks.getFinanceReviewQueue.mockResolvedValueOnce([
     { id: "r", status: "resolved", transaction: tx },

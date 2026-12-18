@@ -3,10 +3,14 @@ import {
   type AutomationHostSurface,
   automationHostOwner,
   automationHostScheduleSchema,
+  calendarHostScopes,
   coordinatorHostScopes,
+  isCalendarHostScopeSet,
   isManagedMailHostScopeSet,
+  isTasksHostScopeSet,
   isTextingRoutineScopeSet,
   managedMailHostScopes,
+  tasksHostScopes,
   textingAgentScopes,
   workspaceAgentKeys,
   workspaceAgents,
@@ -66,6 +70,34 @@ describe("automationHostOwner", () => {
     expect(coordinatorHostScopes).not.toContain("finances:maintain");
   });
 
+  it("recognizes the Calendar agent by its exact scope set on a schedule", () => {
+    const scopes = [...calendarHostScopes].reverse();
+    expect(isCalendarHostScopeSet(scopes)).toBe(true);
+    expect(automationHostOwner(host(scopes, "recurring"))).toBe("calendar");
+    expect(automationHostOwner(host(scopes, "scheduled"))).toBe("calendar");
+    expect(automationHostOwner(host(scopes, "event"))).toBeNull();
+    expect(automationHostOwner(host([...scopes, "mail:write"], "recurring"))).toBeNull();
+    expect(automationHostOwner(host(scopes.slice(1), "recurring"))).toBeNull();
+    // Calendar reads Mail and Tasks but never writes them.
+    expect(calendarHostScopes).not.toContain("mail:write");
+    expect(calendarHostScopes).not.toContain("tasks:write");
+    expect(isCalendarHostScopeSet([...coordinatorHostScopes])).toBe(false);
+  });
+
+  it("recognizes the Tasks agent by its exact scope set on a schedule", () => {
+    const scopes = [...tasksHostScopes].reverse();
+    expect(isTasksHostScopeSet(scopes)).toBe(true);
+    expect(automationHostOwner(host(scopes, "recurring"))).toBe("tasks");
+    expect(automationHostOwner(host(scopes, "scheduled"))).toBe("tasks");
+    expect(automationHostOwner(host(scopes, "event"))).toBeNull();
+    expect(automationHostOwner(host([...scopes, "mail:write"], "recurring"))).toBeNull();
+    expect(automationHostOwner(host(scopes.slice(1), "recurring"))).toBeNull();
+    // Tasks reads Mail, Calendar and Reminders but never writes them.
+    for (const scope of ["mail:write", "calendar:write", "reminders:write"])
+      expect(tasksHostScopes).not.toContain(scope);
+    expect(isTasksHostScopeSet([...calendarHostScopes])).toBe(false);
+  });
+
   it("keeps the texting reply routine: exact scopes, event trigger, Claude routine", () => {
     const scopes = ["texting:read", "texting:write", "texting:execute"];
     expect(automationHostOwner(host(scopes, "event"))).toBe("texting");
@@ -76,6 +108,7 @@ describe("automationHostOwner", () => {
   it("refuses agents whose registration has not landed", () => {
     expect(automationHostOwner(host(["tasks:read", "today:publish"], "scheduled"))).toBeNull();
     expect(automationHostOwner(host(["calendar:read"], "scheduled"))).toBeNull();
+    expect(automationHostOwner(host(["calendar:read", "calendar:write"], "scheduled"))).toBeNull();
     expect(automationHostOwner(host(["today:read", "today:publish"], "scheduled"))).toBeNull();
   });
 

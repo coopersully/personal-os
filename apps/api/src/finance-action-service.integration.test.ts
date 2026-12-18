@@ -2714,104 +2714,103 @@ describe.sequential("finance action service", () => {
     { actorType: "user", bypass: false, suppliedRevision: false },
     { actorType: "agent", bypass: false, suppliedRevision: false },
     { actorType: "agent", bypass: true, suppliedRevision: false },
-  ] as const)("conflicts on a budget changed during direct revalidation ($actorType, bypass=$bypass, revision=$suppliedRevision)", async ({
-    actorType,
-    bypass,
-    suppliedRevision,
-  }) => {
-    const [owner] = await database.db
-      .insert(users)
-      .values({
-        email: `budget-race-${crypto.randomUUID()}@example.com`,
-        displayName: "Budget race",
-        passwordHash: "unused",
-        planningTimezone: "UTC",
-      })
-      .returning();
-    if (!owner) throw new Error("Owner fixture missing.");
-    await database.db.insert(executionPolicySettings).values({
-      userId: owner.id,
-      reviewBypassEnabled: bypass,
-    });
-    const [budget] = await database.db
-      .insert(financeBudgets)
-      .values({
-        userId: owner.id,
-        category: "Groceries",
-        month: "2026-08",
-        limit: 100,
-        updatedAt: now,
-      })
-      .returning();
-    if (!budget) throw new Error("Budget fixture missing.");
-    const finances = createFinanceService({ db: database.db, now: () => now });
-    const actions = createFinanceActionService({ db: database.db, finances, now: () => now });
-    const blocker = await database.pool.connect();
-    try {
-      await blocker.query("BEGIN");
-      await blocker.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
-        `finance-budget-plan:${owner.id}:${budget.month}`,
-      ]);
-      const outcome = actions
-        .performDirect(
-          "budget_plan",
-          {
-            category: budget.category,
-            month: budget.month,
-            limit: 125,
-            ...(suppliedRevision
-              ? {
-                  budgetId: budget.id,
-                  expectedBudgetUpdatedAt: budget.updatedAt.toISOString(),
-                }
-              : {}),
-          },
-          {
-            principal: actorType === "user" ? user(owner.id) : agent(owner.id),
-            requestId: `budget-race-${crypto.randomUUID()}`,
-          },
-        )
-        .then(
-          (value) => ({ status: "resolved" as const, value }),
-          (error: unknown) => ({ status: "rejected" as const, error }),
-        );
-      // Initial preparation is complete; revalidation is blocked on the month lock.
-      await waitForLockWaiter(database.pool, "pg_advisory_xact_lock");
-      await database.db
-        .update(financeBudgets)
-        .set({
-          limit: 150,
-          updatedAt: new Date(now.getTime() + 1000),
+  ] as const)(
+    "conflicts on a budget changed during direct revalidation ($actorType, bypass=$bypass, revision=$suppliedRevision)",
+    async ({ actorType, bypass, suppliedRevision }) => {
+      const [owner] = await database.db
+        .insert(users)
+        .values({
+          email: `budget-race-${crypto.randomUUID()}@example.com`,
+          displayName: "Budget race",
+          passwordHash: "unused",
+          planningTimezone: "UTC",
         })
-        .where(eq(financeBudgets.id, budget.id));
-      await blocker.query("COMMIT");
-      await expect(outcome).resolves.toMatchObject({
-        status: "rejected",
-        error: { code: "conflict" },
+        .returning();
+      if (!owner) throw new Error("Owner fixture missing.");
+      await database.db.insert(executionPolicySettings).values({
+        userId: owner.id,
+        reviewBypassEnabled: bypass,
       });
-      await expect(
-        database.db
-          .select({ limit: financeBudgets.limit })
-          .from(financeBudgets)
-          .where(eq(financeBudgets.id, budget.id)),
-      ).resolves.toEqual([{ limit: 150 }]);
-      await expect(
-        database.db
-          .select({ id: financeAgentActionReviews.id })
-          .from(financeAgentActionReviews)
-          .where(eq(financeAgentActionReviews.userId, owner.id)),
-      ).resolves.toEqual([]);
-      await expect(
-        database.db
-          .select({ id: financeMutationRecords.id })
-          .from(financeMutationRecords)
-          .where(eq(financeMutationRecords.userId, owner.id)),
-      ).resolves.toEqual([]);
-    } finally {
-      await blocker.query("ROLLBACK").catch(() => undefined);
-      blocker.release();
-    }
-  });
+      const [budget] = await database.db
+        .insert(financeBudgets)
+        .values({
+          userId: owner.id,
+          category: "Groceries",
+          month: "2026-08",
+          limit: 100,
+          updatedAt: now,
+        })
+        .returning();
+      if (!budget) throw new Error("Budget fixture missing.");
+      const finances = createFinanceService({ db: database.db, now: () => now });
+      const actions = createFinanceActionService({ db: database.db, finances, now: () => now });
+      const blocker = await database.pool.connect();
+      try {
+        await blocker.query("BEGIN");
+        await blocker.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+          `finance-budget-plan:${owner.id}:${budget.month}`,
+        ]);
+        const outcome = actions
+          .performDirect(
+            "budget_plan",
+            {
+              category: budget.category,
+              month: budget.month,
+              limit: 125,
+              ...(suppliedRevision
+                ? {
+                    budgetId: budget.id,
+                    expectedBudgetUpdatedAt: budget.updatedAt.toISOString(),
+                  }
+                : {}),
+            },
+            {
+              principal: actorType === "user" ? user(owner.id) : agent(owner.id),
+              requestId: `budget-race-${crypto.randomUUID()}`,
+            },
+          )
+          .then(
+            (value) => ({ status: "resolved" as const, value }),
+            (error: unknown) => ({ status: "rejected" as const, error }),
+          );
+        // Initial preparation is complete; revalidation is blocked on the month lock.
+        await waitForLockWaiter(database.pool, "pg_advisory_xact_lock");
+        await database.db
+          .update(financeBudgets)
+          .set({
+            limit: 150,
+            updatedAt: new Date(now.getTime() + 1000),
+          })
+          .where(eq(financeBudgets.id, budget.id));
+        await blocker.query("COMMIT");
+        await expect(outcome).resolves.toMatchObject({
+          status: "rejected",
+          error: { code: "conflict" },
+        });
+        await expect(
+          database.db
+            .select({ limit: financeBudgets.limit })
+            .from(financeBudgets)
+            .where(eq(financeBudgets.id, budget.id)),
+        ).resolves.toEqual([{ limit: 150 }]);
+        await expect(
+          database.db
+            .select({ id: financeAgentActionReviews.id })
+            .from(financeAgentActionReviews)
+            .where(eq(financeAgentActionReviews.userId, owner.id)),
+        ).resolves.toEqual([]);
+        await expect(
+          database.db
+            .select({ id: financeMutationRecords.id })
+            .from(financeMutationRecords)
+            .where(eq(financeMutationRecords.userId, owner.id)),
+        ).resolves.toEqual([]);
+      } finally {
+        await blocker.query("ROLLBACK").catch(() => undefined);
+        blocker.release();
+      }
+    },
+  );
 
   it("supersedes a stale category-budget review while direct stale edits still conflict", async () => {
     const [owner] = await database.db
@@ -3647,92 +3646,93 @@ describe.sequential("finance action service", () => {
     );
   });
 
-  it.each([
-    0, 1,
-  ])("holds agent categorization evidence steady when decision %i learns the same merchant", async (ruleIndex) => {
-    await database.db
-      .insert(executionPolicySettings)
-      .values({ userId, reviewBypassEnabled: true })
-      .onConflictDoUpdate({
-        target: executionPolicySettings.userId,
-        set: { reviewBypassEnabled: true, updatedAt: now },
-      });
-    const [account] = await database.db
-      .insert(financeAccounts)
-      .values({
-        institution: "Bank",
-        name: "Checking",
-        provider: "manual",
-        status: "manual",
-        userId,
-      })
-      .returning();
-    const name = `Regular merchant ${ruleIndex}`;
-    const [category] = await database.db
-      .insert(financeCategories)
-      .values({
-        group: "Fixtures",
-        name: `Regular shopping ${ruleIndex}`,
-        slug: `regular-${ruleIndex}`,
-        userId,
-      })
-      .returning();
-    const [merchant] = await database.db
-      .insert(financeMerchants)
-      .values({ displayName: name, normalizedName: name.toLowerCase(), userId })
-      .returning();
-    if (!merchant || !account || !category) throw new Error("Missing categorization fixture");
-    const rows = await database.db
-      .insert(financeTransactions)
-      .values(
-        [101, 202, 303, 404].map((amount) => ({
+  it.each([0, 1])(
+    "holds agent categorization evidence steady when decision %i learns the same merchant",
+    async (ruleIndex) => {
+      await database.db
+        .insert(executionPolicySettings)
+        .values({ userId, reviewBypassEnabled: true })
+        .onConflictDoUpdate({
+          target: executionPolicySettings.userId,
+          set: { reviewBypassEnabled: true, updatedAt: now },
+        });
+      const [account] = await database.db
+        .insert(financeAccounts)
+        .values({
+          institution: "Bank",
+          name: "Checking",
+          provider: "manual",
+          status: "manual",
           userId,
-          accountId: account.id,
-          merchant: name,
-          merchantId: merchant.id,
-          amount,
-          direction: "expense" as const,
-          transactionDate: "2026-07-05",
-        })),
-      )
-      .returning();
-    await database.db.insert(financeClassificationDecisions).values(
-      rows.slice(0, 2).map((row) => ({
-        userId,
-        categoryId: category.id,
-        categoryName: category.name,
-        confidence: 10000,
-        merchantId: merchant.id,
-        outcome: "confirmed" as const,
-        source: "user" as const,
-        transactionId: row.id,
-      })),
-    );
-    const finances = createFinanceService({ db: database.db, now: () => now });
-    const service = createFinanceActionService({ db: database.db, finances, now: () => now });
-    const rule = { operation: "create" as const, merchant: name, category: category.name };
-    const preview = await finances.previewFinanceRule(userId, rule);
-    const result = await service.performDirect(
-      "categorization",
-      {
-        decisions: rows.slice(2).map((row, index) => ({
-          transactionId: row.id,
-          expectedTransactionUpdatedAt: row.updatedAt.toISOString(),
-          confidence: 0.965,
+        })
+        .returning();
+      const name = `Regular merchant ${ruleIndex}`;
+      const [category] = await database.db
+        .insert(financeCategories)
+        .values({
+          group: "Fixtures",
+          name: `Regular shopping ${ruleIndex}`,
+          slug: `regular-${ruleIndex}`,
+          userId,
+        })
+        .returning();
+      const [merchant] = await database.db
+        .insert(financeMerchants)
+        .values({ displayName: name, normalizedName: name.toLowerCase(), userId })
+        .returning();
+      if (!merchant || !account || !category) throw new Error("Missing categorization fixture");
+      const rows = await database.db
+        .insert(financeTransactions)
+        .values(
+          [101, 202, 303, 404].map((amount) => ({
+            userId,
+            accountId: account.id,
+            merchant: name,
+            merchantId: merchant.id,
+            amount,
+            direction: "expense" as const,
+            transactionDate: "2026-07-05",
+          })),
+        )
+        .returning();
+      await database.db.insert(financeClassificationDecisions).values(
+        rows.slice(0, 2).map((row) => ({
+          userId,
           categoryId: category.id,
-          learnMerchant: index === ruleIndex ? "always" : "suggest",
-          rulePreviewRevision: preview.revision,
-          rationale: "Two confirmations support this category.",
+          categoryName: category.name,
+          confidence: 10000,
+          merchantId: merchant.id,
+          outcome: "confirmed" as const,
+          source: "user" as const,
+          transactionId: row.id,
         })),
-      },
-      { principal: agent(userId), requestId: `same-merchant-${ruleIndex}` },
-    );
-    expect(result).toMatchObject({
-      status: "applied",
-      result: [{ applied: true }, { applied: true }],
-    });
-    expect((await finances.previewFinanceRule(userId, rule)).prior?.category).toBe(category.name);
-  });
+      );
+      const finances = createFinanceService({ db: database.db, now: () => now });
+      const service = createFinanceActionService({ db: database.db, finances, now: () => now });
+      const rule = { operation: "create" as const, merchant: name, category: category.name };
+      const preview = await finances.previewFinanceRule(userId, rule);
+      const result = await service.performDirect(
+        "categorization",
+        {
+          decisions: rows.slice(2).map((row, index) => ({
+            transactionId: row.id,
+            expectedTransactionUpdatedAt: row.updatedAt.toISOString(),
+            confidence: 0.965,
+            categoryId: category.id,
+            learnMerchant: index === ruleIndex ? "always" : "suggest",
+            rulePreviewRevision: preview.revision,
+            rationale: "Two confirmations support this category.",
+          })),
+        },
+        { principal: agent(userId), requestId: `same-merchant-${ruleIndex}` },
+      );
+      expect(result).toMatchObject({
+        status: "applied",
+        result: [{ applied: true }, { applied: true }],
+      });
+      expect((await finances.previewFinanceRule(userId, rule)).prior?.category).toBe(category.name);
+    },
+  );
   it("keeps bypass out of categorization evidence while allowing prepared permanent rules", async () => {
     await database.db
       .insert(executionPolicySettings)
@@ -6792,149 +6792,147 @@ describe.sequential("finance action service", () => {
     ).resolves.toHaveLength(1);
   });
 
-  it.each([
-    "received",
-    "partially_cancelled",
-    "replaced",
-    "linked",
-  ] as const)("keeps an expense question from replacing a reserved purchase (%s)", async (kind) => {
-    const db = database.db;
-    const [account] = await db
-      .insert(financeAccounts)
-      .values({
-        institution: "Bank",
-        name: "Checking",
-        provider: "manual",
-        status: "manual",
-        currencyCode: "USD",
-        userId,
-      })
-      .returning();
-    const [category] = await db
-      .insert(financeCategories)
-      .values({
-        name: `Shared ${kind}`,
-        group: "Spending",
-        slug: `shared-${crypto.randomUUID()}`,
-        userId,
-      })
-      .returning();
-    if (!account || !category) throw new Error("Account unavailable.");
-    const posting = {
-      userId,
-      accountId: account.id,
-      categoryId: category.id,
-      amount: 10000,
-      merchant: "Train",
-      transactionDate: "2026-08-17",
-      currencyCode: "USD",
-    };
-    const [expense, credit] = await db
-      .insert(financeTransactions)
-      .values([
-        { ...posting, direction: "expense" },
-        { ...posting, direction: "income" },
-      ])
-      .returning();
-    if (!expense || !credit) throw new Error("Source unavailable.");
-    const allocationInput = {
-      amount: 10000,
-      userId,
-      categoryId: category.id,
-      allocationOrder: 0,
-      transactionId: expense.id,
-      treatment: "reimbursable" as const,
-    };
-    const [original] = await db
-      .insert(financeTransactionAllocations)
-      .values(allocationInput)
-      .returning();
-    if (!original) throw new Error("No allocation.");
-    let selected = original;
-    if (kind === "linked") {
-      const [event] = await db
-        .insert(financeEconomicEvents)
-        .values({ userId, kind: "refund", stableKey: expense.id })
-        .returning();
-      if (!event) throw new Error("No event.");
-      await db.insert(financeTransactionRelationships).values({
-        userId,
-        economicEventId: event.id,
-        relationship: "refund",
-        transactionIds: [expense.id, credit.id],
-        rationale: "Returned ticket",
-        provenance: { actorId: userId, actorType: "user", requestId: crypto.randomUUID() },
-      });
-    } else {
-      const partial = kind === "partially_cancelled";
-      const receivedAmount = partial ? 5000 : 10000;
-      const [claim] = await db
-        .insert(financeReimbursements)
+  it.each(["received", "partially_cancelled", "replaced", "linked"] as const)(
+    "keeps an expense question from replacing a reserved purchase (%s)",
+    async (kind) => {
+      const db = database.db;
+      const [account] = await db
+        .insert(financeAccounts)
         .values({
+          institution: "Bank",
+          name: "Checking",
+          provider: "manual",
+          status: "manual",
+          currencyCode: "USD",
           userId,
-          allocationId: original.id,
-          expectedAmount: 10000,
-          receivedAmount,
-          status: partial ? "cancelled" : "received",
-          cancelledAt: partial ? now : null,
-          rationale: "Refunded",
         })
         .returning();
-      if (!claim) throw new Error("No reimbursement.");
-      await db.insert(financeReimbursementMatches).values({
+      const [category] = await db
+        .insert(financeCategories)
+        .values({
+          name: `Shared ${kind}`,
+          group: "Spending",
+          slug: `shared-${crypto.randomUUID()}`,
+          userId,
+        })
+        .returning();
+      if (!account || !category) throw new Error("Account unavailable.");
+      const posting = {
         userId,
-        reimbursementId: claim.id,
-        creditTransactionId: credit.id,
-        amount: receivedAmount,
-        rationale: "Returned",
-      });
-      if (kind === "replaced") {
-        await db
-          .update(financeTransactionAllocations)
-          .set({ state: "invalidated", invalidatedAt: now })
-          .where(eq(financeTransactionAllocations.id, original.id));
-        const [next] = await db
-          .insert(financeTransactionAllocations)
-          .values(allocationInput)
+        accountId: account.id,
+        categoryId: category.id,
+        amount: 10000,
+        merchant: "Train",
+        transactionDate: "2026-08-17",
+        currencyCode: "USD",
+      };
+      const [expense, credit] = await db
+        .insert(financeTransactions)
+        .values([
+          { ...posting, direction: "expense" },
+          { ...posting, direction: "income" },
+        ])
+        .returning();
+      if (!expense || !credit) throw new Error("Source unavailable.");
+      const allocationInput = {
+        amount: 10000,
+        userId,
+        categoryId: category.id,
+        allocationOrder: 0,
+        transactionId: expense.id,
+        treatment: "reimbursable" as const,
+      };
+      const [original] = await db
+        .insert(financeTransactionAllocations)
+        .values(allocationInput)
+        .returning();
+      if (!original) throw new Error("No allocation.");
+      let selected = original;
+      if (kind === "linked") {
+        const [event] = await db
+          .insert(financeEconomicEvents)
+          .values({ userId, kind: "refund", stableKey: expense.id })
           .returning();
-        if (!next) throw new Error("No replacement.");
-        selected = next;
+        if (!event) throw new Error("No event.");
+        await db.insert(financeTransactionRelationships).values({
+          userId,
+          economicEventId: event.id,
+          relationship: "refund",
+          transactionIds: [expense.id, credit.id],
+          rationale: "Returned ticket",
+          provenance: { actorId: userId, actorType: "user", requestId: crypto.randomUUID() },
+        });
+      } else {
+        const partial = kind === "partially_cancelled";
+        const receivedAmount = partial ? 5000 : 10000;
+        const [claim] = await db
+          .insert(financeReimbursements)
+          .values({
+            userId,
+            allocationId: original.id,
+            expectedAmount: 10000,
+            receivedAmount,
+            status: partial ? "cancelled" : "received",
+            cancelledAt: partial ? now : null,
+            rationale: "Refunded",
+          })
+          .returning();
+        if (!claim) throw new Error("No reimbursement.");
+        await db.insert(financeReimbursementMatches).values({
+          userId,
+          reimbursementId: claim.id,
+          creditTransactionId: credit.id,
+          amount: receivedAmount,
+          rationale: "Returned",
+        });
+        if (kind === "replaced") {
+          await db
+            .update(financeTransactionAllocations)
+            .set({ state: "invalidated", invalidatedAt: now })
+            .where(eq(financeTransactionAllocations.id, original.id));
+          const [next] = await db
+            .insert(financeTransactionAllocations)
+            .values(allocationInput)
+            .returning();
+          if (!next) throw new Error("No replacement.");
+          selected = next;
+        }
       }
-    }
-    const candidate = { allocationIds: [selected.id], transactionId: expense.id };
-    const question = await storeReimbursementQuestion(database, {
-      userId,
-      accountId: account.id,
-      transaction: expense,
-      candidate,
-    });
-    const service = createFinanceActionService({
-      db,
-      finances: createFinanceService({ db, now: () => now }),
-      now: () => now,
-    });
-    await expect(reimbursementAnswerContext(db, userId, candidate)).resolves.toBeUndefined();
-    await expect(
-      service.answerQuestion(
-        question.id,
-        JSON.stringify({
-          answer: {
-            kind: "reimbursable",
-            amount: 100,
-            payer: "Alex",
-            dueDate: null,
-            rationale: "Shared ride",
-          },
+      const candidate = { allocationIds: [selected.id], transactionId: expense.id };
+      const question = await storeReimbursementQuestion(database, {
+        userId,
+        accountId: account.id,
+        transaction: expense,
+        candidate,
+      });
+      const service = createFinanceActionService({
+        db,
+        finances: createFinanceService({ db, now: () => now }),
+        now: () => now,
+      });
+      await expect(reimbursementAnswerContext(db, userId, candidate)).resolves.toBeUndefined();
+      await expect(
+        service.answerQuestion(
+          question.id,
+          JSON.stringify({
+            answer: {
+              kind: "reimbursable",
+              amount: 100,
+              payer: "Alex",
+              dueDate: null,
+              rationale: "Shared ride",
+            },
+          }),
+          { principal: user(userId), requestId: crypto.randomUUID() },
+        ),
+      ).resolves.toMatchObject({ status: "needs_input" });
+      expect(
+        await db.query.financeTransactionAllocations.findFirst({
+          where: eq(financeTransactionAllocations.id, selected.id),
         }),
-        { principal: user(userId), requestId: crypto.randomUUID() },
-      ),
-    ).resolves.toMatchObject({ status: "needs_input" });
-    expect(
-      await db.query.financeTransactionAllocations.findFirst({
-        where: eq(financeTransactionAllocations.id, selected.id),
-      }),
-    ).toMatchObject({ state: "active" });
-  });
+      ).toMatchObject({ state: "active" });
+    },
+  );
 
   it("keeps stale and contradictory maintenance reimbursement evidence recoverable", async () => {
     await database.db

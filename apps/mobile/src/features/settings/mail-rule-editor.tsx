@@ -13,6 +13,7 @@ import { FormSave } from "../../components/forms/form-save";
 import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { byDisplayName } from "../../lib/display-order";
+import { leaveTo } from "../../navigation/leave-to";
 import { Choice, Field, FormBody, Section, State, ToggleRow } from "../tasks/ui";
 import { useSettingsListPublisher, useSettingsResource } from "./data";
 import {
@@ -93,7 +94,7 @@ export function MailRuleEditorScreen() {
         if (!listed) void reread();
         actionToast("Mail rule created").success({ id: result.id });
         permitDismiss();
-        router.back();
+        leaveTo("/settings/mail");
       });
   };
   return (
@@ -104,7 +105,7 @@ export function MailRuleEditorScreen() {
           ...editorDismissOptions({
             label: dirty ? "Cancel" : "Close",
             disabled: action.pending,
-            onPress: () => router.back(),
+            onPress: () => leaveTo("/settings/mail"),
           }),
         }}
       />

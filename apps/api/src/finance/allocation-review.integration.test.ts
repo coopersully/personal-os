@@ -223,46 +223,44 @@ describe.sequential("saved allocation review", () => {
     expect(audit).toHaveLength(1);
   });
 
-  it.each([
-    "sum mismatch",
-    "invalidated",
-    "pending",
-    "transfer",
-  ])("backfill retains review for %s allocation evidence", async (state) => {
-    const f = await fixture();
-    const allocation = f.allocations[0];
-    if (!allocation) throw new Error("Missing allocation.");
-    if (state === "sum mismatch")
-      await database.db
-        .update(financeTransactionAllocations)
-        .set({ amount: 1 })
-        .where(eq(financeTransactionAllocations.id, allocation.id));
-    if (state === "invalidated")
-      await database.db
-        .update(financeTransactionAllocations)
-        .set({ state: "invalidated", invalidatedAt: new Date() })
-        .where(eq(financeTransactionAllocations.transactionId, f.transaction.id));
-    if (state === "pending")
-      await database.db
-        .update(financeTransactions)
-        .set({ pending: true })
-        .where(eq(financeTransactions.id, f.transaction.id));
-    if (state === "transfer")
-      await database.db
-        .update(financeTransactions)
-        .set({ direction: "transfer" })
-        .where(eq(financeTransactions.id, f.transaction.id));
-    await f.service.backfillLearning(100);
-    const [review] = await database.db
-      .select()
-      .from(financeReviewCases)
-      .where(eq(financeReviewCases.id, f.review.id));
-    expect(review).toMatchObject({
-      status: "open",
-      reason: "unknown_merchant",
-      rationale: "Backfilled without a confident category.",
-    });
-  });
+  it.each(["sum mismatch", "invalidated", "pending", "transfer"])(
+    "backfill retains review for %s allocation evidence",
+    async (state) => {
+      const f = await fixture();
+      const allocation = f.allocations[0];
+      if (!allocation) throw new Error("Missing allocation.");
+      if (state === "sum mismatch")
+        await database.db
+          .update(financeTransactionAllocations)
+          .set({ amount: 1 })
+          .where(eq(financeTransactionAllocations.id, allocation.id));
+      if (state === "invalidated")
+        await database.db
+          .update(financeTransactionAllocations)
+          .set({ state: "invalidated", invalidatedAt: new Date() })
+          .where(eq(financeTransactionAllocations.transactionId, f.transaction.id));
+      if (state === "pending")
+        await database.db
+          .update(financeTransactions)
+          .set({ pending: true })
+          .where(eq(financeTransactions.id, f.transaction.id));
+      if (state === "transfer")
+        await database.db
+          .update(financeTransactions)
+          .set({ direction: "transfer" })
+          .where(eq(financeTransactions.id, f.transaction.id));
+      await f.service.backfillLearning(100);
+      const [review] = await database.db
+        .select()
+        .from(financeReviewCases)
+        .where(eq(financeReviewCases.id, f.review.id));
+      expect(review).toMatchObject({
+        status: "open",
+        reason: "unknown_merchant",
+        rationale: "Backfilled without a confident category.",
+      });
+    },
+  );
 
   it("rejects stale, foreign, incomplete and transfer evidence without replacing allocations", async () => {
     const f = await fixture();
@@ -420,91 +418,94 @@ describe.sequential("saved allocation review", () => {
   it.each([
     [1, false],
     [4, true],
-  ] as const)("preserves agent proposal enforcement with %i confirmations", async (confirmations, eligible) => {
-    const f = await fixture(true);
-    const [merchant] = await database.db
-      .insert(financeMerchants)
-      .values({
-        userId: f.userId,
-        displayName: "Acme Storage",
-        normalizedName: "acme-storage",
-        behavior: "consistent",
-      })
-      .returning();
-    if (!merchant) throw new Error("Missing merchant.");
-    await database.db
-      .update(financeTransactions)
-      .set({
-        merchant: "Acme Storage",
-        merchantId: merchant.id,
-        needsReview: true,
-        updatedAt: new Date(),
-      })
-      .where(eq(financeTransactions.id, f.transaction.id));
-    for (let index = 0; index < confirmations; index += 1) {
-      const [source] = await database.db
-        .insert(financeTransactions)
+  ] as const)(
+    "preserves agent proposal enforcement with %i confirmations",
+    async (confirmations, eligible) => {
+      const f = await fixture(true);
+      const [merchant] = await database.db
+        .insert(financeMerchants)
         .values({
           userId: f.userId,
-          accountId: f.transaction.accountId,
-          amount: 100,
-          direction: "expense",
-          merchant: "Acme Storage",
-          merchantId: merchant.id,
-          categoryId: f.category.id,
-          category: f.category.name,
-          transactionDate: "2026-10-01",
+          displayName: "Acme Storage",
+          normalizedName: "acme-storage",
+          behavior: "consistent",
         })
         .returning();
-      if (!source) throw new Error("Missing prior confirmation transaction.");
-      await database.db.insert(financeClassificationDecisions).values({
-        userId: f.userId,
-        transactionId: source.id,
-        merchantId: merchant.id,
-        categoryId: f.category.id,
-        categoryName: f.category.name,
-        source: "user",
-        outcome: "confirmed",
-        confidence: 10000,
-        rationale: "Prior exact user confirmation.",
-      });
-    }
-    const {
-      items: [proposal],
-    } = await f.service.proposeOutstandingCategorizations(f.userId, {
-      type: "target",
-      entityType: "finance_review_case",
-      id: f.review.id,
-    });
-    if (!proposal) throw new Error("Missing proposal.");
-    expect(proposal.meetsPolicyThreshold).toBe(eligible);
-    const context = {
-      ...f.context,
-      principal: { ...f.context.principal, actorType: "agent" as const, actorId: randomUUID() },
-    };
-    const input = {
-      action: "approve" as const,
-      expectedTransactionUpdatedAt: proposal.transaction.updatedAt,
-      confidence: proposal.confidence,
-      learnMerchant: "never" as const,
-      rationale: "Keep exact saved category with current policy.",
-    };
-    await expect(
-      f.service.resolveReview(f.review.id, { ...input, confidence: 0 }, context),
-    ).rejects.toMatchObject({ code: "conflict" });
-    await expect(f.service.resolveReview(f.review.id, input, context)).resolves.toMatchObject({
-      applied: eligible,
-    });
-    expect(
+      if (!merchant) throw new Error("Missing merchant.");
       await database.db
+        .update(financeTransactions)
+        .set({
+          merchant: "Acme Storage",
+          merchantId: merchant.id,
+          needsReview: true,
+          updatedAt: new Date(),
+        })
+        .where(eq(financeTransactions.id, f.transaction.id));
+      for (let index = 0; index < confirmations; index += 1) {
+        const [source] = await database.db
+          .insert(financeTransactions)
+          .values({
+            userId: f.userId,
+            accountId: f.transaction.accountId,
+            amount: 100,
+            direction: "expense",
+            merchant: "Acme Storage",
+            merchantId: merchant.id,
+            categoryId: f.category.id,
+            category: f.category.name,
+            transactionDate: "2026-10-01",
+          })
+          .returning();
+        if (!source) throw new Error("Missing prior confirmation transaction.");
+        await database.db.insert(financeClassificationDecisions).values({
+          userId: f.userId,
+          transactionId: source.id,
+          merchantId: merchant.id,
+          categoryId: f.category.id,
+          categoryName: f.category.name,
+          source: "user",
+          outcome: "confirmed",
+          confidence: 10000,
+          rationale: "Prior exact user confirmation.",
+        });
+      }
+      const {
+        items: [proposal],
+      } = await f.service.proposeOutstandingCategorizations(f.userId, {
+        type: "target",
+        entityType: "finance_review_case",
+        id: f.review.id,
+      });
+      if (!proposal) throw new Error("Missing proposal.");
+      expect(proposal.meetsPolicyThreshold).toBe(eligible);
+      const context = {
+        ...f.context,
+        principal: { ...f.context.principal, actorType: "agent" as const, actorId: randomUUID() },
+      };
+      const input = {
+        action: "approve" as const,
+        expectedTransactionUpdatedAt: proposal.transaction.updatedAt,
+        confidence: proposal.confidence,
+        learnMerchant: "never" as const,
+        rationale: "Keep exact saved category with current policy.",
+      };
+      await expect(
+        f.service.resolveReview(f.review.id, { ...input, confidence: 0 }, context),
+      ).rejects.toMatchObject({ code: "conflict" });
+      await expect(f.service.resolveReview(f.review.id, input, context)).resolves.toMatchObject({
+        applied: eligible,
+      });
+      expect(
+        await database.db
+          .select()
+          .from(financeTransactionAllocations)
+          .where(eq(financeTransactionAllocations.transactionId, f.transaction.id)),
+      ).toEqual(f.allocations);
+      const [review] = await database.db
         .select()
-        .from(financeTransactionAllocations)
-        .where(eq(financeTransactionAllocations.transactionId, f.transaction.id)),
-    ).toEqual(f.allocations);
-    const [review] = await database.db
-      .select()
-      .from(financeReviewCases)
-      .where(eq(financeReviewCases.id, f.review.id));
-    expect(review?.status).toBe(eligible ? "resolved" : "open");
-  });
+        .from(financeReviewCases)
+        .where(eq(financeReviewCases.id, f.review.id));
+      expect(review?.status).toBe(eligible ? "resolved" : "open");
+    },
+  );
 });

@@ -30,15 +30,18 @@ it.each([
   [MailMessages, "mail"],
   [TasksMessages, "tasks"],
   [FinancesMessages, "finances"],
-] as const)("replaces a legacy workspace messages bookmark with the canonical conversation (%#)", (Route, workspace) => {
-  // The path's workspace overwrites a written `workspace`; other keys are kept, as on the web.
-  h.params = { workspace: "calendar", preview: "agent" };
-  render(<Route />);
-  expect(redirected()).toEqual({
-    pathname: "/messages",
-    params: { preview: "agent", workspace },
-  });
-});
+] as const)(
+  "replaces a legacy workspace messages bookmark with the canonical conversation (%#)",
+  (Route, workspace) => {
+    // The path's workspace overwrites a written `workspace`; other keys are kept, as on the web.
+    h.params = { workspace: "calendar", preview: "agent" };
+    render(<Route />);
+    expect(redirected()).toEqual({
+      pathname: "/messages",
+      params: { preview: "agent", workspace },
+    });
+  },
+);
 
 it("replaces the browser /agent-chat bookmark with /messages, keeping its query", () => {
   h.params = { workspace: "mail" };

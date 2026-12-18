@@ -302,67 +302,66 @@ it("exposes a failed exact-question lookup without offering an answer", async ()
   expect(mocks.answerMailQuestion).not.toHaveBeenCalled();
 });
 
-it.each([
-  "approve",
-  "confirm_transfer",
-  "recategorize",
-])("guards the transaction revision when choosing %s", async (action) => {
-  const transfer = action !== "approve";
-  mocks.resolveFinanceReview.mockResolvedValue({
-    applied: true,
-    transaction: {
-      id: "source",
-      categoryId: "business",
-      direction: action === "confirm_transfer" ? "transfer" : "income",
-    },
-  });
-  mocks.getFinanceReviewQueue.mockResolvedValue([
-    {
-      id: "older",
-      reason: transfer ? "possible_transfer" : "unknown_merchant",
-      rationale: "Check this deposit",
+it.each(["approve", "confirm_transfer", "recategorize"])(
+  "guards the transaction revision when choosing %s",
+  async (action) => {
+    const transfer = action !== "approve";
+    mocks.resolveFinanceReview.mockResolvedValue({
+      applied: true,
       transaction: {
         id: "source",
-        category: transfer ? null : "Business",
-        merchant: "Print store",
-        amount: 40,
-        currencyCode: "USD",
-        date: "2026-11-21",
-        direction: "income",
-        updatedAt: "revision-4",
-        categoryId: transfer ? null : "business",
+        categoryId: "business",
+        direction: action === "confirm_transfer" ? "transfer" : "income",
       },
-    },
-  ]);
-  mocks.getFinanceCategories.mockResolvedValue([{ id: "business", name: "Business" }]);
-  const changed = setup("finance-review:older", {
-    to: "/finances/review/legacy?item=older",
-    label: "Review",
-  });
-  await screen.findByText("Print store");
-  if (action === "recategorize") {
-    await userEvent.click(screen.getByRole("combobox", { name: "Category" }));
-    await userEvent.click(await screen.findByRole("option", { name: "Business" }));
-    expect(screen.queryByRole("combobox", { name: "Money direction" })).toBeNull();
-  }
-  const label =
-    action === "approve"
-      ? "Approve category"
-      : action === "confirm_transfer"
-        ? "Confirm transfer"
-        : "Save category";
-  await userEvent.click(screen.getByRole("button", { name: label }));
-  await waitFor(() => expect(changed).toHaveBeenCalledOnce());
-  expect(mocks.resolveFinanceReview).toHaveBeenCalledWith("older", {
-    action,
-    expectedTransactionUpdatedAt: "revision-4",
-    learnMerchant: "never",
-    rationale: null,
-    ...(action === "recategorize"
-      ? { categoryId: "business", nonTransferDirection: "income" }
-      : {}),
-  });
-});
+    });
+    mocks.getFinanceReviewQueue.mockResolvedValue([
+      {
+        id: "older",
+        reason: transfer ? "possible_transfer" : "unknown_merchant",
+        rationale: "Check this deposit",
+        transaction: {
+          id: "source",
+          category: transfer ? null : "Business",
+          merchant: "Print store",
+          amount: 40,
+          currencyCode: "USD",
+          date: "2026-11-21",
+          direction: "income",
+          updatedAt: "revision-4",
+          categoryId: transfer ? null : "business",
+        },
+      },
+    ]);
+    mocks.getFinanceCategories.mockResolvedValue([{ id: "business", name: "Business" }]);
+    const changed = setup("finance-review:older", {
+      to: "/finances/review/legacy?item=older",
+      label: "Review",
+    });
+    await screen.findByText("Print store");
+    if (action === "recategorize") {
+      await userEvent.click(screen.getByRole("combobox", { name: "Category" }));
+      await userEvent.click(await screen.findByRole("option", { name: "Business" }));
+      expect(screen.queryByRole("combobox", { name: "Money direction" })).toBeNull();
+    }
+    const label =
+      action === "approve"
+        ? "Approve category"
+        : action === "confirm_transfer"
+          ? "Confirm transfer"
+          : "Save category";
+    await userEvent.click(screen.getByRole("button", { name: label }));
+    await waitFor(() => expect(changed).toHaveBeenCalledOnce());
+    expect(mocks.resolveFinanceReview).toHaveBeenCalledWith("older", {
+      action,
+      expectedTransactionUpdatedAt: "revision-4",
+      learnMerchant: "never",
+      rationale: null,
+      ...(action === "recategorize"
+        ? { categoryId: "business", nonTransferDirection: "income" }
+        : {}),
+    });
+  },
+);
 
 const transaction = {
   id: "t",

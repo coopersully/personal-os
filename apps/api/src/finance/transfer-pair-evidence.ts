@@ -80,6 +80,21 @@ export async function readTransferPairEvidence(
         row.providerCategoryDetailed === `${expected}_ACCOUNT_TRANSFER`)
     );
   };
+  // Some internal moves carry a transfer category whose detail names a savings or other
+  // transfer rather than an account transfer: a round-up from checking into a vault is
+  // TRANSFER_OUT_SAVINGS on the checking leg and TRANSFER_IN_SAVINGS or
+  // TRANSFER_IN_OTHER_TRANSFER_IN on the vault leg. These details also describe moves to
+  // outside parties, so they are a hint only, never provider transfer evidence on their own:
+  // the pair must also share one provider connection (see `corroborated`). Peer-to-peer
+  // app, deposit, wire, withdrawal and investment details are never accepted here.
+  const internalTransferHint = (row: typeof left) => {
+    const expected = row.providerDirection === "income" ? "TRANSFER_IN" : "TRANSFER_OUT";
+    return (
+      row.providerCategory === expected &&
+      (row.providerCategoryDetailed === `${expected}_SAVINGS` ||
+        row.providerCategoryDetailed === `${expected}_OTHER_${expected}`)
+    );
+  };
   // A bank vault movement ("To Tithes Vault", "From Rent & Utilities Vault") names the
   // movement itself, while its provider category describes the vault's purpose (rent,
   // giving). It is transfer evidence only inside one provider connection, where both
@@ -154,7 +169,7 @@ export async function readTransferPairEvidence(
     !row.transferGroupId &&
     row.reconciliationStatus !== "matched" &&
     (row.reconciliationStatus !== "confirmed" || !bound.has(row.id)) &&
-    (providerTransfer(row) || vaultMovement(row));
+    (providerTransfer(row) || vaultMovement(row) || internalTransferHint(row));
   const sameConnection = (row: typeof left, other: typeof left) => {
     const item = accountById.get(row.accountId)?.providerItemRecordId;
     return !!item && item === accountById.get(other.accountId)?.providerItemRecordId;
@@ -173,13 +188,6 @@ export async function readTransferPairEvidence(
         Math.abs(Date.parse(other.transactionDate) - Date.parse(row.transactionDate)) <=
           3 * 86400000,
     );
-  const leftCounterparts = counterparts(left);
-  const rightCounterparts = counterparts(right);
-  const unique =
-    leftCounterparts.length === 1 &&
-    leftCounterparts[0]?.id === right.id &&
-    rightCounterparts.length === 1 &&
-    rightCounterparts[0]?.id === left.id;
   // Repeated bank movements (round-ups into a vault, two identical same-day moves between
   // checking and savings) leave several counterparts that are interchangeable: pairing any
   // one with any other gives the same ledger. Accept the requested pair only when both
@@ -199,20 +207,41 @@ export async function readTransferPairEvidence(
     row.amount === other.amount &&
     row.currencyCode === other.currencyCode &&
     row.transactionDate === other.transactionDate;
-  const interchangeableDuplicates =
-    sameConnection(left, right) &&
-    leftCounterparts.some((row) => row.id === right.id) &&
-    rightCounterparts.some((row) => row.id === left.id) &&
-    leftCounterparts.every((row) => interchangeable(row, right)) &&
-    rightCounterparts.every((row) => interchangeable(row, left)) &&
-    leftCounterparts.every((row) => ids(counterparts(row)) === ids(rightCounterparts)) &&
-    rightCounterparts.every((row) => ids(counterparts(row)) === ids(leftCounterparts));
-  if (
-    !eligible(left) ||
-    !eligible(right) ||
-    left.amount !== right.amount ||
-    !(unique || interchangeableDuplicates)
-  )
+  const pairable = (find: typeof counterparts) => {
+    const leftCounterparts = find(left);
+    const rightCounterparts = find(right);
+    const unique =
+      leftCounterparts.length === 1 &&
+      leftCounterparts[0]?.id === right.id &&
+      rightCounterparts.length === 1 &&
+      rightCounterparts[0]?.id === left.id;
+    const interchangeableDuplicates =
+      sameConnection(left, right) &&
+      leftCounterparts.some((row) => row.id === right.id) &&
+      rightCounterparts.some((row) => row.id === left.id) &&
+      leftCounterparts.every((row) => interchangeable(row, right)) &&
+      rightCounterparts.every((row) => interchangeable(row, left)) &&
+      leftCounterparts.every((row) => ids(find(row)) === ids(rightCounterparts)) &&
+      rightCounterparts.every((row) => ids(find(row)) === ids(leftCounterparts));
+    return unique || interchangeableDuplicates;
+  };
+  // Within one bank connection both legs of an internal move post on the same day, so an
+  // exact same-day match is the strongest candidate (not a bank pairing id; the agent
+  // confirms it under the owner's standing consent). When repeated equal moves on nearby
+  // days (a daily $100 checking-to-savings move, daily equal round-ups) make the 3-day
+  // window ambiguous, decide a same-connection, same-day pair over same-day,
+  // same-connection counterparts only. Legs on other days stay pairable with their own
+  // same-day partners, and a cross-day pair still needs the 3-day decision.
+  const sameDayCounterparts = (row: typeof left) =>
+    counterparts(row).filter(
+      (other) => sameConnection(row, other) && other.transactionDate === row.transactionDate,
+    );
+  const paired =
+    pairable(counterparts) ||
+    (sameConnection(left, right) &&
+      left.transactionDate === right.transactionDate &&
+      pairable(sameDayCounterparts));
+  if (!eligible(left) || !eligible(right) || left.amount !== right.amount || !paired)
     throw new AppError(
       "invalid_request",
       "This transfer needs a unique, posted, equal-amount USD counterpart with signed provider evidence.",

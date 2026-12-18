@@ -13,8 +13,7 @@ import {
 import { type KnowledgeRetrievalSession, pageAvailability } from "./retrieval-session.js";
 
 type RevisionProjection =
-  | { state: "denied" | "unavailable" }
-  | { state: "available"; record: KnowledgeRecord };
+  { state: "denied" | "unavailable" } | { state: "available"; record: KnowledgeRecord };
 
 type HistoryRow = Awaited<ReturnType<typeof ownedKnowledgeHistory>>[number];
 type ProjectHistoryRow = (row: HistoryRow) => Promise<RevisionProjection>;

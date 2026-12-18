@@ -473,6 +473,7 @@ function PetContent() {
           <CardTitle>
             <h2 className="flex flex-wrap items-baseline gap-x-1.5">
               <span>{title}</span>
+              {content ? " " : null}
               {content ? (
                 <span className="text-sm font-normal text-muted-foreground">
                   {content.range.label === "All upcoming"

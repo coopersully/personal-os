@@ -346,28 +346,23 @@ describe("hypothetical Finance budget policy evaluator", () => {
     expect(result.reasons).toContain(reason);
   });
 
-  it.each([
-    "policy",
-    "profile",
-    "activeBudget",
-    "latestBudget",
-    "baseline",
-  ] as const)("rejects stale %s identity", (field) => {
-    const input = fixture();
-    input.expected[field] = ref(99);
-    expect(evaluateFinanceBudgetPolicy(input).reasons).toContain("stale_revision");
-  });
+  it.each(["policy", "profile", "activeBudget", "latestBudget", "baseline"] as const)(
+    "rejects stale %s identity",
+    (field) => {
+      const input = fixture();
+      input.expected[field] = ref(99);
+      expect(evaluateFinanceBudgetPolicy(input).reasons).toContain("stale_revision");
+    },
+  );
 
-  it.each([
-    "income",
-    "borrowing",
-    "reserve_draw",
-    "other",
-  ])("rejects changed resources including %s", (kind) => {
-    const input = fixture();
-    input.candidate.resources = [{ key: "new", kind, sourceId: null, amountCents: 1000 }];
-    expect(evaluateFinanceBudgetPolicy(input).reasons).toContain("resource_changed");
-  });
+  it.each(["income", "borrowing", "reserve_draw", "other"])(
+    "rejects changed resources including %s",
+    (kind) => {
+      const input = fixture();
+      input.candidate.resources = [{ key: "new", kind, sourceId: null, amountCents: 1000 }];
+      expect(evaluateFinanceBudgetPolicy(input).reasons).toContain("resource_changed");
+    },
+  );
 
   it.each([
     "userId",

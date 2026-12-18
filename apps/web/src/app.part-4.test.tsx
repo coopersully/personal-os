@@ -716,18 +716,18 @@ describe("Personal OS web app", () => {
     calendar.unmount();
   });
 
-  it.each([
-    "/calendar/review",
-    "/calendar/review/",
-  ])("opens the shared review flow from %s", async (path) => {
-    const view = setup(path);
-    expect(await screen.findByRole("heading", { name: "Calendar reviews" })).toBeInTheDocument();
-    await waitFor(() => expect(view.location.value).toContain("/calendar?review=open"));
-    await userEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(await screen.findByRole("button", { name: "Today" })).toBeInTheDocument();
-    expect(screen.getByRole("navigation", { name: "Calendar actions" })).toBeInTheDocument();
-    view.unmount();
-  });
+  it.each(["/calendar/review", "/calendar/review/"])(
+    "opens the shared review flow from %s",
+    async (path) => {
+      const view = setup(path);
+      expect(await screen.findByRole("heading", { name: "Calendar reviews" })).toBeInTheDocument();
+      await waitFor(() => expect(view.location.value).toContain("/calendar?review=open"));
+      await userEvent.click(screen.getByRole("button", { name: "Close" }));
+      expect(await screen.findByRole("button", { name: "Today" })).toBeInTheDocument();
+      expect(screen.getByRole("navigation", { name: "Calendar actions" })).toBeInTheDocument();
+      view.unmount();
+    },
+  );
 
   it("keeps the calendar stable if its current-day marker is temporarily absent", async () => {
     const browser = userEvent.setup();

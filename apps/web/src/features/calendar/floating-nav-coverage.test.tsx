@@ -227,21 +227,24 @@ describe("Calendar floating navigation edge states", () => {
     ["pending", "info"],
     ["failure", "warning"],
     [null, null],
-  ] as const)("surfaces a %s provider conference outcome", async (conferenceStatus, toastMethod) => {
-    const browser = userEvent.setup();
-    const info = vi.spyOn(toast, "info");
-    const warning = vi.spyOn(toast, "warning");
-    mocks.createEvent.mockResolvedValue({ conferenceStatus });
-    renderCalendar();
+  ] as const)(
+    "surfaces a %s provider conference outcome",
+    async (conferenceStatus, toastMethod) => {
+      const browser = userEvent.setup();
+      const info = vi.spyOn(toast, "info");
+      const warning = vi.spyOn(toast, "warning");
+      mocks.createEvent.mockResolvedValue({ conferenceStatus });
+      renderCalendar();
 
-    await browser.click(screen.getByRole("button", { name: "Create event" }));
-    await browser.type(screen.getByRole("textbox", { name: "Title" }), "Provider meeting");
-    await browser.click(screen.getByRole("button", { name: "Create event" }));
+      await browser.click(screen.getByRole("button", { name: "Create event" }));
+      await browser.type(screen.getByRole("textbox", { name: "Title" }), "Provider meeting");
+      await browser.click(screen.getByRole("button", { name: "Create event" }));
 
-    expect(await screen.findByRole("button", { name: "Create event" })).toBeInTheDocument();
-    expect(info).toHaveBeenCalledTimes(toastMethod === "info" ? 1 : 0);
-    expect(warning).toHaveBeenCalledTimes(toastMethod === "warning" ? 1 : 0);
-  });
+      expect(await screen.findByRole("button", { name: "Create event" })).toBeInTheDocument();
+      expect(info).toHaveBeenCalledTimes(toastMethod === "info" ? 1 : 0);
+      expect(warning).toHaveBeenCalledTimes(toastMethod === "warning" ? 1 : 0);
+    },
+  );
 
   it("validates and normalizes independently edited time segments", () => {
     vi.useFakeTimers({ now: new Date("2026-08-23T12:00:00.000Z"), shouldAdvanceTime: true });

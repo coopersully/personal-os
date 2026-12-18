@@ -5,11 +5,7 @@ import { settingsPath } from "@/features/settings/settings-routes";
 import { settingMatchScore, settingsFieldId, settingsFields } from "../settings/settings-fields";
 
 export type SearchAction =
-  | "new-task"
-  | "new-reminder"
-  | "new-event"
-  | "new-message"
-  | "new-transaction";
+  "new-task" | "new-reminder" | "new-event" | "new-message" | "new-transaction";
 export type SearchOption = WorkspaceSearchResult & { action?: SearchAction };
 const actions: Record<SearchableWorkspace, Array<[SearchAction, string]>> = {
   calendar: [["new-event", "New event"]],

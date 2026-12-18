@@ -14,6 +14,7 @@ import {
   knowledgeSources,
   knowledgeTags,
   knowledgeTombstones,
+  knowledgeUsageEvents,
   migrateDatabase,
   sessions,
   users,
@@ -826,6 +827,26 @@ describe("memory trash and purge", () => {
       id: linked.id,
       relatedRecordIds: [],
     });
+  });
+
+  it("retains usage through Trash and removes only the purged revision receipts", async () => {
+    const f = await fixture();
+    const a = await f.save(fact("Temporary"));
+    const b = await f.save(fact("Retained"));
+    await f.context.recordUse(f.agent, {
+      outcomeId: randomUUID(),
+      purpose: "planning",
+      usedMemories: [a, b].map(({ id, revision }) => ({ recordId: id, revision })),
+    });
+    const events = () =>
+      database.db.query.knowledgeUsageEvents.findMany({
+        where: eq(knowledgeUsageEvents.userId, f.owner.userId),
+      });
+    await f.act("trash", a);
+    expect(await events()).toHaveLength(2);
+    expect((await f.context.dream(f.agent, {})).items.map((item) => item.id)).toEqual([b.id]);
+    await f.act("delete_now", a);
+    expect(await events()).toMatchObject([{ recordId: b.id, revision: b.revision }]);
   });
 
   it("delete_now_purges_immediately", async () => {

@@ -135,36 +135,36 @@ describe("query access recovery", () => {
     client.clear();
   });
 
-  it.each([
-    "original",
-    "another",
-  ])("ignores an old mutation's 401 after signing in as %s", async (nextIdentity) => {
-    const client = createAppQueryClient();
-    client.setQueryData(["me"], { id: "original" });
-    let rejectRequest: (error: Error) => void = () => undefined;
-    let started: () => void = () => undefined;
-    const ready = new Promise<void>((resolve) => {
-      started = resolve;
-    });
-    const mutation = client.getMutationCache().build(client, {
-      mutationFn: () =>
-        new Promise<void>((_resolve, reject) => {
-          rejectRequest = reject;
-          started();
-        }),
-    });
-    const pending = mutation.execute(undefined);
-    const rejected = expect(pending).rejects.toMatchObject({ status: 401 });
-    await ready;
-    client.removeQueries({ queryKey: ["me"], exact: true });
-    client.setQueryData(["me"], { id: nextIdentity });
-    client.setQueryData(["mail"], ["new session's mail"]);
-    rejectRequest(denial(401));
-    await rejected;
-    expect(client.getQueryData(["me"])).toEqual({ id: nextIdentity });
-    expect(client.getQueryData(["mail"])).toEqual(["new session's mail"]);
-    client.clear();
-  });
+  it.each(["original", "another"])(
+    "ignores an old mutation's 401 after signing in as %s",
+    async (nextIdentity) => {
+      const client = createAppQueryClient();
+      client.setQueryData(["me"], { id: "original" });
+      let rejectRequest: (error: Error) => void = () => undefined;
+      let started: () => void = () => undefined;
+      const ready = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      const mutation = client.getMutationCache().build(client, {
+        mutationFn: () =>
+          new Promise<void>((_resolve, reject) => {
+            rejectRequest = reject;
+            started();
+          }),
+      });
+      const pending = mutation.execute(undefined);
+      const rejected = expect(pending).rejects.toMatchObject({ status: 401 });
+      await ready;
+      client.removeQueries({ queryKey: ["me"], exact: true });
+      client.setQueryData(["me"], { id: nextIdentity });
+      client.setQueryData(["mail"], ["new session's mail"]);
+      rejectRequest(denial(401));
+      await rejected;
+      expect(client.getQueryData(["me"])).toEqual({ id: nextIdentity });
+      expect(client.getQueryData(["mail"])).toEqual(["new session's mail"]);
+      client.clear();
+    },
+  );
 
   it("still expires the current session after a profile update", async () => {
     const client = createAppQueryClient();

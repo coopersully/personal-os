@@ -24,12 +24,14 @@ import type { SessionState } from "../auth/session";
 import { ManagerConversation } from "../manager/conversation";
 import { resetManagerDraft } from "../manager/conversation-draft";
 import { MobileDataProvider } from "../tasks/data";
+import { AccountSetupScreen } from "./account-setup";
 import { type BrowserSession, browserApiOrigin, createBrowserSession } from "./browser-session";
 import { desktopHostFetch, followDesktopSession, isDesktopHost } from "./desktop-host";
 import { useDocumentTheme } from "./document-theme";
-import { shellGate, type WrittenLocation } from "./gate";
+import { shellDraws, shellGate, type WrittenLocation } from "./gate";
 import { ManagerPaneProvider } from "./manager-pane";
 import { shellNavigate } from "./navigate";
+import { RegisterScreen } from "./registration";
 import {
   AccountRecovery,
   ResetPasswordScreen,
@@ -155,12 +157,14 @@ function ShellRenderer({ children }: PropsWithChildren) {
 }
 
 /**
- * The signed-in account: its cache, theme, manager pane and either the Expo frame or the web
- * host. Keyed by account id, so the account's caches live exactly as long as it does, and moving
+ * The signed-in account: its cache, theme, manager pane and either the Expo frame, account setup
+ * (full screen, outside the frame) or the web host. Keyed by account id, so the account's caches live exactly as long as it does, and moving
  * between an Expo route and a web page keeps them.
  */
 function ShellAccount({
+  user,
   mode,
+  search,
   blocked,
   retry,
   notice,
@@ -169,7 +173,8 @@ function ShellAccount({
   children,
 }: PropsWithChildren<{
   user: User;
-  mode: "app" | "web";
+  mode: "app" | "web" | "setup";
+  search: string;
   blocked: boolean;
   retry: () => Promise<void>;
   notice: () => string | undefined;
@@ -185,7 +190,9 @@ function ShellAccount({
   return (
     <MobileDataProvider>
       <ManagerPaneProvider>
-        {mode === "app" ? (
+        {mode === "setup" ? (
+          <AccountSetupScreen user={user} search={search} />
+        ) : mode === "app" ? (
           <WorkspaceMotion>
             <ShellFrame>
               <ShellRenderer>{children}</ShellRenderer>
@@ -231,7 +238,7 @@ function ShellGateView({
   const signedOut = useCallback(() => void session.restore().catch(() => {}), [session]);
   const signedOutOnWeb = useRef(false);
   useEffect(() => {
-    // Leaving a public web page (landing, registration) after signing in there: re-read the
+    // Leaving a public web page (the landing page) after signing in there: re-read the
     // account so the shell opens it rather than asking the visitor to sign in again.
     if (gate.kind === "web") signedOutOnWeb.current = state.status === "signedOut";
     else if (signedOutOnWeb.current) {
@@ -257,17 +264,19 @@ function ShellGateView({
       return (
         <>
           <SignedOutTheme />
-          <ShellSignIn />
+          {gate.screen === "register" ? <RegisterScreen session={session} /> : <ShellSignIn />}
         </>
       );
     case "web":
     case "app":
+    case "setup":
       if (state.status !== "signedIn") return <WebFallback cache={cache} signedOut={signedOut} />;
       return (
         <ShellAccount
           key={state.user.id}
           user={state.user}
           mode={gate.kind}
+          search={location.search}
           blocked={blocked}
           notice={notice}
           cache={cache}
@@ -330,8 +339,14 @@ export function ExpoBrowserShell({
   });
   useEffect(() => {
     if (entry?.replace) router.replace(entry.href as Href);
-    // A web-only entry loads the web host while the session check runs.
-    if (entry && entry.owner !== "expo") void loadWebHost().catch(() => {});
+    // A web-only entry loads the web host while the session check runs; a screen the shell
+    // draws itself (sign-in, registration, setup) needs neither it nor an Expo route.
+    if (
+      entry &&
+      entry.owner !== "expo" &&
+      !shellDraws(new URL(entry.href, "https://nohmi.invalid").pathname)
+    )
+      void loadWebHost().catch(() => {});
   }, [entry]);
   useEffect(() => {
     // A failed check leaves the state `unavailable`, which shows account recovery.

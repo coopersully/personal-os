@@ -43,6 +43,7 @@ import {
 } from "../decisions/finance-decisions";
 import { offerLink } from "../links/pending";
 import { MailLoading } from "../mail/loading";
+import { AgentByline, AnsweredByLabel } from "./agent-attribution";
 import {
   decisionPrefix,
   mailChatDraft,
@@ -57,20 +58,23 @@ import { AgentWaitStatus } from "./wait-status";
 
 export function ManagerConversation({
   embedded = false,
+  hidden = false,
   workspace,
 }: {
   embedded?: boolean;
+  /** A docked pane the person hid stays mounted for its draft, but polls and reports nothing. */
+  hidden?: boolean;
   workspace?: "mail";
 } = {}) {
   const setOpen = useContext(ManagerPaneVisibility)?.setOpen;
   useEffect(() => {
-    if (embedded && setOpen) {
+    if (embedded && !hidden && setOpen) {
       setOpen(true);
       return () => setOpen(false);
     }
-  }, [embedded, setOpen]);
+  }, [embedded, hidden, setOpen]);
   return embedded ? (
-    <Conversation focused workspace={workspace} />
+    <Conversation focused={!hidden} workspace={workspace} />
   ) : (
     <FocusedConversation workspace={workspace} />
   );
@@ -376,6 +380,11 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
         {messages.map((message) => {
           const mine = message.direction === "inbound";
           const { body, reference, destination, attachment } = chatMessageParts(message.text, mine);
+          // Workspace channels name the agent that spoke and the run that answered.
+          const speaker =
+            !mine && "author" in message && message.author
+              ? { author: message.author, answeredBy: message.answeredBy ?? null }
+              : null;
           return (
             <View
               key={message.id}
@@ -386,6 +395,7 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
                 gap: 4,
               }}
             >
+              {speaker && <AgentByline {...speaker} />}
               {reference && (
                 <View
                   style={{
@@ -455,6 +465,7 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
                   </View>
                 )}
               />
+              {speaker && <AnsweredByLabel answeredBy={speaker.answeredBy} />}
             </View>
           );
         })}
@@ -508,12 +519,15 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
                     buffer.link(null);
                     buffer.change(`Carry forward ${item.kind}`, null, proposals);
                   }}
-                  style={{ minHeight: 44, justifyContent: "center" }}
+                  style={({ pressed }) => ({
+                    minHeight: 44,
+                    justifyContent: "center",
+                    backgroundColor: pressed ? theme.surface : "transparent",
+                  })}
                 >
                   <Text
                     style={{
                       color: theme.information,
-                      textDecorationLine: "underline",
                       fontWeight: "600",
                     }}
                   >

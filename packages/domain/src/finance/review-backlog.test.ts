@@ -50,9 +50,12 @@ describe("Finance review backlog evidence routing", () => {
     ["2026-02-30", "unknown"],
     [null, "unknown"],
     ["bad", "unknown"],
-  ])("separates period %s without silently treating future/invalid dates as history", (date, expected) => {
-    expect(financeReviewBacklogPeriod(date, "2026-10")).toBe(expected);
-  });
+  ])(
+    "separates period %s without silently treating future/invalid dates as history",
+    (date, expected) => {
+      expect(financeReviewBacklogPeriod(date, "2026-10")).toBe(expected);
+    },
+  );
   it("bounds and validates query inputs", () => {
     expect(financeReviewBacklogQuerySchema.parse({})).toEqual({ limit: 50 });
     expect(financeReviewBacklogQuerySchema.parse({ limit: "100" }).limit).toBe(100);

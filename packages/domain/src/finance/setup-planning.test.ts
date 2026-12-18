@@ -165,18 +165,16 @@ describe("progressive Finance planning", () => {
     expect(financeSetupPlanningSchema.safeParse(planning).success).toBe(false);
   });
 
-  it.each([
-    -1,
-    0.5,
-    Number.MAX_SAFE_INTEGER,
-    Number.POSITIVE_INFINITY,
-  ])("rejects invalid cent amounts %s", (amountCents) => {
-    expect(
-      financeSetupPlanningSchema.safeParse({
-        recurringIncome: { amountCents, nextDate: null, provenance: source },
-      }).success,
-    ).toBe(false);
-  });
+  it.each([-1, 0.5, Number.MAX_SAFE_INTEGER, Number.POSITIVE_INFINITY])(
+    "rejects invalid cent amounts %s",
+    (amountCents) => {
+      expect(
+        financeSetupPlanningSchema.safeParse({
+          recurringIncome: { amountCents, nextDate: null, provenance: source },
+        }).success,
+      ).toBe(false);
+    },
+  );
 });
 
 it("allows unknown first-plan resources without making an empty proposal approvable", () => {

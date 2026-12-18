@@ -14,6 +14,8 @@ WORKDIR /workspace
 
 FROM base AS dependencies
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# pnpm applies patchedDependencies (pnpm-workspace.yaml) during install.
+COPY patches ./patches
 COPY apps/api/package.json apps/api/package.json
 COPY apps/mcp/package.json apps/mcp/package.json
 COPY apps/mobile/package.json apps/mobile/package.json

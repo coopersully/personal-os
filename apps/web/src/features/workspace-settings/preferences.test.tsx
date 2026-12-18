@@ -650,65 +650,65 @@ it("keeps an explicit replay at its reviewed revision when another hook's same-f
   expect(hooks.result.current.recovery.recovery?.reviewed).toBeUndefined();
 });
 
-it.each([
-  "rejected",
-  "uncertain",
-] as const)("settles an awaited %s save with originating callbacks and retains its intent until confirmed", async (outcome) => {
-  const original = resolveWorkspaceSettings("tasks", { revision: 2 });
-  let latest = original;
-  const failure =
-    outcome === "rejected"
-      ? new ApiClientError({ status: 403, code: "forbidden", message: "No access" })
-      : new Error("Response lost after submitting");
-  vi.spyOn(api, "getWorkspaceSettings").mockImplementation(async () => latest);
-  const update = vi
-    .spyOn(api, "updateWorkspaceSettings")
-    .mockRejectedValueOnce(failure)
-    .mockImplementation(async (_workspace, input) => {
-      latest = resolveWorkspaceSettings("tasks", {
-        ...latest.preferences,
-        ...input.preferences,
-        revision: input.expectedRevision + 1,
+it.each(["rejected", "uncertain"] as const)(
+  "settles an awaited %s save with originating callbacks and retains its intent until confirmed",
+  async (outcome) => {
+    const original = resolveWorkspaceSettings("tasks", { revision: 2 });
+    let latest = original;
+    const failure =
+      outcome === "rejected"
+        ? new ApiClientError({ status: 403, code: "forbidden", message: "No access" })
+        : new Error("Response lost after submitting");
+    vi.spyOn(api, "getWorkspaceSettings").mockImplementation(async () => latest);
+    const update = vi
+      .spyOn(api, "updateWorkspaceSettings")
+      .mockRejectedValueOnce(failure)
+      .mockImplementation(async (_workspace, input) => {
+        latest = resolveWorkspaceSettings("tasks", {
+          ...latest.preferences,
+          ...input.preferences,
+          revision: input.expectedRevision + 1,
+        });
+        return latest;
       });
-      return latest;
+    const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    cache.setQueryData(["me"], { id: "owner" });
+    cache.setQueryData(["workspace-settings", "tasks"], original);
+    const hook = renderHook(() => useSaveWorkspacePreferences("tasks"), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={cache}>{children}</QueryClientProvider>
+      ),
     });
-  const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  cache.setQueryData(["me"], { id: "owner" });
-  cache.setQueryData(["workspace-settings", "tasks"], original);
-  const hook = renderHook(() => useSaveWorkspacePreferences("tasks"), {
-    wrapper: ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={cache}>{children}</QueryClientProvider>
-    ),
-  });
-  const callbacks = { onSuccess: vi.fn(), onError: vi.fn(), onSettled: vi.fn() };
-  const intent = { taskSort: "title" as const };
-  await act(async () => {
-    await expect(hook.result.current.mutateAsync(intent, callbacks)).rejects.toBe(failure);
-  });
-  await waitFor(() => expect(callbacks.onSettled).toHaveBeenCalledTimes(1));
-  expect(callbacks.onError.mock.calls[0]?.slice(0, 2)).toEqual([failure, intent]);
-  expect(callbacks.onSuccess).not.toHaveBeenCalled();
-  expect(update).toHaveBeenCalledTimes(1);
-  expect(update).toHaveBeenLastCalledWith("tasks", { expectedRevision: 2, preferences: intent });
-  expect(hook.result.current.recovery?.attempted).toEqual(intent);
-  expect(hook.result.current.recovery?.outcome).toBe(outcome);
-  latest = resolveWorkspaceSettings("tasks", { revision: 5, taskGroup: "list" });
-  await act(async () => {
-    await hook.result.current.refreshRecovery();
-  });
-  await waitFor(() => expect(hook.result.current.recovery?.reviewed?.revision).toBe(5));
-  expect(update).toHaveBeenCalledTimes(1);
-  const confirmed = { onSuccess: vi.fn(), onSettled: vi.fn() };
-  // A new explicit save uses the newly displayed snapshot, including its unrelated grouping.
-  await act(async () => {
-    await hook.result.current.mutateAsync(intent, confirmed);
-  });
-  await waitFor(() => expect(confirmed.onSettled).toHaveBeenCalledTimes(1));
-  expect(confirmed.onSuccess.mock.calls[0]?.slice(0, 2)).toEqual([latest, intent]);
-  expect(update).toHaveBeenLastCalledWith("tasks", { expectedRevision: 5, preferences: intent });
-  expect(latest.preferences.taskGroup).toBe("list");
-  expect(hook.result.current.recovery).toBeUndefined();
-});
+    const callbacks = { onSuccess: vi.fn(), onError: vi.fn(), onSettled: vi.fn() };
+    const intent = { taskSort: "title" as const };
+    await act(async () => {
+      await expect(hook.result.current.mutateAsync(intent, callbacks)).rejects.toBe(failure);
+    });
+    await waitFor(() => expect(callbacks.onSettled).toHaveBeenCalledTimes(1));
+    expect(callbacks.onError.mock.calls[0]?.slice(0, 2)).toEqual([failure, intent]);
+    expect(callbacks.onSuccess).not.toHaveBeenCalled();
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenLastCalledWith("tasks", { expectedRevision: 2, preferences: intent });
+    expect(hook.result.current.recovery?.attempted).toEqual(intent);
+    expect(hook.result.current.recovery?.outcome).toBe(outcome);
+    latest = resolveWorkspaceSettings("tasks", { revision: 5, taskGroup: "list" });
+    await act(async () => {
+      await hook.result.current.refreshRecovery();
+    });
+    await waitFor(() => expect(hook.result.current.recovery?.reviewed?.revision).toBe(5));
+    expect(update).toHaveBeenCalledTimes(1);
+    const confirmed = { onSuccess: vi.fn(), onSettled: vi.fn() };
+    // A new explicit save uses the newly displayed snapshot, including its unrelated grouping.
+    await act(async () => {
+      await hook.result.current.mutateAsync(intent, confirmed);
+    });
+    await waitFor(() => expect(confirmed.onSettled).toHaveBeenCalledTimes(1));
+    expect(confirmed.onSuccess.mock.calls[0]?.slice(0, 2)).toEqual([latest, intent]);
+    expect(update).toHaveBeenLastCalledWith("tasks", { expectedRevision: 5, preferences: intent });
+    expect(latest.preferences.taskGroup).toBe("list");
+    expect(hook.result.current.recovery).toBeUndefined();
+  },
+);
 
 it("rejects an awaited edit without a loaded snapshot and permits a new explicit edit after loading", async () => {
   const original = resolveWorkspaceSettings("tasks");
@@ -753,95 +753,95 @@ it("rejects an awaited edit without a loaded snapshot and permits a new explicit
   expect(cache.getQueryData(["workspace-settings", "tasks"])).toEqual(saved);
 });
 
-it.each([
-  "same-session",
-  "A-B-A",
-] as const)("orders reviewed refreshes across hooks and fences late %s completions", async (transition) => {
-  const original = resolveWorkspaceSettings("tasks", { revision: 4 });
-  vi.spyOn(api, "getWorkspaceSettings").mockResolvedValue(original);
-  const update = vi
-    .spyOn(api, "updateWorkspaceSettings")
-    .mockRejectedValue(new ApiClientError({ status: 409, code: "conflict", message: "Changed" }));
-  type Result = Awaited<ReturnType<QueryObserver["refetch"]>>;
-  let older!: (result: Result) => void;
-  let newer!: (result: Result) => void;
-  const refetch = vi
-    .spyOn(QueryObserver.prototype, "refetch")
-    .mockImplementationOnce(
-      () =>
-        new Promise<Result>((resolve) => {
-          older = resolve;
-        }),
-    )
-    .mockImplementationOnce(
-      () =>
-        new Promise<Result>((resolve) => {
-          newer = resolve;
-        }),
+it.each(["same-session", "A-B-A"] as const)(
+  "orders reviewed refreshes across hooks and fences late %s completions",
+  async (transition) => {
+    const original = resolveWorkspaceSettings("tasks", { revision: 4 });
+    vi.spyOn(api, "getWorkspaceSettings").mockResolvedValue(original);
+    const update = vi
+      .spyOn(api, "updateWorkspaceSettings")
+      .mockRejectedValue(new ApiClientError({ status: 409, code: "conflict", message: "Changed" }));
+    type Result = Awaited<ReturnType<QueryObserver["refetch"]>>;
+    let older!: (result: Result) => void;
+    let newer!: (result: Result) => void;
+    const refetch = vi
+      .spyOn(QueryObserver.prototype, "refetch")
+      .mockImplementationOnce(
+        () =>
+          new Promise<Result>((resolve) => {
+            older = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<Result>((resolve) => {
+            newer = resolve;
+          }),
+      );
+    const cache = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    cache.setQueryData(["me"], { id: "A" });
+    cache.setQueryData(["workspace-settings", "tasks"], original);
+    const hook = renderHook(
+      () => ({
+        first: useSaveWorkspacePreferences("tasks"),
+        second: useSaveWorkspacePreferences("tasks"),
+      }),
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={cache}>{children}</QueryClientProvider>
+        ),
+      },
     );
-  const cache = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
-  cache.setQueryData(["me"], { id: "A" });
-  cache.setQueryData(["workspace-settings", "tasks"], original);
-  const hook = renderHook(
-    () => ({
-      first: useSaveWorkspacePreferences("tasks"),
-      second: useSaveWorkspacePreferences("tasks"),
-    }),
-    {
-      wrapper: ({ children }: { children: ReactNode }) => (
-        <QueryClientProvider client={cache}>{children}</QueryClientProvider>
-      ),
-    },
-  );
-  await waitFor(() =>
-    expect(cache.getQueryData(["workspace-settings", "tasks"])).toEqual(original),
-  );
-  act(() => hook.result.current.first.mutate({ taskSort: "priority" }));
-  await waitFor(() =>
-    expect(hook.result.current.second.recovery?.attempted.taskSort).toBe("priority"),
-  );
-  let firstRead!: Promise<void>;
-  let secondRead!: Promise<void>;
-  act(() => {
-    firstRead = hook.result.current.first.refreshRecovery();
-    secondRead = hook.result.current.second.refreshRecovery();
-  });
-  expect(refetch).toHaveBeenCalledTimes(2);
-  const latest = resolveWorkspaceSettings("tasks", { taskSort: "title", revision: 8 });
-  await act(async () => {
-    newer({ data: latest, isError: false } as Result);
-    await secondRead;
-  });
-  await waitFor(() => expect(hook.result.current.first.recovery?.reviewed).toEqual(latest));
-  if (transition === "A-B-A") {
+    await waitFor(() =>
+      expect(cache.getQueryData(["workspace-settings", "tasks"])).toEqual(original),
+    );
+    act(() => hook.result.current.first.mutate({ taskSort: "priority" }));
+    await waitFor(() =>
+      expect(hook.result.current.second.recovery?.attempted.taskSort).toBe("priority"),
+    );
+    let firstRead!: Promise<void>;
+    let secondRead!: Promise<void>;
     act(() => {
-      cache.setQueryData(["me"], { id: "B" });
-      cache.setQueryData(["me"], { id: "A" });
+      firstRead = hook.result.current.first.refreshRecovery();
+      secondRead = hook.result.current.second.refreshRecovery();
     });
-    await waitFor(() => expect(hook.result.current.first.recovery).toBeUndefined());
-  }
-  await act(async () => {
-    older({
-      data: resolveWorkspaceSettings("tasks", { taskSort: "estimate", revision: 6 }),
-      isError: false,
-    } as Result);
-    await firstRead;
-  });
-  expect(update).toHaveBeenCalledTimes(1);
-  if (transition === "A-B-A") {
-    expect(hook.result.current.first.recovery).toBeUndefined();
-    expect(hook.result.current.second.recovery).toBeUndefined();
-  } else {
-    expect(hook.result.current.second.recovery?.reviewed).toEqual(latest);
-    act(() => hook.result.current.second.reapplyReviewed());
-    await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
-    expect(update).toHaveBeenLastCalledWith("tasks", {
-      expectedRevision: 8,
-      preferences: { taskSort: "priority" },
+    expect(refetch).toHaveBeenCalledTimes(2);
+    const latest = resolveWorkspaceSettings("tasks", { taskSort: "title", revision: 8 });
+    await act(async () => {
+      newer({ data: latest, isError: false } as Result);
+      await secondRead;
     });
-    await waitFor(() => expect(hook.result.current.first.recovery?.reviewed).toBeUndefined());
-    expect(hook.result.current.first.recovery?.attempted.taskSort).toBe("priority");
-  }
-});
+    await waitFor(() => expect(hook.result.current.first.recovery?.reviewed).toEqual(latest));
+    if (transition === "A-B-A") {
+      act(() => {
+        cache.setQueryData(["me"], { id: "B" });
+        cache.setQueryData(["me"], { id: "A" });
+      });
+      await waitFor(() => expect(hook.result.current.first.recovery).toBeUndefined());
+    }
+    await act(async () => {
+      older({
+        data: resolveWorkspaceSettings("tasks", { taskSort: "estimate", revision: 6 }),
+        isError: false,
+      } as Result);
+      await firstRead;
+    });
+    expect(update).toHaveBeenCalledTimes(1);
+    if (transition === "A-B-A") {
+      expect(hook.result.current.first.recovery).toBeUndefined();
+      expect(hook.result.current.second.recovery).toBeUndefined();
+    } else {
+      expect(hook.result.current.second.recovery?.reviewed).toEqual(latest);
+      act(() => hook.result.current.second.reapplyReviewed());
+      await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+      expect(update).toHaveBeenLastCalledWith("tasks", {
+        expectedRevision: 8,
+        preferences: { taskSort: "priority" },
+      });
+      await waitFor(() => expect(hook.result.current.first.recovery?.reviewed).toBeUndefined());
+      expect(hook.result.current.first.recovery?.attempted.taskSort).toBe("priority");
+    }
+  },
+);

@@ -4,8 +4,7 @@ import type { FinanceBudgetVersion } from "./budget.js";
 import type { FinanceProfileVersion } from "./profile.js";
 
 export type FinanceConfigurationSection<T> =
-  | { state: "loaded"; value: T }
-  | { state: "unavailable" };
+  { state: "loaded"; value: T } | { state: "unavailable" };
 export type FinanceCapabilityReadiness = {
   state: "ready" | "needs_input" | "running" | "blocked" | "unavailable";
   reason: string | null;

@@ -848,17 +848,20 @@ it.each([
   ["Mail rule detail", MailRuleSettingsScreen, "mail-rules", "mail"],
   ["Calendar list", CalendarSettingsScreen, "calendar-sources", "calendar"],
   ["Calendar detail", CalendarSourceSettingsScreen, "calendar-sources", "calendar"],
-] as const)("%s preserves unavailable read and wires explicit retry to its owning resource", (_name, Page, key, domain) => {
-  h.domain = domain;
-  h.recordId = identifier(2);
-  h.errors.add(key);
-  if (!key.startsWith("guidance-")) h.resources[key] = undefined;
-  render(<Page />);
-  fireEvent.click(screen.getByRole("button", { name: "Retry loading" }));
-  expect(h.refetch).toHaveBeenCalledExactlyOnceWith(key);
-  expect(h.write).not.toHaveBeenCalled();
-  expect(h.saveGuidance).not.toHaveBeenCalled();
-});
+] as const)(
+  "%s preserves unavailable read and wires explicit retry to its owning resource",
+  (_name, Page, key, domain) => {
+    h.domain = domain;
+    h.recordId = identifier(2);
+    h.errors.add(key);
+    if (!key.startsWith("guidance-")) h.resources[key] = undefined;
+    render(<Page />);
+    fireEvent.click(screen.getByRole("button", { name: "Retry loading" }));
+    expect(h.refetch).toHaveBeenCalledExactlyOnceWith(key);
+    expect(h.write).not.toHaveBeenCalled();
+    expect(h.saveGuidance).not.toHaveBeenCalled();
+  },
+);
 it("Task workspace with no guidance offers the actual agent setup route without inventing a profile", () => {
   render(<TaskSettingsScreen />);
   fireEvent.click(screen.getByRole("button", { name: "Set up workspace guidance" }));

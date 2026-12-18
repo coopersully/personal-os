@@ -3,6 +3,11 @@ import { type PropsWithChildren, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Icon, type IconName } from "../../components/icons";
+import {
+  dockOverlap,
+  hasWorkspaceDock,
+  WorkspaceClearance,
+} from "../../components/workspace-clearance";
 import { WorkspaceDock } from "../../components/workspace-dock";
 import { WorkspaceHeader } from "../../components/workspace-header";
 import {
@@ -13,6 +18,7 @@ import {
 import { type WorkspaceWithPages, workspacePages } from "../../navigation/workspace-pages";
 import { radius, useTheme, workspaceColor, workspaces } from "../../theme";
 import { useAssistantBadge } from "../finances/conversation-unread";
+import { leaveConversation } from "../mail/composer-guard";
 import { useMailUpkeep } from "../mail/data";
 import { type DesktopAction, receiveDesktopActions } from "./desktop-host";
 import { leaveEditor } from "./leave-guard";
@@ -20,6 +26,8 @@ import {
   type MacWindowControls,
   macDestinations,
   macGlassBridge,
+  runMacCompose,
+  useMacComposeAvailable,
   useMacWindowCommands,
   useMacWindowControls,
 } from "./mac-window";
@@ -287,6 +295,9 @@ function useDesktopActions() {
   );
 }
 
+/** A window command leaves the open editor and any reply written in an open Mail conversation. */
+const leave = (proceed: () => void) => leaveEditor(() => leaveConversation(proceed));
+
 export function ShellFrame({ children }: PropsWithChildren) {
   const t = useTheme();
   const { width, height } = useWindowDimensions();
@@ -294,12 +305,14 @@ export function ShellFrame({ children }: PropsWithChildren) {
   const wide = width >= wideShellWidth;
   const docked = width >= dockedManagerWidth;
   const owner = shellOwner(path);
+  const showDock = !wide && hasWorkspaceDock(path);
   const paged = owner !== null && owner in workspacePages ? (owner as WorkspaceWithPages) : null;
   // Only the Mac title bar can reopen a collapsed pane, so browsers always show both.
   const mac = macGlassBridge() !== undefined;
   const [railCollapsed, toggleRail] = usePersistedFlag(railCollapsedKey);
   const [sidebarCollapsed, toggleSidebar] = usePersistedFlag(sidebarCollapsedKey);
   const pane = useManagerPane();
+  const compose = useMacComposeAvailable();
   const chat = docked && !!pane && managerPaneApplies(path);
   const controls: MacWindowControls = {
     ready: true,
@@ -311,7 +324,7 @@ export function ShellFrame({ children }: PropsWithChildren) {
     chatOpen: chat && !pane?.hidden,
     automations: false,
     find: true,
-    compose: false,
+    compose,
   };
   const titleBar = useMacWindowControls(controls);
   const title = shellPageTitle(path, mac);
@@ -321,10 +334,11 @@ export function ShellFrame({ children }: PropsWithChildren) {
     else if (command === "sidebar" && controls.sidebar) toggleSidebar();
     else if (command === "chat" && controls.chat) pane?.toggle();
     else if (command === "find") return focusSearch();
+    else if (command === "compose") return runMacCompose();
     else if (Object.hasOwn(macCaptureRoutes, command))
-      leaveEditor(() => router.push(macCaptureRoutes[command] as Href));
+      leave(() => router.push(macCaptureRoutes[command] as Href));
     else if (Object.hasOwn(macDestinations, command))
-      leaveEditor(() => shellNavigate(macDestinations[command as keyof typeof macDestinations]));
+      leave(() => shellNavigate(macDestinations[command as keyof typeof macDestinations]));
     else return false;
     return true;
   });
@@ -352,15 +366,25 @@ export function ShellFrame({ children }: PropsWithChildren) {
           {titleBar && chat ? null : <ManagerPaneToggle docked={docked} />}
         </View>
         <View role="main" style={styles.content}>
-          {children}
+          {/* The row is in flow on web. Only the fade extends into the page. */}
+          <WorkspaceClearance.Provider value={showDock ? dockOverlap(path) : 0}>
+            {children}
+          </WorkspaceClearance.Provider>
         </View>
-        {!wide && paged ? (
+        {showDock ? (
           <View role="navigation" aria-label="Page navigation">
             <WorkspaceDock />
           </View>
         ) : null}
       </View>
-      {docked ? <ManagerPane /> : null}
+      {docked ? (
+        <ManagerPane
+          leading={
+            (controls.railOpen ? styles.rail.width : 0) +
+            (controls.sidebarOpen && paged ? styles.sidebar.width : 0)
+          }
+        />
+      ) : null}
     </View>
   );
 }

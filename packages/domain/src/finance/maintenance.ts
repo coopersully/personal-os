@@ -55,6 +55,12 @@ export const financeMaintenanceNextActionSchema = z.discriminatedUnion("tool", [
     arguments: z.object({ operation: z.literal("resume"), runId: idSchema }),
     reason: z.string().min(1).max(1000),
   }),
+  /** Upkeep finished but owner-only facts are missing; the explanation lists every one. */
+  z.object({
+    tool: z.literal("explain_finance_upkeep_blocker"),
+    arguments: z.object({}).strict(),
+    reason: z.string().min(1).max(1000),
+  }),
 ]);
 export const financeMonthlyWorkSchema = z.object({
   period: z.string(),

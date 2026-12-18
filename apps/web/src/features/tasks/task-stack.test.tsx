@@ -53,42 +53,41 @@ it.each(["complete", "trash", "restore"] as const)("only wipes rows removed by %
   }
 });
 
-it.each([
-  "filter",
-  "reduced motion",
-  "expired receipt",
-])("removes rows immediately for %s", (reason) => {
-  const client = new QueryClient();
-  const stack = (shown: boolean) => (
-    <QueryClientProvider client={client}>
-      <TaskStack>
-        {shown && (
-          <TaskStackItem recordKey="task:1" key="row">
-            Original
-          </TaskStackItem>
-        )}
-      </TaskStack>
-    </QueryClientProvider>
-  );
-  const view = render(stack(true));
-  const row = view.getByText("Original");
-  const animate = vi.fn();
-  Object.assign(row, { animate });
-  const media = vi
-    .spyOn(window, "matchMedia")
-    .mockReturnValue({ matches: reason === "reduced motion" } as MediaQueryList);
-  const clock = vi.spyOn(performance, "now").mockReturnValue(0);
-  try {
-    if (reason !== "filter") recordTaskMotion(client, "task:1", "complete");
-    if (reason === "expired receipt") clock.mockReturnValue(6000);
-    view.rerender(stack(false));
-    expect(animate).not.toHaveBeenCalled();
-    expect(view.queryByText("Original")).toBeNull();
-  } finally {
-    clock.mockRestore();
-    media.mockRestore();
-  }
-});
+it.each(["filter", "reduced motion", "expired receipt"])(
+  "removes rows immediately for %s",
+  (reason) => {
+    const client = new QueryClient();
+    const stack = (shown: boolean) => (
+      <QueryClientProvider client={client}>
+        <TaskStack>
+          {shown && (
+            <TaskStackItem recordKey="task:1" key="row">
+              Original
+            </TaskStackItem>
+          )}
+        </TaskStack>
+      </QueryClientProvider>
+    );
+    const view = render(stack(true));
+    const row = view.getByText("Original");
+    const animate = vi.fn();
+    Object.assign(row, { animate });
+    const media = vi
+      .spyOn(window, "matchMedia")
+      .mockReturnValue({ matches: reason === "reduced motion" } as MediaQueryList);
+    const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+    try {
+      if (reason !== "filter") recordTaskMotion(client, "task:1", "complete");
+      if (reason === "expired receipt") clock.mockReturnValue(6000);
+      view.rerender(stack(false));
+      expect(animate).not.toHaveBeenCalled();
+      expect(view.queryByText("Original")).toBeNull();
+    } finally {
+      clock.mockRestore();
+      media.mockRestore();
+    }
+  },
+);
 
 it("glints without removing a completed task in a view that retains it", () => {
   const client = new QueryClient();

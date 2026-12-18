@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { ApiClientError } from "@personal-os/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createAppQueryClient } from "../../lib/query-client.js";
@@ -16,11 +16,12 @@ import type { UpdateStatus } from "./update-bridge.js";
 import { DesktopStartupGate, DesktopUpdates } from "./updates.js";
 
 let status: UpdateStatus;
-function mount(child: React.ReactNode) {
+function mount(
+  child: React.ReactNode,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   return render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
+    <QueryClientProvider client={client}>
       <SettingsFeedbackContext.Provider value={true}>{child}</SettingsFeedbackContext.Provider>
     </QueryClientProvider>,
   );
@@ -92,6 +93,31 @@ it("shows progress and requires confirmation before restart", async () => {
   );
   await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith("desktop_update_restart"));
 });
+it.each(["replaced", "unreadable"])(
+  "withdraws restart confirmation when the update is %s",
+  async (change) => {
+    status = { ...status, phase: "ready", availableVersion: "0.2.0", startupBlocking: false };
+    const client = new QueryClient();
+    mount(<DesktopUpdates />, client);
+    fireEvent.click(await screen.findByRole("button", { name: "Restart to update" }));
+    expect(screen.getByRole("dialog")).toBeVisible();
+    if (change === "replaced") status.availableVersion = "0.3.0";
+    else mocks.invoke.mockRejectedValueOnce(new Error("unavailable"));
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["desktop-update-status"] });
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    if (change === "replaced") {
+      expect(screen.getByText("nohmi 0.3.0 is ready to install")).toBeVisible();
+      expect(screen.getByRole("button", { name: "Restart to update" })).toBeEnabled();
+    } else {
+      expect(screen.queryByText(/ready to install/)).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Restart to update" })).not.toBeInTheDocument();
+      expect(toast.error).toHaveBeenCalled();
+    }
+    expect(mocks.invoke).not.toHaveBeenCalledWith("desktop_update_restart");
+  },
+);
 it("offers manual check after a failed request", async () => {
   status.phase = "error";
   status.startupBlocking = false;

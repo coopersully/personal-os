@@ -66,7 +66,8 @@ describe("direct APNs boundary", () => {
     [503, undefined, "retryable"],
     [403, "InvalidProviderToken", "failed"],
   ] as const)("classifies %s/%s", (status, reason, result) =>
-    expect(classifyApnsResponse(status, reason)).toBe(result));
+    expect(classifyApnsResponse(status, reason)).toBe(result),
+  );
   it("sends HTTP2 bearer ES256 with generic payload and a stable correlation ID", async () => {
     const { session, stream } = socket();
     const transport = createApnsTransport(config);

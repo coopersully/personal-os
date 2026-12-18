@@ -63,7 +63,7 @@ vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ invalidateQueries: h.invalidate }),
 }));
 vi.mock("expo-router", () => ({
-  router: { back: h.back, push: h.push },
+  router: { back: h.back, push: h.push, canGoBack: () => true },
   Stack: { Screen: () => null },
   useLocalSearchParams: () => h.params,
   usePreventRemove: (prevent: boolean, callback: typeof h.blocked) => {
@@ -74,6 +74,8 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
+  // These cases drive the iPhone confirmation; the browser asks with `confirm` instead.
+  Platform: { OS: "ios" },
   Switch: ({
     value,
     onValueChange,

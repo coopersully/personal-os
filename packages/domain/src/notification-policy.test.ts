@@ -421,37 +421,33 @@ describe("strict notification attempt detail", () => {
     expect(parsed.policy.current.basis).toBe("current");
     expect(parsed.recovery).toBe("inspect_delivery_do_not_resend");
   });
-  it.each([
-    "ownerId",
-    "phone",
-    "body",
-    "providerSid",
-    "token",
-    "authority",
-  ])("rejects extra private %s fields", (field) => {
-    const value = detail();
-    expect(
-      notificationAttemptDetailSchema.safeParse({ ...value, [field]: "private" }).success,
-    ).toBe(false);
-    expect(
-      notificationAttemptDetailSchema.safeParse({
-        ...value,
-        policy: { ...value.policy, [field]: "private" },
-      }).success,
-    ).toBe(false);
-    expect(
-      notificationAttemptDetailSchema.safeParse({
-        ...value,
-        transport: { ...value.transport, [field]: "private" },
-      }).success,
-    ).toBe(false);
-    expect(
-      notificationAttemptDetailSchema.safeParse({
-        ...value,
-        membership: [{ ...value.membership[0], [field]: "private" }],
-      }).success,
-    ).toBe(false);
-  });
+  it.each(["ownerId", "phone", "body", "providerSid", "token", "authority"])(
+    "rejects extra private %s fields",
+    (field) => {
+      const value = detail();
+      expect(
+        notificationAttemptDetailSchema.safeParse({ ...value, [field]: "private" }).success,
+      ).toBe(false);
+      expect(
+        notificationAttemptDetailSchema.safeParse({
+          ...value,
+          policy: { ...value.policy, [field]: "private" },
+        }).success,
+      ).toBe(false);
+      expect(
+        notificationAttemptDetailSchema.safeParse({
+          ...value,
+          transport: { ...value.transport, [field]: "private" },
+        }).success,
+      ).toBe(false);
+      expect(
+        notificationAttemptDetailSchema.safeParse({
+          ...value,
+          membership: [{ ...value.membership[0], [field]: "private" }],
+        }).success,
+      ).toBe(false);
+    },
+  );
   it("rejects overflow presented as complete or inconsistent returned counts", () => {
     const value = detail();
     expect(

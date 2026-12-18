@@ -89,34 +89,36 @@ it("previews an image and downloads from the preview", async () => {
   expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:test");
   click.mockRestore();
 });
-it.each([
-  false,
-  true,
-])("ignores an attachment response after unmount (reject=%s)", async (reject) => {
-  let resolve!: (value: {
-    filename: string;
-    contentType: string;
-    data: string;
-    size: number;
-  }) => void;
-  let fail!: (error: Error) => void;
-  const load = vi.fn(
-    () =>
-      new Promise<{ filename: string; contentType: string; data: string; size: number }>((r, j) => {
-        resolve = r;
-        fail = j;
-      }),
-  );
-  const { unmount } = render(<MessageAttachments attachments={[file]} load={load} />);
-  fireEvent.click(screen.getByRole("button", { name: "Preview notes.txt" }));
-  expect(screen.getByText("Loading attachment…")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Download notes.txt" })).toBeDisabled();
-  unmount();
-  if (reject) fail(new Error("Offline"));
-  else resolve({ ...file, data: btoa("hello") });
-  await Promise.resolve();
-  expect(URL.createObjectURL).not.toHaveBeenCalled();
-});
+it.each([false, true])(
+  "ignores an attachment response after unmount (reject=%s)",
+  async (reject) => {
+    let resolve!: (value: {
+      filename: string;
+      contentType: string;
+      data: string;
+      size: number;
+    }) => void;
+    let fail!: (error: Error) => void;
+    const load = vi.fn(
+      () =>
+        new Promise<{ filename: string; contentType: string; data: string; size: number }>(
+          (r, j) => {
+            resolve = r;
+            fail = j;
+          },
+        ),
+    );
+    const { unmount } = render(<MessageAttachments attachments={[file]} load={load} />);
+    fireEvent.click(screen.getByRole("button", { name: "Preview notes.txt" }));
+    expect(screen.getByText("Loading attachment…")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Download notes.txt" })).toBeDisabled();
+    unmount();
+    if (reject) fail(new Error("Offline"));
+    else resolve({ ...file, data: btoa("hello") });
+    await Promise.resolve();
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+  },
+);
 it("falls back to downloading when the provider returns an unsafe preview type", async () => {
   const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
   const load = vi
@@ -133,15 +135,15 @@ it("falls back to downloading when the provider returns an unsafe preview type",
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   click.mockRestore();
 });
-it.each([
-  'text/plain; charset="windows-1252"',
-  "text/plain; charset=iso-8859-1",
-])("decodes a declared text encoding (%s)", async (contentType) => {
-  const load = vi.fn(async () => ({ ...file, contentType, data: btoa("caf\xe9") }));
-  render(<MessageAttachments attachments={[{ ...file, contentType }]} load={load} />);
-  fireEvent.click(screen.getByRole("button", { name: "Preview notes.txt" }));
-  expect(await screen.findByRole("dialog")).toHaveTextContent("café");
-});
+it.each(['text/plain; charset="windows-1252"', "text/plain; charset=iso-8859-1"])(
+  "decodes a declared text encoding (%s)",
+  async (contentType) => {
+    const load = vi.fn(async () => ({ ...file, contentType, data: btoa("caf\xe9") }));
+    render(<MessageAttachments attachments={[{ ...file, contentType }]} load={load} />);
+    fireEvent.click(screen.getByRole("button", { name: "Preview notes.txt" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent("café");
+  },
+);
 it("downloads text with an unsupported encoding instead of rendering corrupt text", async () => {
   const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
   const load = vi.fn(async () => ({

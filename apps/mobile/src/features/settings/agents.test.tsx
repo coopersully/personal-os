@@ -880,23 +880,26 @@ it.each([
   [409, true],
   [403, false],
   [422, false],
-])("keeps the saved policy on the switch after a definite %i rejection", async (status, rereads) => {
-  h.updatePolicy.mockRejectedValue(rejection(status));
-  render(<AgentPolicyScreen />);
-  fireEvent.click(policySwitch());
-  await approve();
-  expect(h.error).toHaveBeenCalledWith(expect.objectContaining({ status }));
-  // Nothing was written, so the switch stays on what the server holds and stays usable.
-  expect(policySwitch()).not.toBeChecked();
-  expect(policySwitch()).toBeEnabled();
-  expect(screen.queryByText(/^Not confirmed/)).not.toBeInTheDocument();
-  expect(h.setQueryData).not.toHaveBeenCalled();
-  expect(h.invalidate).not.toHaveBeenCalled();
-  // Only a conflict means the policy on screen is out of date.
-  expect(h.refresh.mock.calls.filter(([key]) => key === "agent-execution-policy")).toHaveLength(
-    rereads ? 1 : 0,
-  );
-});
+])(
+  "keeps the saved policy on the switch after a definite %i rejection",
+  async (status, rereads) => {
+    h.updatePolicy.mockRejectedValue(rejection(status));
+    render(<AgentPolicyScreen />);
+    fireEvent.click(policySwitch());
+    await approve();
+    expect(h.error).toHaveBeenCalledWith(expect.objectContaining({ status }));
+    // Nothing was written, so the switch stays on what the server holds and stays usable.
+    expect(policySwitch()).not.toBeChecked();
+    expect(policySwitch()).toBeEnabled();
+    expect(screen.queryByText(/^Not confirmed/)).not.toBeInTheDocument();
+    expect(h.setQueryData).not.toHaveBeenCalled();
+    expect(h.invalidate).not.toHaveBeenCalled();
+    // Only a conflict means the policy on screen is out of date.
+    expect(h.refresh.mock.calls.filter(([key]) => key === "agent-execution-policy")).toHaveLength(
+      rereads ? 1 : 0,
+    );
+  },
+);
 it("keeps an uncertain policy change visible and blocks further changes until a refresh succeeds", async () => {
   h.updatePolicy.mockRejectedValue(new Error("Network request timed out"));
   render(<AgentPolicyScreen />);

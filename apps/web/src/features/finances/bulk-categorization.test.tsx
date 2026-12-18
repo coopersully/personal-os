@@ -109,22 +109,20 @@ it("reports mixed results per item and requires reloading before another attempt
   expect(screen.getByRole("checkbox", { name: "Select this page" })).toBeDisabled();
   expect(api.applyFinanceCategorizations).toHaveBeenCalledOnce();
 });
-it.each([
-  new Error("Disconnected"),
-  { status: "pending_review" },
-  { status: "needs_input" },
-  [],
-])("never claims success for unconfirmed results and does not retry automatically: %s", async (response) => {
-  const { user } = setup();
-  if (response instanceof Error) api.applyFinanceCategorizations.mockRejectedValue(response);
-  else api.applyFinanceCategorizations.mockResolvedValue(response);
-  await user.click(screen.getByRole("checkbox", { name: "Select this page" }));
-  await confirm(user);
-  await waitFor(() => expect(toast.error).toHaveBeenCalled());
-  expect(toast.success).not.toHaveBeenCalled();
-  expect(api.applyFinanceCategorizations).toHaveBeenCalledOnce();
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-});
+it.each([new Error("Disconnected"), { status: "pending_review" }, { status: "needs_input" }, []])(
+  "never claims success for unconfirmed results and does not retry automatically: %s",
+  async (response) => {
+    const { user } = setup();
+    if (response instanceof Error) api.applyFinanceCategorizations.mockRejectedValue(response);
+    else api.applyFinanceCategorizations.mockResolvedValue(response);
+    await user.click(screen.getByRole("checkbox", { name: "Select this page" }));
+    await confirm(user);
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(api.applyFinanceCategorizations).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  },
+);
 it("invalidates selection and confirmation when records or revisions change", async () => {
   const { user, rerender, wrap } = setup();
   await user.click(screen.getByRole("checkbox", { name: "Select this page" }));

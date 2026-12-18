@@ -312,90 +312,90 @@ describe.sequential("Finance maintenance handoff recovery", () => {
     }
     await assertNoEffects(setup);
   });
-  it.each([
-    false,
-    true,
-  ])("restarts stale preparation once without economic apply when bypass=%s", async (bypass) => {
-    const setup = await fixture();
-    await database.db
-      .update(executionPolicySettings)
-      .set({ reviewBypassEnabled: bypass })
-      .where(eq(executionPolicySettings.userId, setup.owner.id));
-    await setup.finances.createAccount(
-      {
-        balance: 100,
-        institution: "Changed source",
-        kind: "cash",
-        name: "Source drift",
-        provider: "manual",
-      },
-      {
+  it.each([false, true])(
+    "restarts stale preparation once without economic apply when bypass=%s",
+    async (bypass) => {
+      const setup = await fixture();
+      await database.db
+        .update(executionPolicySettings)
+        .set({ reviewBypassEnabled: bypass })
+        .where(eq(executionPolicySettings.userId, setup.owner.id));
+      await setup.finances.createAccount(
+        {
+          balance: 100,
+          institution: "Changed source",
+          kind: "cash",
+          name: "Source drift",
+          provider: "manual",
+        },
+        {
+          principal: {
+            actorId: setup.owner.id,
+            actorType: "user",
+            scopes: new Set(["finances:write"]),
+            userId: setup.owner.id,
+          },
+          requestId: "stale-handoff-source",
+        },
+      );
+      const results = await Promise.all([
+        setup.actions.recoverFinanceMaintenanceHandoff(setup.owner.id, setup.run.id),
+        setup.actions.recoverFinanceMaintenanceHandoff(setup.owner.id, setup.run.id),
+      ]);
+      expect(results.filter((result) => result.recovered)).toEqual([
+        { recovered: true, outcome: { candidateId: setup.candidate.id, status: "superseded" } },
+      ]);
+      await assertNoEffects(setup);
+      expect(
+        await database.db
+          .select()
+          .from(financeAgentActionReviews)
+          .where(eq(financeAgentActionReviews.maintenanceRunId, setup.run.id)),
+      ).toEqual([]);
+      expect(
+        await database.db
+          .select()
+          .from(workspaceMaintenanceSteps)
+          .where(eq(workspaceMaintenanceSteps.runId, setup.run.id)),
+      ).toEqual([]);
+      expect(
+        await database.db
+          .select()
+          .from(financeLedgerChallenges)
+          .where(eq(financeLedgerChallenges.id, setup.challenge.id)),
+      ).toEqual([expect.objectContaining({ state: "resolved" })]);
+      const next = await setup.finances.beginMaintenanceCandidatePreparation({
+        runId: setup.run.id,
+        userId: setup.owner.id,
+      });
+      expect(next.candidateId).not.toBe(setup.candidate.id);
+      expect(next.complete).toBe(false);
+      const context: Parameters<typeof setup.actions.settleFinanceMaintenanceCandidate>[2] = {
         principal: {
-          actorId: setup.owner.id,
-          actorType: "user",
-          scopes: new Set(["finances:write"]),
+          actorId: "handoff-agent",
+          actorType: "agent" as const,
+          scopes: new Set(["finances:maintain", "finances:write"]),
           userId: setup.owner.id,
         },
-        requestId: "stale-handoff-source",
-      },
-    );
-    const results = await Promise.all([
-      setup.actions.recoverFinanceMaintenanceHandoff(setup.owner.id, setup.run.id),
-      setup.actions.recoverFinanceMaintenanceHandoff(setup.owner.id, setup.run.id),
-    ]);
-    expect(results.filter((result) => result.recovered)).toEqual([
-      { recovered: true, outcome: { candidateId: setup.candidate.id, status: "superseded" } },
-    ]);
-    await assertNoEffects(setup);
-    expect(
-      await database.db
-        .select()
-        .from(financeAgentActionReviews)
-        .where(eq(financeAgentActionReviews.maintenanceRunId, setup.run.id)),
-    ).toEqual([]);
-    expect(
-      await database.db
-        .select()
-        .from(workspaceMaintenanceSteps)
-        .where(eq(workspaceMaintenanceSteps.runId, setup.run.id)),
-    ).toEqual([]);
-    expect(
-      await database.db
-        .select()
-        .from(financeLedgerChallenges)
-        .where(eq(financeLedgerChallenges.id, setup.challenge.id)),
-    ).toEqual([expect.objectContaining({ state: "resolved" })]);
-    const next = await setup.finances.beginMaintenanceCandidatePreparation({
-      runId: setup.run.id,
-      userId: setup.owner.id,
-    });
-    expect(next.candidateId).not.toBe(setup.candidate.id);
-    expect(next.complete).toBe(false);
-    const context: Parameters<typeof setup.actions.settleFinanceMaintenanceCandidate>[2] = {
-      principal: {
-        actorId: "handoff-agent",
-        actorType: "agent" as const,
-        scopes: new Set(["finances:maintain", "finances:write"]),
-        userId: setup.owner.id,
-      },
-      requestId: "must-challenge-fresh-candidate",
-    };
-    await expect(
-      setup.actions.settleFinanceMaintenanceCandidate(
-        next.candidateId,
-        setup.resolution.candidateRevision ?? staleRevision,
-        context,
-      ),
-    ).rejects.toMatchObject({ code: "conflict" });
-    await expect(
-      setup.actions.settleFinanceMaintenanceCandidate(
-        setup.candidate.id,
-        setup.resolution.candidateRevision ?? staleRevision,
-        context,
-      ),
-    ).rejects.toMatchObject({ code: "conflict" });
-    await assertNoEffects(setup);
-  });
+        requestId: "must-challenge-fresh-candidate",
+      };
+      await expect(
+        setup.actions.settleFinanceMaintenanceCandidate(
+          next.candidateId,
+          setup.resolution.candidateRevision ?? staleRevision,
+          context,
+        ),
+      ).rejects.toMatchObject({ code: "conflict" });
+      await expect(
+        setup.actions.settleFinanceMaintenanceCandidate(
+          setup.candidate.id,
+          setup.resolution.candidateRevision ?? staleRevision,
+          context,
+        ),
+      ).rejects.toMatchObject({ code: "conflict" });
+      await assertNoEffects(setup);
+    },
+  );
 
   it("does not erase checkpoints for a candidate containing committed work", async () => {
     const setup = await fixture();

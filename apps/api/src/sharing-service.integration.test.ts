@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import {
+  activeReminderPreferences,
   createDatabaseClient,
   type DatabaseClient,
   friendships,
@@ -19,6 +20,7 @@ import {
 } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq } from "drizzle-orm";
+import { createActiveReminderService } from "./active-reminder-service.js";
 import { createSharingService } from "./sharing-service.js";
 import { createTaskService } from "./task-service.js";
 import { createTaskWorkspaceService } from "./task-workspace-service.js";
@@ -183,7 +185,23 @@ describe.sequential("friends and shared Projects", () => {
   });
 
   it("lets members add, complete and reopen Tasks that stay in the owner's account", async () => {
-    const added = await createTask("sam", { projectId, title: "Pack the kitchen" });
+    await database.db.insert(activeReminderPreferences).values({
+      userId: ids.sam,
+      defaultActiveReminder: false,
+      defaultTaskActiveReminder: true,
+      revision: 1,
+    });
+    const added = await createTask("sam", {
+      projectId,
+      title: "Pack the kitchen",
+      dueAt: dueToday,
+    });
+    expect(added.activeReminder).toBe(true);
+    for (const who of ["avery", "sam"] as const) {
+      expect(await cards(who)).not.toContain(added.id);
+      expect(await alerts(who)).not.toContain(added.id);
+    }
+    await tasks.update(added.id, { dueAt: null }, as("sam"));
     const [row] = await database.db.select().from(reminders).where(eq(reminders.id, added.id));
     expect(row).toMatchObject({ createdByUserId: ids.sam, userId: ids.avery, taskListId: listId });
     await expect(
@@ -224,6 +242,19 @@ describe.sequential("friends and shared Projects", () => {
     ).resolves.toMatchObject({ taskId: ownerTask.id });
   });
 
+  const cards = async (who: keyof typeof ids) =>
+    (
+      await createActiveReminderService({
+        db: database.db,
+        now: () => instant,
+        cursorSecret: "fixture",
+      }).listCandidates(ids[who], {})
+    ).items.map((item) => item.id);
+  const alerts = async (who: keyof typeof ids) =>
+    (await tasks.list(ids[who], { lifecycle: "open", limit: 100 }, true)).items.map(
+      (item) => item.id,
+    );
+
   it("hands Tasks to one member and shows them only in that person's day", async () => {
     const [movers] = (await listTasks("avery", { projectId, query: "Book the movers" })).items;
     if (!movers) throw new Error("Task missing");
@@ -233,12 +264,28 @@ describe.sequential("friends and shared Projects", () => {
     await expect(
       tasks.update(movers.id, { scheduledAt: dueToday }, as("sam")),
     ).rejects.toMatchObject({ code: "forbidden" });
+    const activated = await tasks.update(
+      movers.id,
+      { activeReminder: true, dueAt: dueToday },
+      as("sam"),
+    );
+    expect(await cards("avery")).not.toContain(movers.id);
+    expect(await alerts("avery")).not.toContain(movers.id);
+    expect(await cards("sam")).not.toContain(movers.id);
     const assigned = await sharing.assignTask(
       movers.id,
-      { assigneeUserId: ids.sam, expectedRevision: movers.revision },
+      { assigneeUserId: ids.sam, expectedRevision: activated.revision },
       as("avery"),
     );
     expect(assigned.assigneeUserId).toBe(ids.sam);
+    expect(await cards("sam")).toContain(movers.id);
+    expect(await alerts("sam")).toContain(movers.id);
+    expect(await cards("stranger")).not.toContain(movers.id);
+    expect(await cards("avery")).not.toContain(movers.id);
+    await expect(tasks.get(movers.id, ids.avery, true)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect((await tasks.get(movers.id, ids.sam, true)).id).toBe(movers.id);
     await expect(
       sharing.assignTask(movers.id, { assigneeUserId: ids.sam, expectedRevision: 1 }, as("avery")),
     ).rejects.toMatchObject({ code: "conflict" });
@@ -259,6 +306,17 @@ describe.sequential("friends and shared Projects", () => {
     expect(samWorkspace.items.map((item) => item.record.title)).toEqual(["Book the movers"]);
     const averyWorkspace = await listWorkspace("avery", { view: "all" });
     expect(averyWorkspace.items.map((item) => item.record.title)).not.toContain("Book the movers");
+    // The iPhone checklist reads the personal workspace across a multi-day window.
+    for (const window of [
+      { dueBefore: "2026-12-14T05:00:00Z" },
+      { kind: "task", scheduledAfter: instant.toISOString(), scheduledBefore: dueToday },
+    ]) {
+      const query = { view: "all", status: "open", ...window };
+      const incoming = await listWorkspace("sam", query);
+      const outgoing = await listWorkspace("avery", query);
+      expect(incoming.items.map((item) => item.record.id)).toContain(movers.id);
+      expect(outgoing.items.map((item) => item.record.id)).not.toContain(movers.id);
+    }
     const averyProject = await listWorkspace("avery", { projectId });
     expect(averyProject.items.map((item) => item.record.title)).toContain("Book the movers");
     expect((await sharing.getSharedProject(projectId, ids.sam)).assignedToMeCount).toBe(1);
@@ -268,6 +326,10 @@ describe.sequential("friends and shared Projects", () => {
       { assigneeUserId: ids.avery },
       as("sam"),
     );
+    expect(await cards("sam")).not.toContain(movers.id);
+    expect(await cards("avery")).toContain(movers.id);
+    expect(await alerts("sam")).not.toContain(movers.id);
+    await expect(tasks.get(movers.id, ids.sam, true)).rejects.toMatchObject({ code: "not_found" });
     expect(reassigned).toMatchObject({ assigneeUserId: ids.avery, scheduledAt: null });
     expect(
       (await sharing.assignTask(movers.id, { assigneeUserId: ids.avery }, as("sam"))).revision,
@@ -366,6 +428,8 @@ describe.sequential("friends and shared Projects", () => {
   it("clears a member's assignments and plans when they leave", async () => {
     await expect(sharing.leave(projectId, as("avery"))).rejects.toMatchObject({ code: "conflict" });
     await sharing.leave(projectId, as("sam"));
+    expect(await cards("sam")).toEqual([]);
+    expect(await alerts("sam")).toEqual([]);
     const held = await database.db
       .select()
       .from(reminders)

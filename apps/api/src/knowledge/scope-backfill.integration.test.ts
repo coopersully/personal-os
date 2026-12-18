@@ -6,6 +6,7 @@ import {
   auditEvents,
   createDatabaseClient,
   type DatabaseClient,
+  knowledgeUsageEvents,
   migrateDatabase,
   oauthAuthorizationCodes,
   oauthClients,
@@ -13,7 +14,10 @@ import {
   sessions,
   users,
 } from "@personal-os/database";
-import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
+import {
+  currentMigrations,
+  historicalMigrations,
+} from "@personal-os/database/historical-migrations.fixture";
 import {
   type AccessScope,
   accessScopeSchema,
@@ -170,6 +174,8 @@ describe.sequential("memory scope backfill", () => {
     container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
     database = createDatabaseClient(container.getConnectionUri());
     await migrateDatabase(database.db, migrationsFolder);
+    // Exercise the archived backfill statement against the schema used by today's API.
+    await migrateDatabase(database.db, currentMigrations());
   }, 120_000);
   afterAll(async () => {
     await database?.close();
@@ -411,6 +417,27 @@ describe.sequential("memory scope backfill", () => {
     ]);
     expect((await search()).status).toBe(200);
 
+    const exposures = () =>
+      database.db
+        .select({
+          actorId: knowledgeUsageEvents.actorId,
+          recordId: knowledgeUsageEvents.recordId,
+          revision: knowledgeUsageEvents.revision,
+          surface: knowledgeUsageEvents.surface,
+        })
+        .from(knowledgeUsageEvents)
+        .where(eq(knowledgeUsageEvents.userId, userId))
+        .orderBy(knowledgeUsageEvents.surface);
+    const observed = await exposures();
+    expect(observed).toEqual(
+      ["core", "search"].map((surface) => ({
+        actorId: agentId,
+        recordId: saved.id,
+        revision: saved.revision,
+        surface,
+      })),
+    );
+
     // The person removes memory reading from this connection.
     await database.db
       .update(accessTokens)
@@ -419,8 +446,12 @@ describe.sequential("memory scope backfill", () => {
 
     expect(await context()).not.toHaveProperty("memory");
     expect((await search()).status).toBe(403);
+    expect(await exposures()).toEqual(observed);
     // Removal sticks: the backfill never re-adds memory to a connection that holds a memory scope.
     await runBackfill();
     expect(await tokenScopes([agentId])).toEqual({ [agentId]: ["tasks:read", "knowledge:write"] });
+    expect(
+      (await auditFor(userId)).filter((row) => row.action === "access_token.memory_scopes_granted"),
+    ).toMatchObject([{ entityId: agentId }]);
   });
 });

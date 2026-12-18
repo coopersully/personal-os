@@ -1,0 +1,9 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "beforeBuildCommand": "pnpm --dir ../.. --filter @personal-os/web build",
+    "beforeDevCommand": "pnpm --dir ../.. --filter @personal-os/web dev",
+    "devUrl": "http://localhost:5173",
+    "frontendDist": "../../web/dist"
+  }
+}

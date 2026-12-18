@@ -34,3 +34,9 @@ export declare function ExpoWebHost(props: {
 }): JSX.Element;
 
 export declare function expoRendererTransport(): { origin: string; fetch: typeof globalThis.fetch };
+
+/** The Mac app's server settings for the signed-out and recovery screens (NOH-300). */
+export declare function DesktopServerSettings(): JSX.Element;
+
+/** Holds `children` behind the Mac app's startup update gate (NOH-300). */
+export declare function DesktopStartupHold(props: { children: ReactNode }): ReactNode;

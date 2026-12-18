@@ -21,12 +21,16 @@ import {
   workspaceMaintenanceSteps,
 } from "@personal-os/database";
 import {
+  classifyFinancePositionGaps,
   type FinanceMaintenanceHistoryQuery,
   type FinanceMaintenanceInput,
   type FinanceMaintenancePayload,
   type FinanceMaintenanceRecovery,
+  type FinancePersonFactId,
   type FinanceToolResult,
   financeMaintenanceInputSchema,
+  financePersonFactIdSchema,
+  financePositionEvidenceCheckpointSchema,
   idSchema,
   localDateAt,
   localDateToIso,
@@ -98,6 +102,37 @@ const staleEvidenceCodes = new Set([
   "finance_budget_evaluation_changed",
   "finance_canonical_evidence_changed",
 ]);
+
+/** What the next canonical run needs, per reason a parked run was closed. */
+const supersessionRecovery = {
+  person_facts_missing: "needs_person_facts",
+  evidence_changed: "restart_with_current_evidence",
+  host_authority_lapsed: "reauthorize_host_schedule",
+  rulebook_changed: "restart_under_current_rulebook",
+} as const;
+
+/**
+ * A run parked before the person-fact fix, blocked only because owner-only facts are missing.
+ * Returns the missing fact ids, or null when any evidence is genuinely unavailable.
+ */
+function blockedOnPersonFactsOnly(settledResult: unknown): FinancePersonFactId[] | null {
+  const settled = settledResult as { code?: unknown; position?: unknown } | null;
+  if (settled?.code !== "finance_position_evidence_unavailable") return null;
+  const position = financePositionEvidenceCheckpointSchema.safeParse(settled.position);
+  if (!position.success) return null;
+  const gaps = classifyFinancePositionGaps(position.data.facts);
+  return gaps.unavailableEvidence.length === 0 && gaps.missingPersonFacts.length > 0
+    ? gaps.missingPersonFacts
+    : null;
+}
+
+/** Owner-only facts a settled run is waiting on, named by its recovery. */
+function missingPersonFactsOf(run: Pick<MaintenanceRun, "settledResult">): FinancePersonFactId[] {
+  const settled = run.settledResult as { recovery?: unknown; missingFacts?: unknown } | null;
+  if (settled?.recovery !== "needs_person_facts") return [];
+  const parsed = financePersonFactIdSchema.array().safeParse(settled.missingFacts);
+  return parsed.success ? parsed.data : [];
+}
 
 function blockedSweepPrincipal(userId: string): AuditMutation["principal"] {
   return { actorId: "finance-maintenance-scheduler", actorType: "system", userId };
@@ -320,14 +355,20 @@ export function createFinanceMaintenanceIntentService({
               arguments: { operation: "resume", runId: run.id },
               reason: "Resume this durable run; committed steps are retained.",
             }
-          : run?.status === "blocked"
+          : run && missingPersonFactsOf(run).length > 0
             ? {
-                tool: "get_finance_status",
-                arguments: { scope: run.scope },
-                reason:
-                  "Inspect current source and financial blockers before resuming. Legacy action questions use answer_finance_question; contextual question IDs are a separate family.",
+                tool: "explain_finance_upkeep_blocker",
+                arguments: {},
+                reason: `Upkeep finished everything else. Ask the person for every missing fact (${missingPersonFactsOf(run).join(", ")}) and answer its open Finance question.`,
               }
-            : null;
+            : run?.status === "blocked"
+              ? {
+                  tool: "get_finance_status",
+                  arguments: { scope: run.scope },
+                  reason:
+                    "Inspect current source and financial blockers before resuming. Legacy action questions use answer_finance_question; contextual question IDs are a separate family.",
+                }
+              : null;
     const conversationBatch = run
       ? await postgresConversationBatchStore.findBatch(db as unknown as Transaction, userId, run.id)
       : null;
@@ -359,11 +400,13 @@ export function createFinanceMaintenanceIntentService({
             ? data.recovery.reason
             : completed
               ? "Finance maintenance completed with a verified period review."
-              : data.run?.status === "completed_with_questions"
-                ? "Maintenance finished with unresolved questions; inspect the qualified period review."
-                : data.challengeId
-                  ? "The Finance candidate is ready for a complete evidence challenge."
-                  : "Finance maintenance is saved. Its current state and remaining work are available below.",
+              : data.run && missingPersonFactsOf(data.run).length > 0
+                ? `Upkeep finished everything it could and is waiting on facts only the person can give: ${missingPersonFactsOf(data.run).join(", ")}.`
+                : data.run?.status === "completed_with_questions"
+                  ? "Maintenance finished with unresolved questions; inspect the qualified period review."
+                  : data.challengeId
+                    ? "The Finance candidate is ready for a complete evidence challenge."
+                    : "Finance maintenance is saved. Its current state and remaining work are available below.",
         optionalDetails: [],
         requiredDisclosures:
           monthly && !monthly.attention.budgetReady
@@ -889,8 +932,10 @@ export function createFinanceMaintenanceIntentService({
       const settledCode = (row.settledResult as { code?: unknown } | null)?.code;
       // Resuming re-blocks on the same unsupported scope; leave it for its owner.
       if (settledCode === "finance_position_scope_unsupported") return "unchanged";
-      const supersededBecause =
-        typeof settledCode === "string" && staleEvidenceCodes.has(settledCode)
+      const missingPersonFacts = blockedOnPersonFactsOnly(row.settledResult);
+      const supersededBecause = missingPersonFacts
+        ? "person_facts_missing"
+        : typeof settledCode === "string" && staleEvidenceCodes.has(settledCode)
           ? "evidence_changed"
           : !(await hostAuthorityIsLive(tx, row))
             ? "host_authority_lapsed"
@@ -913,13 +958,16 @@ export function createFinanceMaintenanceIntentService({
         );
         return "resumed";
       }
+      // The recovery names the next step, not merely that status-level blockers cleared.
+      const recovery = supersessionRecovery[supersededBecause];
+      const recoveryDetail = missingPersonFacts
+        ? { recovery, missingFacts: missingPersonFacts }
+        : { recovery };
       // The row lock above keeps it blocked until this transaction commits.
       await tx
         .update(workspaceMaintenanceRuns)
         .set({
-          settledResult: sql`COALESCE(${workspaceMaintenanceRuns.settledResult}, '{}'::jsonb) || ${{
-            recovery: "superseded_blockers_cleared",
-          }}::jsonb`,
+          settledResult: sql`COALESCE(${workspaceMaintenanceRuns.settledResult}, '{}'::jsonb) || ${recoveryDetail}::jsonb`,
           status: "failed_terminal",
           updatedAt: sql`NOW()`,
         })
@@ -934,7 +982,7 @@ export function createFinanceMaintenanceIntentService({
           before,
           after: {
             reason: supersededBecause,
-            recovery: "superseded_blockers_cleared",
+            ...recoveryDetail,
             rulebookVersion: observed.details.rulebookVersion,
             status: "failed_terminal",
           },

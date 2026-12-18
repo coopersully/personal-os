@@ -31,3 +31,24 @@ preview, owner-approval and undo paths.
 - `review-batch-service.integration.test.ts`: two identical outs and two identical ins pair 1:1
   in one batch; three outs against two ins pair two and reject the third; counterparts differing
   by posting day or account still reject. Full file: 146 passed.
+
+## Same-day pairing and round-up details
+
+Production `transfer_pair` decisions still failed for two classes of SoFi internal moves:
+
+- Round-ups carry `TRANSFER_OUT_SAVINGS` on the checking leg (merchant is the purchase, such as
+  "Shake Shack") and `TRANSFER_IN_OTHER_TRANSFER_IN` or `TRANSFER_IN_SAVINGS` on the vault leg,
+  so neither leg was eligible.
+- Repeated $100 moves ("To Account - 0902" / "From Account - 3206") and equal daily round-ups on
+  consecutive days each saw several counterparts in the three-day window.
+
+- [x] Accept savings and other-transfer details as an internal-transfer hint only inside one
+      provider connection; app, deposit, wire, withdrawal and investment details stay rejected.
+- [x] Decide a same-connection, same-day pair over same-day counterparts when the three-day
+      window is ambiguous; cross-day pairs keep the three-day rule.
+
+Evidence: `review-batch-service.integration.test.ts` — round-ups with savings or other-transfer
+details pair inside one connection and reject across two; app, deposit, wire, withdrawal and
+investment details reject; three consecutive days of equal moves pair same-day in one batch while
+cross-day pairs reject; the same-day rule does not apply across connections. Full file: 151
+passed.

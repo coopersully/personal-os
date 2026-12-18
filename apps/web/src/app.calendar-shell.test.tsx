@@ -47,27 +47,26 @@ describe("calendar connection recovery", () => {
 });
 
 describe("calendar preferences", () => {
-  it.each([
-    "day",
-    "week",
-    "month",
-  ])("falls back to default %s view preferences when Calendar settings are unavailable", async (view) => {
-    mocks.getWorkspaceSettings.mockImplementation(async (workspace: string) => {
-      if (workspace === "calendar") throw new Error("Calendar settings unavailable");
-      return {
-        workspace,
-        revision: 0,
-        preferences: getDefaultWorkspacePreferences(workspace as "tasks"),
-      };
-    });
-    const followDefault = getDefaultWorkspacePreferences("calendar").autoFollowToday;
-    const page = setup(`/calendar?view=${view}`);
-    await waitFor(
-      () => expect(page.location.value).toContain(`follow=${followDefault ? "1" : "0"}`),
-      { timeout: 5_000 },
-    );
-    expect(page.location.value).toContain(`view=${view}`);
-  });
+  it.each(["day", "week", "month"])(
+    "falls back to default %s view preferences when Calendar settings are unavailable",
+    async (view) => {
+      mocks.getWorkspaceSettings.mockImplementation(async (workspace: string) => {
+        if (workspace === "calendar") throw new Error("Calendar settings unavailable");
+        return {
+          workspace,
+          revision: 0,
+          preferences: getDefaultWorkspacePreferences(workspace as "tasks"),
+        };
+      });
+      const followDefault = getDefaultWorkspacePreferences("calendar").autoFollowToday;
+      const page = setup(`/calendar?view=${view}`);
+      await waitFor(
+        () => expect(page.location.value).toContain(`follow=${followDefault ? "1" : "0"}`),
+        { timeout: 5_000 },
+      );
+      expect(page.location.value).toContain(`view=${view}`);
+    },
+  );
 
   it("does not follow today when the saved preference turns it off", async () => {
     mocks.getWorkspaceSettings.mockImplementation(async (workspace: string) => ({

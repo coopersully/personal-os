@@ -232,65 +232,65 @@ function expectNoWrites(f: ReturnType<typeof harness>) {
   expect(f.tx.insert).not.toHaveBeenCalled();
 }
 
-it.each([
-  "income",
-  "obligation",
-] as const)("records an explicit %s schedule, atomically advances its source and audits the resulting version", async (kind) => {
-  const f = harness();
-  const input = statement({ source: { kind, id: sourceId } });
-  const result = await f.service.confirmFinanceRecurringSchedule(input, human);
-  expect(result).toMatchObject({
-    schemaVersion: 1,
-    outcome: "completed",
-    data: {
-      source: input.source,
+it.each(["income", "obligation"] as const)(
+  "records an explicit %s schedule, atomically advances its source and audits the resulting version",
+  async (kind) => {
+    const f = harness();
+    const input = statement({ source: { kind, id: sourceId } });
+    const result = await f.service.confirmFinanceRecurringSchedule(input, human);
+    expect(result).toMatchObject({
+      schemaVersion: 1,
+      outcome: "completed",
+      data: {
+        source: input.source,
+        sourceRevision: 2,
+        amountCents: 10000,
+        currencyCode: "EUR",
+        recordedAt: now().toISOString(),
+      },
+    });
+    expect(f.tx.update).toHaveBeenCalledWith(
+      kind === "income" ? financeIncomeStreams : financeRecurringObligations,
+    );
+    expect(f.updateSet.mock.calls[0]?.[0]).toMatchObject({ updatedAt: now() });
+    const set = f.updateSet.mock.calls[0]?.[0] as unknown as { revision: SQL };
+    expect(new PgDialect().sqlToQuery(set.revision).sql).toContain('"revision" + 1');
+    expect(f.inserted.map((row) => row.table)).toEqual([
+      financeRecurringScheduleVersions,
+      auditEvents,
+    ]);
+    expect(f.inserted[0]?.values).toMatchObject({
+      actorUserId: id,
+      userId: id,
       sourceRevision: 2,
-      amountCents: 10000,
-      currencyCode: "EUR",
-      recordedAt: now().toISOString(),
-    },
-  });
-  expect(f.tx.update).toHaveBeenCalledWith(
-    kind === "income" ? financeIncomeStreams : financeRecurringObligations,
-  );
-  expect(f.updateSet.mock.calls[0]?.[0]).toMatchObject({ updatedAt: now() });
-  const set = f.updateSet.mock.calls[0]?.[0] as unknown as { revision: SQL };
-  expect(new PgDialect().sqlToQuery(set.revision).sql).toContain('"revision" + 1');
-  expect(f.inserted.map((row) => row.table)).toEqual([
-    financeRecurringScheduleVersions,
-    auditEvents,
-  ]);
-  expect(f.inserted[0]?.values).toMatchObject({
-    actorUserId: id,
-    userId: id,
-    sourceRevision: 2,
-    incomeStreamId: kind === "income" ? sourceId : null,
-    obligationId: kind === "obligation" ? sourceId : null,
-  });
-  expect(f.inserted[1]?.values).toMatchObject({
-    action: "finance.recurring_schedule.confirmed",
-    entityId: sourceId,
-    before: { versionId: null, revision: 1 },
-    after: { versionId, revision: 2, effectiveFrom: input.effectiveFrom },
-  });
-  const ownerQueries = f.predicates.filter((row) =>
-    [financeAccounts, financeIncomeStreams, financeRecurringObligations].includes(
-      row.table as never,
-    ),
-  );
-  for (const predicate of ownerQueries)
-    expect(new PgDialect().sqlToQuery(predicate.query).params).toContain(id);
-  expect(boundary.execute).toHaveBeenLastCalledWith(
-    expect.anything(),
-    human,
-    expect.objectContaining({
-      operation: "finance.recurring.schedule.confirm",
-      idempotencyKey: input.idempotencyKey,
-      lockLedgerTopology: true,
-    }),
-    expect.any(Function),
-  );
-});
+      incomeStreamId: kind === "income" ? sourceId : null,
+      obligationId: kind === "obligation" ? sourceId : null,
+    });
+    expect(f.inserted[1]?.values).toMatchObject({
+      action: "finance.recurring_schedule.confirmed",
+      entityId: sourceId,
+      before: { versionId: null, revision: 1 },
+      after: { versionId, revision: 2, effectiveFrom: input.effectiveFrom },
+    });
+    const ownerQueries = f.predicates.filter((row) =>
+      [financeAccounts, financeIncomeStreams, financeRecurringObligations].includes(
+        row.table as never,
+      ),
+    );
+    for (const predicate of ownerQueries)
+      expect(new PgDialect().sqlToQuery(predicate.query).params).toContain(id);
+    expect(boundary.execute).toHaveBeenLastCalledWith(
+      expect.anything(),
+      human,
+      expect.objectContaining({
+        operation: "finance.recurring.schedule.confirm",
+        idempotencyKey: input.idempotencyKey,
+        lockLedgerTopology: true,
+      }),
+      expect.any(Function),
+    );
+  },
+);
 it("preserves explicit currency when an owned account's currency is unknown and normalizes semimonthly slots", async () => {
   const f = harness({ reads: [[{ currencyCode: null }], [source("needs_review")], [], []] });
   const result = await f.service.confirmFinanceRecurringSchedule(
@@ -338,50 +338,49 @@ it("rejects invalid explicit schedule data before entering a transaction", async
   expect(boundary.execute).not.toHaveBeenCalled();
   expectNoWrites(f);
 });
-it.each([
-  "wrong predecessor",
-  "same boundary",
-  "earlier boundary",
-])("rejects a successor with %s", async (scenario) => {
-  const previous = savedVersion({ effectiveFrom: "2026-02-01" });
-  const f = harness({ reads: [...readsBeforeSource(), [previous]] });
-  const input = statement({
-    supersedesId: scenario === "wrong predecessor" ? null : versionId,
-    effectiveFrom:
-      scenario === "same boundary"
-        ? "2026-02-01"
-        : scenario === "earlier boundary"
-          ? "2026-01-01"
-          : "2026-03-01",
-  });
-  await expect(f.service.confirmFinanceRecurringSchedule(input, human)).rejects.toMatchObject({
-    code: "conflict",
-  });
-  expectNoWrites(f);
-});
-it.each([
-  "schedule",
-  "match",
-])("fails closed when %s history exceeds its bounded read", async (kind) => {
-  const previous = savedVersion({ effectiveFrom: "2026-02-01" });
-  const prior =
-    kind === "schedule"
-      ? Array.from({ length: 1001 }, () => ({ id: versionId }))
-      : [{ id: versionId }];
-  const f = harness({
-    reads: [
-      ...readsBeforeSource(),
-      [previous],
-      prior,
-      Array.from({ length: 1001 }, () => ({ id: "match" })),
-    ],
-  });
-  await expect(
-    f.service.confirmFinanceRecurringSchedule(statement({ supersedesId: versionId }), human),
-  ).rejects.toMatchObject({ code: "conflict" });
-  expectNoWrites(f);
-  expect(f.limits).toContain(1001);
-});
+it.each(["wrong predecessor", "same boundary", "earlier boundary"])(
+  "rejects a successor with %s",
+  async (scenario) => {
+    const previous = savedVersion({ effectiveFrom: "2026-02-01" });
+    const f = harness({ reads: [...readsBeforeSource(), [previous]] });
+    const input = statement({
+      supersedesId: scenario === "wrong predecessor" ? null : versionId,
+      effectiveFrom:
+        scenario === "same boundary"
+          ? "2026-02-01"
+          : scenario === "earlier boundary"
+            ? "2026-01-01"
+            : "2026-03-01",
+    });
+    await expect(f.service.confirmFinanceRecurringSchedule(input, human)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    expectNoWrites(f);
+  },
+);
+it.each(["schedule", "match"])(
+  "fails closed when %s history exceeds its bounded read",
+  async (kind) => {
+    const previous = savedVersion({ effectiveFrom: "2026-02-01" });
+    const prior =
+      kind === "schedule"
+        ? Array.from({ length: 1001 }, () => ({ id: versionId }))
+        : [{ id: versionId }];
+    const f = harness({
+      reads: [
+        ...readsBeforeSource(),
+        [previous],
+        prior,
+        Array.from({ length: 1001 }, () => ({ id: "match" })),
+      ],
+    });
+    await expect(
+      f.service.confirmFinanceRecurringSchedule(statement({ supersedesId: versionId }), human),
+    ).rejects.toMatchObject({ code: "conflict" });
+    expectNoWrites(f);
+    expect(f.limits).toContain(1001);
+  },
+);
 it("requires every affected original match to be reversed before changing its interval", async () => {
   const f = harness({
     reads: [
@@ -397,25 +396,29 @@ it("requires every affected original match to be reversed before changing its in
   );
   expectNoWrites(f);
 });
-it.each([
-  false,
-  true,
-])("allows a successor after affected match history is safely resolved (matches=%s)", async (hasMatches) => {
-  const previous = savedVersion({ effectiveFrom: "2026-02-01" });
-  const f = harness({
-    reads: [
-      ...readsBeforeSource(),
-      [previous],
-      [{ id: versionId }],
-      hasMatches ? [{ id: "match-a" }] : [],
-      [{ original: "match-a" }],
-    ],
-  });
-  expect(
-    (await f.service.confirmFinanceRecurringSchedule(statement({ supersedesId: versionId }), human))
-      .data.supersedesId,
-  ).toBe(versionId);
-});
+it.each([false, true])(
+  "allows a successor after affected match history is safely resolved (matches=%s)",
+  async (hasMatches) => {
+    const previous = savedVersion({ effectiveFrom: "2026-02-01" });
+    const f = harness({
+      reads: [
+        ...readsBeforeSource(),
+        [previous],
+        [{ id: versionId }],
+        hasMatches ? [{ id: "match-a" }] : [],
+        [{ original: "match-a" }],
+      ],
+    });
+    expect(
+      (
+        await f.service.confirmFinanceRecurringSchedule(
+          statement({ supersedesId: versionId }),
+          human,
+        )
+      ).data.supersedesId,
+    ).toBe(versionId);
+  },
+);
 it("detects a lost source compare-and-swap without appending evidence or an audit", async () => {
   const f = harness({ updateRows: [] });
   await expect(f.service.confirmFinanceRecurringSchedule(statement(), human)).rejects.toMatchObject(

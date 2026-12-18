@@ -12,6 +12,7 @@ import { Platform } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DecisionContext } from "../decisions/finance-decisions";
 import { takeLink } from "../links/pending";
+import { agentAttribution } from "./agent-attribution";
 import { ManagerConversation } from "./conversation";
 import { mailChatDraft, resetManagerDraft } from "./conversation-draft";
 import { ManagerPaneVisibility } from "./pane-visibility";
@@ -225,6 +226,22 @@ it("shares a draft between the embedded pane and focused screen and sends with E
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Message sent", { id: "progress" }));
   expect(h.post).toHaveBeenCalledWith({ id: "request-id", text: "Plan the week" });
   expect(input().value).toBe("");
+});
+
+it("keeps a hidden pane's draft without polling, reporting failures or claiming the pane", async () => {
+  h.history.mockRejectedValue(new Error("offline"));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ManagerPaneVisibility.Provider value={{ open: false, setOpen: h.pane }}>
+        <ManagerConversation embedded hidden />
+      </ManagerPaneVisibility.Provider>
+    </QueryClientProvider>,
+  );
+  await act(async () => {});
+  expect(h.history).not.toHaveBeenCalled();
+  expect(h.pane).not.toHaveBeenCalled();
+  expect(h.error).not.toHaveBeenCalled();
 });
 
 it("paginates older messages before newer ones, separates reply references and opens workspace links", async () => {
@@ -535,30 +552,30 @@ it("opens the Mail transcript and sends with Mail context independently of Today
   );
 });
 
-it.each([
-  "",
-  "What should I do?",
-])("sends an attached conversation with optional note %s", async (note) => {
-  const id = "10000000-0000-4000-8000-000000000001";
-  mailChatDraft.forOwner("owner").attach({ id, subject: "Friday board packet" });
-  mount(true, "mail");
-  await ready();
-  expect(screen.getByRole("button", { name: "Remove attached conversation" })).toBeEnabled();
-  type("temporary");
-  type(note);
-  submit();
-  await waitFor(() =>
-    expect(h.post).toHaveBeenCalledWith({
-      id: "request-id",
-      workspace: "mail",
-      text: `Mail conversation: Friday board packet [mail-thread:${id}]${note ? "\n\n" + note : ""}`,
-    }),
-  );
-  expect(h.run).not.toHaveBeenCalled();
-  await waitFor(() =>
-    expect(screen.queryByRole("button", { name: "Remove attached conversation" })).toBeNull(),
-  );
-});
+it.each(["", "What should I do?"])(
+  "sends an attached conversation with optional note %s",
+  async (note) => {
+    const id = "10000000-0000-4000-8000-000000000001";
+    mailChatDraft.forOwner("owner").attach({ id, subject: "Friday board packet" });
+    mount(true, "mail");
+    await ready();
+    expect(screen.getByRole("button", { name: "Remove attached conversation" })).toBeEnabled();
+    type("temporary");
+    type(note);
+    submit();
+    await waitFor(() =>
+      expect(h.post).toHaveBeenCalledWith({
+        id: "request-id",
+        workspace: "mail",
+        text: `Mail conversation: Friday board packet [mail-thread:${id}]${note ? "\n\n" + note : ""}`,
+      }),
+    );
+    expect(h.run).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Remove attached conversation" })).toBeNull(),
+    );
+  },
+);
 
 it("keeps a decision selected in Mail until its own chat consumes it", async () => {
   const host = window as Window & {
@@ -585,20 +602,22 @@ it("keeps a decision selected in Mail until its own chat consumes it", async () 
   }
 });
 
-it.each([
-  true,
-  false,
-])("explains queued Mail delivery with upkeep connected %s", async (upkeepConnected) => {
-  h.history.mockResolvedValue({ ...page, queued: true, upkeepConnected });
-  mount(true, "mail");
-  await ready();
-  if (upkeepConnected) {
-    expect(screen.getByText(/Queued for Mail · Your agent answers at its next check/)).toBeTruthy();
-  } else {
-    expect(screen.getByText("Add an agent")).toBeTruthy();
-    expect(screen.queryByText(/upkeep/i)).toBeNull();
-  }
-});
+it.each([true, false])(
+  "explains queued Mail delivery with upkeep connected %s",
+  async (upkeepConnected) => {
+    h.history.mockResolvedValue({ ...page, queued: true, upkeepConnected });
+    mount(true, "mail");
+    await ready();
+    if (upkeepConnected) {
+      expect(
+        screen.getByText(/Queued for Mail · Your agent answers at its next check/),
+      ).toBeTruthy();
+    } else {
+      expect(screen.getByText("Add an agent")).toBeTruthy();
+      expect(screen.queryByText(/upkeep/i)).toBeNull();
+    }
+  },
+);
 
 it("renders a sent conversation attachment as a link and preserves the optional note", async () => {
   const id = "10000000-0000-4000-8000-000000000001";
@@ -617,4 +636,73 @@ it("renders a sent conversation attachment as a link and preserves the optional 
   expect(screen.getByText("Please review.")).toBeTruthy();
   fireEvent.click(link);
   expect(takeLink()).toEqual({ kind: "conversation", id });
+});
+
+it("names the Mail agent and the run that answered, leaving the person's messages plain", async () => {
+  h.history.mockResolvedValue({
+    ...page,
+    messages: [
+      { id: "ask", direction: "inbound", authorKind: "person", text: "Anything urgent?" },
+      {
+        id: "answer",
+        direction: "outbound",
+        authorKind: "agent",
+        author: "mail",
+        answeredBy: "Mail agent on Codex",
+        text: "Two replies are due today.",
+      },
+      {
+        id: "post",
+        direction: "outbound",
+        authorKind: "agent",
+        author: "mail",
+        answeredBy: null,
+        text: "Inbox sorted.",
+      },
+    ],
+  });
+  mount(true, "mail");
+  await screen.findByText("Two replies are due today.");
+  const answered = screen.getByRole("group", { name: "Mail, answered by Mail agent on Codex" });
+  expect(answered.textContent).toBe("Mail");
+  expect(screen.getAllByText("Answered by Mail agent on Codex")).toHaveLength(1);
+  const posted = screen.getByRole("group", { name: "Mail" });
+  expect(posted.textContent).toBe("Mail");
+  expect(screen.getAllByText("Mail")).toHaveLength(2);
+  expect(screen.queryByText(/Answered by\s*$/)).toBeNull();
+  // The byline precedes its reply and the run label follows it.
+  const reply = screen.getByText("Two replies are due today.");
+  expect(answered.compareDocumentPosition(reply) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(
+    reply.compareDocumentPosition(screen.getByText("Answered by Mail agent on Codex")) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  // The person's message carries no attribution.
+  const ask = screen.getByText("Anything urgent?");
+  expect(ask.closest("[role='group']")).toBeNull();
+});
+
+it("leaves main Agent Chat messages without a workspace byline", async () => {
+  h.history.mockResolvedValue({
+    ...page,
+    messages: [{ id: "brief", direction: "outbound", text: "Morning brief" }],
+  });
+  mount();
+  await screen.findByText("Morning brief");
+  expect(screen.queryByText(/Answered by/)).toBeNull();
+  expect(screen.queryByRole("group", { name: /answered by|^nohmi$|^Mail$/ })).toBeNull();
+});
+
+it.each([
+  [
+    { author: "mail", answeredBy: "Mail agent on Claude" },
+    "Mail",
+    "mail",
+    "Mail, answered by Mail agent on Claude",
+  ],
+  [{ author: "finances", answeredBy: "  " }, "Finances", "finances", "Finances"],
+  [{ author: "nohmi" }, "nohmi", "agent", "nohmi"],
+  [{ author: "someone", answeredBy: null }, "someone", "agent", "someone"],
+])("describes %o as %s", (input, name, icon, label) => {
+  expect(agentAttribution(input)).toMatchObject({ name, icon, label });
 });

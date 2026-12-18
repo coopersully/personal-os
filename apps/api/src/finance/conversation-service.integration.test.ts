@@ -10,10 +10,11 @@ import {
   financeAnswerContinuations,
   financeBudgetPlans,
   financeBudgetVersions,
+  financeChatMessageFacts,
+  financeChatMessages,
   financeConversationBatches,
   financeConversationBatchMessages,
   financeConversationCapabilities,
-  financeConversationMessages,
   financeConversationReadCursors,
   financeConversations,
   financeConversationTurns,
@@ -22,6 +23,7 @@ import {
   oauthClients,
   oauthRefreshTokens,
   users,
+  workspaceChatMessages,
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
 import { automationHostScheduleSchema } from "@personal-os/domain";
@@ -34,6 +36,7 @@ import { createOAuthService } from "../oauth-service.js";
 import { hashToken } from "../security.js";
 import type { Principal } from "../types.js";
 import { FINANCE_HOST_INSTRUCTION_VERSION } from "./automation-prompts.js";
+import { insertFinanceChatMessages } from "./chat-messages.js";
 import { createFinanceContextualQuestionService } from "./contextual-question-service.js";
 import { createFinanceConversationService } from "./conversation-persistence.js";
 import {
@@ -120,7 +123,8 @@ describe.sequential("durable Finance conversation intake", () => {
     const other = await fixture();
     const service = createFinanceConversationService({ db: database.db });
     const start = 9007199254740993n;
-    await database.db.insert(financeConversationMessages).values(
+    await insertFinanceChatMessages(
+      database.db,
       Array.from({ length: 53 }, (_, index) => ({
         userId: f.userId,
         sequence: start + BigInt(index),
@@ -493,7 +497,8 @@ describe.sequential("durable Finance conversation intake", () => {
     await database.db
       .insert(financeConversations)
       .values({ userId: f.userId, nextSequence: base + 101n });
-    await database.db.insert(financeConversationMessages).values(
+    await insertFinanceChatMessages(
+      database.db,
       Array.from({ length: 101 }, (_, index) => ({
         userId: f.userId,
         authorKind: "user" as const,
@@ -800,74 +805,77 @@ describe.sequential("durable Finance conversation intake", () => {
     "revoked",
     "scope",
     "bypass",
-  ] as const)("locks sending after %s even with verified messaging and an expired bearer", async (loss) => {
-    const f = await refreshableHost();
-    if (loss === "expired_refresh" || loss === "replaced_refresh")
-      await database.db
-        .update(oauthRefreshTokens)
-        .set(loss === "expired_refresh" ? { expiresAt: new Date(0) } : { replacedAt: new Date() })
-        .where(eq(oauthRefreshTokens.id, f.refresh.id));
-    if (loss === "foreign_refresh_user") {
-      const other = await fixture();
-      await database.db
-        .update(oauthRefreshTokens)
-        .set({ userId: other.userId })
-        .where(eq(oauthRefreshTokens.id, f.refresh.id));
-    }
-    if (loss === "foreign_refresh_client") {
-      const clientId = randomUUID();
-      await database.db.insert(oauthClients).values({
-        id: clientId,
-        name: "Other host",
-        redirectUris: ["https://other.test/callback"],
+  ] as const)(
+    "locks sending after %s even with verified messaging and an expired bearer",
+    async (loss) => {
+      const f = await refreshableHost();
+      if (loss === "expired_refresh" || loss === "replaced_refresh")
+        await database.db
+          .update(oauthRefreshTokens)
+          .set(loss === "expired_refresh" ? { expiresAt: new Date(0) } : { replacedAt: new Date() })
+          .where(eq(oauthRefreshTokens.id, f.refresh.id));
+      if (loss === "foreign_refresh_user") {
+        const other = await fixture();
+        await database.db
+          .update(oauthRefreshTokens)
+          .set({ userId: other.userId })
+          .where(eq(oauthRefreshTokens.id, f.refresh.id));
+      }
+      if (loss === "foreign_refresh_client") {
+        const clientId = randomUUID();
+        await database.db.insert(oauthClients).values({
+          id: clientId,
+          name: "Other host",
+          redirectUris: ["https://other.test/callback"],
+        });
+        await database.db
+          .update(oauthRefreshTokens)
+          .set({ clientId })
+          .where(eq(oauthRefreshTokens.id, f.refresh.id));
+      }
+      if (loss === "missing_audience")
+        await database.db
+          .update(accessTokens)
+          .set({ audience: null })
+          .where(eq(accessTokens.id, f.token.id));
+      if (loss === "revoked")
+        await database.db
+          .update(accessTokens)
+          .set({ revokedAt: new Date() })
+          .where(eq(accessTokens.id, f.token.id));
+      if (loss === "scope")
+        await database.db
+          .update(accessTokens)
+          .set({ scopes: ["finances:maintain", "finances:read", "finances:write"] })
+          .where(eq(accessTokens.id, f.token.id));
+      if (loss === "bypass")
+        await database.db
+          .update(executionPolicySettings)
+          .set({ reviewBypassEnabled: false })
+          .where(eq(executionPolicySettings.userId, f.userId));
+      const reason =
+        loss === "scope" || loss === "bypass"
+          ? "execution_not_authorized"
+          : "connection_disconnected";
+      expect(await f.conversation.getReadiness(f.userId)).toMatchObject({
+        canSend: false,
+        reason,
+        messageCapability: "verified",
       });
-      await database.db
-        .update(oauthRefreshTokens)
-        .set({ clientId })
-        .where(eq(oauthRefreshTokens.id, f.refresh.id));
-    }
-    if (loss === "missing_audience")
-      await database.db
-        .update(accessTokens)
-        .set({ audience: null })
-        .where(eq(accessTokens.id, f.token.id));
-    if (loss === "revoked")
-      await database.db
-        .update(accessTokens)
-        .set({ revokedAt: new Date() })
-        .where(eq(accessTokens.id, f.token.id));
-    if (loss === "scope")
-      await database.db
-        .update(accessTokens)
-        .set({ scopes: ["finances:maintain", "finances:read", "finances:write"] })
-        .where(eq(accessTokens.id, f.token.id));
-    if (loss === "bypass")
-      await database.db
-        .update(executionPolicySettings)
-        .set({ reviewBypassEnabled: false })
-        .where(eq(executionPolicySettings.userId, f.userId));
-    const reason =
-      loss === "scope" || loss === "bypass"
-        ? "execution_not_authorized"
-        : "connection_disconnected";
-    expect(await f.conversation.getReadiness(f.userId)).toMatchObject({
-      canSend: false,
-      reason,
-      messageCapability: "verified",
-    });
-    expect(await f.conversation.getHostReadiness(f.userId, f.scheduleId)).toMatchObject({
-      canSend: false,
-      reason,
-    });
-    await expect(
-      f.conversation.send(f.principal, {
-        text: "Do not accept",
-        idempotencyKey: randomUUID(),
-        caseId: null,
-        recordRefs: [],
-      }),
-    ).rejects.toMatchObject({ code: "conflict" });
-  });
+      expect(await f.conversation.getHostReadiness(f.userId, f.scheduleId)).toMatchObject({
+        canSend: false,
+        reason,
+      });
+      await expect(
+        f.conversation.send(f.principal, {
+          text: "Do not accept",
+          idempotencyKey: randomUUID(),
+          caseId: null,
+          recordRefs: [],
+        }),
+      ).rejects.toMatchObject({ code: "conflict" });
+    },
+  );
   it("keeps protocol traffic outside history and freezes sending on original grant loss", async () => {
     const f = await hostFixture();
     expect((await f.conversation.getReadiness(f.userId)).canSend).toBe(true);
@@ -958,11 +966,11 @@ describe.sequential("durable Finance conversation intake", () => {
     const savedReplies = () =>
       database.db
         .select()
-        .from(financeConversationMessages)
+        .from(financeChatMessages)
         .where(
           and(
-            eq(financeConversationMessages.userId, f.userId),
-            eq(financeConversationMessages.authorKind, "agent"),
+            eq(financeChatMessages.userId, f.userId),
+            eq(financeChatMessages.authorKind, "agent"),
           ),
         );
     await expect(
@@ -1038,8 +1046,8 @@ describe.sequential("durable Finance conversation intake", () => {
     expect((await f.questions.answerWork(f.answer, f.context)).state).toBe("accepted");
     const messages = await database.db
       .select()
-      .from(financeConversationMessages)
-      .where(eq(financeConversationMessages.userId, f.userId));
+      .from(financeChatMessages)
+      .where(eq(financeChatMessages.userId, f.userId));
     const continuations = await database.db
       .select()
       .from(financeAnswerContinuations)
@@ -1050,15 +1058,15 @@ describe.sequential("durable Finance conversation intake", () => {
     expect(messages[0]?.caseId).toBe(f.question.reviewCaseId);
     await expect(
       database.db
-        .update(financeConversationMessages)
+        .update(financeChatMessageFacts)
         .set({ caseId: null, caseOwnerId: null })
-        .where(eq(financeConversationMessages.userId, f.userId)),
+        .where(eq(financeChatMessageFacts.userId, f.userId)),
     ).rejects.toThrow();
     await expect(
       database.db
-        .update(financeConversationMessages)
-        .set({ text: "rewritten" })
-        .where(eq(financeConversationMessages.userId, f.userId)),
+        .update(workspaceChatMessages)
+        .set({ body: "rewritten" })
+        .where(eq(workspaceChatMessages.userId, f.userId)),
     ).rejects.toThrow();
     await database.db
       .delete(financeTransactions)
@@ -1083,8 +1091,8 @@ describe.sequential("durable Finance conversation intake", () => {
     expect(
       await database.db
         .select()
-        .from(financeConversationMessages)
-        .where(eq(financeConversationMessages.userId, f.userId)),
+        .from(financeChatMessages)
+        .where(eq(financeChatMessages.userId, f.userId)),
     ).toHaveLength(0);
     expect(
       await database.db
@@ -1135,18 +1143,20 @@ describe.sequential("durable Finance conversation intake", () => {
     const f = await fixture();
     const foreign = await fixture();
     await expect(
-      database.db.insert(financeConversationMessages).values({
-        userId: f.userId,
-        sequence: 1n,
-        authorKind: "user",
-        text: "foreign",
-        caseId: foreign.question.reviewCaseId,
-        caseOwnerId: foreign.userId,
-        recordRefs: [],
-        sourceMessageIds: [],
-        idempotencyKey: randomUUID(),
-        createdAt: new Date(),
-      }),
+      insertFinanceChatMessages(database.db, [
+        {
+          userId: f.userId,
+          sequence: 1n,
+          authorKind: "user",
+          text: "foreign",
+          caseId: foreign.question.reviewCaseId,
+          caseOwnerId: foreign.userId,
+          recordRefs: [],
+          sourceMessageIds: [],
+          idempotencyKey: randomUUID(),
+          createdAt: new Date(),
+        },
+      ]),
     ).rejects.toThrow();
     await f.questions.answerWork(f.answer, f.context);
     expect(
@@ -1156,11 +1166,11 @@ describe.sequential("durable Finance conversation intake", () => {
     expect(
       await database.db
         .select()
-        .from(financeConversationMessages)
+        .from(financeChatMessages)
         .where(
           and(
-            eq(financeConversationMessages.userId, foreign.userId),
-            eq(financeConversationMessages.caseId, f.question.reviewCaseId),
+            eq(financeChatMessages.userId, foreign.userId),
+            eq(financeChatMessages.caseId, f.question.reviewCaseId),
           ),
         ),
     ).toHaveLength(0);
@@ -1282,7 +1292,8 @@ describe.sequential("durable Finance conversation intake", () => {
     const f = await fixture();
     const foreign = await fixture();
     const ids = Array.from({ length: 80 }, () => randomUUID());
-    await database.db.insert(financeConversationMessages).values(
+    await insertFinanceChatMessages(
+      database.db,
       ids.map((id, index) => ({
         id,
         userId: f.userId,

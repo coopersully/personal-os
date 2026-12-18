@@ -17,8 +17,7 @@ export const ritualStepSources = {
   decide: ["today.needs_you", "finances.open_questions"],
 } as const;
 export type RitualStepSource =
-  | (typeof ritualStepSources.show)[number]
-  | (typeof ritualStepSources.decide)[number];
+  (typeof ritualStepSources.show)[number] | (typeof ritualStepSources.decide)[number];
 const ritualStepSourceSchema = z.enum([...ritualStepSources.show, ...ritualStepSources.decide]);
 export const ritualStepSchema = z
   .object({

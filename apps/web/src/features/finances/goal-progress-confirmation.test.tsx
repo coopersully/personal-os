@@ -143,68 +143,71 @@ it.each([
   "rate limited",
   "server failure",
   "field validation",
-])("delivers Sonner-only action feedback and preserves retry identity after %s", async (failure) => {
-  if (failure === "uncertain")
-    api.manageFinanceGoal.mockRejectedValueOnce(new Error("Network response lost"));
-  else if (failure === "failed envelope")
-    api.manageFinanceGoal.mockResolvedValueOnce({ ...envelope(), outcome: "failed" });
-  else {
-    const status =
-      failure === "conflict"
-        ? 409
-        : failure === "unauthorized"
-          ? 401
-          : failure === "forbidden"
-            ? 403
-            : failure === "rate limited"
-              ? 429
-              : failure === "field validation"
-                ? 400
-                : 503;
-    api.manageFinanceGoal.mockRejectedValueOnce(
-      new ApiClientError({
-        code: status === 400 ? "invalid_request" : "internal_error",
-        message: "Statement rejected",
-        status,
-        ...(status === 400
-          ? {
-              details: [
-                { code: "custom", path: ["currencyCode"], message: "Invalid currency statement" },
-              ],
-            }
-          : {}),
-      }),
+])(
+  "delivers Sonner-only action feedback and preserves retry identity after %s",
+  async (failure) => {
+    if (failure === "uncertain")
+      api.manageFinanceGoal.mockRejectedValueOnce(new Error("Network response lost"));
+    else if (failure === "failed envelope")
+      api.manageFinanceGoal.mockResolvedValueOnce({ ...envelope(), outcome: "failed" });
+    else {
+      const status =
+        failure === "conflict"
+          ? 409
+          : failure === "unauthorized"
+            ? 401
+            : failure === "forbidden"
+              ? 403
+              : failure === "rate limited"
+                ? 429
+                : failure === "field validation"
+                  ? 400
+                  : 503;
+      api.manageFinanceGoal.mockRejectedValueOnce(
+        new ApiClientError({
+          code: status === 400 ? "invalid_request" : "internal_error",
+          message: "Statement rejected",
+          status,
+          ...(status === 400
+            ? {
+                details: [
+                  { code: "custom", path: ["currencyCode"], message: "Invalid currency statement" },
+                ],
+              }
+            : {}),
+        }),
+      );
+    }
+    const { close } = mount();
+    statement();
+    submit();
+    await waitFor(() => expect(api.manageFinanceGoal).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Confirm my progress statement" })).toBeEnabled(),
     );
-  }
-  const { close } = mount();
-  statement();
-  submit();
-  await waitFor(() => expect(api.manageFinanceGoal).toHaveBeenCalledTimes(1));
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Confirm my progress statement" })).toBeEnabled(),
-  );
-  expect(close).not.toHaveBeenCalled();
-  await waitFor(() => expect(errorToast).toHaveBeenCalled());
-  const actionMessage = String(errorToast.mock.calls.at(-1)?.[0]);
-  expect(errorToast.mock.calls.at(-1)?.[1]?.id).toBe(loadingToast.mock.calls.at(-1)?.[1]?.id);
-  expect(within(screen.getByRole("dialog")).queryByText(actionMessage)).not.toBeInTheDocument();
-  expect(within(screen.getByRole("dialog")).queryByRole("status")).not.toBeInTheDocument();
-  const toaster = document.querySelector<HTMLElement>("[data-sonner-toaster]");
-  expect(toaster).not.toBeNull();
-  if (!toaster) throw new Error("Sonner renderer missing");
-  expect((await within(toaster).findAllByText(actionMessage)).length).toBeGreaterThan(0);
+    expect(close).not.toHaveBeenCalled();
+    await waitFor(() => expect(errorToast).toHaveBeenCalled());
+    const actionMessage = String(errorToast.mock.calls.at(-1)?.[0]);
+    expect(errorToast.mock.calls.at(-1)?.[1]?.id).toBe(loadingToast.mock.calls.at(-1)?.[1]?.id);
+    expect(within(screen.getByRole("dialog")).queryByText(actionMessage)).not.toBeInTheDocument();
+    expect(within(screen.getByRole("dialog")).queryByRole("status")).not.toBeInTheDocument();
+    const toaster = document.querySelector<HTMLElement>("[data-sonner-toaster]");
+    expect(toaster).not.toBeNull();
+    if (!toaster) throw new Error("Sonner renderer missing");
+    expect((await within(toaster).findAllByText(actionMessage)).length).toBeGreaterThan(0);
 
-  expect(screen.getByLabelText("Current goal amount you confirm")).toHaveValue("0");
-  submit();
-  await waitFor(() => expect(close).toHaveBeenCalledOnce());
-  const first = api.manageFinanceGoal.mock.calls[0]?.[0];
-  const second = api.manageFinanceGoal.mock.calls[1]?.[0];
-  expect(second).toEqual({ ...first, idempotencyKey: expect.any(String) });
-  expect(successToast.mock.calls.at(-1)?.[1]?.id).toBe(loadingToast.mock.calls.at(-1)?.[1]?.id);
-  if (failure === "uncertain" || failure === "server failure")
-    expect(second.idempotencyKey).toBe(first.idempotencyKey);
-  else expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
-});
+    expect(screen.getByLabelText("Current goal amount you confirm")).toHaveValue("0");
+    submit();
+    await waitFor(() => expect(close).toHaveBeenCalledOnce());
+    const first = api.manageFinanceGoal.mock.calls[0]?.[0];
+    const second = api.manageFinanceGoal.mock.calls[1]?.[0];
+    expect(second).toEqual({ ...first, idempotencyKey: expect.any(String) });
+    expect(successToast.mock.calls.at(-1)?.[1]?.id).toBe(loadingToast.mock.calls.at(-1)?.[1]?.id);
+    if (failure === "uncertain" || failure === "server failure")
+      expect(second.idempotencyKey).toBe(first.idempotencyKey);
+    else expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
+  },
+);
 
 it("qualifies owner, source identity, version, content, currency and as-of without promoting legacy zero", () => {
   expect(goalProgressApplicability(goal, owner, "2026-10-18").state).toBe("unknown");

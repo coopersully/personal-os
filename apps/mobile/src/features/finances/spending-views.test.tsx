@@ -4,9 +4,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import FinanceLayout from "../../app/(workspaces)/finances/_layout";
 import { FinanceAssistantScreen } from "./assistant";
 import { Conversation } from "./conversation";
+import { useAssistantBadge } from "./conversation-unread";
 import { onboardingFixture } from "./onboarding-fixture";
 import { FinanceSpendingScreen } from "./spending";
 import {
@@ -203,12 +203,6 @@ vi.mock("expo-router", async () => {
     },
   };
 });
-vi.mock("../../components/workspace-tabs", () => ({
-  WorkspaceTabs: (props: Record<string, unknown>) => {
-    h.tabs(props);
-    return null;
-  },
-}));
 vi.mock("./conversation-composer", () => ({ ConversationComposer: () => null }));
 vi.mock("./review-approvals", () => ({ ActionReviews: () => null }));
 vi.mock("./reviews", () => ({ ReviewDestinations: () => null }));
@@ -584,17 +578,16 @@ it("assigns an hour only from a source timestamp on the recorded local day", () 
 
 // Saved preferences and periods
 
-it.each([
-  null,
-  [],
-  ["cash"],
-])("keeps the saved account scope %j and grouping", async (accountIds) => {
-  settings({ spendAccountIds: accountIds, financeSpendingGrouping: "categories" });
-  h.api.getFinanceSpending.mockResolvedValue(week());
-  mount(<FinanceSpendingScreen />);
-  await screen.findByRole("button", { name: /Groceries/ });
-  expect(requested()[0]).toMatchObject({ scope: { accountIds }, grouping: "categories" });
-});
+it.each([null, [], ["cash"]])(
+  "keeps the saved account scope %j and grouping",
+  async (accountIds) => {
+    settings({ spendAccountIds: accountIds, financeSpendingGrouping: "categories" });
+    h.api.getFinanceSpending.mockResolvedValue(week());
+    mount(<FinanceSpendingScreen />);
+    await screen.findByRole("button", { name: /Groceries/ });
+    expect(requested()[0]).toMatchObject({ scope: { accountIds }, grouping: "categories" });
+  },
+);
 it("opens the exact Overview month and basis even when saved preferences disagree", async () => {
   const query = {
     scope: {
@@ -1431,6 +1424,12 @@ const unread = (count: string, readThrough = "0") => ({
   readThroughSequence: readThrough,
   latestAgentSequence: "0",
 });
+// The dock reads this badge for the Assistant page; probe it the way the dock does.
+function FinanceLayout() {
+  const unread = useAssistantBadge();
+  h.tabs({ badges: unread ? { assistant: unread } : undefined });
+  return null;
+}
 const tabBadges = () => h.tabs.mock.calls.at(-1)?.[0].badges;
 
 it("badges the Assistant tab with the unread count and names it for a screen reader", async () => {

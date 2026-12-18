@@ -309,6 +309,14 @@ vi.mock("sonner-native", () => ({ toast: h }));
 vi.mock("../../components/app-toaster", () => ({
   AppToaster: () => <div data-testid="editor-feedback" />,
 }));
+// The browser transaction route reads its address through the web renderer.
+vi.mock("@personal-os/web/renderer", () => ({
+  useRendererLocation: () => ({
+    pathname: "/finances/transactions",
+    search: `?${new URLSearchParams(h.params)}`,
+  }),
+  useRendererNavigate: () => h.push,
+}));
 vi.mock("expo-router", () => ({
   router: h,
   useLocalSearchParams: () => h.params,
@@ -588,22 +596,22 @@ it("saves explicit edits with the original revision and only reports confirmed s
   });
   expect(screen.queryByText("Transaction updated")).toBeNull();
 });
-it.each([
-  "pending_review",
-  "needs_input",
-])("closes a %s submission without discarding an already-submitted proposal", async (status) => {
-  h.api.updateFinanceTransaction.mockResolvedValue({ status, review: {} });
-  mount(<FinanceTransactionEditor />);
-  fireEvent.change(await screen.findByLabelText("Notes"), { target: { value: "Review this" } });
-  fireEvent.click(screen.getByLabelText("Save changes"));
-  await waitFor(() => expect(h.info).toHaveBeenCalled());
-  expect(h.success).not.toHaveBeenCalled();
-  expect(h.back).not.toHaveBeenCalled();
-  expect(screen.getByLabelText("Save changes")).toBeDisabled();
-  fireEvent.click(screen.getByRole("button", { name: "Close" }));
-  expect(h.back).toHaveBeenCalledOnce();
-  expect(h.alert).not.toHaveBeenCalled();
-});
+it.each(["pending_review", "needs_input"])(
+  "closes a %s submission without discarding an already-submitted proposal",
+  async (status) => {
+    h.api.updateFinanceTransaction.mockResolvedValue({ status, review: {} });
+    mount(<FinanceTransactionEditor />);
+    fireEvent.change(await screen.findByLabelText("Notes"), { target: { value: "Review this" } });
+    fireEvent.click(screen.getByLabelText("Save changes"));
+    await waitFor(() => expect(h.info).toHaveBeenCalled());
+    expect(h.success).not.toHaveBeenCalled();
+    expect(h.back).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Save changes")).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(h.back).toHaveBeenCalledOnce();
+    expect(h.alert).not.toHaveBeenCalled();
+  },
+);
 it("retains the draft and reports an uncertain save through Sonner", async () => {
   h.api.updateFinanceTransaction.mockRejectedValue(new Error("offline"));
   mount(<FinanceTransactionEditor />);
@@ -1335,28 +1343,28 @@ it("preserves actionable source and planning state across account groups", async
   });
 });
 
-it.each([
-  "active",
-  "superseded",
-])("preserves the %s budget state and missing-description fallbacks", async (status) => {
-  h.api.getFinanceBudget.mockResolvedValue({
-    data: {
-      allocatedTotal: 0,
-      effectiveFrom: "2026-11",
-      status,
-      version: 3,
-      rationale: "Current allocation",
-      allocations: [{ key: "reserve", kind: "saving", amount: 0 }],
-      resources: [{ key: "salary", kind: "income", amount: 0 }],
-      assumptions: [],
-    },
-  });
-  mount(<FinancePlanScreen />);
-  await screen.findByText(`${status === "active" ? "" : "Superseded · "}v3`);
-  expect(screen.getByText("reserve")).toBeTruthy();
-  expect(screen.getByText("salary")).toBeTruthy();
-  expect(screen.queryByText("Assumptions")).toBeNull();
-});
+it.each(["active", "superseded"])(
+  "preserves the %s budget state and missing-description fallbacks",
+  async (status) => {
+    h.api.getFinanceBudget.mockResolvedValue({
+      data: {
+        allocatedTotal: 0,
+        effectiveFrom: "2026-11",
+        status,
+        version: 3,
+        rationale: "Current allocation",
+        allocations: [{ key: "reserve", kind: "saving", amount: 0 }],
+        resources: [{ key: "salary", kind: "income", amount: 0 }],
+        assumptions: [],
+      },
+    });
+    mount(<FinancePlanScreen />);
+    await screen.findByText(`${status === "active" ? "" : "Superseded · "}v3`);
+    expect(screen.getByText("reserve")).toBeTruthy();
+    expect(screen.getByText("salary")).toBeTruthy();
+    expect(screen.queryByText("Assumptions")).toBeNull();
+  },
+);
 it("keeps successful data visible when manual refresh fails again and offers another retry", async () => {
   const view = mount(<FinanceAccountsScreen />);
   await screen.findByText("Everyday checking");
@@ -1604,27 +1612,27 @@ const completeCategoryEvidence = {
   coverage: "complete",
   unsupportedCurrencies: [],
 };
-it.each([
-  "partial",
-  "unknown",
-])("withholds category room and pace for %s spending", async (coverage) => {
-  h.api.getFinanceBudgetStatus.mockResolvedValue([
-    {
-      budget: categoryBudget,
-      remaining: 600,
-      spent: 0,
-      evidence: { ...completeCategoryEvidence, coverage, categoryLabel: "Groceries" },
-    },
-  ]);
-  mount(<FinancePlanScreen />);
-  expect(
-    await screen.findByRole("button", {
-      name: /Groceries,.*observed.*Room unavailable.*Partial spending/,
-    }),
-  ).toBeTruthy();
-  expect(screen.queryByText("$600.00 left")).toBeNull();
-  expect(screen.queryByText(/Pacing high/)).toBeNull();
-});
+it.each(["partial", "unknown"])(
+  "withholds category room and pace for %s spending",
+  async (coverage) => {
+    h.api.getFinanceBudgetStatus.mockResolvedValue([
+      {
+        budget: categoryBudget,
+        remaining: 600,
+        spent: 0,
+        evidence: { ...completeCategoryEvidence, coverage, categoryLabel: "Groceries" },
+      },
+    ]);
+    mount(<FinancePlanScreen />);
+    expect(
+      await screen.findByRole("button", {
+        name: /Groceries,.*observed.*Room unavailable.*Partial spending/,
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByText("$600.00 left")).toBeNull();
+    expect(screen.queryByText(/Pacing high/)).toBeNull();
+  },
+);
 
 it("shows category spending against limits alongside the budget without hiding overspending", async () => {
   h.api.getFinanceBudgetStatus.mockResolvedValueOnce([
@@ -1657,41 +1665,42 @@ it("keeps Other accounts reachable when present", async () => {
   expect(screen.getByText("Property")).toBeTruthy();
 });
 
-it.each([
-  50, 125,
-])("shows %s percent of the total budget spent, including spending outside category limits", async (percent) => {
-  const month = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/New_York",
-    year: "numeric",
-    month: "2-digit",
-  }).format(new Date());
-  h.api.getFinanceBudget.mockResolvedValue({
-    data: {
-      allocatedTotal: 100,
-      effectiveFrom: month,
-      status: "active",
-      version: 1,
-      allocations: [],
-      resources: [],
-      assumptions: [],
-    },
-  });
-  h.api.getFinanceSpending.mockResolvedValue({
-    ...spending,
-    snapshot: { ...spending.snapshot, netCents: 999999 },
-    monthlyBudget: {
-      state: "qualified",
-      month,
-      coverage: "complete",
-      totals: { budgetCents: 10000, usedCents: percent * 100 },
-    },
-  });
-  mount(<FinancePlanScreen />);
-  await screen.findByText(`${percent}%`);
-  expect(screen.queryByText("v1")).toBeNull();
-  expect(screen.queryByText(/Approved/)).toBeNull();
-  expect(screen.getByText("Partial total")).toBeTruthy();
-});
+it.each([50, 125])(
+  "shows %s percent of the total budget spent, including spending outside category limits",
+  async (percent) => {
+    const month = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/New_York",
+      year: "numeric",
+      month: "2-digit",
+    }).format(new Date());
+    h.api.getFinanceBudget.mockResolvedValue({
+      data: {
+        allocatedTotal: 100,
+        effectiveFrom: month,
+        status: "active",
+        version: 1,
+        allocations: [],
+        resources: [],
+        assumptions: [],
+      },
+    });
+    h.api.getFinanceSpending.mockResolvedValue({
+      ...spending,
+      snapshot: { ...spending.snapshot, netCents: 999999 },
+      monthlyBudget: {
+        state: "qualified",
+        month,
+        coverage: "complete",
+        totals: { budgetCents: 10000, usedCents: percent * 100 },
+      },
+    });
+    mount(<FinancePlanScreen />);
+    await screen.findByText(`${percent}%`);
+    expect(screen.queryByText("v1")).toBeNull();
+    expect(screen.queryByText(/Approved/)).toBeNull();
+    expect(screen.getByText("Partial total")).toBeTruthy();
+  },
+);
 
 function rolloverRead(
   currentMonth: string,
@@ -1733,46 +1742,46 @@ it("opens a budget category and scopes its transactions by budget identity", asy
   expect(screen.getByLabelText("Monthly budget limit")).toHaveProperty("value", "600");
   expect(h.push).not.toHaveBeenCalled();
 });
-it.each([
-  "applied",
-  "pending_review",
-])("saves a budget revision and honestly handles %s", async (status) => {
-  h.params = { id: categoryBudget.id, month: categoryBudget.month };
-  h.api.getFinanceBudgetStatus.mockResolvedValue([
-    { budget: categoryBudget, spent: 42, remaining: 558 },
-  ]);
-  h.api.createFinanceBudget.mockResolvedValue(
-    status === "applied" ? { ...categoryBudget, limit: 700 } : { status },
-  );
-  mount(<BudgetEditRoute />);
-  const input = await screen.findByLabelText("Monthly budget limit");
-  expect(screen.getByText("Close")).toBeTruthy();
-  fireEvent.change(input, { target: { value: "700" } });
-  expect(screen.getByText("Cancel")).toBeTruthy();
-  fireEvent.click(screen.getByLabelText("Save changes"));
-  await waitFor(() =>
-    expect(h.api.createFinanceBudget).toHaveBeenCalledWith(
-      expect.objectContaining({
-        budgetId: "budget-1",
-        expectedBudgetUpdatedAt: categoryBudget.updatedAt,
-        limit: 700,
-      }),
-    ),
-  );
-  if (status === "applied")
-    await waitFor(() =>
-      expect(h.success).toHaveBeenCalledWith("Budget limit updated", expect.anything()),
+it.each(["applied", "pending_review"])(
+  "saves a budget revision and honestly handles %s",
+  async (status) => {
+    h.params = { id: categoryBudget.id, month: categoryBudget.month };
+    h.api.getFinanceBudgetStatus.mockResolvedValue([
+      { budget: categoryBudget, spent: 42, remaining: 558 },
+    ]);
+    h.api.createFinanceBudget.mockResolvedValue(
+      status === "applied" ? { ...categoryBudget, limit: 700 } : { status },
     );
-  else {
+    mount(<BudgetEditRoute />);
+    const input = await screen.findByLabelText("Monthly budget limit");
+    expect(screen.getByText("Close")).toBeTruthy();
+    fireEvent.change(input, { target: { value: "700" } });
+    expect(screen.getByText("Cancel")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Save changes"));
     await waitFor(() =>
-      expect(h.info).toHaveBeenCalledWith(
-        "Submitted for approval. The limit has not changed.",
-        expect.anything(),
+      expect(h.api.createFinanceBudget).toHaveBeenCalledWith(
+        expect.objectContaining({
+          budgetId: "budget-1",
+          expectedBudgetUpdatedAt: categoryBudget.updatedAt,
+          limit: 700,
+        }),
       ),
     );
-    expect(h.success).not.toHaveBeenCalled();
-  }
-});
+    if (status === "applied")
+      await waitFor(() =>
+        expect(h.success).toHaveBeenCalledWith("Budget limit updated", expect.anything()),
+      );
+    else {
+      await waitFor(() =>
+        expect(h.info).toHaveBeenCalledWith(
+          "Submitted for approval. The limit has not changed.",
+          expect.anything(),
+        ),
+      );
+      expect(h.success).not.toHaveBeenCalled();
+    }
+  },
+);
 it("rejects invalid budget limits without sending a mutation", async () => {
   h.params = { id: categoryBudget.id, month: categoryBudget.month };
   h.api.getFinanceBudgetStatus.mockResolvedValue([
@@ -2019,49 +2028,52 @@ const pendingReviewBatch = {
   outcomes: [],
 };
 
-it.each([
-  "applied",
-  "review_required",
-] as const)("reports the saved %s outcome after applying a reviewed batch", async (status) => {
-  h.params = { kind: "review_batch", id: pendingReviewBatch.id };
-  const saved = {
-    ...pendingReviewBatch,
-    pendingCount: 0,
-    outcomes: [
-      {
-        index: 0,
-        status,
-        error: status === "review_required" ? { message: "The record changed." } : null,
-      },
-    ],
-  };
-  h.api.getFinanceReviewBatch.mockResolvedValue(saved).mockResolvedValueOnce(pendingReviewBatch);
-  h.api.executeFinanceReviewBatch.mockResolvedValue(saved);
-  mount(<FinanceConversationReference />);
-  fireEvent.click(await screen.findByRole("button", { name: "Apply reviewed batch (1)" }));
-  expect(h.api.executeFinanceReviewBatch).toHaveBeenCalledWith(
-    pendingReviewBatch.id,
-    { fingerprint: pendingReviewBatch.fingerprint, limit: 10 },
-    expect.any(AbortSignal),
-  );
-  if (status === "applied") {
-    await waitFor(() =>
-      expect(h.success).toHaveBeenCalledWith("Reviewed batch applied", { id: "save" }),
+it.each(["applied", "review_required"] as const)(
+  "reports the saved %s outcome after applying a reviewed batch",
+  async (status) => {
+    h.params = { kind: "review_batch", id: pendingReviewBatch.id };
+    const saved = {
+      ...pendingReviewBatch,
+      pendingCount: 0,
+      outcomes: [
+        {
+          index: 0,
+          status,
+          error: status === "review_required" ? { message: "The record changed." } : null,
+        },
+      ],
+    };
+    h.api.getFinanceReviewBatch.mockResolvedValue(saved).mockResolvedValueOnce(pendingReviewBatch);
+    h.api.executeFinanceReviewBatch.mockResolvedValue(saved);
+    mount(<FinanceConversationReference />);
+    fireEvent.click(await screen.findByRole("button", { name: "Apply reviewed batch (1)" }));
+    expect(h.api.executeFinanceReviewBatch).toHaveBeenCalledWith(
+      pendingReviewBatch.id,
+      { fingerprint: pendingReviewBatch.fingerprint, limit: 10 },
+      expect.any(AbortSignal),
     );
-    expect(screen.getByRole("button", { name: /^Categorization Completed/ })).toBeInTheDocument();
-  } else {
-    await waitFor(() =>
-      expect(h.info).toHaveBeenCalledWith("Some decisions need review. Check the saved outcomes.", {
-        id: "save",
-      }),
-    );
-    expect(await screen.findByText(/The record changed/)).toBeInTheDocument();
-    expect(h.success).not.toHaveBeenCalled();
-  }
-  expect(screen.queryByText("Reviewed batch applied")).toBeNull();
-  expect(screen.queryByText("Some decisions need review. Check the saved outcomes.")).toBeNull();
-  expect(screen.queryByRole("button", { name: /Apply reviewed batch/ })).toBeNull();
-});
+    if (status === "applied") {
+      await waitFor(() =>
+        expect(h.success).toHaveBeenCalledWith("Reviewed batch applied", { id: "save" }),
+      );
+      expect(screen.getByRole("button", { name: /^Categorization Completed/ })).toBeInTheDocument();
+    } else {
+      await waitFor(() =>
+        expect(h.info).toHaveBeenCalledWith(
+          "Some decisions need review. Check the saved outcomes.",
+          {
+            id: "save",
+          },
+        ),
+      );
+      expect(await screen.findByText(/The record changed/)).toBeInTheDocument();
+      expect(h.success).not.toHaveBeenCalled();
+    }
+    expect(screen.queryByText("Reviewed batch applied")).toBeNull();
+    expect(screen.queryByText("Some decisions need review. Check the saved outcomes.")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Apply reviewed batch/ })).toBeNull();
+  },
+);
 
 it("stops an in-flight batch without claiming that its pending decisions applied", async () => {
   h.params = { kind: "review_batch", id: pendingReviewBatch.id };
@@ -2173,60 +2185,60 @@ it.each([
   { kind: "review_case", matching: false },
   { kind: "contextual_question", matching: true },
   { kind: "contextual_question", matching: false },
-] as const)("checks the exact $kind reference (matching: $matching)", async ({
-  kind,
-  matching,
-}) => {
-  h.params = { kind, id: "reference-1" };
-  h.api.getFinanceReviewQueue.mockResolvedValue([
-    { id: matching ? "reference-1" : "other-review", reason: "uncategorized", transaction },
-  ]);
-  h.api.getFinanceContextualQuestion.mockResolvedValue(
-    matching
-      ? {
-          state: "available",
-          // The API always names the transaction a contextual question is about.
-          question: {
-            id: "reference-1",
-            prompt: "Was this purchase reimbursed?",
-            status: "answered",
-            transactionId: transaction.id,
-            transaction: {
-              merchant: transaction.merchant,
-              date: transaction.date,
-              amountCents: 4200,
-              currencyCode: "USD",
+] as const)(
+  "checks the exact $kind reference (matching: $matching)",
+  async ({ kind, matching }) => {
+    h.params = { kind, id: "reference-1" };
+    h.api.getFinanceReviewQueue.mockResolvedValue([
+      { id: matching ? "reference-1" : "other-review", reason: "uncategorized", transaction },
+    ]);
+    h.api.getFinanceContextualQuestion.mockResolvedValue(
+      matching
+        ? {
+            state: "available",
+            // The API always names the transaction a contextual question is about.
+            question: {
+              id: "reference-1",
+              prompt: "Was this purchase reimbursed?",
+              status: "answered",
+              transactionId: transaction.id,
+              transaction: {
+                merchant: transaction.merchant,
+                date: transaction.date,
+                amountCents: 4200,
+                currencyCode: "USD",
+              },
             },
-          },
-        }
-      : { state: "unavailable" },
-  );
-  mount(<FinanceConversationReference />);
-  if (!matching) {
-    await screen.findByText("Reference unavailable.");
-    expect(screen.queryByRole("button", { name: "View transaction" })).toBeNull();
-  } else {
-    if (kind === "contextual_question") await screen.findByText("Was this purchase reimbursed?");
-    fireEvent.click(await screen.findByRole("button", { name: "View transaction" }));
-    expect(h.push).toHaveBeenCalledWith({
-      pathname: "/finance-transaction",
-      params: { id: transaction.id },
-    });
-  }
-  if (kind === "review_case")
-    expect(h.api.getFinanceReviewQueue).toHaveBeenCalledWith(1, "reference-1");
-  else expect(h.api.getFinanceContextualQuestion).toHaveBeenCalledWith("reference-1");
-});
+          }
+        : { state: "unavailable" },
+    );
+    mount(<FinanceConversationReference />);
+    if (!matching) {
+      await screen.findByText("Reference unavailable.");
+      expect(screen.queryByRole("button", { name: "View transaction" })).toBeNull();
+    } else {
+      if (kind === "contextual_question") await screen.findByText("Was this purchase reimbursed?");
+      fireEvent.click(await screen.findByRole("button", { name: "View transaction" }));
+      expect(h.push).toHaveBeenCalledWith({
+        pathname: "/finance-transaction",
+        params: { id: transaction.id },
+      });
+    }
+    if (kind === "review_case")
+      expect(h.api.getFinanceReviewQueue).toHaveBeenCalledWith(1, "reference-1");
+    else expect(h.api.getFinanceContextualQuestion).toHaveBeenCalledWith("reference-1");
+  },
+);
 
-it.each([
-  { kind: "budget_plan" },
-  { kind: "budget_plan", id: "plan-1" },
-])("leaves an incomplete budget link unavailable without reading a different proposal", async (params) => {
-  h.params = params.id ? { kind: params.kind, id: params.id } : { kind: params.kind };
-  mount(<FinanceConversationReference />);
-  await screen.findByText("Reference unavailable.");
-  expect(h.api.getFinanceBudget).not.toHaveBeenCalled();
-});
+it.each([{ kind: "budget_plan" }, { kind: "budget_plan", id: "plan-1" }])(
+  "leaves an incomplete budget link unavailable without reading a different proposal",
+  async (params) => {
+    h.params = params.id ? { kind: params.kind, id: params.id } : { kind: params.kind };
+    mount(<FinanceConversationReference />);
+    await screen.findByText("Reference unavailable.");
+    expect(h.api.getFinanceBudget).not.toHaveBeenCalled();
+  },
+);
 
 const proposal = {
   id: "version-8",
@@ -2328,26 +2340,34 @@ it("keeps goal and reserve amounts readable in a proposal and leaves Chat change
 it.each([
   { id: "other-version", version: 8 },
   { id: "version-8", version: 9 },
-])("does not announce success for a mismatched approval receipt ($id v$version)", async (receipt) => {
-  h.params = { kind: "budget_plan", id: "plan-1", versionId: "version-8" };
-  h.api.getFinanceBudget.mockResolvedValue({ data: proposal, approvalReadiness: { ready: true } });
-  h.api.approveFinanceBudget.mockResolvedValue({
-    data: { ...proposal, ...receipt, status: "active" },
-  });
-  mount(<FinanceConversationReference />);
-  fireEvent.click(await screen.findByRole("button", { name: approveLabel }));
-  await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(
-      "Could not confirm approval. Review the current proposal before retrying.",
-      { id: "save" },
-    ),
-  );
-  expect(h.success).not.toHaveBeenCalled();
-  expect(
-    screen.queryByText("Could not confirm approval. Review the current proposal before retrying."),
-  ).toBeNull();
-  expect(await screen.findByText("November 2026 · v8 · Proposed")).toBeInTheDocument();
-});
+])(
+  "does not announce success for a mismatched approval receipt ($id v$version)",
+  async (receipt) => {
+    h.params = { kind: "budget_plan", id: "plan-1", versionId: "version-8" };
+    h.api.getFinanceBudget.mockResolvedValue({
+      data: proposal,
+      approvalReadiness: { ready: true },
+    });
+    h.api.approveFinanceBudget.mockResolvedValue({
+      data: { ...proposal, ...receipt, status: "active" },
+    });
+    mount(<FinanceConversationReference />);
+    fireEvent.click(await screen.findByRole("button", { name: approveLabel }));
+    await waitFor(() =>
+      expect(h.error).toHaveBeenCalledWith(
+        "Could not confirm approval. Review the current proposal before retrying.",
+        { id: "save" },
+      ),
+    );
+    expect(h.success).not.toHaveBeenCalled();
+    expect(
+      screen.queryByText(
+        "Could not confirm approval. Review the current proposal before retrying.",
+      ),
+    ).toBeNull();
+    expect(await screen.findByText("November 2026 · v8 · Proposed")).toBeInTheDocument();
+  },
+);
 
 it("requires exact account and goal identities before allowing approval", async () => {
   h.params = { kind: "budget_plan", id: "plan-1", versionId: "version-8" };
@@ -2785,38 +2805,38 @@ it("saves an inline transaction note with its original revision and no category 
   expect(h.success).toHaveBeenCalledWith("Note updated", { id: "save" });
   expect(screen.queryByText("Note updated")).toBeNull();
 });
-it.each([
-  true,
-  false,
-])("checks session after navigating away from a saved note (same session %s)", async (same) => {
-  const saved = { ...transaction, notes: "New", updatedAt: "2026-11-12T09:00:00.000Z" };
-  h.api.updateFinanceTransaction.mockResolvedValueOnce(saved);
-  // The default mock already returns the original transaction if Undo runs.
-  const view = mount(<FinanceTransactionScreen />);
-  fireEvent.click(await screen.findByRole("button", { name: /Notes.*Add a note/ }));
-  fireEvent.change(screen.getByLabelText("Transaction note"), { target: { value: "New" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save note" }));
-  await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith(
-      "Note updated",
-      expect.objectContaining({ duration: 10000 }),
-    ),
-  );
-  expect(screen.queryByText("Note updated")).toBeNull();
-  const undo = h.success.mock.calls.at(-1)?.[1].action;
-  view.unmount();
-  if (!same) h.epoch++;
-  await act(async () => {
-    undo.onClick();
-    undo.onClick();
-  });
-  expect(h.api.updateFinanceTransaction).toHaveBeenCalledTimes(same ? 2 : 1);
-  if (same)
-    expect(h.api.updateFinanceTransaction).toHaveBeenLastCalledWith(transaction.id, {
-      notes: null,
-      expectedTransactionUpdatedAt: saved.updatedAt,
+it.each([true, false])(
+  "checks session after navigating away from a saved note (same session %s)",
+  async (same) => {
+    const saved = { ...transaction, notes: "New", updatedAt: "2026-11-12T09:00:00.000Z" };
+    h.api.updateFinanceTransaction.mockResolvedValueOnce(saved);
+    // The default mock already returns the original transaction if Undo runs.
+    const view = mount(<FinanceTransactionScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /Notes.*Add a note/ }));
+    fireEvent.change(screen.getByLabelText("Transaction note"), { target: { value: "New" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    await waitFor(() =>
+      expect(h.success).toHaveBeenCalledWith(
+        "Note updated",
+        expect.objectContaining({ duration: 10000 }),
+      ),
+    );
+    expect(screen.queryByText("Note updated")).toBeNull();
+    const undo = h.success.mock.calls.at(-1)?.[1].action;
+    view.unmount();
+    if (!same) h.epoch++;
+    await act(async () => {
+      undo.onClick();
+      undo.onClick();
     });
-});
+    expect(h.api.updateFinanceTransaction).toHaveBeenCalledTimes(same ? 2 : 1);
+    if (same)
+      expect(h.api.updateFinanceTransaction).toHaveBeenLastCalledWith(transaction.id, {
+        notes: null,
+        expectedTransactionUpdatedAt: saved.updatedAt,
+      });
+  },
+);
 
 it("retains the inline note on a failed save", async () => {
   h.params = { id: transaction.id };
@@ -2871,51 +2891,51 @@ it("updates planning directly with an idempotent account mutation", async () => 
   );
   expect(screen.queryByText("Change undone.")).toBeNull();
 });
-it.each([
-  true,
-  false,
-])("confirms ownership Undo only when both fields match (restored %s)", async (restored) => {
-  const { FinanceAccountScreen } = await import("./details");
-  h.params = { id: account.id };
-  const saved = {
-    ...account,
-    ownershipType: "joint",
-    ownershipShare: 0.5,
-    updatedAt: "2026-11-12T09:00:00.000Z",
-  };
-  h.api.updateFinanceAccount
-    .mockResolvedValueOnce({ outcome: "completed", data: saved })
-    .mockResolvedValueOnce({ outcome: "completed", data: restored ? account : saved });
-  mount(<FinanceAccountScreen />);
-  fireEvent.click(await screen.findByRole("button", { name: /Ownership/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Joint" }));
-  fireEvent.change(screen.getByLabelText("Ownership percentage"), { target: { value: "50" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save ownership" }));
-  await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith(
-      "Account updated",
-      expect.objectContaining({ duration: 10_000 }),
-    ),
-  );
-  await act(async () => h.success.mock.calls.at(-1)?.[1].action.onClick());
-  expect(h.api.updateFinanceAccount).toHaveBeenLastCalledWith(account.id, {
-    ownershipType: "individual",
-    ownershipShare: 1,
-    expectedUpdatedAt: saved.updatedAt,
-    idempotencyKey: expect.any(String),
-  });
-  expect(h.api.updateFinanceAccount.mock.calls[1]?.[1].idempotencyKey).not.toBe(
-    h.api.updateFinanceAccount.mock.calls[0]?.[1].idempotencyKey,
-  );
-  const message = restored
-    ? "Change undone."
-    : "Couldn’t confirm the undo. Check it before trying again.";
-  expect(restored ? h.success : h.error).toHaveBeenLastCalledWith(
-    "Undo",
-    expect.objectContaining({ id: "save", description: message }),
-  );
-  expect(screen.queryByText(message)).toBeNull();
-});
+it.each([true, false])(
+  "confirms ownership Undo only when both fields match (restored %s)",
+  async (restored) => {
+    const { FinanceAccountScreen } = await import("./details");
+    h.params = { id: account.id };
+    const saved = {
+      ...account,
+      ownershipType: "joint",
+      ownershipShare: 0.5,
+      updatedAt: "2026-11-12T09:00:00.000Z",
+    };
+    h.api.updateFinanceAccount
+      .mockResolvedValueOnce({ outcome: "completed", data: saved })
+      .mockResolvedValueOnce({ outcome: "completed", data: restored ? account : saved });
+    mount(<FinanceAccountScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /Ownership/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Joint" }));
+    fireEvent.change(screen.getByLabelText("Ownership percentage"), { target: { value: "50" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save ownership" }));
+    await waitFor(() =>
+      expect(h.success).toHaveBeenCalledWith(
+        "Account updated",
+        expect.objectContaining({ duration: 10_000 }),
+      ),
+    );
+    await act(async () => h.success.mock.calls.at(-1)?.[1].action.onClick());
+    expect(h.api.updateFinanceAccount).toHaveBeenLastCalledWith(account.id, {
+      ownershipType: "individual",
+      ownershipShare: 1,
+      expectedUpdatedAt: saved.updatedAt,
+      idempotencyKey: expect.any(String),
+    });
+    expect(h.api.updateFinanceAccount.mock.calls[1]?.[1].idempotencyKey).not.toBe(
+      h.api.updateFinanceAccount.mock.calls[0]?.[1].idempotencyKey,
+    );
+    const message = restored
+      ? "Change undone."
+      : "Couldn’t confirm the undo. Check it before trying again.";
+    expect(restored ? h.success : h.error).toHaveBeenLastCalledWith(
+      "Undo",
+      expect.objectContaining({ id: "save", description: message }),
+    );
+    expect(screen.queryByText(message)).toBeNull();
+  },
+);
 
 it("requires an explicit valid joint ownership share and reports failed outcomes honestly", async () => {
   const { FinanceAccountScreen } = await import("./details");
@@ -3090,33 +3110,33 @@ it("discards an inline note only after confirmation and closes unchanged notes i
   expect(h.api.updateFinanceTransaction).not.toHaveBeenCalled();
 });
 
-it.each([
-  "resolve",
-  "reject",
-])("dismisses a late inline note %s after closing its screen", async (outcome) => {
-  let resolve!: (value: unknown) => void;
-  let reject!: (reason: Error) => void;
-  h.api.updateFinanceTransaction.mockReturnValue(
-    new Promise((yes, no) => {
-      resolve = yes;
-      reject = no;
-    }),
-  );
-  const view = mount(<FinanceTransactionScreen />);
-  fireEvent.click(await screen.findByRole("button", { name: /Notes.*Add a note/ }));
-  fireEvent.change(screen.getByLabelText("Transaction note"), {
-    target: { value: "Review later" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Save note" }));
-  expect(screen.getByLabelText("Transaction note")).toHaveProperty("disabled", true);
-  view.unmount();
-  await act(async () =>
-    outcome === "resolve" ? resolve(transaction) : reject(new Error("offline")),
-  );
-  expect(h.dismiss).toHaveBeenCalledWith("save");
-  expect(h.success).not.toHaveBeenCalled();
-  expect(h.error).not.toHaveBeenCalled();
-});
+it.each(["resolve", "reject"])(
+  "dismisses a late inline note %s after closing its screen",
+  async (outcome) => {
+    let resolve!: (value: unknown) => void;
+    let reject!: (reason: Error) => void;
+    h.api.updateFinanceTransaction.mockReturnValue(
+      new Promise((yes, no) => {
+        resolve = yes;
+        reject = no;
+      }),
+    );
+    const view = mount(<FinanceTransactionScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /Notes.*Add a note/ }));
+    fireEvent.change(screen.getByLabelText("Transaction note"), {
+      target: { value: "Review later" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    expect(screen.getByLabelText("Transaction note")).toHaveProperty("disabled", true);
+    view.unmount();
+    await act(async () =>
+      outcome === "resolve" ? resolve(transaction) : reject(new Error("offline")),
+    );
+    expect(h.dismiss).toHaveBeenCalledWith("save");
+    expect(h.success).not.toHaveBeenCalled();
+    expect(h.error).not.toHaveBeenCalled();
+  },
+);
 
 it("clears an existing note with null while preserving its transaction revision", async () => {
   h.api.getFinanceTransaction.mockResolvedValue({ data: { ...transaction, notes: "Old note" } });
@@ -3179,33 +3199,33 @@ it("reports account approval requirements without claiming the ownership changed
   expect(screen.queryByText("Approval is needed")).toBeNull();
 });
 
-it.each([
-  "resolve",
-  "reject",
-])("ignores an account update %s after its screen unmounts", async (outcome) => {
-  const { FinanceAccountScreen } = await import("./details");
-  h.params = { id: account.id };
-  let resolve!: (value: unknown) => void;
-  let reject!: (reason: Error) => void;
-  h.api.updateFinanceAccount.mockReturnValue(
-    new Promise((yes, no) => {
-      resolve = yes;
-      reject = no;
-    }),
-  );
-  const view = mount(<FinanceAccountScreen />);
-  fireEvent.click(await screen.findByRole("button", { name: /Planning.*Included/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Excluded" }));
-  view.unmount();
-  await act(async () =>
-    outcome === "resolve"
-      ? resolve({ outcome: "completed", data: account })
-      : reject(new Error("offline")),
-  );
-  expect(h.dismiss).toHaveBeenCalledWith("save");
-  expect(h.error).not.toHaveBeenCalled();
-  expect(h.success).not.toHaveBeenCalled();
-});
+it.each(["resolve", "reject"])(
+  "ignores an account update %s after its screen unmounts",
+  async (outcome) => {
+    const { FinanceAccountScreen } = await import("./details");
+    h.params = { id: account.id };
+    let resolve!: (value: unknown) => void;
+    let reject!: (reason: Error) => void;
+    h.api.updateFinanceAccount.mockReturnValue(
+      new Promise((yes, no) => {
+        resolve = yes;
+        reject = no;
+      }),
+    );
+    const view = mount(<FinanceAccountScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /Planning.*Included/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Excluded" }));
+    view.unmount();
+    await act(async () =>
+      outcome === "resolve"
+        ? resolve({ outcome: "completed", data: account })
+        : reject(new Error("offline")),
+    );
+    expect(h.dismiss).toHaveBeenCalledWith("save");
+    expect(h.error).not.toHaveBeenCalled();
+    expect(h.success).not.toHaveBeenCalled();
+  },
+);
 
 it("protects a stale category budget and retains the entered replacement limit", async () => {
   h.params = { id: categoryBudget.id, month: categoryBudget.month };
@@ -3280,37 +3300,37 @@ it("confirms discarding an edited budget and closes a pristine inline limit with
   expect(h.api.createFinanceBudget).not.toHaveBeenCalled();
 });
 
-it.each([
-  "resolve",
-  "reject",
-])("does not surface a late budget save %s after closing", async (outcome) => {
-  h.params = { id: categoryBudget.id, month: categoryBudget.month };
-  h.api.getFinanceBudgetStatus.mockResolvedValue([
-    { budget: categoryBudget, spent: 42, remaining: 558 },
-  ]);
-  let resolve!: (value: unknown) => void;
-  let reject!: (reason: Error) => void;
-  h.api.createFinanceBudget.mockReturnValue(
-    new Promise((yes, no) => {
-      resolve = yes;
-      reject = no;
-    }),
-  );
-  const view = mount(<FinanceBudgetEditor />);
-  fireEvent.change(await screen.findByLabelText("Monthly budget limit"), {
-    target: { value: "720" },
-  });
-  fireEvent.click(screen.getByLabelText("Save changes"));
-  await waitFor(() => expect(h.api.createFinanceBudget).toHaveBeenCalled());
-  view.unmount();
-  await act(async () =>
-    outcome === "resolve" ? resolve(categoryBudget) : reject(new Error("offline")),
-  );
-  expect(h.dismiss).toHaveBeenCalledWith("save");
-  expect(h.error).not.toHaveBeenCalled();
-  expect(h.success).not.toHaveBeenCalled();
-  expect(h.back).not.toHaveBeenCalled();
-});
+it.each(["resolve", "reject"])(
+  "does not surface a late budget save %s after closing",
+  async (outcome) => {
+    h.params = { id: categoryBudget.id, month: categoryBudget.month };
+    h.api.getFinanceBudgetStatus.mockResolvedValue([
+      { budget: categoryBudget, spent: 42, remaining: 558 },
+    ]);
+    let resolve!: (value: unknown) => void;
+    let reject!: (reason: Error) => void;
+    h.api.createFinanceBudget.mockReturnValue(
+      new Promise((yes, no) => {
+        resolve = yes;
+        reject = no;
+      }),
+    );
+    const view = mount(<FinanceBudgetEditor />);
+    fireEvent.change(await screen.findByLabelText("Monthly budget limit"), {
+      target: { value: "720" },
+    });
+    fireEvent.click(screen.getByLabelText("Save changes"));
+    await waitFor(() => expect(h.api.createFinanceBudget).toHaveBeenCalled());
+    view.unmount();
+    await act(async () =>
+      outcome === "resolve" ? resolve(categoryBudget) : reject(new Error("offline")),
+    );
+    expect(h.dismiss).toHaveBeenCalledWith("save");
+    expect(h.error).not.toHaveBeenCalled();
+    expect(h.success).not.toHaveBeenCalled();
+    expect(h.back).not.toHaveBeenCalled();
+  },
+);
 
 it("keeps a failed budget save editable and reports failure only through Sonner", async () => {
   h.params = { id: categoryBudget.id, month: categoryBudget.month };
@@ -3403,60 +3423,60 @@ it("routes missing-balance recovery to the affected account and empty planning r
   expect(h.navigate).toHaveBeenCalledWith("/finances/accounts");
 });
 
-it.each([
-  "resolve",
-  "reject",
-])("suppresses late conversation delivery %s after leaving the screen", async (outcome) => {
-  h.params = { view: "Conversation" };
-  h.api.getFinanceConversationReadiness.mockResolvedValue({ canSend: true });
-  let resolve!: (value: unknown) => void;
-  let reject!: (reason: Error) => void;
-  h.api.sendFinanceConversationMessage.mockReturnValue(
-    new Promise((yes, no) => {
-      resolve = yes;
-      reject = no;
-    }),
-  );
-  const view = mount(<FinanceAssistantScreen />);
-  fireEvent.change(await screen.findByLabelText("Message nohmi"), {
-    target: { value: "Review my budget" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-  view.unmount();
-  await act(async () =>
-    outcome === "resolve" ? resolve({ id: "sent" }) : reject(new Error("offline")),
-  );
-  expect(h.dismiss).toHaveBeenCalledWith("save");
-  expect(h.error).not.toHaveBeenCalled();
-  expect(h.success).not.toHaveBeenCalled();
-});
+it.each(["resolve", "reject"])(
+  "suppresses late conversation delivery %s after leaving the screen",
+  async (outcome) => {
+    h.params = { view: "Conversation" };
+    h.api.getFinanceConversationReadiness.mockResolvedValue({ canSend: true });
+    let resolve!: (value: unknown) => void;
+    let reject!: (reason: Error) => void;
+    h.api.sendFinanceConversationMessage.mockReturnValue(
+      new Promise((yes, no) => {
+        resolve = yes;
+        reject = no;
+      }),
+    );
+    const view = mount(<FinanceAssistantScreen />);
+    fireEvent.change(await screen.findByLabelText("Message nohmi"), {
+      target: { value: "Review my budget" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    view.unmount();
+    await act(async () =>
+      outcome === "resolve" ? resolve({ id: "sent" }) : reject(new Error("offline")),
+    );
+    expect(h.dismiss).toHaveBeenCalledWith("save");
+    expect(h.error).not.toHaveBeenCalled();
+    expect(h.success).not.toHaveBeenCalled();
+  },
+);
 
-it.each([
-  "resolve",
-  "reject",
-])("ignores late direct category %s after the transaction closes", async (outcome) => {
-  let resolve!: (value: unknown) => void;
-  let reject!: (reason: Error) => void;
-  h.api.updateFinanceTransaction.mockReturnValue(
-    new Promise((yes, no) => {
-      resolve = yes;
-      reject = no;
-    }),
-  );
-  const view = mount(<FinanceTransactionScreen />);
-  fireEvent.click(await screen.findByRole("button", { name: /^Category/ }));
-  fireEvent.click(await screen.findByRole("button", { name: "Travel" }));
-  await waitFor(() => expect(h.api.updateFinanceTransaction).toHaveBeenCalled());
-  view.unmount();
-  await act(async () =>
-    outcome === "resolve"
-      ? resolve({ ...transaction, category: "Travel" })
-      : reject(new Error("offline")),
-  );
-  expect(h.dismiss).toHaveBeenCalledWith("save");
-  expect(h.error).not.toHaveBeenCalled();
-  expect(h.success).not.toHaveBeenCalled();
-});
+it.each(["resolve", "reject"])(
+  "ignores late direct category %s after the transaction closes",
+  async (outcome) => {
+    let resolve!: (value: unknown) => void;
+    let reject!: (reason: Error) => void;
+    h.api.updateFinanceTransaction.mockReturnValue(
+      new Promise((yes, no) => {
+        resolve = yes;
+        reject = no;
+      }),
+    );
+    const view = mount(<FinanceTransactionScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Category/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Travel" }));
+    await waitFor(() => expect(h.api.updateFinanceTransaction).toHaveBeenCalled());
+    view.unmount();
+    await act(async () =>
+      outcome === "resolve"
+        ? resolve({ ...transaction, category: "Travel" })
+        : reject(new Error("offline")),
+    );
+    expect(h.dismiss).toHaveBeenCalledWith("save");
+    expect(h.error).not.toHaveBeenCalled();
+    expect(h.success).not.toHaveBeenCalled();
+  },
+);
 
 it("retains a transaction's review on failed categorization and reports recovery with Sonner", async () => {
   h.api.updateFinanceTransaction.mockRejectedValue(new Error("offline"));
@@ -3483,46 +3503,46 @@ it.each([
   { qualification: "missing-total", status: "superseded" },
   { qualification: "zero-limit", status: "active" },
   { qualification: "different-month", status: "active" },
-])("withholds budget comparison for $qualification instead of inventing a percentage", async ({
-  qualification,
-  status,
-}) => {
-  const month = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/New_York",
-    year: "numeric",
-    month: "2-digit",
-  }).format(new Date());
-  h.api.getFinanceBudget.mockResolvedValue({
-    data: {
-      allocatedTotal: 100,
-      effectiveFrom: month,
-      status,
-      version: 4,
-      allocations: [],
-      resources: [],
-      assumptions: [],
-    },
-  });
-  h.api.getFinanceSpending.mockResolvedValue({
-    ...spending,
-    snapshot: { ...spending.snapshot, coverage: "complete" },
-    source: { freshness: "current" },
-    monthlyBudget: {
-      state: "qualified",
-      month: qualification === "different-month" ? "2000-01" : month,
-      coverage: qualification === "partial" ? "partial" : "complete",
-      totals:
-        qualification === "missing-total"
-          ? undefined
-          : { budgetCents: qualification === "zero-limit" ? 0 : 10000, usedCents: 4200 },
-    },
-  });
-  mount(<FinancePlanScreen />);
-  await screen.findByText("Unavailable");
-  expect(screen.queryByText("42%")).toBeNull();
-  expect(screen.getByText(/v4/)).toBeTruthy();
-  if (status === "superseded") expect(screen.getByText("Superseded · v4")).toBeTruthy();
-});
+])(
+  "withholds budget comparison for $qualification instead of inventing a percentage",
+  async ({ qualification, status }) => {
+    const month = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/New_York",
+      year: "numeric",
+      month: "2-digit",
+    }).format(new Date());
+    h.api.getFinanceBudget.mockResolvedValue({
+      data: {
+        allocatedTotal: 100,
+        effectiveFrom: month,
+        status,
+        version: 4,
+        allocations: [],
+        resources: [],
+        assumptions: [],
+      },
+    });
+    h.api.getFinanceSpending.mockResolvedValue({
+      ...spending,
+      snapshot: { ...spending.snapshot, coverage: "complete" },
+      source: { freshness: "current" },
+      monthlyBudget: {
+        state: "qualified",
+        month: qualification === "different-month" ? "2000-01" : month,
+        coverage: qualification === "partial" ? "partial" : "complete",
+        totals:
+          qualification === "missing-total"
+            ? undefined
+            : { budgetCents: qualification === "zero-limit" ? 0 : 10000, usedCents: 4200 },
+      },
+    });
+    mount(<FinancePlanScreen />);
+    await screen.findByText("Unavailable");
+    expect(screen.queryByText("42%")).toBeNull();
+    expect(screen.getByText(/v4/)).toBeTruthy();
+    if (status === "superseded") expect(screen.getByText("Superseded · v4")).toBeTruthy();
+  },
+);
 
 it("shows a qualified zero-spend month and flags stale sources without calling the budget partial", async () => {
   const month = new Intl.DateTimeFormat("en-CA", {
@@ -3735,30 +3755,30 @@ it("opens the exact transaction's edit form from its primary header action", asy
   });
 });
 
-it.each([
-  "needs_reauth",
-  "active",
-])("shows masked connected account details and last sync for %s", async (status) => {
-  const { FinanceAccountScreen } = await import("./details");
-  h.params = { id: account.id };
-  const synced = "2026-11-09T12:00:00Z";
-  h.api.listFinanceAccounts.mockResolvedValue({
-    accounts: [
-      {
-        ...account,
-        provider: "plaid",
-        status,
-        accountMask: "4321",
-        lastSyncedAt: synced,
-        synchronization: { state: status === "active" ? "current" : "stale" },
-      },
-    ],
-  });
-  mount(<FinanceAccountScreen />);
-  await screen.findByText("Bank account · ••4321");
-  expect(screen.getByText(new Date(synced).toLocaleString())).toBeTruthy();
-  if (status === "needs_reauth") expect(screen.getByText("Reconnect needed")).toBeTruthy();
-});
+it.each(["needs_reauth", "active"])(
+  "shows masked connected account details and last sync for %s",
+  async (status) => {
+    const { FinanceAccountScreen } = await import("./details");
+    h.params = { id: account.id };
+    const synced = "2026-11-09T12:00:00Z";
+    h.api.listFinanceAccounts.mockResolvedValue({
+      accounts: [
+        {
+          ...account,
+          provider: "plaid",
+          status,
+          accountMask: "4321",
+          lastSyncedAt: synced,
+          synchronization: { state: status === "active" ? "current" : "stale" },
+        },
+      ],
+    });
+    mount(<FinanceAccountScreen />);
+    await screen.findByText("Bank account · ••4321");
+    expect(screen.getByText(new Date(synced).toLocaleString())).toBeTruthy();
+    if (status === "needs_reauth") expect(screen.getByText("Reconnect needed")).toBeTruthy();
+  },
+);
 
 it("preserves transaction details when its account is missing and uses split category identities", async () => {
   h.api.listFinanceAccounts.mockResolvedValue({ accounts: [] });
@@ -3885,62 +3905,65 @@ it("preserves goal and reserve allocations alongside category-identified spendin
   expect(document.querySelector('[data-icon="categoryGroceryCart"]')).toBeTruthy();
 });
 
-it.each([
-  "overview",
-  "cashflow",
-])("keeps unknown expected payments visible when category reads fail in %s", async (view) => {
-  h.api.listFinanceRecurringObligations.mockRejectedValue(new Error("offline"));
-  h.api.listFinanceRecurringOccurrences.mockResolvedValue({
-    occurrences: [
-      {
-        key: "pending-bill",
-        displayName: "Electric bill",
-        localDate: "2026-11-12",
-        inCurrentSchedule: true,
-        matchState: "partially_matched",
-        remainingExpectedCents: null,
-        currencyCode: "USD",
-        source: { kind: "obligation", id: "electric" },
-      },
-      {
-        key: "settled",
-        displayName: "Already paid",
-        localDate: "2026-11-11",
-        inCurrentSchedule: true,
-        matchState: "matched",
-        remainingExpectedCents: 0,
-        currencyCode: "USD",
-        source: { kind: "obligation", id: "paid" },
-      },
-    ],
-    unavailableSources: [],
-  });
-  h.params = { view: "Cash flow" };
-  mount(view === "overview" ? <FinanceOverviewScreen /> : <FinancePlanScreen />);
-  await screen.findByText("Electric bill");
-  expect(screen.queryByText("Already paid")).toBeNull();
-  expect(screen.getByText("Unavailable")).toBeTruthy();
-  await waitFor(() => expect(h.error).toHaveBeenCalled());
-  expect(screen.queryByText("offline")).toBeNull();
-});
+it.each(["overview", "cashflow"])(
+  "keeps unknown expected payments visible when category reads fail in %s",
+  async (view) => {
+    h.api.listFinanceRecurringObligations.mockRejectedValue(new Error("offline"));
+    h.api.listFinanceRecurringOccurrences.mockResolvedValue({
+      occurrences: [
+        {
+          key: "pending-bill",
+          displayName: "Electric bill",
+          localDate: "2026-11-12",
+          inCurrentSchedule: true,
+          matchState: "partially_matched",
+          remainingExpectedCents: null,
+          currencyCode: "USD",
+          source: { kind: "obligation", id: "electric" },
+        },
+        {
+          key: "settled",
+          displayName: "Already paid",
+          localDate: "2026-11-11",
+          inCurrentSchedule: true,
+          matchState: "matched",
+          remainingExpectedCents: 0,
+          currencyCode: "USD",
+          source: { kind: "obligation", id: "paid" },
+        },
+      ],
+      unavailableSources: [],
+    });
+    h.params = { view: "Cash flow" };
+    mount(view === "overview" ? <FinanceOverviewScreen /> : <FinancePlanScreen />);
+    await screen.findByText("Electric bill");
+    expect(screen.queryByText("Already paid")).toBeNull();
+    expect(screen.getByText("Unavailable")).toBeTruthy();
+    await waitFor(() => expect(h.error).toHaveBeenCalled());
+    expect(screen.queryByText("offline")).toBeNull();
+  },
+);
 
 it.each([
   [0.29, "29"],
   [0.3333333333, "33.33"],
-])("opens joint ownership %s with the same rounded percentage as its row", async (share, expected) => {
-  const { FinanceAccountScreen } = await import("./details");
-  h.params = { id: account.id };
-  h.api.listFinanceAccounts.mockResolvedValue({
-    accounts: [{ ...account, ownershipType: "joint", ownershipShare: share }],
-  });
-  mount(<FinanceAccountScreen />);
-  fireEvent.click(await screen.findByRole("button", { name: /Ownership.*Joint/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Joint" }));
-  expect(screen.queryByLabelText("Ownership percentage")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Edit ownership share" }));
-  expect(screen.getByLabelText("Ownership percentage")).toHaveProperty("value", expected);
-  expect(h.api.updateFinanceAccount).not.toHaveBeenCalled();
-});
+])(
+  "opens joint ownership %s with the same rounded percentage as its row",
+  async (share, expected) => {
+    const { FinanceAccountScreen } = await import("./details");
+    h.params = { id: account.id };
+    h.api.listFinanceAccounts.mockResolvedValue({
+      accounts: [{ ...account, ownershipType: "joint", ownershipShare: share }],
+    });
+    mount(<FinanceAccountScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /Ownership.*Joint/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Joint" }));
+    expect(screen.queryByLabelText("Ownership percentage")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Edit ownership share" }));
+    expect(screen.getByLabelText("Ownership percentage")).toHaveProperty("value", expected);
+    expect(h.api.updateFinanceAccount).not.toHaveBeenCalled();
+  },
+);
 
 it.each([
   {},
@@ -4190,29 +4213,29 @@ it("never retains a previous owner's transactions while a new owner's query is p
   expect(screen.getByLabelText("Loading finance data")).toBeTruthy();
 });
 
-it.each([
-  "account",
-  "budget",
-])("does not retain transactions across a changed %s scope", async (scope) => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-  const view = render(
-    <QueryClientProvider client={client}>
-      <Transactions accountId="account-a" budgetId="budget-a" />
-    </QueryClientProvider>,
-  );
-  await screen.findByText(transaction.merchant);
-  h.api.listFinanceTransactions.mockImplementation(() => new Promise(() => {}));
-  view.rerender(
-    <QueryClientProvider client={client}>
-      <Transactions
-        accountId={scope === "account" ? "account-b" : "account-a"}
-        budgetId={scope === "budget" ? "budget-b" : "budget-a"}
-      />
-    </QueryClientProvider>,
-  );
-  expect(screen.queryByText(transaction.merchant)).toBeNull();
-  expect(screen.getByLabelText("Loading finance data")).toBeTruthy();
-});
+it.each(["account", "budget"])(
+  "does not retain transactions across a changed %s scope",
+  async (scope) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    const view = render(
+      <QueryClientProvider client={client}>
+        <Transactions accountId="account-a" budgetId="budget-a" />
+      </QueryClientProvider>,
+    );
+    await screen.findByText(transaction.merchant);
+    h.api.listFinanceTransactions.mockImplementation(() => new Promise(() => {}));
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <Transactions
+          accountId={scope === "account" ? "account-b" : "account-a"}
+          budgetId={scope === "budget" ? "budget-b" : "budget-a"}
+        />
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByText(transaction.merchant)).toBeNull();
+    expect(screen.getByLabelText("Loading finance data")).toBeTruthy();
+  },
+);
 
 const sourceId = "10000000-0000-4000-8000-000000000001";
 const chatMessage = (id: string, sequence: string, text: string) => ({

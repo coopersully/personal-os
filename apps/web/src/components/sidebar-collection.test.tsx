@@ -51,7 +51,7 @@ it("deduplicates pinned items and marks up to three last visits without persisti
   const [directory, ...rows] = screen.getAllByRole("link");
   expect(directory).toHaveAccessibleName("All Lists");
   expect(directory).toHaveAttribute("href", "/tasks?view=lists");
-  expect(rows.map((link) => link.textContent)).toEqual([
+  expect(rows.map((link) => link.textContent?.trim())).toEqual([
     "Private b",
     "Private d",
     "Private c",
@@ -121,7 +121,7 @@ it("keeps the Mail directory reachable when only pinned lists are shown", async 
   await user.click(directory);
   expect(directory).toHaveAttribute("aria-current", "page");
   rerender(frame("d", "one", true, true));
-  expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual([
+  expect(screen.getAllByRole("link").map((link) => link.textContent?.trim())).toEqual([
     "All Lists",
     "Private d",
   ]);

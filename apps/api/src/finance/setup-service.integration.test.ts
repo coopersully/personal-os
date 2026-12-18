@@ -357,155 +357,156 @@ describe.sequential("guided Finance setup", () => {
     { amount: null, linked: false },
     { amount: 10000, linked: true },
     { amount: null, linked: true },
-  ])("reuses known debt minimums once with obligation $amount and account link $linked", async ({
-    amount: obligationAmount,
-    linked,
-  }) => {
-    const [owner] = await database.db
-      .insert(users)
-      .values({
-        displayName: "Deficit",
-        email: `deficit-${obligationAmount}-${linked}@example.com`,
-        passwordHash: "unused",
-      })
-      .returning();
-    if (!owner) throw new Error("Missing fixture");
-    const [goal] = await database.db
-      .insert(financeGoals)
-      .values({ userId: owner.id, name: "Reserve goal", targetAmount: 500000 })
-      .returning();
-    if (!goal) throw new Error("Missing goal");
-    const [debtAccount] = await database.db
-      .insert(financeAccounts)
-      .values({
-        institution: "Lender",
-        kind: "debt",
-        name: "Known debt",
-        provider: "manual",
-        userId: owner.id,
-      })
-      .returning();
-    if (!debtAccount) throw new Error("Missing debt account");
-    const now = () => new Date("2026-09-18T12:00:00Z");
-    const planning = createProfileBudgetService({ db: database.db, now });
-    const context = await loadFinanceAuthorization({
-      db: database.db,
-      principal: {
+  ])(
+    "reuses known debt minimums once with obligation $amount and account link $linked",
+    async ({ amount: obligationAmount, linked }) => {
+      const [owner] = await database.db
+        .insert(users)
+        .values({
+          displayName: "Deficit",
+          email: `deficit-${obligationAmount}-${linked}@example.com`,
+          passwordHash: "unused",
+        })
+        .returning();
+      if (!owner) throw new Error("Missing fixture");
+      const [goal] = await database.db
+        .insert(financeGoals)
+        .values({ userId: owner.id, name: "Reserve goal", targetAmount: 500000 })
+        .returning();
+      if (!goal) throw new Error("Missing goal");
+      const [debtAccount] = await database.db
+        .insert(financeAccounts)
+        .values({
+          institution: "Lender",
+          kind: "debt",
+          name: "Known debt",
+          provider: "manual",
+          userId: owner.id,
+        })
+        .returning();
+      if (!debtAccount) throw new Error("Missing debt account");
+      const now = () => new Date("2026-09-18T12:00:00Z");
+      const planning = createProfileBudgetService({ db: database.db, now });
+      const context = await loadFinanceAuthorization({
+        db: database.db,
+        principal: {
+          actorId: owner.id,
+          actorType: "user",
+          userId: owner.id,
+          scopes: new Set(["finances:write"]),
+        },
+        requestId: "deficit",
+      });
+      const provenance = {
         actorId: owner.id,
-        actorType: "user",
-        userId: owner.id,
-        scopes: new Set(["finances:write"]),
-      },
-      requestId: "deficit",
-    });
-    const provenance = {
-      actorId: owner.id,
-      actorType: "user" as const,
-      confidence: 1,
-      evidence: {},
-      maintenanceRunId: null,
-      observedAt: now().toISOString(),
-      requestId: "deficit",
-      sourceId: null,
-    };
-    const item = (n: number, name: string, amountCents: number) => ({
-      id: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
-      name,
-      amountCents,
-      dueDay: 1,
-      provenance,
-    });
-    const profile = await planning.updateFinancialProfile(
-      {
-        expectedVersion: 0,
-        idempotencyKey: "deficit-profile",
-        changes: {
-          jurisdiction: "US-NY",
-          householdSize: 1,
-          expectedMonthlyTakeHome: 2000,
-          liquidReserves: 10000,
-          incomeStability: "variable",
-          debts: [
-            {
-              accountId: linked ? debtAccount.id : null,
-              name: "Known debt",
-              balance: 1500,
-              minimumMonthlyPayment: 100,
-              interestRate: null,
+        actorType: "user" as const,
+        confidence: 1,
+        evidence: {},
+        maintenanceRunId: null,
+        observedAt: now().toISOString(),
+        requestId: "deficit",
+        sourceId: null,
+      };
+      const item = (n: number, name: string, amountCents: number) => ({
+        id: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+        name,
+        amountCents,
+        dueDay: 1,
+        provenance,
+      });
+      const profile = await planning.updateFinancialProfile(
+        {
+          expectedVersion: 0,
+          idempotencyKey: "deficit-profile",
+          changes: {
+            jurisdiction: "US-NY",
+            householdSize: 1,
+            expectedMonthlyTakeHome: 2000,
+            liquidReserves: 10000,
+            incomeStability: "variable",
+            debts: [
+              {
+                accountId: linked ? debtAccount.id : null,
+                name: "Known debt",
+                balance: 1500,
+                minimumMonthlyPayment: 100,
+                interestRate: null,
+              },
+            ],
+            preferences: {
+              bufferTarget: 50,
+              debtPriority: "minimums",
+              emergencyReserveMonths: null,
+              notes: [],
             },
-          ],
-          preferences: {
-            bufferTarget: 50,
-            debtPriority: "minimums",
-            emergencyReserveMonths: null,
-            notes: [],
-          },
-          planning: {
-            recurringIncome: { amountCents: 100000, nextDate: "2026-10-01", provenance },
-            uncertainIncome: [
-              {
-                id: item(1, "", 0).id,
-                name: "Uncertain pay",
-                amountCents: 50000,
-                expectedDate: "2026-10-01",
-                provenance,
-              },
-            ],
-            exceptionalResources: [
-              {
-                id: item(2, "", 0).id,
-                name: "One-time resource",
-                amountCents: 200000,
-                expectedDate: "2026-10-01",
-                provenance,
-              },
-            ],
-            obligations: [
-              { ...item(3, "Rent", 80000), debtAccountId: null },
-              {
-                ...item(4, "Known debt", 10000),
-                amountCents: obligationAmount,
-                debtAccountId: linked ? debtAccount.id : null,
-              },
-            ],
-            contributions: [{ ...item(5, "Reserve goal", 20000), goalId: goal.id }],
-            priorities: [
-              { ...item(6, "Quality of life", 10000), categoryId: null, protected: true },
-            ],
+            planning: {
+              recurringIncome: { amountCents: 100000, nextDate: "2026-10-01", provenance },
+              uncertainIncome: [
+                {
+                  id: item(1, "", 0).id,
+                  name: "Uncertain pay",
+                  amountCents: 50000,
+                  expectedDate: "2026-10-01",
+                  provenance,
+                },
+              ],
+              exceptionalResources: [
+                {
+                  id: item(2, "", 0).id,
+                  name: "One-time resource",
+                  amountCents: 200000,
+                  expectedDate: "2026-10-01",
+                  provenance,
+                },
+              ],
+              obligations: [
+                { ...item(3, "Rent", 80000), debtAccountId: null },
+                {
+                  ...item(4, "Known debt", 10000),
+                  amountCents: obligationAmount,
+                  debtAccountId: linked ? debtAccount.id : null,
+                },
+              ],
+              contributions: [{ ...item(5, "Reserve goal", 20000), goalId: goal.id }],
+              priorities: [
+                { ...item(6, "Quality of life", 10000), categoryId: null, protected: true },
+              ],
+            },
           },
         },
-      },
-      context,
-    );
-    const service = createSetupService({ db: database.db, now, planning });
-    const result = await skipRemaining(
-      service,
-      await service.setupFinances({ operation: "start" }, context),
-      context,
-    );
-    expect(
-      (await planning.getFinancialProfile(owner.id)).data?.planning?.obligations?.[1]?.amountCents,
-    ).toBe(obligationAmount);
-    expect(result.data).toMatchObject({
-      stage: "budget_proposal",
-      profileVersionId: profile.data.id,
-    });
-    const draft = (await planning.getFinanceBudget(owner.id)).data;
-    if (!draft) throw new Error("Missing first plan");
-    expect(draft).toMatchObject({
-      status: "incomplete",
-      expectedResources: 1000,
-      allocatedTotal: 1250,
-      balanceDelta: -250,
-    });
-    expect(
-      draft.allocations.filter((allocation) => allocation.description === "Known debt"),
-    ).toHaveLength(1);
-    if (obligationAmount === null)
-      expect(draft.assumptions).toContain("Known debt: amount unknown.");
-    expect(draft.resources).toEqual([{ amount: 1000, key: "recurring-floor", kind: "income" }]);
-    expect((await planning.listFinanceGoals(owner.id)).data[0]?.currentAmount).toBe(0);
-  });
+        context,
+      );
+      const service = createSetupService({ db: database.db, now, planning });
+      const result = await skipRemaining(
+        service,
+        await service.setupFinances({ operation: "start" }, context),
+        context,
+      );
+      expect(
+        (await planning.getFinancialProfile(owner.id)).data?.planning?.obligations?.[1]
+          ?.amountCents,
+      ).toBe(obligationAmount);
+      expect(result.data).toMatchObject({
+        stage: "budget_proposal",
+        profileVersionId: profile.data.id,
+      });
+      const draft = (await planning.getFinanceBudget(owner.id)).data;
+      if (!draft) throw new Error("Missing first plan");
+      expect(draft).toMatchObject({
+        status: "incomplete",
+        expectedResources: 1000,
+        allocatedTotal: 1250,
+        balanceDelta: -250,
+      });
+      expect(
+        draft.allocations.filter((allocation) => allocation.description === "Known debt"),
+      ).toHaveLength(1);
+      if (obligationAmount === null)
+        expect(draft.assumptions).toContain("Known debt: amount unknown.");
+      expect(draft.resources).toEqual([{ amount: 1000, key: "recurring-floor", kind: "income" }]);
+      expect((await planning.listFinanceGoals(owner.id)).data[0]?.currentAmount).toBe(0);
+    },
+  );
 
   it("resumes only live maintenance evidence and restarts after a terminal canonical run", async () => {
     const [owner] = await database.db

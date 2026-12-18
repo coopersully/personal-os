@@ -26,20 +26,20 @@ const providerEvent = {
 };
 
 describe("Calendar event URL contracts", () => {
-  it.each([
-    "http://example.com/event",
-    "https://example.com/event",
-  ])("accepts an HTTP(S) event URL: %s", (url) => {
-    expect(createEventInputSchema.safeParse({ ...createInput, conferenceUrl: url }).success).toBe(
-      true,
-    );
-    expect(createEventInputSchema.safeParse({ ...createInput, url }).success).toBe(true);
-    expect(updateEventInputSchema.safeParse({ url }).success).toBe(true);
-    expect(calendarEventSchema.safeParse({ ...providerEvent, conferenceUrl: url }).success).toBe(
-      true,
-    );
-    expect(calendarEventSchema.safeParse({ ...providerEvent, url }).success).toBe(true);
-  });
+  it.each(["http://example.com/event", "https://example.com/event"])(
+    "accepts an HTTP(S) event URL: %s",
+    (url) => {
+      expect(createEventInputSchema.safeParse({ ...createInput, conferenceUrl: url }).success).toBe(
+        true,
+      );
+      expect(createEventInputSchema.safeParse({ ...createInput, url }).success).toBe(true);
+      expect(updateEventInputSchema.safeParse({ url }).success).toBe(true);
+      expect(calendarEventSchema.safeParse({ ...providerEvent, conferenceUrl: url }).success).toBe(
+        true,
+      );
+      expect(calendarEventSchema.safeParse({ ...providerEvent, url }).success).toBe(true);
+    },
+  );
 
   it.each([
     ["data URL", "data:text/html,<script>alert(1)</script>"],

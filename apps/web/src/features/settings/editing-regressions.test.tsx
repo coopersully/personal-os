@@ -52,30 +52,30 @@ it("preserves a rejected progress draft on blur and refocus", async () => {
   expect(input).toHaveValue(70);
 });
 
-it.each([
-  "Goal",
-  "Motive",
-] as const)("restores the originating %s row after closing its details", async (kind) => {
-  render(
-    <ul>
-      <RecordSummaryTrial
-        title="A meaningful outcome"
-        kind={kind}
-        value={null}
-        description="Context"
-      />
-    </ul>,
-  );
-  const browser = userEvent.setup();
-  const opener = screen.getByRole("button", { name: "A meaningful outcome" });
-  await browser.click(opener);
-  expect(screen.getByRole("dialog")).toBeInTheDocument();
-  await browser.click(screen.getByRole("button", { name: "Close" }));
-  await waitFor(() => expect(opener).toHaveFocus());
-  await browser.click(opener);
-  await browser.keyboard("{Escape}");
-  await waitFor(() => expect(opener).toHaveFocus());
-});
+it.each(["Goal", "Motive"] as const)(
+  "restores the originating %s row after closing its details",
+  async (kind) => {
+    render(
+      <ul>
+        <RecordSummaryTrial
+          title="A meaningful outcome"
+          kind={kind}
+          value={null}
+          description="Context"
+        />
+      </ul>,
+    );
+    const browser = userEvent.setup();
+    const opener = screen.getByRole("button", { name: "A meaningful outcome" });
+    await browser.click(opener);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await browser.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(opener).toHaveFocus());
+    await browser.click(opener);
+    await browser.keyboard("{Escape}");
+    await waitFor(() => expect(opener).toHaveFocus());
+  },
+);
 
 it("exposes time validation on the visible editor", () => {
   render(

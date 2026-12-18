@@ -783,6 +783,30 @@ describe.sequential("Finance account repair and diagnostics", () => {
     expect(waiting.blockers.map((blocker) => blocker.code)).toEqual(
       expect.arrayContaining(["reviews_waiting", "missing_source_facts"]),
     );
+    // A run waiting on owner-only facts lists every missing fact, not just the first.
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({
+        settledResult: {
+          code: "needs_person_facts",
+          recovery: "needs_person_facts",
+          missingFacts: ["commitments", "protection_policy"],
+        },
+      })
+      .where(eq(workspaceMaintenanceRuns.userId, user.id));
+    const personFacts = await clearDiagnostics.explainUpkeep(user.id);
+    expect(personFacts).toMatchObject({
+      state: "waiting_on_you",
+      latestRun: { code: "needs_person_facts" },
+    });
+    expect(
+      personFacts.blockers
+        .filter((blocker) => blocker.code.startsWith("needs_person_facts"))
+        .map((blocker) => [blocker.code, blocker.nextStep.tool]),
+    ).toEqual([
+      ["needs_person_facts:commitments", "list_attention_items"],
+      ["needs_person_facts:protection_policy", "list_attention_items"],
+    ]);
 
     await database.db.insert(auditEvents).values(
       Array.from({ length: 200 }, () => ({

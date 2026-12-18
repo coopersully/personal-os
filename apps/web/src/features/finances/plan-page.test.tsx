@@ -128,58 +128,63 @@ beforeEach(() => {
 });
 
 describe("complete finance plan", () => {
-  it.each([
-    "prior failed key",
-    "failed envelope",
-  ])("renews the approval key after a confirmed %s", async (failure) => {
-    if (failure === "prior failed key")
-      api.approveFinanceBudget.mockRejectedValueOnce(
-        Object.assign(
-          new Error("That Finance mutation previously failed; use a new idempotency key to retry."),
-          { status: 409 },
-        ),
-      );
-    else api.approveFinanceBudget.mockResolvedValueOnce({ ...result(plan), outcome: "failed" });
-    mount();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve version 3" }));
-    await screen.findByText("Approval needs review");
-    await userEvent.click(screen.getByRole("button", { name: "Return to plan" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Approve version 3" }));
-    await waitFor(() => expect(api.approveFinanceBudget).toHaveBeenCalledTimes(2));
-    const first = api.approveFinanceBudget.mock.calls[0]?.[0];
-    const second = api.approveFinanceBudget.mock.calls[1]?.[0];
-    expect(second).toEqual({ ...first, idempotencyKey: expect.any(String) });
-    expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
-  });
+  it.each(["prior failed key", "failed envelope"])(
+    "renews the approval key after a confirmed %s",
+    async (failure) => {
+      if (failure === "prior failed key")
+        api.approveFinanceBudget.mockRejectedValueOnce(
+          Object.assign(
+            new Error(
+              "That Finance mutation previously failed; use a new idempotency key to retry.",
+            ),
+            { status: 409 },
+          ),
+        );
+      else api.approveFinanceBudget.mockResolvedValueOnce({ ...result(plan), outcome: "failed" });
+      mount();
+      fireEvent.click(await screen.findByRole("button", { name: "Approve version 3" }));
+      await screen.findByText("Approval needs review");
+      await userEvent.click(screen.getByRole("button", { name: "Return to plan" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Approve version 3" }));
+      await waitFor(() => expect(api.approveFinanceBudget).toHaveBeenCalledTimes(2));
+      const first = api.approveFinanceBudget.mock.calls[0]?.[0];
+      const second = api.approveFinanceBudget.mock.calls[1]?.[0];
+      expect(second).toEqual({ ...first, idempotencyKey: expect.any(String) });
+      expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
+    },
+  );
 
-  it.each([
-    "prior failed key",
-    "failed envelope",
-  ])("preserves the plan draft and renews its key after a confirmed %s", async (failure) => {
-    if (failure === "prior failed key")
-      api.reviseFinanceBudget.mockRejectedValueOnce(
-        Object.assign(
-          new Error("That Finance mutation previously failed; use a new idempotency key to retry."),
-          { status: 409 },
-        ),
-      );
-    else api.reviseFinanceBudget.mockResolvedValueOnce({ ...result(plan), outcome: "failed" });
-    mount();
-    fireEvent.click(await screen.findByRole("button", { name: "Revise plan" }));
-    fireEvent.change(screen.getByLabelText("Rationale"), {
-      target: { value: "Keep this revised rationale." },
-    });
-    fireEvent.click(screen.getByText("Save proposal", { selector: "button" }));
-    await screen.findByText("Proposal could not be saved");
-    expect(screen.getByLabelText("Rationale")).toHaveValue("Keep this revised rationale.");
-    expect(screen.getByText("Save proposal", { selector: "button" })).toBeEnabled();
-    fireEvent.click(screen.getByText("Save proposal", { selector: "button" }));
-    await waitFor(() => expect(api.reviseFinanceBudget).toHaveBeenCalledTimes(2));
-    const first = api.reviseFinanceBudget.mock.calls[0]?.[0];
-    const second = api.reviseFinanceBudget.mock.calls[1]?.[0];
-    expect(second).toEqual({ ...first, idempotencyKey: expect.any(String) });
-    expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
-  }, 15_000);
+  it.each(["prior failed key", "failed envelope"])(
+    "preserves the plan draft and renews its key after a confirmed %s",
+    async (failure) => {
+      if (failure === "prior failed key")
+        api.reviseFinanceBudget.mockRejectedValueOnce(
+          Object.assign(
+            new Error(
+              "That Finance mutation previously failed; use a new idempotency key to retry.",
+            ),
+            { status: 409 },
+          ),
+        );
+      else api.reviseFinanceBudget.mockResolvedValueOnce({ ...result(plan), outcome: "failed" });
+      mount();
+      fireEvent.click(await screen.findByRole("button", { name: "Revise plan" }));
+      fireEvent.change(screen.getByLabelText("Rationale"), {
+        target: { value: "Keep this revised rationale." },
+      });
+      fireEvent.click(screen.getByText("Save proposal", { selector: "button" }));
+      await screen.findByText("Proposal could not be saved");
+      expect(screen.getByLabelText("Rationale")).toHaveValue("Keep this revised rationale.");
+      expect(screen.getByText("Save proposal", { selector: "button" })).toBeEnabled();
+      fireEvent.click(screen.getByText("Save proposal", { selector: "button" }));
+      await waitFor(() => expect(api.reviseFinanceBudget).toHaveBeenCalledTimes(2));
+      const first = api.reviseFinanceBudget.mock.calls[0]?.[0];
+      const second = api.reviseFinanceBudget.mock.calls[1]?.[0];
+      expect(second).toEqual({ ...first, idempotencyKey: expect.any(String) });
+      expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
+    },
+    15_000,
+  );
 
   it("renders all agent-created resources, allocations, relations and assumptions, and approves the displayed exact version", async () => {
     const client = mount();
@@ -322,32 +327,35 @@ describe("complete finance plan", () => {
     [403, "Check your Finance access"],
     [400, "correct its resources or allocations"],
     [500, "Approval could not be confirmed"],
-  ])("keeps actionable %s approval errors in Sonner with request identity", async (status, guidance) => {
-    api.approveFinanceBudget.mockRejectedValueOnce(
-      new ApiClientError({
-        status: Number(status),
-        message: "private raw failure",
-        code: "invalid_request",
-        requestId: "request-support",
-      }),
-    );
-    mount();
-    await userEvent.click(await screen.findByRole("button", { name: "Approve version 3" }));
-    await waitFor(() =>
+  ])(
+    "keeps actionable %s approval errors in Sonner with request identity",
+    async (status, guidance) => {
+      api.approveFinanceBudget.mockRejectedValueOnce(
+        new ApiClientError({
+          status: Number(status),
+          message: "private raw failure",
+          code: "invalid_request",
+          requestId: "request-support",
+        }),
+      );
+      mount();
+      await userEvent.click(await screen.findByRole("button", { name: "Approve version 3" }));
+      await waitFor(() =>
+        expect(notifications.error).toHaveBeenCalledWith(
+          "Approval needs review",
+          expect.objectContaining({ description: expect.stringContaining(String(guidance)) }),
+        ),
+      );
       expect(notifications.error).toHaveBeenCalledWith(
         "Approval needs review",
-        expect.objectContaining({ description: expect.stringContaining(String(guidance)) }),
-      ),
-    );
-    expect(notifications.error).toHaveBeenCalledWith(
-      "Approval needs review",
-      expect.objectContaining({
-        description: expect.stringContaining("Request ID: request-support"),
-      }),
-    );
-    expect(screen.getByRole("dialog", { name: "Approval needs review" })).toBeInTheDocument();
-    expect(screen.queryByText("private raw failure")).not.toBeInTheDocument();
-  });
+        expect.objectContaining({
+          description: expect.stringContaining("Request ID: request-support"),
+        }),
+      );
+      expect(screen.getByRole("dialog", { name: "Approval needs review" })).toBeInTheDocument();
+      expect(screen.queryByText("private raw failure")).not.toBeInTheDocument();
+    },
+  );
 
   it("keeps conflict approval blocked when its refresh fails", async () => {
     api.approveFinanceBudget.mockRejectedValueOnce(
@@ -711,36 +719,36 @@ it("closes an unsaved proposal with Escape", async () => {
   expect(api.reviseFinanceBudget).not.toHaveBeenCalled();
 });
 
-it.each([
-  "draft",
-  "retired",
-  "active",
-] as const)("explains a %s plan with no recorded amounts or assumptions", async (status) => {
-  api.getFinanceBudget.mockResolvedValue(
-    result({
-      ...plan,
-      status,
-      resources: [],
-      allocations: [],
-      assumptions: [],
-      expectedResources: 0,
-      allocatedTotal: 0,
-      balanceDelta: 0,
-      approvedAt: status === "active" ? now : null,
-    }),
-  );
-  api.listFinanceBudgetBuckets.mockResolvedValue({ taxonomy: { buckets: [] } });
-  mount();
-  expect(await screen.findByText(/No resources recorded/)).toBeVisible();
-  expect(screen.getByText(/Nothing allocated yet/)).toBeVisible();
-  expect(screen.getByText("No budget buckets yet.")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "0 assumptions · Show details" }));
-  expect(screen.getByText("No assumptions recorded.")).toBeVisible();
-  expect(screen.queryByRole("button", { name: /Approve version/ })).not.toBeInTheDocument();
-  if (status === "draft") expect(screen.getByText("Complete your financial profile")).toBeVisible();
-  if (status !== "active") expect(screen.getAllByText("Not provided")).toHaveLength(2);
-  else expect(screen.queryByText("Not provided")).not.toBeInTheDocument();
-});
+it.each(["draft", "retired", "active"] as const)(
+  "explains a %s plan with no recorded amounts or assumptions",
+  async (status) => {
+    api.getFinanceBudget.mockResolvedValue(
+      result({
+        ...plan,
+        status,
+        resources: [],
+        allocations: [],
+        assumptions: [],
+        expectedResources: 0,
+        allocatedTotal: 0,
+        balanceDelta: 0,
+        approvedAt: status === "active" ? now : null,
+      }),
+    );
+    api.listFinanceBudgetBuckets.mockResolvedValue({ taxonomy: { buckets: [] } });
+    mount();
+    expect(await screen.findByText(/No resources recorded/)).toBeVisible();
+    expect(screen.getByText(/Nothing allocated yet/)).toBeVisible();
+    expect(screen.getByText("No budget buckets yet.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "0 assumptions · Show details" }));
+    expect(screen.getByText("No assumptions recorded.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Approve version/ })).not.toBeInTheDocument();
+    if (status === "draft")
+      expect(screen.getByText("Complete your financial profile")).toBeVisible();
+    if (status !== "active") expect(screen.getAllByText("Not provided")).toHaveLength(2);
+    else expect(screen.queryByText("Not provided")).not.toBeInTheDocument();
+  },
+);
 
 it("keeps missing category and goal identities distinguishable from unlinked allocations", async () => {
   api.getFinanceCategories.mockResolvedValue([]);
@@ -768,24 +776,26 @@ it("keeps missing category and goal identities distinguishable from unlinked all
   expect(screen.getByText("No linked record")).toBeVisible();
 });
 
-it.each([
-  "Resource 2 name",
-  "Allocation 2 name",
-])("rejects duplicate %s until the name is corrected", async (label) => {
-  mount();
-  fireEvent.click(await screen.findByRole("button", { name: "Revise plan" }));
-  fireEvent.change(screen.getByLabelText(label), {
-    target: { value: label.startsWith("Resource") ? "Salary" : "Household" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Save proposal" }));
-  expect(
-    await screen.findByText("Give each resource a unique name and each allocation a unique name."),
-  ).toBeVisible();
-  expect(api.reviseFinanceBudget).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByLabelText(label), { target: { value: "Distinct purpose" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save proposal" }));
-  await waitFor(() => expect(api.reviseFinanceBudget).toHaveBeenCalledOnce());
-});
+it.each(["Resource 2 name", "Allocation 2 name"])(
+  "rejects duplicate %s until the name is corrected",
+  async (label) => {
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Revise plan" }));
+    fireEvent.change(screen.getByLabelText(label), {
+      target: { value: label.startsWith("Resource") ? "Salary" : "Household" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save proposal" }));
+    expect(
+      await screen.findByText(
+        "Give each resource a unique name and each allocation a unique name.",
+      ),
+    ).toBeVisible();
+    expect(api.reviseFinanceBudget).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(label), { target: { value: "Distinct purpose" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save proposal" }));
+    await waitFor(() => expect(api.reviseFinanceBudget).toHaveBeenCalledOnce());
+  },
+);
 
 it("requires a linked debt account after a kind change and removes cleared optional details", async () => {
   mount();

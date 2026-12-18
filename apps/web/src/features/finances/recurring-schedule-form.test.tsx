@@ -109,30 +109,30 @@ it("rejects duplicate semimonthly slots and unsupported currency, but retains un
     expect.objectContaining({ amountBasis: "variable", amountCents: null }),
   );
 });
-it.each([
-  "uncertain",
-  "conflict",
-])("keeps statements and handles retry identity after %s", async (failure) => {
-  api.confirmFinanceRecurringSchedule.mockRejectedValueOnce(
-    failure === "uncertain"
-      ? new Error("Response lost")
-      : new ApiClientError({ code: "conflict", message: "Source changed", status: 409 }),
-  );
-  const { close } = mount();
-  statement("monthly");
-  submit();
-  await waitFor(() => expect(api.confirmFinanceRecurringSchedule).toHaveBeenCalledOnce());
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Confirm my schedule statement" })).toBeEnabled(),
-  );
-  submit();
-  await waitFor(() => expect(close).toHaveBeenCalledOnce());
-  const first = api.confirmFinanceRecurringSchedule.mock.calls[0]?.[0];
-  const second = api.confirmFinanceRecurringSchedule.mock.calls[1]?.[0];
-  expect(second).toEqual({ ...first, idempotencyKey: expect.any(String) });
-  if (failure === "uncertain") expect(second.idempotencyKey).toBe(first.idempotencyKey);
-  else expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
-});
+it.each(["uncertain", "conflict"])(
+  "keeps statements and handles retry identity after %s",
+  async (failure) => {
+    api.confirmFinanceRecurringSchedule.mockRejectedValueOnce(
+      failure === "uncertain"
+        ? new Error("Response lost")
+        : new ApiClientError({ code: "conflict", message: "Source changed", status: 409 }),
+    );
+    const { close } = mount();
+    statement("monthly");
+    submit();
+    await waitFor(() => expect(api.confirmFinanceRecurringSchedule).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Confirm my schedule statement" })).toBeEnabled(),
+    );
+    submit();
+    await waitFor(() => expect(close).toHaveBeenCalledOnce());
+    const first = api.confirmFinanceRecurringSchedule.mock.calls[0]?.[0];
+    const second = api.confirmFinanceRecurringSchedule.mock.calls[1]?.[0];
+    expect(second).toEqual({ ...first, idempotencyKey: expect.any(String) });
+    if (failure === "uncertain") expect(second.idempotencyKey).toBe(first.idempotencyKey);
+    else expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
+  },
+);
 
 it("uses the real client schedule route and JSON contract", async () => {
   const transport = vi.fn(

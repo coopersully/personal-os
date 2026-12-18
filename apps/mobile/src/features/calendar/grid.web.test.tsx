@@ -566,8 +566,9 @@ describe("month grid", () => {
     grid("Month", "view=month&date=2026-11-17");
     const cells = screen.getByLabelText("Tuesday, November 17").parentElement as HTMLElement;
     const weekdays = cells.previousElementSibling as HTMLElement;
+    // jsdom 31 serializes the zero length as 0px.
     for (const row of [weekdays, cells])
-      expect(row.style.gridTemplateColumns).toBe("repeat(7, minmax(0, 1fr))");
+      expect(row.style.gridTemplateColumns).toMatch(/^repeat\(7, minmax\(0(px)?, 1fr\)\)$/);
   });
 });
 

@@ -51,7 +51,7 @@ vi.mock("../auth/context", () => ({
   }),
 }));
 vi.mock("expo-router", () => ({
-  router: { back: h.back, push: h.push },
+  router: { back: h.back, push: h.push, canGoBack: () => true },
   Stack: { Screen: () => null },
   useLocalSearchParams: () => h.params,
   usePreventRemove: () => () => {},
@@ -341,32 +341,33 @@ const privateOccurrence = {
   ],
   actions: [],
 };
-it.each([
-  401, 403,
-])("removes a selected private occurrence immediately after authoritative%s and does not reopen it on retry", async (status) => {
-  h.history.mockResolvedValue({ items: [privateOccurrence], nextCursor: null });
-  render(wrap(<RitualHistoryScreen />));
-  fireEvent.click(await screen.findByText(/Private ritual/));
-  expect(screen.getByText(/Private reflection answer/)).toBeVisible();
-  h.history.mockRejectedValueOnce(
-    new ApiClientError({
-      status,
-      code: status === 401 ? "unauthorized" : "forbidden",
-      message: "Access revoked",
-    }),
-  );
-  fireEvent.click(screen.getByText("Refresh records"));
-  await waitFor(() =>
-    expect(h.error).toHaveBeenCalledExactlyOnceWith("Access revoked", { id: undefined }),
-  );
-  expect(screen.queryByText(/Private reflection answer/)).toBeNull();
-  expect(screen.queryByText(/Private ritual/)).toBeNull();
-  expect(h.history).toHaveBeenCalledTimes(2);
-  fireEvent.click(screen.getByText("Unable to load. Retry"));
-  await screen.findByText(/Private ritual/);
-  expect(screen.queryByText(/Private reflection answer/)).toBeNull();
-  expect(h.history).toHaveBeenCalledTimes(3);
-});
+it.each([401, 403])(
+  "removes a selected private occurrence immediately after authoritative%s and does not reopen it on retry",
+  async (status) => {
+    h.history.mockResolvedValue({ items: [privateOccurrence], nextCursor: null });
+    render(wrap(<RitualHistoryScreen />));
+    fireEvent.click(await screen.findByText(/Private ritual/));
+    expect(screen.getByText(/Private reflection answer/)).toBeVisible();
+    h.history.mockRejectedValueOnce(
+      new ApiClientError({
+        status,
+        code: status === 401 ? "unauthorized" : "forbidden",
+        message: "Access revoked",
+      }),
+    );
+    fireEvent.click(screen.getByText("Refresh records"));
+    await waitFor(() =>
+      expect(h.error).toHaveBeenCalledExactlyOnceWith("Access revoked", { id: undefined }),
+    );
+    expect(screen.queryByText(/Private reflection answer/)).toBeNull();
+    expect(screen.queryByText(/Private ritual/)).toBeNull();
+    expect(h.history).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByText("Unable to load. Retry"));
+    await screen.findByText(/Private ritual/);
+    expect(screen.queryByText(/Private reflection answer/)).toBeNull();
+    expect(h.history).toHaveBeenCalledTimes(3);
+  },
+);
 it("retains the selected occurrence and private responses after a transient500 refresh failure", async () => {
   h.history.mockResolvedValue({ items: [privateOccurrence], nextCursor: null });
   render(wrap(<RitualHistoryScreen />));

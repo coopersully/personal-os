@@ -23,24 +23,22 @@ describe("mutation feedback classification", () => {
       message,
     });
   });
-  it.each([
-    null,
-    {},
-    { code: "task_list_revision_conflict" },
-    { code: "toString" },
-  ])("retains generic conflict recovery for unrecognized details %j", (details) => {
-    expect(
-      classifyMutationError(
-        new ApiClientError({
-          code: "conflict",
-          status: 409,
-          message: "private diagnostic",
-          details,
-        }),
-        { action: "save this list", form: true },
-      ),
-    ).toMatchObject({ kind: "conflict", fields: {} });
-  });
+  it.each([null, {}, { code: "task_list_revision_conflict" }, { code: "toString" }])(
+    "retains generic conflict recovery for unrecognized details %j",
+    (details) => {
+      expect(
+        classifyMutationError(
+          new ApiClientError({
+            code: "conflict",
+            status: 409,
+            message: "private diagnostic",
+            details,
+          }),
+          { action: "save this list", form: true },
+        ),
+      ).toMatchObject({ kind: "conflict", fields: {} });
+    },
+  );
   it("keeps uncertain writes persistent without exposing diagnostics", () => {
     expect(
       classifyMutationError(new Error("secret SQL"), { action: "create the event" }),
@@ -59,20 +57,17 @@ describe("mutation feedback classification", () => {
         .persistent,
     ).toBe(true);
   });
-  it.each([
-    "unauthorized",
-    "forbidden",
-    "conflict",
-    "invalid_request",
-    "not_found",
-  ])("retains %s blockers", (code) => {
-    expect(
-      classifyMutationError(new ApiClientError({ code, message: "secret", status: 400 }), {
-        action: "save the event",
-        safeToRetry: true,
-      }).persistent,
-    ).toBe(true);
-  });
+  it.each(["unauthorized", "forbidden", "conflict", "invalid_request", "not_found"])(
+    "retains %s blockers",
+    (code) => {
+      expect(
+        classifyMutationError(new ApiClientError({ code, message: "secret", status: 400 }), {
+          action: "save the event",
+          safeToRetry: true,
+        }).persistent,
+      ).toBe(true);
+    },
+  );
   it("maps validation paths without trusting raw server messages", () => {
     const result = classifyMutationError(
       new ApiClientError({
@@ -94,17 +89,17 @@ describe("mutation feedback classification", () => {
       "profile.email": "Enter an email address in the format name@example.com.",
     });
   });
-  it.each([
-    false,
-    true,
-  ])("handles service limits with form=%s without encouraging immediate retries", (form) => {
-    const result = classifyMutationError(
-      new ApiClientError({ code: "rate_limited", status: 429, message: "secret" }),
-      { action: "save profile", form },
-    );
-    expect(result.persistent).toBe(form);
-    expect(result.message).toContain("Wait a little");
-  });
+  it.each([false, true])(
+    "handles service limits with form=%s without encouraging immediate retries",
+    (form) => {
+      const result = classifyMutationError(
+        new ApiClientError({ code: "rate_limited", status: 429, message: "secret" }),
+        { action: "save profile", form },
+      );
+      expect(result.persistent).toBe(form);
+      expect(result.message).toContain("Wait a little");
+    },
+  );
   it("handles malformed and non-field validation safely", () => {
     for (const details of [null, {}, [null, {}, { path: [] }]]) {
       expect(

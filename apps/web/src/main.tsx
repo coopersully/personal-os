@@ -1,5 +1,6 @@
 import { registerSW } from "virtual:pwa-register";
 import { probeSession } from "@personal-os/api-client/session";
+import { heroReady, startLandingIntro } from "./features/public-site/landing-intro.js";
 import { isLandingRequest } from "./public-entry.js";
 import { isDesktopShell, prepareWebDocument } from "./web-document.js";
 
@@ -31,8 +32,13 @@ async function start(container: HTMLElement) {
     isLandingRequest(window.location, isDesktopShell()) &&
     (await probeSession(import.meta.env.VITE_API_BASE_URL || window.location.origin)) === "absent"
   ) {
-    const { mountLanding } = await import("./features/public-site/landing-entry.js");
-    mountLanding(container);
+    const reveal = startLandingIntro();
+    const ready = import("./features/public-site/landing-entry.js").then(({ mountLanding }) => {
+      mountLanding(container);
+      return heroReady(container);
+    });
+    void reveal?.(ready).catch(() => {});
+    await ready;
     return;
   }
   if (import.meta.env.PROD && !isDesktopShell()) registerSW({ immediate: true });

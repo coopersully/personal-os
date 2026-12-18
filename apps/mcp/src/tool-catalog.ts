@@ -1,9 +1,13 @@
 import {
   type AccessScope,
   accessScopeSchema,
+  calendarHostScopes,
   coordinatorHostScopes,
   type FinancePresentationKind,
+  isCalendarHostScopeSet,
   isCoordinatorHostScopeSet,
+  isTasksHostScopeSet,
+  tasksHostScopes,
 } from "@personal-os/domain";
 
 export const personalOsToolStages = [
@@ -26,6 +30,16 @@ export type PersonalOsToolPolicy = (typeof personalOsToolPolicies)[number];
 
 export type PersonalOsToolDefinition = {
   coordinatorVariant?: PersonalOsToolDefinition;
+  /** Shown instead on the Calendar agent's exact grant. */
+  calendarVariant?: PersonalOsToolDefinition;
+  /** Shown instead on the Tasks agent's exact grant. */
+  tasksVariant?: PersonalOsToolDefinition;
+  /**
+   * The Tasks or Calendar agent's own write. On that agent's exact grant every other write in its
+   * workspace is hidden, and the API refuses it: the agent changes its workspace only through
+   * its own cards and recorded changes with Undo.
+   */
+  workspaceAgentOwn?: boolean;
   compatibility?: boolean;
   destructive?: boolean;
   domain: string;
@@ -108,18 +122,41 @@ function write(
   };
 }
 
+/** A write the Tasks or Calendar agent makes through its own route on its exact grant. */
+function agentOwn(definition: PersonalOsToolDefinition): PersonalOsToolDefinition {
+  return { ...definition, workspaceAgentOwn: true };
+}
+
+const calendarHostTool = agentOwn(write("calendar", calendarHostScopes));
+const tasksHostTool = agentOwn(write("tasks", tasksHostScopes));
 const workspaceHostTool = {
   ...write("mail", ["mail:read", "mail:write"]),
   coordinatorVariant: write("today", coordinatorHostScopes),
+  calendarVariant: calendarHostTool,
+  tasksVariant: tasksHostTool,
 };
 
 export function toolForScopes(
   definition: PersonalOsToolDefinition,
   scopes: ReadonlySet<AccessScope>,
 ) {
-  return definition.coordinatorVariant && isCoordinatorHostScopeSet([...scopes])
-    ? definition.coordinatorVariant
-    : definition;
+  if (definition.coordinatorVariant && isCoordinatorHostScopeSet([...scopes]))
+    return definition.coordinatorVariant;
+  if (definition.calendarVariant && isCalendarHostScopeSet([...scopes]))
+    return definition.calendarVariant;
+  if (definition.tasksVariant && isTasksHostScopeSet([...scopes])) return definition.tasksVariant;
+  return definition;
+}
+
+/** A general write in the Tasks or Calendar agent's own workspace, hidden on its exact grant. */
+function isWorkspaceAgentGeneralWrite(
+  definition: PersonalOsToolDefinition,
+  scopes: ReadonlySet<AccessScope>,
+) {
+  if (definition.readOnly || definition.workspaceAgentOwn) return false;
+  if (definition.domain === "tasks") return isTasksHostScopeSet([...scopes]);
+  if (definition.domain === "calendar") return isCalendarHostScopeSet([...scopes]);
+  return false;
 }
 
 /**
@@ -434,6 +471,11 @@ export const personalOsToolCatalog = {
     policy: "approved_rule",
     destructive: true,
   }),
+  record_memory_use: write("knowledge", ["knowledge:read", "knowledge:write"], {
+    policy: "approved_rule",
+    idempotent: true,
+  }),
+  dream_memories: read("knowledge", ["knowledge:read"]),
   search_user_knowledge: read("knowledge", ["knowledge:read"]),
   merge_knowledge_tags: write("knowledge", ["knowledge:read", "knowledge:write"], {
     policy: "approved_rule",
@@ -496,6 +538,59 @@ export const personalOsToolCatalog = {
   }),
   restore_event: write("calendar", ["calendar:write"], { openWorld: true }),
   create_calendar_attention_item: write("calendar", ["calendar:write"]),
+  add_calendar_event_from_mail: agentOwn(
+    write("calendar", ["calendar:read", "calendar:write", "mail:read"], {
+      policy: "approved_rule",
+    }),
+  ),
+  surface_calendar_conflict: agentOwn(
+    write("calendar", ["calendar:read", "calendar:write", "mail:read"], {
+      policy: "approved_rule",
+      idempotent: true,
+    }),
+  ),
+  list_calendar_agent_events: read("calendar", ["calendar:read"]),
+  suggest_task_from_mail: agentOwn(
+    write("tasks", ["tasks:read", "tasks:write"], {
+      policy: "approved_rule",
+      idempotent: true,
+    }),
+  ),
+  close_out_task: agentOwn(
+    write("tasks", ["tasks:read", "tasks:write"], {
+      policy: "approved_rule",
+      idempotent: true,
+    }),
+  ),
+  ask_about_stale_task: agentOwn(
+    write("tasks", ["tasks:read", "tasks:write"], {
+      policy: "approved_rule",
+      idempotent: true,
+    }),
+  ),
+  plan_week_tasks: agentOwn(
+    write("tasks", ["tasks:read", "tasks:write"], {
+      policy: "approved_rule",
+      idempotent: true,
+    }),
+  ),
+  list_week_task_picks: read("tasks", ["tasks:read"]),
+  list_tasks_agent_items: read("tasks", ["tasks:read"]),
+  answer_tasks_agent_item: write("tasks", ["tasks:write"]),
+  undo_tasks_agent_item: agentOwn(
+    write("tasks", ["tasks:write"], {
+      stage: "recover",
+      idempotent: true,
+    }),
+  ),
+  undo_calendar_agent_event: agentOwn(
+    write("calendar", ["calendar:write"], {
+      stage: "recover",
+      destructive: true,
+      idempotent: true,
+      openWorld: true,
+    }),
+  ),
 
   list_mailboxes: read("mail", ["mail:read"]),
   get_mail_setup_context: read("mail", ["mail:read"], "context"),
@@ -532,7 +627,11 @@ export const personalOsToolCatalog = {
   register_workspace_agent: workspaceHostTool,
   load_workspace_instructions: workspaceHostTool,
   register_managed_mail_host: write("mail", ["mail:read", "mail:write"]),
-  process_workspace_chat: write("mail", ["mail:read", "mail:write"]),
+  process_workspace_chat: {
+    ...write("mail", ["mail:read", "mail:write"]),
+    calendarVariant: calendarHostTool,
+    tasksVariant: tasksHostTool,
+  },
   process_mail_chat: write("mail", ["mail:read", "mail:write"]),
   load_mail_host_instructions: write("mail", ["mail:read", "mail:write"]),
   publish_mail_inbox_status: write("mail", ["mail:read", "mail:write"], {
@@ -961,6 +1060,7 @@ export function canDiscoverTool(
 ): boolean {
   definition = toolForScopes(definition, scopes);
   if (definition.compatibility && !includeCompatibility) return false;
+  if (isWorkspaceAgentGeneralWrite(definition, scopes)) return false;
   if (readOnly && !definition.readOnly) return false;
   if (definition.requiredScopes.length === 0) return true;
   if (definition.scopeMatch === "all")

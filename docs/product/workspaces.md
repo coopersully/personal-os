@@ -271,6 +271,13 @@ can shape a draft or a suggestion; learning and list membership cannot authorize
 
 ## Tasks
 
+**Future scope (decided December 7, refined December 13 and 14, 2026).** Tasks becomes the
+actions workspace with four views: Today, Lists and Projects, Habits, and Goals. The day's list
+stays first, with a single line of goal context on a task. A reminder becomes a time on a task, and
+the morning and evening charts are edited here. The tab keeps the name Tasks. See
+[master design 6.6](master-design.md#66-tracking-goals-motives-and-habits) for habits, goals,
+remembered context and rituals.
+
 On Expo mobile, the native tab order is Today, Projects, Lists, Browse. Projects and Lists
 are first-class destinations with separate horizontal pinned rows above their directories.
 Pins use the shared workspace preferences; there is no separate Pinned tab. Browse contains

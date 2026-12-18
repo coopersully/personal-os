@@ -94,6 +94,7 @@ describe("API configuration", () => {
         verifyServiceSid: "",
       },
       trustProxy: false,
+      waitlistRequests: true,
       xClientId: "",
       xClientSecret: "",
       xRedirectUri: "https://api.example.com/v1/x-bookmarks/callback",
@@ -232,6 +233,25 @@ describe("API configuration", () => {
     ])
       expect(() => loadConfig({ ...required, PLAID_IOS_REDIRECT_URI: invalid })).toThrow(
         "PLAID_IOS_REDIRECT_URI must be an HTTPS URL",
+      );
+  });
+
+  it("accepts only the exact HTTPS Plaid webhook route on the API origin", () => {
+    expect(loadConfig(required)).not.toHaveProperty("plaidWebhookUrl");
+    const api = new URL(required.API_BASE_URL).origin;
+    expect(
+      loadConfig({ ...required, PLAID_WEBHOOK_URL: ` ${api}/v1/webhooks/plaid ` }),
+    ).toMatchObject({ plaidWebhookUrl: `${api}/v1/webhooks/plaid` });
+    for (const invalid of [
+      `${api.replace("https:", "http:")}/v1/webhooks/plaid`,
+      "https://elsewhere.example.com/v1/webhooks/plaid",
+      `${api}/v1/webhooks/plaid/`,
+      `${api}/v1/webhooks/plaid?token=1`,
+      `${api}/v1/webhooks/plaid#x`,
+      "not a URL",
+    ])
+      expect(() => loadConfig({ ...required, PLAID_WEBHOOK_URL: invalid })).toThrow(
+        "PLAID_WEBHOOK_URL must be the exact HTTPS Plaid webhook route",
       );
   });
 

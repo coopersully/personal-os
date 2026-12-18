@@ -54,16 +54,14 @@ describe("explicit hypothetical budget policy terms", () => {
     );
   });
 
-  it.each([
-    -1,
-    0.5,
-    Number.MAX_SAFE_INTEGER,
-    2_147_483_648,
-  ])("rejects invalid cents %s", (value) => {
-    expect(
-      financeBudgetPolicyTermsSchema.safeParse({ ...terms(), perChangeCapCents: value }).success,
-    ).toBe(false);
-  });
+  it.each([-1, 0.5, Number.MAX_SAFE_INTEGER, 2_147_483_648])(
+    "rejects invalid cents %s",
+    (value) => {
+      expect(
+        financeBudgetPolicyTermsSchema.safeParse({ ...terms(), perChangeCapCents: value }).success,
+      ).toBe(false);
+    },
+  );
 
   it("accepts explicit zero caps and rejects ambiguous periods or terms", () => {
     expect(

@@ -387,103 +387,103 @@ describe("finance routes", () => {
     expect(get).toHaveBeenCalledWith(id);
   });
 
-  it.each([
-    "user",
-    "agent",
-  ] as const)("parses account discovery and selects artwork for %s", async (actorType) => {
-    const app = new Hono<AppEnv>();
-    const listFinanceAccounts = vi.fn(async () => ({
-      accounts: [],
-      accountSemantics: {
-        excludedAccountIds: [],
-        possibleDuplicateGroups: [],
-        trustworthy: true,
-        unresolvedOwnershipAccountIds: [],
-      },
-      totals: { cash: 0, debt: 0, investments: 0, netWorth: 0, otherAssets: 0 },
-    }));
-    app.use("*", async (context, next) => {
-      context.set("principal", {
-        actorId: id,
-        actorType,
-        scopes: new Set(["finances:read"]),
-        userId: id,
+  it.each(["user", "agent"] as const)(
+    "parses account discovery and selects artwork for %s",
+    async (actorType) => {
+      const app = new Hono<AppEnv>();
+      const listFinanceAccounts = vi.fn(async () => ({
+        accounts: [],
+        accountSemantics: {
+          excludedAccountIds: [],
+          possibleDuplicateGroups: [],
+          trustworthy: true,
+          unresolvedOwnershipAccountIds: [],
+        },
+        totals: { cash: 0, debt: 0, investments: 0, netWorth: 0, otherAssets: 0 },
+      }));
+      app.use("*", async (context, next) => {
+        context.set("principal", {
+          actorId: id,
+          actorType,
+          scopes: new Set(["finances:read"]),
+          userId: id,
+        });
+        context.set("requestId", "request-accounts");
+        await next();
       });
-      context.set("requestId", "request-accounts");
-      await next();
-    });
-    registerFinanceRoutes({
-      app,
-      financeMaintenance: {} as FinanceMaintenanceService,
-      financeStatus: { getFinanceStatus: vi.fn() } as unknown as FinanceStatusService,
-      finances: { listFinanceAccounts } as unknown as ReturnType<typeof createFinanceService>,
-      mutationContext: (context) => ({
-        principal: context.get("principal"),
-        requestId: context.get("requestId"),
-      }),
-    });
-
-    const response = await app.request(
-      "/v1/finances/accounts?kind=investment&query=%20IRA%20&includeExcluded=false",
-    );
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({ totals: { netWorth: 0 } });
-    expect(listFinanceAccounts).toHaveBeenCalledWith(
-      id,
-      {
-        includeExcluded: false,
-        kind: "investment",
-        query: "IRA",
-      },
-      actorType === "user",
-    );
-  });
-
-  it.each([
-    "user",
-    "agent",
-  ] as const)("returns Finance status with appropriate artwork for %s", async (actorType) => {
-    const app = new Hono<AppEnv>();
-    const getFinanceStatus = vi.fn(async () => ({ domain: "finances" }));
-    app.use("*", async (context, next) => {
-      context.set("principal", {
-        actorId: id,
-        actorType,
-        scopes: new Set(["finances:read"]),
-        userId: id,
+      registerFinanceRoutes({
+        app,
+        financeMaintenance: {} as FinanceMaintenanceService,
+        financeStatus: { getFinanceStatus: vi.fn() } as unknown as FinanceStatusService,
+        finances: { listFinanceAccounts } as unknown as ReturnType<typeof createFinanceService>,
+        mutationContext: (context) => ({
+          principal: context.get("principal"),
+          requestId: context.get("requestId"),
+        }),
       });
-      context.set("requestId", "request-status");
-      await next();
-    });
-    app.onError((error, context) =>
-      context.json({ error: error instanceof Error ? error.message : "unknown" }, 403),
-    );
-    registerFinanceRoutes({
-      app,
-      financeMaintenance: {} as FinanceMaintenanceService,
-      financeStatus: { getFinanceStatus } as unknown as FinanceStatusService,
-      finances: {} as ReturnType<typeof createFinanceService>,
-      mutationContext: (context) => ({
-        principal: context.get("principal"),
-        requestId: context.get("requestId"),
-      }),
-    });
 
-    const response = await app.request("/v1/finances/status?start=2026-08-01&end=2026-08-15");
+      const response = await app.request(
+        "/v1/finances/accounts?kind=investment&query=%20IRA%20&includeExcluded=false",
+      );
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({ totals: { netWorth: 0 } });
+      expect(listFinanceAccounts).toHaveBeenCalledWith(
+        id,
+        {
+          includeExcluded: false,
+          kind: "investment",
+          query: "IRA",
+        },
+        actorType === "user",
+      );
+    },
+  );
 
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ status: { domain: "finances" } });
-    expect(getFinanceStatus).toHaveBeenCalledWith(
-      id,
-      {
-        type: "window",
-        start: "2026-08-01",
-        end: "2026-08-15",
-      },
-      undefined,
-      actorType === "user",
-    );
-  });
+  it.each(["user", "agent"] as const)(
+    "returns Finance status with appropriate artwork for %s",
+    async (actorType) => {
+      const app = new Hono<AppEnv>();
+      const getFinanceStatus = vi.fn(async () => ({ domain: "finances" }));
+      app.use("*", async (context, next) => {
+        context.set("principal", {
+          actorId: id,
+          actorType,
+          scopes: new Set(["finances:read"]),
+          userId: id,
+        });
+        context.set("requestId", "request-status");
+        await next();
+      });
+      app.onError((error, context) =>
+        context.json({ error: error instanceof Error ? error.message : "unknown" }, 403),
+      );
+      registerFinanceRoutes({
+        app,
+        financeMaintenance: {} as FinanceMaintenanceService,
+        financeStatus: { getFinanceStatus } as unknown as FinanceStatusService,
+        finances: {} as ReturnType<typeof createFinanceService>,
+        mutationContext: (context) => ({
+          principal: context.get("principal"),
+          requestId: context.get("requestId"),
+        }),
+      });
+
+      const response = await app.request("/v1/finances/status?start=2026-08-01&end=2026-08-15");
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toEqual({ status: { domain: "finances" } });
+      expect(getFinanceStatus).toHaveBeenCalledWith(
+        id,
+        {
+          type: "window",
+          start: "2026-08-01",
+          end: "2026-08-15",
+        },
+        undefined,
+        actorType === "user",
+      );
+    },
+  );
 
   it("compares scenarios on the read scope and forwards a complete budget plan", async () => {
     const app = new Hono<AppEnv>();

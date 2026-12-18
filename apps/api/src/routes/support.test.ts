@@ -1,8 +1,14 @@
+import { calendarHostScopes, tasksHostScopes } from "@personal-os/domain";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
-import { assertAgentMutationAllowed, parseOptionalBody, requireFeatureAccess } from "./support.js";
+import {
+  assertAgentMutationAllowed,
+  parseOptionalBody,
+  refuseWorkspaceAgentGeneralWrite,
+  requireFeatureAccess,
+} from "./support.js";
 
 function principal(
   scopes: Principal["scopes"],
@@ -82,5 +88,29 @@ describe("agent mutation policy", () => {
         vi.fn(),
       ),
     ).rejects.toBeInstanceOf(AppError);
+  });
+});
+
+describe("workspace agent exact grants", () => {
+  it("refuses only the agent's own workspace writes on its exact grant", () => {
+    const tasksAgent = principal(new Set(tasksHostScopes));
+    const calendarAgent = principal(new Set(calendarHostScopes));
+    expect(() => refuseWorkspaceAgentGeneralWrite(tasksAgent, "tasks")).toThrow(
+      "The Tasks agent changes tasks only through its own cards and close-outs.",
+    );
+    expect(() => refuseWorkspaceAgentGeneralWrite(calendarAgent, "calendar")).toThrow(
+      "The Calendar agent changes Calendar only through its own events and conflict cards.",
+    );
+    expect(() => refuseWorkspaceAgentGeneralWrite(tasksAgent, "calendar")).not.toThrow();
+    expect(() => refuseWorkspaceAgentGeneralWrite(calendarAgent, "tasks")).not.toThrow();
+    expect(() =>
+      refuseWorkspaceAgentGeneralWrite(
+        principal(new Set([...tasksHostScopes, "mail:write"])),
+        "tasks",
+      ),
+    ).not.toThrow();
+    expect(() =>
+      refuseWorkspaceAgentGeneralWrite(principal(new Set(tasksHostScopes), "user"), "tasks"),
+    ).not.toThrow();
   });
 });

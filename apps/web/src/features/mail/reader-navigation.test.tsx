@@ -97,36 +97,38 @@ function mountReader(headerHeight = 64, reducedMotion = false) {
   };
 }
 
-it.each([
-  false,
-  true,
-])("navigates to each nearest earlier message and removes the control at the start (reduced motion %s)", (reducedMotion) => {
-  const { viewport, scrollTo } = mountReader(64, reducedMotion);
-  expect(viewport.scrollTop).toBe(600);
-  expect(
-    viewport
-      .querySelector<HTMLElement>(".mail-reader__article")
-      ?.style.getPropertyValue("--reader-history-height"),
-  ).toBe(
-    `${viewport.querySelector<HTMLElement>(".mail-reader__history-nav")?.getBoundingClientRect().height}px`,
-  );
-  fireEvent.click(
-    screen.getByRole("button", { name: "2 more messages above. Go to previous message" }),
-  );
-  expect(scrollTo).toHaveBeenLastCalledWith({
-    top: 300,
-    behavior: reducedMotion ? "instant" : "smooth",
-  });
-  fireEvent.click(
-    screen.getByRole("button", { name: "1 more message above. Go to previous message" }),
-  );
-  expect(scrollTo).toHaveBeenLastCalledWith({
-    top: 0,
-    behavior: reducedMotion ? "instant" : "smooth",
-  });
-  expect(screen.queryByRole("button", { name: /Go to previous message/ })).not.toBeInTheDocument();
-  expect(viewport.querySelector(".mail-reader__message")?.getBoundingClientRect().top).toBe(164);
-});
+it.each([false, true])(
+  "navigates to each nearest earlier message and removes the control at the start (reduced motion %s)",
+  (reducedMotion) => {
+    const { viewport, scrollTo } = mountReader(64, reducedMotion);
+    expect(viewport.scrollTop).toBe(600);
+    expect(
+      viewport
+        .querySelector<HTMLElement>(".mail-reader__article")
+        ?.style.getPropertyValue("--reader-history-height"),
+    ).toBe(
+      `${viewport.querySelector<HTMLElement>(".mail-reader__history-nav")?.getBoundingClientRect().height}px`,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "2 more messages above. Go to previous message" }),
+    );
+    expect(scrollTo).toHaveBeenLastCalledWith({
+      top: 300,
+      behavior: reducedMotion ? "instant" : "smooth",
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "1 more message above. Go to previous message" }),
+    );
+    expect(scrollTo).toHaveBeenLastCalledWith({
+      top: 0,
+      behavior: reducedMotion ? "instant" : "smooth",
+    });
+    expect(
+      screen.queryByRole("button", { name: /Go to previous message/ }),
+    ).not.toBeInTheDocument();
+    expect(viewport.querySelector(".mail-reader__message")?.getBoundingClientRect().top).toBe(164);
+  },
+);
 
 it("uses the rendered header height with unpadded affordances and follows manual scrolling", () => {
   const { viewport, scrollTo } = mountReader(96);

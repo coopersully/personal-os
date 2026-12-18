@@ -2,8 +2,8 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type {
   auditEvents,
+  financeChatMessages,
   financeConversationEvidence,
-  financeConversationMessages,
   financeMutationRecords,
 } from "@personal-os/database";
 import {
@@ -20,7 +20,7 @@ import { AppError } from "../errors.js";
 
 type Mutation = typeof financeMutationRecords.$inferSelect;
 type Audit = typeof auditEvents.$inferSelect;
-type Message = typeof financeConversationMessages.$inferSelect;
+type Message = typeof financeChatMessages.$inferSelect;
 type Evidence = typeof financeConversationEvidence.$inferSelect;
 export type FinanceActivityEffectSource = {
   mutation: Mutation;

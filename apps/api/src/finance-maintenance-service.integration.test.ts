@@ -1,6 +1,7 @@
 import { rm } from "node:fs/promises";
 import {
   accessTokens,
+  attentionItems,
   auditEvents,
   createDatabaseClient,
   type DatabaseClient,
@@ -26,6 +27,7 @@ import {
 import {
   currentMigrations,
   historicalMigrations,
+  historicalUsers,
 } from "@personal-os/database/historical-migrations.fixture";
 import type {
   FinanceBudgetEvaluationCheckpoint,
@@ -37,10 +39,11 @@ import type {
   MaintenanceScope,
 } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { createAutomationHostService } from "./automation-host-service.js";
 import { AppError } from "./errors.js";
 import { createFinanceMaintenanceIntentService } from "./finance/maintenance-intent-service.js";
+import { createFinancePersonFactQuestions } from "./finance/person-fact-questions.js";
 import {
   createFinanceMaintenanceService,
   type FinanceMaintenanceOperations,
@@ -55,11 +58,12 @@ const categoryId = "22222222-2222-4222-8222-222222222222";
 
 const positionFact = (
   quality: "verified" | "qualified" | "unavailable" = "verified",
+  unavailableReasons: FinancePositionEvidence["cash"]["reasons"] = ["source_unavailable"],
 ): FinancePositionEvidence["cash"] => ({
   cents: quality === "unavailable" ? null : 10_000,
   currency: "USD",
   quality,
-  reasons: quality === "unavailable" ? ["missing_commitments"] : [],
+  reasons: quality === "unavailable" ? unavailableReasons : [],
   sources: [{ id: crypto.randomUUID(), revision: `sha256:${"f".repeat(64)}` }],
 });
 
@@ -97,6 +101,16 @@ function positionEvidence(
     debt: fact("debt"),
     investments: fact("investments"),
     netWorth: fact("netWorth"),
+  };
+}
+
+/** The production producer today: owner-only commitments and protection are never supplied. */
+function personFactGapEvidence(scope: FinancePositionEvidence["scope"]): FinancePositionEvidence {
+  return {
+    ...positionEvidence(scope),
+    committed: positionFact("unavailable", ["missing_commitments"]),
+    protected: positionFact("unavailable", ["missing_protection_policy"]),
+    spendable: positionFact("unavailable", ["missing_commitments", "missing_protection_policy"]),
   };
 }
 
@@ -267,7 +281,7 @@ describe.sequential("Finance maintenance service", () => {
     try {
       await migrateDatabase(upgradeDatabase.db, oldMigrations);
       const [upgradeUser] = await upgradeDatabase.db
-        .insert(users)
+        .insert(historicalUsers)
         .values({
           displayName: "Maintenance upgrade",
           email: `maintenance-upgrade-${crypto.randomUUID()}@example.com`,
@@ -467,355 +481,370 @@ describe.sequential("Finance maintenance service", () => {
     };
   }
 
-  it.each([
-    "fresh",
-    "legacy routine",
-  ])("prepares one 47-item candidate from %s without applying semantic categorization before challenge", async (mode) => {
-    const ownerId = await createUser("Real 47 Finance candidate");
-    const workspace = createWorkspaceMaintenanceService({ db: database.db, now: () => now });
-    const finances = createFinanceService({ db: database.db, now: () => now });
-    const context = {
-      principal: {
-        actorId: ownerId,
-        actorType: "user" as const,
-        scopes: new Set(["finances:read" as const, "finances:write" as const]),
-        userId: ownerId,
-      },
-      requestId: "real-47-finance-maintenance-fixture",
-    };
-    const account = await finances.createAccount(
-      { balance: 10_000, institution: "Bank", kind: "cash", name: "Checking", provider: "manual" },
-      context,
-    );
-    await finances.listCategories(ownerId);
-    const preparedTransactions = await Promise.all(
-      Array.from({ length: 41 }, (_, index) =>
-        finances.createTransaction(
-          {
-            accountId: account.id,
-            amount: 100 + index,
-            category: null,
-            categoryConfidence: null,
-            date: "2026-08-14",
-            direction: "expense",
-            merchant: `Whole Foods ${index + 1}`,
-            notes: null,
-          },
-          context,
-        ),
-      ),
-    );
-    const ambiguousTransactions = await Promise.all(
-      ["CVS", "Amazon Marketplace", "Broad Everyday Store", "Mixed Diversity Merchant"].map(
-        (merchant, index) =>
+  it.each(["fresh", "legacy routine"])(
+    "prepares one 47-item candidate from %s without applying semantic categorization before challenge",
+    async (mode) => {
+      const ownerId = await createUser("Real 47 Finance candidate");
+      const workspace = createWorkspaceMaintenanceService({ db: database.db, now: () => now });
+      const finances = createFinanceService({ db: database.db, now: () => now });
+      const context = {
+        principal: {
+          actorId: ownerId,
+          actorType: "user" as const,
+          scopes: new Set(["finances:read" as const, "finances:write" as const]),
+          userId: ownerId,
+        },
+        requestId: "real-47-finance-maintenance-fixture",
+      };
+      const account = await finances.createAccount(
+        {
+          balance: 10_000,
+          institution: "Bank",
+          kind: "cash",
+          name: "Checking",
+          provider: "manual",
+        },
+        context,
+      );
+      await finances.listCategories(ownerId);
+      const preparedTransactions = await Promise.all(
+        Array.from({ length: 41 }, (_, index) =>
           finances.createTransaction(
             {
               accountId: account.id,
-              amount: 200 + index,
+              amount: 100 + index,
               category: null,
               categoryConfidence: null,
               date: "2026-08-14",
               direction: "expense",
-              merchant,
+              merchant: `Whole Foods ${index + 1}`,
               notes: null,
             },
             context,
           ),
-      ),
-    );
-    const reimbursement = await finances.createTransaction(
-      {
-        accountId: account.id,
-        amount: 300,
-        category: null,
-        categoryConfidence: null,
-        date: "2026-08-14",
-        direction: "expense",
-        merchant: "Shared Trip Expense",
-        notes: null,
-      },
-      context,
-    );
-    const possibleTransfer = await finances.createTransaction(
-      {
-        accountId: account.id,
-        amount: 400,
-        category: null,
-        categoryConfidence: null,
-        date: "2026-08-14",
-        direction: "expense",
-        merchant: "Account Movement",
-        notes: null,
-      },
-      context,
-    );
-    const allTransactionIds = [
-      ...preparedTransactions.map((item) => item.id),
-      ...ambiguousTransactions.map((item) => item.id),
-      reimbursement.id,
-      possibleTransfer.id,
-    ];
-    await database.db
-      .update(financeTransactions)
-      .set({
-        category: null,
-        categoryConfidence: null,
-        categoryDecidedAt: null,
-        categoryId: null,
-        categorySource: null,
-        needsReview: true,
-        pending: false,
-      })
-      .where(inArray(financeTransactions.id, allTransactionIds));
-    await database.db
-      .update(financeTransactions)
-      .set({ reconciliationStatus: "candidate" })
-      .where(eq(financeTransactions.id, possibleTransfer.id));
-    await database.db.insert(financeCategoryRules).values(
-      Array.from({ length: 41 }, (_, index) => ({
-        category: "Groceries",
-        merchantNormalized: `whole foods ${index + 1}`,
-        userId: ownerId,
-      })),
-    );
-    await database.db.insert(financeReviewCases).values([
-      {
-        rationale: "This expense may be reimbursed by a travel companion.",
-        reason: "possible_reimbursement",
-        transactionId: reimbursement.id,
-        userId: ownerId,
-      },
-      {
-        rationale: "This movement may be an internal transfer.",
-        reason: "possible_transfer",
-        transactionId: possibleTransfer.id,
-        userId: ownerId,
-      },
-    ]);
-    const productionProposals = await finances.proposeOutstandingCategorizations(ownerId, {
-      type: "all_outstanding",
-    });
-    expect(productionProposals.items.filter((item) => item.meetsPolicyThreshold)).toHaveLength(41);
-    const snapshot = async () =>
-      Promise.all([
-        database.db
-          .select()
-          .from(financeTransactions)
-          .where(eq(financeTransactions.userId, ownerId)),
-        database.db
-          .select()
-          .from(financeTransactionAllocations)
-          .where(eq(financeTransactionAllocations.userId, ownerId)),
-        database.db
-          .select()
-          .from(financeReimbursements)
-          .where(eq(financeReimbursements.userId, ownerId)),
-        database.db
-          .select()
-          .from(financeCategoryRules)
-          .where(eq(financeCategoryRules.userId, ownerId)),
-        database.db.select().from(financeReviewCases).where(eq(financeReviewCases.userId, ownerId)),
-        database.db.select().from(financeAlerts).where(eq(financeAlerts.userId, ownerId)),
-        database.db.select().from(financeProfiles).where(eq(financeProfiles.userId, ownerId)),
-        database.db.select().from(financeBudgetPlans).where(eq(financeBudgetPlans.userId, ownerId)),
+        ),
+      );
+      const ambiguousTransactions = await Promise.all(
+        ["CVS", "Amazon Marketplace", "Broad Everyday Store", "Mixed Diversity Merchant"].map(
+          (merchant, index) =>
+            finances.createTransaction(
+              {
+                accountId: account.id,
+                amount: 200 + index,
+                category: null,
+                categoryConfidence: null,
+                date: "2026-08-14",
+                direction: "expense",
+                merchant,
+                notes: null,
+              },
+              context,
+            ),
+        ),
+      );
+      const reimbursement = await finances.createTransaction(
+        {
+          accountId: account.id,
+          amount: 300,
+          category: null,
+          categoryConfidence: null,
+          date: "2026-08-14",
+          direction: "expense",
+          merchant: "Shared Trip Expense",
+          notes: null,
+        },
+        context,
+      );
+      const possibleTransfer = await finances.createTransaction(
+        {
+          accountId: account.id,
+          amount: 400,
+          category: null,
+          categoryConfidence: null,
+          date: "2026-08-14",
+          direction: "expense",
+          merchant: "Account Movement",
+          notes: null,
+        },
+        context,
+      );
+      const allTransactionIds = [
+        ...preparedTransactions.map((item) => item.id),
+        ...ambiguousTransactions.map((item) => item.id),
+        reimbursement.id,
+        possibleTransfer.id,
+      ];
+      await database.db
+        .update(financeTransactions)
+        .set({
+          category: null,
+          categoryConfidence: null,
+          categoryDecidedAt: null,
+          categoryId: null,
+          categorySource: null,
+          needsReview: true,
+          pending: false,
+        })
+        .where(inArray(financeTransactions.id, allTransactionIds));
+      await database.db
+        .update(financeTransactions)
+        .set({ reconciliationStatus: "candidate" })
+        .where(eq(financeTransactions.id, possibleTransfer.id));
+      await database.db.insert(financeCategoryRules).values(
+        Array.from({ length: 41 }, (_, index) => ({
+          category: "Groceries",
+          merchantNormalized: `whole foods ${index + 1}`,
+          userId: ownerId,
+        })),
+      );
+      await database.db.insert(financeReviewCases).values([
+        {
+          rationale: "This expense may be reimbursed by a travel companion.",
+          reason: "possible_reimbursement",
+          transactionId: reimbursement.id,
+          userId: ownerId,
+        },
+        {
+          rationale: "This movement may be an internal transfer.",
+          reason: "possible_transfer",
+          transactionId: possibleTransfer.id,
+          userId: ownerId,
+        },
       ]);
-    const before = await snapshot();
-    const financeStatus = createFinanceStatusService({
-      assistant: {} as never,
-      db: database.db,
-      finances,
-      goals: {} as never,
-      maintenance: workspace,
-      now: () => now,
-    });
-    const service = createFinanceMaintenanceService({
-      ...requiredServices(),
-      finances,
-      maintenance: workspace,
-      now: () => now,
-      status: financeStatus,
-    });
-    let run: Awaited<ReturnType<typeof service.startOrResume>>;
-    if (mode === "legacy routine") {
-      const connectionId = crypto.randomUUID();
-      const [token] = await database.db
-        .insert(accessTokens)
-        .values({
-          userId: ownerId,
-          name: "Recovery routine",
-          tokenHash: crypto.randomUUID(),
-          authorizationConnectionId: connectionId,
-          scopes: ["finances:maintain"],
-        })
-        .returning();
-      if (!token) throw new Error("Missing routine token");
-      const hosts = createAutomationHostService({
+      const productionProposals = await finances.proposeOutstandingCategorizations(ownerId, {
+        type: "all_outstanding",
+      });
+      expect(productionProposals.items.filter((item) => item.meetsPolicyThreshold)).toHaveLength(
+        41,
+      );
+      const snapshot = async () =>
+        Promise.all([
+          database.db
+            .select()
+            .from(financeTransactions)
+            .where(eq(financeTransactions.userId, ownerId)),
+          database.db
+            .select()
+            .from(financeTransactionAllocations)
+            .where(eq(financeTransactionAllocations.userId, ownerId)),
+          database.db
+            .select()
+            .from(financeReimbursements)
+            .where(eq(financeReimbursements.userId, ownerId)),
+          database.db
+            .select()
+            .from(financeCategoryRules)
+            .where(eq(financeCategoryRules.userId, ownerId)),
+          database.db
+            .select()
+            .from(financeReviewCases)
+            .where(eq(financeReviewCases.userId, ownerId)),
+          database.db.select().from(financeAlerts).where(eq(financeAlerts.userId, ownerId)),
+          database.db.select().from(financeProfiles).where(eq(financeProfiles.userId, ownerId)),
+          database.db
+            .select()
+            .from(financeBudgetPlans)
+            .where(eq(financeBudgetPlans.userId, ownerId)),
+        ]);
+      const before = await snapshot();
+      const financeStatus = createFinanceStatusService({
+        assistant: {} as never,
         db: database.db,
+        finances,
+        goals: {} as never,
+        maintenance: workspace,
         now: () => now,
-        encryptionKey: Buffer.alloc(32, 7).toString("base64"),
       });
-      const schedule = await hosts.create(context.principal, {
-        tenantAuthorizationConnectionId: connectionId,
-        label: "Recovery routine",
-        requestedScopes: ["finances:maintain"],
-        hostSurface: "claude_code_routine",
-        trigger: { type: "event", expectedMaximumLatencyMinutes: 15 },
-      });
-      await hosts.bind(context.principal, schedule.schedule.id, {
-        expectedVersion: 1,
-        expectedState: "setup_pending",
-        hostSurface: "claude_code_routine",
-        hostAutomationId: "trig_01ABCDEFGHJKLMNOPQRSTUVW",
-      });
-      const [legacyRun] = await database.db
-        .insert(workspaceMaintenanceRuns)
-        .values({
-          userId: ownerId,
-          domain: "finances",
-          scope: { type: "all_outstanding" },
-          status: "blocked",
-          rulebookVersion: "legacy-v1",
-          checkpoint: { completedStep: "preflight" },
-          settledResult: {
-            verification: { state: "blocked", freshness: "partial" },
-            questions: { total: 10, created: 0 },
-          },
-        })
-        .returning();
-      if (!legacyRun) throw new Error("Missing legacy run");
-      await database.db.insert(workspaceMaintenanceSteps).values({
-        runId: legacyRun.id,
-        stepName: "preflight",
-        status: "completed",
-        attemptClaimId: crypto.randomUUID(),
-        idempotencyKey: "legacy:preflight",
-        safeResult: { freshness: "partial" },
-      });
-      // Simulate a scheduler yield after durable acceptance. The returned resume action must
-      // drive the real candidate engine, including synchronize and candidate preparation.
-      const dispatchRun = vi.fn(service.dispatchRun).mockResolvedValueOnce(null);
-      const intents = createFinanceMaintenanceIntentService({
-        db: database.db,
+      const service = createFinanceMaintenanceService({
+        ...requiredServices(),
+        finances,
+        maintenance: workspace,
         now: () => now,
         status: financeStatus,
-        maintenance: { ...service, dispatchRun },
-        recoverHandoff: async () => null,
       });
-      const principal = {
-        userId: ownerId,
-        actorId: token.id,
-        actorType: "agent" as const,
-        authorizationConnectionId: connectionId,
-        scopes: new Set(["finances:maintain" as const]),
-      };
-      const started = await intents.maintainFinances(
-        {
-          operation: "start",
+      let run: Awaited<ReturnType<typeof service.startOrResume>>;
+      if (mode === "legacy routine") {
+        const connectionId = crypto.randomUUID();
+        const [token] = await database.db
+          .insert(accessTokens)
+          .values({
+            userId: ownerId,
+            name: "Recovery routine",
+            tokenHash: crypto.randomUUID(),
+            authorizationConnectionId: connectionId,
+            scopes: ["finances:maintain"],
+          })
+          .returning();
+        if (!token) throw new Error("Missing routine token");
+        const hosts = createAutomationHostService({
+          db: database.db,
+          now: () => now,
+          encryptionKey: Buffer.alloc(32, 7).toString("base64"),
+        });
+        const schedule = await hosts.create(context.principal, {
+          tenantAuthorizationConnectionId: connectionId,
+          label: "Recovery routine",
+          requestedScopes: ["finances:maintain"],
+          hostSurface: "claude_code_routine",
+          trigger: { type: "event", expectedMaximumLatencyMinutes: 15 },
+        });
+        await hosts.bind(context.principal, schedule.schedule.id, {
+          expectedVersion: 1,
+          expectedState: "setup_pending",
+          hostSurface: "claude_code_routine",
+          hostAutomationId: "trig_01ABCDEFGHJKLMNOPQRSTUVW",
+        });
+        const [legacyRun] = await database.db
+          .insert(workspaceMaintenanceRuns)
+          .values({
+            userId: ownerId,
+            domain: "finances",
+            scope: { type: "all_outstanding" },
+            status: "blocked",
+            rulebookVersion: "legacy-v1",
+            checkpoint: { completedStep: "preflight" },
+            settledResult: {
+              verification: { state: "blocked", freshness: "partial" },
+              questions: { total: 10, created: 0 },
+            },
+          })
+          .returning();
+        if (!legacyRun) throw new Error("Missing legacy run");
+        await database.db.insert(workspaceMaintenanceSteps).values({
+          runId: legacyRun.id,
+          stepName: "preflight",
+          status: "completed",
+          attemptClaimId: crypto.randomUUID(),
+          idempotencyKey: "legacy:preflight",
+          safeResult: { freshness: "partial" },
+        });
+        // Simulate a scheduler yield after durable acceptance. The returned resume action must
+        // drive the real candidate engine, including synchronize and candidate preparation.
+        const dispatchRun = vi.fn(service.dispatchRun).mockResolvedValueOnce(null);
+        const intents = createFinanceMaintenanceIntentService({
+          db: database.db,
+          now: () => now,
+          status: financeStatus,
+          maintenance: { ...service, dispatchRun },
+          recoverHandoff: async () => null,
+        });
+        const principal = {
+          userId: ownerId,
+          actorId: token.id,
+          actorType: "agent" as const,
+          authorizationConnectionId: connectionId,
+          scopes: new Set(["finances:maintain" as const]),
+        };
+        const started = await intents.maintainFinances(
+          {
+            operation: "start",
+            automationScheduleId: schedule.schedule.id,
+            scope: { type: "all_outstanding" },
+          },
+          principal,
+        );
+        expect(started).toMatchObject({
+          nextAction: {
+            tool: "maintain_finances",
+            arguments: { operation: "resume", runId: legacyRun.id },
+          },
+        });
+        const resumed = await intents.maintainFinances(
+          started.nextAction?.arguments as { operation: "resume"; runId: string },
+          principal,
+        );
+        expect(resumed.data.run).toMatchObject({
+          id: legacyRun.id,
+          status: "awaiting_agent_challenge",
+        });
+        expect(
+          await database.db.query.workspaceMaintenanceRuns.findFirst({
+            where: eq(workspaceMaintenanceRuns.id, legacyRun.id),
+          }),
+        ).toMatchObject({
           automationScheduleId: schedule.schedule.id,
-          scope: { type: "all_outstanding" },
-        },
-        principal,
-      );
-      expect(started).toMatchObject({
-        nextAction: {
-          tool: "maintain_finances",
-          arguments: { operation: "resume", runId: legacyRun.id },
-        },
-      });
-      const resumed = await intents.maintainFinances(
-        started.nextAction?.arguments as { operation: "resume"; runId: string },
-        principal,
-      );
-      expect(resumed.data.run).toMatchObject({
-        id: legacyRun.id,
+          authorizationConnectionId: connectionId,
+        });
+        if (!resumed.data.run) throw new Error("Missing resumed run");
+        run = resumed.data.run;
+      } else {
+        run = await service.startOrResume(ownerId, { type: "all_outstanding" });
+        await service.dispatchRun(run.id);
+      }
+      await expect(service.getRun(ownerId, run.id)).resolves.toMatchObject({
+        checkpoint: { phase: "challenge" },
         status: "awaiting_agent_challenge",
       });
-      expect(
-        await database.db.query.workspaceMaintenanceRuns.findFirst({
-          where: eq(workspaceMaintenanceRuns.id, legacyRun.id),
-        }),
-      ).toMatchObject({
-        automationScheduleId: schedule.schedule.id,
-        authorizationConnectionId: connectionId,
-      });
-      if (!resumed.data.run) throw new Error("Missing resumed run");
-      run = resumed.data.run;
-    } else {
-      run = await service.startOrResume(ownerId, { type: "all_outstanding" });
-      await service.dispatchRun(run.id);
-    }
-    await expect(service.getRun(ownerId, run.id)).resolves.toMatchObject({
-      checkpoint: { phase: "challenge" },
-      status: "awaiting_agent_challenge",
-    });
-    await expect(service.dispatchDue(5)).resolves.toMatchObject({ attempted: 0, claimed: 0 });
-    const [candidate] = await database.db
-      .select()
-      .from(financeMaintenanceCandidates)
-      .where(eq(financeMaintenanceCandidates.runId, run.id));
-    if (!candidate) throw new Error("The real 47-item candidate was not saved.");
-    const candidateItems = await database.db
-      .select()
-      .from(financeMaintenanceCandidateItems)
-      .where(eq(financeMaintenanceCandidateItems.candidateId, candidate.id))
-      .orderBy(financeMaintenanceCandidateItems.ordinal);
-    expect(candidateItems).toHaveLength(47);
-    expect(candidateItems.map((item) => item.ordinal)).toEqual(
-      Array.from({ length: 47 }, (_, index) => index),
-    );
-    const firstCandidatePage = await finances.listMaintenanceCandidateItems(
-      ownerId,
-      candidate.id,
-      undefined,
-      25,
-    );
-    expect(firstCandidatePage.items.map((item) => item.ordinal)).toEqual(
-      Array.from({ length: 25 }, (_, index) => index),
-    );
-    expect(firstCandidatePage.items[0]).not.toHaveProperty("privatePayload");
-    const secondCandidatePage = await finances.listMaintenanceCandidateItems(
-      ownerId,
-      candidate.id,
-      firstCandidatePage.nextCursor ?? undefined,
-      25,
-    );
-    expect(secondCandidatePage.items.map((item) => item.ordinal)).toEqual(
-      Array.from({ length: 22 }, (_, index) => index + 25),
-    );
-    expect(secondCandidatePage.nextCursor).toBeNull();
-    expect(candidateItems.filter((item) => item.disposition === "prepared")).toHaveLength(41);
-    expect(candidateItems.filter((item) => item.disposition === "question")).toHaveLength(6);
-    const questionPayloads = candidateItems
-      .filter((item) => item.disposition === "question")
-      .map((item) => item.privatePayload as { underlyingAction: string; why: string });
-    expect(questionPayloads.map((item) => item.underlyingAction).sort()).toEqual([
-      "categorization",
-      "categorization",
-      "categorization",
-      "categorization",
-      "reimbursement",
-      "transaction",
-    ]);
-    expect(questionPayloads.map((item) => item.why)).toEqual(
-      expect.arrayContaining([
-        "This expense may be reimbursed by a travel companion.",
-        "This movement may be an internal transfer.",
-      ]),
-    );
-    expect(candidateItems.every((item) => item.sourceRefs.length === 1)).toBe(true);
-    expect(await snapshot()).toEqual(before);
-    const fingerprints = candidateItems.map((item) => item.fingerprint);
-    const retry = await service.startOrResume(ownerId, { type: "all_outstanding" });
-    expect(retry.id).toBe(run.id);
-    await service.dispatchRun(retry.id);
-    await expect(
-      database.db
-        .select({ fingerprint: financeMaintenanceCandidateItems.fingerprint })
+      await expect(service.dispatchDue(5)).resolves.toMatchObject({ attempted: 0, claimed: 0 });
+      const [candidate] = await database.db
+        .select()
+        .from(financeMaintenanceCandidates)
+        .where(eq(financeMaintenanceCandidates.runId, run.id));
+      if (!candidate) throw new Error("The real 47-item candidate was not saved.");
+      const candidateItems = await database.db
+        .select()
         .from(financeMaintenanceCandidateItems)
         .where(eq(financeMaintenanceCandidateItems.candidateId, candidate.id))
-        .orderBy(financeMaintenanceCandidateItems.ordinal),
-    ).resolves.toEqual(fingerprints.map((fingerprint) => ({ fingerprint })));
-  }, 20_000);
+        .orderBy(financeMaintenanceCandidateItems.ordinal);
+      expect(candidateItems).toHaveLength(47);
+      expect(candidateItems.map((item) => item.ordinal)).toEqual(
+        Array.from({ length: 47 }, (_, index) => index),
+      );
+      const firstCandidatePage = await finances.listMaintenanceCandidateItems(
+        ownerId,
+        candidate.id,
+        undefined,
+        25,
+      );
+      expect(firstCandidatePage.items.map((item) => item.ordinal)).toEqual(
+        Array.from({ length: 25 }, (_, index) => index),
+      );
+      expect(firstCandidatePage.items[0]).not.toHaveProperty("privatePayload");
+      const secondCandidatePage = await finances.listMaintenanceCandidateItems(
+        ownerId,
+        candidate.id,
+        firstCandidatePage.nextCursor ?? undefined,
+        25,
+      );
+      expect(secondCandidatePage.items.map((item) => item.ordinal)).toEqual(
+        Array.from({ length: 22 }, (_, index) => index + 25),
+      );
+      expect(secondCandidatePage.nextCursor).toBeNull();
+      expect(candidateItems.filter((item) => item.disposition === "prepared")).toHaveLength(41);
+      expect(candidateItems.filter((item) => item.disposition === "question")).toHaveLength(6);
+      const questionPayloads = candidateItems
+        .filter((item) => item.disposition === "question")
+        .map((item) => item.privatePayload as { underlyingAction: string; why: string });
+      expect(questionPayloads.map((item) => item.underlyingAction).sort()).toEqual([
+        "categorization",
+        "categorization",
+        "categorization",
+        "categorization",
+        "reimbursement",
+        "transaction",
+      ]);
+      expect(questionPayloads.map((item) => item.why)).toEqual(
+        expect.arrayContaining([
+          "This expense may be reimbursed by a travel companion.",
+          "This movement may be an internal transfer.",
+        ]),
+      );
+      expect(candidateItems.every((item) => item.sourceRefs.length === 1)).toBe(true);
+      expect(await snapshot()).toEqual(before);
+      const fingerprints = candidateItems.map((item) => item.fingerprint);
+      const retry = await service.startOrResume(ownerId, { type: "all_outstanding" });
+      expect(retry.id).toBe(run.id);
+      await service.dispatchRun(retry.id);
+      await expect(
+        database.db
+          .select({ fingerprint: financeMaintenanceCandidateItems.fingerprint })
+          .from(financeMaintenanceCandidateItems)
+          .where(eq(financeMaintenanceCandidateItems.candidateId, candidate.id))
+          .orderBy(financeMaintenanceCandidateItems.ordinal),
+      ).resolves.toEqual(fingerprints.map((fingerprint) => ({ fingerprint })));
+    },
+    20_000,
+  );
 
   it("durably appends three candidate pages and replays or supersedes a crashed page safely", async () => {
     const ownerId = await createUser("Paged Finance candidate");
@@ -2195,7 +2224,7 @@ describe.sequential("Finance maintenance service", () => {
       settledResult: {
         code: "finance_position_evidence_unavailable",
         position: {
-          facts: { committed: { quality: "unavailable", reasons: ["missing_commitments"] } },
+          facts: { committed: { quality: "unavailable", reasons: ["source_unavailable"] } },
           scope: { accountIds: [], from: "2026-08-10", through: "2026-08-12" },
         },
       },
@@ -2218,6 +2247,189 @@ describe.sequential("Finance maintenance service", () => {
     });
     expect(deps.position.readPosition).toHaveBeenCalledTimes(2);
     expect(deps.challenge.prepare).toHaveBeenCalledTimes(1);
+  });
+
+  async function completeQuestionRun(
+    service: ReturnType<typeof createFinanceMaintenanceService>,
+    workspace: ReturnType<typeof createWorkspaceMaintenanceService>,
+    runId: string,
+  ) {
+    await expect(service.dispatchRun(runId)).resolves.toMatchObject({
+      status: "awaiting_agent_challenge",
+    });
+    await resumeAfterChallenge(workspace, runId);
+    await expect(service.dispatchRun(runId)).resolves.toMatchObject({
+      checkpoint: { phase: "health_refresh" },
+      status: "queued",
+    });
+    return service.dispatchRun(runId);
+  }
+
+  function personFactDeps() {
+    const deps = requiredServices();
+    deps.challenge.resolve.mockImplementation(async () => ({
+      candidateId: crypto.randomUUID(),
+      candidateRevision: `sha256:${"b".repeat(64)}`,
+      questions: 1,
+    }));
+    return deps;
+  }
+
+  async function openPersonFactQuestions(ownerId: string) {
+    return database.db
+      .select()
+      .from(attentionItems)
+      .where(
+        and(
+          eq(attentionItems.userId, ownerId),
+          eq(attentionItems.relatedEntityType, "finance_person_fact"),
+          eq(attentionItems.status, "open"),
+        ),
+      )
+      .orderBy(attentionItems.title);
+  }
+
+  it("finishes upkeep with questions when owner-only facts are missing, asking once across runs", async () => {
+    const ownerId = await createUser("Missing owner facts");
+    const workspace = createWorkspaceMaintenanceService({ db: database.db, now: () => now });
+    const deps = personFactDeps();
+    const readMissingPersonFacts = vi.fn(async () => [
+      "commitments" as const,
+      "protection_policy" as const,
+    ]);
+    const refreshed = vi.fn(async () => ({ refreshed: true }));
+    const service = createFinanceMaintenanceService({
+      ...deps,
+      finances: operations({
+        projectMaintenanceCandidateQuestionsForUser: async () => ({ created: 0, total: 0 }),
+        refreshCashflowForUser: refreshed,
+      }),
+      maintenance: workspace,
+      now: () => now,
+      personFactQuestions: createFinancePersonFactQuestions({ db: database.db, now: () => now }),
+      position: { ...deps.position, readMissingPersonFacts },
+      status: { getFinanceStatus: async () => status() },
+    });
+
+    const first = await service.startOrResume(ownerId, { type: "all_outstanding" });
+    const settled = await completeQuestionRun(service, workspace, first.id);
+    expect(settled).toMatchObject({
+      status: "completed_with_questions",
+      settledResult: {
+        code: "needs_person_facts",
+        recovery: "needs_person_facts",
+        missingFacts: ["commitments", "protection_policy"],
+        health: { applicability: "applied", refreshed: true },
+      },
+    });
+    expect(JSON.stringify(settled?.settledResult)).not.toContain("superseded_blockers_cleared");
+    // Preflight knew the facts were missing: no position read, budget or period review ran,
+    // while synchronization, preparation, the challenge and the health refresh still did.
+    expect(readMissingPersonFacts).toHaveBeenCalledTimes(1);
+    expect(deps.position.readPosition).not.toHaveBeenCalled();
+    expect(deps.budget.evaluateMaintenance).not.toHaveBeenCalled();
+    expect(deps.periodReviews.createForRun).not.toHaveBeenCalled();
+    expect(deps.challenge.prepare).toHaveBeenCalledTimes(1);
+    expect(refreshed).toHaveBeenCalledTimes(1);
+    const steps = await workspace.listStepRecords(first.id);
+    expect(steps.find((record) => record.step === "preflight")?.result).toMatchObject({
+      personFacts: { missing: ["commitments", "protection_policy"] },
+    });
+    expect(steps.find((record) => record.step === "budget_and_health_projection")).toMatchObject({
+      result: { skipped: "needs_person_facts" },
+      status: "completed",
+    });
+    expect(steps.find((record) => record.step === "period_review")?.result).toEqual({
+      missingFacts: ["commitments", "protection_policy"],
+      skipped: "needs_person_facts",
+    });
+    const asked = await openPersonFactQuestions(ownerId);
+    expect(asked.map((item) => item.source?.remoteId).sort()).toEqual([
+      "finance_person_fact:commitments",
+      "finance_person_fact:protection_policy",
+    ]);
+    expect(asked.every((item) => item.domain === "finances" && item.kind === "follow_up")).toBe(
+      true,
+    );
+    expect(asked.map((item) => item.title).join(" ")).not.toMatch(/Nohmi/);
+
+    // The next scheduled pass reuses the same open questions instead of adding more.
+    const second = await service.startOrResume(ownerId, { type: "all_outstanding" });
+    expect(second.id).not.toBe(first.id);
+    await expect(completeQuestionRun(service, workspace, second.id)).resolves.toMatchObject({
+      status: "completed_with_questions",
+      settledResult: { recovery: "needs_person_facts" },
+    });
+    const reasked = await openPersonFactQuestions(ownerId);
+    expect(reasked.map((item) => item.id).sort()).toEqual(asked.map((item) => item.id).sort());
+    expect(
+      (await workspace.listStepRecords(second.id)).find((record) => record.step === "preflight")
+        ?.result,
+    ).toMatchObject({
+      personFacts: { questionIds: expect.arrayContaining(asked.map((item) => item.id)) },
+    });
+
+    // Once the person supplies the facts, upkeep resolves the questions and reads the position.
+    readMissingPersonFacts.mockResolvedValue([]);
+    const third = await service.startOrResume(ownerId, { type: "all_outstanding" });
+    await expect(service.dispatchRun(third.id)).resolves.toMatchObject({
+      status: "awaiting_agent_challenge",
+    });
+    expect(await openPersonFactQuestions(ownerId)).toEqual([]);
+    expect(deps.position.readPosition).toHaveBeenCalledTimes(1);
+    expect(deps.budget.evaluateMaintenance).toHaveBeenCalledTimes(1);
+  });
+
+  it("degrades to questions when the projection finds only owner-only facts missing", async () => {
+    const ownerId = await createUser("Projection owner facts");
+    const workspace = createWorkspaceMaintenanceService({ db: database.db, now: () => now });
+    const deps = personFactDeps();
+    deps.position.readPosition.mockImplementation(async (_userId, scope) =>
+      personFactGapEvidence({ ...scope, accountIds: scope.accountIds ?? [] }),
+    );
+    const service = createFinanceMaintenanceService({
+      ...deps,
+      finances: operations({
+        projectMaintenanceCandidateQuestionsForUser: async () => ({ created: 0, total: 0 }),
+      }),
+      maintenance: workspace,
+      now: () => now,
+      status: { getFinanceStatus: async () => status() },
+    });
+    const run = await service.startOrResume(ownerId, { type: "all_outstanding" });
+    await expect(completeQuestionRun(service, workspace, run.id)).resolves.toMatchObject({
+      status: "completed_with_questions",
+      settledResult: {
+        code: "needs_person_facts",
+        missingFacts: ["commitments", "protection_policy"],
+      },
+    });
+    expect(deps.position.readPosition).toHaveBeenCalledTimes(1);
+    expect(deps.budget.evaluateMaintenance).not.toHaveBeenCalled();
+    expect(deps.periodReviews.createForRun).not.toHaveBeenCalled();
+  });
+
+  it("keeps genuinely unavailable evidence blocked even when owner-only facts are also missing", async () => {
+    const ownerId = await createUser("Broken evidence and owner facts");
+    const workspace = createWorkspaceMaintenanceService({ db: database.db, now: () => now });
+    const deps = personFactDeps();
+    deps.position.readPosition.mockImplementation(async (_userId, scope) => ({
+      ...personFactGapEvidence({ ...scope, accountIds: scope.accountIds ?? [] }),
+      cash: positionFact("unavailable", ["source_unavailable"]),
+    }));
+    const service = createFinanceMaintenanceService({
+      ...deps,
+      finances: operations(),
+      maintenance: workspace,
+      now: () => now,
+      status: { getFinanceStatus: async () => status() },
+    });
+    const run = await service.startOrResume(ownerId, { type: "all_outstanding" });
+    await expect(service.dispatchRun(run.id)).resolves.toMatchObject({
+      status: "blocked",
+      settledResult: { code: "finance_position_evidence_unavailable" },
+    });
+    expect(deps.challenge.prepare).not.toHaveBeenCalled();
   });
 
   it("restarts canonical budget evaluation after an unavailable dependency recovers", async () => {
@@ -2322,125 +2534,126 @@ describe.sequential("Finance maintenance service", () => {
       through: "2026-08-31",
       unavailable: ["committed" as const],
     },
-  ])("blocks verification when canonical position $changedPart after challenge", async ({
-    code,
-    revision,
-    through,
-    unavailable,
-  }) => {
-    const ownerId = await createUser("Changed canonical position identity");
-    const workspace = createWorkspaceMaintenanceService({ db: database.db, now: () => now });
-    const deps = requiredServices();
-    deps.challenge.resolve.mockResolvedValue({
-      candidateId: crypto.randomUUID(),
-      candidateRevision: `sha256:${"b".repeat(64)}`,
-      questions: 1,
-    });
-    let positionReads = 0;
-    deps.position.readPosition.mockImplementation(async (_userId, scope) => {
-      positionReads += 1;
-      const evidence = positionEvidence(
-        { ...scope, accountIds: scope.accountIds ?? [] },
-        positionReads === 1 ? [] : unavailable,
-      );
-      return {
-        ...evidence,
-        revision: `sha256:${(positionReads === 1 ? "e" : revision).repeat(64)}`,
-        scope: positionReads === 1 ? evidence.scope : { ...evidence.scope, through },
-      };
-    });
-    const service = createFinanceMaintenanceService({
-      ...deps,
-      finances: operations({
-        projectMaintenanceCandidateQuestionsForUser: async () => ({ created: 1, total: 1 }),
-      }),
-      maintenance: workspace,
-      now: () => now,
-      status: { getFinanceStatus: async () => status() },
-    });
+  ])(
+    "blocks verification when canonical position $changedPart after challenge",
+    async ({ code, revision, through, unavailable }) => {
+      const ownerId = await createUser("Changed canonical position identity");
+      const workspace = createWorkspaceMaintenanceService({ db: database.db, now: () => now });
+      const deps = requiredServices();
+      deps.challenge.resolve.mockResolvedValue({
+        candidateId: crypto.randomUUID(),
+        candidateRevision: `sha256:${"b".repeat(64)}`,
+        questions: 1,
+      });
+      let positionReads = 0;
+      deps.position.readPosition.mockImplementation(async (_userId, scope) => {
+        positionReads += 1;
+        const evidence = positionEvidence(
+          { ...scope, accountIds: scope.accountIds ?? [] },
+          positionReads === 1 ? [] : unavailable,
+        );
+        return {
+          ...evidence,
+          revision: `sha256:${(positionReads === 1 ? "e" : revision).repeat(64)}`,
+          scope: positionReads === 1 ? evidence.scope : { ...evidence.scope, through },
+        };
+      });
+      const service = createFinanceMaintenanceService({
+        ...deps,
+        finances: operations({
+          projectMaintenanceCandidateQuestionsForUser: async () => ({ created: 1, total: 1 }),
+        }),
+        maintenance: workspace,
+        now: () => now,
+        status: { getFinanceStatus: async () => status() },
+      });
 
-    const run = await service.startOrResume(ownerId, { type: "all_outstanding" });
-    await expect(service.dispatchRun(run.id)).resolves.toMatchObject({
-      status: "awaiting_agent_challenge",
-    });
-    await resumeAfterChallenge(workspace, run.id);
-    await expect(service.dispatchRun(run.id)).resolves.toMatchObject({
-      checkpoint: { phase: "health_refresh" },
-      status: "queued",
-    });
-    await expect(service.dispatchRun(run.id)).resolves.toMatchObject({
-      settledResult: {
-        code,
-        position: {
-          revision: `sha256:${revision.repeat(64)}`,
-          scope: { through },
+      const run = await service.startOrResume(ownerId, { type: "all_outstanding" });
+      await expect(service.dispatchRun(run.id)).resolves.toMatchObject({
+        status: "awaiting_agent_challenge",
+      });
+      await resumeAfterChallenge(workspace, run.id);
+      await expect(service.dispatchRun(run.id)).resolves.toMatchObject({
+        checkpoint: { phase: "health_refresh" },
+        status: "queued",
+      });
+      await expect(service.dispatchRun(run.id)).resolves.toMatchObject({
+        settledResult: {
+          code,
+          position: {
+            revision: `sha256:${revision.repeat(64)}`,
+            scope: { through },
+          },
         },
-      },
-      status: "blocked",
-    });
-    expect(deps.position.readPosition).toHaveBeenCalledTimes(2);
-    expect(deps.periodReviews.createForRun).not.toHaveBeenCalled();
-  });
+        status: "blocked",
+      });
+      expect(deps.position.readPosition).toHaveBeenCalledTimes(2);
+      expect(deps.periodReviews.createForRun).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([
     { driftAt: 2, code: "finance_budget_evaluation_changed" },
     { driftAt: 3, code: "finance_canonical_evidence_changed" },
-  ])("blocks when canonical budget identity changes at revalidation $driftAt", async ({
-    driftAt,
-    code,
-  }) => {
-    const ownerId = await createUser("Changed canonical budget identity");
-    const workspace = createWorkspaceMaintenanceService({ db: database.db, now: () => now });
-    const deps = requiredServices();
-    deps.challenge.resolve.mockResolvedValue({
-      candidateId: crypto.randomUUID(),
-      candidateRevision: `sha256:${"b".repeat(64)}`,
-      questions: 1,
-    });
-    let evaluations = 0;
-    const proposalId = crypto.randomUUID();
-    const policyId = crypto.randomUUID();
-    const planRevisionId = crypto.randomUUID();
-    deps.budget.evaluateMaintenance.mockImplementation(async (_userId, position) => {
-      evaluations += 1;
-      return {
-        positionRevision: position.revision,
-        state: "evaluated",
-        reasonCode: null,
-        evaluations: [
-          {
-            proposal: { id: proposalId, revision: evaluations >= driftAt ? "2" : "1" },
-            policy: { id: policyId, revision: "1" },
-            plan: { id: planRevisionId, revision: "1" },
-            outcome: "denied",
-            reasons: ["usage_unavailable"],
-            executionAvailable: false,
-            executionUnavailableReasons: ["authority_not_wired", "position_commit_fence_not_wired"],
-          },
-        ],
-      };
-    });
-    const service = createFinanceMaintenanceService({
-      ...deps,
-      finances: operations({
-        projectMaintenanceCandidateQuestionsForUser: async () => ({ created: 1, total: 1 }),
-      }),
-      maintenance: workspace,
-      now: () => now,
-      status: { getFinanceStatus: async () => status() },
-    });
-    const run = await service.startOrResume(ownerId, { type: "all_outstanding" });
-    await expect(service.dispatchRun(run.id)).resolves.toMatchObject({
-      status: "awaiting_agent_challenge",
-    });
-    await resumeAfterChallenge(workspace, run.id);
-    await expect(service.dispatchRun(run.id)).resolves.toMatchObject({ status: "queued" });
-    await expect(service.dispatchRun(run.id)).resolves.toMatchObject({
-      settledResult: { code },
-      status: "blocked",
-    });
-    expect(deps.periodReviews.createForRun).not.toHaveBeenCalled();
-  });
+  ])(
+    "blocks when canonical budget identity changes at revalidation $driftAt",
+    async ({ driftAt, code }) => {
+      const ownerId = await createUser("Changed canonical budget identity");
+      const workspace = createWorkspaceMaintenanceService({ db: database.db, now: () => now });
+      const deps = requiredServices();
+      deps.challenge.resolve.mockResolvedValue({
+        candidateId: crypto.randomUUID(),
+        candidateRevision: `sha256:${"b".repeat(64)}`,
+        questions: 1,
+      });
+      let evaluations = 0;
+      const proposalId = crypto.randomUUID();
+      const policyId = crypto.randomUUID();
+      const planRevisionId = crypto.randomUUID();
+      deps.budget.evaluateMaintenance.mockImplementation(async (_userId, position) => {
+        evaluations += 1;
+        return {
+          positionRevision: position.revision,
+          state: "evaluated",
+          reasonCode: null,
+          evaluations: [
+            {
+              proposal: { id: proposalId, revision: evaluations >= driftAt ? "2" : "1" },
+              policy: { id: policyId, revision: "1" },
+              plan: { id: planRevisionId, revision: "1" },
+              outcome: "denied",
+              reasons: ["usage_unavailable"],
+              executionAvailable: false,
+              executionUnavailableReasons: [
+                "authority_not_wired",
+                "position_commit_fence_not_wired",
+              ],
+            },
+          ],
+        };
+      });
+      const service = createFinanceMaintenanceService({
+        ...deps,
+        finances: operations({
+          projectMaintenanceCandidateQuestionsForUser: async () => ({ created: 1, total: 1 }),
+        }),
+        maintenance: workspace,
+        now: () => now,
+        status: { getFinanceStatus: async () => status() },
+      });
+      const run = await service.startOrResume(ownerId, { type: "all_outstanding" });
+      await expect(service.dispatchRun(run.id)).resolves.toMatchObject({
+        status: "awaiting_agent_challenge",
+      });
+      await resumeAfterChallenge(workspace, run.id);
+      await expect(service.dispatchRun(run.id)).resolves.toMatchObject({ status: "queued" });
+      await expect(service.dispatchRun(run.id)).resolves.toMatchObject({
+        settledResult: { code },
+        status: "blocked",
+      });
+      expect(deps.periodReviews.createForRun).not.toHaveBeenCalled();
+    },
+  );
 
   it("blocks unsupported target position scopes without widening the read", async () => {
     const ownerId = await createUser("Unsupported canonical position scope");
@@ -2554,8 +2767,13 @@ describe.sequential("Finance maintenance service", () => {
       return { id: crypto.randomUUID(), status: "completed_with_questions" };
     });
     const direct = vi.fn(async () => []);
+    // Forecast scoring is evidence: its failure must not fail the person's upkeep.
+    const recordAndScoreFinanceForecasts = vi.fn(async () => {
+      throw new Error("forecast scoring unavailable");
+    });
     const service = createFinanceMaintenanceService({
       ...deps,
+      forecasts: { recordAndScoreFinanceForecasts },
       finances: operations({
         applyApprovedRules: direct,
         applyApprovedOneOffs: direct,
@@ -2605,6 +2823,7 @@ describe.sequential("Finance maintenance service", () => {
       },
     });
     expect(order).toEqual(["health", "period_review"]);
+    expect(recordAndScoreFinanceForecasts).toHaveBeenCalledExactlyOnceWith(ownerId, now);
     expect(deps.actions.settleFinanceMaintenanceCandidate).not.toHaveBeenCalled();
     const completedSteps = await workspace.listStepRecords(run.id);
     expect(completedSteps).toEqual(

@@ -102,20 +102,20 @@ const show = (value: TaskWorkspaceItem, compact = false) =>
   );
 const indicator = () => screen.getByRole("checkbox").firstElementChild as HTMLElement;
 
-it.each([
-  "light",
-  "dark",
-] as const)("colors the %s row from the generated task-row roles", (scheme) => {
-  h.scheme = scheme;
-  const roles = taskRowColors[scheme];
-  show(item("task", { dueAt: "2020-01-01T12:00:00Z", notes: "Landlord portal" }));
-  expect(indicator().dataset.border).toBe(roles.statusOpen);
-  expect(screen.getByText(/^Overdue · /).dataset.color).toBe(roles.statusOverdue);
-  expect(screen.getByText("Landlord portal").dataset.color).toBe(roles.labelSecondary);
-  cleanup();
-  show(item("task", { lifecycle: "completed", completedAt: "2026-11-01T12:00:00Z" }));
-  expect(indicator().dataset.background).toBe(roles.statusCompleted);
-});
+it.each(["light", "dark"] as const)(
+  "colors the %s row from the generated task-row roles",
+  (scheme) => {
+    h.scheme = scheme;
+    const roles = taskRowColors[scheme];
+    show(item("task", { dueAt: "2020-01-01T12:00:00Z", notes: "Landlord portal" }));
+    expect(indicator().dataset.border).toBe(roles.statusOpen);
+    expect(screen.getByText(/^Overdue · /).dataset.color).toBe(roles.statusOverdue);
+    expect(screen.getByText("Landlord portal").dataset.color).toBe(roles.labelSecondary);
+    cleanup();
+    show(item("task", { lifecycle: "completed", completedAt: "2026-11-01T12:00:00Z" }));
+    expect(indicator().dataset.background).toBe(roles.statusCompleted);
+  },
+);
 
 it("names every status in text or accessibility state, never by color alone", () => {
   show(item("task"));

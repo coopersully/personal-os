@@ -14,12 +14,18 @@ const mocks = vi.hoisted(() => ({
     reload: vi.fn(),
   },
   error: vi.fn(),
+  openSync: vi.fn(),
 }));
+vi.mock("./use-finance-open-sync", () => ({ useFinanceOpenSync: mocks.openSync }));
 vi.mock("./use-finance-workspace-readiness", () => ({
   useFinanceWorkspaceReadiness: () => mocks.state,
 }));
 vi.mock("sonner", () => ({ toast: { error: mocks.error, loading: vi.fn(), dismiss: vi.fn() } }));
 afterEach(cleanup);
+it("asks for a Finance sync whenever the workspace is shown", () => {
+  show("/finances");
+  expect(mocks.openSync).toHaveBeenCalled();
+});
 beforeEach(() => {
   mocks.state.snapshot = undefined;
   mocks.state.readiness = undefined;
@@ -73,16 +79,13 @@ it("routes confirmed new owners to setup but preserves task-specific repairs", (
   show("/finances/spending?financeTask=correct");
   expect(screen.getByText("Setup route")).toBeTruthy();
 });
-it.each([
-  "accounts",
-  "chat",
-  "automations",
-  "review",
-  "activity",
-])("keeps %s repair/evidence reachable without access evidence", (section) => {
-  show(`/finances/${section}`);
-  expect(screen.getByText("Domain task")).toBeTruthy();
-});
+it.each(["accounts", "chat", "automations", "review", "activity"])(
+  "keeps %s repair/evidence reachable without access evidence",
+  (section) => {
+    show(`/finances/${section}`);
+    expect(screen.getByText("Domain task")).toBeTruthy();
+  },
+);
 it.each([
   { completedAt: "2026-10-18T00:00:00Z", existingAccess: false },
   { completedAt: null, existingAccess: true },

@@ -68,19 +68,19 @@ it.each([false, true])("keeps a legible material fallback with dark mode %s", (d
   expect((h.props.style as Record<string, unknown>[])[0]).not.toHaveProperty("backdropFilter");
   expect(screen.getByText("Control")).toBeVisible();
 });
-it.each([
-  true,
-  false,
-])("requires native confirmation before executing an action (destructive=%s)", (destructive) => {
-  h.platform.OS = "ios";
-  const accept = vi.fn();
-  confirm("Continue?", "Review this action.", accept, destructive);
-  expect(accept).not.toHaveBeenCalled();
-  const buttons = h.alert.mock.calls[0][2];
-  expect(buttons[0]).toEqual({ text: "Cancel", style: "cancel" });
-  expect(buttons[1].style).toBe(destructive ? "destructive" : "default");
-  buttons[1].onPress();
-  expect(accept).toHaveBeenCalledOnce();
-});
+it.each([true, false])(
+  "requires native confirmation before executing an action (destructive=%s)",
+  (destructive) => {
+    h.platform.OS = "ios";
+    const accept = vi.fn();
+    confirm("Continue?", "Review this action.", accept, destructive);
+    expect(accept).not.toHaveBeenCalled();
+    const buttons = h.alert.mock.calls[0][2];
+    expect(buttons[0]).toEqual({ text: "Cancel", style: "cancel" });
+    expect(buttons[1].style).toBe(destructive ? "destructive" : "default");
+    buttons[1].onPress();
+    expect(accept).toHaveBeenCalledOnce();
+  },
+);
 
 vi.mock("../features/auth/context", () => ({ useOptionalAuth: () => null }));

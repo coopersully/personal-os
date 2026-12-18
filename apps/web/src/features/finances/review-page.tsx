@@ -340,8 +340,8 @@ export function FinanceReviewHistory() {
             <ItemActions>
               <Badge variant="outline">{item.status}</Badge>
               <Button size="sm" variant="outline" onClick={() => setSelectedId(item.id)}>
-                View evidence
-                <span className="sr-only"> for {item.context?.merchant ?? item.reason}</span>
+                View evidence{" "}
+                <span className="sr-only">for {item.context?.merchant ?? item.reason}</span>
               </Button>
             </ItemActions>
           </Item>

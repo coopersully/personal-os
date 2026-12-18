@@ -330,31 +330,34 @@ describe("picker rows", () => {
   it.each([
     ["date", "Target date", "2026-11-09"],
     ["time", "Reminder time for the weekday morning ritual (optional)", "07:30"],
-  ] as const)("gives the %s planning picker the shared row, body and commands", (mode, label, value) => {
-    render(
-      <PlanningPicker
-        label={label}
-        value={value}
-        mode={mode}
-        timeZone="America/New_York"
-        optional
-        onChange={vi.fn()}
-      />,
-    );
-    const trigger = screen.getByRole("button", { name: new RegExp(`^${label.slice(0, 11)}`) });
-    expect(styleOf(trigger)).toMatchObject({ ...row, opacity: 1 });
-    fireEvent.click(trigger);
-    const body = screen.getByTestId(`native-${mode}-picker`).parentElement;
-    expect(styleOf(body)).toEqual(pickerBody);
-    const done = screen.getByRole("button", { name: "Done" });
-    expect(styleOf(done.parentElement)).toMatchObject({
-      ...trailingActions,
-      marginHorizontal: -12,
-    });
-    expect(
-      Array.from(done.parentElement?.children ?? []).map((child) => child.textContent),
-    ).toEqual([`Clear ${label.toLowerCase()}`, "Done"]);
-  });
+  ] as const)(
+    "gives the %s planning picker the shared row, body and commands",
+    (mode, label, value) => {
+      render(
+        <PlanningPicker
+          label={label}
+          value={value}
+          mode={mode}
+          timeZone="America/New_York"
+          optional
+          onChange={vi.fn()}
+        />,
+      );
+      const trigger = screen.getByRole("button", { name: new RegExp(`^${label.slice(0, 11)}`) });
+      expect(styleOf(trigger)).toMatchObject({ ...row, opacity: 1 });
+      fireEvent.click(trigger);
+      const body = screen.getByTestId(`native-${mode}-picker`).parentElement;
+      expect(styleOf(body)).toEqual(pickerBody);
+      const done = screen.getByRole("button", { name: "Done" });
+      expect(styleOf(done.parentElement)).toMatchObject({
+        ...trailingActions,
+        marginHorizontal: -12,
+      });
+      expect(
+        Array.from(done.parentElement?.children ?? []).map((child) => child.textContent),
+      ).toEqual([`Clear ${label.toLowerCase()}`, "Done"]);
+    },
+  );
   it("gives the task date field the same row, body and Clear/Done line", () => {
     const change = vi.fn();
     const view = render(<DateField label="Due" value={null} onChange={change} due />);

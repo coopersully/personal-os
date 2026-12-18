@@ -435,46 +435,44 @@ it("delivers content refresh errors through Sonner without showing empty date wi
   expect(screen.queryByText("Couldn’t refresh quick-access content.")).not.toBeInTheDocument();
 });
 
-it.each([
-  "tasks",
-  "reminders",
-  "finances",
-  "rituals",
-] as const)("isolates a %s failure while keeping other pet content usable", async (failed) => {
-  vi.mocked(invoke).mockImplementation(async (command) =>
-    command === "pet_snapshot"
-      ? {
-          ...fixture,
-          workspaces: ["tasks", "reminders", "finances"],
-          snapshot: {
-            ...fixture.snapshot,
-            reminders: [{ id: "reminder", title: "Take a break" }],
-            financeSummary: "Old summary",
-          },
-          content: { errors: { [failed]: true } },
-        }
-      : undefined,
-  );
-  mount();
-  await waitFor(() =>
-    expect(toast.error).toHaveBeenCalledWith(
-      `Couldn’t refresh pet ${failed}. They will retry automatically.`,
-      expect.anything(),
-    ),
-  );
-  expect(screen.queryByText(/Couldn’t refresh pet/)).not.toBeInTheDocument();
-  if (failed === "tasks")
-    expect(
-      screen.queryByRole("checkbox", { name: "Complete Review the draft" }),
-    ).not.toBeInTheDocument();
-  else expect(screen.getByRole("checkbox", { name: "Complete Review the draft" })).toBeEnabled();
-  if (failed === "reminders")
-    expect(
-      screen.queryByRole("checkbox", { name: "Complete Take a break" }),
-    ).not.toBeInTheDocument();
-  else expect(screen.getByRole("checkbox", { name: "Complete Take a break" })).toBeEnabled();
-  if (failed === "finances") expect(screen.queryByText("Old summary")).not.toBeInTheDocument();
-});
+it.each(["tasks", "reminders", "finances", "rituals"] as const)(
+  "isolates a %s failure while keeping other pet content usable",
+  async (failed) => {
+    vi.mocked(invoke).mockImplementation(async (command) =>
+      command === "pet_snapshot"
+        ? {
+            ...fixture,
+            workspaces: ["tasks", "reminders", "finances"],
+            snapshot: {
+              ...fixture.snapshot,
+              reminders: [{ id: "reminder", title: "Take a break" }],
+              financeSummary: "Old summary",
+            },
+            content: { errors: { [failed]: true } },
+          }
+        : undefined,
+    );
+    mount();
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        `Couldn’t refresh pet ${failed}. They will retry automatically.`,
+        expect.anything(),
+      ),
+    );
+    expect(screen.queryByText(/Couldn’t refresh pet/)).not.toBeInTheDocument();
+    if (failed === "tasks")
+      expect(
+        screen.queryByRole("checkbox", { name: "Complete Review the draft" }),
+      ).not.toBeInTheDocument();
+    else expect(screen.getByRole("checkbox", { name: "Complete Review the draft" })).toBeEnabled();
+    if (failed === "reminders")
+      expect(
+        screen.queryByRole("checkbox", { name: "Complete Take a break" }),
+      ).not.toBeInTheDocument();
+    else expect(screen.getByRole("checkbox", { name: "Complete Take a break" })).toBeEnabled();
+    if (failed === "finances") expect(screen.queryByText("Old summary")).not.toBeInTheDocument();
+  },
+);
 
 it("routes scoped task and reminder links and preserves grouping", async () => {
   const range = { label: "This week", timeZone: "UTC" };
@@ -535,32 +533,30 @@ it.each([
     reasons: ["stale_evidence"],
     expected: "Spending unavailable",
   },
-])("shows $quality finance evidence ($cents) without inventing totals", async ({
-  cents,
-  quality,
-  reasons,
-  expected,
-}) => {
-  vi.mocked(invoke).mockImplementation(async (command) =>
-    command === "pet_snapshot"
-      ? {
-          ...fixture,
-          workspaces: ["finances"],
-          content: {
-            finances: {
-              range: { label: "Today", timeZone: "UTC" },
-              facts: [{ currency: "USD", cents, quality, reasons }],
+])(
+  "shows $quality finance evidence ($cents) without inventing totals",
+  async ({ cents, quality, reasons, expected }) => {
+    vi.mocked(invoke).mockImplementation(async (command) =>
+      command === "pet_snapshot"
+        ? {
+            ...fixture,
+            workspaces: ["finances"],
+            content: {
+              finances: {
+                range: { label: "Today", timeZone: "UTC" },
+                facts: [{ currency: "USD", cents, quality, reasons }],
+              },
             },
-          },
-        }
-      : undefined,
-  );
-  mount();
-  expect(await screen.findByText(expected)).toBeInTheDocument();
-  expect(screen.queryByText("Qualified total")).not.toBeInTheDocument();
-  for (const reason of reasons)
-    expect(screen.getByText(new RegExp(reason.replaceAll("_", " ")))).toBeInTheDocument();
-});
+          }
+        : undefined,
+    );
+    mount();
+    expect(await screen.findByText(expected)).toBeInTheDocument();
+    expect(screen.queryByText("Qualified total")).not.toBeInTheDocument();
+    for (const reason of reasons)
+      expect(screen.getByText(new RegExp(reason.replaceAll("_", " ")))).toBeInTheDocument();
+  },
+);
 
 it("shows sign-in state for an empty native session", async () => {
   vi.mocked(invoke).mockImplementation(async (command) =>
@@ -811,7 +807,8 @@ it("uses calendar colors for shared timed and all-day cards in one scroll area",
   fireEvent.click(pin);
   await waitFor(() => expect(pin).toHaveAttribute("aria-pressed", "true"));
   expect(pin).toHaveAttribute("data-variant", "secondary");
-  expect(pin.querySelector('path[fill="currentColor"]')).not.toBeNull();
+  // The filled glyph paints with currentColor; the outline glyph strokes with fill="none".
+  expect(pin.querySelector('[fill="currentColor"]')).not.toBeNull();
 });
 
 it("dismisses calendar color errors when the calendar workspace is removed", async () => {

@@ -208,121 +208,128 @@ it("retains reset intent through read failure and repeated conflicts without res
   expect(screen.getByRole("button", { name: "Use global notification preferences" })).toBeEnabled();
 });
 
-it.each([
-  "reject",
-  "resolve",
-  "refresh",
-] as const)("fences deferred Finance reset %s completion across logout and A to B to A", async (phase) => {
-  mocks.getNotificationStatus.mockReset();
-  mocks.resetFinanceNotificationPreferences.mockReset();
-  const ownedStatus: NotificationStatus = {
-    ...status,
-    preferences: [{ scope: "finances", revision: 4, preferences: defaultNotificationPreferences }],
-  };
-  mocks.getNotificationStatus.mockResolvedValue(ownedStatus);
-  let refreshStarted = false;
-  let reject!: (error: Error) => void;
-  let resolve!: (data: unknown) => void;
-  mocks.resetFinanceNotificationPreferences.mockImplementation(
-    () =>
-      new Promise((done, fail) => {
-        resolve = done;
-        reject = fail;
-      }),
-  );
-  const cache = accountClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={cache}>
-      <FinanceNotificationPreferences />
-    </QueryClientProvider>,
-  );
-  await userEvent.click(
-    await screen.findByRole("button", { name: "Use global notification preferences" }),
-  );
-  await waitFor(() => expect(reject).toBeDefined());
-  if (phase === "refresh") {
-    await act(async () => reject(new Error("Offline")));
-    await screen.findByText(/Your change: Use global preferences/);
-    mocks.getNotificationStatus.mockImplementationOnce(
+it.each(["reject", "resolve", "refresh"] as const)(
+  "fences deferred Finance reset %s completion across logout and A to B to A",
+  async (phase) => {
+    mocks.getNotificationStatus.mockReset();
+    mocks.resetFinanceNotificationPreferences.mockReset();
+    const ownedStatus: NotificationStatus = {
+      ...status,
+      preferences: [
+        { scope: "finances", revision: 4, preferences: defaultNotificationPreferences },
+      ],
+    };
+    mocks.getNotificationStatus.mockResolvedValue(ownedStatus);
+    let refreshStarted = false;
+    let reject!: (error: Error) => void;
+    let resolve!: (data: unknown) => void;
+    mocks.resetFinanceNotificationPreferences.mockImplementation(
       () =>
-        new Promise((done) => {
+        new Promise((done, fail) => {
           resolve = done;
-          refreshStarted = true;
+          reject = fail;
         }),
     );
-    await userEvent.click(screen.getByRole("button", { name: "Refresh latest settings" }));
-    await waitFor(() => expect(refreshStarted).toBe(true));
-  }
-  act(() => {
-    cache.removeQueries({ queryKey: ["me"] });
-    cache.setQueryData(["me"], { id: "owner-b" });
-    cache.setQueryData(["me"], { id: "owner-a" });
-  });
-  await screen.findByRole("button", { name: "Use global notification preferences" });
-  await act(async () => {
-    if (phase === "reject") reject(new Error("Old failure"));
-    else resolve(phase === "refresh" ? status : { reset: true });
-  });
-  expect(screen.queryByText(/Your change: Use global preferences/)).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Reapply reviewed change" })).not.toBeInTheDocument();
-  expect(cache.getQueryData(["notification-status"])).toEqual(ownedStatus);
-  expect(mocks.resetFinanceNotificationPreferences).toHaveBeenCalledTimes(1);
-});
-
-it.each([
-  "uncertain",
-  "conflict",
-] as const)("reviews a remotely removed override after %s reset without resetting it twice", async (kind) => {
-  mocks.getNotificationStatus.mockReset();
-  mocks.resetFinanceNotificationPreferences.mockReset();
-  mocks.getNotificationStatus.mockResolvedValue({
-    ...status,
-    preferences: [{ scope: "finances", revision: 4, preferences: defaultNotificationPreferences }],
-  });
-  mocks.resetFinanceNotificationPreferences.mockRejectedValueOnce(
-    kind === "uncertain"
-      ? new Error("Response lost after reset")
-      : new ApiClientError({ status: 409, code: "conflict", message: "Changed elsewhere" }),
-  );
-  render(
-    <QueryClientProvider client={accountClient({ defaultOptions: { queries: { retry: false } } })}>
-      <FinanceNotificationPreferences />
-    </QueryClientProvider>,
-  );
-  await userEvent.click(
-    await screen.findByRole("button", { name: "Use global notification preferences" }),
-  );
-  expect(
-    await screen.findByText(
-      kind === "uncertain"
-        ? "The change may have been saved. Refresh checks the current values without writing."
-        : "Another editor changed these settings. Review the latest values before applying your change.",
-    ),
-  ).toBeVisible();
-  expect(mocks.resetFinanceNotificationPreferences).toHaveBeenLastCalledWith({
-    expectedRevision: 4,
-  });
-  expect(screen.getByRole("button", { name: "Reapply reviewed change" })).toBeDisabled();
-  mocks.getNotificationStatus.mockResolvedValue(status);
-  await userEvent.click(screen.getByRole("button", { name: "Refresh latest settings" }));
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Reapply reviewed change" })).toBeEnabled(),
-  );
-  expect(screen.getByText("Latest: Already using global preferences")).toBeVisible();
-  expect(mocks.resetFinanceNotificationPreferences).toHaveBeenCalledTimes(1);
-  await userEvent.click(
-    screen.getByRole("button", {
-      name: kind === "uncertain" ? "Reapply reviewed change" : "Use latest settings",
-    }),
-  );
-  await waitFor(() =>
+    const cache = accountClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={cache}>
+        <FinanceNotificationPreferences />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Use global notification preferences" }),
+    );
+    await waitFor(() => expect(reject).toBeDefined());
+    if (phase === "refresh") {
+      await act(async () => reject(new Error("Offline")));
+      await screen.findByText(/Your change: Use global preferences/);
+      mocks.getNotificationStatus.mockImplementationOnce(
+        () =>
+          new Promise((done) => {
+            resolve = done;
+            refreshStarted = true;
+          }),
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Refresh latest settings" }));
+      await waitFor(() => expect(refreshStarted).toBe(true));
+    }
+    act(() => {
+      cache.removeQueries({ queryKey: ["me"] });
+      cache.setQueryData(["me"], { id: "owner-b" });
+      cache.setQueryData(["me"], { id: "owner-a" });
+    });
+    await screen.findByRole("button", { name: "Use global notification preferences" });
+    await act(async () => {
+      if (phase === "reject") reject(new Error("Old failure"));
+      else resolve(phase === "refresh" ? status : { reset: true });
+    });
+    expect(screen.queryByText(/Your change: Use global preferences/)).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Refresh latest settings" }),
-    ).not.toBeInTheDocument(),
-  );
-  expect(mocks.resetFinanceNotificationPreferences).toHaveBeenCalledTimes(1);
-  expect(screen.getByText("Inherited from global preferences")).toBeVisible();
-});
+      screen.queryByRole("button", { name: "Reapply reviewed change" }),
+    ).not.toBeInTheDocument();
+    expect(cache.getQueryData(["notification-status"])).toEqual(ownedStatus);
+    expect(mocks.resetFinanceNotificationPreferences).toHaveBeenCalledTimes(1);
+  },
+);
+
+it.each(["uncertain", "conflict"] as const)(
+  "reviews a remotely removed override after %s reset without resetting it twice",
+  async (kind) => {
+    mocks.getNotificationStatus.mockReset();
+    mocks.resetFinanceNotificationPreferences.mockReset();
+    mocks.getNotificationStatus.mockResolvedValue({
+      ...status,
+      preferences: [
+        { scope: "finances", revision: 4, preferences: defaultNotificationPreferences },
+      ],
+    });
+    mocks.resetFinanceNotificationPreferences.mockRejectedValueOnce(
+      kind === "uncertain"
+        ? new Error("Response lost after reset")
+        : new ApiClientError({ status: 409, code: "conflict", message: "Changed elsewhere" }),
+    );
+    render(
+      <QueryClientProvider
+        client={accountClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <FinanceNotificationPreferences />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Use global notification preferences" }),
+    );
+    expect(
+      await screen.findByText(
+        kind === "uncertain"
+          ? "The change may have been saved. Refresh checks the current values without writing."
+          : "Another editor changed these settings. Review the latest values before applying your change.",
+      ),
+    ).toBeVisible();
+    expect(mocks.resetFinanceNotificationPreferences).toHaveBeenLastCalledWith({
+      expectedRevision: 4,
+    });
+    expect(screen.getByRole("button", { name: "Reapply reviewed change" })).toBeDisabled();
+    mocks.getNotificationStatus.mockResolvedValue(status);
+    await userEvent.click(screen.getByRole("button", { name: "Refresh latest settings" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Reapply reviewed change" })).toBeEnabled(),
+    );
+    expect(screen.getByText("Latest: Already using global preferences")).toBeVisible();
+    expect(mocks.resetFinanceNotificationPreferences).toHaveBeenCalledTimes(1);
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: kind === "uncertain" ? "Reapply reviewed change" : "Use latest settings",
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Refresh latest settings" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(mocks.resetFinanceNotificationPreferences).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Inherited from global preferences")).toBeVisible();
+  },
+);
 
 it("removes only the override and inherits persisted global preferences after a confirmed reset", async () => {
   mocks.getNotificationStatus.mockReset();
@@ -430,85 +437,93 @@ it("keeps the newest explicitly reviewed reset revision when refresh completions
   }
 });
 
-it.each([
-  "conflict",
-  "uncertain",
-] as const)("retains %s recovery while an exact reviewed replay is pending", async (outcome) => {
-  const initialError =
-    outcome === "conflict"
-      ? new ApiClientError({ status: 409, code: "conflict", message: "Changed" })
-      : new Error("Network interrupted");
-  const message =
-    outcome === "conflict"
-      ? "Another editor changed these settings. Review the latest values before applying your change."
-      : "The change may have been saved. Refresh checks the current values without writing.";
-  let rejectReplay!: (error: Error) => void;
+it.each(["conflict", "uncertain"] as const)(
+  "retains %s recovery while an exact reviewed replay is pending",
+  async (outcome) => {
+    const initialError =
+      outcome === "conflict"
+        ? new ApiClientError({ status: 409, code: "conflict", message: "Changed" })
+        : new Error("Network interrupted");
+    const message =
+      outcome === "conflict"
+        ? "Another editor changed these settings. Review the latest values before applying your change."
+        : "The change may have been saved. Refresh checks the current values without writing.";
+    let rejectReplay!: (error: Error) => void;
 
-  const saved = (revision: number) => ({
-    ...status,
-    preferences: [
-      { scope: "finances" as const, revision, preferences: defaultNotificationPreferences },
-    ],
-  });
-  mocks.getNotificationStatus.mockResolvedValue(saved(4));
-  const update = mocks.resetFinanceNotificationPreferences;
-  update.mockReset();
-  update.mockRejectedValueOnce(initialError).mockImplementationOnce(
-    () =>
-      new Promise((_resolve, reject) => {
-        rejectReplay = reject;
-      }),
-  );
-  render(
-    <QueryClientProvider
-      client={accountClient({
-        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-      })}
-    >
-      <FinanceNotificationPreferences />
-    </QueryClientProvider>,
-  );
-  await userEvent.click(
-    await screen.findByRole("button", { name: "Use global notification preferences" }),
-  );
+    const saved = (revision: number) => ({
+      ...status,
+      preferences: [
+        { scope: "finances" as const, revision, preferences: defaultNotificationPreferences },
+      ],
+    });
+    mocks.getNotificationStatus.mockResolvedValue(saved(4));
+    const update = mocks.resetFinanceNotificationPreferences;
+    update.mockReset();
+    update.mockRejectedValueOnce(initialError).mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectReplay = reject;
+        }),
+    );
+    render(
+      <QueryClientProvider
+        client={accountClient({
+          defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+        })}
+      >
+        <FinanceNotificationPreferences />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Use global notification preferences" }),
+    );
 
-  await screen.findByText(message);
-  let releaseRead!: (value: NotificationStatus) => void;
-  mocks.getNotificationStatus.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        releaseRead = resolve;
-      }),
-  );
-  await userEvent.click(screen.getByRole("button", { name: "Refresh latest settings" }));
-  await waitFor(() => expect(releaseRead).toBeTypeOf("function"));
-  expect(screen.getByText(message)).toBeInTheDocument();
-  for (const name of ["Refresh latest settings", "Use latest settings", "Reapply reviewed change"])
-    expect(screen.getByRole("button", { name })).toBeDisabled();
-  expect(update).toHaveBeenCalledTimes(1);
-  await act(async () => releaseRead(saved(6)));
+    await screen.findByText(message);
+    let releaseRead!: (value: NotificationStatus) => void;
+    mocks.getNotificationStatus.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseRead = resolve;
+        }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Refresh latest settings" }));
+    await waitFor(() => expect(releaseRead).toBeTypeOf("function"));
+    expect(screen.getByText(message)).toBeInTheDocument();
+    for (const name of [
+      "Refresh latest settings",
+      "Use latest settings",
+      "Reapply reviewed change",
+    ])
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+    expect(update).toHaveBeenCalledTimes(1);
+    await act(async () => releaseRead(saved(6)));
 
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Reapply reviewed change" })).toBeEnabled(),
-  );
-  expect(update).toHaveBeenCalledTimes(1);
-  expect(screen.getByText(message)).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Reapply reviewed change" }));
-  await waitFor(() => expect(update).toHaveBeenLastCalledWith({ expectedRevision: 6 }));
-  expect(screen.getByText(message)).toBeInTheDocument();
-  expect(
-    screen.queryByText(
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Reapply reviewed change" })).toBeEnabled(),
+    );
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(message)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Reapply reviewed change" }));
+    await waitFor(() => expect(update).toHaveBeenLastCalledWith({ expectedRevision: 6 }));
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        "The change could not be applied. Refresh the current values before trying again.",
+      ),
+    ).not.toBeInTheDocument();
+    for (const name of [
+      "Refresh latest settings",
+      "Use latest settings",
+      "Reapply reviewed change",
+    ])
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+    await act(async () =>
+      rejectReplay(new ApiClientError({ status: 403, code: "forbidden", message: "Denied" })),
+    );
+    await screen.findByText(
       "The change could not be applied. Refresh the current values before trying again.",
-    ),
-  ).not.toBeInTheDocument();
-  for (const name of ["Refresh latest settings", "Use latest settings", "Reapply reviewed change"])
-    expect(screen.getByRole("button", { name })).toBeDisabled();
-  await act(async () =>
-    rejectReplay(new ApiClientError({ status: 403, code: "forbidden", message: "Denied" })),
-  );
-  await screen.findByText(
-    "The change could not be applied. Refresh the current values before trying again.",
-  );
-  expect(screen.queryByText(message)).not.toBeInTheDocument();
-  expect(update).toHaveBeenCalledTimes(2);
-});
+    );
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+    expect(update).toHaveBeenCalledTimes(2);
+  },
+);

@@ -192,15 +192,55 @@ describe("Personal OS web app", () => {
     );
   });
 
-  it.each([
-    "/",
-    "/login",
-    "/signup",
-    "/forgot-password",
-  ])("redirects an already authenticated visitor from %s to Today", async (path) => {
-    const view = setup(path);
-    expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
-    expect(view.location.value).toBe("/today");
+  it.each(["/", "/login", "/signup", "/forgot-password"])(
+    "redirects an already authenticated visitor from %s to Today",
+    async (path) => {
+      const view = setup(path);
+      expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
+      expect(view.location.value).toBe("/today");
+    },
+  );
+
+  it("discards a boot invitation when an authenticated visitor bypasses signup", async () => {
+    Object.assign(window, { nohmiSignupCode: "ABCD2345" });
+    try {
+      const view = setup("/signup");
+      await waitFor(() => expect(view.location.value).toBe("/today"));
+      expect(window).not.toHaveProperty("nohmiSignupCode");
+      expect(mocks.invitationDetails).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(window, "nohmiSignupCode");
+    }
+  });
+
+  it("uses a boot invitation only on the initial signup visit", async () => {
+    mocks.getMe.mockRejectedValue(new Error("unauthorized"));
+    Object.assign(window, { nohmiSignupCode: "ABCD2345" });
+    const view = setup("/signup");
+    expect(await screen.findByLabelText("Invite code")).toHaveValue("ABCD2345");
+    expect(window).not.toHaveProperty("nohmiSignupCode");
+    view.unmount();
+    setup("/signup");
+    expect(await screen.findByLabelText("Invite code")).toHaveValue("");
+    expect(mocks.invitationDetails).toHaveBeenCalledExactlyOnceWith({ inviteCode: "ABCD2345" });
+    expect(mocks.register).not.toHaveBeenCalled();
+  });
+
+  it("recovers a signup fragment when the early script is unavailable", async () => {
+    mocks.getMe.mockRejectedValue(new Error("unauthorized"));
+    const view = setup("/signup/?next=%2Ftasks#inviteCode=abcd2345");
+    expect(await screen.findByLabelText("Invite code")).toHaveValue("ABCD2345");
+    await waitFor(() => expect(view.location.value).toBe("/signup/?next=%2Ftasks"));
+    expect(mocks.invitationDetails).toHaveBeenCalledExactlyOnceWith({ inviteCode: "ABCD2345" });
+    expect(mocks.register).not.toHaveBeenCalled();
+  });
+
+  it("clears a malformed signup fragment and leaves manual entry available", async () => {
+    mocks.getMe.mockRejectedValue(new Error("unauthorized"));
+    const view = setup("/signup#inviteCode=bad");
+    expect(await screen.findByLabelText("Invite code")).toHaveValue("");
+    await waitFor(() => expect(view.location.value).toBe("/signup"));
+    expect(mocks.invitationDetails).not.toHaveBeenCalled();
   });
 
   it("opens sign-up directly and keeps auth mode in the URL", async () => {
@@ -388,47 +428,48 @@ describe("Personal OS web app", () => {
     }
   });
 
-  it.each([
-    "ready",
-    "denied",
-    "pending",
-  ] as const)("reuses %s device location across Today visits", async (result) => {
-    let resolveLocation: PositionCallback | undefined;
-    const getCurrentPosition = vi.fn(
-      (success: PositionCallback, failure: PositionErrorCallback) => {
-        resolveLocation = success;
-        if (result === "ready")
-          success({ coords: { latitude: 40.7, longitude: -74 } } as GeolocationPosition);
-        if (result === "denied") failure({ code: 1 } as GeolocationPositionError);
-      },
-    );
-    const original = Object.getOwnPropertyDescriptor(navigator, "geolocation");
-    Object.defineProperty(navigator, "geolocation", {
-      configurable: true,
-      value: { getCurrentPosition },
-    });
-    try {
-      const view = setup();
-      const browser = userEvent.setup();
-      await screen.findByRole("heading", { name: "up next" });
-      expect(getCurrentPosition).toHaveBeenCalledTimes(1);
-      await browser.click(screen.getByRole("link", { name: "Mail" }));
-      if (result === "pending") {
-        act(() =>
-          resolveLocation?.({ coords: { latitude: 40.7, longitude: -74 } } as GeolocationPosition),
-        );
+  it.each(["ready", "denied", "pending"] as const)(
+    "reuses %s device location across Today visits",
+    async (result) => {
+      let resolveLocation: PositionCallback | undefined;
+      const getCurrentPosition = vi.fn(
+        (success: PositionCallback, failure: PositionErrorCallback) => {
+          resolveLocation = success;
+          if (result === "ready")
+            success({ coords: { latitude: 40.7, longitude: -74 } } as GeolocationPosition);
+          if (result === "denied") failure({ code: 1 } as GeolocationPositionError);
+        },
+      );
+      const original = Object.getOwnPropertyDescriptor(navigator, "geolocation");
+      Object.defineProperty(navigator, "geolocation", {
+        configurable: true,
+        value: { getCurrentPosition },
+      });
+      try {
+        const view = setup();
+        const browser = userEvent.setup();
+        await screen.findByRole("heading", { name: "up next" });
+        expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+        await browser.click(screen.getByRole("link", { name: "Mail" }));
+        if (result === "pending") {
+          act(() =>
+            resolveLocation?.({
+              coords: { latitude: 40.7, longitude: -74 },
+            } as GeolocationPosition),
+          );
+        }
+        await browser.click(screen.getByRole("link", { name: "Today at a Glance" }));
+        await screen.findByRole("heading", { name: "up next" });
+        expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+        if (result !== "denied")
+          expect(mocks.getWeather).toHaveBeenCalledWith({ latitude: 40.7, longitude: -74 });
+        view.unmount();
+      } finally {
+        if (original) Object.defineProperty(navigator, "geolocation", original);
+        else Reflect.deleteProperty(navigator, "geolocation");
       }
-      await browser.click(screen.getByRole("link", { name: "Today at a Glance" }));
-      await screen.findByRole("heading", { name: "up next" });
-      expect(getCurrentPosition).toHaveBeenCalledTimes(1);
-      if (result !== "denied")
-        expect(mocks.getWeather).toHaveBeenCalledWith({ latitude: 40.7, longitude: -74 });
-      view.unmount();
-    } finally {
-      if (original) Object.defineProperty(navigator, "geolocation", original);
-      else Reflect.deleteProperty(navigator, "geolocation");
-    }
-  });
+    },
+  );
 
   it("does not request device location outside the Today workspace", () => {
     const getCurrentPosition = vi.fn();
@@ -660,7 +701,7 @@ describe("Personal OS web app", () => {
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
     await browser.type(inviteCode, "ABCD2345");
-    expect(mocks.validateInvitation).not.toHaveBeenCalled();
+    expect(mocks.invitationDetails).not.toHaveBeenCalled();
     await browser.type(displayName, "Test User");
     expect(await screen.findByText("Invitation accepted.")).toBeInTheDocument();
     await browser.clear(screen.getByLabelText("Password"));
@@ -674,6 +715,76 @@ describe("Personal OS web app", () => {
         email: "test@example.com",
         inviteCode: "ABCD2345",
       }),
+    );
+  }, 15_000);
+
+  it("prefills a waitlist invite and binds account creation to the current phone challenge", async () => {
+    mocks.getMe.mockRejectedValueOnce(new Error("unauthorized"));
+    mocks.invitationDetails.mockResolvedValue({
+      valid: true,
+      waitlist: { email: "invitee@example.com", displayName: "Alex Rivera" },
+    });
+    mocks.startInvitationPhoneVerification
+      .mockResolvedValueOnce({ challenge: "first" })
+      .mockResolvedValueOnce({ challenge: "second" });
+    Object.assign(window, { nohmiSignupCode: "ABCD2345" });
+    setup("/signup");
+    const browser = userEvent.setup();
+    expect(await screen.findByDisplayValue("Alex Rivera")).toBeInTheDocument();
+    expect(screen.getByLabelText("Email")).toHaveValue("invitee@example.com");
+    const phone = screen.getByLabelText("Phone number");
+    await browser.type(phone, "(202) 555-0123");
+    await browser.click(screen.getByRole("button", { name: "Text me a code" }));
+    expect(mocks.startInvitationPhoneVerification).toHaveBeenCalledWith({
+      phone: "+12025550123",
+      inviteCode: "ABCD2345",
+    });
+    await browser.type(await screen.findByLabelText("Verification code"), "123456");
+    await browser.clear(phone);
+    expect(screen.queryByLabelText("Verification code")).toBeNull();
+    await browser.type(phone, "+12025550124");
+    await browser.click(screen.getByRole("button", { name: "Text me a code" }));
+    await browser.type(await screen.findByLabelText("Verification code"), "654321");
+    await browser.type(screen.getByLabelText("Password"), "LocalTestOnly123!");
+    await browser.type(screen.getByLabelText("Confirm password"), "LocalTestOnly123!");
+    mocks.register
+      .mockRejectedValueOnce(
+        new ApiClientError({
+          code: "invalid_request",
+          status: 400,
+          message: "Check the verification code and try again.",
+        }),
+      )
+      .mockRejectedValueOnce(
+        new ApiClientError({
+          code: "invalid_request",
+          status: 400,
+          message: "Request a new phone verification code.",
+        }),
+      );
+    const code = screen.getByLabelText("Verification code");
+    await browser.click(screen.getByRole("button", { name: "Create account" }));
+    await waitFor(() => expect(code).toHaveAttribute("aria-invalid", "true"));
+    expect(code).toHaveAccessibleDescription(
+      "That code didn’t match. Check the code from your text message.",
+    );
+    await browser.click(screen.getByRole("button", { name: "Create account" }));
+    await waitFor(() =>
+      expect(code).toHaveAccessibleDescription(
+        "This code can no longer be used. Select Send another code.",
+      ),
+    );
+    await browser.click(screen.getByRole("button", { name: "Create account" }));
+    await waitFor(() =>
+      expect(mocks.register).toHaveBeenCalledWith(
+        expect.objectContaining({
+          email: "invitee@example.com",
+          displayName: "Alex Rivera",
+          inviteCode: "ABCD2345",
+          phoneCode: "654321",
+          phoneChallenge: "second",
+        }),
+      ),
     );
   }, 15_000);
 
@@ -720,8 +831,8 @@ describe("Personal OS web app", () => {
 
   it("waits for invitation validation without prematurely reporting a field error", async () => {
     mocks.getMe.mockRejectedValueOnce(new Error("unauthorized"));
-    let finish: ((valid: boolean) => void) | undefined;
-    mocks.validateInvitation.mockImplementationOnce(
+    let finish: ((result: { valid: boolean }) => void) | undefined;
+    mocks.invitationDetails.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           finish = resolve;
@@ -740,7 +851,7 @@ describe("Personal OS web app", () => {
     await browser.click(screen.getByRole("button", { name: "Create account" }));
     expect(inviteCode).not.toHaveAttribute("aria-invalid", "true");
     expect(mocks.register).not.toHaveBeenCalled();
-    finish?.(false);
+    finish?.({ valid: false });
     expect(await screen.findByText("This invitation is invalid or expired.")).toBeInTheDocument();
     expect(screen.getAllByText("This invitation is invalid or expired.")).toHaveLength(1);
     expect(inviteCode).toHaveAttribute("aria-invalid", "true");
@@ -748,7 +859,7 @@ describe("Personal OS web app", () => {
 
   it("rejects an invalid invitation on blur before account creation can proceed", async () => {
     mocks.getMe.mockRejectedValueOnce(new Error("unauthorized"));
-    mocks.validateInvitation.mockResolvedValueOnce(false);
+    mocks.invitationDetails.mockResolvedValueOnce({ valid: false });
     setup();
     const browser = userEvent.setup();
 
@@ -757,12 +868,12 @@ describe("Personal OS web app", () => {
     );
     const inviteCode = screen.getByLabelText("Invite code");
     await browser.type(inviteCode, "BAD12345");
-    expect(mocks.validateInvitation).not.toHaveBeenCalled();
+    expect(mocks.invitationDetails).not.toHaveBeenCalled();
     await browser.click(screen.getByLabelText("Name"));
 
     expect(await screen.findByText("This invitation is invalid or expired.")).toBeInTheDocument();
     expect(screen.getAllByText("This invitation is invalid or expired.")).toHaveLength(1);
-    expect(mocks.validateInvitation).toHaveBeenCalledWith({ inviteCode: "BAD12345" });
+    expect(mocks.invitationDetails).toHaveBeenCalledWith({ inviteCode: "BAD12345" });
     await browser.click(screen.getByRole("button", { name: "Create account" }));
     expect(screen.getByLabelText("Invite code")).toHaveAttribute("aria-invalid", "true");
     expect(mocks.register).not.toHaveBeenCalled();
@@ -1373,7 +1484,7 @@ describe("Personal OS web app", () => {
     const browser = userEvent.setup();
 
     mocks.getMe.mockRejectedValueOnce(new Error("unauthorized"));
-    mocks.validateInvitation.mockRejectedValueOnce(new Error("Invitation lookup failed"));
+    mocks.invitationDetails.mockRejectedValueOnce(new Error("Invitation lookup failed"));
     const registration = setup();
     await browser.click(
       await screen.findByRole("button", { name: "Have an invite? Create an account" }),

@@ -120,80 +120,82 @@ describe("shared workspace sources", () => {
       ]),
     );
   });
-  it.each([
-    "token",
-    "bypass",
-  ])("revalidates %s consent before accepting a blocked sync claim", async (kind) => {
-    await f.setBypass(true);
-    const [account] = await f.db
-      .insert(calendarAccounts)
-      .values({
-        userId: f.owner.id,
-        provider: "google",
-        label: "Sync race",
-        mailEnabled: false,
-        calendarEnabled: true,
-        encryptedCredentials: encryptJson(credentials, f.config.encryptionKey),
-      })
-      .returning();
-    const agent = await f.connectAgent([
-      "mail:read",
-      "mail:write",
-      "mail:execute",
-      "calendar:read",
-      "calendar:write",
-      "calendar:execute",
-      "reminders:read",
-      "reminders:write",
-      "tasks:write",
-      "tasks:execute",
-    ]);
-    const callsBefore = listCalendars.mock.calls.length;
-    let release!: () => void;
-    let ready!: () => void;
-    const held = new Promise<void>((r) => {
-      release = r;
-    });
-    const acquired = new Promise<void>((r) => {
-      ready = r;
-    });
-    const lock = f.db.transaction(async (tx) => {
-      await tx
-        .select()
-        .from(calendarAccounts)
-        .where(eq(calendarAccounts.id, account!.id))
-        .for("update");
-      ready();
-      await held;
-    });
-    await acquired;
-    const syncing = agent.client.callTool({
-      name: "sync_workspace_source",
-      arguments: { accountId: account!.id },
-    });
-    try {
-      let waiting = false;
-      for (let i = 0; i < 100; i++) {
-        const rows = await f.db.execute(
-          sql`select pid from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and query like '%calendar_accounts%' and pid <> pg_backend_pid()`,
-        );
-        if (rows.rows.length) {
-          waiting = true;
-          break;
+  it.each(["token", "bypass"])(
+    "revalidates %s consent before accepting a blocked sync claim",
+    async (kind) => {
+      await f.setBypass(true);
+      const [account] = await f.db
+        .insert(calendarAccounts)
+        .values({
+          userId: f.owner.id,
+          provider: "google",
+          label: "Sync race",
+          mailEnabled: false,
+          calendarEnabled: true,
+          encryptedCredentials: encryptJson(credentials, f.config.encryptionKey),
+        })
+        .returning();
+      const agent = await f.connectAgent([
+        "mail:read",
+        "mail:write",
+        "mail:execute",
+        "calendar:read",
+        "calendar:write",
+        "calendar:execute",
+        "reminders:read",
+        "reminders:write",
+        "tasks:write",
+        "tasks:execute",
+      ]);
+      const callsBefore = listCalendars.mock.calls.length;
+      let release!: () => void;
+      let ready!: () => void;
+      const held = new Promise<void>((r) => {
+        release = r;
+      });
+      const acquired = new Promise<void>((r) => {
+        ready = r;
+      });
+      const lock = f.db.transaction(async (tx) => {
+        await tx
+          .select()
+          .from(calendarAccounts)
+          .where(eq(calendarAccounts.id, account!.id))
+          .for("update");
+        ready();
+        await held;
+      });
+      await acquired;
+      const syncing = agent.client.callTool({
+        name: "sync_workspace_source",
+        arguments: { accountId: account!.id },
+      });
+      try {
+        let waiting = false;
+        for (let i = 0; i < 100; i++) {
+          const rows = await f.db.execute(
+            sql`select pid from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and query like '%calendar_accounts%' and pid <> pg_backend_pid()`,
+          );
+          if (rows.rows.length) {
+            waiting = true;
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 20));
         }
-        await new Promise((r) => setTimeout(r, 20));
+        expect(waiting).toBe(true);
+        if (kind === "token") await agent.revoke();
+        else await f.setBypass(false);
+      } finally {
+        release();
+        await lock;
       }
-      expect(waiting).toBe(true);
-      if (kind === "token") await agent.revoke();
-      else await f.setBypass(false);
-    } finally {
-      release();
-      await lock;
-    }
-    expect((await syncing).isError).toBe(true);
-    expect(listCalendars.mock.calls.length).toBe(callsBefore);
-    expect(
-      await f.db.query.calendarAccounts.findFirst({ where: eq(calendarAccounts.id, account!.id) }),
-    ).toMatchObject({ syncGeneration: 0 });
-  });
+      expect((await syncing).isError).toBe(true);
+      expect(listCalendars.mock.calls.length).toBe(callsBefore);
+      expect(
+        await f.db.query.calendarAccounts.findFirst({
+          where: eq(calendarAccounts.id, account!.id),
+        }),
+      ).toMatchObject({ syncGeneration: 0 });
+    },
+  );
 });

@@ -112,10 +112,12 @@ export async function rehearse(dump, destination, image, revision, sourcePath, b
         source,
       };
     });
-    const { initialState, appliedCount } = planBaselineMigrations(ledger, archive, files);
+    const { initialState, appliedCount, order } = planBaselineMigrations(ledger, archive, files);
     if (initialState === "fresh")
       throw new Error("A production restore rehearsal requires a tracked migration ledger.");
-    const pending = files.slice(Math.max(appliedCount, 1));
+    const pending = (order ? order.map((index) => files[index]) : files).slice(
+      Math.max(appliedCount, 1),
+    );
     writePrivate(
       join(root, "migration-gap.json"),
       JSON.stringify(

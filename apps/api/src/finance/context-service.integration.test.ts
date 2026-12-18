@@ -57,43 +57,47 @@ describe.sequential("capture-only Finance contexts", () => {
     await database?.close();
     await container?.stop();
   });
-  it.each([
-    "valid\u202Etext",
-    "\u200B",
-  ])("reads and revises legacy context %j while rejecting new invalid capture", async (text) => {
-    const api = service();
-    const first = await api.captureContext({
-      ...content,
-      type: "create",
-      operationId: randomUUID(),
-    });
-    const [snapshot] = await database.db
-      .select()
-      .from(financeContextRevisions)
-      .where(eq(financeContextRevisions.contextId, first.id));
-    if (!snapshot) throw new Error("snapshot");
-    const id = randomUUID();
-    await database.db.transaction(async (tx) => {
-      await tx.insert(financeContexts).values({ id, userId, currentRevision: 1n });
-      await tx
-        .insert(financeContextRevisions)
-        .values({ ...snapshot, id: randomUUID(), contextId: id, operationId: randomUUID(), text });
-    });
-    expect(await api.getCurrentContext(userId, id)).toMatchObject({ id, text, revision: "1" });
-    await expect(
-      api.captureContext({ ...content, text, type: "create", operationId: randomUUID() }),
-    ).rejects.toThrow();
-    expect(
-      await api.captureContext({
+  it.each(["valid\u202Etext", "\u200B"])(
+    "reads and revises legacy context %j while rejecting new invalid capture",
+    async (text) => {
+      const api = service();
+      const first = await api.captureContext({
         ...content,
-        text: "Corrected visible note",
-        type: "revise",
-        id,
-        expectedRevision: "1",
+        type: "create",
         operationId: randomUUID(),
-      }),
-    ).toMatchObject({ id, text: "Corrected visible note", revision: "2" });
-  });
+      });
+      const [snapshot] = await database.db
+        .select()
+        .from(financeContextRevisions)
+        .where(eq(financeContextRevisions.contextId, first.id));
+      if (!snapshot) throw new Error("snapshot");
+      const id = randomUUID();
+      await database.db.transaction(async (tx) => {
+        await tx.insert(financeContexts).values({ id, userId, currentRevision: 1n });
+        await tx.insert(financeContextRevisions).values({
+          ...snapshot,
+          id: randomUUID(),
+          contextId: id,
+          operationId: randomUUID(),
+          text,
+        });
+      });
+      expect(await api.getCurrentContext(userId, id)).toMatchObject({ id, text, revision: "1" });
+      await expect(
+        api.captureContext({ ...content, text, type: "create", operationId: randomUUID() }),
+      ).rejects.toThrow();
+      expect(
+        await api.captureContext({
+          ...content,
+          text: "Corrected visible note",
+          type: "revise",
+          id,
+          expectedRevision: "1",
+          operationId: randomUUID(),
+        }),
+      ).toMatchObject({ id, text: "Corrected visible note", revision: "2" });
+    },
+  );
   it("captures, replaces and cancels immutable snapshots with exact historical replay", async () => {
     const api = service();
     const input = { ...content, type: "create" as const, operationId: randomUUID() };
@@ -411,108 +415,108 @@ describe.sequential("capture-only Finance contexts", () => {
     }
   });
 
-  it.each([
-    "read",
-    "create",
-    "reclaim",
-  ])("admits %s before deletion and fails after deletion wins", async (mode) => {
-    const api = service();
-    const input = { ...content, type: "create", operationId: randomUUID() };
-    const first = await api.captureContext(input);
-    if (mode === "reclaim")
-      await database.pool.query(
-        "UPDATE finance_mutation_records SET status='started', response=NULL, lease_expires_at=now()-interval '1 hour' WHERE idempotency_key=$1",
-        [input.operationId],
-      );
-    const blocker = await database.pool.connect();
-    try {
-      await blocker.query("BEGIN");
-      await blocker.query("SET LOCAL lock_timeout='4s'");
-      const pid = (await blocker.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
-      await blocker.query("DELETE FROM users WHERE id=$1", [userId]);
-      const pending =
-        mode === "read"
-          ? api.getCurrentContext(userId, first.id)
-          : api.captureContext(mode === "create" ? { ...input, operationId: randomUUID() } : input);
-      const assertion = expect(pending).rejects.toMatchObject({ code: "not_found" });
-      await blockedBy(pid);
-      await blocker.query("COMMIT");
-      await assertion;
-      expect(
-        (
-          await database.pool.query(
-            "SELECT count(*)::int AS count FROM finance_context_revisions WHERE user_id=$1",
-            [userId],
-          )
-        ).rows[0].count,
-      ).toBe(0);
-    } finally {
-      await blocker.query("ROLLBACK");
-      blocker.release();
-    }
-  });
-
-  it.each([
-    "read",
-    "create",
-    "reclaim",
-  ])("holds %s admission through supplied commit while deletion waits at the user", async (mode) => {
-    const api = service();
-    const input = {
-      ...content,
-      type: "create",
-      operationId: randomUUID(),
-      validThrough: "2026-09-20T13:00:00Z",
-    };
-    const first = await api.captureContext(input);
-    if (mode === "reclaim")
-      await database.pool.query(
-        "UPDATE finance_mutation_records SET status='started', response=NULL, lease_expires_at=now()-interval '1 hour' WHERE idempotency_key=$1",
-        [input.operationId],
-      );
-    if (mode === "read") time = new Date("2026-09-20T13:00:00Z");
-    let release: () => void = () => {};
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let admitted: (pid: number) => void = () => {};
-    const ready = new Promise<number>((resolve) => {
-      admitted = resolve;
-    });
-    const txPromise = database.db.transaction(async (tx) => {
-      if (mode === "read") await api.getCurrentContext(userId, first.id, tx);
-      else
-        await api.captureContext(
-          mode === "create" ? { ...input, operationId: randomUUID() } : input,
-          tx,
+  it.each(["read", "create", "reclaim"])(
+    "admits %s before deletion and fails after deletion wins",
+    async (mode) => {
+      const api = service();
+      const input = { ...content, type: "create", operationId: randomUUID() };
+      const first = await api.captureContext(input);
+      if (mode === "reclaim")
+        await database.pool.query(
+          "UPDATE finance_mutation_records SET status='started', response=NULL, lease_expires_at=now()-interval '1 hour' WHERE idempotency_key=$1",
+          [input.operationId],
         );
-      const result = await tx.execute(sql`SELECT pg_backend_pid() AS pid`);
-      admitted(Number(result.rows[0]?.pid));
-      await gate;
-    });
-    const pid = await ready;
-    const deleter = await database.pool.connect();
-    try {
-      await deleter.query("SET lock_timeout='4s'");
-      const deletion = deleter.query("DELETE FROM users WHERE id=$1", [userId]);
-      await blockedBy(pid);
-      release();
-      await txPromise;
-      await deletion;
-      expect(
-        (
-          await database.pool.query(
-            "SELECT count(*)::int AS count FROM finance_contexts WHERE user_id=$1",
-            [userId],
-          )
-        ).rows[0].count,
-      ).toBe(0);
-    } finally {
-      release();
-      await txPromise;
-      deleter.release();
-    }
-  });
+      const blocker = await database.pool.connect();
+      try {
+        await blocker.query("BEGIN");
+        await blocker.query("SET LOCAL lock_timeout='4s'");
+        const pid = (await blocker.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+        await blocker.query("DELETE FROM users WHERE id=$1", [userId]);
+        const pending =
+          mode === "read"
+            ? api.getCurrentContext(userId, first.id)
+            : api.captureContext(
+                mode === "create" ? { ...input, operationId: randomUUID() } : input,
+              );
+        const assertion = expect(pending).rejects.toMatchObject({ code: "not_found" });
+        await blockedBy(pid);
+        await blocker.query("COMMIT");
+        await assertion;
+        expect(
+          (
+            await database.pool.query(
+              "SELECT count(*)::int AS count FROM finance_context_revisions WHERE user_id=$1",
+              [userId],
+            )
+          ).rows[0].count,
+        ).toBe(0);
+      } finally {
+        await blocker.query("ROLLBACK");
+        blocker.release();
+      }
+    },
+  );
+
+  it.each(["read", "create", "reclaim"])(
+    "holds %s admission through supplied commit while deletion waits at the user",
+    async (mode) => {
+      const api = service();
+      const input = {
+        ...content,
+        type: "create",
+        operationId: randomUUID(),
+        validThrough: "2026-09-20T13:00:00Z",
+      };
+      const first = await api.captureContext(input);
+      if (mode === "reclaim")
+        await database.pool.query(
+          "UPDATE finance_mutation_records SET status='started', response=NULL, lease_expires_at=now()-interval '1 hour' WHERE idempotency_key=$1",
+          [input.operationId],
+        );
+      if (mode === "read") time = new Date("2026-09-20T13:00:00Z");
+      let release: () => void = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let admitted: (pid: number) => void = () => {};
+      const ready = new Promise<number>((resolve) => {
+        admitted = resolve;
+      });
+      const txPromise = database.db.transaction(async (tx) => {
+        if (mode === "read") await api.getCurrentContext(userId, first.id, tx);
+        else
+          await api.captureContext(
+            mode === "create" ? { ...input, operationId: randomUUID() } : input,
+            tx,
+          );
+        const result = await tx.execute(sql`SELECT pg_backend_pid() AS pid`);
+        admitted(Number(result.rows[0]?.pid));
+        await gate;
+      });
+      const pid = await ready;
+      const deleter = await database.pool.connect();
+      try {
+        await deleter.query("SET lock_timeout='4s'");
+        const deletion = deleter.query("DELETE FROM users WHERE id=$1", [userId]);
+        await blockedBy(pid);
+        release();
+        await txPromise;
+        await deletion;
+        expect(
+          (
+            await database.pool.query(
+              "SELECT count(*)::int AS count FROM finance_contexts WHERE user_id=$1",
+              [userId],
+            )
+          ).rows[0].count,
+        ).toBe(0);
+      } finally {
+        release();
+        await txPromise;
+        deleter.release();
+      }
+    },
+  );
   it.each([
     ["finance_context_revisions", "AFTER INSERT"],
     ["finance_contexts", "BEFORE UPDATE"],

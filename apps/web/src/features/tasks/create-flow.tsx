@@ -190,7 +190,7 @@ function CreationFlow({
                 >
                   <choice.icon aria-hidden="true" />
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <span>{choice.label}</span>
+                    <span>{choice.label}</span>{" "}
                     <span className="text-xs font-normal text-muted-foreground whitespace-normal">
                       {choice.description}
                     </span>

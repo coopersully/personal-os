@@ -70,7 +70,7 @@ function CommitmentItemTitle({ className, ...props }: React.ComponentProps<typeo
     <ItemTitle
       data-slot="commitment-item-title"
       className={cn(
-        "line-clamp-2 w-full text-left text-[0.9375rem] leading-5 group-hover/commitment-item:underline group-focus-within/commitment-item:underline group-data-[completed=true]/commitment-item:line-through group-data-[completed=true]/commitment-item:text-muted-foreground",
+        "line-clamp-2 w-full text-left text-[0.9375rem] leading-5 group-data-[completed=true]/commitment-item:line-through group-data-[completed=true]/commitment-item:text-muted-foreground",
         className,
       )}
       {...props}

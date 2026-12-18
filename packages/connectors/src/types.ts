@@ -189,8 +189,7 @@ export type NormalizedRemoteEvent = {
 };
 
 export type RemoteEventChange =
-  | { kind: "delete"; remoteEventId: string }
-  | { event: NormalizedRemoteEvent; kind: "upsert" };
+  { kind: "delete"; remoteEventId: string } | { event: NormalizedRemoteEvent; kind: "upsert" };
 
 export type CredentialResult<T> = {
   credentials: GoogleCredentials;

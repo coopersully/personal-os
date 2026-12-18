@@ -189,7 +189,7 @@ Every object has `id`, owner, origin/provider, creator/actor, timestamps, access
 | Task Project | Finite outcome inside one List; lifecycle, availability, target date, notes, optional `why`, local source, revision, and explicit child-resolution behavior. |
 | Task | One independently completable action; exactly one List, optional same-List Project, title, notes, optional `why`, priority, estimate, tags, independent deadline and reserved time, lifecycle, local source, revision, and recoverable Trash state. Recurrence remains future work. |
 | Reminder | A currently separate lightweight actionable record and compatibility surface. The target model treats reminder delivery as a Prompt attached to a Task or Tracking check-in, but Prompt persistence and Reminder migration are not implemented. |
-| Tracker / entry / goal | Planned Tracking material: versioned repeated observation, check-in, habit, entry, and evaluative goal contracts. None of these Tracking contracts is shipped by the 2026-08-12 Task foundation. |
+| Tracker / entry / goal | Planned tracking within Tasks: versioned repeated observation, check-in, habit, entry, and evaluative goal contracts. None of these Tracking contracts is shipped by the 2026-08-12 Task foundation. |
 | Finance | Institution/account, balance, transaction, merchant, category/tag, split, recurring stream, rule, budget, cash-flow forecast, goal, review state and confidence. |
 | User Knowledge | Typed facts, relationships, goals, priorities, motives, preferences, constraints, routines, decisions, patterns, provenance, confidence, scope, sensitivity, validity, and immutable revisions. |
 | Transitional domain profile | Current document-style domain objective, source meanings, categories, and preferences; target behavior migrates durable meaning into User Knowledge while policy remains domain-owned. |
@@ -439,18 +439,45 @@ migration exist. Shared storage does not make Reminders and Tasks one domain.
 
 ### 6.6 Tracking, goals, motives, and habits
 
-Tracking is a planned capability for repeated observations, habits, check-ins, and personal
-measurements rather than one of the four core workspaces. It is a personal ledger, not a wellness or diagnostic product. Habits are
-Tracker configurations; food, sleep, exercise, ratings, and other observations use general typed
-tracking primitives rather than dedicated verticals. Goals are evaluative targets that may link to
-Tasks or Trackers without containing them. Immediate motivation belongs in an optional `why`;
-broader preferences belong in the person's profile.
+**Target decided December 7 and refined December 13 and 14, 2026. Not shipped.** Tasks is the
+actions workspace. It holds what the person intends to do: Tasks in Lists and Projects, plus the
+goals and habits they serve. It has four views:
 
-Tracker/entry/check-in/goal persistence, classifier, recurrence, Prompt delivery, and migration of
-current Goals/Motives are not implemented. Their normative target and research basis live in the
-two 2026-08-12 Tasks and Tracking specifications. Cross-workspace goals, priorities, motives,
-relationships, circumstances, preferences, constraints, and inferred patterns belong to User
-Knowledge rather than a separate top-level workspace.
+- **Today.** The day's list stays the first screen. A relevant goal appears as one line of context
+  on a task.
+- **Lists and Projects.** The existing structure for finite work.
+- **Habits.** Each habit has a target and shows weekly progress. A habit is logged from the morning
+  or evening chart, from the Habits view, or from agent evidence. A slipping habit raises at most
+  one decision a week with a suggested fix. This works without an agent and never shames or warns
+  about streaks.
+- **Goals.** Each goal shows the work behind it. There is one Goal record; a money goal is the same
+  record and also appears in Finances.
+
+A reminder becomes a time on a task. There is no separate Tracking area; this supersedes the
+separate Tracking workspace in the
+[August ledger design](../implementation/specs/2026-08-12-tasks-and-tracking-ledger-design.md).
+The tab keeps the name Tasks. The word "routine" leaves product copy: a repeating personal thing is
+a habit, a scheduled moment is a ritual, and a scheduled agent run is an automation.
+
+The [ontology](../implementation/specs/2026-08-12-tasks-tracking-ontology-classification-design.md)
+still distinguishes finite commitments from repeated observations. A habit is a Tracker
+configured with a target and an optional cue. The model assumes no default streak. A missing entry
+leaves the outcome unknown. For example, if someone doesn't log a walk, nohmi cannot conclude that
+they skipped it. Goals are evaluative targets that can link to Tasks or habits without containing
+them. An optional `why` records immediate motivation.
+
+[User Knowledge](user-knowledge.md) keeps remembered facts, priorities, relationships, circumstances,
+preferences, constraints and inferred patterns, including context about goals and motives
+used across workspaces. Remembering that someone prefers morning walks does not create a daily
+walking habit in Tasks.
+
+Rituals are the morning and evening charts. They show in Today and are edited in Tasks. A ritual
+can ask about a habit, but a ritual is not a habit. The Sunday plan and payday are not rituals:
+the Sunday plan belongs to the coordinator automation and payday to the Finances automation, and
+their results show as decisions on Today.
+
+The habit, entry, check-in and shared goal model, the Habits and Goals views, recurrence, Prompt
+delivery, Reminder migration and migration of existing goals and motives remain future work.
 
 #### Morning and evening rituals
 
@@ -717,6 +744,47 @@ ship general routing, maintenance dispatch, global bypass, or SMS-bound reviews.
 
 ### 6.10 Desktop overlay, widgets, notifications, and mobile
 
+The macOS companion implements active cards for timed Tasks and Reminders. Each item's
+`activeReminder` flag controls its own compact, persistent, draggable and resizable card. The
+first-class **Active cards** Settings destination owns independent account defaults for new Tasks
+and Reminders, both initially off; existing items retain their flags. Legacy shared defaults retain
+their values during migration. Account defaults are editable on browser/mobile; device controls
+save only through the authenticated desktop bridge on that Mac. Tasks and Notifications link here
+instead of duplicating editable preferences.
+
+For [shared Projects](../specs/friends-and-shared-projects.md), due alerts and cards follow
+the current assignee. Unassigned shared Tasks alert nobody. Changing assignment changes
+who receives alerts without changing the item flag or members’ editing rights.
+
+All due active items appear independently without pagination or a visible-card cap. Cards start
+at minimum size; completing one reclaims its area while siblings retain placement. Dock-aware
+perimeter/neighbor slots exclude occupied anchors and preview full card footprints. Touching cards
+flatten contacting corners with one divider. Pair locks, Shift group actions, locked group dragging,
+shake gathering, and group-preserving size reset are implemented natively. Exact local due times
+remain visible alongside configurable minute/second countdowns and title wrapping/text size.
+
+Device preferences control availability, return behavior, starting display/anchor, spacing,
+position memory, snapping/guides/magnet strength, grouping/shake sensitivity, cached Earshot master
+and semantic volumes, and reduced motion. A sample-only interactive preview shows those choices
+without creating, completing, snoozing, or moving real records. Browser device controls are clearly
+preview-only; on the Mac they persist. A simulated Dock changes only the preview, never macOS.
+
+While away, ordinary notifications continue and unfinished cards return only after fresh source
+confirmation. Completion waits for authoritative acknowledgement. Cards preserve notification
+source selection, permissions, quiet hours and preview privacy. By default cards can appear during
+Focus. Optional waiting requires legitimately configured public macOS Focus sharing and explicit
+authorization; its signal describes notification silencing for this app, not every system Focus mode.
+The current build leaves it unavailable because the required capability is unconfigured and
+task/reminder-only eligibility is unverified. Manual pause remains available; a stored wait preference
+can be cleared. On/unknown status keeps overlays hidden without settling items, and return requires
+fresh material. The interface must distinguish configuration, authorization and shared status. No general screen-sharing
+detector is claimed: pause cards manually before sharing private material. Card menus cannot turn
+individual items inactive. Quit, sleep and native-process lifecycle limits below still apply.
+
+This describes source implementation, not a production release or signed-app certification. See
+[Desktop background](../design/pages/desktop-background.md) and
+[native evidence](../implementation/specs/2026-10-22-active-reminders-native-evidence.md) for delivery
+safeguards and the remaining release-equivalence/hardware checks.
 The mobile direction is a universal Expo/React Native application with a web target. Shared
 screens and domain/API contracts preserve parity; platform-specific presentation is permitted
 when needed. The first iOS installation preview precedes authentication and workspace UI migration.

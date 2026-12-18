@@ -25,6 +25,27 @@ describe("owns", () => {
     // Aliased to the workspace decisions and Finance screens (NOH-163).
     ["/tasks", "?review=open"],
     ["/finances", "?review=open"],
+    // Workspace review items and managed Mail pages open Expo decisions and Mail screens
+    // (package 19).
+    ["/tasks", "?review=open&view=all"],
+    ["/tasks", `?review=attention:${id}`],
+    ["/tasks", `?view=today&review=attention:${id}`],
+    ["/calendar", `?review=attention:${id}`],
+    ["/calendar", `?review=calendar-question:${id}`],
+    ["/calendar", `?view=month&review=reconnect:calendar:${id}`],
+    ["/mail", `?review=mail-question:${id}`],
+    ["/mail", `?review=mail-rule:${id}`],
+    ["/mail", `?review=mail-run:${id}&thread=${id}`],
+    ["/mail", "?view=questions"],
+    ["/mail", "?view=lists"],
+    ["/mail", "?view=setup"],
+    ["/mail", "?view=decisions"],
+    ["/mail", "?managed=lists"],
+    ["/mail", `?managed=lists&list=${list}`],
+    ["/mail", "?managed=setup"],
+    ["/mail", "?managed=decisions"],
+    ["/tasks/decisions", `?review=attention:${id}&return=%2Ftasks%3Fview%3Dtoday`],
+    ["/mail/decisions", "?view=questions"],
     ["/finances/activity", ""],
     ["/mail", `?thread=${id}&account=${list}`],
     ["/mail", `?view=all&thread=${id}`],
@@ -44,31 +65,79 @@ describe("owns", () => {
     ["/finances/accounts", "?accountSearch=Chase"],
     ["/finances/assistant", "?view=For+you"],
     ["/finances/transactions", `?transactionId=${id}`],
+    // The ledger and every filter shape it honors (A-F8, NOH-155).
+    ["/finances/transactions", ""],
+    ["/finances/transactions", "?search=coffee"],
+    ["/finances/transactions", `?accountId=${id}&accountId=${list}`],
+    ["/finances/transactions", `?accountIds=${id},${list}&categoryId=${id}`],
+    ["/finances/transactions", "?uncategorized=true&flow=out&minAmount=5&maxAmount=20.50"],
+    ["/finances/transactions", "?hasNotes=false&from=2026-11-01&to=2026-11-30&pending=posted"],
+    ["/finances/transactions", "?reviewState=needs_review&sortBy=amount&sortDirection=asc"],
+    ["/finances/transactions", "?review=resolved&view=table"],
+    ["/finances/transactions", `?search=rent&transactionId=${id}`],
     ["/finances/chat", `?message=${id}`],
     ["/tasks", `?list=${list}&archive=list`],
     ["/tasks", `?archive=project&project=${list}`],
     ["/mail", `?thread=${id}&compose=reply`],
     ["/mail", `?thread=${id}&compose=new`],
+    // Settings (NOH-158, inventory W-18 to W-23): canonical pages and Expo screen addresses.
+    ["/settings", ""],
+    ["/settings", "?page=security"],
+    ["/settings", `?page=mail&review=mail-rule%3A${id}`],
+    ["/settings/friends", ""],
+    ["/settings/security/device", `?id=${id}`],
+    ["/settings/profile", ""],
+    ["/memory", ""],
   ])("Expo owns %s%s", (path, search) => {
     expect(owns(path, search)).toBe(true);
   });
 
   it.each([
-    ["/settings", "?page=security"],
+    // Settings pages Expo has no screen for keep the web page and its host redirects.
+    ["/settings", "?page=profile&subpage=setup"],
+    ["/settings", "?page=desktop"],
+    ["/settings", "?page=pet"],
+    ["/settings", "?page=wallpaper"],
+    ["/settings", "?page=notifications"],
+    ["/settings", "?page=security&review=open"],
+    ["/settings", "?page=profile&extra=1"],
+    ["/settings/notifications/global", ""],
+    ["/settings/widgets", ""],
     ["/tasks", `?archive=list&list=${list}&view=all`],
     ["/tasks/lists", "?sort=name"],
     ["/calendar", "?view=day&layout=desktop"],
     ["/calendar", "?view=week&layout=desktop"],
     ["/mail", "?compose=reply"],
-    ["/mail", "?view=questions"],
-    ["/finances/transactions", ""],
+    // Managed Mail pages beside other keys, and shapes with no managed reading.
+    ["/mail", `?view=lists&account=${id}`],
+    ["/mail", "?view=questions&view=lists"],
+    ["/mail", "?managed=questions"],
+    ["/mail", "?managed=decisions&decision=abc"],
+    ["/mail", "?managed=lists&list=a%2Fb"],
+    ["/mail", "?view=lists&managed=lists"],
+    // Ledger tools and presentations the Expo ledger has no screen for (inventory I-3).
+    ["/finances/transactions", "?import=1"],
+    ["/finances/transactions", "?checks=1"],
+    ["/finances/transactions", "?checks=1&financeTask=correct"],
+    ["/finances/transactions", "?financeTask=import"],
+    ["/finances/transactions", "?layout=expanded"],
+    ["/finances/transactions", `?merchantIds=${id}`],
+    ["/finances/transactions", "?view=cards"],
+    ["/finances/transactions", "?group=category"],
+    ["/finances/transactions", `?spending=${encodeURIComponent("{}")}`],
+    ["/finances/transactions", "?pending=true"],
+    ["/finances/transactions", "?flow=sideways"],
+    ["/finances/transactions", "?minAmount=20&maxAmount=5"],
+    ["/finances/transactions", "?from=2026-12-01&to=2026-11-01"],
+    ["/finances/transactions", "?search=a&search=b"],
+    ["/finances/transactions", "?review=resolved&reviewState=resolved"],
     ["/finances/accounts", "?unsupported=1"],
     ["/downloads", ""],
     // Review links Expo has no screen for stay with the web review overlay (inventory A-*).
-    ["/tasks", "?review=open&view=all"],
-    ["/mail", `?review=mail-question:${id}`],
-    ["/calendar", `?review=calendar-question:${id}`],
     ["/finances", "?review=finance-budget:plan"],
+    // A repeated or malformed review token has no single item to focus.
+    ["/tasks", `?review=attention:${id}&review=open`],
+    ["/tasks", "?review=a%2Fb"],
     ["/finances/activity", "?cursor=1"],
     ["/finances/reviews/nope", ""],
   ])("the compatibility renderer owns %s%s", (path, search) => {
@@ -86,7 +155,8 @@ describe("dispatch", () => {
   it.each([
     // Canonical locations keep their written form, fragment included.
     [`/tasks?task=${id}#notes`, { owner: "expo", href: `/tasks?task=${id}#notes`, replace: false }],
-    ["/settings?page=security", { owner: "web", href: "/settings?page=security", replace: false }],
+    ["/settings?page=security", { owner: "expo", href: "/settings?page=security", replace: false }],
+    ["/settings?page=desktop", { owner: "web", href: "/settings?page=desktop", replace: false }],
     ["/downloads", { owner: "web", href: "/downloads", replace: false }],
     ["/", { owner: "web", href: "/", replace: false }],
     // Screen addresses stay on this host.
@@ -105,6 +175,23 @@ describe("dispatch", () => {
       { owner: "expo", href: `/finances/transactions?transactionId=${id}`, replace: false },
     ],
     [
+      `/finances/transactions?categoryId=${id}&sortBy=amount#x`,
+      {
+        owner: "expo",
+        href: `/finances/transactions?categoryId=${id}&sortBy=amount#x`,
+        replace: false,
+      },
+    ],
+    // The shell's "Add transaction" fragment; the Expo ledger opens the editor from it.
+    [
+      "/finances/transactions#finance-add-transaction",
+      { owner: "expo", href: "/finances/transactions#finance-add-transaction", replace: false },
+    ],
+    [
+      "/finances/transactions?import=1",
+      { owner: "web", href: "/finances/transactions?import=1", replace: false },
+    ],
+    [
       `/tasks?list=${list}&archive=list`,
       { owner: "expo", href: `/tasks?archive=list&list=${list}`, replace: true },
     ],
@@ -116,7 +203,7 @@ describe("dispatch", () => {
       { owner: "expo", href: "/messages?workspace=tasks", replace: true },
     ],
     ["/finances/budgets", { owner: "expo", href: "/finances/plan", replace: true }],
-    ["/settings?section=mail", { owner: "web", href: "/settings?page=mail", replace: true }],
+    ["/settings?section=mail", { owner: "expo", href: "/settings?page=mail", replace: true }],
     ["/calendar/", { owner: "expo", href: "/calendar", replace: true }],
     // Expo aliases (NOH-163): push, SMS and review-projection links open their iPhone screens.
     [
@@ -167,10 +254,41 @@ describe("dispatch", () => {
     ["/tasks?review=open", { owner: "expo", href: "/tasks/decisions", replace: true }],
     ["/mail/review", { owner: "expo", href: "/mail/decisions", replace: true }],
     ["/calendar/review", { owner: "expo", href: "/calendar/decisions", replace: true }],
-    // A review item Expo has no screen for keeps its canonical web overlay.
+    // A review item opens its workspace decisions focused on it (package 19); the page it was
+    // opened over is kept as the address the review closes to.
     [
       `/mail/review?question=${id}`,
-      { owner: "web", href: `/mail?review=mail-question%3A${id}`, replace: true },
+      { owner: "expo", href: `/mail/decisions?review=mail-question%3A${id}`, replace: true },
+    ],
+    [
+      `/tasks?review=attention:${id}`,
+      { owner: "expo", href: `/tasks/decisions?review=attention%3A${id}`, replace: true },
+    ],
+    [
+      `/calendar?view=month&date=2026-12-01&review=attention:${id}#card`,
+      {
+        owner: "expo",
+        href: `/calendar/decisions?review=attention%3A${id}&return=%2Fcalendar%3Fview%3Dmonth%26date%3D2026-12-01#card`,
+        replace: true,
+      },
+    ],
+    ["/tasks?view=all&review=open", { owner: "expo", href: "/tasks/decisions", replace: true }],
+    ["/mail?view=lists", { owner: "expo", href: "/mail/managed", replace: true }],
+    ["/mail?view=setup", { owner: "expo", href: "/mail/managed?view=setup", replace: true }],
+    ["/mail?view=decisions", { owner: "expo", href: "/mail/decisions", replace: true }],
+    [
+      "/mail?view=questions",
+      { owner: "expo", href: "/mail/decisions?view=questions", replace: true },
+    ],
+    [
+      `/mail?managed=lists&list=${list}`,
+      { owner: "expo", href: `/mail/managed?list=${list}`, replace: true },
+    ],
+    ["/mail?managed=setup", { owner: "expo", href: "/mail/managed?view=setup", replace: true }],
+    // Reload of a focused review keeps it as written.
+    [
+      `/tasks/decisions?review=attention%3A${id}`,
+      { owner: "expo", href: `/tasks/decisions?review=attention%3A${id}`, replace: false },
     ],
   ])("%s", (location, expected) => {
     expect(dispatch(location)).toEqual(expected);
@@ -193,6 +311,145 @@ describe("dispatch", () => {
   });
 });
 
+describe("Settings (NOH-158)", () => {
+  const rule = `/settings?page=mail&review=mail-rule%3A${id}`;
+  it.each([
+    // Canonical pages and subpages Expo renders keep their written form.
+    ["/settings?page=profile", "expo", "/settings?page=profile", false],
+    [
+      "/settings?page=connections&subpage=agent-settings",
+      "expo",
+      "/settings?page=connections&subpage=agent-settings",
+      false,
+    ],
+    [
+      "/settings?page=connections&subpage=agent-connections",
+      "expo",
+      "/settings?page=connections&subpage=agent-connections",
+      false,
+    ],
+    [
+      "/settings?page=security&subpage=sessions",
+      "expo",
+      "/settings?page=security&subpage=sessions",
+      false,
+    ],
+    [
+      "/settings?page=security&subpage=workspace-access",
+      "expo",
+      "/settings?page=security&subpage=workspace-access",
+      false,
+    ],
+    [
+      "/settings?page=security&subpage=invitations",
+      "expo",
+      "/settings?page=security&subpage=invitations",
+      false,
+    ],
+    [
+      "/settings?page=goals&subpage=completed-outcomes",
+      "expo",
+      "/settings?page=goals&subpage=completed-outcomes",
+      false,
+    ],
+    [
+      "/settings?page=rituals&subpage=ritual-morning",
+      "expo",
+      "/settings?page=rituals&subpage=ritual-morning",
+      false,
+    ],
+    [
+      "/settings?page=rituals&subpage=ritual-evening",
+      "expo",
+      "/settings?page=rituals&subpage=ritual-evening",
+      false,
+    ],
+    [
+      "/settings?page=rituals&subpage=ritual-history",
+      "expo",
+      "/settings?page=rituals&subpage=ritual-history",
+      false,
+    ],
+    ...[
+      "activity",
+      "goals",
+      "memory",
+      "rituals",
+      "calendar",
+      "tasks",
+      "mail",
+      "finances",
+      "texting",
+      "connections",
+      "security",
+    ].map((page) => [`/settings?page=${page}`, "expo", `/settings?page=${page}`, false] as const),
+    [rule, "expo", rule, false],
+    // Legacy shapes canonicalize first (W-18 to W-21), fragment kept.
+    ["/settings", "expo", "/settings?page=profile", true],
+    ["/settings?section=security#sessions", "expo", "/settings?page=security#sessions", true],
+    ["/settings?section=account", "expo", "/settings?page=profile", true],
+    ["/settings?section=calendars", "expo", "/settings?page=calendar", true],
+    ["/settings?section=agents", "expo", "/settings?page=security&subpage=workspace-access", true],
+    ["/settings?section=ritual-data", "expo", "/settings?page=rituals", true],
+    ["/automations", "expo", "/settings?page=security&subpage=workspace-access", true],
+    ["/activity", "expo", "/settings?page=activity", true],
+    ["/goals", "expo", "/settings?page=goals", true],
+    ["/motives", "expo", "/settings?page=goals", true],
+    [`/settings?section=mail&reviewRule=${id}`, "expo", rule, true],
+    // W-22: the decision queue.
+    ["/settings?section=reviews", "expo", "/reviews", true],
+    // W-23: browser and permission redirects stay with the web page.
+    ["/settings?section=wallpaper", "web", "/settings?page=wallpaper", true],
+    // Appearance has no web page either; Expo opens Profile in its place.
+    ["/settings?page=appearance", "expo", "/settings?page=appearance", false],
+    ["/settings?section=pet", "web", "/settings?page=pet", true],
+    ["/settings?section=notifications", "web", "/settings?page=notifications", true],
+    ["/settings?page=profile&subpage=setup", "web", "/settings?page=profile&subpage=setup", false],
+    // A connector return with its outcome keeps the web page, which shows the outcome (D-12).
+    [
+      "/settings?section=connections&connection_result=connected",
+      "web",
+      "/settings?section=connections&connection_result=connected",
+      false,
+    ],
+    // Invalid pages recover to Profile, which Expo renders.
+    ["/settings?page=nope", "expo", "/settings?page=profile", true],
+    // Expo screen addresses with a canonical form become it (history replace).
+    ["/settings/profile", "expo", "/settings?page=profile", true],
+    ["/settings/agents", "expo", "/settings?page=connections&subpage=agent-settings", true],
+    ["/settings/agents/access", "expo", "/settings?page=security&subpage=workspace-access", true],
+    [
+      "/settings/agents/connected",
+      "expo",
+      "/settings?page=connections&subpage=agent-connections",
+      true,
+    ],
+    ["/settings/security/invitations", "expo", "/settings?page=security&subpage=invitations", true],
+    ["/settings/rituals/history", "expo", "/settings?page=rituals&subpage=ritual-history", true],
+    ["/settings/rituals/edit", "expo", "/settings?page=rituals&subpage=ritual-morning", true],
+    [
+      "/settings/rituals/edit?kind=evening",
+      "expo",
+      "/settings?page=rituals&subpage=ritual-evening",
+      true,
+    ],
+    [`/settings/mail/rule?id=${id}`, "expo", rule, true],
+    ["/memory", "expo", "/settings?page=memory", true],
+    ["/settings/notifications", "web", "/settings?page=notifications", true],
+    // Screen addresses without a canonical form stay.
+    ["/settings/friends", "expo", "/settings/friends", false],
+    [`/settings/friends/person?id=${id}`, "expo", `/settings/friends/person?id=${id}`, false],
+    ["/settings/agents/policy", "expo", "/settings/agents/policy", false],
+    ["/settings/workspace-tour", "expo", "/settings/workspace-tour", false],
+    ["/settings/rituals/edit?kind=noon", "expo", "/settings/rituals/edit?kind=noon", false],
+    ["/settings/mail/rule?id=nope", "expo", "/settings/mail/rule?id=nope", false],
+  ] as const)("%s", (location, owner, href, replace) => {
+    expect(dispatch(location)).toMatchObject({ owner, href, replace });
+    // The shown address is stable: reloading it renders the same owner without a change.
+    expect(dispatch(href)).toMatchObject({ owner, href, replace: false });
+  });
+});
+
 describe("Expo aliases", () => {
   it("returns undefined for every location without one and keeps fragments", () => {
     expect(expoAlias("/tasks", "")).toBeUndefined();
@@ -212,6 +469,10 @@ describe("Expo aliases", () => {
     `/finances/reviews/${id}`,
     "/tasks?review=open",
     "/mail/review",
+    `/mail/review?question=${id}`,
+    `/tasks?view=today&review=attention:${id}`,
+    "/mail?view=questions",
+    "/mail?managed=lists",
   ])("signs in back to the Expo screen for %s", (location) => {
     const { href } = dispatch(location);
     const next = navigationReturnTarget(href);

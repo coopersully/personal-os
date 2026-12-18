@@ -165,36 +165,35 @@ it("shows a recorded excerpt with its actual range and never substitutes the ful
   expect(screen.getByText("immutable", { selector: "blockquote" })).toBeVisible();
   expect(screen.queryByText("No historical excerpt was recorded.")).not.toBeInTheDocument();
 });
-it.each([
-  "entryId",
-  "offset",
-  "totalChanges",
-] as const)("retains exact evidence and cursor when the %s continuation binding changes", async (field) => {
-  const result = last();
-  const invalid = {
-    ...result,
-    ...(field === "entryId"
-      ? { entryId: "another-receipt" }
-      : field === "offset"
-        ? { offset: 0 }
-        : { totalChanges: 3 }),
-  };
-  const read = vi.fn().mockResolvedValueOnce(invalid).mockResolvedValueOnce(result);
-  mount(entry(), read);
-  fireEvent.click(screen.getByRole("button", { name: "Inspect evidence" }));
-  fireEvent.click(screen.getByRole("button", { name: "Load more evidence" }));
-  await waitFor(() =>
-    expect(toast.error).toHaveBeenCalledWith("Could not load evidence. Try again.", {
-      id: "evidence-toast",
-    }),
-  );
-  expect(screen.getByText(/1 of 2 audited changes/)).toBeVisible();
-  expect(screen.queryByText("Could not load evidence. Try again.")).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Load more evidence" }));
-  expect(await screen.findByText("2 of 2 audited changes loaded · Complete")).toBeVisible();
-  expect(screen.getByText(/50.00/)).toHaveTextContent('"currencyCode": "EUR"');
-  expect(read.mock.calls[1]).toEqual(["receipt", { cursor: "next" }]);
-});
+it.each(["entryId", "offset", "totalChanges"] as const)(
+  "retains exact evidence and cursor when the %s continuation binding changes",
+  async (field) => {
+    const result = last();
+    const invalid = {
+      ...result,
+      ...(field === "entryId"
+        ? { entryId: "another-receipt" }
+        : field === "offset"
+          ? { offset: 0 }
+          : { totalChanges: 3 }),
+    };
+    const read = vi.fn().mockResolvedValueOnce(invalid).mockResolvedValueOnce(result);
+    mount(entry(), read);
+    fireEvent.click(screen.getByRole("button", { name: "Inspect evidence" }));
+    fireEvent.click(screen.getByRole("button", { name: "Load more evidence" }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Could not load evidence. Try again.", {
+        id: "evidence-toast",
+      }),
+    );
+    expect(screen.getByText(/1 of 2 audited changes/)).toBeVisible();
+    expect(screen.queryByText("Could not load evidence. Try again.")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Load more evidence" }));
+    expect(await screen.findByText("2 of 2 audited changes loaded · Complete")).toBeVisible();
+    expect(screen.getByText(/50.00/)).toHaveTextContent('"currencyCode": "EUR"');
+    expect(read.mock.calls[1]).toEqual(["receipt", { cursor: "next" }]);
+  },
+);
 it("retains private evidence after a transient HTTP failure and settles the same toast", async () => {
   mount(
     entry(),

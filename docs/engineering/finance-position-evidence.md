@@ -93,6 +93,15 @@ references; overlapping commitment/protection references block spendable with `i
 instead of subtracting the same reservation twice. Stale, unavailable or qualified funding also
 keeps spendable unavailable. This evidence does not grant execution authority.
 
+Maintenance treats `missing_commitments` and `missing_protection_policy` as owner-only facts, not
+broken evidence (`classifyFinancePositionGaps`). The producer's `readMissingPersonFacts` is the
+cheap preflight read of the same seam (`personFactInputs`) that feeds the position. When either is
+missing, maintenance raises or reuses one Finance question per fact, records the skip on the
+projection, verify and period-review steps, never calls budget evaluation or publishes a period
+review, and settles `completed_with_questions` with `recovery: "needs_person_facts"` and
+`missingFacts`. A fact unavailable for any other reason still settles the run blocked with
+`finance_position_evidence_unavailable`.
+
 
 ## Agent Cash flow window reads
 

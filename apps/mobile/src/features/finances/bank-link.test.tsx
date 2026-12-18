@@ -873,17 +873,20 @@ it.each([
   [rejection(409, "Connection changed."), "Couldn’t save this bank. Connection changed."],
   [rejection(422, " "), "Couldn’t save this bank."],
   [new Error("offline"), "Check Accounts before trying again."],
-] as const)("keeps a recovery receipt available on %s without exchanging the token again", async (error, copy) => {
-  h.api.listRecoverableFinanceConnections.mockResolvedValue([receipt]);
-  h.api.completeFinanceAccountConnection.mockRejectedValue(error);
-  mount(<FinanceAccountsScreen />);
-  fireEvent.click(await screen.findByRole("button", { name: /Finish connecting bank/ }));
-  await waitFor(() => expect(h.error).toHaveBeenCalledWith(copy, { id: "feedback" }));
-  expect(h.api.exchangePlaidToken).not.toHaveBeenCalled();
-  expect(h.link.open).not.toHaveBeenCalled();
-  expect(screen.getByRole("button", { name: /Finish connecting bank/ })).toBeEnabled();
-  expectNoInlineResult();
-});
+] as const)(
+  "keeps a recovery receipt available on %s without exchanging the token again",
+  async (error, copy) => {
+    h.api.listRecoverableFinanceConnections.mockResolvedValue([receipt]);
+    h.api.completeFinanceAccountConnection.mockRejectedValue(error);
+    mount(<FinanceAccountsScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /Finish connecting bank/ }));
+    await waitFor(() => expect(h.error).toHaveBeenCalledWith(copy, { id: "feedback" }));
+    expect(h.api.exchangePlaidToken).not.toHaveBeenCalled();
+    expect(h.link.open).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /Finish connecting bank/ })).toBeEnabled();
+    expectNoInlineResult();
+  },
+);
 
 it("refuses an exchange without a retained consent intent", async () => {
   h.api.getPlaidLinkToken.mockResolvedValue({ linkToken: "missing-intent", intentId: null });

@@ -33,24 +33,23 @@ describe("Personal OS web app", () => {
     ]);
   }, 60_000);
 
-  it.each([
-    "/today",
-    "/today?verifyEmail=",
-    "/today?resetPassword=",
-  ])("recovers account failure without a layout banner at %s", async (path) => {
-    mocks.getMe.mockRejectedValueOnce(new TypeError("Load failed"));
-    const view = setup(path);
-    expect(
-      await screen.findByRole("dialog", { name: "Reconnect to your account" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    await userEvent.setup().keyboard("{Escape}");
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
-    await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
-    view.unmount();
-  });
+  it.each(["/today", "/today?verifyEmail=", "/today?resetPassword="])(
+    "recovers account failure without a layout banner at %s",
+    async (path) => {
+      mocks.getMe.mockRejectedValueOnce(new TypeError("Load failed"));
+      const view = setup(path);
+      expect(
+        await screen.findByRole("dialog", { name: "Reconnect to your account" }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      await userEvent.setup().keyboard("{Escape}");
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
+      view.unmount();
+    },
+  );
 
   it("keeps a stale account workspace mounted behind recovery until the authoritative retry succeeds", async () => {
     const view = setup("/settings?page=profile");
@@ -174,54 +173,52 @@ describe("Personal OS web app", () => {
     );
   }, 15_000);
 
-  it.each([
-    "calendar",
-    "mail",
-    "tasks",
-    "finances",
-  ])("puts the compact switcher and review alert in the mobile %s header", async (workspace) => {
-    Object.defineProperty(window, "matchMedia", {
-      configurable: true,
-      value: vi.fn().mockReturnValue({
-        addEventListener: vi.fn(),
-        addListener: vi.fn(),
-        matches: true,
-        media: "(max-width: 900px)",
-        removeEventListener: vi.fn(),
-        removeListener: vi.fn(),
-      }),
-    });
-    setup(`/${workspace}`);
-    const header = await screen.findByRole("navigation", { name: "Top navigation" });
-    expect(within(header).getByRole("button", { name: "Switch workspace" })).toHaveAttribute(
-      "data-active",
-      "true",
-    );
-    expect(await within(header).findByRole("button", { name: /review/ })).toBeInTheDocument();
-    const dock = screen.queryByRole("navigation", { name: "Workspace sections" });
-    if (dock && workspace !== "calendar") {
-      expect(
-        within(dock).queryByRole("button", { name: "Switch workspace" }),
-      ).not.toBeInTheDocument();
-      await userEvent.click(
-        within(dock).getByRole("link", {
-          name: workspace === "finances" ? "money" : workspace === "mail" ? "mailboxes" : "views",
+  it.each(["calendar", "mail", "tasks", "finances"])(
+    "puts the compact switcher and review alert in the mobile %s header",
+    async (workspace) => {
+      Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        value: vi.fn().mockReturnValue({
+          addEventListener: vi.fn(),
+          addListener: vi.fn(),
+          matches: true,
+          media: "(max-width: 900px)",
+          removeEventListener: vi.fn(),
+          removeListener: vi.fn(),
         }),
+      });
+      setup(`/${workspace}`);
+      const header = await screen.findByRole("navigation", { name: "Top navigation" });
+      expect(within(header).getByRole("button", { name: "Switch workspace" })).toHaveAttribute(
+        "data-active",
+        "true",
       );
-      const sheet = screen.getByRole("main");
-      expect(
-        within(sheet).getByRole("link", {
-          name:
-            workspace === "finances"
-              ? "Transactions"
-              : workspace === "mail"
-                ? "Unread"
-                : /^Inbox(?: \d+)?$/,
-        }),
-      ).toBeInTheDocument();
-      expect(within(sheet).queryByText("Log out")).not.toBeInTheDocument();
-    }
-  });
+      expect(await within(header).findByRole("button", { name: /review/ })).toBeInTheDocument();
+      const dock = screen.queryByRole("navigation", { name: "Workspace sections" });
+      if (dock && workspace !== "calendar") {
+        expect(
+          within(dock).queryByRole("button", { name: "Switch workspace" }),
+        ).not.toBeInTheDocument();
+        await userEvent.click(
+          within(dock).getByRole("link", {
+            name: workspace === "finances" ? "money" : workspace === "mail" ? "mailboxes" : "views",
+          }),
+        );
+        const sheet = screen.getByRole("main");
+        expect(
+          within(sheet).getByRole("link", {
+            name:
+              workspace === "finances"
+                ? "Transactions"
+                : workspace === "mail"
+                  ? "Unread"
+                  : /^Inbox(?: \d+)?$/,
+          }),
+        ).toBeInTheDocument();
+        expect(within(sheet).queryByText("Log out")).not.toBeInTheDocument();
+      }
+    },
+  );
 
   it("uses mobile section pages and opens their child destinations", async () => {
     Object.defineProperty(window, "matchMedia", {
@@ -575,10 +572,13 @@ describe("Personal OS web app", () => {
     ["/finances/assistant?view=Conversation", "/finances"],
     ["/finances/profile#details", "/settings?page=finances&financeSection=profile#details"],
     ["/finances/setup?section=accounts", "/settings?page=finances&financeSection=accounts"],
-  ])("redirects Mac legacy destination %s without losing the intended workspace", async (path, destination) => {
-    const { location } = macWindow(path);
-    await waitFor(() => expect(location.value).toBe(destination));
-  });
+  ])(
+    "redirects Mac legacy destination %s without losing the intended workspace",
+    async (path, destination) => {
+      const { location } = macWindow(path);
+      await waitFor(() => expect(location.value).toBe(destination));
+    },
+  );
 
   it("keeps the Mac sidebar keyboard handle reachable with the workspace rail hidden", async () => {
     vi.stubGlobal("webkit", { messageHandlers: { nohmiGlass: { postMessage: vi.fn() } } });
@@ -823,6 +823,10 @@ describe("Personal OS web app", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled());
     await browser.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByRole("dialog")).toHaveTextContent("Capture a task");
+    expect(mocks.getActiveReminderPreferences).toHaveBeenCalledWith(user.id);
+    expect(
+      await screen.findByRole("option", { name: "Use account default (off)" }),
+    ).toBeInTheDocument();
     expect(screen.queryByLabelText("Status")).not.toBeInTheDocument();
     expect(screen.getByLabelText("List")).toHaveValue(secondId);
     expect(screen.getByLabelText("Project")).toHaveValue(thirdId);

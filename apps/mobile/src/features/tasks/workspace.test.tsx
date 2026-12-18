@@ -108,6 +108,7 @@ const task = (id: string, overrides: object = {}) =>
     groupKey: "none",
     relevantAt: null,
     record: {
+      activeReminder: false,
       id,
       title: `Task ${id}`,
       notes: null,
@@ -663,22 +664,25 @@ it.each([
   ["completed", { lifecycle: "completed" }],
   ["cancelled", { lifecycle: "cancelled" }],
   ["archived", { availability: "archived" }],
-])("offers no Add inside a %s project, where the server would reject the save", async (_name, state) => {
-  h.projects = [project("move", "Move", state), project("trip", "Trip")];
-  const view = show({
-    standalone: true,
-    scope: { view: "all", status: "all", projectId: "move", listId: "inbox" },
-  });
-  await loaded();
-  await waitFor(() => expect(h.listTaskProjects).toHaveBeenCalled());
-  await waitFor(() =>
-    expect(screen.queryByRole("button", { name: "Add task" })).not.toBeInTheDocument(),
-  );
-  view.unmount();
-  show({ standalone: true, scope: { view: "all", projectId: "trip", listId: "inbox" } });
-  await loaded();
-  expect(screen.getByRole("button", { name: "Add task" })).toBeVisible();
-});
+])(
+  "offers no Add inside a %s project, where the server would reject the save",
+  async (_name, state) => {
+    h.projects = [project("move", "Move", state), project("trip", "Trip")];
+    const view = show({
+      standalone: true,
+      scope: { view: "all", status: "all", projectId: "move", listId: "inbox" },
+    });
+    await loaded();
+    await waitFor(() => expect(h.listTaskProjects).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Add task" })).not.toBeInTheDocument(),
+    );
+    view.unmount();
+    show({ standalone: true, scope: { view: "all", projectId: "trip", listId: "inbox" } });
+    await loaded();
+    expect(screen.getByRole("button", { name: "Add task" })).toBeVisible();
+  },
+);
 it("offers no Add in a project whose list is archived, or before the project is known", async () => {
   h.lists.push(list("old", "Old list", { availability: "archived" }));
   h.projects = [project("attic", "Attic", { listId: "old" }), project("trip", "Trip")];
@@ -883,22 +887,22 @@ it("recovers a failed container directory without inventing empty results", asyn
   await screen.findByRole("button", { name: "Open Inbox" });
   expect(h.listTaskLists).toHaveBeenCalledTimes(2);
 });
-it.each([
-  "list",
-  "project",
-])("labels %s groups, coalesces adjacent records and labels missing associations Ungrouped", async (group) => {
-  h.lists.push(list("garden", "Garden list"));
-  h.projects = [project("garden", "Garden project")];
-  h.items = [
-    { ...task("one"), groupKey: "garden" },
-    { ...task("two"), groupKey: "garden" },
-    task("three"),
-  ];
-  show({ scope: { view: "all", group: group as "list" | "project" } });
-  await loaded();
-  expect(screen.getAllByRole("heading", { name: `Garden ${group}` })).toHaveLength(1);
-  expect(screen.getByRole("heading", { name: "Ungrouped" })).toBeVisible();
-});
+it.each(["list", "project"])(
+  "labels %s groups, coalesces adjacent records and labels missing associations Ungrouped",
+  async (group) => {
+    h.lists.push(list("garden", "Garden list"));
+    h.projects = [project("garden", "Garden project")];
+    h.items = [
+      { ...task("one"), groupKey: "garden" },
+      { ...task("two"), groupKey: "garden" },
+      task("three"),
+    ];
+    show({ scope: { view: "all", group: group as "list" | "project" } });
+    await loaded();
+    expect(screen.getAllByRole("heading", { name: `Garden ${group}` })).toHaveLength(1);
+    expect(screen.getByRole("heading", { name: "Ungrouped" })).toBeVisible();
+  },
+);
 it("shows clear empty states and includes completed work only when preferences request it", async () => {
   h.items = [];
   h.preferences.showCompletedTasks = true;
@@ -1561,16 +1565,19 @@ it.each([
   ["estimate", "Reserved Nov 6, 9:30 AM · 1 hr 30 min", ["Bring the long ladder", "home"]],
   ["notes", "Bring the long ladder", ["home", "errands"]],
   ["tags", "errands", ["Bring the long ladder"]],
-] as const)("shows the %s row detail only when its preference is on", async (detail, shown, hidden) => {
-  withContainers();
-  h.items = [detailed()];
-  h.preferences.taskRowDetails = [detail];
-  show();
-  await loaded();
-  expect(await screen.findByText(shown)).toBeVisible();
-  if (detail !== "estimate") expect(screen.queryByText(/1 hr 30 min/)).not.toBeInTheDocument();
-  for (const text of hidden) expect(screen.queryByText(text)).not.toBeInTheDocument();
-});
+] as const)(
+  "shows the %s row detail only when its preference is on",
+  async (detail, shown, hidden) => {
+    withContainers();
+    h.items = [detailed()];
+    h.preferences.taskRowDetails = [detail];
+    show();
+    await loaded();
+    expect(await screen.findByText(shown)).toBeVisible();
+    if (detail !== "estimate") expect(screen.queryByText(/1 hr 30 min/)).not.toBeInTheDocument();
+    for (const text of hidden) expect(screen.queryByText(text)).not.toBeInTheDocument();
+  },
+);
 it("renders no detail line for a task with nothing to show and counts tags beyond the fifth", async () => {
   h.items = [
     task("one"),

@@ -1,5 +1,5 @@
 import { type KnowledgeRecord, knowledgeTrashRetentionMs } from "@personal-os/domain";
-import { Alert } from "react-native";
+import { confirmChoice } from "../finances/goal-confirm";
 import { Section } from "../goals/controls";
 import { SettingsActionRow } from "../settings/settings-row";
 import { MemoryNote } from "./controls";
@@ -20,23 +20,27 @@ export function trashMessage(linked: readonly string[]) {
 }
 
 export function confirmTrash(title: string, linked: readonly string[], trash: () => void) {
-  Alert.alert(`Move “${title}” to Trash?`, trashMessage(linked), [
-    { text: "Cancel", style: "cancel" },
-    { text: "Move to Trash", style: "destructive", onPress: trash },
-  ]);
+  confirmChoice({
+    title: `Move “${title}” to Trash?`,
+    message: trashMessage(linked),
+    cancel: "Cancel",
+    accept: "Move to Trash",
+    destructive: true,
+    onAccept: trash,
+  });
 }
 
 export function confirmDeleteNow(title: string, remove: () => void) {
-  Alert.alert(
-    `Delete “${title}” now?`,
+  confirmChoice({
+    title: `Delete “${title}” now?`,
     // Purging a memory also purges what was derived from it, even memories the person trashed
     // on their own earlier, which sit in Trash groups of their own.
-    `This erases it and every memory trashed with it right away, along with any memories derived from it that you moved to Trash separately. This can't be undone.\n\n${trashLimits}`,
-    [
-      { text: "Cancel", style: "cancel" },
-      { text: "Delete now", style: "destructive", onPress: remove },
-    ],
-  );
+    message: `This erases it and every memory trashed with it right away, along with any memories derived from it that you moved to Trash separately. This can't be undone.\n\n${trashLimits}`,
+    cancel: "Cancel",
+    accept: "Delete now",
+    destructive: true,
+    onAccept: remove,
+  });
 }
 
 /**

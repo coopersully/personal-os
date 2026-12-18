@@ -30,6 +30,7 @@ import {
   pageRecords,
 } from "./retrieval-session.js";
 import { knowledgeAliasGate, lookupKnowledgeTags } from "./tag-service.js";
+import { recordExposure } from "./usage.js";
 
 function sourcePriority(record: KnowledgeRecord) {
   let priority = 0;
@@ -154,7 +155,7 @@ export async function selectKnowledgeCandidates(
    * A maintenance workflow's section: leaves out records that are sensitive, or that belong to
    * another workspace, either themselves or through a source.
    */
-  { workflow }: { workflow?: { workspace: NonNullable<KnowledgeQuery["workspace"]> } } = {},
+  { workflow }: { workflow?: { workspace?: NonNullable<KnowledgeQuery["workspace"]> } } = {},
 ) {
   const { tx, access, at, authorizedScopes } = session;
   // `trashed` selects the owner's Trash (row selection enforces owner-only); it is a record
@@ -239,7 +240,8 @@ export async function selectKnowledgeCandidates(
     if (
       workflow &&
       (projection.effectiveSensitivity === "sensitive" ||
-        projection.effectiveWorkspaces.some((workspace) => workspace !== workflow.workspace))
+        (workflow.workspace !== undefined &&
+          projection.effectiveWorkspaces.some((workspace) => workspace !== workflow.workspace)))
     )
       continue;
     const { record } = projection;
@@ -311,7 +313,18 @@ export function createKnowledgeSearchService(dependencies: KnowledgeRetrievalDep
             principal,
             input,
           );
-          return pageRecords(session, records, unavailable, input.limit ?? 20);
+          const page = pageRecords(session, records, unavailable, input.limit ?? 20);
+          await recordExposure(
+            session.tx,
+            principal,
+            session.at,
+            "search",
+            page.items,
+            input.purpose,
+            "surfaced",
+            input.workspace,
+          );
+          return page;
         },
       );
     },

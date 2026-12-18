@@ -1,0 +1,309 @@
+import { type Href, Redirect, router, useLocalSearchParams, usePathname } from "expo-router";
+import { type PropsWithChildren, type ReactNode, useState } from "react";
+import { ScrollView, Text, useWindowDimensions, View } from "react-native";
+import { BackLink } from "../../components/back-link";
+import type { IconName } from "../../components/icons";
+import { SettingsAccentProvider, type SettingsWorkspace } from "../../components/settings-accent";
+import { expoLocation } from "../../navigation/destinations";
+import { useTheme } from "../../theme";
+import { useAuth } from "../auth/context";
+import { GoalsSettings } from "../goals/settings";
+import { MemoryScreen } from "../knowledge/screen";
+import {
+  RitualHistoryScreen,
+  RitualsSettingsScreen,
+  RitualTemplateEditor,
+} from "../rituals/settings";
+import { isDesktopHost } from "../shell/desktop-host";
+import { ActivitySettingsScreen } from "./activity";
+import { AgentAccessScreen, AgentsSettingsScreen, ConnectedAgentsScreen } from "./agents";
+import { ConnectionsSettingsScreen } from "./connections";
+import { SettingsHome } from "./home";
+import { type SettingsDestinationId, searchSettings, settingsGroups } from "./navigation";
+import { ProfileSettingsScreen } from "./profile";
+import { SecurityInvitationsScreen, SecuritySettingsScreen } from "./security";
+import { SettingsRow } from "./settings-row";
+import { SettingsScreen } from "./settings-screen";
+import { SettingsSearch } from "./settings-search";
+import { TextingSettingsScreen } from "./texting";
+import {
+  type ExpoSettingsTarget,
+  expoSettingsAlias,
+  expoSettingsTarget,
+  settingsTargetOwner,
+} from "./web-route";
+import {
+  CalendarSettingsScreen,
+  FinanceSettingsScreen,
+  MailRuleSettings,
+  MailSettingsScreen,
+  TaskSettingsScreen,
+} from "./workspaces";
+
+/** The browser's Settings list sits beside the page from the shell's wide breakpoint. */
+const wideSettingsWidth = 768;
+
+/** The browser address of each Settings row: canonical where one exists (NOH-158). */
+const browserHrefs: Readonly<Partial<Record<SettingsDestinationId, string>>> = {
+  profile: "/settings?page=profile",
+  connections: "/settings?page=connections",
+  security: "/settings?page=security",
+  friends: "/settings/friends",
+  activity: "/settings?page=activity",
+  goals: "/settings?page=goals",
+  rituals: "/settings?page=rituals",
+  memory: "/settings?page=memory",
+  tasks: "/settings?page=tasks",
+  mail: "/settings?page=mail",
+  calendar: "/settings?page=calendar",
+  finances: "/settings?page=finances",
+  agents: "/settings?page=connections&subpage=agent-settings",
+  texting: "/settings?page=texting",
+  tour: "/settings/workspace-tour",
+};
+
+/**
+ * Settings pages Expo has no screen for; the compatibility web host renders them. The Mac app
+ * keeps its desktop pages there too.
+ */
+function webHostPages(): readonly { label: string; page: string; icon: IconName }[] {
+  // In a browser the web page sends Wallpaper to Profile and Pet and Notifications to Desktop
+  // App (inventory W-23), so only Desktop App is listed there.
+  return isDesktopHost()
+    ? [
+        { label: "Desktop App", page: "desktop", icon: "home" },
+        { label: "Desktop Notifications", page: "notifications", icon: "notification" },
+        { label: "Desktop Pet", page: "pet", icon: "star" },
+        { label: "Wallpaper", page: "wallpaper", icon: "grid" },
+      ]
+    : [{ label: "Desktop App", page: "desktop", icon: "home" }];
+}
+
+const workspaceIds: readonly string[] = ["tasks", "mail", "calendar", "finances"];
+const workspaceOf = (id: SettingsDestinationId | undefined): SettingsWorkspace | null =>
+  id && workspaceIds.includes(id) ? (id as SettingsWorkspace) : null;
+
+/** The searchable Settings list beside a browser Settings page. */
+function SettingsList({ selected }: { selected?: SettingsDestinationId | undefined }) {
+  const t = useTheme();
+  const [query, setQuery] = useState("");
+  const rows = searchSettings(query, Object.keys(browserHrefs) as SettingsDestinationId[]);
+  const extra = webHostPages().filter((page) =>
+    page.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+  );
+  const section = (title: string, children: ReactNode) => (
+    <View key={title} style={{ gap: 8 }}>
+      <Text
+        accessibilityRole="header"
+        style={{ color: t.secondary, fontSize: 14, paddingHorizontal: 16 }}
+      >
+        {title}
+      </Text>
+      <View style={{ backgroundColor: t.surface, borderRadius: 16, overflow: "hidden" }}>
+        {children}
+      </View>
+    </View>
+  );
+  return (
+    <ScrollView
+      role="navigation"
+      aria-label="Settings"
+      keyboardShouldPersistTaps="handled"
+      style={{ width: 300, flexGrow: 0, borderRightWidth: 0.5, borderRightColor: t.line }}
+      contentContainerStyle={{ padding: 16, gap: 20 }}
+    >
+      <SettingsSearch value={query} onChangeText={setQuery} />
+      {settingsGroups.map((group) => {
+        const groupRows = rows.filter((row) => row.group === group);
+        if (group === "App") {
+          if (!groupRows.length && !extra.length) return null;
+          return section(group, [
+            ...groupRows.map((row) => <ListRow key={row.id} row={row} selected={selected} />),
+            ...extra.map((page) => (
+              <SettingsRow
+                key={page.page}
+                label={page.label}
+                icon={page.icon}
+                onPress={() => router.push(`/settings?page=${page.page}` as Href)}
+              />
+            )),
+          ]);
+        }
+        return groupRows.length
+          ? section(
+              group,
+              groupRows.map((row) => <ListRow key={row.id} row={row} selected={selected} />),
+            )
+          : null;
+      })}
+    </ScrollView>
+  );
+}
+
+function ListRow({
+  row,
+  selected,
+}: {
+  row: ReturnType<typeof searchSettings>[number];
+  selected: SettingsDestinationId | undefined;
+}) {
+  const t = useTheme();
+  const href = browserHrefs[row.id];
+  return (
+    <View
+      aria-current={row.id === selected ? "page" : undefined}
+      style={row.id === selected ? { backgroundColor: t.line } : undefined}
+    >
+      <SettingsRow
+        label={row.label}
+        icon={row.icon}
+        workspace={workspaceOf(row.id) ?? undefined}
+        onPress={() => href && router.push(href as Href)}
+      />
+    </View>
+  );
+}
+
+/**
+ * A browser Settings page: the Settings list beside the page when wide, or the page under a way
+ * back to the list when narrow.
+ */
+export function SettingsWebFrame({
+  selected,
+  children,
+}: PropsWithChildren<{ selected?: SettingsDestinationId | undefined }>) {
+  const t = useTheme();
+  const { width } = useWindowDimensions();
+  const content = (
+    <SettingsAccentProvider workspace={workspaceOf(selected)}>
+      <View style={{ flex: 1, minWidth: 0 }}>{children}</View>
+    </SettingsAccentProvider>
+  );
+  if (width >= wideSettingsWidth)
+    return (
+      <View style={{ flex: 1, flexDirection: "row", backgroundColor: t.canvas }}>
+        <SettingsList selected={selected} />
+        {content}
+      </View>
+    );
+  return (
+    <View style={{ flex: 1, backgroundColor: t.canvas }}>
+      <View style={{ paddingHorizontal: 16 }}>
+        <BackLink
+          label="Settings"
+          accessibilityLabel="Back to Settings"
+          onPress={() => router.push("/settings")}
+        />
+      </View>
+      {content}
+    </View>
+  );
+}
+
+function TargetScreen({ target }: { target: ExpoSettingsTarget }) {
+  const { state } = useAuth();
+  switch (target.screen) {
+    case "profile":
+      return <ProfileSettingsScreen />;
+    case "connections":
+      return <ConnectionsSettingsScreen />;
+    case "agent-settings":
+      return <AgentsSettingsScreen />;
+    case "agent-connections":
+      return <ConnectedAgentsScreen />;
+    case "security":
+      return <SecuritySettingsScreen />;
+    case "workspace-access":
+      return <AgentAccessScreen />;
+    case "invitations":
+      // The web page sends an account that cannot invite back to Profile (inventory W-23).
+      return state.user && state.user.canManageInvitations !== true ? (
+        <Redirect href="/settings?page=profile" />
+      ) : (
+        <SecurityInvitationsScreen />
+      );
+    case "activity":
+      return <ActivitySettingsScreen />;
+    case "goals":
+      return <GoalsSettings />;
+    case "completed-outcomes":
+      return <GoalsSettings initialTab="completed" />;
+    case "memory":
+      return <MemoryScreen />;
+    case "rituals":
+      return <RitualsSettingsScreen />;
+    case "ritual-editor":
+      return <RitualTemplateEditor kind={target.kind} />;
+    case "ritual-history":
+      return <RitualHistoryScreen />;
+    case "calendar":
+      return <CalendarSettingsScreen />;
+    case "tasks":
+      return <TaskSettingsScreen />;
+    case "mail":
+      return <MailSettingsScreen />;
+    case "mail-rule":
+      return <MailRuleSettings id={target.id} />;
+    case "finances":
+      return <FinanceSettingsScreen />;
+    case "texting":
+      return <TextingSettingsScreen />;
+    case "redirect":
+      return <Redirect href={target.href as Href} />;
+  }
+}
+
+/**
+ * `/settings` in the browser (NOH-158): the canonical `?page[&subpage][&review]` address renders
+ * its iPhone Settings screen. Bare `/settings`, reached inside Expo, is the Settings list when
+ * narrow and Profile beside the list when wide, as the web page opens on Profile.
+ */
+export function SettingsWebPage() {
+  const params = useLocalSearchParams<Record<string, string | string[]>>();
+  const { width } = useWindowDimensions();
+  const search = new URL(expoLocation("/settings", params), "https://nohmi.invalid").search;
+  const target = expoSettingsTarget(search);
+  if (!search && width < wideSettingsWidth) return <SettingsHome />;
+  if (!target) return <SettingsHome />;
+  return (
+    <SettingsWebFrame selected={settingsTargetOwner(target)}>
+      {/* A new page starts fresh; the list beside it keeps its search. */}
+      <TargetScreen key={search} target={target} />
+    </SettingsWebFrame>
+  );
+}
+
+/**
+ * An Expo Settings screen address in the browser: one with a canonical form is replaced by it,
+ * so the address bar, reload and back always show `/settings?page=…`; the others render inside
+ * the browser Settings frame.
+ */
+export function SettingsWebAddress({
+  selected,
+  routeParams = [],
+  children,
+}: PropsWithChildren<{
+  selected?: SettingsDestinationId | undefined;
+  /** Dynamic segment names, which Expo Router reports beside the query. */
+  routeParams?: readonly string[];
+}>) {
+  const path = usePathname();
+  const params = useLocalSearchParams<Record<string, string | string[]>>();
+  const query = Object.fromEntries(
+    Object.entries(params).filter(([key]) => !routeParams.includes(key)),
+  );
+  const search = new URL(expoLocation(path, query), "https://nohmi.invalid").search;
+  const alias = expoSettingsAlias(path.replace(/\/+$/, ""), search);
+  if (alias) return <Redirect href={alias as Href} />;
+  return <SettingsWebFrame selected={selected}>{children}</SettingsWebFrame>;
+}
+
+/** `/settings/[section]` in the browser. */
+export function SettingsWebSection() {
+  const { section } = useLocalSearchParams<{ section: string }>();
+  return (
+    <SettingsWebAddress selected={section as SettingsDestinationId} routeParams={["section"]}>
+      <SettingsScreen />
+    </SettingsWebAddress>
+  );
+}

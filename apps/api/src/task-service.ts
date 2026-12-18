@@ -41,12 +41,18 @@ import {
   sql,
 } from "drizzle-orm";
 import { z } from "zod";
+import { readActiveReminderPreferences } from "./active-reminder-preferences.js";
 import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError, isUniqueViolation } from "./errors.js";
 import { createdAtCursorCondition, decodeCursor, encodeCursor } from "./pagination.js";
 import { auditSnapshot, serializeTask } from "./serialization.js";
-import { memberProjectIds, projectIsShared, sharedProjectOwner } from "./task-sharing-access.js";
+import {
+  memberProjectIds,
+  projectIsShared,
+  receivesDueAlert,
+  sharedProjectOwner,
+} from "./task-sharing-access.js";
 import type { Principal } from "./types.js";
 
 type MutationContext = {
@@ -169,6 +175,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
     return createHash("sha256")
       .update(
         JSON.stringify({
+          ...(input.activeReminder === undefined ? {} : { activeReminder: input.activeReminder }),
           dueAt: input.dueAt,
           estimateMinutes: input.estimateMinutes,
           lifecycle: input.lifecycle,
@@ -212,7 +219,12 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
    * A Task the person owns, or one in a Project shared with them. Every later lock and write
    * uses the row's own `userId`, so a shared Task stays in its owner's account.
    */
-  async function findTask(userId: string, id: string, deleted: boolean): Promise<TaskRow> {
+  async function findTask(
+    userId: string,
+    id: string,
+    deleted: boolean,
+    dueAlert = false,
+  ): Promise<TaskRow> {
     const found = (
       await db
         .select()
@@ -221,6 +233,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           and(
             eq(reminders.id, id),
             eq(reminders.kind, "task"),
+            dueAlert ? receivesDueAlert(userId) : undefined,
             deleted ? isNotNull(reminders.deletedAt) : isNull(reminders.deletedAt),
           ),
         )
@@ -461,6 +474,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
     input: CompleteTaskInput | CancelTaskInput | ReopenTaskInput,
     context: MutationContext,
     target: "completed" | "cancelled" | "open",
+    confirm?: (tx: DbTransaction, after: Task) => Promise<void>,
   ): Promise<Task> {
     requireAgentRevision(context, input.expectedRevision);
     const observed = await findTask(context.principal.userId, id, false);
@@ -514,6 +528,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           ...context,
         }),
       );
+      await confirm?.(transaction, serializeTask(after));
       return after;
     });
     return serializeTask(row);
@@ -542,15 +557,38 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
   }
 
   return {
-    async cancel(id: string, input: CancelTaskInput, context: MutationContext): Promise<Task> {
-      return transition(id, input, context, "cancelled");
+    /**
+     * `confirm`, where a method takes it, runs inside the same transaction after the change, so a
+     * caller's own record of it (such as a Tasks agent card) commits or rolls back with it.
+     */
+    async cancel(
+      id: string,
+      input: CancelTaskInput,
+      context: MutationContext,
+      confirm?: (tx: DbTransaction, after: Task) => Promise<void>,
+    ): Promise<Task> {
+      return transition(id, input, context, "cancelled", confirm);
     },
 
-    async complete(id: string, input: CompleteTaskInput, context: MutationContext): Promise<Task> {
-      return transition(id, input, context, "completed");
+    async complete(
+      id: string,
+      input: CompleteTaskInput,
+      context: MutationContext,
+      confirm?: (tx: DbTransaction, after: Task) => Promise<void>,
+    ): Promise<Task> {
+      return transition(id, input, context, "completed", confirm);
     },
 
-    async create(input: CreateTaskInput, context: MutationContext): Promise<Task> {
+    /**
+     * A replay of an earlier create with the same idempotency key returns the existing Task and
+     * does not run `confirm` again: the first create and its `confirm` committed together, so the
+     * caller's record already exists (or neither does and this call is not a replay).
+     */
+    async create(
+      input: CreateTaskInput,
+      context: MutationContext,
+      confirm?: (tx: DbTransaction, after: Task) => Promise<void>,
+    ): Promise<Task> {
       if (context.principal.actorType === "agent" && !input.idempotencyKey) {
         throw new AppError("invalid_request", "Agent Task creates require an idempotency key.");
       }
@@ -637,6 +675,10 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
                 destination.id,
               )
             : null;
+          const activeReminder =
+            input.activeReminder ??
+            (await readActiveReminderPreferences(transaction, context.principal.userId))
+              .defaultTaskActiveReminder;
           const changedAt = now();
           const scheduledAt = input.scheduledAt ? new Date(input.scheduledAt) : null;
           const created = requireDatabaseRecord(
@@ -644,6 +686,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
               await transaction
                 .insert(reminders)
                 .values({
+                  activeReminder,
                   completedAt: input.lifecycle === "completed" ? changedAt : null,
                   dueAt: input.dueAt ? new Date(input.dueAt) : null,
                   estimateMinutes: input.estimateMinutes,
@@ -682,7 +725,9 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
               ...context,
             }),
           );
-          return serializeTask(created);
+          const task = serializeTask(created);
+          await confirm?.(transaction, task);
+          return task;
         });
       } catch (error) {
         if (isUniqueViolation(error, "reminders_task_create_idempotency_idx")) {
@@ -702,13 +747,14 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       }
     },
 
-    async get(id: string, userId: string): Promise<Task> {
-      return serializeTask(await findTask(userId, id, false));
+    async get(id: string, userId: string, dueAlert = false): Promise<Task> {
+      return serializeTask(await findTask(userId, id, false, dueAlert));
     },
 
     async list(
       userId: string,
       query: TaskListQuery,
+      dueAlerts = false,
     ): Promise<{ items: Task[]; nextCursor: string | null }> {
       // A shared Project's Tasks are read from its owner's account; personal planning views
       // show your own Tasks not handed to someone else, plus shared Tasks handed to you.
@@ -740,15 +786,17 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         sql`${reminders.taskProjectId} IN ${memberProjectIds(userId)}`,
       );
       const conditions = [
-        personal
-          ? (or(
-              and(
-                eq(reminders.userId, userId),
-                or(isNull(reminders.assigneeUserId), eq(reminders.assigneeUserId, userId)),
-              ),
-              assignedToMeElsewhere,
-            ) as SQL)
-          : eq(reminders.userId, tenantUserId),
+        dueAlerts
+          ? receivesDueAlert(userId)
+          : personal
+            ? (or(
+                and(
+                  eq(reminders.userId, userId),
+                  or(isNull(reminders.assigneeUserId), eq(reminders.assigneeUserId, userId)),
+                ),
+                assignedToMeElsewhere,
+              ) as SQL)
+            : eq(reminders.userId, tenantUserId),
         eq(reminders.kind, "task"),
       ];
       conditions.push(
@@ -756,7 +804,9 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       );
       if (query.view !== "trash" && query.listId === undefined) {
         conditions.push(
-          personal ? (or(activeOwnLists, assignedToMeElsewhere) as SQL) : activeOwnLists,
+          personal || dueAlerts
+            ? (or(activeOwnLists, assignedToMeElsewhere) as SQL)
+            : activeOwnLists,
         );
       }
       if (query.lifecycle) conditions.push(eq(reminders.taskLifecycle, query.lifecycle));
@@ -1143,8 +1193,13 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       });
     },
 
-    async reopen(id: string, input: ReopenTaskInput, context: MutationContext): Promise<Task> {
-      return transition(id, input, context, "open");
+    async reopen(
+      id: string,
+      input: ReopenTaskInput,
+      context: MutationContext,
+      confirm?: (tx: DbTransaction, after: Task) => Promise<void>,
+    ): Promise<Task> {
+      return transition(id, input, context, "open", confirm);
     },
 
     async restore(id: string, input: RestoreTaskInput, context: MutationContext): Promise<Task> {
@@ -1243,7 +1298,12 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       return serializeTask(row);
     },
 
-    async trash(id: string, input: TrashTaskInput, context: MutationContext): Promise<Task> {
+    async trash(
+      id: string,
+      input: TrashTaskInput,
+      context: MutationContext,
+      confirm?: (tx: DbTransaction, after: Task) => Promise<void>,
+    ): Promise<Task> {
       requireAgentRevision(context, input.expectedRevision);
       const observed = await findTask(context.principal.userId, id, false);
       assertExpectedRevision(observed, input.expectedRevision);
@@ -1283,6 +1343,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
             ...context,
           }),
         );
+        await confirm?.(transaction, serializeTask(after));
         return after;
       });
       return serializeTask(row);
@@ -1330,6 +1391,9 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
             await transaction
               .update(reminders)
               .set({
+                ...(input.activeReminder === undefined
+                  ? {}
+                  : { activeReminder: input.activeReminder }),
                 ...(input.dueAt === undefined
                   ? {}
                   : { dueAt: input.dueAt ? new Date(input.dueAt) : null }),

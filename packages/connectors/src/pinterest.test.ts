@@ -173,20 +173,19 @@ function boardResponse(body?: BodyInit | null, init?: ResponseInit): Response {
   return new Response(body.length === 4 * 1024 * 1024 ? page.padEnd(body.length, " ") : page, init);
 }
 
-it.each([
-  "{",
-  "{}",
-  '{"initialReduxState":{}}',
-])("fails closed for malformed or missing provider state: %s", async (state) => {
-  await expect(
-    fetchPinterestBoardPins(
-      board,
-      vi
-        .fn()
-        .mockResolvedValue(new Response(`<script id="__PWS_INITIAL_PROPS__">${state}</script>`)),
-    ),
-  ).rejects.toMatchObject({ code: "not_found" });
-});
+it.each(["{", "{}", '{"initialReduxState":{}}'])(
+  "fails closed for malformed or missing provider state: %s",
+  async (state) => {
+    await expect(
+      fetchPinterestBoardPins(
+        board,
+        vi
+          .fn()
+          .mockResolvedValue(new Response(`<script id="__PWS_INITIAL_PROPS__">${state}</script>`)),
+      ),
+    ).rejects.toMatchObject({ code: "not_found" });
+  },
+);
 
 it("ignores malformed board/feed entries and uses safe alternate image sizes", async () => {
   const resources = {

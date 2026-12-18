@@ -11,21 +11,14 @@ const id = "11111111-1111-4111-8111-111111111111";
 describe("historical Finance evidence boundary", () => {
   it("accepts only native identifiers", () =>
     expect(input.parse({ transactionIds: [id] })).toEqual({ transactionIds: [id] }));
-  it.each([
-    [],
-    Array(21).fill(id),
-    [id, id],
-    ["provider-id"],
-  ])("rejects unbounded/duplicate/non-native targets %j", (transactionIds) =>
-    expect(input.safeParse({ transactionIds }).success).toBe(false));
-  it.each([
-    "userId",
-    "accessToken",
-    "providerItemId",
-    "initialize",
-    "accountIds",
-  ])("rejects caller authority %s", (key) =>
-    expect(input.safeParse({ transactionIds: [id], [key]: "canary" }).success).toBe(false));
+  it.each([[], Array(21).fill(id), [id, id], ["provider-id"]])(
+    "rejects unbounded/duplicate/non-native targets %j",
+    (transactionIds) => expect(input.safeParse({ transactionIds }).success).toBe(false),
+  );
+  it.each(["userId", "accessToken", "providerItemId", "initialize", "accountIds"])(
+    "rejects caller authority %s",
+    (key) => expect(input.safeParse({ transactionIds: [id], [key]: "canary" }).success).toBe(false),
+  );
   it("rejects unexpected outward provider fields", () =>
     expect(
       output.safeParse({
@@ -70,24 +63,22 @@ describe("source admission selection (not source proof)", () => {
     "userId",
     "accessToken",
   ])("rejects caller source/authority %s", (key) =>
-    expect(admission.safeParse({ ...request, [key]: "canary" }).success).toBe(false));
+    expect(admission.safeParse({ ...request, [key]: "canary" }).success).toBe(false),
+  );
   it("rejects source values nested in a target", () =>
     expect(
       admission.safeParse({ ...request, targets: [{ ...target, currencyCode: "USD" }] }).success,
     ).toBe(false));
-  it.each([
-    "0",
-    "01",
-    "-1",
-    "1.5",
-    "9223372036854775808",
-  ])("rejects noncanonical/out-of-range revision %s", (value) =>
-    expect(
-      admission.safeParse({
-        ...request,
-        targets: [{ ...target, expectedTransactionRevision: value }],
-      }).success,
-    ).toBe(false));
+  it.each(["0", "01", "-1", "1.5", "9223372036854775808"])(
+    "rejects noncanonical/out-of-range revision %s",
+    (value) =>
+      expect(
+        admission.safeParse({
+          ...request,
+          targets: [{ ...target, expectedTransactionRevision: value }],
+        }).success,
+      ).toBe(false),
+  );
   it("rejects duplicate native targets independently of the cap", () =>
     expect(admission.safeParse({ ...request, targets: [target, target] }).success).toBe(false));
   it("accepts twenty distinct targets and rejects twenty-one", () => {
@@ -99,7 +90,8 @@ describe("source admission selection (not source proof)", () => {
     expect(admission.safeParse({ ...request, targets }).success).toBe(false);
   });
   it.each(["", " ", "key\n", "x".repeat(201)])("rejects invalid replay key", (idempotencyKey) =>
-    expect(admission.safeParse({ ...request, idempotencyKey }).success).toBe(false));
+    expect(admission.safeParse({ ...request, idempotencyKey }).success).toBe(false),
+  );
 });
 
 describe("source fact action and receipt contract", () => {

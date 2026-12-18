@@ -1,10 +1,12 @@
 import {
   type ApplyFinanceCategorizationsInput,
+  classifyFinancePositionGaps,
   type FinanceBudgetEvaluationCheckpoint,
   type FinanceCategorizationApplyResult,
   type FinanceCategorizationProposalPage,
   type FinanceMaintenanceCandidateItemDraft,
   type FinanceMaintenanceRun,
+  type FinancePersonFactId,
   type FinancePositionEvidence,
   type FinancePositionEvidenceCheckpoint,
   type FinancePositionReadScope,
@@ -258,8 +260,21 @@ type Options = {
       userId: string,
       scope: FinancePositionReadScope,
     ) => Promise<FinancePositionEvidence>;
+    /** Cheap preflight check of owner-only facts; absent means "check at projection only". */
+    readMissingPersonFacts?: (userId: string) => Promise<FinancePersonFactId[]>;
+  };
+  /** Keeps one open question per missing owner-only fact; reused across runs. */
+  personFactQuestions?: {
+    raise: (
+      userId: string,
+      missing: readonly FinancePersonFactId[],
+    ) => Promise<{ questionIds: string[]; created: number; reused: number; resolved: number }>;
   };
   status: FinanceStatusReader;
+  /** Records today's forecast and scores ended ones; optional so older composition still runs. */
+  forecasts?: {
+    recordAndScoreFinanceForecasts: (userId: string, at: Date) => Promise<unknown>;
+  };
 };
 
 export type FinanceMaintenanceDispatchBatchResult = {
@@ -450,8 +465,29 @@ function checkpointForPosition(
   });
 }
 
+/** Evidence that is unavailable for a reason other than a missing owner-only fact. */
 function positionFactsUnavailable(position: FinancePositionEvidenceCheckpoint): boolean {
-  return financePositionFactNames.some((name) => position.facts[name].quality === "unavailable");
+  return classifyFinancePositionGaps(position.facts).unavailableEvidence.length > 0;
+}
+
+function missingPersonFactsOf(position: FinancePositionEvidenceCheckpoint): FinancePersonFactId[] {
+  return classifyFinancePositionGaps(position.facts).missingPersonFacts;
+}
+
+/** Recovery naming the next step when only owner-only facts are missing. */
+export const financeNeedsPersonFactsCode = "needs_person_facts";
+
+type PersonFactsRecord = { missing: FinancePersonFactId[]; questionIds?: string[] };
+
+function personFactsFromRecords(
+  records: Awaited<ReturnType<WorkspaceMaintenanceService["listStepRecords"]>>,
+): PersonFactsRecord | null {
+  for (const step of ["budget_and_health_projection", "preflight"] as const) {
+    const result = records.find((record) => record.step === step && record.status === "completed")
+      ?.result as { personFacts?: PersonFactsRecord } | null | undefined;
+    if (result?.personFacts?.missing.length) return result.personFacts;
+  }
+  return null;
 }
 
 function samePositionIdentity(
@@ -500,16 +536,23 @@ function positionReplayBlock(
     (record) => record.step === "budget_and_health_projection" && record.status === "completed",
   );
   if (!projectionRecord) return null;
-  const projection = projectionRecord.result as { budget?: unknown; position?: unknown } | null;
+  const projection = projectionRecord.result as {
+    budget?: unknown;
+    personFacts?: unknown;
+    position?: unknown;
+    skipped?: unknown;
+  } | null;
+  if (projection?.skipped === financeNeedsPersonFactsCode) return null;
   const parsed = financePositionEvidenceCheckpointSchema.safeParse(projection?.position);
   if (parsed.success) {
     const budget = financeBudgetEvaluationCheckpointSchema.safeParse(projection?.budget);
+    const evidenceUnavailable = positionFactsUnavailable(parsed.data);
+    // Missing owner-only facts skip budget evaluation; they are questions, not a block.
+    if (!evidenceUnavailable && missingPersonFactsOf(parsed.data).length > 0) return null;
     if (!budget.success) return { code: "finance_budget_evaluation_missing" };
     if (budget.data.state === "unavailable")
       return { code: "finance_budget_evaluation_unavailable", position: parsed.data };
-    return financePositionFactNames.some(
-      (name) => parsed.data.facts[name].quality === "unavailable",
-    )
+    return evidenceUnavailable
       ? { code: "finance_position_evidence_unavailable", position: parsed.data }
       : null;
   }
@@ -530,9 +573,19 @@ export function createFinanceMaintenanceService({
   maintenance,
   now,
   periodReviews,
+  personFactQuestions,
   position,
   status,
+  forecasts,
 }: Options) {
+  async function settlePersonFactQuestions(
+    userId: string,
+    missing: FinancePersonFactId[],
+  ): Promise<PersonFactsRecord> {
+    const raised = await personFactQuestions?.raise(userId, missing);
+    return { missing, questionIds: raised?.questionIds ?? [] };
+  }
+
   async function currentStatus(userId: string, scope: MaintenanceScope) {
     return status.getFinanceStatus(userId, scope);
   }
@@ -677,6 +730,7 @@ export function createFinanceMaintenanceService({
       const completed = new Set(
         records.filter((record) => record.status === "completed").map((record) => record.step),
       );
+      let runPersonFacts = personFactsFromRecords(records);
       const replayBlock = positionReplayBlock(records);
       if (replayBlock) {
         return maintenance.settle({
@@ -765,6 +819,28 @@ export function createFinanceMaintenanceService({
             });
           }
           throw new AppError("conflict", "Finance source freshness must recover before verify.");
+        }
+        if (!completed.has("verify") && runPersonFacts) {
+          // Position-dependent verification needs the owner-only facts; everything else ran.
+          await maintenance.completeStep({
+            claimId,
+            idempotencyKey: `finances:${run.rulebookVersion}:verify`,
+            result: { personFacts: runPersonFacts, state: observed.state },
+            runId,
+            step: "verify",
+          });
+          completed.add("verify");
+        }
+        if (!completed.has("period_review") && runPersonFacts) {
+          // A period review would claim the period maintained from a partial position.
+          await maintenance.completeStep({
+            claimId,
+            idempotencyKey: `finances:${run.rulebookVersion}:period_review`,
+            result: { missingFacts: runPersonFacts.missing, skipped: financeNeedsPersonFactsCode },
+            runId,
+            step: "period_review",
+          });
+          completed.add("period_review");
         }
         if (!completed.has("verify")) {
           const positionCheckpoint = positionCheckpointFromRecords(records);
@@ -871,6 +947,25 @@ export function createFinanceMaintenanceService({
           });
         }
         const result = await resultFor(run, observed);
+        try {
+          await forecasts?.recordAndScoreFinanceForecasts(run.userId, now());
+        } catch {
+          // Forecast scoring is evidence, not upkeep: unscored rows stay durable and the next
+          // completed pass retries them, so a failure here must not fail the person's upkeep.
+        }
+        if (runPersonFacts)
+          return maintenance.settle({
+            claimId,
+            result: {
+              ...result,
+              code: financeNeedsPersonFactsCode,
+              missingFacts: runPersonFacts.missing,
+              personFacts: runPersonFacts,
+              recovery: financeNeedsPersonFactsCode,
+            },
+            runId,
+            status: "completed_with_questions",
+          });
         return maintenance.settle({
           claimId,
           result,
@@ -895,6 +990,16 @@ export function createFinanceMaintenanceService({
             ? await finances.backfillTransactionAllocations(100)
             : null;
           const observed = await assertCurrentRulebook(run);
+          // Owner-only facts are known before any expensive work. Ask for them now so the
+          // position step can be skipped instead of discovered missing at the end.
+          const missingPersonFacts = position.readMissingPersonFacts
+            ? await position.readMissingPersonFacts(run.userId)
+            : null;
+          const preflightPersonFacts =
+            missingPersonFacts === null
+              ? null
+              : await settlePersonFactQuestions(run.userId, missingPersonFacts);
+          runPersonFacts = preflightPersonFacts?.missing.length ? preflightPersonFacts : null;
           await maintenance.completeStep({
             claimId,
             idempotencyKey,
@@ -902,6 +1007,7 @@ export function createFinanceMaintenanceService({
               allocationBackfill,
               asOf: observed.asOf,
               freshness: observed.freshness.state,
+              ...(runPersonFacts ? { personFacts: runPersonFacts } : {}),
             },
             runId,
             step,
@@ -1085,8 +1191,32 @@ export function createFinanceMaintenanceService({
               status: "blocked",
             });
           }
+          if (runPersonFacts) {
+            await maintenance.completeStep({
+              claimId,
+              idempotencyKey,
+              result: { personFacts: runPersonFacts, skipped: financeNeedsPersonFactsCode },
+              runId,
+              step,
+            });
+            continue;
+          }
           const evidence = await position.readPosition(run.userId, readScope);
           const positionCheckpoint = checkpointForPosition(evidence);
+          const projectedPersonFacts = positionFactsUnavailable(positionCheckpoint)
+            ? []
+            : missingPersonFactsOf(positionCheckpoint);
+          if (projectedPersonFacts.length > 0) {
+            runPersonFacts = await settlePersonFactQuestions(run.userId, projectedPersonFacts);
+            await maintenance.completeStep({
+              claimId,
+              idempotencyKey,
+              result: { personFacts: runPersonFacts, position: positionCheckpoint },
+              runId,
+              step,
+            });
+            continue;
+          }
           const budgetCheckpoint = await budget.evaluateMaintenance(run.userId, evidence);
           await maintenance.completeStep({
             claimId,

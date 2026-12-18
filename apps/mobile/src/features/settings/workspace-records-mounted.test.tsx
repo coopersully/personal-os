@@ -262,27 +262,27 @@ beforeEach(() => {
     h.navigate?.(target.pathname.includes("/mail/") ? "rule" : "source");
   });
 });
-it.each([
-  "mail",
-  "calendar",
-] as const)("%s root offers navigation without protected actions", async (route) => {
-  h.route = route;
-  render(app());
-  const label = route === "mail" ? /Receipts On/ : /Personal Shown/;
-  await screen.findByRole("button", { name: label });
-  expect(
-    screen.queryByRole("button", { name: /Disable Receipts|Delete Personal/ }),
-  ).not.toBeInTheDocument();
-  expect(screen.queryByLabelText("Show Personal")).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: label }));
-  expect(h.push).toHaveBeenCalledWith({
-    pathname: route === "mail" ? "/settings/mail/rule" : "/settings/calendar/source",
-    params: { id: route === "mail" ? ruleId : localId },
-  });
-  expect(h.updateRule).not.toHaveBeenCalled();
-  expect(h.deleteCalendar).not.toHaveBeenCalled();
-  expect(h.selectCalendar).not.toHaveBeenCalled();
-});
+it.each(["mail", "calendar"] as const)(
+  "%s root offers navigation without protected actions",
+  async (route) => {
+    h.route = route;
+    render(app());
+    const label = route === "mail" ? /Receipts On/ : /Personal Shown/;
+    await screen.findByRole("button", { name: label });
+    expect(
+      screen.queryByRole("button", { name: /Disable Receipts|Delete Personal/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Show Personal")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: label }));
+    expect(h.push).toHaveBeenCalledWith({
+      pathname: route === "mail" ? "/settings/mail/rule" : "/settings/calendar/source",
+      params: { id: route === "mail" ? ruleId : localId },
+    });
+    expect(h.updateRule).not.toHaveBeenCalled();
+    expect(h.deleteCalendar).not.toHaveBeenCalled();
+    expect(h.selectCalendar).not.toHaveBeenCalled();
+  },
+);
 it("confirms the exact Mail rule version then reopens the accepted disabled record", async () => {
   render(app());
   fireEvent.click(await screen.findByRole("button", { name: "Disable Receipts" }));
@@ -320,32 +320,32 @@ it("publishes an accepted calendar selection so reopening reflects the server st
   expect(screen.queryByRole("button", { name: "Delete Work" })).not.toBeInTheDocument();
   expect(h.success).not.toHaveBeenCalled();
 });
-it.each([
-  "rule",
-  "source",
-] as const)("rejected %s write retains truthful current state with exactly one Sonner error", async (route) => {
-  h.route = route;
-  h.params = { id: route === "rule" ? ruleId : localId };
-  (route === "rule" ? h.updateRule : h.selectCalendar).mockRejectedValueOnce(
-    new Error("Rejected by server"),
-  );
-  render(app());
-  if (route === "rule") {
-    fireEvent.click(await screen.findByRole("button", { name: "Disable Receipts" }));
-    await confirmAction();
-  } else fireEvent.click(await screen.findByLabelText("Show Personal"));
-  await waitFor(() => expect(h.error).toHaveBeenCalledTimes(1));
-  const text =
-    route === "rule"
-      ? "Couldn’t confirm the rule was disabled. Check its status before trying again."
-      : "Couldn’t confirm the result. Check your connection and refresh before retrying.";
-  expect(h.error).toHaveBeenCalledWith(text, { id: route === "rule" ? "toast-id" : undefined });
-  expect(screen.queryByText("Rejected by server")).not.toBeInTheDocument();
-  expect(screen.queryByText(text)).not.toBeInTheDocument();
-  expect(h.success).not.toHaveBeenCalled();
-  if (route === "rule") expect(screen.getByText("Status: Enabled")).toBeInTheDocument();
-  else expect(screen.getByLabelText("Show Personal")).toBeChecked();
-});
+it.each(["rule", "source"] as const)(
+  "rejected %s write retains truthful current state with exactly one Sonner error",
+  async (route) => {
+    h.route = route;
+    h.params = { id: route === "rule" ? ruleId : localId };
+    (route === "rule" ? h.updateRule : h.selectCalendar).mockRejectedValueOnce(
+      new Error("Rejected by server"),
+    );
+    render(app());
+    if (route === "rule") {
+      fireEvent.click(await screen.findByRole("button", { name: "Disable Receipts" }));
+      await confirmAction();
+    } else fireEvent.click(await screen.findByLabelText("Show Personal"));
+    await waitFor(() => expect(h.error).toHaveBeenCalledTimes(1));
+    const text =
+      route === "rule"
+        ? "Couldn’t confirm the rule was disabled. Check its status before trying again."
+        : "Couldn’t confirm the result. Check your connection and refresh before retrying.";
+    expect(h.error).toHaveBeenCalledWith(text, { id: route === "rule" ? "toast-id" : undefined });
+    expect(screen.queryByText("Rejected by server")).not.toBeInTheDocument();
+    expect(screen.queryByText(text)).not.toBeInTheDocument();
+    expect(h.success).not.toHaveBeenCalled();
+    if (route === "rule") expect(screen.getByText("Status: Enabled")).toBeInTheDocument();
+    else expect(screen.getByLabelText("Show Personal")).toBeChecked();
+  },
+);
 it("cancels a stale Mail list read before publishing the accepted rule", async () => {
   render(app());
   await screen.findByRole("button", { name: "Disable Receipts" });
@@ -415,59 +415,59 @@ it("deletes only the confirmed local calendar and navigates back after current-e
   expect(h.success).toHaveBeenCalledWith("Calendar deleted", { id: "toast-id" });
   expect(screen.queryByText("Calendar deleted")).not.toBeInTheDocument();
 });
-it.each([
-  "rule",
-  "source",
-] as const)("old-owner %s reply cannot publish or navigate after epoch changes during cancellation", async (route) => {
-  h.route = route;
-  h.params = { id: route === "rule" ? ruleId : localId };
-  const view = render(app());
-  const button = await screen.findByRole("button", {
-    name: route === "rule" ? "Disable Receipts" : "Delete Personal",
-  });
-  let release!: () => void;
-  const cancel = vi.spyOn(client(), "cancelQueries").mockReturnValueOnce(
-    new Promise((resolve) => {
-      release = resolve;
-    }),
-  );
-  fireEvent.click(button);
-  await confirmAction();
-  await waitFor(() => expect(cancel).toHaveBeenCalled());
-  const untouched = client().getQueryData(
-    key(route === "rule" ? "mail-rules" : "calendar-sources"),
-  );
-  h.owner = "owner-b";
-  h.epoch = 2;
-  view.rerender(app());
-  await act(async () => release());
-  expect(client().getQueryData(key(route === "rule" ? "mail-rules" : "calendar-sources"))).toEqual(
-    untouched,
-  );
-  expect(h.back).not.toHaveBeenCalled();
-  expect(h.success).not.toHaveBeenCalled();
-  expect(h.error).not.toHaveBeenCalled();
-});
-it.each([
-  "rule",
-  "source",
-] as const)("%s invalid and array route ids never expose protected writes", async (route) => {
-  h.route = route;
-  h.params = { id: "missing" };
-  const view = render(app());
-  await screen.findByText(
-    route === "rule"
-      ? "This Mail rule is no longer available."
-      : "This calendar is no longer available.",
-  );
-  h.params = { id: [route === "rule" ? ruleId : localId] };
-  view.rerender(app());
-  expect(screen.queryByRole("button", { name: /Disable|Delete/ })).not.toBeInTheDocument();
-  expect(screen.queryByLabelText(/Show/)).not.toBeInTheDocument();
-  expect(h.updateRule).not.toHaveBeenCalled();
-  expect(h.selectCalendar).not.toHaveBeenCalled();
-  expect(h.deleteCalendar).not.toHaveBeenCalled();
-});
+it.each(["rule", "source"] as const)(
+  "old-owner %s reply cannot publish or navigate after epoch changes during cancellation",
+  async (route) => {
+    h.route = route;
+    h.params = { id: route === "rule" ? ruleId : localId };
+    const view = render(app());
+    const button = await screen.findByRole("button", {
+      name: route === "rule" ? "Disable Receipts" : "Delete Personal",
+    });
+    let release!: () => void;
+    const cancel = vi.spyOn(client(), "cancelQueries").mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+    );
+    fireEvent.click(button);
+    await confirmAction();
+    await waitFor(() => expect(cancel).toHaveBeenCalled());
+    const untouched = client().getQueryData(
+      key(route === "rule" ? "mail-rules" : "calendar-sources"),
+    );
+    h.owner = "owner-b";
+    h.epoch = 2;
+    view.rerender(app());
+    await act(async () => release());
+    expect(
+      client().getQueryData(key(route === "rule" ? "mail-rules" : "calendar-sources")),
+    ).toEqual(untouched);
+    expect(h.back).not.toHaveBeenCalled();
+    expect(h.success).not.toHaveBeenCalled();
+    expect(h.error).not.toHaveBeenCalled();
+  },
+);
+it.each(["rule", "source"] as const)(
+  "%s invalid and array route ids never expose protected writes",
+  async (route) => {
+    h.route = route;
+    h.params = { id: "missing" };
+    const view = render(app());
+    await screen.findByText(
+      route === "rule"
+        ? "This Mail rule is no longer available."
+        : "This calendar is no longer available.",
+    );
+    h.params = { id: [route === "rule" ? ruleId : localId] };
+    view.rerender(app());
+    expect(screen.queryByRole("button", { name: /Disable|Delete/ })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Show/)).not.toBeInTheDocument();
+    expect(h.updateRule).not.toHaveBeenCalled();
+    expect(h.selectCalendar).not.toHaveBeenCalled();
+    expect(h.deleteCalendar).not.toHaveBeenCalled();
+  },
+);
 
 it("cancels a stale Calendar source read before publishing an accepted selection", async () => {
   h.route = "source";
@@ -520,30 +520,28 @@ it("a rejected local deletion leaves the named calendar available and never navi
   expect(screen.queryByText("Calendar deleted")).not.toBeInTheDocument();
 });
 
-it.each([
-  "mail",
-  "rule",
-  "calendar",
-  "source",
-] as const)("%s read failure retries the actual resource and never mistakes denial for empty records", async (route) => {
-  h.route = route;
-  h.params = { id: route === "rule" ? ruleId : localId };
-  const read = route === "mail" || route === "rule" ? h.listRules : h.listCalendars;
-  read.mockRejectedValueOnce(new Error("Record read unavailable"));
-  render(app());
-  await screen.findByRole("button", { name: "Retry" });
-  expect(h.error).toHaveBeenCalledOnce();
-  expect(
-    screen.queryByText(/no longer available|No Mail rules|No calendars connected/i),
-  ).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-  await waitFor(() => expect(screen.queryByRole("button", { name: "Retry" })).toBeNull());
-  expect(read).toHaveBeenCalledTimes(2);
-  expect(screen.getAllByText(/Receipts|Personal/).length).toBeGreaterThan(0);
-  expect(h.updateRule).not.toHaveBeenCalled();
-  expect(h.selectCalendar).not.toHaveBeenCalled();
-  expect(h.deleteCalendar).not.toHaveBeenCalled();
-});
+it.each(["mail", "rule", "calendar", "source"] as const)(
+  "%s read failure retries the actual resource and never mistakes denial for empty records",
+  async (route) => {
+    h.route = route;
+    h.params = { id: route === "rule" ? ruleId : localId };
+    const read = route === "mail" || route === "rule" ? h.listRules : h.listCalendars;
+    read.mockRejectedValueOnce(new Error("Record read unavailable"));
+    render(app());
+    await screen.findByRole("button", { name: "Retry" });
+    expect(h.error).toHaveBeenCalledOnce();
+    expect(
+      screen.queryByText(/no longer available|No Mail rules|No calendars connected/i),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Retry" })).toBeNull());
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(screen.getAllByText(/Receipts|Personal/).length).toBeGreaterThan(0);
+    expect(h.updateRule).not.toHaveBeenCalled();
+    expect(h.selectCalendar).not.toHaveBeenCalled();
+    expect(h.deleteCalendar).not.toHaveBeenCalled();
+  },
+);
 
 it("keeps disabled Mail rules navigable without presenting them as enabled", async () => {
   h.route = "mail";

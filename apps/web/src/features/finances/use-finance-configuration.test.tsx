@@ -34,25 +34,25 @@ function field() {
   );
 }
 
-it.each([
-  "",
-  null,
-])("commits a cleared draft before observer rerender and deduplicates pending saves (%j)", async (cleared) => {
-  const { result } = field();
-  const beforeRender = result.current;
-  act(() => {
-    beforeRender.setValue(cleared);
-    beforeRender.commit();
-    beforeRender.commit();
-  });
-  await waitFor(() => expect(api.updateFinancialProfile).toHaveBeenCalledTimes(1));
-  expect(api.updateFinancialProfile).toHaveBeenCalledWith(
-    expect.objectContaining({
-      changes: { householdSize: null },
-      expectedVersion: 0,
-    }),
-  );
-});
+it.each(["", null])(
+  "commits a cleared draft before observer rerender and deduplicates pending saves (%j)",
+  async (cleared) => {
+    const { result } = field();
+    const beforeRender = result.current;
+    act(() => {
+      beforeRender.setValue(cleared);
+      beforeRender.commit();
+      beforeRender.commit();
+    });
+    await waitFor(() => expect(api.updateFinancialProfile).toHaveBeenCalledTimes(1));
+    expect(api.updateFinancialProfile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        changes: { householdSize: null },
+        expectedVersion: 0,
+      }),
+    );
+  },
+);
 
 it("preserves an explicit submitted value instead of replacing it with the draft", async () => {
   const { result } = field();

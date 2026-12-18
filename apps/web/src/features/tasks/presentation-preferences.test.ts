@@ -39,17 +39,15 @@ describe("Tasks display defaults", () => {
   });
 });
 
-it.each([
-  "",
-  "list=work",
-  "project=launch",
-  "view=all&list=work",
-])("shows completed tasks by default in container %s", (scope) => {
-  const saved = tasksWorkspacePreferencesSchema.parse({ showCompletedTasks: true });
-  expect(taskPresentationParams(new URLSearchParams(scope), saved).get("status")).toBe(
-    "open_and_completed",
-  );
-});
+it.each(["", "list=work", "project=launch", "view=all&list=work"])(
+  "shows completed tasks by default in container %s",
+  (scope) => {
+    const saved = tasksWorkspacePreferencesSchema.parse({ showCompletedTasks: true });
+    expect(taskPresentationParams(new URLSearchParams(scope), saved).get("status")).toBe(
+      "open_and_completed",
+    );
+  },
+);
 it.each([
   "view=history",
   "view=trash",
@@ -61,12 +59,12 @@ it.each([
   const saved = tasksWorkspacePreferencesSchema.parse({ showCompletedTasks: true });
   expect(taskPresentationParams(new URLSearchParams(scope), saved).has("status")).toBe(false);
 });
-it.each([
-  "open",
-  "all",
-  "completed",
-  "cancelled",
-])("preserves explicit status %s over saved visibility", (status) => {
-  const saved = tasksWorkspacePreferencesSchema.parse({ showCompletedTasks: true });
-  expect(taskPresentationParams(new URLSearchParams({ status }), saved).get("status")).toBe(status);
-});
+it.each(["open", "all", "completed", "cancelled"])(
+  "preserves explicit status %s over saved visibility",
+  (status) => {
+    const saved = tasksWorkspacePreferencesSchema.parse({ showCompletedTasks: true });
+    expect(taskPresentationParams(new URLSearchParams({ status }), saved).get("status")).toBe(
+      status,
+    );
+  },
+);

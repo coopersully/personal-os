@@ -57,6 +57,8 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
+  // These cases drive the iPhone confirmation; the browser asks with `confirm` instead.
+  Platform: { OS: "ios" },
   Keyboard: { addListener: () => ({ remove: () => {} }), dismiss: () => {} },
   Alert: {
     alert: (title: string, message: string, buttons: Alert["buttons"]) => {

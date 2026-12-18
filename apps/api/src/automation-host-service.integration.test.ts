@@ -271,94 +271,99 @@ describe.sequential("tenant-bound host schedules", () => {
     expect(bound.schedule.state).toBe("active");
     expect(bound.schedule.version).toBe(2);
   });
-  it.each([
-    "event",
-    "scheduled",
-  ] as const)("keeps %s routine tokens encrypted, owner-only and out of public status", async (type) => {
-    const f = await fixture();
-    const created = await f.service.create(f.human, {
-      ...input(f.connectionId),
-      hostSurface: "claude_code_routine",
-      trigger:
-        type === "scheduled"
-          ? { type, localTimes: ["08:00", "20:00"], timeZone: "America/New_York" }
-          : { type, expectedMaximumLatencyMinutes: 15 },
-    });
-    const token = ["sk", "ant", "oat01", "testfixtureabcdefgh"].join("-");
-    await expect(
-      f.service.saveFireToken(f.human, created.schedule.id, token, 1),
-    ).rejects.toMatchObject({ code: "conflict" });
-    const bound = await f.service.bind(f.human, created.schedule.id, {
-      expectedVersion: 1,
-      expectedState: "setup_pending",
-      hostSurface: "claude_code_routine",
-      hostAutomationId: "trig_01ABCDEFGHJKLMNOPQRSTUVW",
-    });
-
-    await expect(
-      f.service.saveFireToken(f.agent, created.schedule.id, token, 2),
-    ).rejects.toMatchObject({ code: "forbidden" });
-    await expect(
-      f.service.saveFireToken(f.human, created.schedule.id, "bad-token", 2),
-    ).rejects.toMatchObject({ code: "invalid_request" });
-    await expect(
-      f.service.saveFireToken(f.human, created.schedule.id, token, 1),
-    ).rejects.toMatchObject({ code: "conflict" });
-    const other = await fixture();
-    await expect(
-      f.service.saveFireToken(other.human, created.schedule.id, token, 2),
-    ).rejects.toMatchObject({ code: "not_found" });
-    const saved = await f.service.saveFireToken(f.human, created.schedule.id, token, 2);
-    expect(saved.schedule).toMatchObject({ ...bound.schedule, version: 3 });
-    expect(saved.schedule.trigger).toEqual(bound.schedule.trigger);
-    expect(saved.schedule.nextExpectedAt).toEqual(bound.schedule.nextExpectedAt);
-    if (type === "scheduled") {
-      await database.db.insert(financeAnswerContinuations).values({
-        userId: f.userId,
-        operationId: randomUUID(),
-        reviewCaseId: randomUUID(),
-        transactionId: randomUUID(),
-        resultingWorkRevision: 2n,
-        automationScheduleId: created.schedule.id,
+  it.each(["event", "scheduled"] as const)(
+    "keeps %s routine tokens encrypted, owner-only and out of public status",
+    async (type) => {
+      const f = await fixture();
+      const created = await f.service.create(f.human, {
+        ...input(f.connectionId),
+        hostSurface: "claude_code_routine",
+        trigger:
+          type === "scheduled"
+            ? { type, localTimes: ["08:00", "20:00"], timeZone: "America/New_York" }
+            : { type, expectedMaximumLatencyMinutes: 15 },
       });
-      const fetch = vi.fn();
-      const dispatch = createFinanceHostDispatcher({ db: database.db, now, encryptionKey, fetch });
-      expect(await dispatch()).toEqual({ processed: 0 });
-      expect(fetch).not.toHaveBeenCalled();
-    }
-    expect(JSON.stringify(await f.service.list(f.human))).not.toContain(token);
-    const [stored] = await database.db
-      .select()
-      .from(automationHostSchedules)
-      .where(eq(automationHostSchedules.id, created.schedule.id));
-    expect(JSON.stringify(stored?.encryptedFireCredentials)).not.toContain(token);
-    await database.db
-      .update(accessTokens)
-      .set({ revokedAt: now() })
-      .where(eq(accessTokens.id, f.token.id));
-    await expect(
-      f.service.saveFireToken(f.human, created.schedule.id, token, 3),
-    ).rejects.toMatchObject({ code: "forbidden" });
-    await expect(
-      f.service.observe(f.agent, created.schedule.id, {
+      const token = ["sk", "ant", "oat01", "testfixtureabcdefgh"].join("-");
+      await expect(
+        f.service.saveFireToken(f.human, created.schedule.id, token, 1),
+      ).rejects.toMatchObject({ code: "conflict" });
+      const bound = await f.service.bind(f.human, created.schedule.id, {
+        expectedVersion: 1,
+        expectedState: "setup_pending",
+        hostSurface: "claude_code_routine",
+        hostAutomationId: "trig_01ABCDEFGHJKLMNOPQRSTUVW",
+      });
+
+      await expect(
+        f.service.saveFireToken(f.agent, created.schedule.id, token, 2),
+      ).rejects.toMatchObject({ code: "forbidden" });
+      await expect(
+        f.service.saveFireToken(f.human, created.schedule.id, "bad-token", 2),
+      ).rejects.toMatchObject({ code: "invalid_request" });
+      await expect(
+        f.service.saveFireToken(f.human, created.schedule.id, token, 1),
+      ).rejects.toMatchObject({ code: "conflict" });
+      const other = await fixture();
+      await expect(
+        f.service.saveFireToken(other.human, created.schedule.id, token, 2),
+      ).rejects.toMatchObject({ code: "not_found" });
+      const saved = await f.service.saveFireToken(f.human, created.schedule.id, token, 2);
+      expect(saved.schedule).toMatchObject({ ...bound.schedule, version: 3 });
+      expect(saved.schedule.trigger).toEqual(bound.schedule.trigger);
+      expect(saved.schedule.nextExpectedAt).toEqual(bound.schedule.nextExpectedAt);
+      if (type === "scheduled") {
+        await database.db.insert(financeAnswerContinuations).values({
+          userId: f.userId,
+          operationId: randomUUID(),
+          reviewCaseId: randomUUID(),
+          transactionId: randomUUID(),
+          resultingWorkRevision: 2n,
+          automationScheduleId: created.schedule.id,
+        });
+        const fetch = vi.fn();
+        const dispatch = createFinanceHostDispatcher({
+          db: database.db,
+          now,
+          encryptionKey,
+          fetch,
+        });
+        expect(await dispatch()).toEqual({ processed: 0 });
+        expect(fetch).not.toHaveBeenCalled();
+      }
+      expect(JSON.stringify(await f.service.list(f.human))).not.toContain(token);
+      const [stored] = await database.db
+        .select()
+        .from(automationHostSchedules)
+        .where(eq(automationHostSchedules.id, created.schedule.id));
+      expect(JSON.stringify(stored?.encryptedFireCredentials)).not.toContain(token);
+      await database.db
+        .update(accessTokens)
+        .set({ revokedAt: now() })
+        .where(eq(accessTokens.id, f.token.id));
+      await expect(
+        f.service.saveFireToken(f.human, created.schedule.id, token, 3),
+      ).rejects.toMatchObject({ code: "forbidden" });
+      await expect(
+        f.service.observe(f.agent, created.schedule.id, {
+          expectedVersion: 3,
+          expectedState: "active",
+          hostSurface: "claude_code_routine",
+          observedState: "active",
+          observedAt: now().toISOString(),
+        }),
+      ).rejects.toMatchObject({ code: "forbidden" });
+      expect(await f.service.connections(f.human)).toEqual([]);
+      await f.service.revoke(f.human, created.schedule.id, {
         expectedVersion: 3,
         expectedState: "active",
-        hostSurface: "claude_code_routine",
-        observedState: "active",
-        observedAt: now().toISOString(),
-      }),
-    ).rejects.toMatchObject({ code: "forbidden" });
-    expect(await f.service.connections(f.human)).toEqual([]);
-    await f.service.revoke(f.human, created.schedule.id, {
-      expectedVersion: 3,
-      expectedState: "active",
-    });
-    const [ended] = await database.db
-      .select()
-      .from(automationHostSchedules)
-      .where(eq(automationHostSchedules.id, created.schedule.id));
-    expect(ended?.encryptedFireCredentials).toBeNull();
-  });
+      });
+      const [ended] = await database.db
+        .select()
+        .from(automationHostSchedules)
+        .where(eq(automationHostSchedules.id, created.schedule.id));
+      expect(ended?.encryptedFireCredentials).toBeNull();
+    },
+  );
   it("cancels setup and fences rename and cancellation against stale versions", async () => {
     const f = await fixture();
     const created = await f.service.create(f.human, input(f.connectionId));
@@ -664,89 +669,89 @@ describe.sequential("tenant-bound host schedules", () => {
       ).schedule,
     ).toMatchObject({ version: 4, nextExpectedAt: null });
   });
-  it.each([
-    "finances:maintain",
-    "mail:read",
-  ] as const)("grouping a %s connection preserves schedule, continuation, and run authority", async (scope) => {
-    const f = await fireFixture();
-    const run = await waitingRun(f);
-    const accounts = createAgentAccountService({ db: database.db, now });
-    const account = await accounts.current(f.agent);
-    if (!account) throw new Error("schedule identity");
-    const connectionId = randomUUID();
-    const [token] = await database.db
-      .insert(accessTokens)
-      .values({
-        userId: f.userId,
+  it.each(["finances:maintain", "mail:read"] as const)(
+    "grouping a %s connection preserves schedule, continuation, and run authority",
+    async (scope) => {
+      const f = await fireFixture();
+      const run = await waitingRun(f);
+      const accounts = createAgentAccountService({ db: database.db, now });
+      const account = await accounts.current(f.agent);
+      if (!account) throw new Error("schedule identity");
+      const connectionId = randomUUID();
+      const [token] = await database.db
+        .insert(accessTokens)
+        .values({
+          userId: f.userId,
+          authorizationConnectionId: connectionId,
+          tokenHash: randomUUID(),
+          name: "Another surface of the same account",
+          scopes: [scope],
+        })
+        .returning();
+      if (!token) throw new Error("token");
+      const other: Principal = {
+        ...f.agent,
+        actorId: token.id,
         authorizationConnectionId: connectionId,
-        tokenHash: randomUUID(),
-        name: "Another surface of the same account",
-        scopes: [scope],
-      })
-      .returning();
-    if (!token) throw new Error("token");
-    const other: Principal = {
-      ...f.agent,
-      actorId: token.id,
-      authorizationConnectionId: connectionId,
-      scopes: new Set([scope]),
-    };
-    const schedulesBefore = await database.db.select().from(automationHostSchedules);
-    const answersBefore = await database.db.select().from(financeAnswerContinuations);
-    const runsBefore = await database.db.select().from(workspaceMaintenanceRuns);
-    await accounts.link(f.human, connectionId, { agentAccountId: account.id });
-    expect(await accounts.current(other)).toMatchObject({ id: account.id });
-    expect(await database.db.select().from(automationHostSchedules)).toEqual(schedulesBefore);
-    expect(await database.db.select().from(financeAnswerContinuations)).toEqual(answersBefore);
-    expect(await database.db.select().from(workspaceMaintenanceRuns)).toEqual(runsBefore);
-    expect(
-      (await accounts.list(f.human)).connections.find((c) => c.id === connectionId)?.scopes,
-    ).toEqual([scope]);
+        scopes: new Set([scope]),
+      };
+      const schedulesBefore = await database.db.select().from(automationHostSchedules);
+      const answersBefore = await database.db.select().from(financeAnswerContinuations);
+      const runsBefore = await database.db.select().from(workspaceMaintenanceRuns);
+      await accounts.link(f.human, connectionId, { agentAccountId: account.id });
+      expect(await accounts.current(other)).toMatchObject({ id: account.id });
+      expect(await database.db.select().from(automationHostSchedules)).toEqual(schedulesBefore);
+      expect(await database.db.select().from(financeAnswerContinuations)).toEqual(answersBefore);
+      expect(await database.db.select().from(workspaceMaintenanceRuns)).toEqual(runsBefore);
+      expect(
+        (await accounts.list(f.human)).connections.find((c) => c.id === connectionId)?.scopes,
+      ).toEqual([scope]);
 
-    if (scope === "finances:maintain") {
-      expect(await f.service.list(other)).toEqual([]);
-      expect((await f.service.pendingAnswers(other)).continuations).toEqual([]);
-    } else {
-      await expect(f.service.list(other)).rejects.toMatchObject({ code: "forbidden" });
-      await expect(f.service.pendingAnswers(other)).rejects.toMatchObject({ code: "forbidden" });
-      // Even the owner cannot borrow the grouped connection's maintenance grant.
-      await expect(f.service.create(f.human, input(connectionId))).rejects.toMatchObject({
+      if (scope === "finances:maintain") {
+        expect(await f.service.list(other)).toEqual([]);
+        expect((await f.service.pendingAnswers(other)).continuations).toEqual([]);
+      } else {
+        await expect(f.service.list(other)).rejects.toMatchObject({ code: "forbidden" });
+        await expect(f.service.pendingAnswers(other)).rejects.toMatchObject({ code: "forbidden" });
+        // Even the owner cannot borrow the grouped connection's maintenance grant.
+        await expect(f.service.create(f.human, input(connectionId))).rejects.toMatchObject({
+          code: "forbidden",
+        });
+      }
+      await expect(f.service.continuations(other, f.scheduleId)).rejects.toMatchObject({
         code: "forbidden",
       });
-    }
-    await expect(f.service.continuations(other, f.scheduleId)).rejects.toMatchObject({
-      code: "forbidden",
-    });
-    await expect(
-      f.service.observe(other, f.scheduleId, {
-        expectedVersion: 3,
-        expectedState: "active",
-        hostSurface: "claude_code_routine",
-        observedState: "active",
-        observedAt: now().toISOString(),
-      }),
-    ).rejects.toMatchObject({ code: "forbidden" });
-    await expect(
-      database.db.transaction((tx) => requireHostRunAuthority(tx, run, other, now())),
-    ).rejects.toMatchObject({ code: "forbidden" });
-    await database.db.transaction((tx) => requireHostRunAuthority(tx, run, f.agent, now()));
-    expect(
-      (await f.service.continuations(f.agent, f.scheduleId)).continuations.map((c) => c.id),
-    ).toContain(f.answer.id);
+      await expect(
+        f.service.observe(other, f.scheduleId, {
+          expectedVersion: 3,
+          expectedState: "active",
+          hostSurface: "claude_code_routine",
+          observedState: "active",
+          observedAt: now().toISOString(),
+        }),
+      ).rejects.toMatchObject({ code: "forbidden" });
+      await expect(
+        database.db.transaction((tx) => requireHostRunAuthority(tx, run, other, now())),
+      ).rejects.toMatchObject({ code: "forbidden" });
+      await database.db.transaction((tx) => requireHostRunAuthority(tx, run, f.agent, now()));
+      expect(
+        (await f.service.continuations(f.agent, f.scheduleId)).continuations.map((c) => c.id),
+      ).toContain(f.answer.id);
 
-    // A live grouped sibling must not rescue the original connection after revocation.
-    await database.db
-      .update(accessTokens)
-      .set({ revokedAt: now() })
-      .where(eq(accessTokens.id, f.token.id));
-    await expect(
-      database.db.transaction((tx) => requireHostRunAuthority(tx, run, f.agent, now())),
-    ).rejects.toMatchObject({ code: "forbidden" });
-    await expect(f.service.continuations(f.agent, f.scheduleId)).rejects.toMatchObject({
-      code: "forbidden",
-    });
-    expect(await f.service.list(f.human)).toMatchObject([{ connectionAvailable: false }]);
-  });
+      // A live grouped sibling must not rescue the original connection after revocation.
+      await database.db
+        .update(accessTokens)
+        .set({ revokedAt: now() })
+        .where(eq(accessTokens.id, f.token.id));
+      await expect(
+        database.db.transaction((tx) => requireHostRunAuthority(tx, run, f.agent, now())),
+      ).rejects.toMatchObject({ code: "forbidden" });
+      await expect(f.service.continuations(f.agent, f.scheduleId)).rejects.toMatchObject({
+        code: "forbidden",
+      });
+      expect(await f.service.list(f.human)).toMatchObject([{ connectionAvailable: false }]);
+    },
+  );
   async function expiringOAuthGrant(f: Awaited<ReturnType<typeof fireFixture>>) {
     const clientId = randomUUID(),
       refreshToken = randomUUID(),
@@ -777,42 +782,41 @@ describe.sequential("tenant-bound host schedules", () => {
       oauth: createOAuthService({ db: database.db, now, resource }),
     };
   }
-  it.each([
-    "revoked",
-    "replaced",
-    "expired",
-  ] as const)("keeps the directory active after bearer expiry until the refresh grant is %s", async (state) => {
-    const f = await fireFixture();
-    const grant = await expiringOAuthGrant(f);
-    const accounts = createAgentAccountService({ db: database.db, now });
-    const account = await accounts.current(f.agent);
-    expect(account).not.toBeNull();
-    expect((await accounts.list(f.human)).connections).toMatchObject([
-      {
-        id: f.connectionId,
-        agentAccountId: account?.id,
-        active: true,
-        scopes: ["finances:maintain"],
-      },
-    ]);
-    if (state === "revoked") {
-      await grant.oauth.revokeAuthorizedClient(f.userId, grant.clientId);
-    } else {
-      await database.db
-        .update(oauthRefreshTokens)
-        .set(state === "replaced" ? { replacedAt: now() } : { expiresAt: now() })
-        .where(eq(oauthRefreshTokens.id, grant.refresh.id));
-    }
-    expect((await accounts.list(f.human)).connections).toMatchObject([
-      {
-        id: f.connectionId,
-        agentAccountId: account?.id,
-        active: false,
-        scopes: [],
-      },
-    ]);
-    expect(await accounts.current(f.agent)).toMatchObject({ id: account?.id });
-  });
+  it.each(["revoked", "replaced", "expired"] as const)(
+    "keeps the directory active after bearer expiry until the refresh grant is %s",
+    async (state) => {
+      const f = await fireFixture();
+      const grant = await expiringOAuthGrant(f);
+      const accounts = createAgentAccountService({ db: database.db, now });
+      const account = await accounts.current(f.agent);
+      expect(account).not.toBeNull();
+      expect((await accounts.list(f.human)).connections).toMatchObject([
+        {
+          id: f.connectionId,
+          agentAccountId: account?.id,
+          active: true,
+          scopes: ["finances:maintain"],
+        },
+      ]);
+      if (state === "revoked") {
+        await grant.oauth.revokeAuthorizedClient(f.userId, grant.clientId);
+      } else {
+        await database.db
+          .update(oauthRefreshTokens)
+          .set(state === "replaced" ? { replacedAt: now() } : { expiresAt: now() })
+          .where(eq(oauthRefreshTokens.id, grant.refresh.id));
+      }
+      expect((await accounts.list(f.human)).connections).toMatchObject([
+        {
+          id: f.connectionId,
+          agentAccountId: account?.id,
+          active: false,
+          scopes: [],
+        },
+      ]);
+      expect(await accounts.current(f.agent)).toMatchObject({ id: account?.id });
+    },
+  );
   it("serializes in-flight refresh with revocation and leaves no renewed host grant", async () => {
     const f = await fireFixture();
     const g = await expiringOAuthGrant(f);
@@ -1055,57 +1059,57 @@ describe.sequential("tenant-bound host schedules", () => {
     ).toBe("accepted");
     expect(await dispatch()).toEqual({ processed: 0 });
   }, 30_000);
-  it.each([
-    "timeout",
-    "malformed",
-    "oversized",
-    "rejected",
-  ] as const)("retains %s delivery outcome without a second routine fire", async (mode) => {
-    const f = await fireFixture();
-    const fetch = vi.fn(async () => {
-      if (mode === "timeout") throw new Error("lost response");
-      if (mode === "rejected") return new Response("denied", { status: 403 });
-      if (mode === "oversized") return new Response("x".repeat(16385));
-      return Response.json({ type: "wrong" });
-    });
-    const log = vi.fn();
-    const dispatch = createFinanceHostDispatcher({
-      db: database.db,
-      now,
-      encryptionKey,
-      fetch,
-      log,
-    });
-    expect(await dispatch()).toEqual({ processed: 1 });
-    expect(await dispatch()).toEqual({ processed: 0 });
-    expect(fetch).toHaveBeenCalledTimes(1);
-    expect(log).toHaveBeenCalledTimes(1);
-    expect(log).toHaveBeenCalledWith(
-      expect.objectContaining({
-        event: "finance_host_handoff",
-        requestId: f.answer.id,
-        claimCount: 1,
-        hostOutcome: mode === "rejected" ? "unavailable" : "uncertain",
-        code:
-          mode === "timeout"
-            ? "transport_uncertain"
-            : mode === "rejected"
-              ? "provider_rejected"
-              : "invalid_response",
-        durationMs: expect.any(Number),
-      }),
-    );
-    expect(JSON.stringify(log.mock.calls)).not.toMatch(/sk-ant|routine_fire|denied|lost response/);
-    const [answer] = await database.db
-      .select()
-      .from(financeAnswerContinuations)
-      .where(eq(financeAnswerContinuations.id, f.answer.id));
-    expect(answer).toMatchObject({
-      state: "pending",
-      fireState: mode === "rejected" ? "unavailable" : "uncertain",
-      hostSessionId: null,
-    });
-  });
+  it.each(["timeout", "malformed", "oversized", "rejected"] as const)(
+    "retains %s delivery outcome without a second routine fire",
+    async (mode) => {
+      const f = await fireFixture();
+      const fetch = vi.fn(async () => {
+        if (mode === "timeout") throw new Error("lost response");
+        if (mode === "rejected") return new Response("denied", { status: 403 });
+        if (mode === "oversized") return new Response("x".repeat(16385));
+        return Response.json({ type: "wrong" });
+      });
+      const log = vi.fn();
+      const dispatch = createFinanceHostDispatcher({
+        db: database.db,
+        now,
+        encryptionKey,
+        fetch,
+        log,
+      });
+      expect(await dispatch()).toEqual({ processed: 1 });
+      expect(await dispatch()).toEqual({ processed: 0 });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: "finance_host_handoff",
+          requestId: f.answer.id,
+          claimCount: 1,
+          hostOutcome: mode === "rejected" ? "unavailable" : "uncertain",
+          code:
+            mode === "timeout"
+              ? "transport_uncertain"
+              : mode === "rejected"
+                ? "provider_rejected"
+                : "invalid_response",
+          durationMs: expect.any(Number),
+        }),
+      );
+      expect(JSON.stringify(log.mock.calls)).not.toMatch(
+        /sk-ant|routine_fire|denied|lost response/,
+      );
+      const [answer] = await database.db
+        .select()
+        .from(financeAnswerContinuations)
+        .where(eq(financeAnswerContinuations.id, f.answer.id));
+      expect(answer).toMatchObject({
+        state: "pending",
+        fireState: mode === "rejected" ? "unavailable" : "uncertain",
+        hostSessionId: null,
+      });
+    },
+  );
   it.each([
     "server_error",
     "empty_body",
@@ -1444,29 +1448,28 @@ describe.sequential("tenant-bound host schedules", () => {
     if (!run) throw new Error("run");
     return run;
   }
-  it.each([
-    "completed",
-    "completed_with_questions",
-    "failed_terminal",
-  ] as const)("projects a %s run independently of the continue entry point and frees the routine", async (status) => {
-    const f = await fireFixture();
-    const run = await waitingRun(f);
-    await database.db
-      .update(financeAnswerContinuations)
-      .set({ state: "accepted", fireState: "accepted", maintenanceRunId: run.id })
-      .where(eq(financeAnswerContinuations.id, f.answer.id));
-    await database.db
-      .update(workspaceMaintenanceRuns)
-      .set({ status })
-      .where(eq(workspaceMaintenanceRuns.id, run.id));
-    await reconcileFinanceContinuations(database.db, now(), f.userId);
-    const [answer] = await database.db
-      .select()
-      .from(financeAnswerContinuations)
-      .where(eq(financeAnswerContinuations.id, f.answer.id));
-    expect(answer?.state).toBe(status === "failed_terminal" ? "unavailable" : "completed");
-    expect((await f.service.continuations(f.agent, f.scheduleId)).continuations).toHaveLength(0);
-  });
+  it.each(["completed", "completed_with_questions", "failed_terminal"] as const)(
+    "projects a %s run independently of the continue entry point and frees the routine",
+    async (status) => {
+      const f = await fireFixture();
+      const run = await waitingRun(f);
+      await database.db
+        .update(financeAnswerContinuations)
+        .set({ state: "accepted", fireState: "accepted", maintenanceRunId: run.id })
+        .where(eq(financeAnswerContinuations.id, f.answer.id));
+      await database.db
+        .update(workspaceMaintenanceRuns)
+        .set({ status })
+        .where(eq(workspaceMaintenanceRuns.id, run.id));
+      await reconcileFinanceContinuations(database.db, now(), f.userId);
+      const [answer] = await database.db
+        .select()
+        .from(financeAnswerContinuations)
+        .where(eq(financeAnswerContinuations.id, f.answer.id));
+      expect(answer?.state).toBe(status === "failed_terminal" ? "unavailable" : "completed");
+      expect((await f.service.continuations(f.agent, f.scheduleId)).continuations).toHaveLength(0);
+    },
+  );
   it("projects stale submitting claims as uncertain and requires explicit human inspection before refire", async () => {
     const f = await fireFixture();
     const fetch = vi.fn(async () =>
@@ -1576,117 +1579,113 @@ describe.sequential("tenant-bound host schedules", () => {
     expect(saved?.fireState).toBe(mode === "claimed_elsewhere" ? "uncertain" : "unavailable");
     if (mode === "completed_elsewhere") expect(saved?.state).toBe("completed");
   });
-  it.each([
-    "revoked_grant",
-    "paused_schedule",
-    "other_run",
-    "other_handoff",
-  ] as const)("rechecks %s arriving after the dispatcher scan before claiming", async (mode) => {
-    const f = await fireFixture();
-    let first = true;
-    const db = new Proxy(database.db, {
-      get(target, key) {
-        if (key === "transaction")
-          return async (fn: Parameters<DatabaseClient["db"]["transaction"]>[0]) => {
-            if (first) {
-              first = false;
-              if (mode === "revoked_grant")
-                await target
-                  .update(accessTokens)
-                  .set({ revokedAt: now() })
-                  .where(eq(accessTokens.id, f.token.id));
-              if (mode === "paused_schedule") {
-                const [saved] = await target
-                  .select()
-                  .from(automationHostSchedules)
-                  .where(eq(automationHostSchedules.id, f.scheduleId));
-                if (
-                  saved?.schedule.hostSurface !== "claude_code_routine" ||
-                  saved.schedule.state !== "active"
-                )
-                  throw new Error("schedule");
-                await target
-                  .update(automationHostSchedules)
-                  .set({ schedule: { ...saved.schedule, state: "paused", nextExpectedAt: null } })
-                  .where(eq(automationHostSchedules.id, f.scheduleId));
+  it.each(["revoked_grant", "paused_schedule", "other_run", "other_handoff"] as const)(
+    "rechecks %s arriving after the dispatcher scan before claiming",
+    async (mode) => {
+      const f = await fireFixture();
+      let first = true;
+      const db = new Proxy(database.db, {
+        get(target, key) {
+          if (key === "transaction")
+            return async (fn: Parameters<DatabaseClient["db"]["transaction"]>[0]) => {
+              if (first) {
+                first = false;
+                if (mode === "revoked_grant")
+                  await target
+                    .update(accessTokens)
+                    .set({ revokedAt: now() })
+                    .where(eq(accessTokens.id, f.token.id));
+                if (mode === "paused_schedule") {
+                  const [saved] = await target
+                    .select()
+                    .from(automationHostSchedules)
+                    .where(eq(automationHostSchedules.id, f.scheduleId));
+                  if (
+                    saved?.schedule.hostSurface !== "claude_code_routine" ||
+                    saved.schedule.state !== "active"
+                  )
+                    throw new Error("schedule");
+                  await target
+                    .update(automationHostSchedules)
+                    .set({ schedule: { ...saved.schedule, state: "paused", nextExpectedAt: null } })
+                    .where(eq(automationHostSchedules.id, f.scheduleId));
+                }
+                if (mode === "other_run") await waitingRun(f);
+                if (mode === "other_handoff")
+                  await target.insert(financeAnswerContinuations).values({
+                    ...f.answer,
+                    id: randomUUID(),
+                    operationId: randomUUID(),
+                    fireState: "uncertain",
+                  });
               }
-              if (mode === "other_run") await waitingRun(f);
-              if (mode === "other_handoff")
-                await target.insert(financeAnswerContinuations).values({
-                  ...f.answer,
-                  id: randomUUID(),
-                  operationId: randomUUID(),
-                  fireState: "uncertain",
-                });
-            }
-            return target.transaction(fn);
-          };
-        const value = Reflect.get(target, key);
-        return typeof value === "function" ? value.bind(target) : value;
-      },
-    });
-    const fetch = vi.fn();
-    expect(await createFinanceHostDispatcher({ db, now, encryptionKey, fetch })()).toEqual({
-      processed: 0,
-    });
-    expect(fetch).not.toHaveBeenCalled();
-    const [answer] = await database.db
-      .select()
-      .from(financeAnswerContinuations)
-      .where(eq(financeAnswerContinuations.id, f.answer.id));
-    expect(answer?.fireState).toBe("pending");
-    expect(answer?.hostSessionId).toBeNull();
-  });
-  it.each([
-    "entity",
-    "case",
-    "schedule",
-    "connection",
-    "running",
-  ] as const)("blocks a newly arrived run with mismatched %s before firing the host", async (mode) => {
-    const f = await fireFixture();
-    let first = true;
-    const db = new Proxy(database.db, {
-      get(target, key) {
-        if (key === "transaction")
-          return async (fn: Parameters<DatabaseClient["db"]["transaction"]>[0]) => {
-            if (first) {
-              first = false;
-              const run = await waitingRun(f);
-              await target
-                .update(workspaceMaintenanceRuns)
-                .set({
-                  scope: {
-                    type: "target",
-                    entityType: mode === "entity" ? "finance_transaction" : "finance_review_case",
-                    id: mode === "case" ? randomUUID() : f.answer.reviewCaseId,
-                  },
-                  automationScheduleId: mode === "schedule" ? null : f.scheduleId,
-                  authorizationConnectionId: mode === "connection" ? randomUUID() : f.connectionId,
-                  status: mode === "running" ? "running" : "awaiting_agent_challenge",
-                  leaseClaimId: mode === "running" ? randomUUID() : null,
-                  leaseExpiresAt: mode === "running" ? new Date(now().getTime() + 60_000) : null,
-                })
-                .where(eq(workspaceMaintenanceRuns.id, run.id));
-            }
-            return target.transaction(fn);
-          };
-        const value = Reflect.get(target, key);
-        return typeof value === "function" ? value.bind(target) : value;
-      },
-    });
-    const fetch = vi.fn();
-    expect(await createFinanceHostDispatcher({ db, now, encryptionKey, fetch })()).toEqual({
-      processed: 0,
-    });
-    expect(fetch).not.toHaveBeenCalled();
-    const [saved] = await database.db
-      .select()
-      .from(financeAnswerContinuations)
-      .where(eq(financeAnswerContinuations.id, f.answer.id));
-    expect(saved?.fireState).toBe("pending");
-    expect(saved?.hostSessionId).toBeNull();
-  });
+              return target.transaction(fn);
+            };
+          const value = Reflect.get(target, key);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+      const fetch = vi.fn();
+      expect(await createFinanceHostDispatcher({ db, now, encryptionKey, fetch })()).toEqual({
+        processed: 0,
+      });
+      expect(fetch).not.toHaveBeenCalled();
+      const [answer] = await database.db
+        .select()
+        .from(financeAnswerContinuations)
+        .where(eq(financeAnswerContinuations.id, f.answer.id));
+      expect(answer?.fireState).toBe("pending");
+      expect(answer?.hostSessionId).toBeNull();
+    },
+  );
+  it.each(["entity", "case", "schedule", "connection", "running"] as const)(
+    "blocks a newly arrived run with mismatched %s before firing the host",
+    async (mode) => {
+      const f = await fireFixture();
+      let first = true;
+      const db = new Proxy(database.db, {
+        get(target, key) {
+          if (key === "transaction")
+            return async (fn: Parameters<DatabaseClient["db"]["transaction"]>[0]) => {
+              if (first) {
+                first = false;
+                const run = await waitingRun(f);
+                await target
+                  .update(workspaceMaintenanceRuns)
+                  .set({
+                    scope: {
+                      type: "target",
+                      entityType: mode === "entity" ? "finance_transaction" : "finance_review_case",
+                      id: mode === "case" ? randomUUID() : f.answer.reviewCaseId,
+                    },
+                    automationScheduleId: mode === "schedule" ? null : f.scheduleId,
+                    authorizationConnectionId:
+                      mode === "connection" ? randomUUID() : f.connectionId,
+                    status: mode === "running" ? "running" : "awaiting_agent_challenge",
+                    leaseClaimId: mode === "running" ? randomUUID() : null,
+                    leaseExpiresAt: mode === "running" ? new Date(now().getTime() + 60_000) : null,
+                  })
+                  .where(eq(workspaceMaintenanceRuns.id, run.id));
+              }
+              return target.transaction(fn);
+            };
+          const value = Reflect.get(target, key);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+      const fetch = vi.fn();
+      expect(await createFinanceHostDispatcher({ db, now, encryptionKey, fetch })()).toEqual({
+        processed: 0,
+      });
+      expect(fetch).not.toHaveBeenCalled();
+      const [saved] = await database.db
+        .select()
+        .from(financeAnswerContinuations)
+        .where(eq(financeAnswerContinuations.id, f.answer.id));
+      expect(saved?.fireState).toBe("pending");
+      expect(saved?.hostSessionId).toBeNull();
+    },
+  );
   it("leaves a locked owner's handoff pending for a later dispatcher pass", async () => {
     const f = await fireFixture();
     const held = await database.pool.connect();

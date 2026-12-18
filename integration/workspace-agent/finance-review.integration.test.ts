@@ -355,62 +355,62 @@ describe("Finance deliberate review execution", () => {
     expect(answered.isError, JSON.stringify(answered)).not.toBe(true);
     expect(answered.structuredContent).toMatchObject({ result: { state: "accepted" } });
   });
-  it.each([
-    "delete",
-    "disconnect",
-  ])("rechecks execution after queued account %s acquires its admission locks", async (operation) => {
-    await f.setBypass(true);
-    const agent = await f.connectAgent(["finances:read", "finances:write", "finances:execute"]);
-    const account = await agent.api.createFinanceAccount({
-      name: "Lock fixture",
-      institution: "Fixture",
-      provider: "manual",
-      balance: 0,
-    });
-    let release!: () => void;
-    let ready!: () => void;
-    const held = new Promise<void>((r) => {
-      release = r;
-    });
-    const acquired = new Promise<void>((r) => {
-      ready = r;
-    });
-    const lock = f.db.transaction(async (tx) => {
-      await tx.execute(
-        sql`select pg_advisory_xact_lock(hashtextextended(${`finance-provider-topology:${f.owner.id}`},0))`,
-      );
-      ready();
-      await held;
-    });
-    await acquired;
-    const deletion = agent.client.callTool({
-      name: `${operation}_finance_account`,
-      arguments: {
-        accountId: account.id,
-        ...(operation === "disconnect" ? { idempotencyKey: crypto.randomUUID() } : {}),
-      },
-    });
-    try {
-      let waiting = false;
-      for (let attempt = 0; attempt < 100; attempt++) {
-        const rows = await f.db.execute(
-          sql`select pid from pg_stat_activity where wait_event_type='Lock' and query like '%pg_advisory_xact_lock%' and pid <> pg_backend_pid()`,
+  it.each(["delete", "disconnect"])(
+    "rechecks execution after queued account %s acquires its admission locks",
+    async (operation) => {
+      await f.setBypass(true);
+      const agent = await f.connectAgent(["finances:read", "finances:write", "finances:execute"]);
+      const account = await agent.api.createFinanceAccount({
+        name: "Lock fixture",
+        institution: "Fixture",
+        provider: "manual",
+        balance: 0,
+      });
+      let release!: () => void;
+      let ready!: () => void;
+      const held = new Promise<void>((r) => {
+        release = r;
+      });
+      const acquired = new Promise<void>((r) => {
+        ready = r;
+      });
+      const lock = f.db.transaction(async (tx) => {
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${`finance-provider-topology:${f.owner.id}`},0))`,
         );
-        if (rows.rows.length) {
-          waiting = true;
-          break;
+        ready();
+        await held;
+      });
+      await acquired;
+      const deletion = agent.client.callTool({
+        name: `${operation}_finance_account`,
+        arguments: {
+          accountId: account.id,
+          ...(operation === "disconnect" ? { idempotencyKey: crypto.randomUUID() } : {}),
+        },
+      });
+      try {
+        let waiting = false;
+        for (let attempt = 0; attempt < 100; attempt++) {
+          const rows = await f.db.execute(
+            sql`select pid from pg_stat_activity where wait_event_type='Lock' and query like '%pg_advisory_xact_lock%' and pid <> pg_backend_pid()`,
+          );
+          if (rows.rows.length) {
+            waiting = true;
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 20));
         }
-        await new Promise((r) => setTimeout(r, 20));
+        expect(waiting).toBe(true);
+        await agent.revoke();
+      } finally {
+        release();
+        await lock;
       }
-      expect(waiting).toBe(true);
-      await agent.revoke();
-    } finally {
-      release();
-      await lock;
-    }
-    expect((await deletion).isError).toBe(true);
-    expect(
-      await f.db.query.financeAccounts.findFirst({ where: eq(financeAccounts.id, account.id) }),
-    ).toBeDefined();
-  });
+      expect((await deletion).isError).toBe(true);
+      expect(
+        await f.db.query.financeAccounts.findFirst({ where: eq(financeAccounts.id, account.id) }),
+      ).toBeDefined();
+    },
+  );
 });

@@ -33,17 +33,17 @@
 
 ## D4 · Reviews with evidence
 
-**Current increment · Habits and goals owner.** The weekly snapshot route now supports explicit
-human Tasks-only path, projected source coverage and allowlisted
+**Current increment · Habits and goals owner.** The weekly snapshot route now supports the explicit
+human-only `POST /v1/today/weekly-review/tasks` path, projected source coverage and allowlisted
 reopening of current and legacy snapshots. Default agent source requirements are preserved.
 No new sources or migration are introduced. API behavior is recorded in
 [Weekly review API sources](../../mcp.md#weekly-review-api-sources).
 
-- [ ] Verify Tasks-only save/retry, narrowed replay of an already full saved week, and revoked-source projection; focused HTTP, typed-client and OpenAPI regressions are implemented but rollout-repair verification is pending.
-- [ ] Reverify the rollout repair: `pnpm exec vitest run apps/api/src/openapi.test.ts --maxWorkers=1 -t 'weekly review source selection OpenAPI contract'` and `pnpm exec vitest run apps/api/src/routes/today-dashboard.integration.test.ts packages/api-client/src/workstation.test.ts --maxWorkers=1 --testTimeout=30000`. Earlier 11 passing checks predate the route/storage repair and do not establish current acceptance.
+- [ ] Accept Tasks-only save/retry, narrowed replay of an already full saved week, and revoked-source projection. Focused regressions pass; independent acceptance and remaining gates stay open.
+- Focused evidence: `pnpm exec vitest run apps/api/src/openapi.test.ts apps/api/src/routes/today-dashboard.integration.test.ts packages/api-client/src/workstation.test.ts --maxWorkers=1 --testTimeout=30000` — 26 passed in 3 files at `2230d23fe`. Covers `POST /v1/today/weekly-review/tasks`, exact legacy stored keys, scope denial, source-query rejection and mixed-version client failure without fallback.
 - [ ] Add internal versioned references only after the allowlisting reader baseline is deployed and rollback safety is established. This first rollout stores legacy fields only, with null omitted sections; coverage is read-time projection. A separate Tasks-only POST path fails with 404 on older binaries; the typed client never falls back to full save.
 - [ ] Complete independent acceptance and policy-complete frozen-candidate verification before merge; release evidence remains pending.
-- Dependencies: I1 scoped access, D2 observations and P1 Calendar coverage are required before extending the snapshot to those sources. Existing checklist items below remain open for the full D4 outcome.
+- Dependencies: I1 scoped access, D2 observations and P1 Calendar coverage are required before extending the snapshot to those sources. If an older server returns 404 for the Tasks-only path, recovery requires upgrading to a server that supports that path and retrying the same explicit request; never fall back to full save. Existing checklist items below remain open for the full D4 outcome.
 
 - [ ] Save a Tasks-only review with versioned references and coverage. On reopening rebuild permitted fields. Revoke Calendar and a sensitive tracker, then search for a distinctive answer with ritual history access. Filter before matching or counting. Reveal no answer, derived explanation, count or misleading zero.
 - [ ] Default to a weekly review and offer monthly and quarterly perspectives on the same observations. Distinguish a missed entry from a missed target. Test that the annual boundary and a mid-period target change preserve prior results.

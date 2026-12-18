@@ -532,11 +532,13 @@ it("renews the read-failure toast on every failed Retry and dismisses it once a 
   show(<ItemReview workspace="tasks" item={`attention:${id}`} />);
   const failures = () =>
     h.toast.error.mock.calls.filter(([title]) => title === "Couldn’t load this review");
+  const retry = (attempt: number) =>
+    (failures()[attempt] as [string, { action: { onClick: () => void } }])[1].action.onClick();
   await waitFor(() => expect(failures()).toHaveLength(1));
-  (failures()[0]?.[1] as { action: { onClick: () => void } }).action.onClick();
+  retry(0);
   await waitFor(() => expect(failures()).toHaveLength(2));
   expect(h.toast.dismiss).not.toHaveBeenCalledWith("work-items-demo-tasks");
-  (failures()[1]?.[1] as { action: { onClick: () => void } }).action.onClick();
+  retry(1);
   expect(await screen.findByRole("heading", { name: "Pay the plumber" })).toBeVisible();
   await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("work-items-demo-tasks"));
 });

@@ -44,7 +44,8 @@ function useReadFailure(
 ) {
   const { isError, isSuccess, errorUpdatedAt, refetch } = query;
   useEffect(() => {
-    if (isError)
+    // Each failed read stamps `errorUpdatedAt`, so a repeated failure renews the toast.
+    if (isError && errorUpdatedAt)
       actionToast(title).error({
         id,
         action: { label: "Retry", onClick: () => void refetch() },

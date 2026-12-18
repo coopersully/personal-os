@@ -351,8 +351,11 @@ struct CalendarNowEntry: TimelineEntry {
   let date: Date
   let snapshot: NativeSnapshot?
   var stale: Bool {
-    snapshot?.stale != false
-      || date.timeIntervalSince(parseDate(snapshot?.generatedAt) ?? .distantPast) > 900
+    guard let snapshot, let today = snapshot.calendarToday,
+      let checked = parseDate(today.generatedAt), let refreshed = parseDate(snapshot.generatedAt)
+    else { return true }
+    return snapshot.stale || date.timeIntervalSince(min(checked, refreshed)) >= 900
+      || !snapshot.calendar.isDate(checked, inSameDayAs: date)
   }
 }
 struct CalendarNowProvider: TimelineProvider {
@@ -374,6 +377,11 @@ struct CalendarNowProvider: TimelineProvider {
         ?? now.addingTimeInterval(86400)
       dates += (s.calendarToday?.boundaries(after: now) ?? []).filter { $0 < midnight }
       dates.append(midnight)
+      for stamp in [s.generatedAt, s.calendarToday?.generatedAt] {
+        if let expiry = parseDate(stamp)?.addingTimeInterval(900), expiry > now, expiry < midnight {
+          dates.append(expiry)
+        }
+      }
     }
     completion(
       Timeline(
@@ -392,7 +400,7 @@ struct CalendarNowView: View {
     VStack(alignment: .leading, spacing: 6) {
       if let s = entry.snapshot {
         if let today = s.calendarToday {
-          content(today.at(entry.date), snapshot: s)
+          content(today.at(entry.date, stale: entry.stale), snapshot: s)
         } else {
           Text("calendar").font(.caption.weight(.semibold))
             .foregroundStyle(DesignTokens.Role.workspaceCalendar)
@@ -418,7 +426,7 @@ struct CalendarNowView: View {
     } else {
       Text("calendar").font(.caption.weight(.semibold))
         .foregroundStyle(DesignTokens.Role.workspaceCalendar)
-      Text("nothing left today").font(.callout).foregroundStyle(.secondary)
+      Text(m.noNextLabel).font(.callout).foregroundStyle(.secondary)
     }
     if family == .systemMedium {
       ForEach(Array(m.rows.prefix(m.flag == nil ? 3 : 2))) { row in

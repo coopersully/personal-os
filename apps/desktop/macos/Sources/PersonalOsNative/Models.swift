@@ -325,6 +325,10 @@ struct NativeSnapshot: Codable {
 /// The iPhone widget extension mirrors this model and `at(_:)` in
 /// `apps/mobile/targets/widgets/_shared/CalendarToday.swift`; change both together.
 struct CalendarNow: Codable, Equatable {
+  struct Coverage: Codable, Equatable {
+    var complete: Bool
+    var reasons: [String]
+  }
   struct Event: Codable, Equatable, Identifiable {
     var id: String
     var title: String
@@ -370,6 +374,10 @@ struct CalendarNow: Codable, Equatable {
     var next: Event?
     var rows: [Row]
     var flag: Flag?
+    var hasCompleteAvailability: Bool
+    var noNextLabel: String {
+      hasCompleteAvailability ? "no upcoming commitments shown" : "availability unconfirmed"
+    }
     var nothingLeft: Bool { now.isEmpty && next == nil }
     /// The running event the headline names: the person's own, never someone else's.
     var current: Event? { now.last { $0.canBeNext } }
@@ -384,6 +392,8 @@ struct CalendarNow: Codable, Equatable {
   var meals: [Meal]
   var overload: Span?
   var nothingLeft: Bool
+  // Snapshots from earlier hosts lack coverage, even if they contain free blocks.
+  var coverage: Coverage? = nil
 
   /// Event starts and ends, free block edges and check deadlines still ahead of `now`.
   func boundaries(after now: Date) -> [Date] {
@@ -394,7 +404,8 @@ struct CalendarNow: Codable, Equatable {
     return Array(Set(dates.compactMap { $0 }.filter { $0 > now })).sorted()
   }
 
-  func at(_ date: Date) -> Moment {
+  func at(_ date: Date, stale: Bool = false) -> Moment {
+    let confirmed = !stale && coverage?.complete == true
     var seen = Set<String>()
     let events = (happeningNow + (next.map { [$0] } ?? []) + later).filter {
       seen.insert($0.id).inserted
@@ -411,7 +422,7 @@ struct CalendarNow: Codable, Equatable {
     var rows: [(Date, Row)] = upcoming.filter { $0.id != first?.id }.compactMap { e in
       e.start.map { ($0, .event(e)) }
     }
-    for block in freeBlocks {
+    for block in freeBlocks where confirmed {
       guard let start = block.start, let end = block.end, end > date, start >= after else { continue }
       let minutes = start > date ? block.minutes : Int(end.timeIntervalSince(date) / 60)
       if minutes > 0 { rows.append((start, .free(until: end, minutes: minutes))) }
@@ -422,7 +433,8 @@ struct CalendarNow: Codable, Equatable {
       flag = .noBreak(minutes: overload.minutes, until: end)
     }
     return Moment(
-      now: now, next: first, rows: rows.sorted { $0.0 < $1.0 }.map(\.1), flag: flag)
+      now: now, next: first, rows: rows.sorted { $0.0 < $1.0 }.map(\.1),
+      flag: confirmed ? flag : nil, hasCompleteAvailability: confirmed)
   }
 }
 /// "45 min", "2 h", "1 h 30 min".

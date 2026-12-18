@@ -1237,6 +1237,7 @@ function FinancePageContent() {
       ) : null}
       {section === "transactions" ? (
         <FinanceTransactionChecks
+          accounts={finance.accounts}
           health={ledgerHealth.data}
           error={ledgerHealth.isError}
           retry={() => void ledgerHealth.refetch()}

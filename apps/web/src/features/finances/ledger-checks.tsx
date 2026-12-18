@@ -19,8 +19,10 @@ import {
 export function FinanceLedgerHealthDisclosure({
   health,
   accounts,
+  defaultOpen = false,
 }: {
   health: FinanceLedgerHealth;
+  defaultOpen?: boolean;
   accounts: readonly (Pick<FinanceAccount, "id" | "name" | "currencyCode"> &
     Partial<Pick<FinanceAccount, "institution" | "accountMask">>)[];
 }) {
@@ -39,7 +41,7 @@ export function FinanceLedgerHealthDisclosure({
   const comparisonCount = evidence.balances.rows.length;
 
   return (
-    <ShadcnCollapsible asChild>
+    <ShadcnCollapsible asChild defaultOpen={defaultOpen}>
       <section aria-label="Ledger health" className="rounded-xl border px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2">

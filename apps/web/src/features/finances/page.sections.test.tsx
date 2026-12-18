@@ -24,6 +24,10 @@ import {
   TransactionDetails,
 } from "./page.js";
 
+import { FinanceWorkspacePage } from "./workspace-page";
+
+vi.mock("./use-finance-open-sync", () => ({ useFinanceOpenSync: () => undefined }));
+
 const workspaceReadiness = vi.hoisted(() => vi.fn());
 vi.mock("./use-finance-workspace-readiness", () => ({
   useFinanceWorkspaceReadiness: workspaceReadiness,
@@ -103,7 +107,12 @@ function CurrentRoute() {
     </output>
   );
 }
-function renderPage(path: string, nonAccountWriter = false, showRoute = false) {
+function renderPage(
+  path: string,
+  nonAccountWriter = false,
+  showRoute = false,
+  workspaceRoute = false,
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(["me"], { id: "owner" });
   return render(
@@ -112,7 +121,7 @@ function renderPage(path: string, nonAccountWriter = false, showRoute = false) {
         <MemoryRouter initialEntries={[path]}>
           {nonAccountWriter ? <NonAccountPreferenceWriter /> : null}
           {showRoute ? <CurrentRoute /> : null}
-          <FinancesPage />
+          {workspaceRoute ? <FinanceWorkspacePage ownerId="owner" /> : <FinancesPage />}
         </MemoryRouter>
       </TooltipProvider>
     </QueryClientProvider>,
@@ -3024,3 +3033,74 @@ it("distinguishes an empty transaction search from an empty ledger", async () =>
     expect.objectContaining({ search: "Coffee" }),
   );
 });
+
+it.each(["/finances/health", "/finances/transactions?checks=1"])(
+  "opens ledger evidence through the real workspace route %s",
+  async (path) => {
+    workspaceReadiness.mockReturnValue({
+      snapshot: { existingAccess: true },
+      readiness: { workspaceAccessible: true },
+      isPending: false,
+      isError: false,
+    });
+    api.getFinanceOverview.mockResolvedValue({
+      accounts: [
+        {
+          id: "cash",
+          name: "Checking",
+          institution: "Bank",
+          accountMask: "1234",
+          currencyCode: "USD",
+          balance: 500,
+          kind: "cash",
+          provider: "plaid",
+          ownershipType: "individual",
+          ownershipShare: 1,
+          includeInPlanning: true,
+          lastSyncedAt: null,
+        },
+      ],
+      budgets: [],
+      transactions: [],
+      spendingThisMonth: 0,
+      pendingSpendThisMonth: 0,
+      refundCreditsThisMonth: 0,
+      reviewCount: 0,
+    });
+    api.getFinanceLedgerHealth.mockResolvedValue({
+      asOf: "2026-12-18T12:00:00Z",
+      balanceOnlyAccounts: 0,
+      candidateTransfers: 0,
+      missingProvenance: 0,
+      pendingTransactions: 0,
+      possibleDuplicates: 0,
+      staleAccounts: 0,
+      unresolvedReviews: 0,
+      balanceReconciliation: [
+        {
+          state: "broken",
+          accountId: "cash",
+          from: "2026-12-01",
+          through: "2026-12-16",
+          gapCents: -10000,
+        },
+      ],
+      forecastAccuracy: { scored: 2, hits: 1, hitRate: 0.5, unmeasured: 3, pending: 4 },
+    });
+    renderPage(path, false, true, true);
+    const evidence = await screen.findByRole("article", {
+      name: "Checking · Bank · ••1234: Balance mismatch",
+    });
+    expect(evidence).toBeVisible();
+    expect(evidence).toHaveTextContent("-100.00 USD");
+    expect(screen.getAllByRole("region", { name: "Ledger health" })).toHaveLength(1);
+    expect(screen.getByRole("region", { name: "Forecast accuracy" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Review ledger evidence" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(screen.getByLabelText("Current route")).toHaveTextContent(
+      "/finances/transactions?checks=1",
+    );
+  },
+);

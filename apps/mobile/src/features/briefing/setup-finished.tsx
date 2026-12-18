@@ -1,14 +1,48 @@
-import { formatMorningMinute } from "@personal-os/domain";
+import { formatMorningMinute, type TodaySetupAgents } from "@personal-os/domain";
 import * as Haptics from "expo-haptics";
 import { router, Stack } from "expo-router";
 import { useEffect } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Share, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { actionToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
+import { useAuth } from "../auth/context";
 import { useTodaySetup } from "./setup-data";
 
 const field = "#1d4ed8";
+
+type Offer = { key: string; label: string; open: () => void };
+
+/**
+ * One row for each agent that isn't added yet, nohmi first (decided December 8). Only agents
+ * nohmi can run today are offered: Tasks and Calendar agents aren't built yet.
+ */
+export function agentOffers(
+  agents: TodaySetupAgents | undefined,
+  shareCoordinator: () => void,
+): Offer[] {
+  if (!agents)
+    return [
+      { key: "any", label: "Add an agent", open: () => router.push("/settings/agents/setup") },
+    ];
+  const offers: Offer[] = [];
+  if (!agents.coordinator)
+    offers.push({ key: "coordinator", label: "Add nohmi", open: shareCoordinator });
+  if (!agents.mail)
+    offers.push({
+      key: "mail",
+      label: "Add the Mail agent",
+      open: () => router.push("/mail/managed"),
+    });
+  if (!agents.finances)
+    offers.push({
+      key: "finances",
+      label: "Add the Finances agent",
+      open: () => router.push("/finance-automations"),
+    });
+  return offers;
+}
 const deep = "#1e3a8a";
 
 /**
@@ -18,6 +52,17 @@ const deep = "#1e3a8a";
 export function TodaySetupFinished() {
   const insets = useSafeAreaInsets();
   const setup = useTodaySetup().data;
+  const { session } = useAuth();
+  const shareCoordinator = () =>
+    void session
+      .api()
+      .getCoordinatorHostSetup()
+      .then(({ bootstrap }) => Share.share({ message: bootstrap }))
+      .catch((error: unknown) =>
+        actionToast("Couldn’t share the message").error(
+          error instanceof Error && error.message ? error.message : "Try again in a moment.",
+        ),
+      );
   useEffect(() => {
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
   }, []);
@@ -96,7 +141,9 @@ export function TodaySetupFinished() {
       <View style={{ gap: spacing.sm }}>
         {button("Go to Today", () => router.replace("/"), true)}
         {button("Set up widgets", () => router.push("/today-widgets"))}
-        {button("Add an agent", () => router.push("/settings/agents/setup"))}
+        {agentOffers(setup?.agents, shareCoordinator).map((offer) => (
+          <View key={offer.key}>{button(offer.label, offer.open)}</View>
+        ))}
       </View>
     </View>
   );

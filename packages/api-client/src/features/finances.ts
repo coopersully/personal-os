@@ -33,6 +33,7 @@ import type {
   FinanceAccountRepair,
   FinanceActionOutcome,
   FinanceActionReview,
+  FinanceAgentSteps,
   FinanceAlert,
   FinanceAnswer,
   FinanceBalanceBasis,
@@ -159,6 +160,7 @@ import type {
   StartFinanceAccountConnectionInput,
   SubmitFinanceLedgerChallengeInput,
   UpdateFinanceAccountInput,
+  UpdateFinanceAgentStepsInput,
   UpdateFinanceBudgetBucketInput,
   UpdateFinanceIncomeStreamInput,
   UpdateFinanceMerchantInput,
@@ -491,6 +493,13 @@ export function createFinanceApi(request: FinanceRequest) {
         `/v1/finances/transactions/${encodeURIComponent(transactionId)}/contextual-question`,
         { method: "POST", body: JSON.stringify(input) },
       );
+    },
+    getFinanceAgentSteps(): Promise<FinanceAgentSteps> {
+      return request("/v1/finances/agent-steps");
+    },
+    /** Human-only: agents read the steps but can never change them. */
+    updateFinanceAgentSteps(input: UpdateFinanceAgentStepsInput): Promise<FinanceAgentSteps> {
+      return request("/v1/finances/agent-steps", { method: "PUT", body: JSON.stringify(input) });
     },
     getFinanceContextualQuestion(id: string): Promise<FinanceContextualQuestionResult> {
       return request(`/v1/finances/contextual-questions/${encodeURIComponent(id)}`);

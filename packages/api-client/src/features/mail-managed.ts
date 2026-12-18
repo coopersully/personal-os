@@ -8,6 +8,7 @@ import type {
   ManagedMailList,
   ManagedMailProfile,
   ManagedMailState,
+  ProcessWorkspaceChatInput,
   PublishMailStatus,
   RegisterManagedMailHostInput,
   SendManagedMailDecisionInput,
@@ -15,6 +16,7 @@ import type {
   UpdateManagedMailListInput,
   UpdateManagedMailProfileInput,
   UpsertManagedMailDecisionInput,
+  WorkspaceChatTurnInput,
 } from "@personal-os/domain";
 
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
@@ -24,18 +26,32 @@ const body = (method: string, value: unknown): RequestInit => ({
   body: JSON.stringify(value),
 });
 
+export type WorkspaceChatTurnResult = {
+  recent?: {
+    id: string;
+    text: string;
+    replyTo: string | null;
+    authorKind: "person" | "agent";
+    author?: string;
+    answeredBy?: string | null;
+  }[];
+  pending: { deliveryId: string; id: string; text: string }[];
+  /** Set after an answer: the agent the reply speaks as and the run that answered. */
+  reply?: { id: string | null; author: string; answeredBy: string };
+};
+
 export function createManagedMailApiClient(request: Request) {
   return {
-    mailChatTurn(input: {
-      scheduleId: string;
-      waitSeconds?: number | undefined;
-      expectedVersion: number;
-      reply?: { deliveryId: string; messageId: string; text: string } | undefined;
-    }) {
-      return request<{
-        recent?: { id: string; text: string; replyTo: string | null }[];
-        pending: { deliveryId: string; id: string; text: string }[];
-      }>("/v1/mail/chat/turn", body("POST", input));
+    /** Mail's alias of {@link workspaceChatTurn}; kept so existing Mail hosts keep working. */
+    mailChatTurn(input: WorkspaceChatTurnInput) {
+      return request<WorkspaceChatTurnResult>("/v1/mail/chat/turn", body("POST", input));
+    },
+    /** One turn in a workspace's channel: claim pending messages once, or answer one. */
+    workspaceChatTurn({ workspace, ...input }: ProcessWorkspaceChatInput) {
+      return request<WorkspaceChatTurnResult>(
+        `/v1/workspaces/${encodeURIComponent(workspace)}/chat/turn`,
+        body("POST", input),
+      );
     },
     listMailInboxStatuses(before?: string) {
       return request<{ statuses: MailInboxStatus[]; nextBefore: string | null }>(

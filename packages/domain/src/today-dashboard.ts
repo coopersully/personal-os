@@ -37,6 +37,28 @@ export const todayPreferenceSchema = z
       .optional(),
   })
   .strict();
+export const coordinatorRankingSchema = z
+  .object({
+    scheduleId: z.uuid(),
+    rows: z
+      .array(
+        z
+          .object({
+            id: z.string().min(1).max(160),
+            reason: z
+              .string()
+              .trim()
+              .min(1)
+              .max(180)
+              .regex(/^[^\r\n]+$/),
+          })
+          .strict(),
+      )
+      .max(5)
+      .refine((rows) => new Set(rows.map((row) => row.id)).size === rows.length),
+  })
+  .strict();
+export type CoordinatorRanking = z.infer<typeof coordinatorRankingSchema>;
 export const todayPublicationSchema = z
   .object({
     ...version,
@@ -45,6 +67,7 @@ export const todayPublicationSchema = z
       .array(todayCardSchema)
       .max(todayCards.length)
       .refine((ids) => new Set(ids).size === ids.length),
+    ranking: coordinatorRankingSchema.optional(),
     summaries: z.partialRecord(todayCardSchema, z.string().trim().min(1).max(800)),
   })
   .strict();
@@ -60,7 +83,7 @@ export type TodayOverrides = Partial<
     }
   >
 >;
-export type TodayComposition = Pick<TodayPublication, "cards" | "summaries" | "reason">;
+export type TodayComposition = Pick<TodayPublication, "cards" | "summaries" | "reason" | "ranking">;
 export type TodayDashboard = {
   morningHour: number;
   weeklyReviewEnabled: boolean;

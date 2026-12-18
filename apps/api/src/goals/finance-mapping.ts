@@ -66,8 +66,9 @@ export function planFinanceGoalMapping(
       const associated = associations.get(source.id);
       if (associated) return { financeGoalId: source.id, goalId: associated };
       const prior = receipt?.creates.find((goal) => goal.id === source.id);
-      if (existing.has(source.id)) {
-        if (!prior || !equal(existing.get(source.id)!, prior))
+      const canonical = existing.get(source.id);
+      if (canonical) {
+        if (!prior || !equal(canonical, prior))
           throw new Error("Occupied Goal ID requires explicit association");
         return { financeGoalId: source.id, goalId: source.id };
       }
@@ -102,7 +103,7 @@ export function planFinanceGoalMapping(
   const sameNameGroups = [...names.values()]
     .filter((ids) => ids.length > 1)
     .map((ids) => ids.sort())
-    .sort((a, b) => a[0]!.localeCompare(b[0]!));
+    .sort((a, b) => (a[0] ?? "").localeCompare(b[0] ?? ""));
   return { ownerId, creates, links, allocationLinks, sameNameGroups };
 }
 

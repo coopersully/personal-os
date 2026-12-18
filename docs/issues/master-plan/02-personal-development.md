@@ -11,8 +11,9 @@
 **Owner:** Goals mapping. Read-only owner-scoped Finance adapter and receipt-backed snapshot
 transforms preserve Finance IDs, budget/Knowledge links and money values without name merges.
 Canonical Goal projections omit amounts; removed records and identity conflicts fail closed.
-`finance-mapping.test.ts` and `finance-mapping-reader.test.ts`: eight passed on identical files,
-including retry, rollback, owner denial and removed-record shortcuts.
+`finance-mapping.test.ts` and `finance-mapping-reader.test.ts`: eight passed, including exact
+owner-column SQL predicates, retry, rollback, owner denial and removed-record shortcuts.
+Focused strict optional/indexed-access TypeScript and native Biome checks passed.
 Remaining: durable associations/receipts, transactional migration and rollback, archive semantics,
 Finance-authorized service wiring and full candidate/release verification. This slice performs no
 persistent migration and does not complete D1.

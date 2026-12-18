@@ -7,6 +7,10 @@ import {
 } from "./finance-mapping.js";
 
 const date = new Date("2026-12-18T00:00:00Z");
+function requiredFixture<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error("Required fixture is missing");
+  return value;
+}
 function fixture(): FinanceGoalMappingInput {
   return {
     ownerId: "owner",
@@ -66,7 +70,7 @@ describe("Finance Goal identity bridge", () => {
       { ownerId: "owner", financeGoalId: "a", goalId: "a", evidenceId: "confirmed-link" },
     ];
     expect(planFinanceGoalMapping(input).creates.map((goal) => goal.id)).toEqual(["b"]);
-    input.allocations[0]!.userId = "other";
+    requiredFixture(input.allocations[0]).userId = "other";
     expect(() => planFinanceGoalMapping(input)).toThrow("owner");
   });
   it("uses explicit different-ID associations and rejects stale rollback", () => {
@@ -90,7 +94,7 @@ describe("Finance Goal identity bridge", () => {
     const plan = planFinanceGoalMapping(input);
     expect(plan.allocationLinks[0]?.goalId).toBe("existing");
     const applied = applyFinanceGoalMapping(input.goals, plan);
-    applied.find((goal) => goal.id === "b")!.title = "Edited";
+    requiredFixture(applied.find((goal) => goal.id === "b")).title = "Edited";
     expect(() => rollbackFinanceGoalMapping(applied, plan)).toThrow("changed");
     expect(() => applyFinanceGoalMapping(applied, plan)).toThrow("changed");
   });
@@ -98,12 +102,12 @@ describe("Finance Goal identity bridge", () => {
 
 it("keeps removed goals closed pending archive-aware migration and rejects owner replay", () => {
   const input = fixture();
-  input.financeGoals[0]!.status = "removed";
+  requiredFixture(input.financeGoals[0]).status = "removed";
   expect(() => planFinanceGoalMapping(input)).toThrow("archive-aware migration");
-  input.financeGoals[0]!.status = "active";
+  requiredFixture(input.financeGoals[0]).status = "active";
   const plan = planFinanceGoalMapping(input);
   const rows = applyFinanceGoalMapping([], plan);
-  rows[0]!.userId = "other";
+  requiredFixture(rows[0]).userId = "other";
   expect(() => applyFinanceGoalMapping(rows, plan)).toThrow("owner");
   expect(() => rollbackFinanceGoalMapping(rows, plan)).toThrow("owner");
 });

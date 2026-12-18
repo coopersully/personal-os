@@ -35,8 +35,16 @@ it("reads each existing table for only the selected owner in a coherent read-onl
     financeGoals,
     financeBudgetAllocations,
   ]);
-  for (const query of queries)
-    expect(new PgDialect().sqlToQuery(query.where).params).toEqual(["selected-owner"]);
+  expect(
+    queries.map((query) => {
+      const { sql, params } = new PgDialect().sqlToQuery(query.where);
+      return { sql, params };
+    }),
+  ).toEqual([
+    { sql: '"goals"."user_id" = $1', params: ["selected-owner"] },
+    { sql: '"finance_goals"."user_id" = $1', params: ["selected-owner"] },
+    { sql: '"finance_budget_allocations"."user_id" = $1', params: ["selected-owner"] },
+  ]);
   expect(result).toEqual({
     ownerId: "selected-owner",
     creates: [],

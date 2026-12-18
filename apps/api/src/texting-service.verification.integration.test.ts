@@ -17,7 +17,7 @@ import type { Principal } from "./types.js";
 describe.sequential("texting verification and send guards", () => {
   let container: StartedPostgreSqlContainer;
   let database: DatabaseClient;
-  const current = new Date("2026-08-28T16:30:00.000Z");
+  let current = new Date("2026-08-28T16:30:00.000Z");
   const sendMessage = vi.fn();
   const twilio: TwilioConnector = {
     checkVerification: vi.fn(async (_sid: string, code: string) =>
@@ -108,13 +108,18 @@ describe.sequential("texting verification and send guards", () => {
       phoneNumber: "+12125550999",
     });
     await texting.checkVerification(userId, challenge.id, "123456");
-    await texting.inbound({ From: "+12125550999", MessageSid: `SM${randomUUID()}`, Body: "Hi" });
+
     const principal: Principal = {
       actorId: "agent-token",
       actorType: "agent",
       scopes: new Set(["texting:read", "texting:write"]),
       userId,
     };
+    // The provider clock cannot establish consent ordering at the verification boundary.
+    await texting.inbound({ From: "+12125550999", MessageSid: `SM${randomUUID()}`, Body: "Tied" });
+    expect((await texting.conversation(principal, "UTC", { limit: 50 })).messages).toEqual([]);
+    current = new Date(current.getTime() + 1000);
+    await texting.inbound({ From: "+12125550999", MessageSid: `SM${randomUUID()}`, Body: "Hi" });
     const before = await texting.conversation(principal, "UTC", { limit: 50 });
     const target = before.messages[0];
     if (!target || !before.conversationReceipt) throw new Error("Expected inbound message");

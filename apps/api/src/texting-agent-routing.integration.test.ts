@@ -310,14 +310,12 @@ describe.sequential("general SMS and Finance reply admission", () => {
       await f.inbound("yes");
       if (scope === "revoked") await f.inbound("STOP");
       else
-        await database.db
-          .insert(notificationPreferences)
-          .values({
-            userId: f.userId,
-            scope,
-            revision: 1,
-            preferences: { ...defaultNotificationPreferences, enabled: false },
-          });
+        await database.db.insert(notificationPreferences).values({
+          userId: f.userId,
+          scope,
+          revision: 1,
+          preferences: { ...defaultNotificationPreferences, enabled: false },
+        });
       await f.acknowledge();
       expect(f.twilio.sendMessage).not.toHaveBeenCalled();
       expect(await f.completions()).toMatchObject([
@@ -452,14 +450,12 @@ describe.sequential("general SMS and Finance reply admission", () => {
           if (action === "reassign") {
             owner = crypto.randomUUID();
             await f.service.disconnect(f.userId);
-            await database.db
-              .insert(users)
-              .values({
-                id: owner,
-                email: `${owner}@example.test`,
-                displayName: "New owner",
-                passwordHash: "unused",
-              });
+            await database.db.insert(users).values({
+              id: owner,
+              email: `${owner}@example.test`,
+              displayName: "New owner",
+              passwordHash: "unused",
+            });
           }
           const challenge = await f.service.startVerification(owner, {
             country: "US",

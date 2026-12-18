@@ -1,4 +1,11 @@
-import { addLocalDays, type LocalDate, localDateAt, localDateToIso } from "@personal-os/domain";
+import {
+  addLocalDays,
+  createTaskInputSchema,
+  createTaskListInputSchema,
+  type LocalDate,
+  localDateAt,
+  localDateToIso,
+} from "@personal-os/domain";
 
 export type TaskCaptureProposal = Readonly<
   | { field: "workDay" | "deadline"; date: string }
@@ -18,37 +25,66 @@ export type TaskCapture = Readonly<{ title: string; hints: readonly TaskCaptureH
 
 const weekdays = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const weekday = weekdays.join("|");
-// Match an entire list name or repeat phrase before looking for weekdays inside it.
+// Use ordinary capture groups so importing the Tasks module does not require
+// named RegExp support in the native JavaScript engine.
+const repeat = `daily|weekly|monthly|every\\s+(?:day|week|month|${weekday})`;
+const recurrence = new RegExp(`^(?:${repeat})$`, "i");
 const patterns = [
-  'list:(?:"(?<quoted>[^"\\n]+)"|(?<list>[^\\s,;.!?"]+))',
-  `(?<repeat>daily|weekly|monthly|every\\s+(?:day|week|month|${weekday}))`,
-  "(?:for\\s+)?(?<amount>\\d{1,4})\\s*(?<unit>h|hours?|m|min|minutes?)",
-  `(?<due>(?:due|by)\\s+)?(?:(?<next>next\\s+)?(?<weekday>${weekday})|(?<relative>today|tomorrow))`,
+  'list:(?:"[^"\\n]+"|[^\\s,;.!?"]+)',
+  repeat,
+  "(?:for\\s+)?\\d{1,4}\\s*(?:h|hours?|m|min|minutes?)",
+  `(?:(?:due|by)\\s+)?(?:(?:next\\s+)?(?:${weekday})|today|tomorrow)`,
 ];
-const tokens = new RegExp(`(?:^|[\\s,;])(?<token>${patterns.join("|")})(?=$|[\\s,;.!?])`, "gi");
+const tokens = new RegExp(`(?:^|[\\s,;])(${patterns.join("|")})(?=$|[\\s,;.!?])`, "gi");
 
-function interpret(
-  groups: Record<string, string | undefined>,
-  today: LocalDate | null,
-): TaskCaptureProposal | null {
-  const name = groups.quoted ?? groups.list;
-  if (name) return name.trim() ? { field: "list", name: name.trim() } : null;
-  if (groups.repeat)
-    return { field: "recurrence", rule: groups.repeat.toLowerCase().replace(/\s+/g, " ") };
-  if (groups.amount) {
-    const minutes = Number(groups.amount) * (/^h/i.test(groups.unit ?? "") ? 60 : 1);
-    return minutes >= 5 && minutes <= 1440 ? { field: "duration", minutes } : null;
+function validated(proposal: TaskCaptureProposal): TaskCaptureProposal | null {
+  switch (proposal.field) {
+    case "duration":
+      return Number.isFinite(proposal.minutes) &&
+        createTaskInputSchema.shape.estimateMinutes.safeParse(proposal.minutes).success
+        ? proposal
+        : null;
+    case "list": {
+      const name = createTaskListInputSchema.shape.name.safeParse(proposal.name);
+      return name.success ? { field: "list", name: name.data } : null;
+    }
+    case "recurrence": {
+      const rule = proposal.rule.trim().toLowerCase().replace(/\s+/g, " ");
+      return recurrence.test(rule) ? { field: "recurrence", rule } : null;
+    }
+    default: {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(proposal.date)) return null;
+      const date = new Date(`${proposal.date}T00:00:00Z`);
+      return Number.isFinite(date.getTime()) && date.toISOString().startsWith(proposal.date)
+        ? proposal
+        : null;
+    }
   }
+}
+
+function interpret(token: string, today: LocalDate | null): TaskCaptureProposal | null {
+  if (/^list:/i.test(token))
+    return validated({ field: "list", name: token.slice(5).replace(/^"|"$/g, "") });
+  if (recurrence.test(token)) return validated({ field: "recurrence", rule: token });
+  const duration = /(\d+)\s*([hm])/i.exec(token);
+  if (duration)
+    return validated({
+      field: "duration",
+      minutes: Number(duration[1]) * (duration[2]?.toLowerCase() === "h" ? 60 : 1),
+    });
   if (!today) return null;
-  let days = groups.relative?.toLowerCase() === "tomorrow" ? 1 : 0;
-  if (groups.weekday) {
+  const words = token.toLowerCase().split(/\s+/);
+  const day = words.at(-1) ?? "";
+  const target = weekdays.indexOf(day);
+  let days = day === "tomorrow" ? 1 : 0;
+  if (target !== -1) {
     const current = new Date(Date.UTC(today.year, today.month - 1, today.day)).getUTCDay();
-    days = (weekdays.indexOf(groups.weekday.toLowerCase()) - current + 7) % 7;
+    days = (target - current + 7) % 7;
     // "Friday" includes today. "Next Friday" always points into the future.
-    if (days === 0 && groups.next) days = 7;
+    if (days === 0 && words.includes("next")) days = 7;
   }
   return {
-    field: groups.due ? "deadline" : "workDay",
+    field: words[0] === "due" || words[0] === "by" ? "deadline" : "workDay",
     date: localDateToIso(addLocalDays(today, days)),
   };
 }
@@ -70,11 +106,12 @@ export function interpretTaskCapture(
     // An unavailable planning zone must not prevent title-only capture.
   }
   for (const match of title.matchAll(tokens)) {
-    if (!match.groups?.token) continue;
-    const proposal = interpret(match.groups, today);
+    const token = match[1];
+    if (!token) continue;
+    const proposal = interpret(token, today);
     if (!proposal) continue;
     const end = match.index + match[0].length;
-    hints.push({ start: end - match.groups.token.length, end, proposal, reviewed: false });
+    hints.push({ start: end - token.length, end, proposal, reviewed: false });
   }
   return { title, hints };
 }
@@ -88,11 +125,13 @@ export function reviewTaskCaptureHint(
 ): TaskCapture {
   if (!draft.hints.includes(hint) || (proposal && proposal.field !== hint.proposal.field))
     return draft;
+  const correction = proposal && validated(proposal);
+  if (proposal && !correction) return draft;
   return {
     title: draft.title,
-    hints: proposal
+    hints: correction
       ? draft.hints.map((current) =>
-          current === hint ? { ...hint, proposal, reviewed: true } : current,
+          current === hint ? { ...hint, proposal: correction, reviewed: true } : current,
         )
       : draft.hints.filter((current) => current !== hint),
   };

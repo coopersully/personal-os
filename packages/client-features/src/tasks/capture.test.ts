@@ -68,6 +68,28 @@ describe("quick capture interpretations", () => {
     expect(reviewTaskCaptureHint(reparsed, hint, hint.proposal)).toBe(reparsed);
   });
 
+  it("leaves invalid same-field corrections unresolved", () => {
+    const draft = interpretTaskCapture("Plan Tuesday due Friday 30m list:Home weekly", monday);
+    for (const [index, proposal] of [
+      [0, { field: "workDay", date: "2026-02-30" }],
+      [1, { field: "deadline", date: "2026-13-01" }],
+      [2, { field: "duration", minutes: NaN }],
+      [2, { field: "duration", minutes: 4 }],
+      [2, { field: "duration", minutes: 1441 }],
+      [2, { field: "duration", minutes: 5.5 }],
+      [3, { field: "list", name: "  " }],
+      [3, { field: "list", name: "a".repeat(241) }],
+      [4, { field: "recurrence", rule: "every someday" }],
+    ] as const) {
+      expect(reviewTaskCaptureHint(draft, at(draft, index), proposal)).toBe(draft);
+    }
+    expect(draft.hints.every((hint) => !hint.reviewed)).toBe(true);
+    expect(
+      reviewTaskCaptureHint(draft, at(draft, 4), { field: "recurrence", rule: " Every   Monday " })
+        .hints[4]?.proposal,
+    ).toEqual({ field: "recurrence", rule: "every monday" });
+  });
+
   it("returns exact underline spans for lists, durations and recurrence without guessing a list ID", () => {
     const title = '📞 Check in every Friday for 30 minutes list:"Friday calls"';
     const draft = interpretTaskCapture(title, monday);

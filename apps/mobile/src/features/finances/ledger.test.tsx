@@ -1,0 +1,310 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { PropsWithChildren, ReactNode } from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import FinanceTransactionsRoute from "../../app/(workspaces)/finances/transactions.web";
+import { onboardingFixture } from "./onboarding-fixture";
+
+vi.mock("react", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/package.json`)("react");
+});
+vi.mock("@tanstack/react-query", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
+});
+vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
+const h = vi.hoisted(() => ({
+  search: "",
+  width: 1280,
+  navigate: vi.fn(),
+  push: vi.fn(),
+  back: vi.fn(),
+  setParams: vi.fn(),
+  error: vi.fn(),
+  success: vi.fn(),
+  info: vi.fn(),
+  dismiss: vi.fn(),
+  loading: vi.fn(() => "feedback"),
+  api: {
+    getFinanceOnboarding: vi.fn(),
+    listFinanceAccounts: vi.fn(),
+    listFinanceTransactions: vi.fn(),
+    getFinanceCategories: vi.fn(),
+    getFinanceTransaction: vi.fn(),
+    getFinanceReviewQueue: vi.fn(),
+    recoverFinanceCreation: vi.fn(),
+  },
+}));
+vi.mock("@personal-os/web/renderer", () => ({
+  useRendererLocation: () => ({ pathname: "/finances/transactions", search: h.search }),
+  useRendererNavigate: () => h.navigate,
+}));
+vi.mock("react-native", () => {
+  const Box = ({ children }: PropsWithChildren) => <div>{children}</div>;
+  return {
+    StyleSheet: { create: (value: unknown) => value, flatten: (value: unknown) => value },
+    AppState: { currentState: "active", addEventListener: () => ({ remove: vi.fn() }) },
+    Keyboard: { addListener: () => ({ remove: vi.fn() }) },
+    useWindowDimensions: () => ({ height: 900, width: h.width }),
+    Image: () => null,
+    View: ({ children, accessibilityRole }: PropsWithChildren<{ accessibilityRole?: string }>) =>
+      accessibilityRole === "header" ? (
+        <div data-testid="ledger-header">{children}</div>
+      ) : (
+        <div>{children}</div>
+      ),
+    ScrollView: Box,
+    Text: ({ children }: PropsWithChildren) => <span>{children}</span>,
+    Modal: ({ children, visible = true }: PropsWithChildren<{ visible?: boolean }>) =>
+      visible ? <div role="dialog">{children}</div> : null,
+    ActivityIndicator: ({ accessibilityLabel }: { accessibilityLabel?: string }) => (
+      <span role="progressbar" aria-label={accessibilityLabel} />
+    ),
+    Alert: { alert: vi.fn() },
+    Platform: { OS: "web" },
+    useColorScheme: () => "light",
+    Pressable: ({
+      children,
+      onPress,
+      disabled,
+      accessibilityLabel,
+      accessibilityState,
+    }: PropsWithChildren<{
+      onPress?: () => void;
+      disabled?: boolean;
+      accessibilityLabel?: string;
+      accessibilityState?: { selected?: boolean; checked?: boolean };
+    }>) => (
+      <button
+        type="button"
+        aria-label={accessibilityLabel}
+        aria-pressed={accessibilityState?.selected ?? accessibilityState?.checked}
+        disabled={disabled}
+        onClick={onPress}
+      >
+        {typeof children === "function" ? null : children}
+      </button>
+    ),
+    TextInput: ({
+      accessibilityLabel,
+      value,
+      onChangeText,
+    }: {
+      accessibilityLabel?: string;
+      value: string;
+      onChangeText: (value: string) => void;
+    }) => (
+      <input
+        aria-label={accessibilityLabel}
+        value={value}
+        onChange={(event) => onChangeText(event.target.value)}
+      />
+    ),
+  };
+});
+vi.mock("../../components/screen", () => ({
+  Screen: ({ children }: PropsWithChildren) => <main>{children}</main>,
+}));
+vi.mock("../../components/icons", () => ({
+  Icon: ({ name }: { name: string }) => <span data-icon={name} />,
+}));
+vi.mock("../../components/glass-surface", () => ({
+  GlassSurface: ({ children }: PropsWithChildren) => <div>{children}</div>,
+}));
+vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
+vi.mock("../auth/context", () => ({
+  useOptionalAuth: () => null,
+  useAuth: () => ({
+    state: { user: { id: "owner-a", planningTimezone: "America/New_York" } },
+    session: { api: () => h.api, epoch: () => "owner-a" },
+  }),
+}));
+vi.mock("sonner-native", () => ({ toast: h }));
+vi.mock("./details", () => ({
+  FinanceTransactionDetail: ({ id }: { id: string }) => <p>transaction {id}</p>,
+}));
+vi.mock("expo-router", () => ({
+  router: h,
+  useLocalSearchParams: () => ({}),
+  useFocusEffect: () => undefined,
+  Stack: {
+    Screen: ({ options }: { options: { headerRight?: () => ReactNode } }) => (
+      <>{options.headerRight?.() ?? null}</>
+    ),
+  },
+}));
+
+const account = "10000000-0000-4000-8000-000000000001";
+const category = "20000000-0000-4000-8000-000000000002";
+const first = "30000000-0000-4000-8000-000000000003";
+const transaction = {
+  editRevision: "a".repeat(64),
+  id: first,
+  accountId: account,
+  amount: 12.5,
+  category: "Groceries",
+  categoryId: category,
+  categoryConfidence: 1,
+  createdAt: "2026-11-10T12:00:00.000Z",
+  currencyCode: "USD",
+  date: "2026-11-10",
+  direction: "expense",
+  merchant: "Corner market",
+  needsReview: true,
+  notes: null,
+  pending: false,
+  updatedAt: "2026-11-10T12:00:00.000Z",
+};
+const accounts = {
+  accounts: [{ id: account, name: "Everyday checking", provider: "plaid" }],
+  totals: { cash: 0, netWorth: 0, debt: 0, investments: 0, otherAssets: 0 },
+};
+
+function mount() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <FinanceTransactionsRoute />
+    </QueryClientProvider>,
+  );
+}
+const lastHref = () => h.navigate.mock.lastCall?.[0];
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.search = "";
+  h.width = 1280;
+  h.api.getFinanceOnboarding.mockResolvedValue(onboardingFixture("show"));
+  h.api.listFinanceAccounts.mockResolvedValue(accounts);
+  h.api.listFinanceTransactions.mockResolvedValue({ items: [transaction], nextCursor: null });
+  h.api.getFinanceCategories.mockResolvedValue([
+    { id: category, name: "Groceries", color: null, group: "Living", isSystem: true, slug: "g" },
+  ]);
+  h.api.recoverFinanceCreation.mockResolvedValue({ state: "unknown" });
+  window.history.replaceState(null, "", "/finances/transactions");
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+it("draws the ledger as columns on a wide window and asks the API for the written filters", async () => {
+  h.search = `?search=market&accountId=${account}&reviewState=needs_review&pending=posted&sortBy=amount`;
+  mount();
+  expect(await screen.findByText("Corner market")).toBeInTheDocument();
+  expect(screen.getByTestId("ledger-header")).toHaveTextContent("Category");
+  // The account column and the account filter's chip both name the account.
+  expect(await screen.findAllByText("Everyday checking")).toHaveLength(2);
+  expect(screen.getAllByText("Needs review")).toHaveLength(2);
+  expect(screen.getByLabelText("Search transactions")).toHaveValue("market");
+  expect(h.api.listFinanceTransactions).toHaveBeenCalledWith({
+    search: "market",
+    pending: false,
+    from: undefined,
+    to: undefined,
+    accountIds: [account],
+    categoryIds: undefined,
+    uncategorized: undefined,
+    flow: undefined,
+    minAmount: undefined,
+    maxAmount: undefined,
+    hasNotes: undefined,
+    review: "needs_review",
+    sortBy: "amount",
+    sortDirection: "desc",
+    cursor: undefined,
+    limit: 50,
+  });
+  // Each active filter is a removable chip; removing one keeps the rest of the address.
+  fireEvent.click(screen.getByRole("button", { name: "Needs review" }));
+  expect(lastHref()).toBe(
+    `/finances/transactions?search=market&accountIds=${account}&pending=posted&sortBy=amount&sortDirection=desc`,
+  );
+});
+
+it("opens a transaction over the ledger and returns to the same filtered ledger", async () => {
+  h.search = "?flow=out";
+  const view = mount();
+  fireEvent.click(await screen.findByRole("button", { name: /^Corner market, −\$12\.50/ }));
+  expect(lastHref()).toBe(`/finances/transactions?flow=out&transactionId=${first}`);
+  view.unmount();
+  h.search = `?flow=out&transactionId=${first}`;
+  mount();
+  expect(screen.getByText(`transaction ${first}`)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Back to transactions" }));
+  expect(lastHref()).toBe("/finances/transactions?flow=out");
+});
+
+it("sorts from the column headers and the posting state from its segments", async () => {
+  mount();
+  await screen.findByText("Corner market");
+  fireEvent.click(screen.getByRole("button", { name: "Sort by amount, not sorted" }));
+  expect(lastHref()).toBe("/finances/transactions?sortBy=amount&sortDirection=desc");
+  fireEvent.click(screen.getByRole("button", { name: "Sort by date, descending" }));
+  expect(lastHref()).toBe("/finances/transactions?sortBy=date&sortDirection=asc");
+  fireEvent.click(screen.getByRole("button", { name: "Pending" }));
+  expect(h.navigate).toHaveBeenLastCalledWith("/finances/transactions?pending=pending", {
+    replace: false,
+  });
+});
+
+it("writes the search after a pause, replacing the entry", async () => {
+  mount();
+  await screen.findByText("Corner market");
+  vi.useFakeTimers();
+  fireEvent.change(screen.getByLabelText("Search transactions"), { target: { value: "rent " } });
+  expect(h.navigate).not.toHaveBeenCalled();
+  act(() => vi.advanceTimersByTime(300));
+  expect(h.navigate).toHaveBeenLastCalledWith("/finances/transactions?search=rent", {
+    replace: true,
+  });
+});
+
+it("applies filter sheet changes to the address and removes the date range chip", async () => {
+  h.search = "?from=2026-11-01&to=2026-11-30";
+  mount();
+  await screen.findByText("Corner market");
+  fireEvent.click(screen.getByRole("button", { name: /^Filters and sort, 1 filter active/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "In" }));
+  expect(h.navigate).toHaveBeenLastCalledWith(
+    "/finances/transactions?flow=in&from=2026-11-01&to=2026-11-30",
+    { replace: true },
+  );
+  fireEvent.click(screen.getByRole("button", { name: /to Nov 30/ }));
+  expect(lastHref()).toBe("/finances/transactions");
+});
+
+it("uses the iPhone rows on a narrow window", async () => {
+  h.width = 500;
+  mount();
+  expect(await screen.findByText("Corner market")).toBeInTheDocument();
+  expect(screen.queryByTestId("ledger-header")).toBeNull();
+  expect(h.api.listFinanceAccounts).not.toHaveBeenCalled();
+});
+
+it("opens the transaction editor from the shell's Add transaction address once", async () => {
+  window.history.replaceState(null, "", "/finances/transactions?flow=out#finance-add-transaction");
+  h.search = "?flow=out";
+  mount();
+  await waitFor(() => expect(h.push).toHaveBeenCalledWith("/finance-transaction-edit"));
+  expect(window.location.hash).toBe("");
+  expect(window.location.search).toBe("?flow=out");
+  expect(h.push).toHaveBeenCalledTimes(1);
+});
+
+it("loads further pages on request", async () => {
+  h.api.listFinanceTransactions
+    .mockResolvedValueOnce({ items: [transaction], nextCursor: "next" })
+    .mockResolvedValueOnce({
+      items: [{ ...transaction, id: account, merchant: "Harbor cafe" }],
+      nextCursor: null,
+    });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Load more transactions" }));
+  expect(await screen.findByText("Harbor cafe")).toBeInTheDocument();
+  expect(h.api.listFinanceTransactions).toHaveBeenLastCalledWith(
+    expect.objectContaining({ cursor: "next", limit: 50 }),
+  );
+});

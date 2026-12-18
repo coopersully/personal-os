@@ -40,6 +40,12 @@
 ## F4 · Finish the shared channel
 
 - [ ] Persist verified responder identity on direct and deferred writes. Race Claude and Codex with equal timestamps, rotate credentials and restart. Preserve Finance sequence, multiple source links and the original byline for one accepted reply. Leave unknown historical authors unattributed. Use forward repair after migration 0238.
+
+  **Intelligence and audit** records the verified schedule on new turn and batch replies.
+  Shared chat still resolves the current schedule label. Preserving original bylines requires
+  an immutable label and Finance client support. Leave unverified history and automated deferred
+  results unattributed.
+
 - [ ] **Finances** verify the migrated message sequence, multiple source replies, runs, cases, batches, read marks and receipts against I4. Compare owner-by-owner counts, ordering and causal links after history copy. Hold conflicts for recovery.
 - [ ] Verify API, tools and clients read the same shared turn and show the actual answering agent. Test lag, lock contention, duplicate drain and restart. A delayed channel copy must not roll back a terminal Finance approval.
 - [ ] Prove the frozen archive receives no writes. Check read parity, outbox drain, deployed versions and rollback before the [gated removal](../pr-finance-chat-retire.md#contract-step-follow-up-gated-not-in-this-release).

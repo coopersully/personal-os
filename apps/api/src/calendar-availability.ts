@@ -8,6 +8,8 @@ import {
 } from "@personal-os/database";
 import { type CalendarToday, localDateTimeToUtc, parseLocalDate } from "@personal-os/domain";
 import { and, eq, gt, isNull, lt, ne, or, sql } from "drizzle-orm";
+import ICAL from "ical.js";
+import { repairCalendarAllDayRange } from "./calendar-all-day-repair.js";
 import { CALENDAR_PLAYBOOK } from "./calendar-playbook.js";
 import { eventOccurrences } from "./calendar-today.js";
 import { AppError } from "./errors.js";
@@ -54,10 +56,25 @@ function complement(range: Interval, conflicts: Interval[]) {
   return windows;
 }
 
+// The projected iCloud rule loses detached occurrences. An off-rule gap is
+// trustworthy only when the original document rules out extra dates and moves.
+function hasOnlySeriesMaster(data: unknown) {
+  if (typeof data !== "string") return false;
+  const root = new ICAL.Component(ICAL.parse(data));
+  const events = root.getAllSubcomponents("vevent");
+  const master = events[0];
+  return (
+    events.length === 1 &&
+    master?.hasProperty("rrule") &&
+    !master.hasProperty("recurrence-id") &&
+    !master.hasProperty("rdate")
+  );
+}
+
 /**
  * Read one consistent statement snapshot, including empty calendars and failed first syncs.
  * Display selection is deliberately absent. Match Today ownership (primary or writable).
- * A caller must already have Calendar access for userId. No event prose leaves storage.
+ * A caller must already have Calendar access for userId. No provider data enters the result.
  */
 export async function readCalendarAvailability(
   db: Pick<Database, "select">,
@@ -66,9 +83,8 @@ export async function readCalendarAvailability(
   const { userId, from, to, now, excludeEventId } = input;
   if (!(from < to) || !Number.isFinite(now.getTime()))
     throw new AppError("invalid_request", "Choose a valid availability range.");
-  // Provider DATE rows are midnight UTC labels. Fetch a day's margin before
-  // interpreting those labels as local dates in the planning zone.
-  const margin = 86_400_000;
+  // Allow one day each for legacy DATE drift and planning-zone conversion.
+  const margin = 2 * 86_400_000;
   const rows = await db
     .select({
       zone: users.planningTimezone,
@@ -95,6 +111,17 @@ export async function readCalendarAvailability(
         provider: calendarEvents.provider,
         timezone: calendarEvents.timezone,
         recurrence: calendarEvents.recurrence,
+        // Only retrieve the fields needed for DATE repair and iCloud exceptions.
+        raw: sql<Record<string, unknown> | null>`case
+          when ${calendarEvents.provider} = 'google' and ${calendarEvents.allDay}
+            then jsonb_build_object(
+              'start', jsonb_build_object('date', ${calendarEvents.raw} #> '{start,date}'),
+              'end', jsonb_build_object('date', ${calendarEvents.raw} #> '{end,date}')
+            )
+          when ${calendarEvents.provider} = 'icloud' and
+            (${calendarEvents.allDay} or ${calendarEvents.recurrence} <> '[]'::jsonb)
+            then jsonb_build_object('data', ${calendarEvents.raw} -> 'data')
+          else null end`,
       },
     })
     .from(users)
@@ -125,7 +152,11 @@ export async function readCalendarAvailability(
             lt(calendarEvents.startsAt, new Date(to.getTime() + margin)),
             gt(calendarEvents.endsAt, new Date(from.getTime() - margin)),
           ),
-          and(lt(calendarEvents.startsAt, to), sql`${calendarEvents.recurrence} <> '[]'::jsonb`),
+          // An iCloud override can precede even the first nominal occurrence.
+          and(
+            or(lt(calendarEvents.startsAt, to), eq(calendarEvents.provider, "icloud")),
+            sql`${calendarEvents.recurrence} <> '[]'::jsonb`,
+          ),
         ),
         excludeEventId
           ? and(
@@ -185,12 +216,17 @@ export async function readCalendarAvailability(
         event.allDay && event.provider !== "local"
           ? localDateTimeToUtc(parseLocalDate(date.toISOString().slice(0, 10)), 0, zone)
           : date;
-      busy.push({ from: local(event.startsAt), to: local(event.endsAt) });
+      const repaired = repairCalendarAllDayRange(event);
+      busy.push({ from: local(repaired.startsAt), to: local(repaired.endsAt) });
       continue;
     }
     // Google stores expanded instances. iCloud currently drops moved/deleted exceptions.
     if (event.provider === "google") continue;
     try {
+      if (event.provider === "icloud" && !hasOnlySeriesMaster(event.raw?.data)) {
+        gaps.add("recurrence_unresolved");
+        continue;
+      }
       const occurrences = eventOccurrences(
         { ...event, startsAt: event.startsAt.toISOString(), endsAt: event.endsAt.toISOString() },
         span,

@@ -192,17 +192,15 @@ describe("Calendar availability", () => {
     const ownId = randomUUID();
     await db.insert(calendars).values({ ...calendar, id: ownId });
     expect((await readCalendarAvailability(db, request)).windows).toEqual([{ from, to }]);
-    await db
-      .insert(calendarEvents)
-      .values({
-        ...event,
-        id: randomUUID(),
-        calendarId: ownId,
-        allDay: true,
-        eventType: "out_of_office",
-        startsAt: new Date("2026-03-08T00:00:00Z"),
-        endsAt: new Date("2026-03-09T00:00:00Z"),
-      });
+    await db.insert(calendarEvents).values({
+      ...event,
+      id: randomUUID(),
+      calendarId: ownId,
+      allDay: true,
+      eventType: "out_of_office",
+      startsAt: new Date("2026-03-08T00:00:00Z"),
+      endsAt: new Date("2026-03-09T00:00:00Z"),
+    });
     const holiday = await readCalendarAvailability(db, request);
     expect(holiday).toMatchObject({
       windows: [],
@@ -210,5 +208,89 @@ describe("Calendar availability", () => {
       timedConflicts: [],
       coverage: { complete: true },
     });
+  });
+
+  it("withholds an off-rule iCloud slot when the 09:00 occurrence moved to 11:00", async () => {
+    const { db } = database;
+    const { event, request } = await fixture("icloud");
+    const data = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "BEGIN:VEVENT",
+      "UID:weekly",
+      "DTSTART;TZID=America/New_York:20260301T090000",
+      "DTEND;TZID=America/New_York:20260301T093000",
+      "RRULE:FREQ=WEEKLY",
+      "END:VEVENT",
+      "BEGIN:VEVENT",
+      "UID:weekly",
+      "RECURRENCE-ID;TZID=America/New_York:20260308T090000",
+      "DTSTART:20260308T150000Z",
+      "DTEND:20260308T153000Z",
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n");
+    await db.insert(calendarEvents).values({
+      ...event,
+      startsAt: new Date("2026-03-01T14:00:00Z"),
+      endsAt: new Date("2026-03-01T14:30:00Z"),
+      recurrence: ["RRULE:FREQ=WEEKLY"],
+      raw: { data },
+    });
+    const movedSlot = {
+      ...request,
+      from: new Date("2026-03-08T15:00:00Z"),
+      to: new Date("2026-03-08T15:30:00Z"),
+    };
+    const blocked = await readCalendarAvailability(db, movedSlot);
+    expect(blocked).toMatchObject({
+      conflicts: [],
+      windows: [],
+      coverage: { complete: false, reasons: ["recurrence_unresolved"] },
+    });
+    await db.update(calendarEvents).set({ raw: null }).where(eq(calendarEvents.id, event.id));
+    expect(await readCalendarAvailability(db, movedSlot)).toEqual(blocked);
+    const masterOnly = `${data.slice(0, data.lastIndexOf("BEGIN:VEVENT"))}END:VCALENDAR`;
+    await db
+      .update(calendarEvents)
+      .set({ raw: { data: masterOnly } })
+      .where(eq(calendarEvents.id, event.id));
+    expect((await readCalendarAvailability(db, movedSlot)).coverage.complete).toBe(true);
+  });
+
+  it("repairs a hidden legacy Google time-off DATE before interpreting it in Tokyo", async () => {
+    const { db } = database;
+    const { event, request } = await fixture("google");
+    await db
+      .update(users)
+      .set({ planningTimezone: "Asia/Tokyo" })
+      .where(eq(users.id, request.userId));
+    const range = { from: new Date("2026-05-01T15:00:00Z"), to: new Date("2026-05-02T15:00:00Z") };
+    await db.insert(calendarEvents).values({
+      ...event,
+      allDay: true,
+      eventType: "out_of_office",
+      timezone: "Asia/Tokyo",
+      startsAt: range.from,
+      endsAt: range.to,
+      raw: {
+        start: { date: "2026-05-02" },
+        end: { date: "2026-05-03" },
+        summary: "private raw title",
+      },
+    });
+    const result = await readCalendarAvailability(db, { ...request, ...range });
+    expect(result).toMatchObject({
+      zone: "Asia/Tokyo",
+      conflicts: [range],
+      timedConflicts: [],
+      windows: [],
+      coverage: { complete: true },
+    });
+    expect(JSON.stringify(result)).not.toContain("private raw title");
+    const before = { from: new Date("2026-05-01T14:00:00Z"), to: range.from };
+    expect((await readCalendarAvailability(db, { ...request, ...before })).windows).toEqual([
+      before,
+    ]);
   });
 });

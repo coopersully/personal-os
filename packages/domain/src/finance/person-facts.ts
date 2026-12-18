@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { financeSetupMonthlyCents, financeSetupOccurrencesBetween } from "./setup-draft.js";
+import {
+  financeSetupMonthlyCents,
+  financeSetupOccurrencesBetween,
+  nextPayCalendarDate,
+} from "./setup-draft.js";
 import { type FinancePersonFactId, financePersonFactIdSchema } from "./workflow-contracts.js";
 
 /**
@@ -99,6 +103,7 @@ export type FinancePersonFactInferenceInput = {
     status: string;
     cadence: string;
     nextExpectedDate: string | null;
+    payCalendarDays?: readonly number[] | null;
   }[];
   obligations: readonly {
     currencyCode?: string | null;
@@ -149,21 +154,27 @@ function dollars(cents: number): string {
   return `${sign}$${Math.floor(value / 100).toLocaleString("en-US")}.${String(value % 100).padStart(2, "0")}`;
 }
 
-/** Semimonthly pay advances by this many days when its second day of the month is unknown. */
-const semimonthlyApproximateDays = 15;
-
-/**
- * The first expected pay date after `today`. A stored date that has already passed (a sync has
- * not yet seen the latest paycheck) is advanced by the stream's cadence: weekly and biweekly by
- * exact steps, monthly and longer by calendar months, and semimonthly by 15 days as an
- * approximation because one date cannot say which two days of the month it pays on.
- */
-function nextPayAfter(nextExpectedDate: string, cadence: string, today: string): string | null {
+/** A future date is already explicit. Advancing semimonthly pay requires both anchors. */
+function nextPayAfter(
+  nextExpectedDate: string,
+  cadence: string,
+  today: string,
+  days?: readonly number[] | null,
+): string | null {
   if (nextExpectedDate > today) return nextExpectedDate;
-  if (cadence === "semimonthly") {
+  if (cadence === "semimonthly" || (cadence === "monthly" && days)) {
+    if (
+      !days ||
+      days.some((day) => !Number.isInteger(day) || day < 1 || day > 31) ||
+      (cadence === "semimonthly" && (days[0] ?? 0) >= (days[1] ?? 0))
+    )
+      return null;
     let date = nextExpectedDate;
-    for (let index = 0; index < 1_000 && date <= today; index += 1)
-      date = addDays(date, semimonthlyApproximateDays);
+    for (let index = 0; index < 1_000 && date <= today; index += 1) {
+      const next = nextPayCalendarDate(date, cadence, days);
+      if (!next || next <= date) return null;
+      date = next;
+    }
     return date > today ? date : null;
   }
   // The occurrence helper walks at most 60 steps from its start, so a date older than that is
@@ -221,7 +232,9 @@ export function inferFinanceCommitments(
       (row) =>
         row.status === "active" && row.cadence !== "irregular" && row.nextExpectedDate !== null,
     )
-    .map((row) => nextPayAfter(row.nextExpectedDate as string, row.cadence, input.today))
+    .map((row) =>
+      nextPayAfter(row.nextExpectedDate as string, row.cadence, input.today, row.payCalendarDays),
+    )
     .filter((date): date is string => date !== null)
     .toSorted()[0];
   const cap = addDays(input.today, financeCommitmentHorizonDays);

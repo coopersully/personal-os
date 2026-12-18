@@ -99,13 +99,65 @@ describe("inferFinanceCommitments", () => {
       obligations: [bill("Rent", 100, "2026-12-15")],
     });
     expect(monthly?.basis).toContain("before the next payday on 2027-01-05");
-    const semimonthly = inferFinanceCommitments({
+  });
+
+  it("uses the confirmed second payday instead of assuming a 15-day interval", () => {
+    const result = inferFinanceCommitments({
       ...base,
-      incomeStreams: [{ status: "active", cadence: "semimonthly", nextExpectedDate: "2026-11-30" }],
-      obligations: [bill("Rent", 100, "2026-12-15")],
+      today: "2026-12-01",
+      incomeStreams: [
+        {
+          status: "active",
+          cadence: "semimonthly",
+          nextExpectedDate: "2026-12-01",
+          payCalendarDays: [1, 20],
+        },
+      ],
+      obligations: [bill("Rent", 100, "2026-12-18"), bill("Power", 200, "2026-12-20")],
     });
-    // Approximated as 15-day steps: 11-30 -> 12-15.
-    expect(semimonthly?.basis).toContain("before the next payday on 2026-12-15");
+    expect(result?.amountCents).toBe(100);
+    expect(result?.basis).toContain("before the next payday on 2026-12-20");
+  });
+
+  it.each([
+    { cadence: "semimonthly", payCalendarDays: [15, 31] },
+    { cadence: "monthly", payCalendarDays: [31] },
+  ])("preserves the $cadence anchor after a short month", ({ cadence, payCalendarDays }) => {
+    const result = inferFinanceCommitments({
+      ...base,
+      today: "2027-03-15",
+      incomeStreams: [
+        {
+          status: "active",
+          cadence,
+          nextExpectedDate: "2027-02-28",
+          payCalendarDays,
+        },
+      ],
+      obligations: [bill("Rent", 100, "2027-03-30")],
+    });
+    expect(result?.amountCents).toBe(100);
+    expect(result?.basis).toContain("before the next payday on 2027-03-31");
+  });
+
+  it("does not guess an earlier payday from missing or inconsistent calendar days", () => {
+    for (const payCalendarDays of [null, [1], [1, 1], [20, 1], [2, 20], [1, 32], [1, 2.5]]) {
+      const result = inferFinanceCommitments({
+        ...base,
+        today: "2026-12-01",
+        incomeStreams: [
+          {
+            status: "active",
+            cadence: "semimonthly",
+            nextExpectedDate: "2026-12-01",
+            payCalendarDays,
+          },
+        ],
+        obligations: [bill("Rent", 100, "2026-12-18")],
+      });
+      expect(result?.amountCents).toBe(100);
+      expect(result?.basis).toContain("through 2026-12-31 (no steady payday is known)");
+    }
   });
 
   it("advances a payday more than 60 occurrences in the past", () => {
@@ -225,20 +277,25 @@ describe("unsupported person fact signals", () => {
 });
 
 describe("person fact contracts", () => {
-  it("accepts each fact once", () => {
+  it("accepts each fact once and rejects duplicates", () => {
+    const commitments = { fact: "commitments", expectedRevision: null, amountCents: 1 };
+    const protection = { fact: "protection_policy", expectedRevision: 1, amountCents: 2 };
     expect(
-      setFinancePersonFactsInputSchema.safeParse({
-        facts: [
-          { fact: "commitments", amountCents: 1 },
-          { fact: "commitments", amountCents: 2 },
-        ],
-      }).success,
-    ).toBe(false);
-    expect(
-      setFinancePersonFactsInputSchema.safeParse({
-        facts: [{ fact: "protection_policy", amountCents: -1 }],
-      }).success,
-    ).toBe(false);
+      setFinancePersonFactsInputSchema.safeParse({ facts: [commitments, protection] }).success,
+    ).toBe(true);
+    const duplicate = setFinancePersonFactsInputSchema.safeParse({
+      facts: [commitments, { ...commitments, amountCents: 2 }],
+    });
+    expect(duplicate.error?.issues).toMatchObject([{ code: "custom", path: ["facts", 1, "fact"] }]);
+  });
+
+  it("rejects a negative amount", () => {
+    const negative = setFinancePersonFactsInputSchema.safeParse({
+      facts: [{ fact: "protection_policy", expectedRevision: null, amountCents: -1 }],
+    });
+    expect(negative.error?.issues).toMatchObject([
+      { code: "too_small", path: ["facts", 0, "amountCents"] },
+    ]);
   });
 
   it("treats an inferred fact as neither missing nor unavailable evidence", () => {

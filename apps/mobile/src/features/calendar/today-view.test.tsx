@@ -674,6 +674,15 @@ it.each([
   "Join Zoom https://example.test/?pwd=secret",
   "Room 4 token=secret",
   "Room 4 access_code=890",
+  "12 Main St, lockbox code 4829",
+  "Room 4, pass code 890",
+  "12 Main St accesscode4829",
+  "Room 4 PIN890",
+  "Room 4 accessCode890",
+  "12 Main St lockboxcode4829",
+  "Room 4 password890",
+  "Room 4 pass_word 890",
+  "Room 4 code 890",
   "Side door code 4321",
   "Gate code 5678",
   "Entry-pin 1234",
@@ -856,4 +865,45 @@ it("withholds actions for unknown source health", async () => {
   mount(<CalendarRoute />);
   await screen.findByText("Weekly 1:1");
   expect(screen.queryByRole("button", { name: /Join video call|Directions/ })).toBeNull();
+});
+
+it.each(["12 Main St, lockbox code 4829", "Room 4, pass code 890"])(
+  "keeps private local booking instructions out of outbound actions: %s",
+  async (location) => {
+    h.api.listCalendars.mockResolvedValue([
+      calendarRecord("work", "Personal", { provider: "local" }),
+    ]);
+    const next = {
+      occurrence: occurrence(
+        "Private reservation",
+        "2026-12-09T15:30:00.000Z",
+        "2026-12-09T16:00:00.000Z",
+        { provider: "local", location, conferenceUrl: null, visibility: "private" },
+      ),
+      startsInMinutes: 30,
+      joinUrl: null,
+    };
+    h.api.getCalendarToday.mockResolvedValue(answer({ next }));
+    mount(<CalendarRoute />);
+    expect(await screen.findByRole("button", { name: /Private reservation/ })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Directions|Join video call/ })).toBeNull();
+    expect(window.open).not.toHaveBeenCalled();
+    expect(h.replaceTab).not.toHaveBeenCalled();
+    expect(h.openURL).not.toHaveBeenCalled();
+  },
+);
+
+it("preserves a valid hybrid address including Pine Street", () => {
+  expect(
+    attendanceLinks({
+      location: "Room 4, 12 Pine Street",
+      conferenceUrl: "https://meet.example.test/room",
+      status: "confirmed",
+      conferenceStatus: null,
+    }),
+  ).toEqual({
+    join: "https://meet.example.test/room",
+    directions:
+      "https://www.google.com/maps/dir/?api=1&destination=Room%204%2C%2012%20Pine%20Street",
+  });
 });

@@ -164,14 +164,23 @@ function nextPayAfter(nextExpectedDate: string, cadence: string, today: string):
       date = addDays(date, semimonthlyApproximateDays);
     return date > today ? date : null;
   }
-  return (
-    financeSetupOccurrencesBetween(
-      nextExpectedDate,
+  // The occurrence helper walks at most 60 steps from its start, so a date older than that is
+  // first moved forward in 60-step hops (each hop restarts from the last occurrence on or before
+  // today) until today is within reach.
+  let start = nextExpectedDate;
+  for (let hop = 0; hop < 100; hop += 1) {
+    const next = financeSetupOccurrencesBetween(
+      start,
       cadence,
       addDays(today, 1),
       addDays(today, 400),
-    )[0] ?? null
-  );
+    )[0];
+    if (next) return next;
+    const passed = financeSetupOccurrencesBetween(start, cadence, start, addDays(today, 1)).at(-1);
+    if (!passed || passed <= start) return null;
+    start = passed;
+  }
+  return null;
 }
 
 /**

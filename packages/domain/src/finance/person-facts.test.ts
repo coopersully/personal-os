@@ -105,6 +105,15 @@ describe("inferFinanceCommitments", () => {
     // Approximated as 15-day steps: 11-30 -> 12-15.
     expect(semimonthly.basis).toContain("before the next payday on 2026-12-15");
   });
+
+  it("advances a payday more than 60 occurrences in the past", () => {
+    const weekly = inferFinanceCommitments({
+      ...base,
+      incomeStreams: [{ status: "active", cadence: "weekly", nextExpectedDate: "2025-01-01" }],
+    });
+    // 2025-01-01 is a Wednesday; the first Wednesday after 2026-12-10 is 2026-12-16.
+    expect(weekly.basis).toContain("before the next payday on 2026-12-16");
+  });
 });
 
 describe("inferFinanceProtectionFloor", () => {

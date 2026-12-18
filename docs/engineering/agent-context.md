@@ -20,6 +20,7 @@ select the next required step without replaying completed work. Use this map for
 
 | Decision | Authority |
 | --- | --- |
+| Remaining product work, dependencies and incoming branch decisions | [Six epics](../issues/master-plan/README.md), [integration baseline](../issues/master-plan/sources/README.md) |
 | Product promise, users, invariants, target behavior | [Master design](../product/master-design.md) |
 | Internal Personal OS identity and user-facing nohmi spelling | [Naming contract](../product/naming.md), [CS-15 Product identity](code-standards.md#product-identity-cs-15) |
 | Workspace purpose and interfaces | [Workspaces](../product/workspaces.md) |

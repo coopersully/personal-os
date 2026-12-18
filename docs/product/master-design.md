@@ -5,6 +5,8 @@
 - Last reconciled: 2026-09-11
 - Supersedes: the product direction in `docs/product/mvp.md` for future planning. The MVP remains the record of what has already been built.
 
+For the proposed delivery sequence and the December branch assumptions, see the [six epics](../issues/master-plan/README.md). The [implementation log](implementation-log.md) and release evidence establish what a person can use.
+
 ## 1. Decision and intentional scope expansion
 
 nohmi is a **personal harness**: the context, tools, and controls built around a person.

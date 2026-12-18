@@ -1,0 +1,89 @@
+# nohmi master plan
+
+**What needs me today, what can wait, and what changed while I was away?** A person should be able to answer those questions in a glance, act in any of four complete workspaces and leave routine upkeep to an external agent if they choose. The same records, controls and recovery paths need to work by hand.
+
+This is a **proposed delivery sequence** against the [master design](../../product/master-design.md) and [full requirements](../../product/master-plan.md). It assumes the [December 17 integration set](sources/README.md) lands with the replacement versions winning. That is a planning assumption, including for drafts. It changes no approval, pause, merge or release decision. None of the checkboxes below claim production acceptance.
+
+## Start here
+
+A booking arrives in Mail. Calendar recognizes the agreed time once, keeps its evidence and catches a conflict with a task. Tasks offers to move the work. The person sees one reason and one proposed time on Today, accepts it, then changes their mind. Undo restores only the unchanged reservation. If a provider disconnects halfway through, the booking survives, the move stays unresolved and the person sees one repair. The next review explains what actually happened.
+
+| Epic and proposed integration lead | First useful increment | What proves the whole epic |
+| --- | --- | --- |
+| [1. Commitments](01-commitments.md) · Tasks | Import a changed list without overwriting a local edit | A repeated or shared commitment survives edits, reminders, scheduling, completion and Undo across devices. |
+| [2. Personal development](02-personal-development.md) · Tasks | Show why one task matters | A goal and habit inform a review without treating missing observations as failures. |
+| [3. Intelligent planning](03-intelligent-planning.md) · Calendar with Today | Explain whether today's work fits | A new conflict produces a feasible, reversible plan without moving a hard commitment. |
+| [4. Communication](04-communication.md) · Messaging with Mail | Deliver one useful question across channels | A mixed request survives partial success, retries and ambiguous replies without duplicate actions. |
+| [5. Personal intelligence](05-personal-intelligence.md) · Knowledge and agent platform | Explain and correct one recommendation | A correction follows the person across hosts while a revoked source immediately stops contributing. |
+| [6. Product completion](06-product-completion.md) · Release integration with Finances | Explain one withheld spending number | Finance evidence, supported clients, recovery and research pass together on identified builds. |
+
+### Decisions that change the backlog
+
+The [December 13–14 refinements](sources/product.md#goals-and-habits) take precedence over the earlier ritual and tracking drafts. Tasks has four views — Today, Lists and Projects, Habits, and Goals. A reminder becomes a time on a task. A money goal is the same Goal seen in Finances. Morning and evening charts are edited in Tasks and shown in Today. The coordinator owns Sunday planning. Finances owns payday. Both automations post decisions to Today. Preserve older proposals and history when changing their presentation.
+
+### Sequence and handoffs
+
+1. **Start independently.** C1–C3 establish task identity, D1–D2 link goals and observations, I1 defines source restrictions, M1 inventories Mail capabilities and F1 checks Finance evidence. P1 can read existing commitments. Begin F5 inventory against the same baseline.
+2. **Connect records.** D3 consumes C3 prompts. C5 and P2 agree on reservation identity before Calendar writes externally. I3 registers the Tasks agent before C6 enables automatic close-out. M2 owns communication eligibility before channels consume it. P3 can use the Calendar read model independently.
+3. **Combine outcomes.** P4 consumes C5, C6 and P2. D4 consumes D3 and P1. M4 consumes M2–M3 and I4. P5 consumes F1 and D3. F4 migrates Finance chat against I4. Keep partial outcomes visible during mixed versions.
+4. **Prove the complete product.** Run the end-to-end journeys below on F5–F8 release candidates. New migrations, affected contracts or a new candidate invalidate affected evidence. A withheld capability stays unavailable until its own gates pass.
+
+Letters identify stable sections in the six files. Each lead is a proposed responsibility, never a staffing assignment. The domain named in a section owns its API, storage, UI, tools and tests. The receiving lead owns the integrated journey. Use one writer for each shared schema, migration journal, router or native target. Serialize changes at those boundaries. Release integration collects the final candidate evidence.
+
+### Implementation entry points
+
+Begin at the owner that enforces the behavior. The letters link the plan to the relevant code on the planning base. Check for moves when integrating the PRs.
+
+| Sections | Existing owner | First integration check |
+| --- | --- | --- |
+| C1–C6 | [Task service](../../../apps/api/src/task-service.ts) and [schedule proposals](../../../apps/api/src/routes/schedule-proposals.ts) | Reuse ownership and revision checks for import, completion, grants and reservations. |
+| D1–D4 | [Goals](../../../apps/api/src/routes/goals.ts), [weekly review](../../../apps/api/src/routes/weekly-review.ts) | Preserve existing goal identity and permission-filtered snapshots while introducing observations. |
+| P1–P5 | [Today glance](../../../apps/api/src/routes/today-glance.ts), [Calendar](../../../apps/api/src/calendar-service.ts), [rituals](../../../apps/api/src/ritual-service.ts) | Reuse the briefing across clients and keep provider effects inside Calendar. |
+| M1–M4 | [Mail service](../../../apps/api/src/mail-service.ts), [notification policy](../../../packages/domain/src/notification-policy.ts), [texting](../../../apps/api/src/routes/texting.ts) | Keep one work identity across a domain decision, notification and reply. |
+| I1–I5 | [Knowledge search](../../../apps/api/src/knowledge/search-service.ts), [host service](../../../apps/api/src/automation-host-service.ts) | Verify both a stale grant and a stale knowledge revision at the consuming operation. |
+| F1–F8 | [Finance position](../../../apps/api/src/finance/position.ts), [client route inventory](../../engineering/expo-route-inventory.md), [deployment](../../deployment.md) | Compare the same account and signed-in journey across deployed artifacts. |
+
+## Reconcile the original plan
+
+| Original epic | Remaining work and evidence owner |
+| --- | --- |
+| 0 · Contracts, migration and design system | F5 inventory and F6 platform consistency |
+| 1 · Identity, access, privacy and audit | I1–I2, F7 recovery |
+| 2 · Connectors and reconciliation | F2 common recovery, C1 imports, P2–P3 Calendar, M1 Mail |
+| 3 · Commitment graph | C1–C6, D2–D3 for observations |
+| 4 · Calendar | P1–P4 |
+| 5 · Mail | M1, C6 and P4 for source handoffs |
+| 6 · Agent policy and reviews | I1–I5, M2–M4 and F4 |
+| 7 · Capacity and Today | P1, P4–P5, C4 focus |
+| 8 · Knowledge, goals and habits | D1–D4 and I2 |
+| 9 · Finance | F1–F4, P5 payday |
+| 10 · Devices and communication | C3, M2–M4, F5–F7 |
+| 11 · Assisted workflows | P4–P5 daily planning, M1 triage, P3 Calendar, C6 Tasks, D4 reflection, F3 monthly close, M4 texting, I3–I5 hosts |
+| 12 · Launch | F5–F8 and every epic's acceptance journey |
+
+### Knowledge and decisions
+
+| Question | Read first | Reconciliation |
+| --- | --- | --- |
+| What belongs where? | [Workspaces](../../product/workspaces.md), [stewardship](../../product/workspace-stewardship.md), [system shape](../../architecture/0001-system-shape.md) | Mail owns correspondence, Tasks owns intent, Calendar owns time, Finances owns money. Today projects records. Agents run outside nohmi. |
+| Which experience wins? | [Principles](../../design/principles.md), [interaction research](patterns.md), [Today](../../design/pages/today.md), [rituals](../../design/redesigns/rituals/spec.md) | Use the December briefing, optional ritual cards and one decision at a time. Retire the competing dashboard and full-screen ritual proposals. |
+| What is personal? | [Knowledge](../../product/user-knowledge.md), [Tasks charter](../../product/tasks-workspace-charter.md), [incoming decisions](sources/product.md) | Keep observations and commitments distinct inside Tasks. Remembering a preference creates neither a habit nor authority. |
+| Who may act? | [Agents](../../specs/workspace-agents.md), [hosts](../../product/automation-hosts.md), [settings](../../product/workspace-settings.md), [texting](../../product/texting-operations.md) | Coordinator delegates. Each workspace enforces its own policy. A client, channel or schedule cannot expand a grant. |
+| What can we claim? | [Implementation log](../../product/implementation-log.md), [release guide](../../releasing.md), [delivery evidence](../../engineering/acceptance-contract.md) | Reconcile old branch labels with GitHub, code and deployed builds. Use [tracking policy](../../engineering/work-context.md) for execution. |
+
+**Outside the current target.** Keep Windows, native Android and dedicated iPad delivery deferred under the [platform decision](../../engineering/expo-web-migration.md). Keep continuous two-way task sync, clinical interpretation, money movement and built-in agents out of this sequence. Per-agent disclosure categories remain a later design decision. The Finance audit's proposed autonomy thresholds do not grant authority.
+
+## How to close a slice
+
+Use the stable heading as the task identity. Tick a box only with a linked change and reproducible result. Reuse existing proof where the integration set covers a requirement. If a PR drops scope, reopen the corresponding assumption in the receiving epic. Keep a failed check open with its owner, next observation and recovery path.
+
+- **Before building** record the actual owner, prerequisites and current contract under the heading. Mark proposed choices as such until the owning spec settles them. Apply [AC-01–08](../../engineering/acceptance-contract.md) and [code standards](../../engineering/code-standards.md) by affected surface.
+- **Before merge** attach domain happy path and denial tests, connector replay or simulator evidence where relevant, keyboard and screen-reader journeys, preview, audit, revoke and recovery checks, independent review and [candidate verification](../../engineering/delivery-verification.md). Record migration order, rollback and who will observe the release.
+- **Before closure** attach the released build, provider/device evidence, production observation and user research where required. Record what remained disabled. Keep the operational checklist in the owning PR. Update canonical docs for durable changes.
+
+### Integrated acceptance
+
+- [ ] **Planning lead** replays the booking journey above with a duplicate message, stale calendar and concurrent task edit. Verify one linked event and no silent overwrite.
+- [ ] **Knowledge lead** repeats a weekly review after excluding a workspace and revoking a host. No private fact leaks through a count, explanation, widget, notification or retry.
+- [ ] **Messaging lead** interrupts a multi-workspace request after one success, restores service and resumes only unresolved work. One receipt per effect and one coherent reply.
+- [ ] **Release lead** reconciles every row above to evidence, including the non-agent path, or records a named deferral and its user-visible limitation. Run F8 before any claim of master product completion.

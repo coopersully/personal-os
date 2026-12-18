@@ -1,5 +1,22 @@
 # nohmi — Complete Implementation Plan
 
+## Remaining work · December 17, 2026
+
+nohmi should be the place a person can trust to see what needs attention and act on it. Mail holds the conversation, Tasks holds the commitment, Calendar protects time and Finances explains the money. Today brings the relevant decisions together. Each action goes back to its owning record. A person can work directly, choose what to delegate and see what changed.
+
+**Start with the [six-epic delivery plan](../issues/master-plan/README.md)** for the proposed build order, handoffs, acceptance journeys and the mapping from requirements 0–12 below. It assumes the [open PR snapshot](../issues/master-plan/sources/README.md) lands. Use the [implementation log](implementation-log.md), code and release evidence for actual availability.
+
+1. [Commitments](../issues/master-plan/01-commitments.md) covers capture, imports, recurrence, reminders, focus and completion.
+2. [Personal development](../issues/master-plan/02-personal-development.md) brings goals, observations, habits and reflection into Tasks.
+3. [Intelligent planning](../issues/master-plan/03-intelligent-planning.md) connects capacity, invitations, reservations, rituals and replanning.
+4. [Communication](../issues/master-plan/04-communication.md) completes Mail, interruption policy, Reviews and cross-workspace texting.
+5. [Personal intelligence](../issues/master-plan/05-personal-intelligence.md) connects correctable memory, permissions, setup and agent execution.
+6. [Product completion](../issues/master-plan/06-product-completion.md) closes Finance, connector, client, release and research requirements.
+
+Under the [revised Tasks direction](../issues/master-plan/sources/product.md#goals-and-habits), Tasks owns Today, Lists and Projects, Habits and Goals as four views. Money goals share identity with Finances. Morning and evening charts are rituals. Sunday planning and payday arrive as automation decisions on Today.
+
+The numbered epics below retain the detailed requirements and their stable links. Newer [product decisions](../issues/master-plan/README.md#knowledge-and-decisions) govern conflicts, especially the December briefing, ownership of habits, the role of external agents and supported platforms. Keep acceptance evidence with the linked checklists.
+
 ## Morning and evening rituals delivery slice — 2026-09-29
 
 The agreed first ritual slice combines daily start/shutdown, Tracking check-ins, and the macOS desktop overlay. The source implementation includes autosaving configuration, six response types, explicit completion, account history, native presentation, and encrypted offline recovery. Hosted rollout and installed acceptance remain separate delivery gates. Repeated observations belong to the newer Tasks/Tracking design described in the specification, rather than recurring Task records.
@@ -8,11 +25,11 @@ The agreed first ritual slice combines daily start/shutdown, Tracking check-ins,
 - [Ritual implementation plan](../implementation/plans/2026-09-29-morning-night-rituals.md)
 - [COO-62 — Deliver morning and night desktop rituals](https://linear.app/coopersully/issue/COO-62/deliver-morning-and-night-desktop-rituals)
 
-The linked plan records the desktop foundation dependency, six implementation units, and the hosted API plus installed-app acceptance required for completion. Linear owns current execution status.
+The linked plan records the desktop foundation dependency, six implementation units, and the hosted API plus installed-app acceptance required for completion. Follow the [current ritual decisions](../design/redesigns/rituals/spec.md) and [Today records](../issues/today/README.md) for subsequent changes.
 
-- Status: Proposed execution plan
+- Status: Original requirements and dependency model
 - Date: 2026-07-18
-- Last reconciled: 2026-09-10
+- Original reconciliation: 2026-09-10
 - Companion: [Master Product & Experience Design](./master-design.md)
 - Scope: every capability in the master design. Phases are dependency order, not a reduction in product ambition.
 
@@ -456,6 +473,8 @@ Each epic must pass these gates before enabling its capability outside fixtures:
 6. **Research gate:** 5–8 user test participants for high-impact new workflows; critical-comprehension tasks pass before default enablement.
 
 ## 7. Build order and release posture
+
+This is the original dependency order. For the remaining work after integration use the [current sequence](../issues/master-plan/README.md#sequence-and-handoffs).
 
 Do not ship a broad autonomous promise early. Ship capability progressively, but keep the final design visible:
 

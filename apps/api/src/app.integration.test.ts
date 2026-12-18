@@ -334,6 +334,141 @@ describe.sequential("Personal OS API", () => {
     }
   }, 20_000);
 
+  it("keeps manual invitations ordinary, lets owners bootstrap and holds closed intake", async () => {
+    const owner = "waitlisted-owner@example.com";
+    const manual = "manual-invite@example.com";
+    const emailed = "emailed-invite@example.com";
+    const messages: EmailMessage[] = [];
+    const site = createApp({
+      config: {
+        ...appConfig,
+        ownerEmails: [owner],
+        registrationMode: "invite",
+        texting: {
+          accountSid: "ACexample",
+          authToken: "token",
+          enabled: false,
+          messagingServiceSid: "",
+          senderPhoneNumber: "",
+          verifyServiceSid: "",
+        },
+      },
+      db: database.db,
+      email: { send: async (message) => void messages.push(message) },
+    });
+    const post = (path: string, body: unknown, session?: string) =>
+      site.request(path, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(session ? { authorization: `Session ${session}` } : {}),
+        },
+        body: JSON.stringify(body),
+      });
+    const account = {
+      displayName: "Test Person",
+      password: "LocalTestOnly123!",
+      planningTimezone: "UTC",
+    };
+    const confirmed = (email: string) =>
+      database.db.insert(waitlistEntries).values({
+        firstName: "Avery",
+        lastName: "Lee",
+        email,
+        intendedUse: "Projects",
+        verifiedAt: new Date(),
+      });
+    try {
+      const request = { firstName: "Sam", lastName: "Lee", email: owner, intendedUse: "Mail" };
+      expect((await post("/v1/waitlist", { ...request, firstName: "Sam\u0000" })).status).toBe(400);
+      expect((await post("/v1/waitlist", { ...request, intendedUse: "a\u0000b" })).status).toBe(
+        400,
+      );
+      const closed = createApp({
+        config: { ...appConfig, waitlistRequests: false },
+        db: database.db,
+        email: { send: async (message) => void messages.push(message) },
+      });
+      const closedResponse = await closed.request("/v1/waitlist", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(request),
+      });
+      expect(closedResponse.status).toBe(503);
+      expect(messages).toHaveLength(0);
+
+      await confirmed(owner);
+      const bootstrap = await post("/v1/auth/register", { ...account, email: owner });
+      expect(bootstrap.status).toBe(201);
+      const { sessionToken } = await bootstrap.json();
+
+      const issued = await post("/v1/invitations", { email: manual }, sessionToken);
+      expect(issued.status).toBe(201);
+      const {
+        invitation: { code: manualCode },
+      } = await issued.json();
+      expect(messages.filter(({ to }) => to === manual)).toHaveLength(0);
+      // The address confirms its waitlist request only after the code was shared by hand.
+      await confirmed(manual);
+      expect(
+        await (await post("/v1/auth/invitations/validate", { inviteCode: manualCode })).json(),
+      ).toEqual({ valid: true });
+      expect(
+        (
+          await post("/v1/auth/invitations/phone", {
+            inviteCode: manualCode,
+            phone: "+12025550140",
+          })
+        ).status,
+      ).toBe(403);
+      const redeemed = await post("/v1/auth/register", {
+        ...account,
+        email: manual,
+        inviteCode: manualCode,
+      });
+      expect(redeemed.status).toBe(201);
+      expect((await redeemed.json()).user.emailVerified).toBe(false);
+      expect(messages.filter(({ to }) => to === manual)).toHaveLength(1);
+      expect(
+        await database.db.query.users.findFirst({
+          columns: { emailVerifiedAt: true, verifiedPhoneFingerprint: true },
+          where: eq(users.email, manual),
+        }),
+      ).toEqual({ emailVerifiedAt: null, verifiedPhoneFingerprint: null });
+
+      await confirmed(emailed);
+      const invite = await post("/v1/invitations", { email: emailed }, sessionToken);
+      expect(invite.status).toBe(201);
+      const {
+        invitation: { code: emailedCode },
+      } = await invite.json();
+      expect(messages.at(-1)?.to).toBe(emailed);
+      expect(
+        await database.db.query.invitations.findFirst({
+          columns: { delivery: true },
+          where: eq(invitations.email, emailed),
+        }),
+      ).toEqual({ delivery: "waitlist_email" });
+      // Account credentials alone do not configure Verify; report the service as unavailable.
+      expect(
+        (
+          await post("/v1/auth/invitations/phone", {
+            inviteCode: emailedCode,
+            phone: "+12025550141",
+          })
+        ).status,
+      ).toBe(503);
+    } finally {
+      await database.db
+        .delete(invitations)
+        .where(inArray(invitations.email, [owner, manual, emailed]));
+      await database.db
+        .delete(waitlistEntries)
+        .where(inArray(waitlistEntries.email, [owner, manual, emailed]));
+      await database.db.delete(users).where(inArray(users.email, [owner, manual, emailed]));
+    }
+  }, 20_000);
+
   it("serves public desktop distribution status without requiring a session", async () => {
     const response = await app.request("/v1/desktop-release");
     expect(response.status).toBe(200);
@@ -472,6 +607,7 @@ describe.sequential("Personal OS API", () => {
       sessionCookieName: "personal_os_session",
       sessionTtlDays: 30,
       trustProxy: true,
+      waitlistRequests: true,
       xClientId: "",
       xClientSecret: "",
       xRedirectUri: "https://api.example.com/v1/x-bookmarks/callback",

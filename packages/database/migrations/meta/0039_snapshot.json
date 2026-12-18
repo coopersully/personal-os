@@ -1,6 +1,6 @@
 {
-  "id": "4d98aab0-f001-4b4c-a517-074fb4a1e3bb",
-  "prevId": "50f9a0db-82c8-4643-aaf3-a5cb150be01d",
+  "id": "50f9a0db-82c8-4643-aaf3-a5cb150be01d",
+  "prevId": "2f90361b-1a64-41ab-a4f3-3dde3926fad3",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -16781,18 +16781,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "sync_requested_at": {
-          "name": "sync_requested_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "webhook_url": {
-          "name": "webhook_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "sync_error": {
           "name": "sync_error",
           "type": "text",
@@ -16857,28 +16845,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "finance_provider_items_provider_item_idx": {
-          "name": "finance_provider_items_provider_item_idx",
-          "columns": [
-            {
-              "expression": "provider",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "provider_item_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"finance_provider_items\".\"provider_item_id\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -21841,6 +21807,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "delivery": {
+          "name": "delivery",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'manual'"
+        },
         "created_by_user_id": {
           "name": "created_by_user_id",
           "type": "uuid",
@@ -21957,7 +21930,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "invitations_delivery_kind": {
+          "name": "invitations_delivery_kind",
+          "value": "\"invitations\".\"delivery\" in ('manual', 'waitlist_email')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.knowledge_derivations": {

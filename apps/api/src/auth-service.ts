@@ -38,6 +38,16 @@ import { serializeUser } from "./serialization.js";
 import { textingPhoneFingerprint } from "./texting-security.js";
 import type { Principal } from "./types.js";
 
+/** Fit a display name in the 80-unit registration limit without splitting a code point. */
+export function truncateDisplayName(name: string, limit = 80): string {
+  let result = "";
+  for (const character of name) {
+    if (result.length + character.length > limit) break;
+    result += character;
+  }
+  return result;
+}
+
 const allScopes = new Set<AccessScope>([
   "knowledge:read",
   "knowledge:write",
@@ -345,11 +355,23 @@ export function createAuthService(options: AuthServiceOptions) {
           )
             throw new AppError("conflict", "An account already exists for this email.");
         }
+        // Decide delivery once, under the address lock: the API emails this code only
+        // when the address had already confirmed its waitlist request.
+        const confirmed =
+          input.email &&
+          (await tx.query.waitlistEntries.findFirst({
+            columns: { email: true },
+            where: and(
+              eq(waitlistEntries.email, input.email),
+              isNotNull(waitlistEntries.verifiedAt),
+            ),
+          }));
         const [record] = await tx
           .insert(invitations)
           .values({
             codeHash: hashToken(code),
             createdByUserId: userId,
+            delivery: confirmed ? "waitlist_email" : "manual",
             email: input.email ?? null,
             expiresAt: new Date(now().getTime() + input.expiresInDays * 86_400_000),
           })
@@ -558,7 +580,11 @@ export function createAuthService(options: AuthServiceOptions) {
         .from(invitations)
         .leftJoin(
           waitlistEntries,
-          and(eq(invitations.email, waitlistEntries.email), isNotNull(waitlistEntries.verifiedAt)),
+          and(
+            eq(invitations.delivery, "waitlist_email"),
+            eq(invitations.email, waitlistEntries.email),
+            isNotNull(waitlistEntries.verifiedAt),
+          ),
         )
         .leftJoin(users, eq(invitations.email, users.email))
         .where(
@@ -576,7 +602,7 @@ export function createAuthService(options: AuthServiceOptions) {
           ? {
               waitlist: {
                 email: record.email,
-                displayName: [record.firstName, record.lastName].join(" ").slice(0, 80),
+                displayName: truncateDisplayName([record.firstName, record.lastName].join(" ")),
               },
             }
           : {}),
@@ -593,7 +619,9 @@ export function createAuthService(options: AuthServiceOptions) {
       try {
         user = await db.transaction(async (transaction) => {
           let invitationId: string | null = null;
-          // Configured owners bootstrap the first account; every other account must redeem an invite.
+          let waitlistRedemption = false;
+          // Configured owners bootstrap the first account, even after joining the waitlist.
+          // Every other account in invite mode, or with a confirmed waitlist entry, redeems an invite.
           await transaction.execute(
             sql`select pg_advisory_xact_lock(hashtextextended(${"waitlist-email:" + input.email}, 0))`,
           );
@@ -603,7 +631,7 @@ export function createAuthService(options: AuthServiceOptions) {
               isNotNull(waitlistEntries.verifiedAt),
             ),
           });
-          if ((registrationMode === "invite" && !ownerEmails.has(input.email)) || entry) {
+          if (!ownerEmails.has(input.email) && (registrationMode === "invite" || entry)) {
             if (!input.inviteCode) {
               throw new AppError(
                 "forbidden",
@@ -628,13 +656,16 @@ export function createAuthService(options: AuthServiceOptions) {
                 "This invitation is invalid, expired, or assigned to another email.",
               );
             }
-            if (entry) {
+            // Only a code emailed to the confirmed address proves that address. A manually
+            // shared code keeps ordinary email verification, even for a waitlisted address.
+            if (entry && invitation.delivery === "waitlist_email") {
               if (invitation.email !== entry.email || !verified)
                 throw new AppError(
                   "forbidden",
                   "Verify your phone with the invitation sent to your email.",
                 );
               await assertPhoneAvailable(transaction, verified.phone, verified.key);
+              waitlistRedemption = true;
             }
             invitationId = invitation.id;
           }
@@ -645,7 +676,7 @@ export function createAuthService(options: AuthServiceOptions) {
                 .values({
                   displayName: input.displayName,
                   email: input.email,
-                  ...(entry && verified
+                  ...(waitlistRedemption && verified
                     ? {
                         encryptedVerifiedPhone: encryptJson({ e164: verified.phone }, verified.key),
                         verifiedPhoneFingerprint: textingPhoneFingerprint(

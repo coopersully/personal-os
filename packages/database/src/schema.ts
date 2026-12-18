@@ -664,6 +664,9 @@ export const invitations = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     codeHash: text("code_hash").notNull(),
     email: text("email"),
+    // Fixed at issuance: only an invitation emailed to an already-confirmed
+    // waitlist address may verify that address at redemption.
+    delivery: text("delivery").$type<"manual" | "waitlist_email">().notNull().default("manual"),
     createdByUserId: uuid("created_by_user_id").references(() => users.id, {
       onDelete: "set null",
     }),
@@ -678,6 +681,7 @@ export const invitations = pgTable(
     uniqueIndex("invitations_code_hash_idx").on(table.codeHash),
     index("invitations_created_by_user_idx").on(table.createdByUserId),
     index("invitations_redeemable_idx").on(table.redeemedAt, table.expiresAt),
+    check("invitations_delivery_kind", sql`${table.delivery} in ('manual', 'waitlist_email')`),
   ],
 );
 

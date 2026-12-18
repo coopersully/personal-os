@@ -14,12 +14,23 @@ import { encryptJson, generateToken, hashToken } from "./security.js";
 import { textingPhoneFingerprint } from "./texting-security.js";
 import type { AppDependencies } from "./types.js";
 
+// PostgreSQL text cannot store NUL; reject it as invalid input before any send or insert.
+const storableText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine((value) => !value.includes("\0"), "Remove unsupported characters.");
+
 export const waitlistInput = z.object({
-  firstName: z.string().trim().min(1).max(100),
-  lastName: z.string().trim().min(1).max(100),
+  firstName: storableText(100),
+  lastName: storableText(100),
   email: z.string().trim().max(254).pipe(emailAddressSchema),
-  intendedUse: z.string().trim().min(1).max(2000),
+  intendedUse: storableText(2000),
 });
+
+export const waitlistConfirmInput = z.object({ token: z.string().min(1).max(128) });
 
 export async function purgeWaitlistChallenges(db: Database, now: Date) {
   await db.delete(waitlistEmailChallenges).where(lte(waitlistEmailChallenges.expiresAt, now));
@@ -61,6 +72,10 @@ export function createWaitlist(deps: AppDependencies, email: EmailDelivery, now:
   });
   return {
     async request(entry: z.infer<typeof waitlistInput>) {
+      // The emailed link needs the browser confirmation page. Keep intake closed until
+      // the release that ships that page turns it on.
+      if (!deps.config.waitlistRequests)
+        throw new AppError("service_unavailable", "The waitlist is not open yet.");
       if (!deps.email && !(deps.config.emailFrom && deps.config.resendApiKey))
         throw new AppError("service_unavailable", "Email delivery is unavailable.");
       if (!perRecipient.check(hashToken(entry.email)).allowed)

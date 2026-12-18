@@ -1,6 +1,6 @@
 {
-  "id": "63f58801-fbba-4a49-bc1d-560b876cac8e",
-  "prevId": "4941ddf5-2813-4f91-aeb5-c89f798a391f",
+  "id": "4941ddf5-2813-4f91-aeb5-c89f798a391f",
+  "prevId": "b67f51e3-c16b-4969-a833-6f43e73f5541",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -12398,150 +12398,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.finance_forecast_predictions": {
-      "name": "finance_forecast_predictions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "recorded_on": {
-          "name": "recorded_on",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "until_date": {
-          "name": "until_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "predicted_lowest_cents": {
-          "name": "predicted_lowest_cents",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "currency_code": {
-          "name": "currency_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "accounts": {
-          "name": "accounts",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "actual_lowest_cents": {
-          "name": "actual_lowest_cents",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "outcome": {
-          "name": "outcome",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "scored_at": {
-          "name": "scored_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "finance_forecast_predictions_user_day_idx": {
-          "name": "finance_forecast_predictions_user_day_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "recorded_on",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "finance_forecast_predictions_unscored_idx": {
-          "name": "finance_forecast_predictions_unscored_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "until_date",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"finance_forecast_predictions\".\"scored_at\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "finance_forecast_predictions_user_id_users_id_fk": {
-          "name": "finance_forecast_predictions_user_id_users_id_fk",
-          "tableFrom": "finance_forecast_predictions",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "finance_forecast_predictions_outcome_check": {
-          "name": "finance_forecast_predictions_outcome_check",
-          "value": "(\"finance_forecast_predictions\".\"outcome\" IS NULL AND \"finance_forecast_predictions\".\"scored_at\" IS NULL) OR (\"finance_forecast_predictions\".\"outcome\" IN ('hit', 'miss', 'unmeasured') AND \"finance_forecast_predictions\".\"scored_at\" IS NOT NULL)"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.finance_glance_verdicts": {
       "name": "finance_glance_verdicts",
       "schema": "",
@@ -22201,6 +22057,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "delivery": {
+          "name": "delivery",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'manual'"
+        },
         "created_by_user_id": {
           "name": "created_by_user_id",
           "type": "uuid",
@@ -22317,7 +22180,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "invitations_delivery_kind": {
+          "name": "invitations_delivery_kind",
+          "value": "\"invitations\".\"delivery\" in ('manual', 'waitlist_email')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.knowledge_derivations": {

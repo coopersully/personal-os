@@ -521,6 +521,36 @@ it.each(["failed", "paused"])("withholds cached capacity after a %s refresh", as
   expect(await screen.findByText("Free · 2 hr")).toBeVisible();
 });
 
+it("keeps cached windows hidden until the reconnect request returns new coverage", async () => {
+  vi.useRealTimers();
+  vi.useFakeTimers({ now: new Date(answer().generatedAt) });
+  mount(<CalendarRoute />);
+  await act(() => vi.advanceTimersByTimeAsync(10));
+  expect(screen.getByText("Free · 2 hr")).toBeVisible();
+
+  const fresh = Promise.withResolvers<CalendarToday>();
+  h.api.getCalendarToday.mockReturnValue(fresh.promise);
+  onlineManager.setOnline(false);
+  try {
+    press("Pull to refresh");
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(screen.getByText(/Free time is unconfirmed/)).toBeVisible();
+    expect(h.api.getCalendarToday).toHaveBeenCalledTimes(1);
+  } finally {
+    onlineManager.setOnline(true);
+  }
+  await act(() => vi.advanceTimersByTimeAsync(10));
+  expect(h.api.getCalendarToday).toHaveBeenCalledTimes(2);
+  expect(screen.getByText("Design review")).toBeVisible();
+  expect(screen.getByText(/Free time is unconfirmed/)).toBeVisible();
+  expect(screen.queryByText(/Free ·|5 hr free/)).toBeNull();
+
+  fresh.resolve(occupiedDay({ complete: false, reasons: ["disconnected"] }));
+  await act(() => vi.advanceTimersByTimeAsync(10));
+  expect(screen.getByText(/Calendar availability is incomplete/)).toBeVisible();
+  expect(screen.queryByText(/Free ·|5 hr free|No free time left/)).toBeNull();
+});
+
 it("retires yesterday's answer at midnight in the planning zone and retries for today", async () => {
   vi.useRealTimers();
   vi.useFakeTimers({ now: new Date("2026-12-10T04:59:59.000Z") });

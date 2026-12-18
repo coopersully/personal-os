@@ -56,10 +56,10 @@ export function TodayView({ calendars }: { calendars: CalendarsById }) {
         onPress={() => void read.refetch()}
       />
     );
-  // Query staleness alone only means a refetch is due. A failed or paused read leaves
-  // the previous answer in the cache, useful for event details but not for availability.
+  // On reconnect a paused read resumes fetching with the old success still cached.
+  // Keep its event details, but wait for the new answer before showing free time.
   const answer: CalendarToday =
-    read.isRefetchError || read.isPaused || read.failureCount > 0
+    read.isRefetchError || read.fetchStatus !== "idle"
       ? {
           ...today,
           freeTime: { ...today.freeTime, coverage: { complete: false, reasons: ["stale"] } },

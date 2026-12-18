@@ -103,6 +103,43 @@ const base = {
 };
 
 describe("calendar today", () => {
+  it.each(["full", "redacted"] as const)(
+    "keeps hidden mirror and duplicate IDs out of the %s answer",
+    (privacy) => {
+      const hiddenMirror = "10000000-0000-4000-8000-000000000005";
+      const hiddenDuplicate = "10000000-0000-4000-8000-000000000006";
+      const mirror = {
+        calendarId: workId,
+        eventId: "30000000-0000-4000-8000-000000000055",
+        mode: "busy" as const,
+        provider: "google" as const,
+        updatedAt: now.toISOString(),
+      };
+      const source = event({
+        startsAt: "2026-12-09T16:00:00.000Z",
+        endsAt: "2026-12-09T17:00:00.000Z",
+        visibility: "private",
+        sourceCalendarIds: [ownId, hiddenDuplicate],
+        blocks: [
+          mirror,
+          { ...mirror, calendarId: hiddenMirror, eventId: "30000000-0000-4000-8000-000000000066" },
+        ],
+      });
+      const today = applyCalendarTodayPrivacy(
+        buildCalendarToday({ ...base, events: [source] }),
+        privacy,
+      );
+      expect(today.next?.occurrence.event).toMatchObject({
+        blocks: [mirror],
+        sourceCalendarIds: [ownId],
+      });
+      expect(JSON.stringify(today)).not.toContain(hiddenMirror);
+      expect(JSON.stringify(today)).not.toContain(hiddenDuplicate);
+      expect(source.blocks).toHaveLength(2);
+      expect(source.sourceCalendarIds).toEqual([ownId, hiddenDuplicate]);
+    },
+  );
+
   it("puts the next commitment first with how long until it starts, then the rest in order", () => {
     const standup = event({
       title: "Standup",

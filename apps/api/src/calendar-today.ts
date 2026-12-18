@@ -427,10 +427,21 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
   const own = new Set(input.calendars.filter(isOwnCalendar).map((calendar) => calendar.id));
   const shown = new Set(input.calendars.map((calendar) => calendar.id));
   const { occurrences, unexpanded } = expandOccurrences(
-    input.events.filter(
-      (event) =>
-        shown.has(event.calendarId) && !declinedByCalendarAccount(event, input.calendarEmails),
-    ),
+    input.events
+      .filter(
+        (event) =>
+          shown.has(event.calendarId) && !declinedByCalendarAccount(event, input.calendarEmails),
+      )
+      .map(({ sourceCalendarIds, blocks, ...event }) => {
+        // Calendar editing keeps source and mirror links across hidden calendars.
+        // Today only needs references that are part of its display selection.
+        const visibleSources = sourceCalendarIds?.filter((id) => shown.has(id));
+        return {
+          ...event,
+          blocks: blocks.filter((block) => shown.has(block.calendarId)),
+          ...(visibleSources?.length ? { sourceCalendarIds: visibleSources } : {}),
+        };
+      }),
     span,
     timeZone,
   );

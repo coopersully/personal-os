@@ -292,6 +292,8 @@ export type AppConfig = {
   sessionCookieName: string;
   sessionTtlDays: number;
   trustProxy?: boolean;
+  /** Accept public waitlist requests; only a release with the confirmation page sets this. */
+  waitlistRequests?: boolean;
   texting?: {
     accountSid: string;
     authToken: string;
@@ -388,6 +390,8 @@ export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
     sessionCookieName: value.SESSION_COOKIE_NAME,
     sessionTtlDays: value.SESSION_TTL_DAYS,
     trustProxy: value.TRUST_PROXY === "true",
+    // This release ships the browser page that opens emailed confirmation links.
+    waitlistRequests: true,
     texting: {
       accountSid: value.TWILIO_ACCOUNT_SID,
       authToken: value.TWILIO_AUTH_TOKEN,

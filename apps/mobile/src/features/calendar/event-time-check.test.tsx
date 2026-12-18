@@ -11,6 +11,7 @@ import {
 } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { createMobileQueryClient } from "../tasks/data";
 import { TimeCheck, useEditorTimeCheck } from "./event-conflicts";
 
 vi.mock("react", async () => {
@@ -46,6 +47,7 @@ vi.mock("./data", () => ({
   }),
   useNow: () => new Date(),
 }));
+vi.mock("../notifications/events", () => ({ refreshDueAlerts: vi.fn() }));
 vi.mock("./ui", () => ({}));
 vi.mock("../../components/forms/form-rows", () => ({
   Action: ({
@@ -142,7 +144,10 @@ it("removes cached shown-event detail immediately when its source is hidden or o
       <TimeCheck {...props} />
     </QueryClientProvider>,
   );
-  await waitFor(() => expect(screen.getByText(/Private title/)).toBeVisible());
+  await waitFor(() =>
+    expect(screen.getByText("This time overlaps another commitment.")).toBeVisible(),
+  );
+  expect(screen.queryByText(/Private title/)).toBeNull();
   h.selected = false;
   view.rerender(
     <QueryClientProvider client={client}>
@@ -163,7 +168,7 @@ it("removes cached shown-event detail immediately when its source is hidden or o
 });
 
 it("reports an explicit failed retry with Sonner rather than inline action-result copy", async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const client = createMobileQueryClient();
   h.check.mockRejectedValue(new Error("offline"));
   render(
     <QueryClientProvider client={client}>

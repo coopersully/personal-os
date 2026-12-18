@@ -1011,18 +1011,15 @@ it("previews whether a proposed time is free before the event is created", async
   await screen.findByRole("textbox", { name: "Event title" });
   // 11:00 – 11:30 AM is clear.
   expect(await screen.findByText(free)).toBeVisible();
-  expect(h.api.listEvents).toHaveBeenCalledWith({
-    from: "2026-11-13T16:00:00.000Z",
-    to: "2026-11-13T16:30:00.000Z",
-  });
+  expect(h.api.checkCalendarTime).toHaveBeenCalledWith(
+    { startsAt: "2026-11-13T16:00:00.000Z", endsAt: "2026-11-13T16:30:00.000Z" },
+    expect.any(AbortSignal),
+  );
+  expect(h.api.listEvents).not.toHaveBeenCalled();
 
   h.api.checkCalendarTime.mockResolvedValue({ state: "busy" });
   type("Start time", "14:00");
-  expect(
-    await screen.findByText(
-      "Overlaps Review (Friday, November 13 · 2:15 PM – 2:45 PM) on the calendars you show. Repeating and all-day events aren’t checked.",
-    ),
-  ).toBeVisible();
+  expect(await screen.findByText("This time overlaps another commitment.")).toBeVisible();
   expect(screen.queryByText(free)).toBeNull();
   // Looking is not a write: nothing was sent and nothing was announced.
   expect(h.api.createEvent).not.toHaveBeenCalled();
@@ -1040,6 +1037,7 @@ it("previews whether a proposed time is free before the event is created", async
 
 it("counts several overlaps, leaves out the event being edited, and retries a failed check", async () => {
   h.params = { id: "Standup" };
+  h.api.checkCalendarTime.mockResolvedValue({ state: "busy" });
   h.api.listEvents.mockResolvedValue([
     standup,
     other("Dentist", "2026-11-13T14:15:00.000Z", "2026-11-13T15:00:00.000Z"),
@@ -1048,16 +1046,14 @@ it("counts several overlaps, leaves out the event being edited, and retries a fa
   ]);
   mount(<CalendarEventEditRoute />);
   await screen.findByRole("textbox", { name: "Event title" });
-  expect(
-    await screen.findByText(
-      "Overlaps Call (Friday, November 13 · 9:00 AM – 9:10 AM) and 2 more on the calendars you show. Repeating and all-day events aren’t checked.",
-    ),
-  ).toBeVisible();
+  expect(await screen.findByText("This time overlaps another commitment.")).toBeVisible();
   cleanup();
 
   h.api.checkCalendarTime.mockRejectedValueOnce(offline()).mockResolvedValue({ state: "free" });
   h.api.listEvents.mockRejectedValueOnce(offline()).mockResolvedValue([standup]);
   mount(<CalendarEventEditRoute />);
-  fireEvent.click(await screen.findByRole("button", { name: "Check this time again" }));
+  const retry = await screen.findByRole("button", { name: "Check this time again" });
+  await waitFor(() => expect(retry).toBeEnabled());
+  fireEvent.click(retry);
   expect(await screen.findByText(free)).toBeVisible();
 });

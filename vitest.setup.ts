@@ -76,9 +76,18 @@ if (typeof document !== "undefined") {
 // toasts that are still active. A test that ends with a toast on screen would leak it into the
 // next test's Toaster. Dismiss them between tests, unless the file mocks Sonner.
 if (typeof window !== "undefined") {
-  const { afterEach, vi } = await import("vitest");
+  const { afterAll, afterEach, vi } = await import("vitest");
+  let dismissed = false;
   afterEach(async () => {
     const { toast } = await import("sonner");
-    if (typeof toast?.dismiss === "function" && !vi.isMockFunction(toast.dismiss)) toast.dismiss();
+    if (typeof toast?.dismiss === "function" && !vi.isMockFunction(toast.dismiss)) {
+      toast.dismiss();
+      dismissed = true;
+    }
+  });
+  // A dismissed toast unmounts on a short Sonner timer. Let the last test's timer fire before
+  // the file's DOM environment is torn down, or it throws "window is not defined".
+  afterAll(async () => {
+    if (dismissed && !vi.isFakeTimers()) await new Promise((resolve) => setTimeout(resolve, 400));
   });
 }

@@ -52,17 +52,30 @@ function sourceFor(fact: FinancePersonFactId): MaterialSourceReference {
   };
 }
 
-
 // Inference basis includes the rolling observation window. It is display copy, not new
 // evidence. Keep actual obligation dates in evidence so a moved bill still reopens.
 function materialRevision(row: typeof financePersonFacts.$inferSelect | undefined): string {
   if (!row || row.evidence.includes("finance_inference_unsupported")) return "missing";
-  const evidence = row.evidence.map((value) => value.trim().replace(/\s+/g, " ").replace(/^\d+ days of spending balance since \d{4}-\d{2}-\d{2}; /, "spending balance; ")).sort();
-  return createHash("sha256").update(JSON.stringify({ fact: row.fact, amount: row.amountCents, source: row.source, evidence, basis: row.source === "inferred" ? null : row.basis.trim() })).digest("hex");
+  const evidence = row.evidence
+    .map((value) =>
+      value
+        .trim()
+        .replace(/\s+/g, " ")
+        .replace(/^\d+ days of spending balance since \d{4}-\d{2}-\d{2}; /, "spending balance; "),
+    )
+    .sort();
+  return createHash("sha256")
+    .update(
+      JSON.stringify({ fact: row.fact, amount: row.amountCents, source: row.source, evidence }),
+    )
+    .digest("hex");
 }
 
 function legacyCopy(value: string): string {
-  return value.replace(/due from \d{4}-\d{2}-\d{2} .*?(?=, totaling|\.)/g, "due in the planning window");
+  return value.replace(
+    /due from \d{4}-\d{2}-\d{2} .*?(?=, totaling|\.)/g,
+    "due in the planning window",
+  );
 }
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -127,13 +140,24 @@ export function createFinancePersonFactQuestions({ db, now }: { db: Database; no
           .from(financePersonFacts)
           .where(eq(financePersonFacts.userId, userId));
         const stillMissing = financePersonFactIds.filter(
-          (fact) => missing.includes(fact) && !factRows.some((row) => row.fact === fact && !row.evidence.includes("finance_inference_unsupported")),
+          (fact) =>
+            missing.includes(fact) &&
+            !factRows.some(
+              (row) => row.fact === fact && !row.evidence.includes("finance_inference_unsupported"),
+            ),
         );
         // A fact that is only inferred keeps its question open so the person can confirm or
         // correct nohmi's estimate; it never blocks upkeep.
         const inferred = new Map(
           factRows
-            .filter((row) => !(row.source === "person" && row.recordedBy === "user" && row.recordedById === userId) && !row.evidence.includes("finance_inference_unsupported"))
+            .filter(
+              (row) =>
+                !(
+                  row.source === "person" &&
+                  row.recordedBy === "user" &&
+                  row.recordedById === userId
+                ) && !row.evidence.includes("finance_inference_unsupported"),
+            )
             .map((row) => [row.fact, inferredCopy(row.fact, row.amountCents, row.basis)]),
         );
         const wanted = financePersonFactIds.filter(
@@ -162,24 +186,48 @@ export function createFinancePersonFactQuestions({ db, now }: { db: Database; no
         let created = 0;
         let expiredResolved = 0;
         for (const fact of wanted) {
-          const source = { ...sourceFor(fact), revision: materialRevision(factRows.find((row) => row.fact === fact)) };
+          const source = {
+            ...sourceFor(fact),
+            revision: materialRevision(factRows.find((row) => row.fact === fact)),
+          };
           const text = inferred.get(fact) ?? copy[fact];
           const existing = byRemoteId.get(source.remoteId ?? "");
           let id = existing;
-          const latest = [...history].reverse().find((row) => row.source?.remoteId === source.remoteId);
-          const unchanged = latest?.source?.revision != null ? latest.source.revision === source.revision : latest?.title === text.title && legacyCopy(latest.summary) === legacyCopy(text.summary);
+          const latest = [...history]
+            .reverse()
+            .find((row) => row.source?.remoteId === source.remoteId);
+          const unchanged =
+            latest?.source?.revision != null
+              ? latest.source.revision === source.revision
+              : latest?.title === text.title &&
+                legacyCopy(latest.summary) === legacyCopy(text.summary);
           // Keep the original deadline through replays; only materially changed evidence reopens.
-          const expired = latest && (latest.expiresAt?.getTime() ?? latest.createdAt.getTime() + 14 * 86400000) <= now().getTime();
+          const expired =
+            latest &&
+            (latest.expiresAt?.getTime() ?? latest.createdAt.getTime() + 14 * 86400000) <=
+              now().getTime();
           if (unchanged && (expired || latest.status !== "open")) {
             if (existing) {
               expiredResolved += 1;
-              await tx.update(attentionItems).set({ status: "resolved", updatedAt: now(), version: sql`${attentionItems.version} + 1` }).where(and(eq(attentionItems.userId, userId), eq(attentionItems.id, existing)));
+              await tx
+                .update(attentionItems)
+                .set({
+                  status: "resolved",
+                  updatedAt: now(),
+                  version: sql`${attentionItems.version} + 1`,
+                })
+                .where(and(eq(attentionItems.userId, userId), eq(attentionItems.id, existing)));
             }
             continue;
           }
           if (existing) {
             const current = open.find((row) => row.id === existing);
-            if (current && (current.title !== text.title || current.summary !== text.summary || current.source?.revision !== source.revision))
+            if (
+              current &&
+              (current.title !== text.title ||
+                current.summary !== text.summary ||
+                current.source?.revision !== source.revision)
+            )
               await tx
                 .update(attentionItems)
                 .set({
@@ -230,9 +278,17 @@ export function createFinancePersonFactQuestions({ db, now }: { db: Database; no
     },
 
     /** The open question for each fact, if any. */
-    async openQuestionIds(userId: string, transaction?: Transaction): Promise<Partial<Record<FinancePersonFactId, string>>> {
+    async openQuestionIds(
+      userId: string,
+      transaction?: Transaction,
+    ): Promise<Partial<Record<FinancePersonFactId, string>>> {
       const rows = await (transaction ?? db)
-        .select({ id: attentionItems.id, source: attentionItems.source, expiresAt: attentionItems.expiresAt, createdAt: attentionItems.createdAt })
+        .select({
+          id: attentionItems.id,
+          source: attentionItems.source,
+          expiresAt: attentionItems.expiresAt,
+          createdAt: attentionItems.createdAt,
+        })
         .from(attentionItems)
         .where(
           and(
@@ -245,7 +301,12 @@ export function createFinancePersonFactQuestions({ db, now }: { db: Database; no
         .orderBy(attentionItems.createdAt, attentionItems.id);
       const result: Partial<Record<FinancePersonFactId, string>> = {};
       for (const fact of financePersonFactIds) {
-        const row = rows.find((item) => item.source?.remoteId === sourceFor(fact).remoteId && (item.expiresAt?.getTime() ?? item.createdAt.getTime() + 14 * 86400000) > now().getTime());
+        const row = rows.find(
+          (item) =>
+            item.source?.remoteId === sourceFor(fact).remoteId &&
+            (item.expiresAt?.getTime() ?? item.createdAt.getTime() + 14 * 86400000) >
+              now().getTime(),
+        );
         if (row) result[fact] = row.id;
       }
       return result;

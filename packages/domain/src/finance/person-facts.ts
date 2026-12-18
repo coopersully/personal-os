@@ -5,7 +5,7 @@ import { type FinancePersonFactId, financePersonFactIdSchema } from "./workflow-
 /**
  * Owner-only Finance position inputs and where each stored value came from.
  *
- * - `person`: the owner said it, in nohmi or to an agent that recorded their words.
+ * - `person`: confirmed by the authenticated owner; legacy agent attribution stays qualified.
  * - `agent`: an agent set it on its own judgment.
  * - `inferred`: nohmi computed a default from recurring items and balance history. Upkeep uses
  *   it, qualified as `inferred_person_fact`, and keeps a question open so the person can confirm

@@ -129,7 +129,7 @@ gap. Preflight first calls `inferMissing`, then `readMissingPersonFacts`, the ch
 table that feeds the position. When supported estimates exist, the run reads the
 position, evaluates budgets and completes, keeps one open "confirm or correct" Finance question per
 inferred fact, and records `inferredPersonFacts` (fact ids and question ids) on its preflight step
-and settled result. When a fact is still missing (inference not composed), maintenance raises or reuses one Finance question per fact, records the skip on the
+and settled result. When a fact is still missing (including unsupported inference), maintenance raises or reuses one Finance question per fact, records the skip on the
 projection, verify and period-review steps, never calls budget evaluation or publishes a period
 review, and settles `completed_with_questions` with `recovery: "needs_person_facts"` and
 `missingFacts`. A fact unavailable for any other reason still settles the run blocked with

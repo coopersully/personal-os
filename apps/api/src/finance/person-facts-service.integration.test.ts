@@ -195,7 +195,6 @@ describe.sequential("Finance person facts", () => {
     // One month of fixed outflows is $1,650; the 10th-percentile balance is $500.
     expect(read.facts[1]).toMatchObject({
       fact: "protection_policy",
-      expectedRevision: null,
       amountCents: 50_000,
     });
     expect(read.facts[1]?.basis).toContain("the lower of");
@@ -420,6 +419,31 @@ describe.sequential("Finance person facts", () => {
       state: "inferred",
     });
     expect((await position.readPosition(userId, scope)).committed.quality).toBe("qualified");
+  });
+
+  it("rolls back fact writes when atomic question reconciliation fails", async () => {
+    const { userId } = await owner();
+    const questions = createFinancePersonFactQuestions({ db: database.db, now });
+    const facts = createFinancePersonFactsService({
+      db: database.db,
+      now,
+      questions: {
+        ...questions,
+        raise: async () => {
+          throw new Error("question write failed");
+        },
+      },
+    });
+    await expect(
+      facts.set(
+        { actorId: userId, actorType: "user", scopes: new Set(), userId },
+        { facts: [{ fact: "commitments", amountCents: 123, expectedRevision: null }] },
+      ),
+    ).rejects.toThrow("question write failed");
+    expect((await facts.read(userId)).facts[0]).toMatchObject({
+      revision: null,
+      amountCents: null,
+    });
   });
 
   it("serializes concurrent creation and rejects the whole stale batch", async () => {

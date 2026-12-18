@@ -66,8 +66,8 @@ settable.
       pending transactions no longer reads as missing evidence that blocks upkeep. Budget room and
       budget policy still require verified.
 - [x] Write paths: `GET`/`PUT /v1/finances/person-facts`, MCP `get_finance_person_facts` and
-      `set_finance_person_facts` (`statedByPerson` records `person`, otherwise `agent` with basis).
-      Setting a fact resolves its question. Blocker next steps point to `set_finance_person_facts`.
+      `set_finance_person_facts` (per-item expectedRevision, authenticated owner confirms; agent estimates require basis).
+      Only owner confirmation resolves its question; statedByPerson is rejected. Blocker next steps point to `set_finance_person_facts`.
 - [x] Evidence: domain unit tests (`person-facts.test.ts`), service integration
       (`person-facts-service.integration.test.ts`), upkeep completes on inferred facts without
       duplicating questions (`finance-maintenance-service.integration.test.ts`), MCP tool test
@@ -77,7 +77,7 @@ settable.
 ## Remaining
 
 - [ ] In-app UI to confirm or correct the estimates (the attention item is listed, but has no
-      inline amount form yet; agents and the API can answer it).
+      inline amount form yet; the authenticated owner API can confirm it; agents can propose estimates).
 - [ ] Production confirmation: next scheduled upkeep after deploy settles `completed` (or
       `completed_with_questions` only for review questions) with `inferredPersonFacts`, and the two
       confirm questions appear.

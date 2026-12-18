@@ -504,12 +504,14 @@ type PersonFactsRecord = {
   questionIdsByFact?: Partial<Record<FinancePersonFactId, string>>;
 };
 
-function personFactsFromRecords(
+export function personFactsFromRecords(
   records: Awaited<ReturnType<WorkspaceMaintenanceService["listStepRecords"]>>,
 ): PersonFactsRecord | null {
   for (const step of ["budget_and_health_projection", "preflight"] as const) {
-    const result = records.find((record) => record.step === step && record.status === "completed")
-      ?.result as { personFacts?: PersonFactsRecord } | null | undefined;
+    const record = records.find((record) => record.step === step && record.status === "completed");
+    const result = record?.result as { personFacts?: PersonFactsRecord } | null | undefined;
+    // A completed projection supersedes the preflight view, including cleared gaps.
+    if (record && step === "budget_and_health_projection") return result?.personFacts ?? null;
     if (result?.personFacts?.missing.length) return result.personFacts;
   }
   return null;
@@ -528,9 +530,21 @@ function inferredPersonFactsUsed(
   records: Awaited<ReturnType<WorkspaceMaintenanceService["listStepRecords"]>>,
 ): { facts: FinancePersonFactId[]; questionIds: string[] } | null {
   const recorded = (
-    (records.find((record) => record.step === "budget_and_health_projection" && record.status === "completed" && (record.result as { inferredPersonFacts?: unknown })?.inferredPersonFacts) ?? records.find((record) => record.step === "preflight" && record.status === "completed"))
-      ?.result as
-      | { inferredPersonFacts?: { facts?: FinancePersonFactId[]; questionIds?: string[]; questionIdsByFact?: Partial<Record<FinancePersonFactId, string>> } }
+    (
+      records.find(
+        (record) =>
+          record.step === "budget_and_health_projection" &&
+          record.status === "completed" &&
+          (record.result as { inferredPersonFacts?: unknown })?.inferredPersonFacts,
+      ) ?? records.find((record) => record.step === "preflight" && record.status === "completed")
+    )?.result as
+      | {
+          inferredPersonFacts?: {
+            facts?: FinancePersonFactId[];
+            questionIds?: string[];
+            questionIdsByFact?: Partial<Record<FinancePersonFactId, string>>;
+          };
+        }
       | null
       | undefined
   )?.inferredPersonFacts;
@@ -1266,9 +1280,14 @@ export function createFinanceMaintenanceService({
           const observed = await assertCurrentRulebook(run);
           // Synchronization and resumed runs may have changed the evidence since preflight.
           const refreshed = await personFacts?.inferMissing(run.userId);
-          const missing = position.readMissingPersonFacts ? await position.readMissingPersonFacts(run.userId) : refreshed?.missing;
-          const refreshedQuestions = missing ? await settlePersonFactQuestions(run.userId, missing, refreshed?.inferred) : null;
-          if (refreshedQuestions) runPersonFacts = refreshedQuestions.missing.length ? refreshedQuestions : null;
+          const missing = position.readMissingPersonFacts
+            ? await position.readMissingPersonFacts(run.userId)
+            : refreshed?.missing;
+          const refreshedQuestions = missing
+            ? await settlePersonFactQuestions(run.userId, missing, refreshed?.inferred)
+            : null;
+          if (refreshedQuestions)
+            runPersonFacts = refreshedQuestions.missing.length ? refreshedQuestions : null;
           const readScope = positionScopeFor(run.scope, observed);
           if (!readScope) {
             const unavailable = {
@@ -1320,7 +1339,19 @@ export function createFinanceMaintenanceService({
           await maintenance.completeStep({
             claimId,
             idempotencyKey,
-            result: { budget: budgetCheckpoint, position: positionCheckpoint, ...(refreshedQuestions ? { inferredPersonFacts: { facts: refreshedQuestions.inferred ?? [], questionIdsByFact: refreshedQuestions.questionIdsByFact ?? {}, questionIds: refreshedQuestions.inferredQuestionIds ?? [] } } : {}) },
+            result: {
+              budget: budgetCheckpoint,
+              position: positionCheckpoint,
+              ...(refreshedQuestions
+                ? {
+                    inferredPersonFacts: {
+                      facts: refreshedQuestions.inferred ?? [],
+                      questionIdsByFact: refreshedQuestions.questionIdsByFact ?? {},
+                      questionIds: refreshedQuestions.inferredQuestionIds ?? [],
+                    },
+                  }
+                : {}),
+            },
             runId,
             step,
           });

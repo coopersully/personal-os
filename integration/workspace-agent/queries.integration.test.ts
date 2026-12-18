@@ -1,4 +1,4 @@
-import { workspaceMaintenanceRuns } from "@personal-os/database";
+import { financePersonFacts, workspaceMaintenanceRuns } from "@personal-os/database";
 import { accessScopeSchema } from "@personal-os/domain";
 import { type PersonalOsToolName, personalOsToolCatalog } from "../../apps/mcp/src/tool-catalog.js";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
@@ -62,6 +62,18 @@ describe("discovered workspace query execution", () => {
       },
     });
     expect(account.isError, JSON.stringify(account)).not.toBe(true);
+    await f.db.insert(financePersonFacts).values(
+      ["commitments", "protection_policy"].map((fact) => ({
+        userId: f.owner.id,
+        fact: fact as "commitments" | "protection_policy",
+        amountCents: 0,
+        source: "person" as const,
+        basis: "Owner explicitly supplied zero",
+        evidence: [],
+        recordedBy: "user" as const,
+        recordedById: f.owner.id,
+      })),
+    );
     const response = await client.callTool({
       name: "maintain_finances",
       arguments: { operation: "start" },
@@ -81,9 +93,7 @@ describe("discovered workspace query execution", () => {
       arguments: { runId: data.run.id },
     });
     expect(progressed.isError, JSON.stringify(progressed)).not.toBe(true);
-    // Commitments and the protection policy are person-supplied facts this fixture never
-    // provides. Preflight fills them with nohmi's estimates, so the position is read on them and
-    // the run keeps going to the agent challenge instead of blocking or asking first.
+    // Explicit owner zero facts permit the challenge; missing evidence never supplies zero.
     expect(progressed.structuredContent).toMatchObject({
       result: { run: { status: "awaiting_agent_challenge", settledResult: null } },
     });

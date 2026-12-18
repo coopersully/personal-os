@@ -1,6 +1,6 @@
 {
-  "id": "b67f51e3-c16b-4969-a833-6f43e73f5541",
-  "prevId": "5dc77b05-0304-482b-b473-69d6725beaf5",
+  "id": "5dc77b05-0304-482b-b473-69d6725beaf5",
+  "prevId": "4d98aab0-f001-4b4c-a517-074fb4a1e3bb",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -282,18 +282,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "default_task_active_reminder": {
-          "name": "default_task_active_reminder",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "default_reminder_active_reminder": {
-          "name": "default_reminder_active_reminder",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
         },
         "revision": {
           "name": "revision",
@@ -21918,6 +21906,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "delivery": {
+          "name": "delivery",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'manual'"
+        },
         "created_by_user_id": {
           "name": "created_by_user_id",
           "type": "uuid",
@@ -22034,7 +22029,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "invitations_delivery_kind": {
+          "name": "invitations_delivery_kind",
+          "value": "\"invitations\".\"delivery\" in ('manual', 'waitlist_email')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.knowledge_derivations": {

@@ -153,3 +153,14 @@ export function financeDestinationHref(destination: FinanceDestination): string 
       return href("/finances/transactions", [["transactionId", destination.transactionId]]);
   }
 }
+
+/** Old finance-action links did not distinguish approval and question IDs. */
+export function financeActionTarget(review: string | undefined) {
+  if (typeof review !== "string") return undefined;
+  const [token, id, ...rest] = review.split(":");
+  if (!id || !isId(id) || rest.length) return undefined;
+  if (token === "finance-action") return { approvalId: id, questionId: id };
+  if (token === "finance-question") return { questionId: id };
+  if (token === "finance-approval") return { approvalId: id };
+  return undefined;
+}

@@ -420,7 +420,7 @@ it("offers Load more only after a page fails, and retries it with one toast", as
 it("tells an empty inbox, an unconnected account and a failed read apart", async () => {
   h.summaries.mockResolvedValue([]);
   const view = render(wrap(<InboxRoute />));
-  expect(await screen.findByText("You’re all caught up")).toBeTruthy();
+  expect(await screen.findByText("Nothing needs you")).toBeTruthy();
 
   view.unmount();
   client.clear();
@@ -435,7 +435,7 @@ it("tells an empty inbox, an unconnected account and a failed read apart", async
   h.summaries.mockResolvedValueOnce([summary("one")]);
   render(wrap(<InboxRoute />));
   expect(await screen.findByText("Mail isn’t available")).toBeTruthy();
-  expect(screen.queryByText("You’re all caught up")).toBeNull();
+  expect(screen.queryByText("Nothing needs you")).toBeNull();
   expect(h.toast.error).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("button", { name: /Maya Chen/ })).toBeTruthy();
@@ -479,7 +479,7 @@ it("searches on the server after a pause and keeps results apart from the inbox"
   h.params = { mailSearch: "nothing" };
   view.rerender(wrap(<InboxRoute />));
   expect(await screen.findByText("No matching messages")).toBeTruthy();
-  expect(screen.queryByText("You’re all caught up")).toBeNull();
+  expect(screen.queryByText("Nothing needs you")).toBeNull();
 
   // Clearing the search returns to the inbox pages already read.
   h.params = {};
@@ -792,6 +792,37 @@ it("stars a conversation directly without opening it and restores a refused unst
   await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1));
   expect(screen.getByRole("button", { name: "Remove star from Board packet" })).toBeTruthy();
   expect(h.messages).not.toHaveBeenCalled();
+});
+
+it("offers a retry when a star is rate limited and retries the same change", async () => {
+  h.summaries.mockResolvedValue([summary("one")]);
+  render(wrap(<InboxRoute />));
+  await screen.findByRole("button", readRow);
+  h.update.mockRejectedValueOnce(rejection(429));
+  fireEvent.click(screen.getByRole("button", { name: "Star Board packet" }));
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1));
+  const [, options] = h.toast.error.mock.calls[0];
+  expect(options.action.label).toBe("Retry");
+  expect(screen.getByRole("button", { name: "Star Board packet" })).toBeTruthy();
+  h.update.mockResolvedValueOnce(confirmedThread("one", { starred: true }));
+  await act(async () => options.action.onClick());
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith("Conversation starred", expect.anything()),
+  );
+  expect(h.update).toHaveBeenCalledTimes(2);
+  expect(h.update).toHaveBeenLastCalledWith("one", {
+    expectedUpdatedAt: "2026-11-09T12:00:00.000Z",
+    starred: true,
+  });
+});
+
+it("reports a read receipt that did not reach the server when a conversation is opened", async () => {
+  h.update.mockRejectedValueOnce(new Error("offline"));
+  render(wrap(<InboxRoute />));
+  fireEvent.click(await screen.findByRole("button", unreadRow));
+  await screen.findByText("Please review before Thursday.");
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1));
+  expect(h.update).toHaveBeenCalledWith("one", expect.objectContaining({ unread: false }));
 });
 
 it("closes the reader and removes an unstarred conversation from the Starred list", async () => {
@@ -2374,6 +2405,65 @@ it("takes one recap Undo at a time and reports a conflict with Sonner", async ()
   expect(screen.queryByText("That draft was already sent, so it can’t be undone.")).toBeNull();
 });
 
+it("lists unnamed and undone recap items plainly and explains an Undo that failed silently", async () => {
+  h.ruleSummary.mockResolvedValue({
+    needReply: 0,
+    waiting: 0,
+    filedToday: 0,
+    handledToday: 1,
+    checkedAt: null,
+  });
+  h.recap.mockResolvedValue({
+    since: "2026-11-09T05:00:00.000Z",
+    counts: { filed: 0, archived: 0, snoozed: 0, drafted: 0 },
+    items: [
+      {
+        id: "gone",
+        kind: "snoozed",
+        threadId: null,
+        subject: "",
+        from: null,
+        at: "2026-11-09T13:00:00.000Z",
+        undone: false,
+      },
+      {
+        id: "done",
+        kind: "snoozed",
+        threadId: "one",
+        subject: "Board packet",
+        from: { name: "Maya Chen", address: "maya@example.test" },
+        at: "2026-11-09T12:00:00.000Z",
+        undone: true,
+      },
+    ],
+  });
+  h.undoRecap.mockRejectedValue(new Error(""));
+  render(
+    wrap(
+      <InboxControls.Provider
+        value={{ accountIds: undefined, title: "Inboxes", heading: <span>Choose inboxes</span> }}
+      >
+        <InboxRoute />
+      </InboxControls.Provider>,
+    ),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: /1 handled today/ }));
+  expect(await screen.findByText("Nothing handled today.")).toBeTruthy();
+  expect(screen.getByText("(no subject)")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Open conversation" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+  expect(screen.getByText("Undone")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /^Undo snoozed/ }));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith(expect.any(String), {
+      description: "Nothing changed. Try again.",
+    }),
+  );
+  expect(h.undoRecap).toHaveBeenCalledWith("snoozed", "gone");
+});
+
 it("keeps the status line plain when nothing was handled today", async () => {
   h.ruleSummary.mockResolvedValue({
     needReply: 0,
@@ -2725,6 +2815,9 @@ it("keeps a failed list draft open, then selects the confirmed new list after re
   const save = screen.getByRole("button", { name: "Save" });
   expect(save).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: " Travel " } });
+  const fields = screen.getByTestId("mail-list-fields");
+  expect(fields).toContainElement(screen.getByLabelText("Description"));
+  expect(fields).not.toContainElement(save);
   fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Upcoming trips" } });
   fireEvent.click(screen.getByRole("switch", { name: "Keep permanently" }));
   fireEvent.click(screen.getByRole("switch", { name: "Allow agent management" }));
@@ -3113,6 +3206,80 @@ it("keeps browser selection and compose in the route and displays the selected c
   expect(screen.queryByRole("dialog")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(browser.open).toHaveBeenLastCalledWith(null);
+});
+
+it("explains an empty search, an empty snooze list and an unchosen split reader", async () => {
+  h.summaries.mockResolvedValue([]);
+  const browser = {
+    accountIds: ["personal"],
+    query: "nothing like this",
+    thread: null,
+    open: vi.fn(),
+    writing: false,
+    compose: vi.fn(),
+    split: true,
+  };
+  const view = render(wrap(<MailThreadList scope={{ kind: "starred" }} browser={browser} />));
+  expect(await screen.findByText("No matching messages")).toBeVisible();
+  expect(screen.getByText("Try another search.")).toBeVisible();
+  expect(screen.getByText("Select a conversation")).toBeVisible();
+  expect(screen.getByText("Use j and k to move between conversations.")).toBeVisible();
+  view.unmount();
+  client.clear();
+  render(wrap(<MailThreadList scope={{ kind: "snoozed" }} />));
+  expect(await screen.findByText("Nothing is snoozed")).toBeVisible();
+  expect(screen.getByText("Conversations you snooze wait here until they return.")).toBeVisible();
+});
+
+it("moves the browser reader with j, k and Escape only while nothing else owns the keys", async () => {
+  const press = (key: string) => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  const browser = {
+    accountIds: ["personal"],
+    query: "",
+    open: vi.fn(),
+    writing: false,
+    compose: vi.fn(),
+    sender: "personal",
+  };
+  type Props = Partial<typeof browser> & {
+    thread?: MailThreadSummary | null;
+    step?: (id: string) => void;
+  };
+  const scoped = (props: Props = {}) =>
+    wrap(
+      <MailThreadList scope={{ kind: "inbox" }} browser={{ ...browser, thread: null, ...props }} />,
+    );
+  const view = render(scoped());
+  await screen.findByRole("button", unreadRow);
+  // Nothing is open: Escape is left alone, and j opens the first conversation.
+  expect(press("Escape")).toBe(false);
+  expect(press("j")).toBe(true);
+  expect(browser.open).toHaveBeenLastCalledWith("one");
+
+  const step = vi.fn();
+  view.rerender(scoped({ thread: summary("one"), step }));
+  expect(press("j")).toBe(true);
+  expect(step).toHaveBeenLastCalledWith("two");
+  // The first conversation has nothing before it.
+  expect(press("k")).toBe(false);
+  expect(press("Escape")).toBe(true);
+  expect(browser.open).toHaveBeenLastCalledWith(null);
+
+  // Without a step handler the reader opens the next conversation directly.
+  browser.open.mockClear();
+  view.rerender(scoped({ thread: summary("two") }));
+  expect(press("k")).toBe(true);
+  expect(browser.open).toHaveBeenLastCalledWith("one");
+
+  // A composer being written keeps the reader where it is.
+  browser.open.mockClear();
+  view.rerender(scoped({ thread: summary("two"), writing: true }));
+  expect(press("k")).toBe(false);
+  expect(browser.open).not.toHaveBeenCalled();
 });
 
 it.each([

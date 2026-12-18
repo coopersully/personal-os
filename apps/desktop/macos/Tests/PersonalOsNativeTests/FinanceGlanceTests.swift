@@ -67,7 +67,8 @@ final class FinanceGlanceTests: XCTestCase {
     XCTAssertEqual(FinanceMoney.format(cents: 31000, currencyCode: "USD", locale: us), "$310")
     XCTAssertEqual(FinanceMoney.format(cents: 31050, currencyCode: "USD", locale: us), "$310.50")
     XCTAssertEqual(FinanceMoney.format(cents: -1200, currencyCode: "USD", locale: us), "-$12")
-    XCTAssertEqual(FinanceMoney.format(cents: -1250, currencyCode: nil, locale: us), "-$12.50")
+    XCTAssertEqual(FinanceMoney.format(cents: -1250, currencyCode: nil, locale: us), "—")
+    XCTAssertEqual(FinanceMoney.format(cents: -1250, currencyCode: "EUR", locale: us), "-€12.50")
     XCTAssertEqual(FinanceMoney.format(cents: 0, currencyCode: "USD", locale: us), "$0")
     XCTAssertEqual(FinanceMoney.format(cents: 123_456_700, currencyCode: "USD", locale: us), "$1,234,567")
     XCTAssertEqual(FinanceMoney.leftOrOver(cents: 4500, currencyCode: "USD", locale: us), "$45 left")
@@ -187,5 +188,97 @@ final class FinanceGlanceTests: XCTestCase {
     let decoded = try JSONDecoder().decode(
       NativeSnapshot.self, from: JSONSerialization.data(withJSONObject: json))
     XCTAssertNil(decoded.financesVisible)
+  }
+
+  func testFinanceDatesFollowOwnerAcrossCacheReloadAndZoneChanges() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = WidgetSnapshotFileStore(container: directory)
+    var owner = NativeSnapshot(
+      schemaVersion: 1, serverUrl: "https://api.example.com", accountId: "a",
+      generatedAt: "2026-12-08T01:00:00Z", timeZone: "America/New_York", tasks: [], reminders: [],
+      events: [], financeSummary: nil, stale: false).filtered(workspaces: ["finances"])
+    let instant = try XCTUnwrap(parseDate(owner.generatedAt))
+    let json = body.replacingOccurrences(of: "2026-12-11", with: "2026-12-08")
+    let glance = try FinanceGlance.decode(Data(json.utf8))
+    try store.write(owner)
+    let first = try await store.loadFinance(now: instant) { _ in glance }
+    let cache = WidgetSnapshotFileStore(container: directory)
+    let offline = try await cache.loadFinance(now: instant.addingTimeInterval(301)) { _ in
+      throw URLError(.notConnectedToInternet)
+    }
+    XCTAssertTrue(offline.fromCache)
+    for entry in [first, offline] {
+      XCTAssertEqual(entry.timeZone.identifier, "America/New_York")
+      XCTAssertEqual(
+        FinanceGlanceText.leftToSpendLine(
+          entry.glance, now: instant, timeZone: entry.timeZone, locale: us), "$310 left until tomorrow")
+      for (now, payday) in [
+        ("2027-03-15T03:59:00Z", "2027-03-15"), ("2027-11-08T04:59:00Z", "2027-11-08"),
+      ] {
+        XCTAssertEqual(
+          FinanceGlanceText.until(
+            payday, now: try XCTUnwrap(parseDate(now)), timeZone: entry.timeZone, locale: us),
+          "tomorrow")
+      }
+    }
+    owner.timeZone = "Asia/Tokyo"
+    try store.write(owner)
+    XCTAssertFalse(first.isVisible(in: store.read()))
+    let moved = try await store.loadFinance(now: instant) { _ in glance }
+    XCTAssertEqual(
+      FinanceGlanceText.leftToSpendLine(
+        moved.glance, now: instant, timeZone: moved.timeZone, locale: us), "$310 left today")
+    owner.timeZone = "unknown"
+    try store.write(owner)
+    do {
+      _ = try await store.loadFinance(now: instant) { _ in glance }
+      XCTFail("A missing owner calendar must not expose a device-relative payday")
+    } catch FinanceWidgetFailure.unavailable {}
+  }
+
+  func testRevocationDuringFinanceRefreshAlsoInvalidatesScheduledEntries() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = WidgetSnapshotFileStore(container: directory)
+    let cache = FinanceGlanceCache(container: directory)
+    let owner = NativeSnapshot(
+      schemaVersion: 1, serverUrl: "https://api.example.com", accountId: "a",
+      generatedAt: "2026-12-07T15:00:00Z", timeZone: "UTC", tasks: [], reminders: [], events: [],
+      financeSummary: nil, stale: false)
+    let enabled = owner.filtered(workspaces: ["finances"])
+    let glance = try FinanceGlance.decode(Data(body.utf8))
+    for change in ["disable", "reenable", "signout", "switch"] {
+      for succeeds in [false, true] {
+        try store.write(enabled)
+        let first = try await store.loadFinance(now: now) { _ in glance }
+        try store.write(enabled)
+        XCTAssertTrue(first.isVisible(in: store.read()))
+        let later = now.addingTimeInterval(301)
+        let fallback = try await store.loadFinance(now: later) { _ in throw URLError(.timedOut) }
+        XCTAssertTrue(fallback.fromCache)
+        do {
+          _ = try await store.loadFinance(now: later) { _ in
+            switch change {
+            case "signout": try store.clear()
+            case "switch":
+              var other = enabled
+              other.accountId = "b"
+              try store.write(other)
+            default:
+              try store.write(owner.filtered(workspaces: []))
+              if change == "reenable" { try store.write(enabled) }
+            }
+            if succeeds { return glance }
+            throw URLError(.timedOut)
+          }
+          XCTFail("Returned revoked amounts after \(change)")
+        } catch is FinanceWidgetFailure {}
+        XCTAssertFalse(first.isVisible(in: store.read()))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cache.url.path))
+      }
+    }
   }
 }

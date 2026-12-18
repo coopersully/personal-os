@@ -153,3 +153,31 @@ it("opens the full preview without a drawer and keeps its close action available
   fireEvent.click(screen.getByRole("button", { name: "Close Preview" }));
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
 });
+
+it("keeps local answers when the same weekday or an unknown ritual is chosen", async () => {
+  const state = await makeRitualPreview({
+    ...definition,
+    steps: [{ id: "daily", kind: "checkbox", label: "Daily" }],
+  });
+  const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const today = weekdays[new Date(`${state.current!.scheduledLocalDate}T12:00:00`).getDay()]!;
+  const other = weekdays[(weekdays.indexOf(today) + 3) % 7]!;
+  render(<RitualPreviewChecklist initialState={{ ...state, definitions: [] }} onClose={vi.fn()} />);
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Daily" }));
+  await waitFor(() => expect(screen.getByText("1/1 done")).toBeInTheDocument());
+  for (const day of [today, other]) {
+    fireEvent.keyDown(screen.getByRole("button", { name: /Preview weekday/ }), {
+      key: "ArrowDown",
+    });
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: day }));
+    expect(screen.getByText("1/1 done")).toBeInTheDocument();
+  }
+});
+
+it("closes the full preview with Escape", async () => {
+  const close = vi.fn();
+  render(<RitualPreview state={await makeRitualPreview(definition)} onClose={close} />);
+  await screen.findByRole("dialog", { name: "Ritual preview" });
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  await waitFor(() => expect(close).toHaveBeenCalled());
+});

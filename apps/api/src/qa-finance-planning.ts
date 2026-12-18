@@ -9,7 +9,22 @@ import type {
   financeRecurringObligations,
   financeRecurringScheduleVersions,
 } from "@personal-os/database";
-import { addLocalDays, localDateAt, localDateToIso } from "@personal-os/domain";
+import {
+  addLocalDays,
+  localDateAt,
+  localDateToIso,
+  nextPayCalendarDate,
+} from "@personal-os/domain";
+
+/** Payroll is deposited on the first and fifteenth, including a deposit on the seed day. */
+export function demoPayCalendar(today: ReturnType<typeof localDateAt>) {
+  const days = [1, 15];
+  const cadence = "semimonthly" as const;
+  const lastObservedDate = localDateToIso({ ...today, day: today.day < 15 ? 1 : 15 });
+  const nextExpectedDate = nextPayCalendarDate(lastObservedDate, cadence, days);
+  if (!nextExpectedDate) throw new Error("Missing semimonthly payroll calendar");
+  return { cadence, lastObservedDate, nextExpectedDate, days };
+}
 
 /** Local-only, fictional planning records. Storage amounts use cents, except profile debts and preferences, which use dollars. */
 export function financePlanningFixture(userId: string, now: Date, completeBudget: boolean) {
@@ -69,7 +84,7 @@ export function financePlanningFixture(userId: string, now: Date, completeBudget
     ] satisfies Array<Omit<typeof financeGoals.$inferInsert, "userId">>
   ).map((goal) => ({ ...goal, userId, version: 1, createdAt: now, updatedAt: now }));
   const bills = [
-    { name: "Apartment rent", amount: 280_000, offset: 3, merchant: "HARBOR HOMES" },
+    { name: "Apartment rent", amount: 280_000, offset: 3, merchant: "HUDSON RENTALS" },
     { name: "Electricity", amount: 12_500, offset: 10, merchant: "CITY ENERGY" },
     { name: "Internet", amount: 7_500, offset: 14, merchant: "NEIGHBORHOOD FIBER" },
   ];
@@ -295,7 +310,11 @@ export function financePlanningFixture(userId: string, now: Date, completeBudget
         sourceId: id(470),
       },
     ],
-    assumptions: ["Plan around two paychecks; save the extra paycheck in three-paycheck months."],
+    assumptions: [
+      completeBudget
+        ? "Two take-home deposits of $4,125 arrive on the 1st and 15th."
+        : "Plan around two paychecks and save the extra paycheck in three-paycheck months.",
+    ],
     rationale: plan.rationale ?? "Monthly household plan",
     createdByActorType: "user",
     createdByActorId: userId,
@@ -305,13 +324,15 @@ export function financePlanningFixture(userId: string, now: Date, completeBudget
     createdAt: now,
     updatedAt: now,
   };
+  const pay = completeBudget ? demoPayCalendar(today) : null;
   const schedules: Array<typeof financeRecurringScheduleVersions.$inferInsert> = [
     {
       incomeStreamId: id(470),
       obligationId: null,
       accountId: id(400),
-      cadence: "biweekly",
-      anchorLocalDate: date(7),
+      cadence: pay?.cadence ?? "biweekly",
+      semimonthlyDays: pay?.days ?? null,
+      anchorLocalDate: pay?.nextExpectedDate ?? date(7),
       amountCents: 412_500,
     },
     {
@@ -369,7 +390,27 @@ export function financePlanningFixture(userId: string, now: Date, completeBudget
       recordedAt: now,
     })),
   ];
-  const onboarding: typeof financeOnboardingStates.$inferInsert = {
+  const onboarding = financeOnboardingFixture(userId, now, "answered");
+  return {
+    profile,
+    plan,
+    budget,
+    allocations,
+    goals,
+    obligations,
+    schedules,
+    evidence,
+    onboarding,
+  };
+}
+
+/** Completed focused scenarios deliberately leave optional planning questions unknown. */
+export function financeOnboardingFixture(
+  userId: string,
+  now: Date,
+  disposition: "answered" | "unknown",
+): typeof financeOnboardingStates.$inferInsert {
+  return {
     userId,
     revision: 2,
     completedAt: now,
@@ -385,17 +426,6 @@ export function financePlanningFixture(userId: string, now: Date, completeBudget
       "profile:debts",
       "planning:obligations",
       "profile:goals",
-    ].map((questionId) => ({ questionId, disposition: "answered" })),
-  };
-  return {
-    profile,
-    plan,
-    budget,
-    allocations,
-    goals,
-    obligations,
-    schedules,
-    evidence,
-    onboarding,
+    ].map((questionId) => ({ questionId, disposition })),
   };
 }

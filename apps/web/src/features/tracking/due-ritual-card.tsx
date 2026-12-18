@@ -36,8 +36,10 @@ const currentKey = (userId: string) => ["ritual-current", userId];
 export function DueRitualCard({
   userId,
   onSettled,
+  externalHeading = false,
 }: {
   userId: string;
+  externalHeading?: boolean;
   /**
    * Called after this card's own skip or completion removes it while it held focus, so Today can
    * move focus to a stable target instead of leaving it on the document body.
@@ -225,10 +227,16 @@ export function DueRitualCard({
       className="due-ritual-card"
       data-ritual-kind={phase}
     >
+      {externalHeading && (
+        <header className="board-card-header">
+          <h2>{occurrence.definition.title}</h2>
+        </header>
+      )}
       {open ? (
         <RitualChecklist
           key={occurrence.id}
           panel
+          externalHeading={externalHeading}
           state={snapshot.state}
           minimizeLabel="Close"
           onMinimize={() => {
@@ -249,9 +257,11 @@ export function DueRitualCard({
             <p className="due-ritual-card__owner text-xs text-muted-foreground">
               Ritual · {ritualOwnerLabel(occurrence.definition.owner)}
             </p>
-            <CardTitle>
-              <h2>{occurrence.definition.title}</h2>
-            </CardTitle>
+            {!externalHeading && (
+              <CardTitle>
+                <h2>{occurrence.definition.title}</h2>
+              </CardTitle>
+            )}
             <CardDescription id={details}>
               {done
                 ? `${done} of ${total} steps done`

@@ -43,6 +43,30 @@ delete `.env.codex.local` and Start again; the kernel will select another port. 
 External OAuth providers must contain the exact callback URL printed for the worktree. Local
 container health cannot prove that an external provider dashboard has been configured correctly.
 
+### Fixture migration history mismatch
+
+`pnpm fixtures:load` starts this worktree's PostgreSQL service and checks the migration ledger
+read-only before building the app and waiting for API health. A mismatch stops fixture loading
+and identifies the migration when the recorded checksum has changed. If the ledger is missing
+or empty, the same check looks for existing relations, routines and types in the public schema.
+Fixture loading stops if any are present because the baseline requires an empty schema. The
+original volume and migration history stay intact. A local mismatch alone says nothing about
+other environments.
+
+Keep the original worktree. Choose an unused sibling path to test the committed revision in
+isolation. Uncommitted changes stay in the original checkout. Fixture loading resets named
+test users in the new worktree.
+
+```sh
+git worktree add --detach ../finance-qa-local HEAD
+cd ../finance-qa-local
+pnpm fixtures:load
+pnpm env:status
+```
+
+Run `pnpm env:stop` from the new worktree after the session. To resume using the original
+database, use a revision matching its recorded history. Leave applied migrations unchanged.
+
 ## Environment setup
 
 The Codex environment is named `personal-os`. Setup fetches `origin/main` with an explicit
@@ -52,6 +76,8 @@ branch keeps its name and advances only by fast-forward. Setup never resets, sta
 work. Tracked changes, untracked files, active Git operations, and commits outside `origin/main`
 stop setup with recovery guidance. For an existing feature branch that must retain its commits,
 use `bash .codex/scripts/environment.sh setup-dependencies` to install its current revision.
+Both setup paths check required files and script syntax. Run `pnpm check:repo` separately for
+the repository test suites, including the CI coverage fixtures.
 Start and Restart continue to run the current source without fetching or switching revisions.
 
 Fetching requires the configured `origin` and existing Git credentials, using that remote's

@@ -545,3 +545,60 @@ it("restores a disabled starter list and lets the owner forget a learned prefere
     expect(save).toHaveBeenCalledWith(expect.objectContaining({ enabledListIds: ["waiting"] })),
   );
 });
+
+it("falls back from decisions when no Mail agent schedule is active", async () => {
+  vi.spyOn(api, "getManagedMailState").mockResolvedValue(state);
+  vi.spyOn(api, "getManagedMailHostSetup").mockResolvedValue({ bootstrap: "", schedules: [] });
+  render(
+    <MemoryRouter initialEntries={["/mail?managed=decisions"]}>
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <ManagedMailPage view="decisions" inactiveFallback={<p>Mail agent inactive</p>} />
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+  expect(screen.getByText("Checking your Mail agent")).toBeInTheDocument();
+  expect(await screen.findByText("Mail agent inactive")).toBeVisible();
+  expect(screen.queryByText("Confirm a meeting")).toBeNull();
+});
+
+it("describes an observed Claude registration", async () => {
+  vi.spyOn(api, "getManagedMailHostSetup").mockResolvedValue({
+    bootstrap: "Install",
+    schedules: [
+      {
+        id: "claude-host",
+        label: "Claude agent",
+        hostAutomationId: "routine-2",
+        hostSurface: "claude_code_routine",
+        state: "setup_pending",
+        version: 1,
+        lastObservedAt: when,
+      } as unknown as Awaited<ReturnType<typeof api.getManagedMailHostSetup>>["schedules"][number],
+    ],
+  });
+  mount("setup");
+  expect(await screen.findByText(/Claude ·/)).toBeVisible();
+  expect(screen.getByText(/setup pending/)).toBeVisible();
+  expect(screen.getByText(/^Last check /)).toBeVisible();
+  expect(screen.queryByText("Disconnect agent")).toBeNull();
+});
+
+it("names an untitled message in a list that was already read", async () => {
+  const read = vi.spyOn(api, "markManagedMailListRead");
+  mount("lists", {
+    ...state,
+    lists: [
+      {
+        ...workshop,
+        read: true,
+        messages: workshop.messages.map((message) => ({ ...message, subject: "" })),
+      },
+    ],
+  });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("link", { name: /Workshop/ }));
+  expect(screen.getByRole("link", { name: /Untitled message/ })).toBeVisible();
+  expect(read).not.toHaveBeenCalled();
+});

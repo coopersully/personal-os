@@ -310,4 +310,58 @@ describe.sequential("Card purpose questions", () => {
     await update({ purposeCategoryId: travel.id });
     expect(await cases()).toHaveLength(0);
   });
+
+  it("withdraws when the purpose or the charge changes, and skips empty or unknown scopes", async () => {
+    const { card, cases, charge, owner, sweep, travel, update } = await fixture();
+    const db = database.db;
+    const category = (name: string) =>
+      db
+        .insert(financeCategories)
+        .values({ userId: owner.id, name, slug: name.toLowerCase(), group: "Spending" })
+        .returning()
+        .then((rows) => required(rows[0]));
+    const groceries = await category("Groceries");
+    const shopping = await category("Shopping");
+    const dinner = await charge({});
+    await update({ purposeCategoryId: travel.id });
+    const causes = async () =>
+      (await cases())
+        .filter((row) => row.status === "resolved")
+        .map((row) => row.resolution?.cause)
+        .toSorted();
+
+    await db
+      .update(financeAccounts)
+      .set({ purposeCategoryId: groceries.id })
+      .where(eq(financeAccounts.id, card.id));
+    await expect(sweep()).resolves.toEqual({ opened: 1, withdrawn: 1 });
+    expect(await causes()).toEqual(["card_purpose_changed"]);
+    expect((await cases()).find((row) => row.status === "open")?.evidence).toMatchObject({
+      purposeCategoryId: groceries.id,
+    });
+
+    await db
+      .update(financeTransactions)
+      .set({ category: shopping.name, categoryId: shopping.id })
+      .where(eq(financeTransactions.id, dinner.id));
+    await expect(sweep()).resolves.toEqual({ opened: 1, withdrawn: 1 });
+    expect(await causes()).toEqual(["card_purpose_changed", "category_changed"]);
+
+    await db
+      .update(financeTransactions)
+      .set({ pending: true })
+      .where(eq(financeTransactions.id, dinner.id));
+    await expect(sweep()).resolves.toEqual({ opened: 0, withdrawn: 1 });
+    expect(await causes()).toEqual([
+      "card_purpose_changed",
+      "category_changed",
+      "no_longer_applies",
+    ]);
+
+    for (const accountIds of [[], [crypto.randomUUID()]])
+      await expect(
+        reconcileCardPurposeReviews(db, { userId: owner.id, accountIds, now }),
+      ).resolves.toEqual({ opened: 0, withdrawn: 0 });
+    expect(await cases()).toHaveLength(3);
+  });
 });

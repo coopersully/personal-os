@@ -61,7 +61,13 @@ import {
   workspaceMaintenanceRuns,
   workspaceScheduleProposals,
 } from "@personal-os/database";
-import { addLocalDays, localDateAt, localDateTimeToUtc, localDateToIso } from "@personal-os/domain";
+import {
+  addLocalDays,
+  financeBillMerchantKey,
+  localDateAt,
+  localDateTimeToUtc,
+  localDateToIso,
+} from "@personal-os/domain";
 import { and, eq, inArray, or } from "drizzle-orm";
 import { createFinanceBudgetBaselineQualificationService } from "./finance/baseline-qualification-service.js";
 import { loadFinanceAuthorization } from "./finance/context.js";
@@ -72,10 +78,23 @@ import { assessMail, type MailAssessmentSnapshot } from "./mail-assessment.js";
 import { MAIL_PLAYBOOK } from "./mail-playbook.js";
 import { financeActivityFixture } from "./qa-finance-activity.js";
 import { financeHistoryFixture } from "./qa-finance-history.js";
-import { financePlanningFixture } from "./qa-finance-planning.js";
+import { addQaImports } from "./qa-finance-import.js";
+import { addQaLedger } from "./qa-finance-ledger.js";
+import {
+  demoPayCalendar,
+  financeOnboardingFixture,
+  financePlanningFixture,
+} from "./qa-finance-planning.js";
+import {
+  addFinanceRecoveryScenario,
+  financeQaAccounts,
+  payrollScenario,
+  reviewQaPayroll,
+} from "./qa-finance-scenarios.js";
 import { addFinanceSetupFixture } from "./qa-finance-setup.js";
 import { demoPlanningStory } from "./qa-planning-story.js";
 import { hashPassword } from "./security.js";
+import { transactionWithRetry } from "./transaction-retry.js";
 
 export const QA_PASSWORD = ["Testing", "12345", "!"].join("");
 export const DEMO_QA_PASSWORD = String.fromCodePoint(
@@ -99,6 +118,7 @@ export type QaFixtureScenario =
   | "complete"
   | "degraded"
   | "empty"
+  | "finance"
   | "onboarding"
   | "onboarding-apple"
   | "onboarding-finances"
@@ -206,6 +226,7 @@ export const qaFixtureAccounts = [
     password: QA_PASSWORD,
     scenario: "onboarding-ready",
   },
+  ...financeQaAccounts(QA_PASSWORD),
 ] as const satisfies readonly QaFixtureAccount[];
 
 type FixtureData = {
@@ -458,6 +479,14 @@ function addLoadedWorkspace(
 ): { reviewTransactionId: string } {
   const timezone = "America/New_York";
   const today = localDateAt(now, timezone);
+  const pay =
+    account.key === "demo-full"
+      ? demoPayCalendar(today)
+      : {
+          cadence: "biweekly" as const,
+          lastObservedDate: localDateToIso(addLocalDays(today, -7)),
+          nextExpectedDate: localDateToIso(addLocalDays(today, 7)),
+        };
   const yesterday = addLocalDays(today, -1);
   const tomorrow = addLocalDays(today, 1);
   const todayIso = localDateToIso(today);
@@ -1609,7 +1638,7 @@ function addLoadedWorkspace(
       merchant: "HARBOR ARTS PAYROLL",
       needsReview: false,
       providerTransactionId: `fixture-income-${todayIso}`,
-      transactionDate: localDateToIso(addLocalDays(today, -7)),
+      transactionDate: pay.lastObservedDate,
       updatedAt: now,
       userId: account.id,
     },
@@ -1845,9 +1874,9 @@ function addLoadedWorkspace(
     expectedNetPay: 412_500,
     grossAnnualIncome: 14_500_000,
     id: fixtureId(account, 466),
-    nextPayday: localDateToIso(addLocalDays(today, 7)),
+    nextPayday: pay.nextExpectedDate,
     payAccountId: checkingId,
-    payFrequency: "biweekly",
+    payFrequency: pay.cadence,
     role: "Operations Director",
     updatedAt: now,
     userId: account.id,
@@ -1855,14 +1884,22 @@ function addLoadedWorkspace(
   data.financeIncomeStreams.push({
     accountId: checkingId,
     amountTolerance: 15_000,
-    cadence: "biweekly",
+    cadence: pay.cadence,
+    ...(pay.cadence === "semimonthly"
+      ? {
+          setupPayReviewedAt: now,
+          payrollJobId: streamId,
+          sourceCurrencyCode: "USD",
+          payCalendarDays: pay.days,
+        }
+      : {}),
     confidence: 9_800,
     createdAt: ago(24 * 45),
     displayName: "Harbor Arts Center payroll",
     expectedAmount: 412_500,
     id: streamId,
-    lastObservedDate: localDateToIso(addLocalDays(today, -7)),
-    nextExpectedDate: localDateToIso(addLocalDays(today, 7)),
+    lastObservedDate: pay.lastObservedDate,
+    nextExpectedDate: pay.nextExpectedDate,
     payer: "HARBOR ARTS PAYROLL",
     source: "user",
     status: "active",
@@ -1882,7 +1919,7 @@ function addLoadedWorkspace(
     lastObservedDate: localDateToIso(addLocalDays(today, -4)),
     merchant: "FIGMA",
     nextExpectedDate: localDateToIso(addLocalDays(today, 26)),
-    source: "inferred",
+    source: account.key === "demo-full" ? "user" : "inferred",
     status: "active",
     updatedAt: now,
     userId: account.id,
@@ -2173,11 +2210,20 @@ export async function loadQaFixtures(
     if (!passwordHash) throw new Error(`A password hash was not created for ${account.key}.`);
     addBaseAccount(data, account, passwordHash, now);
     const loaded =
-      account.scenario === "complete" || account.scenario === "degraded"
+      account.scenario === "complete" || account.scenario === "degraded" || payrollScenario(account)
         ? addLoadedWorkspace(data, account, now, account.scenario === "degraded")
         : undefined;
-    if (loaded && account.key === "qa-finance-setup")
-      addFinanceSetupFixture(data, account.id, (record) => fixtureId(account, record), now);
+    const payroll = payrollScenario(account);
+    if (loaded && (account.key === "qa-finance-setup" || payroll))
+      addFinanceSetupFixture(
+        data,
+        account.id,
+        (record) => fixtureId(account, record),
+        now,
+        payroll,
+      );
+    if (account.scenario === "finance" && payroll !== "preview")
+      data.financeOnboardingStates.push(financeOnboardingFixture(account.id, now, "unknown"));
     if (
       loaded &&
       account.scenario === "complete" &&
@@ -2292,6 +2338,18 @@ export async function loadQaFixtures(
             updatedAt: now,
           });
         data.financeTransactions.push(...financeHistoryFixture(account.id, now));
+        // The shared workspace includes the most recent deposit. Add this month's earlier one.
+        const lastPay = data.financeTransactions.find((row) => row.id === fixtureId(account, 440));
+        if (lastPay?.transactionDate.endsWith("-15")) {
+          const first = `${lastPay.transactionDate.slice(0, -2)}01`;
+          data.financeTransactions.push({
+            ...lastPay,
+            id: fixtureId(account, 9170),
+            transactionDate: first,
+            merchantId: fixtureId(account, 750),
+            providerTransactionId: `fixture-income-${first}`,
+          });
+        }
         const todayIso = localDateToIso(localDateAt(now, "America/New_York"));
         const fromDate = new Date(
           Date.UTC(Number(todayIso.slice(0, 4)), Number(todayIso.slice(5, 7)) - 5, 1),
@@ -2415,9 +2473,17 @@ export async function loadQaFixtures(
       }
     }
   }
+  // The bank statement keeps its raw merchant label. Inferred source lookup uses the
+  // normalized description and funding account, matching production cash-flow discovery.
+  for (const stream of data.financeIncomeStreams)
+    stream.payer = financeBillMerchantKey(stream.payer);
+  const currencies = new Map(data.financeAccounts.map((row) => [row.id, row.currencyCode]));
+  for (const posting of data.financeTransactions) {
+    if (currencies.get(posting.accountId) === "USD") posting.currencyCode ??= "USD";
+  }
   const emails = accounts.map((account) => account.email);
   const ids = accounts.map((account) => account.id);
-  await db.transaction(async (transaction) => {
+  await transactionWithRetry(db, async (transaction) => {
     const fixtureScope = or(inArray(users.email, emails), inArray(users.id, ids));
     if (fixtureScope) await transaction.delete(users).where(fixtureScope);
     await transaction.insert(users).values(data.users);
@@ -2428,12 +2494,14 @@ export async function loadQaFixtures(
       .from(taskLists)
       .where(and(inArray(taskLists.userId, ids), eq(taskLists.kind, "inbox")));
     const generatedInboxByUser = new Map(generatedInboxes.map((inbox) => [inbox.userId, inbox.id]));
+    // A retry generates new inbox IDs. Never carry IDs from the rolled-back attempt.
+    const taskReminders = data.reminders.map((row) => ({ ...row }));
     for (const account of accounts) {
       const generatedInboxId = generatedInboxByUser.get(account.id);
       if (!generatedInboxId)
         throw new Error(`The database did not create an Inbox for ${account.key}.`);
       const inboxPlaceholder = taskInboxPlaceholderId(account);
-      for (const reminder of data.reminders) {
+      for (const reminder of taskReminders) {
         if (reminder.userId === account.id && reminder.taskListId === inboxPlaceholder) {
           reminder.taskListId = generatedInboxId;
         }
@@ -2445,7 +2513,7 @@ export async function loadQaFixtures(
     await transaction.insert(calendars).values(data.calendars);
     if (data.calendarEvents.length)
       await transaction.insert(calendarEvents).values(data.calendarEvents);
-    if (data.reminders.length) await transaction.insert(reminders).values(data.reminders);
+    if (taskReminders.length) await transaction.insert(reminders).values(taskReminders);
     if (data.goals.length) await transaction.insert(goals).values(data.goals);
     if (data.motives.length) await transaction.insert(motives).values(data.motives);
     if (data.mailboxes.length) await transaction.insert(mailboxes).values(data.mailboxes);
@@ -2473,10 +2541,11 @@ export async function loadQaFixtures(
       await transaction.insert(financeMerchants).values(data.financeMerchants);
     if (data.financeMerchantAliases.length)
       await transaction.insert(financeMerchantAliases).values(data.financeMerchantAliases);
-    if (data.financeTransactionCoverage.length)
-      await transaction.insert(financeTransactionCoverage).values(data.financeTransactionCoverage);
     if (data.financeTransactions.length)
       await transaction.insert(financeTransactions).values(data.financeTransactions);
+    // Confirm coverage only after loading every generated posting.
+    if (data.financeTransactionCoverage.length)
+      await transaction.insert(financeTransactionCoverage).values(data.financeTransactionCoverage);
     if (data.financeClassificationDecisions.length)
       await transaction
         .insert(financeClassificationDecisions)
@@ -2547,7 +2616,18 @@ export async function loadQaFixtures(
     if (data.auditEvents.length) await transaction.insert(auditEvents).values(data.auditEvents);
     if (data.financeMutationRecords.length)
       await transaction.insert(financeMutationRecords).values(data.financeMutationRecords);
+    // Publish the accounts, evidence and reviewed answers together. The running app's
+    // background discovery cannot change the draft revision between read and confirmation.
+    await finalizeFinanceFixtures(transaction, accounts, now);
   });
+  return { accountCount: accounts.length, emails };
+}
+
+async function finalizeFinanceFixtures(
+  db: Database,
+  accounts: readonly QaFixtureAccount[],
+  now: Date,
+) {
   // The golden persona includes the same exact month/account/currency confirmation
   // as a manual setup, through the canonical prepare/confirm writers.
   for (const account of accounts.filter(
@@ -2584,5 +2664,11 @@ export async function loadQaFixtures(
       context,
     );
   }
-  return { accountCount: accounts.length, emails };
+  for (const account of accounts.filter((row) => row.scenario === "finance")) {
+    const id = (n: number) => fixtureId(account, n);
+    if (payrollScenario(account)) await reviewQaPayroll(db, account, now, id);
+    else if (account.key === "qa-finance-ledger") await addQaLedger(db, account.id, now, id);
+    else if (account.key === "qa-finance-import") await addQaImports(db, account.id, now, id);
+    else await addFinanceRecoveryScenario(db, account, now, id);
+  }
 }

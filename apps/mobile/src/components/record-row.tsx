@@ -42,10 +42,21 @@ export function RecordRow({
     >
       <View style={{ paddingTop: centered ? 0 : 2 }}>{leading}</View>
       <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "flex-start",
+            flexWrap: "wrap",
+            columnGap: 8,
+            rowGap: 2,
+          }}
+        >
           <Text
             style={{
-              flex: 1,
+              // Wrap the amount as one unit before the name is squeezed to a few letters.
+              flexBasis: 100,
+              flexGrow: 1,
+              flexShrink: 1,
               minWidth: 0,
               color: t.ink,
               fontSize: 16,
@@ -63,11 +74,11 @@ export function RecordRow({
                 gap: 6,
                 minHeight: 21,
                 flexShrink: 0,
+                maxWidth: "100%",
               }}
             >
               {!!value && (
                 <Text
-                  numberOfLines={1}
                   style={{
                     color:
                       valueTone === "attention"
@@ -77,7 +88,7 @@ export function RecordRow({
                           : t.ink,
                     fontSize: 15,
                     fontWeight: "600",
-                    maxWidth: 112,
+                    flexShrink: 1,
                     textAlign: "right",
                     fontVariant: ["tabular-nums"],
                   }}

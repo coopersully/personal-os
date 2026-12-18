@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { createApiClient } from "@personal-os/api-client";
+import { ApiClientError, createApiClient } from "@personal-os/api-client";
 import type {
   FinanceCashflowSourceSnapshots,
   FinanceOccurrenceMatchEvent,
@@ -38,7 +38,11 @@ const event: FinanceOccurrenceMatchEvent = {
   recordedAt: "2026-10-18T12:00:00Z",
   rationale: "Original match",
 };
-function mount(kind: "income" | "obligation" = "obligation", matchEvents = [event]) {
+function mount(
+  kind: "income" | "obligation" = "obligation",
+  matchEvents = [event],
+  overrides: Partial<FinanceRecurringOccurrence> = {},
+) {
   const occurrence: FinanceRecurringOccurrence = {
     key: "schedule/date/0",
     occurrenceId,
@@ -58,6 +62,7 @@ function mount(kind: "income" | "obligation" = "obligation", matchEvents = [even
     matchedAmountCents: 500,
     remainingExpectedCents: 500,
     matchIds: [matchId],
+    ...overrides,
   };
   const transaction: FinanceCashflowSourceSnapshots["transactions"][number] = {
     id: transactionId,
@@ -254,4 +259,104 @@ it("attributes agent matches and reversals to their actual agent with a historic
   expect(
     screen.queryByText(new RegExp(`Event agent-match · User ${accountId}`)),
   ).not.toBeInTheDocument();
+});
+
+it("offers only a reversal for retained history outside the current schedule", () => {
+  mount("obligation", [event], { inCurrentSchedule: false, remainingExpectedCents: null });
+  expect(screen.getByText(/This is retained history outside the current schedule/)).toBeVisible();
+  expect(screen.getByText(/Expected remaining unknown/)).toBeInTheDocument();
+  expect(screen.getByLabelText("Match operation")).toHaveValue("reverse");
+  expect(screen.getByRole("option", { name: "Match a partial or full amount" })).toBeDisabled();
+  expect(screen.queryByLabelText("Posted actual movement")).not.toBeInTheDocument();
+});
+
+it("explains when no posted movement is eligible and has no history to show", () => {
+  mount("obligation", [], { accountId: "99999999-9999-4999-8999-999999999999", matchIds: [] });
+  expect(screen.getByText(/No eligible posted movement is available/)).toBeVisible();
+  expect(screen.queryByText("Immutable match history")).not.toBeInTheDocument();
+  submit();
+  expect(screen.getByText("Choose an eligible posted movement.")).toBeInTheDocument();
+  expect(api.manageFinanceOccurrenceMatch).not.toHaveBeenCalled();
+});
+
+it("lists income matches and reversals in the immutable history", () => {
+  const income = {
+    ...event,
+    allocationId: null,
+    allocationRevision: null,
+    incomeTransactionId: transactionId,
+  } as unknown as FinanceOccurrenceMatchEvent;
+  const reversal = {
+    ...income,
+    id: "99999999-9999-4999-8999-999999999999",
+    kind: "reverse",
+    incomeTransactionId: null,
+    reversesMatchId: matchId,
+    rationale: "Wrong payday",
+  } as unknown as FinanceOccurrenceMatchEvent;
+  mount("income", [income, reversal]);
+  expect(
+    screen.getByText(`Income transaction ${transactionId}`, { exact: false }),
+  ).toBeInTheDocument();
+  expect(screen.getByText(`Reverses ${matchId}`, { exact: false })).toBeInTheDocument();
+  expect(screen.getByText(/Full reversal/)).toBeInTheDocument();
+  expect(screen.queryByText(/ · Allocation /)).not.toBeInTheDocument();
+});
+
+it("records a whole-dollar amount in cents", async () => {
+  const close = mount();
+  statement();
+  fill("Amount of this occurrence matched", "3");
+  submit();
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(api.manageFinanceOccurrenceMatch).toHaveBeenCalledWith(
+    expect.objectContaining({ amountCents: 300 }),
+  );
+});
+
+it("uses a fresh key after a confirmed rejection", async () => {
+  api.manageFinanceOccurrenceMatch.mockRejectedValueOnce(
+    new ApiClientError({ code: "conflict", message: "Occurrence changed", status: 409 }),
+  );
+  const close = mount();
+  statement();
+  submit();
+  await waitFor(() => expect(api.manageFinanceOccurrenceMatch).toHaveBeenCalledOnce());
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Confirm actual match" })).toBeEnabled(),
+  );
+  submit();
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  const [first, second] = api.manageFinanceOccurrenceMatch.mock.calls.map(([input]) => input);
+  expect(second).toEqual({ ...first, idempotencyKey: expect.any(String) });
+  expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
+});
+
+it("closes on Escape unless a decision is being recorded", async () => {
+  let finish: (value: unknown) => void = () => {};
+  api.manageFinanceOccurrenceMatch.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  const close = mount();
+  statement();
+  submit();
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Confirm actual match" })).toBeDisabled(),
+  );
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(close).not.toHaveBeenCalled();
+  finish({
+    outcome: "completed",
+    data: {},
+    communication: { headline: "Recorded", requiredDisclosures: [], optionalDetails: [] },
+  });
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+});
+
+it("closes on Escape when idle", () => {
+  const close = mount();
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(close).toHaveBeenCalledOnce();
 });

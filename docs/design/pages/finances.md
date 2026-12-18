@@ -85,6 +85,20 @@ link sits opposite the Coming next heading and retains the exact agenda range.
 Unavailable recurring records appear in the Coming next header description as items not included yet, with dates/amounts to confirm in Cash flow. Open upcoming money and Open Activity use small ghost arrow icon links opposite their section headings, with accessible names and tooltips. Expected movements are not booked money or a safe-to-spend
 total. Complete plan is a single status/allocation/unassigned summary linking to Budget; rationale and allocation details stay on Budget. Remove the duplicate forecast, wealth-priority and generic next-step/navigation prompts. Show a reimbursement summary only for a positive outstanding amount. What changed shows only the latest recorded period review and maintenance status with Activity navigation; use one empty-state line when neither exists.
 
+### Transaction filters and iPhone Spending
+
+Transactions supports money in, money out or transfers, an inclusive amount range and
+transactions with or without notes. Web links preserve these filters and let people remove
+linked account, category and merchant selections. On iPhone, people can select multiple
+accounts and categories, include Uncategorized and remove each selection from the list.
+Invalid amounts leave the last valid range in effect. A CSV export follows that view across
+pages, up to 5,000 rows.
+
+The iPhone Spending period menu offers Today, This week, This month and Custom dates.
+The list ranks the current groups by descending net spend, preserving server order for ties.
+Show five by default, all six when there are six, and a count of additional groups for longer
+lists. A group always opens its original transaction detail.
+
 ### Spending dashboard
 
 The fresh Spending selection defaults to **this week** with **automatic grouping**
@@ -346,6 +360,19 @@ workspace preferences: versioned financial facts retain provenance and budget re
 payroll retains its effective-dated records and conflict checks; workspace preferences retain their
 own revision. An unrelated payroll edit does not recalculate monthly income. Reliable budget
 resources remain separate from expected monthly income and per-paycheck amounts.
+
+On iPhone, pay review shows gross salary from the payroll profile next to estimated annual
+take-home from confirmed recurring pay. The summaries round to the nearest 5,000 in their
+currency. The editable amounts retain their original precision. Unavailable estimates explain
+that there is insufficient confirmed pay.
+
+A deposit description, similar amount, account, and cadence can help the person compare records.
+They cannot establish who employs the person. The person can confirm a payroll provider switch,
+a job change, concurrent jobs, or deposits that split one paycheck. The answer is saved with the
+job identity separately from the observed payer. Ended and replaced pay stays in history and
+does not contribute to forecast income. Choosing to review later leaves saved pay unchanged.
+The payday summary requires confirmed current pay and an upcoming date. A legacy bulk approval
+does not satisfy explicit pay review. The person can return to review or correct pay after setup.
 
 Only an explicit **Prepare budget** action generates the conservative first proposal; it does not
 require answering every field. Record checks are also explicit and can run independently. Existing

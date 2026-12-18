@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  auditEvents,
   type Database,
   workspaceMaintenanceRuns,
   workspaceMaintenanceSteps,
@@ -12,7 +13,8 @@ import {
   maintenanceRunSchema,
   maintenanceScopeSchema,
 } from "@personal-os/domain";
-import { and, asc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, or, type SQL, sql } from "drizzle-orm";
+import { type AuditMutation, auditValues } from "./audit.js";
 import { AppError, isUniqueViolation } from "./errors.js";
 
 export const openMaintenanceStatuses = [
@@ -63,9 +65,25 @@ type RequeueInput = {
   runId: string;
 };
 
+/** Why a blocked run was closed in favor of a fresh successor. */
+export type BlockedRunSupersession = "superseded_by_manual_retry" | "superseded_blockers_cleared";
+
 type RestartBlockedInput = {
+  /** Recorded in the same transaction, against the superseded run. */
+  audit?: Pick<AuditMutation, "action" | "principal" | "requestId">;
   expectedRulebookVersion: string;
+  recovery?: BlockedRunSupersession;
   runId: string;
+  /** The successor's rulebook; defaults to the superseded run's. */
+  successorRulebookVersion?: string;
+};
+
+type ListBlockedInput = {
+  /** Continue after this run ID, so runs that stay blocked cannot starve later ones. */
+  afterId?: string | null;
+  /** Skip runs changed within this window so a run that re-blocks is not retried every tick. */
+  idleMilliseconds: number;
+  limit: number;
 };
 
 type CheckpointAndReleaseInput = {
@@ -112,6 +130,7 @@ export type WorkspaceMaintenanceService = {
   completeStep: (input: CompleteStepInput) => Promise<void>;
   failStep: (input: FailStepInput) => Promise<void>;
   getOwnedRun: (userId: string, runId: string) => Promise<MaintenanceRun>;
+  listBlockedRuns: (domain: AssistantDomain, input: ListBlockedInput) => Promise<MaintenanceRun[]>;
   listDueRunIds: (domain: AssistantDomain, limit: number) => Promise<string[]>;
   listStepRecords: (runId: string) => Promise<WorkspaceMaintenanceStepRecord[]>;
   releaseForRetry: (input: ReleaseForRetryInput) => Promise<MaintenanceRun>;
@@ -470,6 +489,29 @@ export function createWorkspaceMaintenanceService({
       return serializeRun(run);
     },
 
+    async listBlockedRuns(domain, input) {
+      const boundedLimit = Math.max(1, Math.min(100, Math.trunc(input.limit)));
+      const idleMilliseconds = Math.max(0, Math.trunc(input.idleMilliseconds));
+      const rows = await db
+        .select()
+        .from(workspaceMaintenanceRuns)
+        .where(
+          and(
+            eq(workspaceMaintenanceRuns.domain, domain),
+            eq(workspaceMaintenanceRuns.status, "blocked"),
+            // A host-bound Mail run is resumed only through its host's exact-run retry.
+            domain === "mail"
+              ? sql`${workspaceMaintenanceRuns.automationScheduleId} IS NULL`
+              : undefined,
+            input.afterId ? gt(workspaceMaintenanceRuns.id, input.afterId) : undefined,
+            sql`${workspaceMaintenanceRuns.updatedAt} <= NOW() - ${idleMilliseconds} * INTERVAL '1 millisecond'`,
+          ),
+        )
+        .orderBy(asc(workspaceMaintenanceRuns.id))
+        .limit(boundedLimit);
+      return rows.map(serializeRun);
+    },
+
     async listDueRunIds(domain, limit) {
       const boundedLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
       const rows = await db
@@ -642,7 +684,7 @@ export function createWorkspaceMaintenanceService({
             leaseExpiresAt: null,
             retryAt: null,
             settledResult: sql`COALESCE(${workspaceMaintenanceRuns.settledResult}, '{}'::jsonb) || ${{
-              recovery: "superseded_by_manual_retry",
+              recovery: input.recovery ?? "superseded_by_manual_retry",
             }}::jsonb`,
             status: "failed_terminal",
             updatedAt: sql`NOW()`,
@@ -674,7 +716,7 @@ export function createWorkspaceMaintenanceService({
                   }
                 : {}),
               domain: superseded.domain,
-              rulebookVersion: superseded.rulebookVersion,
+              rulebookVersion: input.successorRulebookVersion ?? superseded.rulebookVersion,
               scope: superseded.scope,
               status: "queued",
               updatedAt: sql`NOW()`,
@@ -693,6 +735,22 @@ export function createWorkspaceMaintenanceService({
         }
         if (!successor) {
           throw new AppError("internal_error", "The replacement maintenance run was not created.");
+        }
+        if (input.audit) {
+          await transaction.insert(auditEvents).values(
+            auditValues({
+              ...input.audit,
+              after: {
+                recovery: input.recovery ?? "superseded_by_manual_retry",
+                status: "failed_terminal",
+                successorRunId: successor.id,
+                successorStatus: successor.status,
+              },
+              before: { rulebookVersion: input.expectedRulebookVersion, status: "blocked" },
+              entityId: superseded.id,
+              entityType: "workspace_maintenance_run",
+            }),
+          );
         }
         return serializeRun(successor);
       });
@@ -729,5 +787,64 @@ export function createWorkspaceMaintenanceService({
       }
       return serializeRun(run);
     },
+  };
+}
+
+/** A run must sit unchanged this long before a sweep re-checks it, so re-blocking cannot thrash. */
+const blockedRunIdleMilliseconds = 15 * 60_000;
+/** Re-checks read whole workspace status, so one process sweeps at most this often. */
+const blockedSweepSpacingMilliseconds = 5 * 60_000;
+
+export type BlockedRunSweepResult<Outcome extends string> = {
+  evaluated: number;
+  failed: number;
+} & Record<Outcome, number>;
+
+/**
+ * The scheduled re-check of parked runs for one domain. Nothing else revisits a blocked run, so
+ * without it a run stays blocked after its blockers clear. Each sweep continues after the last run
+ * it checked, so runs that stay blocked cannot starve later ones, and one failure (including the
+ * listing itself) is counted without withholding the rest of the tick.
+ */
+export function createBlockedRunSweep<Outcome extends string>(options: {
+  domain: AssistantDomain;
+  outcomes: readonly Outcome[];
+  now: () => Date;
+  reconcile: (run: MaintenanceRun) => Promise<Outcome | "unchanged">;
+  workspace: Pick<WorkspaceMaintenanceService, "listBlockedRuns">;
+}) {
+  let nextSweepAt = Number.NEGATIVE_INFINITY;
+  let afterId: string | null = null;
+  return async (limit: number): Promise<BlockedRunSweepResult<Outcome>> => {
+    const tally: Record<string, number> = { evaluated: 0, failed: 0 };
+    for (const outcome of options.outcomes) tally[outcome] = 0;
+    const result = tally as BlockedRunSweepResult<Outcome>;
+    const at = options.now().getTime();
+    if (at < nextSweepAt) return result;
+    nextSweepAt = at + blockedSweepSpacingMilliseconds;
+    let candidates: MaintenanceRun[];
+    try {
+      candidates = await options.workspace.listBlockedRuns(options.domain, {
+        afterId,
+        idleMilliseconds: blockedRunIdleMilliseconds,
+        limit,
+      });
+    } catch {
+      tally.failed = 1;
+      return result;
+    }
+    // A short page reached the end; the next sweep starts again from the first run.
+    afterId = candidates.length < limit ? null : (candidates.at(-1)?.id ?? null);
+    tally.evaluated = candidates.length;
+    // One at a time: each re-check holds locks around a full workspace read.
+    for (const candidate of candidates) {
+      try {
+        const outcome = await options.reconcile(candidate);
+        if (outcome !== "unchanged") tally[outcome] = (tally[outcome] ?? 0) + 1;
+      } catch {
+        tally.failed = (tally.failed ?? 0) + 1;
+      }
+    }
+    return result;
   };
 }

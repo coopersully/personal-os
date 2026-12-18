@@ -6,6 +6,9 @@ import type {
   MailMaintenanceDispatchResult,
   MailMaintenanceRequest,
   MailObligation,
+  MailObligationPage,
+  MailObligationState,
+  MailQuestionPage,
   MailResponseBrief,
   MailReview,
   MailStatus,
@@ -36,6 +39,33 @@ export function createMailStewardshipApiClient(request: Request) {
     async getMailMaintenanceRun(id: string): Promise<MaintenanceRun> {
       const response = await request<{ run: MaintenanceRun }>(`/v1/mail/maintenance/${id}`);
       return response.run;
+    },
+    /** Stored Mail questions in one status, oldest first; follow nextCursor to the end. */
+    async listMailQuestions(
+      input: {
+        cursor?: string | undefined;
+        limit?: number;
+        status?: "open" | "answered" | "dismissed";
+      } = {},
+    ): Promise<MailQuestionPage> {
+      const query = new URLSearchParams({ status: input.status ?? "open" });
+      if (input.limit !== undefined) query.set("limit", String(input.limit));
+      if (input.cursor) query.set("cursor", input.cursor);
+      return request(`/v1/mail/questions?${query}`);
+    },
+    /** Mail obligations in the given states, oldest first; follow nextCursor to the end. */
+    async listMailObligations(
+      input: {
+        cursor?: string | undefined;
+        limit?: number;
+        states?: MailObligationState[] | undefined;
+      } = {},
+    ): Promise<MailObligationPage> {
+      const query = new URLSearchParams();
+      if (input.states?.length) query.set("states", input.states.join(","));
+      if (input.limit !== undefined) query.set("limit", String(input.limit));
+      if (input.cursor) query.set("cursor", input.cursor);
+      return request(`/v1/mail/obligations?${query}`);
     },
     async getMailReview(id: string): Promise<MailReview> {
       const response = await request<{ review: MailReview }>(`/v1/mail/reviews/${id}`);

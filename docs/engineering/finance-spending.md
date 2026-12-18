@@ -35,7 +35,9 @@ received the same amount within five days; each receipt settles one payment. A p
 liability, a loan, a card awaiting re-authentication or a card nohmi cannot see finds no receipt and
 still counts, because it is the only spending signal. A category decided by the person, an agent or
 a merchant rule overrides the label only when it names a purchase; confirming it as a payment or
-transfer, or clearing the category, keeps it excluded. Other loan payments still count. Known limit:
+transfer, or clearing the category, keeps it excluded. An active split across several allocations or
+an explicit reimbursable allocation is a purchase decision even when its parent category is blank.
+That posting cannot settle another payment automatically. Other loan payments still count. Known limit:
 a payment whose receipt posts more than five days away, or for a different amount, is not
 recognised and still counts as spending. The exclusion is a reader rule; it does not link or resolve the
 pair, which remains transfer-reconciliation work.

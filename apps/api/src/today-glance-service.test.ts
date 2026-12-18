@@ -184,6 +184,7 @@ function options(overrides: Partial<TodayGlanceServiceOptions> = {}): TodayGlanc
   return {
     agentConnected: vi.fn(async () => false),
     financeGlance: vi.fn(async () => financeGlance()),
+    hasCommitmentRecords: vi.fn(async () => false),
     listCalendars: vi.fn(async () => [calendarRecord()]),
     listEvents: vi.fn(async () => []),
     listFinanceAccounts: vi.fn(async () => []),
@@ -582,6 +583,28 @@ describe("createTodayGlanceService", () => {
     expect(withAgent.needsYou[2]?.context).toBe("Move to Dec 7, 2:00 PM?");
   });
 
+  it("keeps every live decision in one stack and drops stale ordering on a new row", async () => {
+    const shared = {
+      agentConnected: async () => true,
+      listTasks: async () =>
+        Array.from({ length: 5 }, (_, i) => task(i + 1, "2026-12-07T14:00:00.000Z")),
+      listScheduleDecisions: async (_user: string, workspace: "tasks" | "calendar") => [
+        proposal(workspace === "tasks" ? 40 : 42, workspace),
+      ],
+    };
+    const fixed = await glance(shared);
+    const rows = fixed.needsYou.map((item) => ({ id: item.id, reason: "A deadline" })).reverse();
+    const ranked = await glance({ ...shared, coordinator: async () => ({ rows }) });
+    expect(ranked.needsYou.map(({ id, reason }) => ({ id, reason }))).toEqual(rows);
+    expect(ranked.decisions?.map((item) => item.workspace)).toEqual(["tasks", "calendar"]);
+    const stale = await glance({
+      ...shared,
+      coordinator: async () => ({ rows: [...rows.slice(1), { id: "removed", reason: "Old" }] }),
+    });
+    expect(stale.needsYou).toEqual(fixed.needsYou);
+    expect(fixed.decisions).toBeUndefined();
+  });
+
   it("reports no_access for unreadable workspaces and reads nothing from them", async () => {
     const fakes = options({ agentConnected: async () => true });
     const result = await createTodayGlanceService(fakes).glance(
@@ -686,6 +709,61 @@ describe("createTodayGlanceService", () => {
     );
   });
 
+  it("reports a background briefing read under its own origin", async () => {
+    const observeSourceFailure = vi.fn();
+    await createTodayGlanceService(
+      options({
+        listMailAccounts: async () => {
+          throw new Error("database timeout");
+        },
+        observeSourceFailure,
+      }),
+    ).glance(principal(), zone, "briefing-1", "morning_briefing");
+    expect(observeSourceFailure).toHaveBeenCalledWith(
+      expect.objectContaining({ origin: "morning_briefing", requestId: "briefing-1" }),
+    );
+  });
+
+  it("starts no source read after the caller's deadline, and logs no failure for it", async () => {
+    const controller = new AbortController();
+    const observeSourceFailure = vi.fn();
+    const fakes = options({
+      listMailAccounts: vi.fn(async () => {
+        // The deadline passes while the first Mail query runs.
+        controller.abort();
+        return [{ health: "ready" as const, lastSyncedAt: current.toISOString() }];
+      }),
+      observeSourceFailure,
+    });
+    await createTodayGlanceService(fakes).glance(
+      principal(),
+      zone,
+      "briefing-1",
+      "morning_briefing",
+      controller.signal,
+    );
+    // Mail's second query and every read after the deadline never start.
+    expect(fakes.mailGlance).not.toHaveBeenCalled();
+    expect(fakes.listScheduleDecisions).not.toHaveBeenCalled();
+    expect(observeSourceFailure).not.toHaveBeenCalled();
+
+    const aborted = AbortSignal.abort();
+    const before = options();
+    await createTodayGlanceService(before).glance(
+      principal(),
+      zone,
+      "briefing-2",
+      "morning_briefing",
+      aborted,
+    );
+    expect(before.listTasks).not.toHaveBeenCalled();
+    expect(before.listMailAccounts).not.toHaveBeenCalled();
+    await expect(
+      createTodayGlanceService(before).workspaceSetUp(uuid(901), aborted),
+    ).rejects.toThrow();
+    expect(before.hasCommitmentRecords).not.toHaveBeenCalled();
+  });
+
   it("hides agent features and refuses clear when the agent directory cannot be read", async () => {
     const observeSourceFailure = vi.fn();
     const listScheduleDecisions = vi.fn(async () => []);
@@ -725,6 +803,58 @@ describe("createTodayGlanceService", () => {
   });
 });
 
+describe("workspaceSetUp", () => {
+  const setUp = (overrides: Partial<TodayGlanceServiceOptions> = {}) =>
+    createTodayGlanceService(options(overrides)).workspaceSetUp(uuid(901));
+
+  it("is false for a new account with only the nohmi calendar, even though Tasks is covered", async () => {
+    expect(await setUp()).toBe(false);
+    // The glance itself still covers Tasks, which is why the verdict cannot be the signal.
+    expect((await glance()).verdict.kind).not.toBe("not_set_up");
+  });
+
+  it("does not activate setup or alerts for disconnected or unfinished accounts", async () => {
+    expect(
+      await setUp({
+        listFinanceAccounts: async () => [
+          financeAccount("needs_reauth", null),
+          financeAccount(
+            "needs_reauth",
+            "2026-12-01T00:00:00.000Z",
+            "blocked",
+            "finance_account_disconnected",
+          ),
+        ],
+      }),
+    ).toBe(false);
+  });
+
+  it("is true once any one workspace is set up", async () => {
+    expect(await setUp({ hasCommitmentRecords: async () => true })).toBe(true);
+    expect(
+      await setUp({
+        listMailAccounts: async () => [{ health: "ready", lastSyncedAt: null }],
+      }),
+    ).toBe(true);
+    expect(
+      await setUp({ listCalendars: async () => [calendarRecord(), providerCalendar(null)] }),
+    ).toBe(true);
+    expect(await setUp({ listFinanceAccounts: async () => [financeAccount("manual", null)] })).toBe(
+      true,
+    );
+  });
+
+  it("answers from a working source and fails only when nothing was found set up", async () => {
+    const failing = async () => {
+      throw new Error("unavailable");
+    };
+    expect(await setUp({ listMailAccounts: failing, hasCommitmentRecords: async () => true })).toBe(
+      true,
+    );
+    await expect(setUp({ listMailAccounts: failing })).rejects.toThrow("unavailable");
+  });
+});
+
 describe("providerCoverage", () => {
   it("is unconnected with no accounts and stale until every account has synced", () => {
     const stale = TODAY_GLANCE_STALE_AFTER_MS.calendar;
@@ -748,6 +878,20 @@ describe("providerCoverage", () => {
 });
 
 describe("collectPages", () => {
+  it("starts no page query after the signal aborts", async () => {
+    const controller = new AbortController();
+    const page = vi.fn(async (cursor: string | null) => {
+      // The deadline passes while the first page is read.
+      controller.abort();
+      return { items: [cursor], nextCursor: "next" };
+    });
+    await expect(collectPages(page, controller.signal)).rejects.toThrow();
+    expect(page).toHaveBeenCalledTimes(1);
+    const never = vi.fn(async () => ({ items: [], nextCursor: null }));
+    await expect(collectPages(never, AbortSignal.abort())).rejects.toThrow();
+    expect(never).not.toHaveBeenCalled();
+  });
+
   it("follows cursors and rejects a repeated cursor or a runaway list", async () => {
     const pages = [
       { items: [1, 2], nextCursor: "a" },
@@ -766,5 +910,31 @@ describe("collectPages", () => {
         return { items: [], nextCursor: `page-${page}` };
       }),
     ).rejects.toThrow("exceeded 20 pages");
+  });
+});
+
+describe("today glance edge details", () => {
+  it("titles a blank-subject thread plainly and drops a blank agent reason", async () => {
+    const thread = { ...mailThread(31, "2026-12-06T12:00:00.000Z", "   \n "), subject: "  " };
+    const result = await glance({
+      agentConnected: async () => true,
+      listMailAccounts: async () => [
+        { health: "ready" as const, lastSyncedAt: "2026-12-07T14:30:00.000Z" },
+      ],
+      mailGlance: mailGlance([thread], { handledToday: 0, needReply: 1 }),
+    });
+    expect(result.needsYou).toEqual([
+      expect.objectContaining({ kind: "mail_thread", reason: null, title: "(No subject)" }),
+    ]);
+  });
+
+  it("treats a provider calendar without source health as ready and judges it by its sync", async () => {
+    const { source: _source, ...calendar } = providerCalendar("2026-12-07T14:50:00.000Z");
+    const result = await glance({ listCalendars: async () => [calendar] });
+    expect(result.sources.find((source) => source.workspace === "calendar")).toEqual({
+      checkedAt: "2026-12-07T14:50:00.000Z",
+      coverage: "covered",
+      workspace: "calendar",
+    });
   });
 });

@@ -27,6 +27,7 @@ function setup(reason: string, id = "finance-review:r", to = "/finances/review/l
       reason,
       status: "open",
       transaction: {
+        id: "source",
         merchant: "Checking transfer credit",
         date: "2026-11-22",
         amount: 375,
@@ -61,12 +62,16 @@ function setup(reason: string, id = "finance-review:r", to = "/finances/review/l
   );
   return changed;
 }
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => vi.resetAllMocks());
 it.each([
   "Accept",
   "Decline",
 ])("applies %s directly to the displayed transfer review", async (label) => {
   mocks.answerFinanceReview.mockResolvedValue({ outcome: "completed" });
+  mocks.resolveFinanceReview.mockResolvedValueOnce({
+    applied: true,
+    transaction: { id: "source", direction: "transfer" },
+  });
   const changed = setup("possible_transfer");
   expect(await screen.findByText("Checking transfer credit")).toBeVisible();
   expect(screen.getByText("$375.00")).toBeVisible();
@@ -132,6 +137,8 @@ it.each([
   "Accept",
   "Decline",
 ])("shows the affected transaction and applies %s to an action review", async (choice) => {
+  mocks.approveFinanceActionReview.mockResolvedValue({ status: "applied" });
+  mocks.dismissFinanceActionReview.mockResolvedValue({ status: "dismissed" });
   mocks.listFinanceActionReviews.mockResolvedValue([
     {
       id: "r",
@@ -263,26 +270,44 @@ it.each([
       id: "r",
       status: "open",
       reason: "unknown_merchant",
-      suggestedCategory: { name: "Business" },
+      suggestedCategory: { id: categoryId, name: "Business" },
       transaction: {
         ...transaction,
         updatedAt: "current-revision",
         categoryId: mode === "current" ? categoryId : null,
         category: "Supplies",
-        allocations: mode === "split" ? [{ categoryId }] : [],
+        allocations:
+          mode === "split"
+            ? [10, 10].map((amount) => ({
+                categoryId,
+                amount,
+                state: "active",
+                treatment: "personal",
+              }))
+            : mode === "current"
+              ? [{ categoryId, amount: transaction.amount, state: "active", treatment: "personal" }]
+              : [],
       },
     },
   ]);
-  setup("unknown_merchant");
+  mocks.resolveFinanceReview.mockResolvedValue({
+    applied: true,
+    transaction: { ...transaction, categoryId },
+  });
+  const changed = setup("unknown_merchant");
   if (mode === "split") {
-    expect(await screen.findByText("Which category fits?")).toBeVisible();
+    expect(await screen.findByText(/Keep breakdown/)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Choose category" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add info" }));
+    expect(await screen.findByRole("textbox")).toBeVisible();
   } else {
     expect(await screen.findByText("Use this category?")).toBeVisible();
     expect(
       screen.getAllByText(mode === "current" ? "Supplies" : "Business").length,
     ).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    await waitFor(() => expect(changed).toHaveBeenCalledOnce());
     await waitFor(() =>
       expect(mocks.resolveFinanceReview).toHaveBeenCalledWith(
         "r",
@@ -347,4 +372,95 @@ it.each([
   expect(screen.getByText("Office shop")).toBeVisible();
   expect(screen.getByRole("button", { name: "Add info" })).toBeEnabled();
   expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
+});
+
+it("reports a malformed review identifier as an unavailable decision", async () => {
+  setup("", "finance-review:", "/review");
+  expect(
+    await screen.findByRole("region", { name: "Couldn’t load this finance decision." }),
+  ).toBeVisible();
+  expect(mocks.getFinanceInbox).not.toHaveBeenCalled();
+});
+
+it("asks for context on a legacy review outside category and transfer checks", async () => {
+  setup("large_amount");
+  expect(await screen.findByText("Add context · large amount")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
+});
+
+it("confirms a proposed category with an unidentified context and retries with the same key", async () => {
+  mocks.getFinanceInbox.mockResolvedValue(
+    financeResult([
+      {
+        id: "r",
+        status: "open",
+        rationale: "Monthly plan",
+        proposedResolution: { type: "confirm_classification", categoryId },
+        context: { merchant: "Software shop", date: "2026-11-22", amount: 12, currencyCode: null },
+      },
+    ]),
+  );
+  mocks.answerFinanceReview
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue(financeResult({}));
+  const changed = setup("", "finance-review:r", "/review");
+  mocks.getFinanceCategories.mockResolvedValue([{ id: categoryId, name: "Business" }]);
+  expect(await screen.findByText("Use this category?")).toBeVisible();
+  expect(screen.getByText("Software shop")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+  await waitFor(() => expect(mocks.answerFinanceReview).toHaveBeenCalledOnce());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Accept" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+  await waitFor(() => expect(changed).toHaveBeenCalledOnce());
+  const [first, second] = mocks.answerFinanceReview.mock.calls;
+  expect(second?.[1].idempotencyKey).toBe(first?.[1].idempotencyKey);
+  expect(second?.[1]).toMatchObject({ answer: "Business" });
+});
+
+it("keeps an empty note unsent, retries a failed note with the same key, and closes", async () => {
+  mocks.answerFinanceReview
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue({ outcome: "completed" });
+  const changed = setup("possible_transfer");
+  await screen.findByText("Mark as a transfer?");
+  fireEvent.click(screen.getByRole("button", { name: "Add info" }));
+  const note = await screen.findByRole("textbox", { name: "Transaction note" });
+  note.closest("form")?.requestSubmit();
+  expect(mocks.answerFinanceReview).not.toHaveBeenCalled();
+  fireEvent.change(note, { target: { value: "Savings top-up" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+  await waitFor(() => expect(mocks.answerFinanceReview).toHaveBeenCalledOnce());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Save note" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+  await waitFor(() => expect(changed).toHaveBeenCalledOnce());
+  const [first, second] = mocks.answerFinanceReview.mock.calls;
+  expect(second?.[1].idempotencyKey).toBe(first?.[1].idempotencyKey);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("dismisses the note editor with Escape", async () => {
+  setup("possible_transfer");
+  await screen.findByText("Mark as a transfer?");
+  fireEvent.click(screen.getByRole("button", { name: "Add info" }));
+  await screen.findByRole("textbox", { name: "Transaction note" });
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(mocks.answerFinanceReview).not.toHaveBeenCalled();
+});
+
+it("does not advance a decision for a successful response requiring more input", async () => {
+  mocks.approveFinanceActionReview.mockResolvedValue({ status: "needs_input" });
+  mocks.listFinanceActionReviews.mockResolvedValue([
+    {
+      id: "r",
+      status: "pending",
+      changes: [{ entityType: "profile", summary: "Check pay account" }],
+      assumptions: [],
+      sourceRefs: [],
+    },
+  ]);
+  const changed = setup("", "finance-action:r", "/finances/review?approval=r");
+  fireEvent.click(await screen.findByRole("button", { name: "Accept" }));
+  await waitFor(() => expect(mocks.listFinanceActionReviews).toHaveBeenCalledTimes(2));
+  expect(changed).not.toHaveBeenCalled();
 });

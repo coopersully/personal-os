@@ -47,6 +47,8 @@ export type MailAssessmentThreadSnapshot = {
 
 export type MailAssessmentSnapshot = {
   effectCounts: { failed: number; pending: number; reconcile: number };
+  /** More threads matched the scope than one pass reads; the rest wait for a later pass. */
+  evidenceLimited?: boolean;
   now: string;
   outboundMessages?: Array<{ accountId: string; observedAt: string; references: string[] }>;
   profileId: string | null;

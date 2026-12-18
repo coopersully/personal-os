@@ -5,12 +5,14 @@ import {
   accessTokens,
   attentionItems,
   auditEvents,
+  calendarAccounts,
   createDatabaseClient,
   type DatabaseClient,
   domainProfileApprovals,
   domainProfiles,
   executionPolicySettings,
   financeAccountConnections,
+  financeAccountGaps,
   financeAccounts,
   financeAgentActionReviews,
   financeAlerts,
@@ -24,7 +26,9 @@ import {
   financeMerchants,
   financeMutationRecords,
   financePeriodReviews,
+  financePlaidLinkIntents,
   financeProfiles,
+  financeProfileVersions,
   financeProviderItems,
   financeRecurringObligations,
   financeReimbursementMatches,
@@ -32,9 +36,11 @@ import {
   financeReviewCases,
   financeSetupBackfillState,
   financeTransactionAllocations,
+  financeTransactionRelationships,
   financeTransactionRevisions,
   financeTransactions,
   goals,
+  mailThreads,
   migrateDatabase,
   sessions,
   users,
@@ -48,13 +54,21 @@ import { financeProviderSourceAdmissionResultSchema } from "@personal-os/domain"
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { createExecutionPolicyService } from "./execution-policy-service.js";
+import { createFinanceAccountService } from "./finance/account-service.js";
+import { createFinanceConnectionHandoffService } from "./finance/connection-handoff-service.js";
 import { loadFinanceAuthorization } from "./finance/context.js";
+import { retireLedgerEvents } from "./finance/ledger-relationships.js";
+import { reviewedLegs } from "./finance/link-evidence.test-support.js";
+import { issueDirectLinkIntent } from "./finance/plaid-link-intent.js";
+import { providerHistoryGaps } from "./finance/provider-history-gaps.js";
+import { lockFinanceTransactionRevision } from "./finance/transaction-revision-lock.js";
 import { financeActionFingerprint, stableFinanceActionInput } from "./finance-action-identity.js";
 import { createFinanceActionService } from "./finance-action-service.js";
 import { createFinanceProviderItemService } from "./finance-provider-item-service.js";
 import { createFinanceService, financeCsvImportErrorMessage } from "./finance-service.js";
 import { createFinanceStatusService } from "./finance-status-service.js";
-import { decryptJson, hashToken } from "./security.js";
+import { createMailService } from "./mail-service.js";
+import { decryptJson, encryptJson, hashToken } from "./security.js";
 import { migrationsWithout } from "./test-migrations.js";
 import type { Principal } from "./types.js";
 
@@ -63,6 +77,7 @@ const key = Buffer.alloc(32, 3).toString("base64");
 
 function financePrincipal(userId: string): Principal {
   return {
+    sessionId: userId,
     actorId: userId,
     actorType: "user",
     scopes: new Set(["finances:read", "finances:write"]),
@@ -114,6 +129,16 @@ async function waitForPostgresSleep(pool: DatabaseClient["pool"]) {
   throw new Error("Expected the first Finance budget plan write to reach its test barrier.");
 }
 
+// Existing ingestion fixtures mint the public token named by each direct
+// intent. Attribution tests below use Plaid's real /link/token/get parser.
+async function directResults(linkToken: string) {
+  if (!linkToken.startsWith("fixture-link-")) throw new Error("Unknown test Link");
+  return { publicTokens: [linkToken.slice("fixture-link-".length)] };
+}
+function directPlaidConnector(options: Parameters<typeof createPlaidConnector>[0]) {
+  return { ...createPlaidConnector(options), getHostedLinkResult: directResults };
+}
+
 function plaidFetch(): typeof globalThis.fetch {
   let exchangeCall = 0;
   let syncCall = 0;
@@ -131,7 +156,7 @@ function plaidFetch(): typeof globalThis.fetch {
       });
     }
     if (path === "/item/public_token/exchange") {
-      expect(body.public_token).toBe("public-token");
+      expect(body.public_token).toMatch(/^public-token(?:-|$)/);
       exchangeCall += 1;
       return Response.json(
         exchangeCall === 1
@@ -365,6 +390,27 @@ function plaidFetch(): typeof globalThis.fetch {
 describe.sequential("finance service", () => {
   let container: StartedPostgreSqlContainer;
   let database: DatabaseClient;
+  async function signInForBank(principal: Principal) {
+    await database.db
+      .insert(sessions)
+      .values({
+        id: principal.sessionId ?? principal.userId,
+        userId: principal.userId,
+        tokenHash: crypto.randomUUID(),
+        expiresAt: new Date("2032-01-01"),
+      })
+      .onConflictDoNothing();
+    return principal;
+  }
+  async function directIntent(principal: Principal, publicToken: string) {
+    return issueDirectLinkIntent(
+      database.db,
+      await signInForBank(principal),
+      now,
+      `fixture-link-${publicToken}`,
+      key,
+    );
+  }
 
   // These persistence tests exercise the semantic writer inside the already-reviewed
   // transaction. Public review/revision/replay behavior is covered by action-service tests.
@@ -1031,7 +1077,8 @@ describe.sequential("finance service", () => {
       .insert(financeTransactions)
       .values({
         accountId: account.id,
-        amount: 4250,
+        amount: 1234,
+        currencyCode: "USD",
         direction: "expense",
         merchant: "Amazon",
         transactionDate: "2026-07-19",
@@ -1039,6 +1086,29 @@ describe.sequential("finance service", () => {
       })
       .returning();
     if (!transaction) throw new Error("Receipt failure transaction was not created.");
+    const userId = receiptOwner.id;
+    const db = database.db;
+    const [session] = await db
+      .insert(sessions)
+      .values({
+        userId,
+        tokenHash: crypto.randomUUID(),
+        expiresAt: new Date(now.getTime() + 3600000),
+      })
+      .returning();
+    const [mailbox] = await db
+      .insert(calendarAccounts)
+      .values({ userId, provider: "google", mailEnabled: true, label: "Receipts" })
+      .returning();
+    if (!mailbox || !session) throw new Error("Missing receipt fixture");
+    const principal: Principal = {
+      userId,
+      actorType: "user",
+      actorId: userId,
+      sessionId: session.id,
+      scopes: new Set(["mail:read", "finances:read"]),
+    };
+    const input = { searchMail: true, mailAccountIds: [mailbox.id], windowDays: 7 };
     const logs = vi.fn();
     const service = createFinanceService({
       db: database.db,
@@ -1049,9 +1119,9 @@ describe.sequential("finance service", () => {
       },
     });
 
-    await expect(
-      service.reviewReceipt(receiptOwner.id, transaction.id, { searchMail: true, windowDays: 7 }),
-    ).resolves.toMatchObject({ evidence: { status: "mail_disabled" } });
+    await expect(service.reviewReceipt(principal, transaction.id, input)).resolves.toMatchObject({
+      evidence: { status: "unavailable" },
+    });
     expect(logs).toHaveBeenCalledWith(
       expect.objectContaining({
         event: "finance_receipt_mail_search_failed",
@@ -1061,9 +1131,97 @@ describe.sequential("finance service", () => {
       }),
     );
     expect(JSON.stringify(logs.mock.calls)).not.toContain("private connector failure");
-  });
 
-  it("forecasts safe to spend from spending accounts, not savings or vaults", async () => {
+    const mail = createMailService({
+      db,
+      now: () => now,
+      gateway: {} as never,
+      reviewSigningKey: "unused",
+    });
+    const search = vi.fn(mail.searchReceiptCandidates);
+    const review = createFinanceService({
+      db,
+      now: () => now,
+      searchReceiptCandidates: search,
+    }).reviewReceipt;
+    expect(
+      (await review(principal, transaction.id, { ...input, searchMail: false })).evidence.status,
+    ).toBe("not_requested");
+    await expect(
+      review({ ...principal, scopes: new Set(["finances:read"]) }, transaction.id, input),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await expect(
+      review(principal, transaction.id, { ...input, mailAccountIds: [] }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    expect(search).not.toHaveBeenCalled();
+    const thread = (amount: string, age: number) => ({
+      userId,
+      accountId: mailbox.id,
+      provider: "google" as const,
+      remoteThreadId: crypto.randomUUID(),
+      subject: "Private",
+      snippet: "Secret",
+      bodyText: `Private Amazon receipt ${amount}`,
+      from: { name: null, address: "sender@example.org" },
+      receivedAt: new Date(now.getTime() - age),
+    });
+    await db
+      .insert(mailThreads)
+      .values(
+        Array.from({ length: 20 }, (_, i) =>
+          thread(
+            [
+              "USD 12x34",
+              "USD 1234",
+              "EUR 12.34",
+              "12.34",
+              "USD 112.34",
+              "USD 12.345",
+              "USD 12.34,50",
+              "1,12.34 USD",
+              "1.12.34 USD",
+            ][i % 9] ?? "",
+            i,
+          ),
+        ),
+      );
+    expect((await review(principal, transaction.id, input)).evidence.status).toBe("no_match");
+    await db.insert(mailThreads).values(thread("USD 12.34.", 1000));
+    const one = await review(principal, transaction.id, input);
+    expect(one.evidence).toMatchObject({
+      status: "matched",
+      nextAction: "review_evidence",
+      confidence: 0,
+    });
+    expect(JSON.stringify(one.evidence)).not.toMatch(/Private|Secret|sender/);
+    await db.insert(mailThreads).values(thread("12.34 USD, paid", 2000));
+    expect((await review(principal, transaction.id, input)).evidence.status).toBe("conflicting");
+    search.mockImplementationOnce(async (...args) => {
+      const result = await mail.searchReceiptCandidates(...args);
+      await db
+        .update(calendarAccounts)
+        .set({ mailEnabled: false })
+        .where(eq(calendarAccounts.id, mailbox.id));
+      return result;
+    });
+    expect((await review(principal, transaction.id, input)).evidence).toMatchObject({
+      status: "mail_disabled",
+      matches: [],
+    });
+    await db
+      .update(calendarAccounts)
+      .set({ mailEnabled: true })
+      .where(eq(calendarAccounts.id, mailbox.id));
+    search.mockImplementationOnce(async (...args) => {
+      const result = await mail.searchReceiptCandidates(...args);
+      await db.delete(sessions).where(eq(sessions.id, session.id));
+      return result;
+    });
+    await expect(review(principal, transaction.id, input)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+  });
+  it("withholds a forecast without verified sources while preserving account assumptions", async () => {
     const [owner] = await database.db
       .insert(users)
       .values({
@@ -1089,6 +1247,8 @@ describe.sequential("finance service", () => {
       providerType: "depository" as const,
       providerSubtype,
       providerItemId: "item-sofi",
+      ownershipType: "individual" as const,
+      ownershipShareBps: 10000,
       providerAccountId: `vault-test-${name}`,
       balance,
       currencyCode: "USD",
@@ -1107,13 +1267,85 @@ describe.sequential("finance service", () => {
     const forecast = await createFinanceService({ db: database.db, now: () => now }).getForecast(
       owner.id,
     );
-    expect(forecast.safeToSpend).toBe(8_425.34);
-    expect(forecast.lowestProjectedBalance).toBe(8_425.34);
+    expect(forecast.safeToSpend).toBeNull();
+    expect(forecast.lowestProjectedBalance).toBeNull();
     expect(forecast.spendingAssumptions).toEqual([
       "Mystery is left out of money to spend because its account type is unknown.",
     ]);
   });
 
+  it("keeps gross salary and ineligible deposits out of available monthly money", async () => {
+    const userId = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id: userId,
+      displayName: "Monthly money",
+      email: `${userId}@example.com`,
+      passwordHash: "unused",
+      planningTimezone: "America/New_York",
+    });
+    const service = createFinanceService({
+      db: database.db,
+      now: () => new Date("2026-08-01T02:00:00Z"),
+    });
+    const [current, excluded] = await database.db
+      .insert(financeAccounts)
+      .values(
+        [true, false].map((includeInPlanning) => ({
+          userId,
+          includeInPlanning,
+          name: "Cash",
+          kind: "cash" as const,
+          provider: "manual" as const,
+          status: "manual" as const,
+          institution: "Bank",
+          currencyCode: "USD",
+          ownershipType: "individual" as const,
+          ownershipShareBps: 10000,
+        })),
+      )
+      .returning();
+    if (!current || !excluded) throw Error("missing accounts");
+    await database.db.insert(financeTransactions).values(
+      [
+        {},
+        { pending: true },
+        { accountId: excluded.id },
+        { currencyCode: "EUR" },
+        { transactionDate: "2026-08-01" },
+        { category: "Refund" },
+      ].map((fields) => ({
+        userId,
+        merchant: "Deposit",
+        category: "Income",
+        accountId: current.id,
+        amount: 100000,
+        transactionDate: "2026-07-31",
+        direction: "income" as const,
+        currencyCode: "USD",
+        ...fields,
+      })),
+    );
+    await database.db
+      .insert(financeProfiles)
+      .values({ userId, effectiveDate: "2026-07-01", grossAnnualIncome: 12000000 });
+    await database.db
+      .insert(financeBudgets)
+      .values({ userId, limit: 800000, category: "Plan", month: "2026-07" });
+    await expect(service.getWealthSummary(userId)).resolves.toMatchObject({
+      monthlyIncome: null,
+      monthlyPlanRemaining: null,
+      observedAnnualIncome: 1000,
+    });
+    await database.db
+      .insert(financeProfileVersions)
+      .values({ userId, version: 1, expectedMonthlyTakeHome: 700000 });
+    await expect(service.getWealthSummary(userId)).resolves.toMatchObject({
+      monthlyIncome: 7000,
+      monthlyPlanRemaining: -1000,
+      observedAnnualIncome: 1000,
+      statedAnnualIncome: 120000,
+    });
+  });
   it("atomically replaces an owned budget plan and records only a redacted audit summary", async () => {
     const [owner] = await database.db
       .insert(users)
@@ -1132,6 +1364,8 @@ describe.sequential("finance service", () => {
     await database.db.insert(financeProfiles).values({
       effectiveDate: "2026-07-01",
       grossAnnualIncome: 5_000_00,
+      expectedNetPay: 41000,
+      payFrequency: "monthly",
       userId: owner.id,
     });
     const context = { principal: financePrincipal(owner.id), requestId: "budget-plan" };
@@ -1870,7 +2104,7 @@ describe.sequential("finance service", () => {
       db: database.db,
       encryptionKey: key,
       now: () => now,
-      plaid: createPlaidConnector({
+      plaid: directPlaidConnector({
         clientId: "client",
         environment: "sandbox",
         fetch: plaidFetch(),
@@ -1882,7 +2116,11 @@ describe.sequential("finance service", () => {
       requestId: "delete-provider-item-accounts",
     };
     const connected = await service.exchangePlaidToken(
-      { institution: "Deletion Bank", publicToken: "public-token" },
+      {
+        intentId: await directIntent(context.principal, "public-token-delete"),
+        institution: "Deletion Bank",
+        publicToken: "public-token-delete",
+      },
       context,
     );
     expect(connected).toHaveLength(2);
@@ -1898,7 +2136,15 @@ describe.sequential("finance service", () => {
       throw new Error("Provider Item deletion fixture was incomplete.");
     }
 
+    const membership = () =>
+      database.db
+        .select()
+        .from(financeAccountConnections)
+        .where(eq(financeAccountConnections.userId, owner.id));
     await service.deleteAccount(connected[0].id, context);
+    expect(await membership()).toMatchObject([
+      { accountIds: [connected[1].id], status: "connected" },
+    ]);
     await expect(
       database.db
         .select({ id: financeProviderItems.id })
@@ -1907,6 +2153,12 @@ describe.sequential("finance service", () => {
     ).resolves.toEqual([{ id: itemBefore.id }]);
 
     await service.deleteAccount(connected[1].id, context);
+    const completed = await membership();
+    expect(completed).toMatchObject([{ accountIds: [], status: "disconnected" }]);
+    await expect(service.deleteAccount(connected[1].id, context)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect(await membership()).toEqual(completed);
     await expect(
       database.db
         .select({
@@ -2239,6 +2491,133 @@ describe.sequential("finance service", () => {
     ).toEqual([]);
   });
 
+  it("filters transactions by several accounts, money flow, amount range, category and notes", async () => {
+    const [owner] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Filter owner",
+        email: "finance-filters@example.com",
+        passwordHash: "unused",
+      })
+      .returning();
+    if (!owner) throw new Error("Filter owner was not created.");
+    const service = createFinanceService({ db: database.db, now: () => now });
+    const context = { principal: financePrincipal(owner.id), requestId: "finance-filters" };
+    const checking = await service.createAccount(
+      { balance: 100, institution: "Test", name: "Checking", provider: "manual" },
+      context,
+    );
+    const card = await service.createAccount(
+      { balance: 0, institution: "Test", name: "Card", provider: "manual" },
+      context,
+    );
+    const savings = await service.createAccount(
+      { balance: 0, institution: "Test", name: "Savings", provider: "manual" },
+      context,
+    );
+    const add = (
+      accountId: string,
+      merchant: string,
+      amount: number,
+      direction: "expense" | "income" | "transfer",
+      notes: string | null = null,
+    ) =>
+      service.createTransaction(
+        {
+          accountId,
+          amount,
+          category: null,
+          categoryConfidence: null,
+          date: "2026-07-19",
+          direction,
+          merchant,
+          notes,
+        },
+        context,
+      );
+    const groceries = await add(checking.id, "Grocer", 40, "expense", "weekly shop");
+    const coffee = await add(card.id, "Cafe", 6, "expense");
+    const pay = await add(checking.id, "Employer", 2_000, "income");
+    const moved = await add(savings.id, "Move to savings", 300, "transfer", "  ");
+    const ids = async (query: Partial<Parameters<typeof service.listTransactions>[1]>) =>
+      (await service.listTransactions(owner.id, { limit: 50, review: "all", ...query })).items
+        .map((row) => row.id)
+        .sort();
+
+    expect(await ids({ accountIds: [checking.id, card.id] })).toEqual(
+      [groceries.id, coffee.id, pay.id].sort(),
+    );
+    expect(await ids({ flow: "out" })).toEqual([groceries.id, coffee.id].sort());
+    expect(await ids({ flow: "in" })).toEqual([pay.id]);
+    expect(await ids({ flow: "transfer" })).toEqual([moved.id]);
+    expect(await ids({ minAmount: 6, maxAmount: 40 })).toEqual([groceries.id, coffee.id].sort());
+    expect(await ids({ minAmount: 300 })).toEqual([pay.id, moved.id].sort());
+    expect(await ids({ hasNotes: true })).toEqual([groceries.id]);
+    expect(await ids({ hasNotes: false })).toEqual([coffee.id, pay.id, moved.id].sort());
+    const category = await service.createCategory({ name: "Market purchases" }, context);
+    await database.db
+      .update(financeTransactions)
+      .set({ categoryId: category.id })
+      .where(eq(financeTransactions.id, groceries.id));
+    await database.db
+      .update(financeTransactions)
+      .set({ categoryId: null, notes: "\t\n", amount: -600 })
+      .where(eq(financeTransactions.id, coffee.id));
+    // Category filters read active allocations first, so keep the fixture's shares consistent.
+    await database.db
+      .update(financeTransactionAllocations)
+      .set({ categoryId: category.id })
+      .where(eq(financeTransactionAllocations.transactionId, groceries.id));
+    await database.db
+      .delete(financeTransactionAllocations)
+      .where(eq(financeTransactionAllocations.transactionId, coffee.id));
+    expect(await ids({ minAmount: 6, maxAmount: 6, hasNotes: false })).toEqual([coffee.id]);
+    expect(await ids({ maxAmount: 100_000_000 })).toHaveLength(4);
+    expect(await ids({ maxAmount: 0 })).toEqual([]);
+    expect(await ids({ uncategorized: true, flow: "out" })).toEqual([coffee.id]);
+    expect(await ids({ categoryIds: [category.id], flow: "out" })).toEqual([groceries.id]);
+    if (!coffee.merchantId || !groceries.merchantId) throw new Error("Missing merchant fixture");
+    expect(await ids({ merchantIds: [coffee.merchantId] })).toEqual([coffee.id]);
+    const filters: Parameters<typeof service.listTransactions>[1] = {
+      accountIds: [checking.id, card.id],
+      categoryIds: [category.id],
+      uncategorized: true,
+      merchantIds: [coffee.merchantId, groceries.merchantId],
+      flow: "out",
+      minAmount: 6,
+      maxAmount: 40,
+      review: "all",
+      limit: 1,
+    };
+    expect(await ids({ ...filters, hasNotes: false })).toEqual([coffee.id]);
+    const first = await service.listTransactions(owner.id, filters);
+    expect(first.items).toHaveLength(1);
+    if (!first.nextCursor) throw new Error("Expected another filtered page");
+    const second = await service.listTransactions(owner.id, {
+      ...filters,
+      cursor: first.nextCursor,
+    });
+    expect(second.nextCursor).toBeNull();
+    expect([...first.items, ...second.items].map((row) => row.id).sort()).toEqual(
+      [groceries.id, coffee.id].sort(),
+    );
+    expect((await service.listTransactions(userId, filters)).items).toEqual([]);
+    // Someone else filtering on this owner's account sees none of it.
+    expect(
+      (
+        await service.listTransactions(userId, {
+          accountIds: [checking.id],
+          limit: 50,
+          review: "all",
+        })
+      ).items,
+    ).toEqual([]);
+    await expect(ids({ minAmount: 50, maxAmount: 10 })).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    await database.db.delete(users).where(eq(users.id, owner.id));
+  });
+
   it("creates reusable categories without transactions and isolates owners", async () => {
     const service = createFinanceService({ db: database.db, now: () => now });
     const context = { principal: financePrincipal(userId), requestId: "category-create" };
@@ -2301,7 +2680,13 @@ describe.sequential("finance service", () => {
       context,
     );
     const account = await service.createAccount(
-      { balance: 1500, institution: "Cash", name: "Wallet", provider: "manual" },
+      {
+        balance: 1500,
+        currencyCode: "USD",
+        institution: "Cash",
+        name: "Wallet",
+        provider: "manual",
+      },
       context,
     );
     const shopping = (await service.listCategories(userId)).find(
@@ -2311,13 +2696,334 @@ describe.sequential("finance service", () => {
     return { service, context, agentContext, userId, account, shopping };
   }
 
+  it("keeps correction, reimbursement and category reviews separate across repeated maintenance", async () => {
+    const { userId, service, account } = await manualFinanceFixture("review-evidence");
+    const db = database.db;
+    const reasons = ["amount_changed", "refund_or_reversal", "possible_reimbursement"] as const;
+    const entries = await db
+      .insert(financeTransactions)
+      .values(
+        reasons.map((reason) => ({
+          accountId: account.id,
+          userId,
+          direction: "expense" as const,
+          transactionDate: "2026-07-16",
+          currencyCode: "USD",
+          amount: 1700,
+          merchant: `Store ${reason}`,
+          needsReview: true,
+        })),
+      )
+      .returning();
+    const related = await db
+      .insert(financeReviewCases)
+      .values(
+        entries.map((entry, i) => {
+          const reason = reasons[i];
+          if (!reason) throw new Error("Missing reason");
+          return {
+            transactionId: entry.id,
+            userId,
+            status: i === 0 ? ("deferred" as const) : ("open" as const),
+            reason,
+            rationale: `Original ${reason}`,
+            evidence: { receipt: `source-${i}` },
+          };
+        }),
+      )
+      .returning();
+    for (let i = 0; i < 2; i++)
+      await service.refreshMaintenanceQuestionsForUser(userId, { type: "all_outstanding" });
+    const read = () =>
+      db.select().from(financeReviewCases).where(eq(financeReviewCases.userId, userId));
+    expect(await read()).toEqual(expect.arrayContaining(related));
+    const [entry] = entries;
+    if (!entry) throw new Error("Missing row");
+    await db.insert(financeReviewCases).values([
+      { userId, transactionId: entry.id, reason: "low_confidence", rationale: "Old category" },
+      {
+        userId,
+        transactionId: entry.id,
+        reason: "possible_reimbursement",
+        reasonCode: "reimbursement",
+        rationale: "Paid by another person",
+      },
+    ]);
+    const before = await read();
+    const others = before.filter(
+      (r) => r.reason !== "low_confidence" && r.reason !== "unknown_merchant",
+    );
+    const scope = { type: "all_outstanding" } as const;
+    for (let i = 0; i < 2; i++) {
+      const result = await service.refreshMaintenanceQuestionsForUser(userId, scope);
+      expect(await read()).toEqual(expect.arrayContaining(others));
+      expect(result.total).toBe(before.length);
+    }
+  });
+  it("does not recreate a question resolved by its owner during maintenance", async () => {
+    const { userId, service, account, shopping, context } =
+      await manualFinanceFixture("maintenance-owner");
+    const entry = await service.createTransaction(
+      {
+        accountId: account.id,
+        amount: 27,
+        category: null,
+        categoryConfidence: null,
+        date: "2026-07-19",
+        direction: "expense",
+        merchant: "Mystery Basket",
+        notes: null,
+      },
+      context,
+    );
+    const [review] = await database.db
+      .insert(financeReviewCases)
+      .values({
+        userId,
+        transactionId: entry.id,
+        reason: "low_confidence",
+        rationale: "Old category",
+      })
+      .returning();
+    if (!review) throw new Error("Missing review");
+    let progress = 0;
+    const result = await service.refreshMaintenanceQuestionsForUser(
+      userId,
+      { type: "all_outstanding" },
+      undefined,
+      async () => {
+        if (++progress === 2)
+          await service.resolveReview(
+            review.id,
+            {
+              action: "recategorize",
+              categoryId: shopping.id,
+              expectedTransactionUpdatedAt: entry.updatedAt,
+              learnMerchant: "never",
+              rationale: "I checked the receipt.",
+            },
+            context,
+          );
+      },
+    );
+    expect(progress).toBeGreaterThanOrEqual(2);
+    expect(
+      await database.db
+        .select()
+        .from(financeReviewCases)
+        .where(eq(financeReviewCases.userId, userId)),
+    ).toMatchObject([{ id: review.id, status: "resolved" }]);
+    expect(result).toEqual({ created: 0, total: 0 });
+  });
+  it("collapses confirmed duplicate events but keeps a third independent charge visible", async () => {
+    const { userId, service, account, context } = await manualFinanceFixture("linked-duplicate");
+    const db = database.db;
+    const item = {
+      userId,
+      accountId: account.id,
+      amount: 2000,
+      merchant: "Shop",
+      currencyCode: "USD",
+      transactionDate: "2026-07-16",
+      needsReview: false,
+      direction: "expense" as const,
+    };
+    const ids = (await db.insert(financeTransactions).values([item, item]).returning()).map(
+      (r) => r.id,
+    );
+    const scope = { type: "all_outstanding" } as const;
+    const close = async () =>
+      (
+        await createFinanceStatusService({
+          assistant: {} as never,
+          db,
+          finances: service,
+          goals: {} as never,
+          maintenance: {} as never,
+          now: () => now,
+        }).getFinanceStatus(userId, scope)
+      ).details.closeReadiness.possibleDuplicates;
+    const link = () =>
+      loadFinanceAuthorization({ db, ...context }).then(async (auth) =>
+        service.linkFinanceTransactions(
+          {
+            expectedEdits: await reviewedLegs(db, userId, ids),
+            transactionIds: ids,
+            relationship: "duplicate",
+            rationale: "I confirmed the matching receipts.",
+            idempotencyKey: crypto.randomUUID(),
+          },
+          auth,
+        ),
+      );
+    let progress = 0;
+    // The owner can finish linking after the scanner saw two candidate rows.
+    await service.refreshMaintenanceQuestionsForUser(userId, scope, undefined, async () => {
+      if (++progress === 2) await link();
+    });
+    expect(progress).toBeGreaterThanOrEqual(2);
+    expect(await service.getLedgerHealth(userId)).toMatchObject({
+      possibleDuplicates: 0,
+      unresolvedReviews: 0,
+    });
+    expect(await close()).toBe(0);
+    expect(await service.refreshMaintenanceQuestionsForUser(userId, scope)).toEqual({
+      created: 0,
+      total: 0,
+    });
+    const [relation] = await db
+      .select()
+      .from(financeTransactionRelationships)
+      .where(eq(financeTransactionRelationships.userId, userId));
+    if (!relation) throw new Error("Missing link");
+    await db.transaction(async (tx) => {
+      await retireLedgerEvents(tx, userId, [relation.economicEventId], now, "provider_corrected");
+    });
+    expect(await close()).toBe(1);
+    await link();
+    expect(await close()).toBe(0);
+    const [third] = await db.insert(financeTransactions).values(item).returning();
+    expect(await service.getLedgerHealth(userId)).toMatchObject({ possibleDuplicates: 1 });
+    expect(await close()).toBe(1);
+    await Promise.all([
+      service.refreshMaintenanceQuestionsForUser(userId, scope),
+      service.refreshMaintenanceQuestionsForUser(userId, scope),
+    ]);
+    expect(
+      await db.select().from(financeReviewCases).where(eq(financeReviewCases.userId, userId)),
+    ).toMatchObject([{ transactionId: third?.id, reason: "possible_duplicate" }]);
+  });
+  it("counts the same posted duplicate group in health, close and maintenance across local midnight", async () => {
+    const { userId, service, account } = await manualFinanceFixture("duplicates");
+    const db = database.db;
+    await db
+      .update(users)
+      .set({ planningTimezone: "America/New_York" })
+      .where(eq(users.id, userId));
+    const charge = {
+      accountId: account.id,
+      userId,
+      direction: "expense" as const,
+      transactionDate: "2026-07-16",
+      amount: 1700,
+      merchant: "Corner Deli",
+      currencyCode: "USD",
+    };
+    await db.insert(financeTransactions).values([
+      { ...charge, currencyCode: null },
+      { ...charge, merchant: "CORNER DELI ", transactionDate: "2026-07-17T03:59:00Z" },
+      // Routine repeat merchants never count as duplicates.
+      { ...charge, merchant: "Venmo" },
+      { ...charge, merchant: "VENMO " },
+      { ...charge, merchant: "Cafe #1" },
+      { ...charge, merchant: "Cafe #2" },
+      { ...charge, merchant: "Store" },
+      { ...charge, merchant: "Store", pending: true },
+      { ...charge, merchant: "Trip" },
+      { ...charge, merchant: "Trip", currencyCode: "CAD" },
+    ]);
+    const scope = { type: "all_outstanding" as const };
+    expect(await service.getLedgerHealth(userId)).toMatchObject({ possibleDuplicates: 1 });
+    expect(
+      (
+        await createFinanceStatusService({
+          assistant: {} as never,
+          db,
+          finances: service,
+          goals: {} as never,
+          maintenance: {} as never,
+          now: () => now,
+        }).getFinanceStatus(userId, scope)
+      ).details.closeReadiness.possibleDuplicates,
+    ).toBe(1);
+    for (let pass = 0; pass < 2; pass++)
+      await service.refreshMaintenanceQuestionsForUser(userId, scope);
+    const reviews = await db
+      .select()
+      .from(financeReviewCases)
+      .where(
+        and(
+          eq(financeReviewCases.userId, userId),
+          eq(financeReviewCases.reason, "possible_duplicate"),
+        ),
+      );
+    expect(reviews).toHaveLength(1);
+    expect(
+      (
+        await service.getFinanceTransaction(userId, reviews[0]?.transactionId ?? "")
+      ).data.rawMerchant
+        ?.trim()
+        .toLowerCase(),
+    ).toBe("corner deli");
+  });
+
+  it("keeps EUR and unknown currency on manual entries through save, split and reopen", async () => {
+    const { userId, service, context, shopping } = await manualFinanceFixture("entry-currency");
+    const other = (await service.listCategories(userId)).find((item) => item.slug === "groceries");
+    if (!other) throw new Error("Groceries category missing");
+    for (const currencyCode of ["EUR", null]) {
+      const account = await service.createAccount(
+        {
+          balance: 100,
+          currencyCode,
+          institution: "Travel",
+          name: currencyCode ?? "No currency",
+          provider: "manual",
+        },
+        context,
+      );
+      const saved = await service.createTransaction(
+        {
+          accountId: account.id,
+          amount: 50,
+          category: null,
+          categoryConfidence: null,
+          date: "2026-07-19",
+          direction: "expense",
+          merchant: "Bistro",
+          notes: null,
+        },
+        context,
+      );
+      const identity = { id: saved.id, accountId: account.id, amount: 50, currencyCode };
+      expect(saved).toMatchObject(identity);
+      const updated = await service.setTransactionBreakdown(
+        saved.id,
+        {
+          allocations: [
+            { amount: 20, categoryId: shopping.id, rationale: "Supplies" },
+            { amount: 30, categoryId: other.id, rationale: "Groceries" },
+          ],
+          expectedEditRevision: saved.editRevision,
+          expectedTransactionUpdatedAt: saved.updatedAt,
+          rationale: "Split a receipt.",
+        },
+        context,
+      );
+      expect(updated).toMatchObject(identity);
+      const reopened = (await service.getFinanceTransaction(userId, saved.id)).data;
+      expect(reopened).toMatchObject(identity);
+      const posts = await service.listTransactions(userId, {
+        limit: 10,
+        review: "all",
+        categoryId: shopping.id,
+      });
+      expect(posts.items.find((post) => post.id === saved.id)).toMatchObject({
+        ...identity,
+        matchingCategoryAmount: 20,
+      });
+    }
+  });
+
   it("keeps manual account availability and wealth independent of other scenarios", async () => {
     const { service, context, userId } = await manualFinanceFixture("accounts");
     await expect(service.listMerchants("00000000-0000-4000-8000-000000000000")).resolves.toEqual(
       [],
     );
     expect(service.plaidAvailable()).toBe(false);
-    await expect(service.createPlaidLinkToken(userId)).rejects.toThrow("Plaid is not configured");
+    await expect(service.createPlaidLinkToken(financePrincipal(userId))).rejects.toThrow(
+      "Plaid is not configured",
+    );
     const wealthAccounts = await Promise.all(
       [
         { balance: 250, kind: "debt" as const, name: "Card" },
@@ -2325,7 +3031,7 @@ describe.sequential("finance service", () => {
         { balance: 125, kind: "other" as const, name: "Other asset" },
       ].map((item) =>
         service.createAccount(
-          { ...item, institution: "Wealth fixture", provider: "manual" },
+          { ...item, currencyCode: "USD", institution: "Wealth fixture", provider: "manual" },
           context,
         ),
       ),
@@ -2516,7 +3222,7 @@ describe.sequential("finance service", () => {
       readOnlyProposals.items.find((item) => item.transaction.id === readOnlyCandidate.id),
     ).toMatchObject({
       transaction: {
-        merchant: "Sq Read Only",
+        merchant: "Sq Read Only 8821",
         rawMerchant: "SQ *READ ONLY 8821",
       },
     });
@@ -2670,6 +3376,17 @@ describe.sequential("finance service", () => {
         context,
       ),
     ).rejects.toThrow("Only a possible-transfer review can be confirmed as a transfer");
+    const [sibling] = await database.db
+      .insert(financeReviewCases)
+      .values({
+        reason: "possible_duplicate",
+        reasonCode: "possible_duplicate",
+        status: "open",
+        transactionId: lowConfidenceCandidate.id,
+        userId,
+      })
+      .returning();
+    if (!sibling) throw Error("Missing duplicate review");
     await service.resolveReview(
       lowConfidenceReview.id,
       {
@@ -2681,6 +3398,13 @@ describe.sequential("finance service", () => {
       },
       context,
     );
+    const pending = await service.listReviewQueue(userId);
+    expect(pending.some((row) => row.id === lowConfidenceReview.id)).toBe(false);
+    expect(pending.find((row) => row.id === sibling.id)).toMatchObject({
+      reason: "possible_duplicate",
+      status: "open",
+      transaction: { id: lowConfidenceCandidate.id, needsReview: true, categoryId: shopping.id },
+    });
   });
 
   it("fences concurrent category evidence and reviewed mutations with paginated reads", async () => {
@@ -3421,6 +4145,645 @@ describe.sequential("finance service", () => {
     ).resolves.toEqual([{ updatedAt: synced.updatedAt }]);
   });
 
+  it.each([
+    ["", "", "anonymous"],
+    ["old-ref", "old-ref", "identified"],
+    ["", "new-ref", "newly identified"],
+    ["old-ref", "", "ID removed"],
+  ] as const)("holds a legacy date-only import across a month boundary (%s → %s, %s)", async (oldId, newId, _case) => {
+    const { service, context, userId } = await manualFinanceFixture("legacy-zone");
+    await database.db
+      .update(users)
+      .set({ planningTimezone: "America/New_York" })
+      .where(eq(users.id, userId));
+    const wallet = await service.createAccount(
+      {
+        balance: null,
+        currencyCode: "USD",
+        name: "Imported payments",
+        institution: "Zelle",
+        provider: "zelle",
+      },
+      context,
+    );
+    // The pre-migration importer stored the literal day, no transaction currency,
+    // and the source ID or a digest built from the signed amount and file index.
+    // The new export omits the first row, so index-based matching alone fails.
+    const createdAt = new Date("2026-12-03T10:00:00Z");
+    const providerTransactionId = createHash("sha256")
+      .update(`zelle:${oldId || "2026-12-01:Cloud:20:1"}`)
+      .digest("hex");
+    await database.db.insert(financeTransactions).values({
+      userId,
+      accountId: wallet.id,
+      providerTransactionId,
+      createdAt,
+      transactionDate: "2026-12-01",
+      merchant: "Cloud",
+      amount: 2000,
+      direction: "expense",
+    });
+    const input = {
+      provider: "zelle" as const,
+      accountId: wallet.id,
+      csv: `Date,Name,Amount,Transaction ID\n2026-12-01T04:59:00Z,Cloud,20,${newId}`,
+    };
+    if (oldId && newId)
+      await expect(
+        service.previewCsv(userId, { ...input, csv: input.csv.replace(oldId, "different") }),
+      ).resolves.toMatchObject({ importable: 0, ambiguous: 1 });
+    await database.db.insert(auditEvents).values({
+      userId,
+      createdAt,
+      entityId: wallet.id,
+      entityType: "finance_account",
+      action: "finance.csv_imported",
+      actorType: "user",
+      actorId: userId,
+      requestId: crypto.randomUUID(),
+      after: { imported: 1, skipped: 1, provider: "zelle" },
+    });
+    const preview = await service.previewCsv(userId, input);
+    expect(preview).toMatchObject({ importable: 0, duplicates: 0, ambiguous: 1 });
+    await expect(
+      service.importCsv({ ...input, previewRevision: preview.revision }, context),
+    ).resolves.toMatchObject({ imported: 0, ambiguous: 1 });
+    if (oldId && newId) {
+      // A matching ID cannot excuse different amounts or unrelated dates.
+      for (const csv of [input.csv.replace(",20,", ",21,"), input.csv.replace("12-01", "12-10")])
+        await expect(service.previewCsv(userId, { ...input, csv })).rejects.toMatchObject({
+          code: "conflict",
+        });
+      await expect(
+        service.previewCsv(userId, { ...input, csv: input.csv.replace(oldId, "different") }),
+      ).resolves.toMatchObject({ importable: 1, ambiguous: 0 });
+    }
+    expect(
+      await database.db
+        .select()
+        .from(financeTransactions)
+        .where(eq(financeTransactions.accountId, wallet.id)),
+    ).toMatchObject([{ transactionDate: "2026-12-01", providerTransactionId }]);
+  });
+
+  it.each([
+    ["", "", true],
+    ["stable", "stable", true],
+    ["", "stable", false],
+    ["stable", "", false],
+  ] as const)("retains precise CSV instants and one posting across owner-zone changes (%s → %s)", async (first, second, identified) => {
+    const { service, context, userId } = await manualFinanceFixture("changed-zone");
+    const zone = (planningTimezone: string) =>
+      database.db.update(users).set({ planningTimezone }).where(eq(users.id, userId));
+    await zone("America/New_York");
+    const wallet = await service.createAccount(
+      {
+        balance: null,
+        currencyCode: "USD",
+        name: "Imported payments",
+        institution: "Zelle",
+        provider: "zelle",
+      },
+      context,
+    );
+    const input = (id: string, when = "2026-12-01T04:59:00.123Z") => ({
+      provider: "zelle" as const,
+      accountId: wallet.id,
+      csv: `Date,Name,Amount,Transaction ID\n${when},Cloud,20,${id}`,
+    });
+    await service.importCsv(input(first), context);
+    const stale = await service.previewCsv(userId, input(second));
+    await zone("Europe/London");
+    await expect(
+      service.importCsv({ ...input(second), previewRevision: stale.revision }, context),
+    ).rejects.toMatchObject({ code: "conflict" });
+    const equivalent = input(second, "2026-11-30T23:59:00.123-05:00");
+    const summary = await service.previewCsv(userId, equivalent);
+    expect(summary).toMatchObject({
+      importable: 0,
+      duplicates: identified ? 1 : 0,
+      ambiguous: identified ? 0 : 1,
+    });
+    await expect(
+      service.importCsv({ ...equivalent, previewRevision: summary.revision }, context),
+    ).resolves.toMatchObject({ imported: 0 });
+    const ledger = () =>
+      database.db
+        .select()
+        .from(financeTransactions)
+        .where(eq(financeTransactions.accountId, wallet.id));
+    expect(await ledger()).toMatchObject([{ transactionDate: "2026-12-01T04:59:00.123Z" }]);
+    if (first && second)
+      await expect(
+        service.previewCsv(userId, input(second, "2026-12-01T05:01Z")),
+      ).rejects.toMatchObject({ code: "conflict" });
+    // A separate instant that originally landed the following day remains distinct.
+    await expect(service.importCsv(input("", "2026-12-01T05:01Z"), context)).resolves.toMatchObject(
+      { imported: 1 },
+    );
+    await zone("America/New_York");
+    await expect(service.previewCsv(userId, input(first))).resolves.toMatchObject({
+      duplicates: 1,
+      importable: 0,
+    });
+    expect(await ledger()).toHaveLength(2);
+  });
+
+  it("matches exact calendar rows before considering legacy alternate days, regardless of file order", async () => {
+    const { service, context, userId } = await manualFinanceFixture("separate-dates");
+    await database.db
+      .update(users)
+      .set({ planningTimezone: "America/New_York" })
+      .where(eq(users.id, userId));
+    const wallet = await service.createAccount(
+      {
+        balance: null,
+        currencyCode: "USD",
+        name: "Imported payments",
+        institution: "Zelle",
+        provider: "zelle",
+      },
+      context,
+    );
+    const input = (...dates: string[]) => ({
+      accountId: wallet.id,
+      provider: "zelle" as const,
+      csv: ["Date,Name,Amount", ...dates.map((date) => `${date},Cloud,20`)].join("\n"),
+    });
+    const instant = "2026-12-01T04:59:00Z",
+      plain = "2026-12-01";
+    await service.importCsv(input(plain), context);
+    await expect(service.previewCsv(userId, input(instant))).resolves.toMatchObject({
+      importable: 1,
+      ambiguous: 0,
+    });
+    for (const dates of [
+      [instant, plain],
+      [plain, instant],
+    ])
+      await expect(service.previewCsv(userId, input(...dates))).resolves.toMatchObject({
+        importable: 1,
+        duplicates: 1,
+        ambiguous: 0,
+      });
+  });
+  it("holds a legacy Venmo posting even when the old parser used the sender and opposite direction", async () => {
+    const { service, context, userId } = await manualFinanceFixture("legacy-signed");
+    await database.db
+      .update(users)
+      .set({ planningTimezone: "America/New_York" })
+      .where(eq(users.id, userId));
+    const wallet = await service.createAccount(
+      {
+        balance: null,
+        currencyCode: "USD",
+        name: "Outgoing payments",
+        institution: "Venmo",
+        provider: "venmo",
+      },
+      context,
+    );
+    await database.db.insert(financeTransactions).values(
+      [20, 30].map((amount, index) => ({
+        userId,
+        accountId: wallet.id,
+        providerTransactionId: createHash("sha256")
+          .update(`venmo:2026-12-01:Sender:-${amount}:${index}`)
+          .digest("hex"),
+        transactionDate: "2026-12-01",
+        merchant: "Sender",
+        amount: amount * 100,
+        direction: "income" as const,
+      })),
+    );
+    const payment = (amount: number, id = "") =>
+      `2026-12-01T04:59Z,Sender,Recipient,Payment,${amount},${id}`;
+    const input = (...rows: string[]) => ({
+      accountId: wallet.id,
+      provider: "venmo" as const,
+      csv: ["Datetime,From,To,Type,Amount (total),ID", ...rows].join("\n"),
+    });
+    for (const rows of [
+      [payment(-20), payment(-30)],
+      [payment(-30), payment(-20)],
+      [payment(-30)],
+      [payment(-30, "newly-identified")],
+      [payment(-30).replace("T04:59Z", "")],
+      [payment(-30, "thirty").replace("T04:59Z", ""), payment(-20).replace("T04:59Z", "")],
+      [payment(-30, "thirty"), payment(-20, "twenty")],
+    ]) {
+      const statement = input(...rows);
+      const preview = await service.previewCsv(userId, statement);
+      expect(preview).toMatchObject({ importable: 0, ambiguous: rows.length });
+      await expect(
+        service.importCsv({ ...statement, previewRevision: preview.revision }, context),
+      ).resolves.toMatchObject({ imported: 0, ambiguous: rows.length });
+    }
+    // Only one ambiguous posting can be consumed by each historical entry.
+    await expect(
+      service.previewCsv(userId, input(payment(-30), payment(-30))),
+    ).resolves.toMatchObject({ importable: 1, ambiguous: 1 });
+    for (const distinct of [
+      payment(-31),
+      payment(30),
+      payment(30).replace("T04:59Z", ""),
+      payment(-30).replace("Sender", "Another sender"),
+      payment(-30).replace("12-01", "12-02"),
+    ])
+      await expect(service.previewCsv(userId, input(distinct))).resolves.toMatchObject({
+        importable: 1,
+        ambiguous: 0,
+      });
+  });
+  it("recognizes current stable Venmo payments without a currency when an export drops IDs", async () => {
+    const { service, context, userId } = await manualFinanceFixture("missing-currency");
+    const wallet = await service.createAccount(
+      {
+        balance: null,
+        currencyCode: null,
+        name: "Wallet",
+        institution: "Venmo",
+        provider: "venmo",
+      },
+      context,
+    );
+    const input = {
+      accountId: wallet.id,
+      provider: "venmo" as const,
+      csv: "Datetime,From,To,Type,Amount (total),ID\n2026-12-01,Sender,Recipient,Payment,-30,stable",
+    };
+    await service.importCsv(input, context);
+    await expect(
+      service.previewCsv(userId, { ...input, csv: input.csv.replace("stable", "") }),
+    ).resolves.toMatchObject({ ambiguous: 1, importable: 0 });
+    await expect(service.previewCsv(userId, input)).resolves.toMatchObject({
+      duplicates: 1,
+      importable: 0,
+    });
+    await expect(
+      service.previewCsv(userId, { ...input, csv: input.csv.replace("stable", "new") }),
+    ).resolves.toMatchObject({ ambiguous: 0, importable: 1 });
+  });
+  it("reuses anonymous rows when another export supplies a UTC timestamp for the same posting", async () => {
+    const { service, context, userId } = await manualFinanceFixture("incoming-utc");
+    await database.db
+      .update(users)
+      .set({ planningTimezone: "America/New_York" })
+      .where(eq(users.id, userId));
+    const wallet = await service.createAccount(
+      {
+        balance: null,
+        currencyCode: "USD",
+        name: "Venmo transfers",
+        institution: "Venmo",
+        provider: "venmo",
+      },
+      context,
+    );
+    const input = {
+      accountId: wallet.id,
+      provider: "venmo" as const,
+      csv: "Date,Type,Amount (total),ID\n2026-11-30,Standard Transfer,-20,",
+    };
+    await service.importCsv(input, context);
+    const utc = { ...input, csv: input.csv.replace("2026-11-30", "2026-12-01T04:59:00Z") };
+    const summary = await service.previewCsv(userId, utc);
+    expect(summary).toMatchObject({ duplicates: 1, importable: 0, ambiguous: 0 });
+    await expect(
+      service.importCsv({ ...utc, previewRevision: summary.revision }, context),
+    ).resolves.toMatchObject({ imported: 0, skipped: 1 });
+    const midnight = { ...utc, csv: utc.csv.replace("04:59", "05:00") };
+    await expect(service.importCsv(midnight, context)).resolves.toMatchObject({
+      imported: 1,
+      skipped: 0,
+    });
+    expect(
+      (
+        await database.db
+          .select()
+          .from(financeTransactions)
+          .where(eq(financeTransactions.accountId, wallet.id))
+      )
+        .map((row) => row.transactionDate)
+        .sort(),
+    ).toEqual(["2026-11-30", "2026-12-01T05:00:00.000Z"]);
+  });
+  it("matches timestamped imports by the owner's posting day across a UTC month boundary", async () => {
+    const { service, context, userId } = await manualFinanceFixture("import-calendar");
+    await database.db
+      .update(users)
+      .set({ planningTimezone: "America/New_York" })
+      .where(eq(users.id, userId));
+    const wallet = await service.createAccount(
+      {
+        balance: null,
+        currencyCode: "USD",
+        name: "Signed export",
+        institution: "Venmo",
+        provider: "venmo",
+      },
+      context,
+    );
+    const input = {
+      accountId: wallet.id,
+      provider: "venmo" as const,
+      csv: "Date,Type,Amount (total),ID\n2026-11-30,Standard Transfer,-20,payout",
+    };
+    await expect(
+      service.previewCsv(userId, { ...input, accountId: crypto.randomUUID() }),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await service.importCsv(input, context);
+    const stored = () =>
+      database.db
+        .select()
+        .from(financeTransactions)
+        .where(eq(financeTransactions.accountId, wallet.id));
+    const [saved] = await stored();
+    if (!saved) throw new Error("Missing imported transfer");
+    const posted = "2026-12-01T04:59:00Z";
+    await database.db
+      .update(financeTransactions)
+      .set({ transactionDate: posted, currencyCode: null })
+      .where(eq(financeTransactions.id, saved.id));
+    const summary = await service.previewCsv(userId, input);
+    expect(summary).toMatchObject({ duplicates: 1, importable: 0, ambiguous: 0 });
+    await expect(
+      service.importCsv({ ...input, previewRevision: summary.revision }, context),
+    ).resolves.toMatchObject({ imported: 0, skipped: 1 });
+    const timestamped = { ...input, csv: input.csv.replace("2026-11-30", posted) };
+    const duplicate = await service.previewCsv(userId, timestamped);
+    expect(duplicate).toMatchObject({ duplicates: 1, importable: 0 });
+    await expect(
+      service.importCsv({ ...timestamped, previewRevision: duplicate.revision }, context),
+    ).resolves.toMatchObject({ imported: 0, skipped: 1 });
+    const anonymous = { ...input, csv: input.csv.replace("payout", "") };
+    await expect(service.previewCsv(userId, anonymous)).resolves.toMatchObject({
+      ambiguous: 1,
+      importable: 0,
+    });
+    await expect(
+      service.previewCsv(userId, { ...anonymous, csv: anonymous.csv.replace("11-30", "12-01") }),
+    ).resolves.toMatchObject({ ambiguous: 0, importable: 1 });
+    expect(await stored()).toMatchObject([{ id: saved.id, transactionDate: posted }]);
+    await database.db
+      .update(financeTransactions)
+      .set({ transactionDate: "2026-12-01T05:00:00Z" })
+      .where(eq(financeTransactions.id, saved.id));
+    await expect(service.previewCsv(userId, anonymous)).resolves.toMatchObject({
+      ambiguous: 0,
+      importable: 1,
+    });
+    await expect(
+      service.importCsv({ ...input, previewRevision: summary.revision }, context),
+    ).rejects.toMatchObject({ code: "conflict" });
+  });
+  it.each([
+    ["", "new-id"],
+    ["old-id", ""],
+    ["", ""],
+  ])("holds a CSV overlap after a note changes (%s to %s)", async (initial, incoming) => {
+    const { service, context, userId } = await manualFinanceFixture("csv-edit");
+    const wallet = await service.createAccount(
+      {
+        balance: null,
+        currencyCode: "USD",
+        name: "Wallet",
+        institution: "Venmo",
+        provider: "venmo",
+      },
+      context,
+    );
+    const input = (...rows: string[]) => ({
+      accountId: wallet.id,
+      provider: "venmo" as const,
+      csv: [
+        "Date,Type,Amount (total),Name,Note,ID",
+        ...rows.map((row) => "2026-07-01,Payment,-20,Shop," + row),
+      ].join("\n"),
+    });
+    await service.importCsv(input("Lunch," + initial), context);
+    await database.db
+      .update(financeTransactions)
+      .set({ notes: "Work lunch" })
+      .where(eq(financeTransactions.accountId, wallet.id));
+    for (const note of ["Lunch", "Edited", ""]) {
+      const next = input(note + "," + incoming);
+      const preview = await service.previewCsv(userId, next);
+      expect(preview).toMatchObject({ importable: 0, ambiguous: 1 });
+      await expect(
+        service.importCsv({ ...next, previewRevision: preview.revision }, context),
+      ).resolves.toMatchObject({ imported: 0, ambiguous: 1 });
+    }
+    const repeated = input("Lunch," + incoming, "Second meal," + (incoming ? "second-id" : ""));
+    await expect(service.previewCsv(userId, repeated)).resolves.toMatchObject({
+      importable: 1,
+      ambiguous: 1,
+    });
+    const saved = await database.db
+      .select()
+      .from(financeTransactions)
+      .where(eq(financeTransactions.accountId, wallet.id));
+    expect(saved).toMatchObject([{ notes: "Work lunch" }]);
+  });
+  it("holds an unlabelled signed digest even when the user edited its note and the account has no currency", async () => {
+    const { service, userId, context } = await manualFinanceFixture("csv-legacy-note");
+    const wallet = await service.createAccount(
+      {
+        name: "Old wallet",
+        balance: null,
+        currencyCode: null,
+        institution: "Venmo",
+        provider: "venmo",
+      },
+      context,
+    );
+    const key = JSON.stringify(["2026-07-01", "expense", 2000, null, "Shop", "Lunch"]);
+    await database.db.insert(financeTransactions).values({
+      accountId: wallet.id,
+      userId,
+      transactionDate: "2026-07-01",
+      merchant: "Shop",
+      notes: "Edited",
+      amount: 2000,
+      direction: "expense",
+      currencyCode: null,
+      providerTransactionId: createHash("sha256")
+        .update(`venmo:anonymous:fallback:${key}:1`)
+        .digest("hex"),
+    });
+    const input = {
+      accountId: wallet.id,
+      provider: "venmo" as const,
+      csv: "Date,Type,Amount (total),Name,Note,ID\n2026-07-01,Payment,-20,Shop,Lunch,new-ref",
+    };
+    await expect(service.previewCsv(userId, input)).resolves.toMatchObject({
+      importable: 0,
+      ambiguous: 1,
+    });
+  });
+  it.each([
+    "2026-07-01",
+    "2026-07-01T16:00Z",
+  ])("reconciles opposite signed anonymous transfers by source direction on %s", async (date) => {
+    const { service, context, userId } = await manualFinanceFixture("transfer-sign");
+    const wallet = await service.createAccount(
+      {
+        balance: null,
+        currencyCode: "USD",
+        name: "Wallet",
+        institution: "Venmo",
+        provider: "venmo",
+      },
+      context,
+    );
+    const input = (...amounts: string[]) => ({
+      accountId: wallet.id,
+      provider: "venmo" as const,
+      csv: [
+        "Date,Type,Amount (total),Name",
+        ...amounts.map((amount) => date + ",Standard Transfer," + amount + ",Bank"),
+      ].join("\n"),
+    });
+    await service.importCsv(input("-20"), context);
+    await expect(service.previewCsv(userId, input("20"))).resolves.toMatchObject({
+      importable: 1,
+      duplicates: 0,
+      ambiguous: 0,
+    });
+    await service.importCsv(input("20"), context);
+    for (const amounts of [["20", "-20"], ["-20", "20"], ["20"], ["-20"]]) {
+      const next = input(...amounts);
+      const preview = await service.previewCsv(userId, next);
+      expect(preview).toMatchObject({ importable: 0, duplicates: amounts.length, ambiguous: 0 });
+      await expect(
+        service.importCsv({ ...next, previewRevision: preview.revision }, context),
+      ).resolves.toMatchObject({ imported: 0, skipped: amounts.length });
+    }
+    const prior = await database.db
+      .select()
+      .from(financeTransactions)
+      .where(eq(financeTransactions.accountId, wallet.id));
+    expect(prior).toHaveLength(2);
+    // Prior clients generated one unsigned ordinal sequence for both signs.
+    for (const [i, entry] of prior.entries()) {
+      const oldIdentity = JSON.stringify([date, "transfer", 2000, "USD", "Bank", null]);
+      const hash = createHash("sha256")
+        .update("venmo:anonymous:fallback:" + oldIdentity + ":" + (i + 1))
+        .digest("hex");
+      await database.db
+        .update(financeTransactions)
+        .set({ providerTransactionId: "anonymous:" + hash })
+        .where(eq(financeTransactions.id, entry.id));
+    }
+    await expect(service.previewCsv(userId, input("20", "-20"))).resolves.toMatchObject({
+      importable: 0,
+      ambiguous: 2,
+    });
+    await expect(service.previewCsv(userId, input("20", "20"))).resolves.toMatchObject({
+      importable: 1,
+      ambiguous: 1,
+    });
+  });
+  it("holds anonymous transfer repairs, including legacy digests, apart from unrelated manual entries", async () => {
+    const { service, context, userId } = await manualFinanceFixture("legacy-transfer");
+    const wallet = await service.createAccount(
+      {
+        balance: null,
+        currencyCode: "USD",
+        name: "Signed export",
+        institution: "Venmo",
+        provider: "venmo",
+      },
+      context,
+    );
+    const input = {
+      accountId: wallet.id,
+      provider: "venmo" as const,
+      csv: "Date,Type,Amount (total),ID\n2026-07-01,Standard Transfer,-20,",
+    };
+    await expect(
+      service.previewCsv(userId, { ...input, csv: "Date,Amount,Status\n2026-07-01,10,Cancelled" }),
+    ).resolves.toMatchObject({ importable: 0, unsupported: 1 });
+    await service.importCsv(input, context);
+    const [saved] = await database.db
+      .select()
+      .from(financeTransactions)
+      .where(eq(financeTransactions.accountId, wallet.id));
+    if (!saved) throw new Error("Missing anonymous transfer");
+    await database.db
+      .update(financeTransactions)
+      .set({ providerDirection: null })
+      .where(eq(financeTransactions.id, saved.id));
+    await database.db.insert(financeTransactions).values({
+      userId,
+      accountId: wallet.id,
+      transactionDate: "2026-07-01",
+      merchant: "Manual",
+      amount: 100,
+      direction: "expense",
+    });
+    await expect(service.previewCsv(userId, input)).resolves.toMatchObject({
+      ambiguous: 1,
+      duplicates: 0,
+      importable: 0,
+    });
+    const identity = JSON.stringify(["2026-07-01", "transfer", 2000, "USD", saved.merchant, null]);
+    const legacy = createHash("sha256")
+      .update("venmo:anonymous:fallback:" + identity + ":1")
+      .digest("hex");
+    await database.db
+      .update(financeTransactions)
+      .set({ providerTransactionId: legacy })
+      .where(eq(financeTransactions.id, saved.id));
+    await expect(
+      service.previewCsv(userId, { ...input, csv: input.csv + "new-id" }),
+    ).resolves.toMatchObject({ ambiguous: 1, importable: 0 });
+  });
+  it("repairs only the reviewed direction of identified signed transfers", async () => {
+    const { service, context, userId } = await manualFinanceFixture("signed-transfers");
+    const wallet = await service.createAccount(
+      {
+        balance: null,
+        currencyCode: "USD",
+        name: "Signed export",
+        institution: "Venmo",
+        provider: "venmo",
+      },
+      context,
+    );
+    const signedInput = {
+      accountId: wallet.id,
+      provider: "venmo" as const,
+      csv: "Date,Type,Amount (total),ID\n2026-07-01,Standard Transfer,-20,transfer-1",
+    };
+    await expect(service.importCsv(signedInput, context)).resolves.toMatchObject({ imported: 1 });
+    const [signed] = await database.db
+      .select()
+      .from(financeTransactions)
+      .where(eq(financeTransactions.accountId, wallet.id));
+    expect(signed).toMatchObject({ direction: "transfer", providerDirection: "expense" });
+    await expect(
+      service.previewCsv(userId, { ...signedInput, csv: signedInput.csv.replace("-20", "20") }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    await database.db
+      .update(financeTransactions)
+      .set({ providerDirection: null })
+      .where(eq(financeTransactions.accountId, wallet.id));
+    const repair = await service.previewCsv(userId, signedInput);
+    expect(repair).toMatchObject({ importable: 0, directionRepairs: 1 });
+    await expect(service.importCsv(signedInput, context)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    await expect(
+      service.importCsv({ ...signedInput, previewRevision: repair.revision }, context),
+    ).resolves.toMatchObject({ imported: 0, directionRepairs: 1 });
+    expect(
+      await database.db
+        .select()
+        .from(financeTransactions)
+        .where(eq(financeTransactions.accountId, wallet.id)),
+    ).toMatchObject([{ id: signed?.id, providerDirection: "expense" }]);
+  });
   it("preserves the manual ledger through learning, import, budgets and guidance-fenced deletion", async () => {
     const { service, context, userId, account, shopping } = await manualFinanceFixture("ledger");
     const review = await service.createTransaction(
@@ -3509,9 +4872,19 @@ describe.sequential("finance service", () => {
       );
       await service.reconcileTransfers(userId);
     }
+    const change = {
+      operation: "create" as const,
+      merchant: review.rawMerchant ?? review.merchant,
+      category: "Shopping",
+    };
+    const rulePreview = await service.previewFinanceRule(userId, change);
+    expect(rulePreview).toMatchObject({ prior: null, category: "Shopping" });
+    await expect(
+      service.updateTransaction(review.id, { category: "Shopping", learnMerchant: true }, context),
+    ).rejects.toThrow("Preview the current merchant rule");
     await service.updateTransaction(
       review.id,
-      { category: "Shopping", learnMerchant: true },
+      { category: "Shopping", learnMerchant: true, rulePreviewRevision: rulePreview.revision },
       context,
     );
     await expect(
@@ -3554,7 +4927,17 @@ describe.sequential("finance service", () => {
         },
         context,
       ),
-    ).resolves.toMatchObject({ category: null, needsReview: true });
+    ).resolves.toMatchObject({ category: "Shopping", needsReview: false });
+    expect(await service.previewFinanceRule(userId, change)).toMatchObject({
+      prior: { category: "Shopping" },
+    });
+    await expect(
+      service.updateTransaction(
+        review.id,
+        { category: "Shopping", learnMerchant: true, rulePreviewRevision: rulePreview.revision },
+        context,
+      ),
+    ).rejects.toThrow("Preview the current merchant rule");
     await expect(
       service.updateTransaction(review.id, { category: "Personal", learnMerchant: false }, context),
     ).resolves.toMatchObject({ category: "Personal", needsReview: false });
@@ -3594,10 +4977,21 @@ describe.sequential("finance service", () => {
       ),
     ).resolves.toMatchObject({ category: "Shopping", categoryConfidence: 0.5, needsReview: true });
     const imported = await service.createAccount(
-      { balance: null, institution: "PayPal", name: "PayPal export", provider: "paypal" },
+      {
+        balance: null,
+        currencyCode: "USD",
+        institution: "PayPal",
+        name: "PayPal export",
+        provider: "paypal",
+      },
       context,
     );
-    expect(imported).toMatchObject({ balance: null, status: "needs_reauth" });
+    expect(imported).toMatchObject({
+      balance: null,
+      status: "manual",
+      lastSyncedAt: null,
+      synchronization: { state: "stale", recovery: null },
+    });
     await expect(
       service.importCsv(
         {
@@ -3637,7 +5031,62 @@ describe.sequential("finance service", () => {
         },
         context,
       ),
-    ).rejects.toThrow("Invalid transaction date");
+    ).rejects.toThrow("date that cannot be read");
+    const header = "Date,Name,Amount,Status,Currency";
+    const same = "2026-02-15,Same shop,12,Completed,USD";
+    const other = "2026-02-14,Other,10,Completed,USD";
+    const exportInput = {
+      provider: "paypal" as const,
+      accountId: imported.id,
+      csv: [header, same, other, same, "2026-02-15,Ignored,3,Cancelled,EUR"].join("\n"),
+    };
+    const summary = await service.previewCsv(userId, exportInput);
+    expect(summary).toMatchObject({ importable: 3, unsupported: 1 });
+    await expect(
+      service.importCsv({ ...exportInput, previewRevision: summary.revision }, context),
+    ).resolves.toMatchObject({ imported: 3, skipped: 1, unsupported: 1 });
+    await expect(
+      service.importCsv({ ...exportInput, previewRevision: summary.revision }, context),
+    ).rejects.toThrow("Preview the export again");
+    await expect(
+      service.importCsv(
+        { ...exportInput, csv: [header, other, same, same, same].join("\n") },
+        context,
+      ),
+    ).resolves.toMatchObject({ imported: 1, skipped: 3 });
+    const overlap = (...ids: string[]) => ({
+      ...exportInput,
+      csv: [
+        `${header},Transaction ID`,
+        ...ids.map((id) => `2026-01-19,Bookshop,20,Completed,USD,${id}`),
+      ].join("\n"),
+    });
+    await expect(service.importCsv(overlap(""), context)).resolves.toMatchObject({ imported: 1 });
+    await expect(service.previewCsv(userId, overlap("new-id"))).resolves.toMatchObject({
+      importable: 0,
+      ambiguous: 1,
+    });
+    await expect(service.importCsv(overlap("new-id"), context)).resolves.toMatchObject({
+      imported: 0,
+      ambiguous: 1,
+    });
+    await expect(service.importCsv(overlap("new-id", "second-id"), context)).resolves.toMatchObject(
+      { imported: 1, ambiguous: 1 },
+    );
+    await expect(service.importCsv(overlap("second-id", "new-id"), context)).resolves.toMatchObject(
+      { imported: 0, ambiguous: 1 },
+    );
+    const stable = (...ids: string[]) => ({
+      ...exportInput,
+      csv: overlap(...ids).csv.replaceAll("Bookshop", "Bookshop 2"),
+    });
+    await expect(service.importCsv(stable("other-id", "last-id"), context)).resolves.toMatchObject({
+      imported: 2,
+    });
+    await expect(service.importCsv(stable(""), context)).resolves.toMatchObject({
+      imported: 0,
+      ambiguous: 1,
+    });
     await expect(
       service.updateTransaction("00000000-0000-4000-8000-000000000000", { notes: "Nope" }, context),
     ).rejects.toThrow("transaction was not found");
@@ -3647,7 +5096,7 @@ describe.sequential("finance service", () => {
       context,
     );
     const overview = await service.listOverview(userId);
-    expect(overview).toMatchObject({ reviewCount: 3, spendingThisMonth: 97.75 });
+    expect(overview).toMatchObject({ reviewCount: 2, spendingThisMonth: 97.75 });
     expect(overview.budgets).toHaveLength(1);
     await expect(service.listOverview(userId, "2026-06")).resolves.toMatchObject({
       budgets: [],
@@ -3750,7 +5199,9 @@ describe.sequential("finance service", () => {
     const exchangePublicToken = vi
       .fn()
       .mockResolvedValue({ accessToken: "existing-access", itemId: "existing-item" });
-    const createLinkToken = vi.fn().mockResolvedValue("update-link");
+    const createLinkToken = vi.fn(async (input: { accessToken?: string }) =>
+      input.accessToken ? "update-link" : crypto.randomUUID(),
+    );
     const getItem = vi.fn().mockResolvedValue({ itemId: "existing-item" });
     const getAccounts = vi.fn().mockResolvedValue([
       {
@@ -3762,6 +5213,7 @@ describe.sequential("finance service", () => {
       },
     ]);
     const plaid = {
+      getHostedLinkResult: directResults,
       createLinkToken,
       validateCredentials: async () => undefined,
       exchangePublicToken,
@@ -3784,7 +5236,11 @@ describe.sequential("finance service", () => {
     });
     const context = { principal: financePrincipal(userId), requestId: "update-mode" };
     const [account] = await service.exchangePlaidToken(
-      { publicToken: "initial-token", institution: "Fixture" },
+      {
+        intentId: await directIntent(context.principal, "initial-token"),
+        publicToken: "initial-token",
+        institution: "Fixture",
+      },
       context,
     );
     if (!account) throw new Error("Reconnect fixture missing.");
@@ -3801,22 +5257,30 @@ describe.sequential("finance service", () => {
       .update(financeAccounts)
       .set({
         syncCursor: "preserved-account-cursor",
+        syncErrorCode: "plaid_account_missing_from_item",
+        syncError: "Missing account",
+        syncErrorCategory: "authorization",
+        syncFailureCount: 1,
+        syncRecovery: "reconnect",
+        syncState: "blocked",
         name: "My renamed checking",
         status: "needs_reauth",
         nextSyncAt: null,
       })
       .where(eq(financeAccounts.id, account.id));
-    await expect(service.createPlaidLinkToken(userId, account.id)).resolves.toBe("update-link");
+    await expect(
+      service.createPlaidLinkToken(financePrincipal(userId), account.id),
+    ).resolves.toEqual({ linkToken: "update-link", intentId: null });
     expect(createLinkToken).toHaveBeenCalledWith(
       expect.objectContaining({ accessToken: "existing-access" }),
     );
     // Without the iPhone redirect setting, naming the iPhone app changes nothing in the request.
     const unset = createLinkToken.mock.calls.at(-1)?.[0];
-    await service.createPlaidLinkToken(userId, account.id, "ios");
+    await service.createPlaidLinkToken(financePrincipal(userId), account.id, "ios");
     expect(createLinkToken.mock.calls.at(-1)?.[0]).toEqual(unset);
-    await service.createPlaidLinkToken(userId);
+    await service.createPlaidLinkToken(financePrincipal(userId));
     const unsetConnect = createLinkToken.mock.calls.at(-1)?.[0];
-    await service.createPlaidLinkToken(userId, undefined, "ios");
+    await service.createPlaidLinkToken(financePrincipal(userId), undefined, "ios");
     expect(createLinkToken.mock.calls.at(-1)?.[0]).toEqual(unsetConnect);
     expect(unset).not.toHaveProperty("redirectUri");
     expect(unsetConnect).not.toHaveProperty("redirectUri");
@@ -3829,16 +5293,16 @@ describe.sequential("finance service", () => {
       plaid,
       plaidIosRedirectUri: redirectUri,
     });
-    await configured.createPlaidLinkToken(userId, account.id);
+    await configured.createPlaidLinkToken(financePrincipal(userId), account.id);
     expect(createLinkToken.mock.calls.at(-1)?.[0]).toEqual(unset);
-    await configured.createPlaidLinkToken(userId);
+    await configured.createPlaidLinkToken(financePrincipal(userId));
     expect(createLinkToken.mock.calls.at(-1)?.[0]).toEqual(unsetConnect);
-    await configured.createPlaidLinkToken(userId, account.id, "ios");
+    await configured.createPlaidLinkToken(financePrincipal(userId), account.id, "ios");
     expect(createLinkToken.mock.calls.at(-1)?.[0]).toEqual({ ...unset, redirectUri });
-    await configured.createPlaidLinkToken(userId, undefined, "ios");
+    await configured.createPlaidLinkToken(financePrincipal(userId), undefined, "ios");
     expect(createLinkToken.mock.calls.at(-1)?.[0]).toEqual({ ...unsetConnect, redirectUri });
     await expect(
-      service.createPlaidLinkToken(crypto.randomUUID(), account.id),
+      service.createPlaidLinkToken(financePrincipal(crypto.randomUUID()), account.id),
     ).rejects.toMatchObject({ code: "not_found" });
     const authorization = await loadFinanceAuthorization({
       db: database.db,
@@ -3850,6 +5314,12 @@ describe.sequential("finance service", () => {
       { accountId: account.id, authorizationVerified: true, synchronizationScheduled: true },
     );
     await service.completePlaidReconnect(account.id, input, authorization);
+    expect(
+      await database.db
+        .select()
+        .from(financeAccountGaps)
+        .where(eq(financeAccountGaps.accountId, account.id)),
+    ).toMatchObject([{ previousCursor: null, restoredAt: null, itemRecordId: item.id }]);
     expect(exchangePublicToken).toHaveBeenCalledExactlyOnceWith("initial-token");
     expect(getItem).toHaveBeenCalledOnce();
     const [savedItem] = await database.db
@@ -3941,7 +5411,373 @@ describe.sequential("finance service", () => {
       syncClaimGeneration: null,
       syncCursor: "preserved-item-cursor",
     });
+    const unconfigured = createFinanceService({ db: database.db, now: () => now, plaid });
+    await expect(unconfigured.createPlaidLinkToken(context.principal)).rejects.toMatchObject({
+      code: "service_unavailable",
+    });
+    await expect(
+      unconfigured.createPlaidLinkToken(context.principal, account.id),
+    ).rejects.toMatchObject({ code: "conflict" });
+    await expect(
+      unconfigured.completePlaidReconnect(
+        account.id,
+        { idempotencyKey: "missing-key" },
+        authorization,
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+    await expect(
+      unconfigured.exchangePlaidToken(
+        { intentId: crypto.randomUUID(), institution: null, publicToken: "no-key" },
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "service_unavailable" });
+    await database.db
+      .update(financeAccounts)
+      .set({
+        syncClaimId: crypto.randomUUID(),
+        syncClaimExpiresAt: new Date(now.getTime() + 60000),
+      })
+      .where(eq(financeAccounts.id, account.id));
+    await expect(
+      service.completePlaidReconnect(account.id, { idempotencyKey: "account-busy" }, authorization),
+    ).rejects.toThrow(/synchronizing/);
+    await database.db
+      .update(financeAccounts)
+      .set({ syncClaimId: null, syncClaimExpiresAt: null })
+      .where(eq(financeAccounts.id, account.id));
+    await database.db
+      .update(financeProviderItems)
+      .set({ encryptedCredentials: encryptJson({ accessToken: "" }, key) })
+      .where(eq(financeProviderItems.id, item.id));
+    await expect(service.createPlaidLinkToken(context.principal, account.id)).rejects.toMatchObject(
+      { code: "conflict" },
+    );
+    await expect(
+      service.completePlaidReconnect(
+        account.id,
+        { idempotencyKey: "unusable-token" },
+        authorization,
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(exchangePublicToken).toHaveBeenCalledOnce();
     await database.db.delete(users).where(eq(users.id, userId));
+  });
+
+  it("verifies the originating Link before claiming either of two swapped direct callbacks", async () => {
+    const a = crypto.randomUUID(),
+      b = crypto.randomUUID();
+    await database.db.insert(users).values(
+      [a, b].map((id) => ({
+        id,
+        displayName: "Bank sign-in",
+        email: `${id}@example.com`,
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })),
+    );
+    const first = await signInForBank(financePrincipal(a)),
+      second = await signInForBank(financePrincipal(b));
+    const fallback = plaidFetch();
+    let result: "ok" | "unavailable" | "empty" | "multiple" | "mismatch" | "logout" = "ok";
+    let reads = 0,
+      exchanges = 0;
+    const plaid = createPlaidConnector({
+      clientId: "client",
+      environment: "sandbox",
+      secret: "secret",
+      fetch: async (input, init) => {
+        const path = new URL(String(input)).pathname;
+        const request = JSON.parse(String(init?.body));
+        if (path === "/link/token/create")
+          return Response.json({
+            link_token: request.user.client_user_id === a ? "link-alpha" : "link-beta",
+          });
+        if (path === "/link/token/get") {
+          reads++;
+          const token = request.link_token === "link-alpha" ? "public-token-a" : "public-token-b";
+          if (result === "unavailable")
+            return Response.json({ error_code: "RATE_LIMIT_EXCEEDED" }, { status: 429 });
+          if (result === "logout") await database.db.delete(sessions).where(eq(sessions.userId, b));
+          const tokens =
+            result === "empty" ? [] : result === "multiple" ? [token, "unexpected"] : [token];
+          return Response.json({
+            link_token: result === "mismatch" ? "invalid-origin" : request.link_token,
+            link_sessions: [
+              { results: { item_add_results: tokens.map((public_token) => ({ public_token })) } },
+            ],
+          });
+        }
+        if (path === "/item/public_token/exchange") exchanges++;
+        return fallback(input, init);
+      },
+    });
+    const options = { db: database.db, now: () => now, encryptionKey: key };
+    const service = createFinanceService({ ...options, plaid });
+    const begin = async (principal: Principal, publicToken: string) => {
+      const { intentId } = await service.createPlaidLinkToken(principal);
+      if (!intentId) throw new Error("Missing intent");
+      return { intentId, institution: null, publicToken };
+    };
+    const left = await begin(first, "public-token-a"),
+      right = await begin(second, "public-token-b");
+    await expect(begin(second, "another")).rejects.toMatchObject({ code: "service_unavailable" });
+    const context = (principal: Principal) => ({ principal, requestId: crypto.randomUUID() });
+    const exchange = (principal: Principal, input: typeof left) =>
+      service.exchangePlaidToken(input, context(principal));
+    await expect(
+      service.createPlaidLinkToken({ ...first, actorType: "agent" }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    const wrongKey = Buffer.alloc(32, 12).toString("base64");
+    await expect(
+      createFinanceService({ ...options, plaid, encryptionKey: wrongKey }).exchangePlaidToken(
+        left,
+        context(first),
+      ),
+    ).rejects.toMatchObject({ details: { recovery: "verification_unavailable" } });
+    const issued = await database.db
+      .select()
+      .from(financePlaidLinkIntents)
+      .where(inArray(financePlaidLinkIntents.id, [left.intentId, right.intentId]));
+    const encrypted = (id: string) => issued.find((row) => row.id === id)?.encryptedLinkToken;
+    const replace = (fromId: string) =>
+      database.db
+        .update(financePlaidLinkIntents)
+        .set({ encryptedLinkToken: encrypted(fromId) })
+        .where(eq(financePlaidLinkIntents.id, left.intentId));
+    await replace(right.intentId);
+    await expect(exchange(first, left)).rejects.toMatchObject({
+      details: { recovery: "verification_unavailable" },
+    });
+    await replace(left.intentId);
+    expect(reads).toBe(0);
+    await expect(
+      exchange(first, { ...left, publicToken: right.publicToken }),
+    ).rejects.toMatchObject({ details: { recovery: "restart_connection" } });
+    await expect(
+      exchange(second, { ...right, publicToken: left.publicToken }),
+    ).rejects.toMatchObject({ details: { recovery: "restart_connection" } });
+    for (const mode of ["unavailable", "empty", "multiple", "mismatch"] as const) {
+      result = mode;
+      await expect(exchange(first, left)).rejects.toMatchObject({
+        details: {
+          recovery:
+            mode === "multiple"
+              ? "restart_connection"
+              : mode === "mismatch"
+                ? "verification_unavailable"
+                : "verification_delayed",
+        },
+      });
+    }
+    const { getHostedLinkResult: _, ...unsupported } = plaid;
+    await expect(
+      createFinanceService({ ...options, plaid: unsupported }).exchangePlaidToken(
+        left,
+        context(first),
+      ),
+    ).rejects.toMatchObject({ details: { recovery: "verification_unavailable" } });
+    result = "logout";
+    await expect(exchange(second, right)).rejects.toMatchObject({ code: "forbidden" });
+    expect(exchanges).toBe(0);
+    const rows = await database.db
+      .select()
+      .from(financePlaidLinkIntents)
+      .where(inArray(financePlaidLinkIntents.id, [left.intentId, right.intentId]));
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row).toMatchObject({
+        publicTokenDigest: null,
+        claimedAt: null,
+        encryptedLinkToken: expect.any(Object),
+      });
+      expect(JSON.stringify(row)).not.toMatch(/link-alpha|link-beta|public-token-[ab]/);
+    }
+    result = "ok";
+    await expect(exchange(first, left)).resolves.toHaveLength(2);
+    const beforeReplay = reads;
+    result = "unavailable";
+    await expect(exchange(first, left)).resolves.toHaveLength(2);
+    expect(reads).toBe(beforeReplay);
+    expect(exchanges).toBe(1);
+    await database.db.delete(users).where(inArray(users.id, [a, b]));
+  });
+  it("binds direct Plaid callbacks to the initiating live session and consumes a token once across workers", async () => {
+    const ownerId = crypto.randomUUID(),
+      otherId = crypto.randomUUID();
+    await database.db.insert(users).values(
+      [ownerId, otherId].map((id) => ({
+        id,
+        displayName: "Bank sign-in",
+        email: `${id}@example.com`,
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })),
+    );
+    const original = await signInForBank(financePrincipal(ownerId));
+    const other = await signInForBank(financePrincipal(otherId));
+    const renewed = await signInForBank({ ...original, sessionId: crypto.randomUUID() });
+    const context = (principal: Principal) => ({ principal, requestId: crypto.randomUUID() });
+    const fetch = plaidFetch();
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const connector = createPlaidConnector({
+      clientId: "client",
+      environment: "sandbox",
+      fetch,
+      secret: "secret",
+    });
+    const exchangePublicToken = vi.fn(async (token: string) => {
+      await gate;
+      return connector.exchangePublicToken(token);
+    });
+    const runtime = () =>
+      createFinanceService({
+        db: database.db,
+        now: () => now,
+        encryptionKey: key,
+        plaid: {
+          ...connector,
+          exchangePublicToken,
+          createLinkToken: async () => crypto.randomUUID(),
+          getHostedLinkResult: async () => ({ publicTokens: ["public-token-owner"] }),
+        },
+      });
+    const first = runtime(),
+      second = runtime();
+    const begin = async (principal: Principal) => {
+      const link = await first.createPlaidLinkToken(principal);
+      if (!link.intentId) throw new Error("Missing Link intent");
+      return link.intentId;
+    };
+    const input = {
+      intentId: await begin(original),
+      publicToken: "public-token-owner",
+      institution: "Fixture",
+    };
+    for (const principal of [other, renewed])
+      await expect(second.exchangePlaidToken(input, context(principal))).rejects.toMatchObject({
+        code: "forbidden",
+      });
+    expect(exchangePublicToken).not.toHaveBeenCalled();
+    const leader = first.exchangePlaidToken(input, context(original));
+    try {
+      await vi.waitFor(() => expect(exchangePublicToken).toHaveBeenCalledTimes(1));
+      await expect(second.exchangePlaidToken(input, context(original))).rejects.toMatchObject({
+        code: "conflict",
+        details: { connectionId: input.intentId, recovery: "check_connection" },
+      });
+      await expect(
+        second.exchangePlaidToken({ ...input, intentId: await begin(other) }, context(other)),
+      ).rejects.toMatchObject({ code: "conflict", details: { recovery: "restart_connection" } });
+      expect(exchangePublicToken).toHaveBeenCalledTimes(1);
+    } finally {
+      release();
+    }
+    const accounts = await leader;
+    expect(accounts).toHaveLength(2);
+    expect((await second.exchangePlaidToken(input, context(original))).map((a) => a.id)).toEqual(
+      accounts.map((a) => a.id),
+    );
+    await expect(
+      second.exchangePlaidToken({ ...input, publicToken: "changed" }, context(original)),
+    ).rejects.toMatchObject({ code: "conflict" });
+    await database.db.delete(sessions).where(eq(sessions.id, ownerId));
+    await expect(second.exchangePlaidToken(input, context(original))).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    expect(exchangePublicToken).toHaveBeenCalledTimes(1);
+    const [intent] = await database.db
+      .select()
+      .from(financePlaidLinkIntents)
+      .where(eq(financePlaidLinkIntents.id, input.intentId));
+    expect(intent).toMatchObject({ retainedAt: now, failedAt: null, encryptedLinkToken: null });
+    expect(JSON.stringify(intent)).not.toContain(input.publicToken);
+    expect(
+      await database.db.select().from(financeAccounts).where(eq(financeAccounts.userId, otherId)),
+    ).toEqual([]);
+    await database.db.delete(users).where(inArray(users.id, [ownerId, otherId]));
+  });
+  it("requires a fresh Link after an expired or interrupted exchange and fences a late worker", async () => {
+    const ownerId = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id: ownerId,
+      displayName: "Interrupted bank sign-in",
+      email: `${ownerId}@example.com`,
+      passwordHash: "unused",
+      planningTimezone: "UTC",
+    });
+    const principal = await signInForBank(financePrincipal(ownerId));
+    const context = { principal, requestId: crypto.randomUUID() };
+    let clock = now;
+    const connector = createPlaidConnector({
+      clientId: "client",
+      environment: "sandbox",
+      fetch: plaidFetch(),
+      secret: "secret",
+    });
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const exchangePublicToken = vi.fn(async (token: string) => {
+      await gate;
+      if (token === "unavailable") throw new Error("sensitive provider message");
+      return connector.exchangePublicToken(token);
+    });
+    const runtime = () =>
+      createFinanceService({
+        db: database.db,
+        now: () => clock,
+        encryptionKey: key,
+        plaid: {
+          ...connector,
+          exchangePublicToken,
+          createLinkToken: async () => `fixture-link-${nextPublicToken}`,
+          getHostedLinkResult: directResults,
+        },
+      });
+    const first = runtime();
+    let nextPublicToken: string;
+    const begin = async (publicToken: string) => {
+      nextPublicToken = publicToken;
+      const link = await first.createPlaidLinkToken(principal);
+      if (!link.intentId) throw new Error("Missing Link intent");
+      return { intentId: link.intentId, publicToken, institution: "Fixture" };
+    };
+    const expired = await begin("expired");
+    clock = new Date(clock.getTime() + 31 * 60_000);
+    await expect(first.exchangePlaidToken(expired, context)).rejects.toMatchObject({
+      details: { recovery: "restart_connection" },
+    });
+    expect(exchangePublicToken).not.toHaveBeenCalled();
+    const lost = await begin("public-token-lost");
+    const pending = first.exchangePlaidToken(lost, context);
+    try {
+      await vi.waitFor(() => expect(exchangePublicToken).toHaveBeenCalledTimes(1));
+      clock = new Date(clock.getTime() + 121_000);
+      await expect(runtime().exchangePlaidToken(lost, context)).rejects.toMatchObject({
+        details: { recovery: "restart_connection" },
+      });
+    } finally {
+      release();
+    }
+    await expect(pending).rejects.toMatchObject({ details: { recovery: "restart_connection" } });
+    const unavailable = await begin("unavailable");
+    await expect(runtime().exchangePlaidToken(unavailable, context)).rejects.toMatchObject({
+      code: "service_unavailable",
+      details: { recovery: "restart_connection" },
+    });
+    await expect(runtime().exchangePlaidToken(unavailable, context)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    expect(await first.listRecoverableFinanceConnections(ownerId)).toEqual([]);
+    await expect(
+      runtime().exchangePlaidToken(await begin("public-token-fresh"), context),
+    ).resolves.toHaveLength(2);
+    expect(exchangePublicToken).toHaveBeenCalledTimes(3);
+    await database.db.delete(users).where(eq(users.id, ownerId));
   });
 
   it("rejects known Link account metadata before a duplicate public token is exchanged", async () => {
@@ -3961,6 +5797,7 @@ describe.sequential("finance service", () => {
       encryptionKey: key,
       now: () => now,
       plaid: {
+        getHostedLinkResult: directResults,
         createLinkToken: async () => "unused",
         validateCredentials: async () => undefined,
         exchangePublicToken,
@@ -3988,14 +5825,26 @@ describe.sequential("finance service", () => {
     });
     const context = { principal: financePrincipal(userId), requestId: "duplicate-preflight" };
     const [saved] = await service.exchangePlaidToken(
-      { publicToken: "first-token", institution: "Fixture" },
+      {
+        intentId: await directIntent(context.principal, "first-token"),
+        publicToken: "first-token",
+        institution: "Fixture",
+      },
       context,
     );
+    const retry = {
+      intentId: await directIntent(context.principal, "must-not-exchange"),
+      publicToken: "must-not-exchange",
+      institution: "Fixture",
+    };
+    const duplicate = {
+      reason: "duplicate_bank_accounts",
+      recovery: "review_existing_accounts",
+    };
     await expect(
       service.exchangePlaidToken(
         {
-          publicToken: "must-not-exchange",
-          institution: "Fixture",
+          ...retry,
           metadata: {
             institutionId: "ins-fixture",
             accounts: [{ name: " checking ", mask: "0042" }],
@@ -4005,13 +5854,120 @@ describe.sequential("finance service", () => {
       ),
     ).rejects.toMatchObject({
       code: "conflict",
-      details: { reason: "duplicate_bank_accounts", accountIds: [saved?.id] },
+      details: { ...duplicate, accountIds: [saved?.id] },
     });
+    // The first response was lost. The retry omits all Link metadata.
+    const replay = service.exchangePlaidToken(retry, context);
+    await expect(replay).rejects.toMatchObject({
+      code: "conflict",
+      details: duplicate,
+    });
+    await expect(replay).rejects.not.toHaveProperty("details.accountIds");
+    await expect(
+      service.exchangePlaidToken({ ...retry, publicToken: "different-token" }, context),
+    ).rejects.toMatchObject({
+      code: "conflict",
+      details: { recovery: "restart_connection" },
+    });
+    const renewed = await signInForBank({ ...context.principal, sessionId: crypto.randomUUID() });
+    await expect(
+      service.exchangePlaidToken(retry, { ...context, principal: renewed }),
+    ).rejects.toMatchObject({
+      code: "forbidden",
+      details: { recovery: "restart_connection" },
+    });
+    const [marker] = await database.db
+      .select()
+      .from(financePlaidLinkIntents)
+      .where(eq(financePlaidLinkIntents.id, retry.intentId));
+    expect(marker).toMatchObject({ duplicateAccounts: true, failedAt: now, retainedAt: null });
+    expect(JSON.stringify(marker)).not.toContain(saved?.id);
     expect(exchangePublicToken).toHaveBeenCalledExactlyOnceWith("first-token");
     await database.db.delete(users).where(eq(users.id, userId));
   });
 
-  it("retains direct Plaid exchanges across duplicate and account-read failures without repeating consent", async () => {
+  it.each([
+    false,
+    true,
+  ])("retires a Plaid receipt requiring new consent (first retained read fails transiently %s)", async (transient) => {
+    const id = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id,
+      displayName: "Reconnect",
+      email: `${id}@example.com`,
+      passwordHash: "unused",
+      planningTimezone: "UTC",
+    });
+    const principal = await signInForBank(financePrincipal(id));
+    const context = { principal, requestId: crypto.randomUUID() };
+    const authorization = await loadFinanceAuthorization({ db: database.db, ...context });
+    const input = {
+      intentId: await directIntent(principal, `public-token-${id}`),
+      institution: null,
+      publicToken: `public-token-${id}`,
+    };
+    let reads = 0,
+      exchanges = 0;
+    const plaid = directPlaidConnector({
+      clientId: "client",
+      environment: "sandbox",
+      secret: "secret",
+      fetch: async (input) => {
+        switch (new URL(String(input)).pathname) {
+          case "/item/public_token/exchange":
+            exchanges++;
+            return Response.json({ access_token: "secret-token", item_id: "unusable-item" });
+          case "/accounts/get":
+            reads++;
+            return transient && reads === 1
+              ? Response.json({ error_code: "RATE_LIMIT_EXCEEDED" }, { status: 429 })
+              : Response.json(
+                  { error_code: "ITEM_LOGIN_REQUIRED", error_message: "sensitive" },
+                  { status: 400 },
+                );
+          default:
+            return Response.json({}, { status: 404 });
+        }
+      },
+    });
+    const runtime = () =>
+      createFinanceService({ db: database.db, now: () => now, encryptionKey: key, plaid });
+    if (transient) {
+      await expect(runtime().exchangePlaidToken(input, context)).rejects.toMatchObject({
+        details: { recovery: "complete_connection" },
+      });
+      expect(await runtime().listRecoverableFinanceConnections(id)).toHaveLength(1);
+    }
+    const restart = {
+      code: "conflict",
+      details: { connectionId: input.intentId, recovery: "restart_connection" },
+    };
+    await expect(
+      transient
+        ? runtime().completeFinanceAccountConnection(input.intentId, authorization)
+        : runtime().exchangePlaidToken(input, context),
+    ).rejects.toMatchObject(restart);
+    await expect(runtime().exchangePlaidToken(input, context)).rejects.toMatchObject(restart);
+    await expect(
+      runtime().completeFinanceAccountConnection(input.intentId, authorization),
+    ).rejects.toMatchObject(restart);
+    const row = await database.db.query.financeAccountConnections.findFirst({
+      where: eq(financeAccountConnections.id, input.intentId),
+    });
+    expect(row).toMatchObject({
+      status: "needs_reauth",
+      externalHandoffExpiresAt: null,
+      encryptedHandoffState: null,
+      lastError: { code: "plaid_authorization_failed", retryable: false },
+    });
+    expect(JSON.stringify(row)).not.toContain("sensitive");
+    expect(await runtime().listRecoverableFinanceConnections(id)).toEqual([]);
+    expect(exchanges).toBe(1);
+    expect(reads).toBe(transient ? 2 : 1);
+    await database.db.delete(users).where(eq(users.id, id));
+  });
+
+  it("disposes of duplicates and recovers retained direct Plaid exchanges without repeating consent", async () => {
     const ownerId = crypto.randomUUID();
     await database.db.insert(users).values({
       id: ownerId,
@@ -4043,6 +5999,7 @@ describe.sequential("finance service", () => {
       now: () => now,
       log: (entry) => recoveryLogs.push(entry),
       plaid: {
+        getHostedLinkResult: directResults,
         createLinkToken: async () => "unused",
         validateCredentials: async () => undefined,
         exchangePublicToken,
@@ -4059,16 +6016,30 @@ describe.sequential("finance service", () => {
       },
     });
     const context = { principal: financePrincipal(ownerId), requestId: "direct-recovery" };
-    await service.exchangePlaidToken({ institution: null, publicToken: "first" }, context);
+    await service.exchangePlaidToken(
+      {
+        intentId: await directIntent(context.principal, "first"),
+        institution: null,
+        publicToken: "first",
+      },
+      context,
+    );
     remoteId = "duplicate-account";
     const duplicate = await service
-      .exchangePlaidToken({ institution: null, publicToken: "duplicate" }, context)
+      .exchangePlaidToken(
+        {
+          intentId: await directIntent(context.principal, "duplicate"),
+          institution: null,
+          publicToken: "duplicate",
+        },
+        context,
+      )
       .catch((error: unknown) => error);
     expect(duplicate).toMatchObject({
       code: "conflict",
       details: {
         reason: "duplicate_bank_accounts",
-        recovery: "complete_connection",
+        recovery: "review_existing_accounts",
         connectionId: expect.any(String),
       },
     });
@@ -4077,13 +6048,21 @@ describe.sequential("finance service", () => {
       .from(financeAccountConnections)
       .where(eq(financeAccountConnections.userId, ownerId));
     const duplicateReceipt = retained.find((row) => row.status === "failed");
-    if (!duplicateReceipt?.encryptedHandoffState)
-      throw new Error("Missing retained duplicate exchange");
-    expect(decryptJson(duplicateReceipt.encryptedHandoffState, key)).toMatchObject({
-      phase: "exchanged",
-      accessToken: "access-duplicate",
-      itemId: "item-duplicate",
+    if (!duplicateReceipt) throw new Error("Missing terminal duplicate receipt");
+    await expect(
+      service.exchangePlaidToken(
+        { intentId: duplicateReceipt.id, publicToken: "duplicate", institution: null },
+        context,
+      ),
+    ).rejects.toMatchObject({
+      code: "conflict",
+      details: {
+        reason: "duplicate_bank_accounts",
+        recovery: "review_existing_accounts",
+        connectionId: duplicateReceipt.id,
+      },
     });
+    expect(duplicateReceipt.encryptedHandoffState).toBeNull();
     expect(JSON.stringify(duplicate)).not.toContain("access-duplicate");
     const outsider = await loadFinanceAuthorization({
       db: database.db,
@@ -4111,7 +6090,14 @@ describe.sequential("finance service", () => {
       throw new Error("provider-read-canary access-secret");
     });
     const failed = await service
-      .exchangePlaidToken({ institution: null, publicToken: "read-failure" }, context)
+      .exchangePlaidToken(
+        {
+          intentId: await directIntent(context.principal, "read-failure"),
+          institution: null,
+          publicToken: "read-failure",
+        },
+        context,
+      )
       .catch((error: unknown) => error);
     expect(failed).toMatchObject({
       code: "service_unavailable",
@@ -4145,7 +6131,23 @@ describe.sequential("finance service", () => {
         mask: "9999",
       },
     ]);
+    expect(await service.listRecoverableFinanceConnections(userId)).toEqual([]);
+    expect(await service.listRecoverableFinanceConnections(ownerId)).toEqual([
+      {
+        id: pending.id,
+        createdAt: now.toISOString(),
+        expiresAt: new Date(now.getTime() + 86400000).toISOString(),
+        busy: false,
+      },
+    ]);
+    const results = await Promise.allSettled([
+      service.completeFinanceAccountConnection(pending.id, authorization),
+      service.completeFinanceAccountConnection(pending.id, authorization),
+    ]);
     const completed = await service.completeFinanceAccountConnection(pending.id, authorization);
+    expect(results.some((result) => result.status === "fulfilled")).toBe(true);
+    expect(getAccounts).toHaveBeenCalledTimes(4);
+    expect(await service.listRecoverableFinanceConnections(ownerId)).toEqual([]);
     expect(completed.data.status).toBe("connected");
     expect(completed.data.accountIds).toHaveLength(1);
     const [settled] = await database.db
@@ -4154,6 +6156,31 @@ describe.sequential("finance service", () => {
       .where(eq(financeAccountConnections.id, pending.id));
     expect(settled?.encryptedHandoffState).toBeNull();
     expect(exchangePublicToken).toHaveBeenCalledTimes(3);
+    const [abandoned] = await database.db
+      .insert(financeAccountConnections)
+      .values({
+        provider: "plaid",
+        userId: ownerId,
+        status: "pending",
+        encryptedHandoffState: pending.encryptedHandoffState,
+        externalHandoffExpiresAt: now,
+      })
+      .returning();
+    if (!abandoned) throw new Error("Missing abandoned receipt");
+    expect(await service.listRecoverableFinanceConnections(ownerId)).toEqual([]);
+    await createFinanceConnectionHandoffService({
+      db: database.db,
+      now: () => now,
+      accounts: createFinanceAccountService({ db: database.db, now: () => now }),
+      preparePersistence: async () => {
+        throw new Error("Cleanup must be local");
+      },
+    }).expireAbandoned();
+    expect(
+      await database.db.query.financeAccountConnections.findFirst({
+        where: eq(financeAccountConnections.id, abandoned.id),
+      }),
+    ).toMatchObject({ status: "needs_reauth", encryptedHandoffState: null });
     await database.pool.query(`CREATE SEQUENCE direct_receipt_failures;
       CREATE FUNCTION reject_direct_receipt() RETURNS trigger AS $$ BEGIN
         PERFORM nextval('direct_receipt_failures');
@@ -4165,7 +6192,11 @@ describe.sequential("finance service", () => {
     try {
       await expect(
         service.exchangePlaidToken(
-          { institution: null, publicToken: "persistence-outage" },
+          {
+            intentId: await directIntent(context.principal, "persistence-outage"),
+            institution: null,
+            publicToken: "persistence-outage",
+          },
           context,
         ),
       ).rejects.toMatchObject({ code: "service_unavailable" });
@@ -4197,7 +6228,7 @@ describe.sequential("finance service", () => {
       passwordHash: "unused",
       planningTimezone: "UTC",
     });
-    const plaid = createPlaidConnector({
+    const plaid = directPlaidConnector({
       clientId: "client",
       environment: "sandbox",
       fetch: async (input) => {
@@ -4243,10 +6274,15 @@ describe.sequential("finance service", () => {
       BEFORE INSERT ON finance_provider_items
       FOR EACH ROW EXECUTE FUNCTION fail_atomic_provider_item();
     `);
+    const atomicIntent = await directIntent(context.principal, "atomic-public-token");
     try {
       await expect(
         service.exchangePlaidToken(
-          { institution: "Atomic Bank", publicToken: "atomic-public-token" },
+          {
+            intentId: atomicIntent,
+            institution: "Atomic Bank",
+            publicToken: "atomic-public-token",
+          },
           context,
         ),
       ).rejects.toThrow();
@@ -4268,7 +6304,7 @@ describe.sequential("finance service", () => {
 
     await expect(
       service.exchangePlaidToken(
-        { institution: "Atomic Bank", publicToken: "atomic-public-token" },
+        { intentId: atomicIntent, institution: "Atomic Bank", publicToken: "atomic-public-token" },
         context,
       ),
     ).resolves.toHaveLength(1);
@@ -4331,8 +6367,8 @@ describe.sequential("finance service", () => {
       .select()
       .from(financeCategories)
       .where(eq(financeCategories.userId, partialUserId));
-    expect(categories).toHaveLength(21);
-    expect(new Set(categories.map((category) => category.slug)).size).toBe(21);
+    expect(categories).toHaveLength(20);
+    expect(new Set(categories.map((category) => category.slug)).size).toBe(20);
   });
 
   it("records merchant merge intent without exposing the supplied rationale", async () => {
@@ -4527,7 +6563,13 @@ describe.sequential("finance service", () => {
     if (!health || !groceries || !personalCare)
       throw new Error("Breakdown categories were not seeded.");
     const account = await service.createAccount(
-      { balance: 100, institution: "Breakdown Bank", name: "Breakdown wallet", provider: "manual" },
+      {
+        balance: 100,
+        currencyCode: "USD",
+        institution: "Breakdown Bank",
+        name: "Breakdown wallet",
+        provider: "manual",
+      },
       context,
     );
     const transaction = await service.createTransaction(
@@ -4557,7 +6599,37 @@ describe.sequential("finance service", () => {
       expectedTransactionUpdatedAt: transaction.updatedAt,
       rationale: "Receipt itemization.",
     };
-    const breakdown = await service.setTransactionBreakdown(transaction.id, input, context);
+    const breakdown = await service.setTransactionBreakdown(
+      transaction.id,
+      { ...input, expectedEditRevision: transaction.editRevision },
+      context,
+    );
+    expect(
+      (await service.listTransactions(owner.id, { limit: 1, review: "all", categoryId: health.id }))
+        .items,
+    ).toMatchObject([{ id: transaction.id, amount: 62.14, matchingCategoryAmount: 20 }]);
+    expect(breakdown.editRevision).toBeDefined();
+    expect(breakdown.editRevision).not.toBe(transaction.editRevision);
+    for (const fields of [{ notes: "Stale note" }, { category: health.name }]) {
+      await expect(
+        service.updateTransaction(
+          transaction.id,
+          { ...fields, expectedTransactionUpdatedAt: transaction.updatedAt },
+          context,
+        ),
+      ).rejects.toMatchObject({ code: "conflict" });
+      await expect(
+        service.updateTransaction(
+          transaction.id,
+          {
+            ...fields,
+            expectedTransactionUpdatedAt: breakdown.updatedAt,
+            expectedEditRevision: transaction.editRevision,
+          },
+          context,
+        ),
+      ).rejects.toMatchObject({ code: "conflict" });
+    }
     expect(breakdown.allocations).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ amount: 20, categoryId: health.id, treatment: "personal" }),
@@ -5360,6 +7432,39 @@ describe.sequential("finance service", () => {
     await expect(service.deleteAccount(creditAccount.id, context)).rejects.toThrow(
       "reimbursement cases or matched credits",
     );
+    await database.db
+      .update(financeReimbursements)
+      .set({ status: "cancelled", cancelledAt: now })
+      .where(eq(financeReimbursements.id, reimbursement.id));
+    await expect(
+      service.updateTransaction(expense.id, { category: first.name }, context),
+    ).rejects.toThrow("Cancel or adjust");
+    await database.db
+      .delete(financeReimbursementMatches)
+      .where(eq(financeReimbursementMatches.reimbursementId, reimbursement.id));
+    await service.setTransactionBreakdown(
+      expense.id,
+      {
+        allocations: [
+          { amount: 100, categoryId: first.id, rationale: "Reentered after cancellation" },
+        ],
+        expectedTransactionUpdatedAt: brokenDown.updatedAt,
+        rationale: "Cancelled and corrected",
+      },
+      context,
+    );
+    expect(
+      await database.db
+        .select()
+        .from(financeTransactionAllocations)
+        .where(eq(financeTransactionAllocations.id, allocation.id)),
+    ).toMatchObject([{ state: "invalidated" }]);
+    expect(
+      await database.db
+        .select()
+        .from(financeReimbursements)
+        .where(eq(financeReimbursements.id, reimbursement.id)),
+    ).toMatchObject([{ status: "cancelled", allocationId: allocation.id }]);
     const unrelated = await service.createAccount(
       { balance: 0, institution: "Local", name: "Disposable", provider: "manual" },
       context,
@@ -5744,7 +7849,7 @@ describe.sequential("finance service", () => {
     });
   });
 
-  it("questions unpaired vault moves, matches card payments, and preserves rent spending", async () => {
+  it("questions vault moves and card payments, and preserves rent spending", async () => {
     let reconciliationNow = now;
     const service = createFinanceService({ db: database.db, now: () => reconciliationNow });
     const context = { principal: financePrincipal(userId), requestId: "transfer-reconciliation" };
@@ -5817,7 +7922,7 @@ describe.sequential("finance service", () => {
       .set({ currencyCode: "USD" })
       .where(inArray(financeTransactions.id, [payment.id, cardPayment.id]));
 
-    await expect(service.reconcileTransfers(userId)).resolves.toEqual({ paired: 1, transfers: 2 });
+    await expect(service.reconcileTransfers(userId)).resolves.toEqual({ paired: 0, transfers: 0 });
     const transactions = await service.listTransactions(userId, { limit: 200, review: "all" });
     expect(transactions.items.find((item) => item.id === vault.id)).toMatchObject({
       direction: "expense",
@@ -5825,16 +7930,20 @@ describe.sequential("finance service", () => {
       reconciliationStatus: "candidate",
     });
     expect(transactions.items.find((item) => item.id === payment.id)).toMatchObject({
-      category: "Transfers",
-      direction: "transfer",
+      category: "LOAN_PAYMENTS",
+      needsReview: true,
+      reconciliationStatus: "candidate",
+      direction: "expense",
     });
     expect(transactions.items.find((item) => item.id === cardPayment.id)).toMatchObject({
-      category: "Transfers",
-      direction: "transfer",
+      category: "LOAN_PAYMENTS",
+      needsReview: true,
+      reconciliationStatus: "candidate",
+      direction: "income",
     });
     const categorizedRent = transactions.items.find((item) => item.id === rent.id);
     expect(categorizedRent).toMatchObject({
-      category: "RENT_AND_UTILITIES",
+      category: null,
       direction: "expense",
     });
     reconciliationNow = new Date(now.getTime() + 60_000);
@@ -5882,18 +7991,20 @@ describe.sequential("finance service", () => {
       service.reconcileTransfers(userId),
       service.reconcileTransfers(userId),
     ]);
-    expect(concurrentReconciliations.reduce((sum, result) => sum + result.paired, 0)).toBe(1);
-    const concurrentlyMatched = await database.db
+    expect(concurrentReconciliations.reduce((sum, result) => sum + result.paired, 0)).toBe(0);
+    const concurrentlyQueued = await database.db
       .select({
         reconciliationStatus: financeTransactions.reconciliationStatus,
         transferGroupId: financeTransactions.transferGroupId,
       })
       .from(financeTransactions)
       .where(inArray(financeTransactions.id, [secondPayment.id, secondCardPayment.id]));
-    expect(concurrentlyMatched).toHaveLength(2);
-    expect(concurrentlyMatched[0]?.transferGroupId).toBeTruthy();
-    expect(concurrentlyMatched[1]?.transferGroupId).toBe(concurrentlyMatched[0]?.transferGroupId);
-    expect(concurrentlyMatched.every((item) => item.reconciliationStatus === "matched")).toBe(true);
+    expect(concurrentlyQueued).toHaveLength(2);
+    expect(concurrentlyQueued[0]?.transferGroupId).toBeNull();
+    expect(concurrentlyQueued[1]?.transferGroupId).toBe(concurrentlyQueued[0]?.transferGroupId);
+    expect(concurrentlyQueued.every((item) => item.reconciliationStatus === "candidate")).toBe(
+      true,
+    );
     const currencyOut = await service.createTransaction(
       {
         accountId: cash.id,
@@ -5994,11 +8105,23 @@ describe.sequential("finance service", () => {
     const service = createFinanceService({ db: database.db, now: () => now });
     const context = { principal: financePrincipal(cardUser.id), requestId: "card-payment" };
     const checking = await service.createAccount(
-      { balance: 5000, institution: "Test bank", name: "Checking", provider: "manual" },
+      {
+        balance: 5000,
+        institution: "Test bank",
+        name: "Checking",
+        currencyCode: "USD",
+        provider: "manual",
+      },
       context,
     );
     const card = await service.createAccount(
-      { balance: 300, institution: "Test bank", name: "Card", provider: "manual" },
+      {
+        balance: 300,
+        institution: "Test bank",
+        name: "Card",
+        currencyCode: "USD",
+        provider: "manual",
+      },
       context,
     );
     const observe = (status: "connected" | "needs_reauth") =>
@@ -6060,17 +8183,18 @@ describe.sequential("finance service", () => {
       ]),
     });
 
-    // A card awaiting re-authentication observes no purchases, so nothing is left out.
+    // A lost connection is never affirmative evidence that a payment became a refund.
     await observe("needs_reauth");
     await expect(service.listOverview(cardUser.id, "2026-07")).resolves.toMatchObject({
-      refundCreditsThisMonth: 300,
+      refundCreditsThisMonth: 0,
     });
     await expect(service.getBudgetStatus(cardUser.id, "2026-07")).resolves.toEqual([
-      expect.objectContaining({ spent: 77 }),
+      // The inactive card cannot verify settlement, and the receipt is not a linked refund.
+      expect.objectContaining({ spent: 377 }),
     ]);
   });
 
-  it("uses posted net spending, preserves refunds, and exposes complete ledger health and export data", async () => {
+  it("uses posted net spending, requires verified refund links, and exposes complete ledger health and export data", async () => {
     const [integrityUser] = await database.db
       .insert(users)
       .values({
@@ -6085,7 +8209,13 @@ describe.sequential("finance service", () => {
     const service = createFinanceService({ db: database.db, now: () => now });
     const context = { principal: financePrincipal(integrityId), requestId: "ledger-integrity" };
     const account = await service.createAccount(
-      { balance: 1000, institution: "Test bank", name: "Checking", provider: "manual" },
+      {
+        balance: 1000,
+        currencyCode: "USD",
+        institution: "Test bank",
+        name: "Checking",
+        provider: "manual",
+      },
       context,
     );
     await service.createTransaction(
@@ -6134,12 +8264,13 @@ describe.sequential("finance service", () => {
     );
 
     await expect(service.getBudgetStatus(integrityId, "2026-07")).resolves.toEqual([
-      expect.objectContaining({ remaining: 10, spent: 80 }),
+      // The unmatched deposit is not a verified refund.
+      expect.objectContaining({ remaining: -10, spent: 100 }),
     ]);
     await expect(service.listOverview(integrityId, "2026-07")).resolves.toMatchObject({
       pendingSpendThisMonth: 0,
-      refundCreditsThisMonth: 20,
-      spendingThisMonth: 80,
+      refundCreditsThisMonth: 0,
+      spendingThisMonth: 100,
     });
     await expect(service.getLedgerHealth(integrityId)).resolves.toMatchObject({
       balanceOnlyAccounts: 0,
@@ -6375,6 +8506,30 @@ describe.sequential("finance service", () => {
       source: "inferred",
       cadence: "monthly",
     });
+
+    // The refresh sees the last committed, inferred version until the human
+    // confirmation commits. Its queued withdrawal must lose that race.
+    const [candidate] = await database.db
+      .insert(financeRecurringObligations)
+      .values({ ...obligation("hudson table", "inferred", "needs_review"), expectedAmount: 6900 })
+      .returning();
+    if (!candidate) throw new Error("Missing concurrent bill fixture.");
+    const { refresh, confirmed } = await database.db.transaction(async (tx) => {
+      const confirmed = await service.updateRecurringObligation(
+        candidate.id,
+        { status: "active", expectedRevision: candidate.revision },
+        context,
+        tx,
+      );
+      const refresh = service.refreshCashflowInsights(userId);
+      void refresh.catch(() => undefined);
+      await waitForLockWaiters(database.pool, 1);
+      return { refresh, confirmed };
+    });
+    await refresh;
+    expect(
+      (await service.listRecurringObligations(userId)).find((row) => row.id === candidate.id),
+    ).toEqual(confirmed);
   });
 
   it("keeps the same inferred bill open on every refresh when a withdrawn twin exists", async () => {
@@ -6441,6 +8596,474 @@ describe.sequential("finance service", () => {
     expect(second).toEqual(first);
   });
 
+  it("recovers concurrent manual creates by owner and attempt without replaying a corrected draft", async () => {
+    const db = database.db;
+    const owner = async () => {
+      const userId = crypto.randomUUID();
+      await db.insert(users).values({
+        id: userId,
+        displayName: "Creation test",
+        email: `${userId}@example.com`,
+        passwordHash: "unused",
+        planningTimezone: "America/New_York",
+      });
+      return { principal: financePrincipal(userId), requestId: crypto.randomUUID() };
+    };
+    const context = await owner();
+    const { userId } = context.principal;
+    const auth = await loadFinanceAuthorization({ db, ...context });
+    const service = createFinanceService({ db, now: () => now });
+    const idempotencyKey = crypto.randomUUID();
+    const intent = { kind: "account" as const, expectedOwnerId: userId, idempotencyKey };
+    const input = {
+      expectedOwnerId: userId,
+      idempotencyKey,
+      balance: 2400,
+      institution: "Test Bank",
+      kind: "cash" as const,
+      name: "Checking",
+      provider: "manual" as const,
+      currencyCode: "USD",
+    };
+    const create = () => service.createAccount(input, context);
+    expect(await service.recoverFinanceCreation(intent, auth)).toEqual({ state: "unknown" });
+    const [first, second] = await Promise.all([create(), create()]);
+    expect(second.id).toBe(first.id);
+    expect(await service.recoverFinanceCreation(intent, auth)).toEqual({
+      state: "completed",
+      id: first.id,
+    });
+    expect(await service.recoverFinanceCreation({ ...intent, kind: "transaction" }, auth)).toEqual({
+      state: "unknown",
+    });
+    const other = await owner();
+    const otherAuth = await loadFinanceAuthorization({ db, ...other });
+    await expect(service.recoverFinanceCreation(intent, otherAuth)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await expect(
+      service.createAccount({ ...input, idempotencyKey: undefined }, other),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await expect(service.createAccount(input, other)).rejects.toMatchObject({ code: "forbidden" });
+    expect(
+      await service.recoverFinanceCreation(
+        { ...intent, expectedOwnerId: otherAuth.userId },
+        otherAuth,
+      ),
+    ).toEqual({ state: "unknown" });
+    await expect(
+      service.recoverFinanceCreation(intent, { ...auth, actorType: "agent" }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await expect(
+      service.createAccount(input, { ...context, principal: financeAgentPrincipal(userId) }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await expect(service.createAccount({ ...input, balance: 2900 }, context)).rejects.toMatchObject(
+      { code: "conflict" },
+    );
+    await db
+      .update(financeAccounts)
+      .set({ balance: 275000 })
+      .where(eq(financeAccounts.id, first.id));
+    expect(await create()).toMatchObject({ id: first.id, balance: 2750 });
+    const transaction = {
+      accountId: first.id,
+      expectedOwnerId: userId,
+      amount: 21.25,
+      category: null,
+      categoryConfidence: null,
+      date: "2026-07-14",
+      direction: "expense" as const,
+      merchant: "Grocer",
+      notes: null,
+      idempotencyKey: crypto.randomUUID(),
+    };
+    await expect(
+      service.createTransaction({ ...transaction, idempotencyKey: undefined }, other),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await expect(service.createTransaction(transaction, other)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    const post = () => service.createTransaction(transaction, context);
+    const [saved, replay] = await Promise.all([post(), post()]);
+    expect(replay.id).toBe(saved.id);
+    const check = (key: string) =>
+      service.recoverFinanceCreation(
+        { kind: "transaction", expectedOwnerId: userId, idempotencyKey: key },
+        auth,
+      );
+    expect(await check(transaction.idempotencyKey)).toEqual({ state: "completed", id: saved.id });
+    const invalid = {
+      ...transaction,
+      accountId: crypto.randomUUID(),
+      idempotencyKey: crypto.randomUUID(),
+    };
+    await expect(service.createTransaction(invalid, context)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect(await check(invalid.idempotencyKey)).toEqual({ state: "failed" });
+    const records = await db
+      .select()
+      .from(financeMutationRecords)
+      .where(eq(financeMutationRecords.userId, userId));
+    expect(records.filter((row) => row.status === "completed").map((row) => row.response)).toEqual(
+      expect.arrayContaining([{ id: first.id }, { id: saved.id }]),
+    );
+    expect(
+      await db.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)),
+    ).toHaveLength(1);
+    expect(
+      await db.select().from(financeTransactions).where(eq(financeTransactions.userId, userId)),
+    ).toHaveLength(1);
+    const writes = await db
+      .select()
+      .from(auditEvents)
+      .where(
+        and(
+          eq(auditEvents.userId, userId),
+          inArray(auditEvents.action, ["finance.account_created", "finance.transaction_created"]),
+        ),
+      );
+    expect(writes).toHaveLength(2);
+    await db.delete(financeTransactions).where(eq(financeTransactions.id, saved.id));
+    expect(await check(transaction.idempotencyKey)).toEqual({ state: "removed" });
+    await db.delete(financeAccounts).where(eq(financeAccounts.id, first.id));
+    expect(await service.recoverFinanceCreation(intent, auth)).toEqual({ state: "removed" });
+  });
+
+  async function payrollDeposits(
+    userId: string,
+    accountId: string,
+    merchant: string,
+    amount: number,
+  ) {
+    await database.db.insert(financeTransactions).values(
+      ["2026-06-05", "2026-06-19", "2026-07-03", "2026-07-17"].map((transactionDate) => ({
+        userId,
+        accountId,
+        merchant,
+        transactionDate,
+        amount,
+        currencyCode: "USD",
+        direction: "income" as const,
+      })),
+    );
+  }
+
+  it("keeps recurring payroll processor references separate on the same account", async () => {
+    const { account, userId, service } = await manualFinanceFixture("pay-identifiers");
+    await payrollDeposits(userId, account.id, "Acme Payroll #123", 125000);
+    await payrollDeposits(userId, account.id, "Acme Payroll *456", 250000);
+    for (let i = 0; i < 2; i++) {
+      await service.refreshCashflowForUser(userId, { type: "all_outstanding" });
+      const streams = await service.listIncomeStreams(userId);
+      expect(streams).toHaveLength(2);
+      expect(streams.map((row) => row.expectedAmount).sort((a, b) => a - b)).toEqual([1250, 2500]);
+    }
+  });
+
+  it("reuses an active legacy payroll key without reassigning its receipts to the next processor", async () => {
+    const { account, userId, service } = await manualFinanceFixture("active-legacy");
+    await payrollDeposits(userId, account.id, "Acme Payroll #123", 125000);
+    await service.refreshCashflowForUser(userId, { type: "all_outstanding" });
+    const [original] = await service.listIncomeStreams(userId);
+    if (!original) throw new Error("Missing inferred payroll");
+    await database.db
+      .update(financeIncomeStreams)
+      .set({ payer: `acme payroll:${account.id}` })
+      .where(eq(financeIncomeStreams.id, original.id));
+    await payrollDeposits(userId, account.id, "Acme Payroll #456", 250000);
+    for (let i = 0; i < 2; i++) {
+      await service.refreshCashflowForUser(userId, { type: "all_outstanding" });
+      const streams = await service.listIncomeStreams(userId);
+      expect(streams).toHaveLength(2);
+      expect(streams.find((row) => row.id === original.id)).toMatchObject({
+        expectedAmount: 1250,
+        displayName: "Acme Payroll #123",
+        status: "active",
+        revision: original.revision,
+      });
+      expect(streams.find((row) => row.id !== original.id)).toMatchObject({
+        expectedAmount: 2500,
+        displayName: "Acme Payroll #456",
+      });
+    }
+  });
+
+  it.each([
+    "raw",
+    "legacy",
+    "manual",
+    "unidentified",
+  ] as const)("respects paused %s payroll without treating distinct numbered deposits as the old provider", async (mode) => {
+    const { account, userId, service } = await manualFinanceFixture("pay-legacy");
+    const id = crypto.randomUUID();
+    const payer =
+      mode === "raw"
+        ? ` ACME PAYROLL #123:${account.id.toUpperCase()}  `
+        : mode === "manual"
+          ? `manual:${id}`
+          : `acme payroll:${account.id}`;
+    await database.db.insert(financeIncomeStreams).values({
+      userId,
+      id,
+      accountId: account.id,
+      displayName: mode === "unidentified" ? "Acme Payroll" : "Acme Payroll #123",
+      payer,
+      cadence: "biweekly",
+      confidence: 10000,
+      expectedAmount: 125000,
+      amountTolerance: 0,
+      source: "user",
+      status: "paused",
+      sourceCurrencyCode: "USD",
+    });
+    await payrollDeposits(userId, account.id, "Acme   Payroll #123", 125000);
+    if (mode === "unidentified") {
+      // One deposit can arrive without the punctuation later used for the same reference.
+      // Inspect the full group, even when the first label does not need legacy normalization.
+      await database.db.insert(financeTransactions).values({
+        userId,
+        accountId: account.id,
+        transactionDate: "2026-05-22",
+        merchant: "Acme Payroll 123",
+        amount: 125000,
+        currencyCode: "USD",
+        direction: "income",
+      });
+    }
+    if (mode !== "unidentified")
+      await payrollDeposits(userId, account.id, "Acme Payroll #456", 250000);
+    // A legacy key that lost its digits still owns the unsuffixed storage slot.
+    if (mode === "legacy") await payrollDeposits(userId, account.id, "Acme Payroll", 125000);
+    for (let i = 0; i < 2; i++) {
+      await service.refreshCashflowForUser(userId, { type: "all_outstanding" });
+      const streams = await service.listIncomeStreams(userId);
+      expect(streams.find((row) => row.id === id)).toMatchObject({ status: "paused", revision: 1 });
+      const others = streams.filter((row) => row.id !== id);
+      if (mode === "unidentified") expect(others).toEqual([]);
+      else
+        expect(others).toMatchObject([{ displayName: "Acme Payroll #456", expectedAmount: 2500 }]);
+    }
+  });
+
+  it("keeps the same payroll descriptor on different accounts available as separate review evidence", async () => {
+    const userId = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id: userId,
+      displayName: "Payroll review",
+      email: `pay-review-${userId}@example.com`,
+      passwordHash: "hash",
+      planningTimezone: "UTC",
+    });
+    const context = { principal: financePrincipal(userId), requestId: "pay-review" };
+    const service = createFinanceService({ db: database.db, now: () => now });
+    const accounts = [];
+    for (const [name, amount] of [
+      ["Checking", 2500],
+      ["Savings", 500],
+    ] as const) {
+      const account = await service.createAccount(
+        {
+          currencyCode: "USD",
+          balance: 0,
+          institution: "Bank",
+          kind: "cash",
+          name,
+          provider: "manual",
+        },
+        context,
+      );
+      accounts.push(account.id);
+      for (const date of ["2026-06-05", "2026-06-19", "2026-07-03", "2026-07-17"]) {
+        await service.createTransaction(
+          {
+            accountId: account.id,
+            amount,
+            category: "INCOME",
+            categoryConfidence: 1,
+            date,
+            direction: "income",
+            merchant: "Shared Payroll",
+            notes: null,
+          },
+          context,
+        );
+      }
+    }
+    const streams = await service.listIncomeStreams(userId);
+    expect(streams).toHaveLength(2);
+    expect(streams.map((row) => row.accountId).sort()).toEqual(accounts.sort());
+    expect(streams.map((row) => row.expectedAmount).sort((a, b) => a - b)).toEqual([500, 2500]);
+    expect(streams.every((row) => row.displayName === "Shared Payroll")).toBe(true);
+    await expect(service.getForecast(userId)).resolves.toMatchObject({ upcomingIncome: null });
+
+    // Historical sources can store a raw provider label, with or without the account suffix.
+    // A refresh must never create a second stream or reactivate a paused provider.
+    for (const [index, stream] of streams.entries()) {
+      await database.db
+        .update(financeIncomeStreams)
+        .set({
+          payer: index ? `SHARED PAYROLL:${stream.accountId}` : " SHARED   PAYROLL ",
+          source: "user",
+          status: index ? "paused" : "active",
+        })
+        .where(eq(financeIncomeStreams.id, stream.id));
+    }
+    await service.refreshCashflowForUser(userId, { type: "all_outstanding" });
+    const refreshed = await service.listIncomeStreams(userId);
+    expect(refreshed.map((row) => row.id).sort()).toEqual(streams.map((row) => row.id).sort());
+    expect(refreshed.find((row) => row.id === streams[1]?.id)?.status).toBe("paused");
+  });
+
+  it.each([
+    0, 1,
+  ])("checks a same-merchant rule against pre-write history at batch index %i", async (ruleIndex) => {
+    const userId = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id: userId,
+      displayName: "Rule scope",
+      email: `rule-${userId}@example.com`,
+      passwordHash: "hash",
+      planningTimezone: "UTC",
+    });
+    const service = createFinanceService({ db: database.db, now: () => now });
+    const context = { principal: financePrincipal(userId), requestId: "rule-scope" };
+    const [account] = await database.db
+      .insert(financeAccounts)
+      .values({ institution: "Bank", name: "Checking", provider: "manual", userId })
+      .returning();
+    const [category] = await database.db
+      .insert(financeCategories)
+      .values({ group: "Fixtures", name: "Groceries", slug: "groceries", userId })
+      .returning();
+    if (!account || !category) throw new Error("Missing categorization fixture");
+    const merchant = "Weekly groceries";
+    const rows = await database.db
+      .insert(financeTransactions)
+      .values(
+        [101, 202].map((amount) => ({
+          userId,
+          accountId: account.id,
+          merchant,
+          amount,
+          direction: "expense" as const,
+          transactionDate: "2026-07-05",
+        })),
+      )
+      .returning();
+    const rule = { operation: "create" as const, merchant, category: category.name };
+    const preview = await service.previewFinanceRule(userId, rule);
+    const apply = (revision: string) =>
+      database.db.transaction((tx) =>
+        service.applyCategorizations(
+          {
+            decisions: rows.map((row, index) => ({
+              transactionId: row.id,
+              expectedTransactionUpdatedAt: row.updatedAt.toISOString(),
+              confidence: 1,
+              categoryId: category.id,
+              learnMerchant: index === ruleIndex ? ("always" as const) : ("never" as const),
+              rulePreviewRevision: revision,
+              rationale: "Classify and learn once",
+            })),
+          },
+          context,
+          tx,
+        ),
+      );
+    await expect(apply("0".repeat(64))).rejects.toMatchObject({ code: "conflict" });
+    expect((await service.previewFinanceRule(userId, rule)).revision).toEqual(preview.revision);
+    const result = await apply(preview.revision);
+    expect(result.map((row) => row.applied)).toEqual([true, true]);
+    expect((await service.previewFinanceRule(userId, rule)).prior?.category).toBe(category.name);
+  });
+
+  it("keeps payroll edit tokens distinct for two saves during one clock tick", async () => {
+    const userId = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id: userId,
+      displayName: "Salary revision",
+      email: `salary-${userId}@example.com`,
+      passwordHash: "hash",
+      planningTimezone: "UTC",
+    });
+    const service = createFinanceService({ db: database.db, now: () => now });
+    const context = { principal: financePrincipal(userId), requestId: "salary-revision" };
+    const input = {
+      effectiveDate: "2026-01-01",
+      employer: "Employer",
+      employmentType: "full_time" as const,
+      expectedNetPay: null,
+      grossAnnualIncome: 130000,
+      nextPayday: null,
+      payAccountId: null,
+      payFrequency: null,
+      role: null,
+    };
+    const initial = await service.updateProfile({ ...input, expectedUpdatedAt: null }, context);
+    const revised = await service.updateProfile(
+      { ...input, expectedUpdatedAt: initial.updatedAt, grossAnnualIncome: 145000 },
+      context,
+    );
+    expect(revised.updatedAt > initial.updatedAt).toBe(true);
+    await expect(
+      service.updateProfile({ ...input, expectedUpdatedAt: initial.updatedAt }, context),
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(await service.getProfile(userId)).toMatchObject({
+      grossAnnualIncome: 145000,
+      expectedNetPay: null,
+    });
+  });
+
+  it("checks a future salary against the displayed effective date and preserves omitted profile facts", async () => {
+    const userId = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id: userId,
+      displayName: "Effective salary",
+      email: `salary-${userId}@example.com`,
+      passwordHash: "hash",
+      planningTimezone: "UTC",
+    });
+    const service = createFinanceService({ db: database.db, now: () => now });
+    const context = { principal: financePrincipal(userId), requestId: "future-salary" };
+    const input = {
+      effectiveDate: "2026-07-01",
+      employer: "Employer",
+      employmentType: "full_time" as const,
+      expectedNetPay: null,
+      grossAnnualIncome: 130000,
+      nextPayday: null,
+      payAccountId: null,
+      payFrequency: null,
+      role: null,
+    };
+    const current = await service.updateProfile({ ...input, expectedUpdatedAt: null }, context);
+    const next = {
+      ...input,
+      effectiveDate: "2026-08-01",
+      grossAnnualIncome: 145000,
+      expectedUpdatedAt: current.updatedAt,
+    };
+    const future = await service.updateProfile(
+      { ...next, housingStatus: "renting", monthlyHousingCost: 1600 },
+      context,
+    );
+    await expect(
+      service.updateProfile({ ...next, grossAnnualIncome: 155000 }, context),
+    ).rejects.toMatchObject({ code: "conflict" });
+    const saved = await service.updateProfile(
+      { ...next, expectedUpdatedAt: future.updatedAt, grossAnnualIncome: 150000 },
+      context,
+    );
+    expect(saved).toMatchObject({
+      grossAnnualIncome: 150000,
+      housingStatus: "renting",
+      monthlyHousingCost: 1600,
+    });
+    expect(await service.getProfile(userId)).toEqual(current);
+    expect(await service.getProfile(userId, "2026-08-10")).toEqual(saved);
+  });
+
   it("builds an individual cash-flow profile, conservative paycheck stream, and high-confidence subscription", async () => {
     const userId = crypto.randomUUID();
     await database.db.insert(users).values({
@@ -6458,7 +9081,14 @@ describe.sequential("finance service", () => {
     });
     const service = createFinanceService({ db: database.db, now: () => now });
     const account = await service.createAccount(
-      { balance: 5_000, institution: "Bank", kind: "cash", name: "Checking", provider: "manual" },
+      {
+        currencyCode: "USD",
+        balance: 5_000,
+        institution: "Bank",
+        kind: "cash",
+        name: "Checking",
+        provider: "manual",
+      },
       context,
     );
     await service.updateProfile(
@@ -6538,6 +9168,16 @@ describe.sequential("finance service", () => {
       expect.arrayContaining([
         expect.objectContaining({ displayName: "Netflix", kind: "subscription", status: "active" }),
       ]),
+    );
+    await expect(service.getForecast(userId)).resolves.toMatchObject({ upcomingIncome: null });
+    const paycheck = (await service.listIncomeStreams(userId)).find(
+      (row) => row.displayName === "Acme Payroll",
+    );
+    if (!paycheck?.revision) throw new Error("Missing detected paycheck.");
+    await service.updateIncomeStream(
+      paycheck.id,
+      { expectedRevision: paycheck.revision, status: "active" },
+      context,
     );
     await expect(service.getForecast(userId)).resolves.toMatchObject({
       upcomingIncome: 2_500,
@@ -6669,6 +9309,7 @@ describe.sequential("finance service", () => {
     await database.db.insert(financeTransactions).values([
       ...["2026-07-31", "2026-08-14", "2026-08-28"].map((transactionDate) => ({
         accountId: account.id,
+        currencyCode: "USD",
         amount: 250_000,
         category: "INCOME",
         direction: "income" as const,
@@ -6729,17 +9370,45 @@ describe.sequential("finance service", () => {
     const [incomeStream] = await service.listIncomeStreams(userId);
     const [recurring] = await service.listRecurringObligations(userId);
     if (!incomeStream || !recurring) throw new Error("Cash-flow patterns were not inferred.");
+    async function displayedRevision(kind: "income" | "obligations", id: string) {
+      const { data } = await service.listFinanceRecurringItems(userId);
+      const current = data[kind].find((item) => item.id === id);
+      if (!current?.revision) throw new Error("Expected the displayed source revision.");
+      return current.revision;
+    }
     await expect(
-      service.updateIncomeStream(incomeStream.id, { status: "paused" }, context),
+      service.updateIncomeStream(
+        incomeStream.id,
+        { expectedRevision: await displayedRevision("income", incomeStream.id), status: "paused" },
+        context,
+      ),
     ).resolves.toMatchObject({ source: "user", status: "paused" });
     await expect(
-      service.updateIncomeStream(incomeStream.id, { status: "active" }, context),
+      service.updateIncomeStream(
+        incomeStream.id,
+        { expectedRevision: await displayedRevision("income", incomeStream.id), status: "active" },
+        context,
+      ),
     ).resolves.toMatchObject({ status: "active" });
     await expect(
-      service.updateRecurringObligation(recurring.id, { status: "paused" }, context),
+      service.updateRecurringObligation(
+        recurring.id,
+        {
+          expectedRevision: await displayedRevision("obligations", recurring.id),
+          status: "paused",
+        },
+        context,
+      ),
     ).resolves.toMatchObject({ source: "user", status: "paused" });
     await expect(
-      service.updateRecurringObligation(recurring.id, { status: "active" }, context),
+      service.updateRecurringObligation(
+        recurring.id,
+        {
+          expectedRevision: await displayedRevision("obligations", recurring.id),
+          status: "active",
+        },
+        context,
+      ),
     ).resolves.toMatchObject({ status: "active" });
     await expect(service.listFinanceRecurringItems(userId)).resolves.toMatchObject({
       data: {
@@ -6752,6 +9421,7 @@ describe.sequential("finance service", () => {
         {
           idempotencyKey: "cashflow-income-pause",
           itemId: incomeStream.id,
+          expectedRevision: await displayedRevision("income", incomeStream.id),
           itemType: "income",
           operation: "pause",
         },
@@ -6763,6 +9433,7 @@ describe.sequential("finance service", () => {
         {
           idempotencyKey: "cashflow-income-resume",
           itemId: incomeStream.id,
+          expectedRevision: await displayedRevision("income", incomeStream.id),
           itemType: "income",
           operation: "resume",
         },
@@ -6774,6 +9445,7 @@ describe.sequential("finance service", () => {
         {
           idempotencyKey: "cashflow-income-cancel",
           itemId: incomeStream.id,
+          expectedRevision: await displayedRevision("income", incomeStream.id),
           itemType: "income",
           operation: "cancel",
         },
@@ -6786,6 +9458,7 @@ describe.sequential("finance service", () => {
           {
             idempotencyKey: `cashflow-obligation-${operation}`,
             itemId: recurring.id,
+            expectedRevision: await displayedRevision("obligations", recurring.id),
             itemType: "obligation",
             operation,
           },
@@ -6972,7 +9645,14 @@ describe.sequential("finance service", () => {
     const context = { principal: financePrincipal(userId), requestId: "budget-pace" };
     const service = createFinanceService({ db: database.db, now: () => now });
     const account = await service.createAccount(
-      { balance: 5_000, institution: "Bank", kind: "cash", name: "Checking", provider: "manual" },
+      {
+        balance: 5_000,
+        currencyCode: "USD",
+        institution: "Bank",
+        kind: "cash",
+        name: "Checking",
+        provider: "manual",
+      },
       context,
     );
     await reviewedCreateBudget(
@@ -7062,7 +9742,7 @@ describe.sequential("finance service", () => {
       db: database.db,
       encryptionKey: key,
       now: () => now,
-      plaid: createPlaidConnector({
+      plaid: directPlaidConnector({
         clientId: "client",
         environment: "sandbox",
         fetch,
@@ -7074,7 +9754,10 @@ describe.sequential("finance service", () => {
       requestId: "plaid-finance",
     };
     expect(service.plaidAvailable()).toBe(true);
-    await expect(service.createPlaidLinkToken(plaidOnlyUser.id)).resolves.toBe("link-token");
+    await expect(service.createPlaidLinkToken(context.principal)).resolves.toEqual({
+      linkToken: "link-token",
+      intentId: expect.any(String),
+    });
     const financeContext = await loadFinanceAuthorization({
       db: database.db,
       principal: context.principal,
@@ -7104,7 +9787,11 @@ describe.sequential("finance service", () => {
       status: "pending",
     });
     const accounts = await service.exchangePlaidToken(
-      { institution: "Plaid Bank", publicToken: "public-token" },
+      {
+        intentId: await directIntent(context.principal, "public-token"),
+        institution: "Plaid Bank",
+        publicToken: "public-token",
+      },
       context,
     );
     expect(accounts).toHaveLength(2);
@@ -7482,7 +10169,11 @@ describe.sequential("finance service", () => {
         plaidAccount.id,
       ]);
       reconnectExchange = service.exchangePlaidToken(
-        { institution: null, publicToken: "public-token" },
+        {
+          intentId: await directIntent(context.principal, "public-token-relink"),
+          institution: null,
+          publicToken: "public-token-relink",
+        },
         context,
       );
       await waitForLockWaiters(database.pool, 1);
@@ -7535,7 +10226,7 @@ describe.sequential("finance service", () => {
           accounts: [
             {
               account_id: "amount-drift-account",
-              balances: { current: 100 },
+              balances: { current: 100, iso_currency_code: "USD" },
               name: "Amount drift checking",
               official_name: null,
               subtype: "checking",
@@ -7631,7 +10322,7 @@ describe.sequential("finance service", () => {
       db: database.db,
       encryptionKey: key,
       now: () => now,
-      plaid: createPlaidConnector({
+      plaid: directPlaidConnector({
         clientId: "client",
         environment: "sandbox",
         fetch,
@@ -7639,10 +10330,18 @@ describe.sequential("finance service", () => {
       }),
     });
     const [account] = await service.exchangePlaidToken(
-      { institution: "Amount Drift Bank", publicToken: "amount-drift-public" },
+      {
+        intentId: await directIntent(context.principal, "amount-drift-public"),
+        institution: "Amount Drift Bank",
+        publicToken: "amount-drift-public",
+      },
       context,
     );
     if (!account) throw new Error("Amount-drift account was not created.");
+    await database.db
+      .update(financeAccounts)
+      .set({ ownershipType: "individual", ownershipShareBps: 10_000 })
+      .where(eq(financeAccounts.id, account.id));
     await service.syncPlaidAccount(account.id, context);
     const categories = await service.listCategories(owner.id);
     const [firstCategory, secondCategory] = categories;
@@ -7911,7 +10610,7 @@ describe.sequential("finance service", () => {
       );
     });
     const logs = vi.fn();
-    const plaid = createPlaidConnector({
+    const plaid = directPlaidConnector({
       clientId: "client",
       environment: "sandbox",
       fetch,
@@ -7950,7 +10649,11 @@ describe.sequential("finance service", () => {
       requestId: "plaid-health",
     };
     const connectedHealthAccounts = await workerOne.exchangePlaidToken(
-      { institution: "Health Bank", publicToken: "health-public-token" },
+      {
+        intentId: await directIntent(context.principal, "health-public-token"),
+        institution: "Health Bank",
+        publicToken: "health-public-token",
+      },
       context,
     );
     const [healthSiblingAccount, healthAccount] = [...connectedHealthAccounts].sort((left, right) =>
@@ -8236,7 +10939,11 @@ describe.sequential("finance service", () => {
 
     mode = "success";
     await workerOne.exchangePlaidToken(
-      { institution: "Health Bank", publicToken: "health-reconnect-token" },
+      {
+        intentId: await directIntent(context.principal, "health-reconnect-token"),
+        institution: "Health Bank",
+        publicToken: "health-reconnect-token",
+      },
       { ...context, requestId: "plaid-health-reconnect" },
     );
     await expect(workerOne.syncDuePlaidAccounts()).resolves.toEqual({
@@ -8415,7 +11122,7 @@ describe.sequential("finance service", () => {
       db: database.db,
       encryptionKey: key,
       now: () => now,
-      plaid: createPlaidConnector({
+      plaid: directPlaidConnector({
         clientId: "client",
         environment: "sandbox",
         fetch,
@@ -8427,7 +11134,11 @@ describe.sequential("finance service", () => {
       requestId: "plaid-restart",
     };
     const [restartAccount] = await service.exchangePlaidToken(
-      { institution: "Restart Bank", publicToken: "restart-public-token" },
+      {
+        intentId: await directIntent(context.principal, "restart-public-token"),
+        institution: "Restart Bank",
+        publicToken: "restart-public-token",
+      },
       context,
     );
     if (!restartAccount) throw new Error("Plaid restart account was not created.");
@@ -8495,7 +11206,7 @@ describe.sequential("finance service", () => {
         secret: "secret",
       }),
     });
-    await expect(service.createPlaidLinkToken(userId)).rejects.toThrow(
+    await expect(service.createPlaidLinkToken(financePrincipal(userId))).rejects.toThrow(
       "Plaid rejected the request.",
     );
     const fallbackService = createFinanceService({
@@ -8512,7 +11223,7 @@ describe.sequential("finance service", () => {
       "fetch",
       vi.fn(async () => Response.json({}, { status: 500 })),
     );
-    await expect(fallbackService.createPlaidLinkToken(userId)).rejects.toThrow(
+    await expect(fallbackService.createPlaidLinkToken(financePrincipal(userId))).rejects.toThrow(
       "Plaid is temporarily unavailable.",
     );
     vi.unstubAllGlobals();
@@ -8531,7 +11242,7 @@ describe.sequential("finance service", () => {
     if (!maintenanceUser) throw new Error("Maintenance heartbeat user was not created.");
     const runId = crypto.randomUUID();
     const claimId = crypto.randomUUID();
-    const plaid = createPlaidConnector({
+    const plaid = directPlaidConnector({
       clientId: "client",
       environment: "sandbox",
       fetch: async (input) => {
@@ -8591,7 +11302,11 @@ describe.sequential("finance service", () => {
       requestId: "maintenance-heartbeat",
     };
     const [account] = await service.exchangePlaidToken(
-      { institution: "Heartbeat Bank", publicToken: "public-token" },
+      {
+        intentId: await directIntent(context.principal, "public-token-heartbeat"),
+        institution: "Heartbeat Bank",
+        publicToken: "public-token-heartbeat",
+      },
       context,
     );
     if (!account) throw new Error("Maintenance heartbeat account was not created.");
@@ -8675,6 +11390,131 @@ describe.sequential("finance service", () => {
     ).resolves.toMatchObject({ rows: effectsBefore.rows });
   });
 
+  it("keeps partial discovery resumable and rejects stale worker attempts after finalization", async () => {
+    const { service, userId } = await manualFinanceFixture("interrupted-discovery");
+    const runId = crypto.randomUUID();
+    const run = { runId, userId };
+    const page = {
+      ...run,
+      cursor: null,
+      discoveryRevision: "sha256:" + "a".repeat(64),
+      items: [],
+      nextCursor: "outstanding",
+    };
+    await expect(service.appendMaintenanceCandidatePage(page)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await expect(service.prepareMaintenanceCandidate({ ...run, items: [] })).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await database.db.insert(workspaceMaintenanceRuns).values({
+      domain: "finances",
+      id: runId,
+      leaseClaimId: crypto.randomUUID(),
+      leaseExpiresAt: new Date(Date.now() + 60000),
+      rulebookVersion: "rules:v1",
+      scope: { type: "all_outstanding" },
+      status: "running",
+      userId,
+    });
+    const { candidateId } = await service.beginMaintenanceCandidatePreparation(run);
+    await expect(service.getMaintenanceCandidate(userId, candidateId)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await expect(service.getMaintenanceCandidate(userId, candidateId, true)).resolves.toMatchObject(
+      { state: "preparing" },
+    );
+    await expect(
+      service.listMaintenanceCandidateItems(userId, candidateId, undefined, 50, true),
+    ).resolves.toMatchObject({ items: [] });
+    await service.appendMaintenanceCandidatePage(page);
+    await expect(service.finalizeMaintenanceCandidatePreparation(run)).rejects.toThrow(
+      /another page/,
+    );
+    const resumed = await service.beginMaintenanceCandidatePreparation(run);
+    expect(resumed).toMatchObject({ candidateId, cursor: page.nextCursor, complete: false });
+    await service.appendMaintenanceCandidatePage({
+      ...page,
+      cursor: resumed.cursor,
+      nextCursor: null,
+    });
+    await service.finalizeMaintenanceCandidatePreparation(run);
+    await expect(service.beginMaintenanceCandidatePreparation(run)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    await expect(service.appendMaintenanceCandidatePage(page)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    await expect(service.finalizeMaintenanceCandidatePreparation(run)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    await expect(service.prepareMaintenanceCandidate({ ...run, items: [] })).resolves.toMatchObject(
+      { candidateId, prepared: 0, questions: 0 },
+    );
+  });
+  it("scopes recovery to the selected account or unresolved posting without reopening reviewed work", async () => {
+    const { service, userId, account } = await manualFinanceFixture("targeted-health");
+    const target = (
+      entityType: "finance_account" | "finance_transaction" | "finance_review_case",
+      id: string,
+    ) => ({ type: "target" as const, entityType, id });
+    const [row] = await database.db
+      .insert(financeTransactions)
+      .values({
+        userId,
+        accountId: account.id,
+        transactionDate: "2026-07-01",
+        merchant: "Transfer",
+        amount: 500,
+        direction: "expense",
+        providerCategory: "TRANSFER_OUT",
+        needsReview: false,
+      })
+      .returning();
+    if (!row) throw new Error("Missing transaction");
+    await expect(service.getSpendingTransactions(userId, [], database.db)).resolves.toEqual([]);
+    await expect(
+      service.getSpendingTransactions(crypto.randomUUID(), [row.id], database.db),
+    ).resolves.toEqual([]);
+    await expect(
+      service.getSpendingTransactions(userId, [row.id], database.db),
+    ).resolves.toMatchObject([{ id: row.id }]);
+    const [review] = await database.db
+      .insert(financeReviewCases)
+      .values({ userId, transactionId: row.id, reason: "low_confidence", status: "resolved" })
+      .returning();
+    if (!review) throw new Error("Missing review");
+    await expect(
+      service.syncDueAccountsForUser(userId, target("finance_review_case", crypto.randomUUID())),
+    ).rejects.toMatchObject({ code: "not_found" });
+    for (const scope of [
+      target("finance_transaction", row.id),
+      target("finance_review_case", review.id),
+    ]) {
+      await expect(service.proposeOutstandingCategorizations(userId, scope)).resolves.toEqual({
+        items: [],
+        nextCursor: null,
+      });
+      await service.refreshMaintenanceQuestionsForUser(userId, scope);
+      await service.reconcileExactTransfersForUser(userId, scope);
+    }
+    expect(
+      await database.db
+        .select()
+        .from(financeReviewCases)
+        .where(eq(financeReviewCases.transactionId, row.id)),
+    ).toMatchObject([{ id: review.id, status: "resolved" }]);
+    await database.db
+      .update(financeAccounts)
+      .set({ syncState: "stale" })
+      .where(eq(financeAccounts.id, account.id));
+    await expect(
+      service.syncDueAccountsForUser(userId, target("finance_account", account.id)),
+    ).rejects.toThrow(/attribution/);
+    await expect(service.initializeSyncHealth(Number.NaN)).resolves.toMatchObject({
+      initialized: expect.any(Number),
+    });
+  });
   it("keeps scoped maintenance synchronization and health mutations inside the requested evidence", async () => {
     const userId = crypto.randomUUID();
     await database.db.insert(users).values({
@@ -8686,7 +11526,7 @@ describe.sequential("finance service", () => {
     });
     let syncCall = 0;
     const observedSyncCursors: unknown[] = [];
-    const plaid = createPlaidConnector({
+    const plaid = directPlaidConnector({
       clientId: "client",
       environment: "sandbox",
       fetch: async (input, init) => {
@@ -8810,7 +11650,11 @@ describe.sequential("finance service", () => {
       plaid,
     });
     const accounts = await service.exchangePlaidToken(
-      { institution: "Scope Bank", publicToken: "scope-token" },
+      {
+        intentId: await directIntent(financePrincipal(userId), "scope-token"),
+        institution: "Scope Bank",
+        publicToken: "scope-token",
+      },
       { principal: financePrincipal(userId), requestId: "scope-connect" },
     );
     const targetAccount = accounts.find((account) => account.name === "Scope checking");
@@ -9214,7 +12058,7 @@ describe.sequential("finance service", () => {
     const providerStart = new Promise<void>((resolvePromise) => {
       providerStarted = resolvePromise;
     });
-    const plaid = createPlaidConnector({
+    const plaid = directPlaidConnector({
       clientId: "client",
       environment: "sandbox",
       fetch: async (input, init) => {
@@ -9286,7 +12130,11 @@ describe.sequential("finance service", () => {
       plaid,
     });
     const connected = await firstRuntime.exchangePlaidToken(
-      { institution: "Canonical Bank", publicToken: "canonical-token" },
+      {
+        intentId: await directIntent(financePrincipal(userId), "canonical-token"),
+        institution: "Canonical Bank",
+        publicToken: "canonical-token",
+      },
       { principal: financePrincipal(userId), requestId: "canonical-connect" },
     );
     const ordered = [...connected].sort((left, right) => left.id.localeCompare(right.id));
@@ -10010,7 +12858,13 @@ describe.sequential("finance service", () => {
     const service = createFinanceService({ db: database.db, now: () => now });
     const userContext = { principal: financePrincipal(userId), requestId: "legacy-transfer-setup" };
     const account = await service.createAccount(
-      { balance: null, institution: "SoFi", name: "Checking", provider: "manual" },
+      {
+        balance: null,
+        currencyCode: "USD",
+        institution: "SoFi",
+        name: "Checking",
+        provider: "manual",
+      },
       userContext,
     );
     await database.db
@@ -10768,32 +13622,30 @@ describe.sequential("finance service", () => {
         { type: "all_outstanding" },
         agentContext,
       ),
-    ).resolves.toEqual({ paired: 1, transfers: 2 });
+    ).resolves.toEqual({ paired: 0, transfers: 0 });
     const matched = await database.db
       .select({ transferGroupId: financeTransactions.transferGroupId })
       .from(financeTransactions)
       .where(inArray(financeTransactions.id, [outgoing.id, incomingOne.id]));
-    expect(matched[0]?.transferGroupId).toBeTruthy();
+    expect(matched[0]?.transferGroupId).toBeNull();
     expect(matched[1]?.transferGroupId).toBe(matched[0]?.transferGroupId);
     await expect(
       service.applyApprovedRules({ decisions: [protectedTransferDecision] }, agentContext),
-    ).resolves.toEqual([
-      expect.objectContaining({ applied: false, status: "failed", transactionId: outgoing.id }),
-    ]);
+    ).rejects.toMatchObject({ code: "forbidden" });
     await expect(
       service.proposeOutstandingCategorizations(maintenanceUser.id, {
         type: "target",
         entityType: "finance_transaction",
         id: outgoing.id,
       }),
-    ).resolves.toEqual({ items: [], nextCursor: null });
+    ).resolves.toMatchObject({ items: [{ transaction: { id: outgoing.id } }] });
     await expect(
       service.proposeOutstandingCategorizations(maintenanceUser.id, {
         type: "target",
         entityType: "finance_review_case",
         id: transferReview.id,
       }),
-    ).resolves.toEqual({ items: [], nextCursor: null });
+    ).resolves.toMatchObject({ items: [{ transaction: { id: outgoing.id } }] });
     await expect(
       service.proposeOutstandingCategorizations(maintenanceUser.id, {
         type: "target",
@@ -10820,9 +13672,7 @@ describe.sequential("finance service", () => {
         .select({ entityId: auditEvents.entityId })
         .from(auditEvents)
         .where(eq(auditEvents.action, "finance.transfer_reconciled")),
-    ).resolves.toEqual(
-      expect.arrayContaining([{ entityId: outgoing.id }, { entityId: incomingOne.id }]),
-    );
+    ).resolves.toEqual([]);
     await expect(
       database.db
         .select({ id: financeReviewCases.id })
@@ -10833,7 +13683,7 @@ describe.sequential("finance service", () => {
             eq(financeReviewCases.status, "open"),
           ),
         ),
-    ).resolves.toEqual([]);
+    ).resolves.toHaveLength(2);
 
     const duplicateOne = await service.createTransaction(
       {
@@ -10922,13 +13772,11 @@ describe.sequential("finance service", () => {
       })
       .from(auditEvents)
       .where(eq(auditEvents.requestId, agentContext.requestId));
+    expect(attributedAudits.some((audit) => audit.action === "finance.rent_rule_applied")).toBe(
+      false,
+    );
     expect(attributedAudits.map((audit) => audit.action)).toEqual(
-      expect.arrayContaining([
-        "finance.rent_rule_applied",
-        "finance.review_queued",
-        "finance.transfer_candidate_queued",
-        "finance.transfer_reconciled",
-      ]),
+      expect.arrayContaining(["finance.review_queued", "finance.transfer_candidate_queued"]),
     );
     for (const audit of attributedAudits) {
       expect(audit.after).toMatchObject({
@@ -10945,18 +13793,14 @@ describe.sequential("finance service", () => {
     await expect(
       service.summarizeMaintenanceEffectsForRun(maintenanceUser.id, agentContext.maintenance.runId),
     ).resolves.toEqual({
-      categorizations: 1,
+      categorizations: 0,
       duplicateActions: 0,
       heuristicTransfersRepaired: 0,
       questionStepCreations: 0,
       questions: attributedQuestionCount,
-      transfers: 2,
+      transfers: 0,
     });
-    for (const action of [
-      "finance.rent_rule_applied",
-      "finance.review_queued",
-      "finance.transfer_candidate_queued",
-    ]) {
+    for (const action of ["finance.review_queued", "finance.transfer_candidate_queued"]) {
       const original = attributedAudits.find((audit) => audit.action === action);
       if (!original) throw new Error(`Missing ${action} audit fixture.`);
       const [fullAudit] = await database.db
@@ -10982,12 +13826,12 @@ describe.sequential("finance service", () => {
     await expect(
       service.summarizeMaintenanceEffectsForRun(maintenanceUser.id, agentContext.maintenance.runId),
     ).resolves.toEqual({
-      categorizations: 1,
-      duplicateActions: 3,
+      categorizations: 0,
+      duplicateActions: 2,
       heuristicTransfersRepaired: 0,
       questionStepCreations: 0,
       questions: attributedQuestionCount,
-      transfers: 2,
+      transfers: 0,
     });
   });
 
@@ -11010,6 +13854,7 @@ describe.sequential("finance service", () => {
         provider: "manual",
         status: "manual",
         userId: anomalyUser.id,
+        currencyCode: "USD",
       })
       .returning();
     if (!account) throw new Error("Anomaly account was not created.");
@@ -11180,7 +14025,13 @@ describe.sequential("finance service", () => {
     const [category] = await service.listCategories(owner.id);
     if (!category) throw new Error("Replay category was not created.");
     const account = await service.createAccount(
-      { balance: 500, institution: "Local", name: "Replay", provider: "manual" },
+      {
+        balance: 500,
+        institution: "Local",
+        name: "Replay",
+        provider: "manual",
+        currencyCode: "USD",
+      },
       context,
     );
     const expense = await service.createTransaction(
@@ -11307,8 +14158,12 @@ describe.sequential("finance service", () => {
         },
         context,
       ),
-      service.updateIncomeStream(missingId, { status: "paused" }, context),
-      service.updateRecurringObligation(missingId, { status: "paused" }, context),
+      service.updateIncomeStream(missingId, { expectedRevision: 1, status: "paused" }, context),
+      service.updateRecurringObligation(
+        missingId,
+        { expectedRevision: 1, status: "paused" },
+        context,
+      ),
       service.resolveAlert(missingId, { action: "resolve", rationale: null }, context),
       service.resolveReview(
         missingId,
@@ -11367,11 +14222,25 @@ describe.sequential("finance service", () => {
     const context = { principal: financePrincipal(owner.id), requestId: "finance-summary" };
     const accounts = await Promise.all([
       service.createAccount(
-        { balance: 1000, institution: "Bank", kind: "cash", name: "Cash", provider: "manual" },
+        {
+          balance: 1000,
+          institution: "Bank",
+          kind: "cash",
+          name: "Cash",
+          currencyCode: "USD",
+          provider: "manual",
+        },
         context,
       ),
       service.createAccount(
-        { balance: -250, institution: "Bank", kind: "debt", name: "Card", provider: "manual" },
+        {
+          balance: -250,
+          institution: "Bank",
+          kind: "debt",
+          name: "Card",
+          currencyCode: "USD",
+          provider: "manual",
+        },
         context,
       ),
       service.createAccount(
@@ -11380,27 +14249,42 @@ describe.sequential("finance service", () => {
           institution: "Broker",
           kind: "investment",
           name: "Fund",
+          currencyCode: "USD",
           provider: "manual",
         },
         context,
       ),
       service.createAccount(
-        { balance: 75, institution: "Home", kind: "other", name: "Asset", provider: "manual" },
+        {
+          balance: 75,
+          institution: "Home",
+          kind: "other",
+          name: "Asset",
+          currencyCode: "USD",
+          provider: "manual",
+        },
         context,
       ),
       service.createAccount(
-        { balance: null, institution: "Wallet", kind: "cash", name: "Unknown", provider: "manual" },
+        {
+          balance: null,
+          institution: "Wallet",
+          kind: "cash",
+          name: "Unknown",
+          currencyCode: "USD",
+          provider: "manual",
+        },
         context,
       ),
     ]);
     const [cashAccount] = accounts;
     if (!cashAccount) throw new Error("Cash account fixture was not created.");
     await expect(service.getWealthSummary(owner.id)).resolves.toMatchObject({
-      cash: 1000,
-      debt: 250,
+      cash: null,
+      debt: -250,
       incomeBasis: "none",
       investments: 500,
-      netWorth: 1325,
+      netWorth: null,
       otherAssets: 75,
     });
     const investmentAccount = accounts[2];
@@ -11422,7 +14306,7 @@ describe.sequential("finance service", () => {
         unresolvedOwnershipAccountIds: [],
       },
       investments: 250,
-      netWorth: 1000,
+      netWorth: null,
       otherAssets: 0,
     });
     await expect(service.listMerchants(owner.id, 1)).resolves.toEqual([]);
@@ -11462,6 +14346,8 @@ describe.sequential("finance service", () => {
       annualIncome: 120000,
       incomeBasis: "stated",
       statedAnnualIncome: 120000,
+      monthlyIncome: null,
+      monthlyPlanRemaining: null,
     });
 
     const [stream] = await database.db
@@ -11509,10 +14395,18 @@ describe.sequential("finance service", () => {
       .returning();
     if (!alert) throw new Error("Summary alert fixture failed.");
     await expect(
-      service.updateIncomeStream(stream.id, { status: "active" }, context),
+      service.updateIncomeStream(
+        stream.id,
+        { expectedRevision: stream.revision, status: "active" },
+        context,
+      ),
     ).resolves.toMatchObject({ status: "active" });
     await expect(
-      service.updateRecurringObligation(obligation.id, { status: "active" }, context),
+      service.updateRecurringObligation(
+        obligation.id,
+        { expectedRevision: obligation.revision, status: "active" },
+        context,
+      ),
     ).resolves.toMatchObject({ status: "active" });
     await expect(
       service.resolveAlert(alert.id, { action: "dismiss", rationale: null }, context),
@@ -11525,7 +14419,7 @@ describe.sequential("finance service", () => {
     await expect(service.listMerchants(owner.id, 1)).resolves.toHaveLength(1);
     await expect(service.getForecast(owner.id)).resolves.toMatchObject({
       projectedBalanceAtNextPayday: null,
-      safeToSpend: expect.any(Number),
+      safeToSpend: null,
     });
     await expect(
       service.listOverview(owner.id, "2026-07", [cashAccount.id]),
@@ -11669,7 +14563,7 @@ describe.sequential("finance service", () => {
       accountSemantics: {
         trustworthy: false,
       },
-      cash: 100,
+      cash: null,
     });
   });
 
@@ -11696,7 +14590,11 @@ describe.sequential("finance service", () => {
       userId: owner.id,
     };
     const account = await service.createAccount(
-      { balance: null, institution: "PayPal", name: "Canonical wallet", provider: "paypal" },
+      { balance: null, institution: "Cash", name: "Canonical wallet", provider: "manual" },
+      legacyContext,
+    );
+    const importedAccount = await service.createAccount(
+      { balance: null, institution: "PayPal", name: "Import wallet", provider: "paypal" },
       legacyContext,
     );
     const first = await service.createTransaction(
@@ -11759,8 +14657,23 @@ describe.sequential("finance service", () => {
         context,
       ),
     ).resolves.toMatchObject({ outcome: "completed" });
+    await expect(
+      service.createTransaction(
+        {
+          accountId: importedAccount.id,
+          amount: 10,
+          category: null,
+          categoryConfidence: null,
+          date: "2026-07-19",
+          direction: "expense",
+          merchant: "Synced",
+          notes: null,
+        },
+        legacyContext,
+      ),
+    ).rejects.toMatchObject({ code: "invalid_request" });
     const importInput = {
-      accountId: account.id,
+      accountId: importedAccount.id,
       csv: "Date,Name,Amount,Transaction ID\n07/18/2026,Canonical import,4.25,canonical-1",
       idempotencyKey: crypto.randomUUID(),
       provider: "paypal" as const,
@@ -12127,6 +15040,58 @@ describe.sequential("finance service", () => {
       expect(f.transport).not.toHaveBeenCalled();
     });
 
+    it.each([
+      "before",
+      "after",
+      "entityType",
+    ] as const)("rejects a changed admission audit %s without another provider read", async (field) => {
+      const f = await admissionFixture();
+      await f.run();
+      const receipts = await f.receipts();
+      const audit = (await f.ledgerSnapshot()).audits.find(
+        (event) =>
+          event.action === "finance.source_facts_admitted" && event.entityId === receipts[0]?.id,
+      );
+      if (!audit) throw new Error("Missing admission audit.");
+      expect(audit.entityType).toBe("finance_source_admission");
+      expect(audit.before?.entries).toHaveLength(1);
+      expect(audit.after?.entries).toHaveLength(1);
+      await database.db
+        .update(auditEvents)
+        .set(
+          field === "entityType"
+            ? { entityType: "finance_transaction" }
+            : { [field]: { ...audit[field], entries: [] } },
+        )
+        .where(eq(auditEvents.id, audit.id));
+      const changed = await f.ledgerSnapshot();
+      await expect(f.run()).rejects.toMatchObject({ code: "conflict" });
+      expect(f.readHistory).toHaveBeenCalledTimes(1);
+      expect(await f.ledgerSnapshot()).toEqual(changed);
+      expect(await f.receipts()).toEqual(receipts);
+    });
+
+    it("leaves the transaction row available while admission waits for a split revision lock", async () => {
+      const f = await admissionFixture();
+      let admission: ReturnType<typeof f.run> | undefined;
+      const rows = await database.db.transaction(async (tx) => {
+        // Hold the first lock taken by splitTransaction. SKIP LOCKED detects the
+        // inverted order without asking PostgreSQL to abort a deadlocked writer.
+        await lockFinanceTransactionRevision(tx, f.native.id);
+        admission = f.run();
+        await waitForLockWaiters(database.pool, 1);
+        return tx
+          .select({ id: financeTransactions.id })
+          .from(financeTransactions)
+          .where(eq(financeTransactions.id, f.native.id))
+          .for("update", { skipLocked: true });
+      });
+      await expect(admission).resolves.toMatchObject({ status: "applied" });
+      expect(rows).toEqual([{ id: f.native.id }]);
+      expect(await f.revisions()).toHaveLength(1);
+      expect(f.readHistory).toHaveBeenCalledTimes(1);
+    });
+
     it("rejects missing, wrong and expired presenting sessions before acquisition and keeps every native row and receipt unchanged", async () => {
       const f = await admissionFixture();
       const before = await f.ledgerSnapshot();
@@ -12148,6 +15113,106 @@ describe.sequential("finance service", () => {
       expect(f.readHistory).not.toHaveBeenCalled();
     });
 
+    it("rejects missing admission permissions before consulting the provider", async () => {
+      const f = await admissionFixture();
+      const apply = vi.fn();
+      for (const scope of ["finances:read", "finances:write"] as const) {
+        const scopes = new Set([scope]);
+        await expect(
+          f.service.runProviderSourceAdmission(
+            { ...f.input, operation: "admit_source_facts" },
+            { ...f.context, principal: { ...f.principal, scopes } },
+            apply,
+          ),
+        ).rejects.toMatchObject({ code: "forbidden" });
+      }
+      expect(f.readHistory).not.toHaveBeenCalled();
+      expect(apply).not.toHaveBeenCalled();
+      expect(await f.receipts()).toEqual([]);
+    });
+
+    it.each([
+      "clone",
+      "native-change",
+      "invalid-result",
+    ])("rolls back invalid source application after acquisition (%s)", async (mode) => {
+      const f = await admissionFixture();
+      const before = await f.ledgerSnapshot();
+      const input = { ...f.input, operation: "admit_source_facts" as const };
+      const run = f.service.runProviderSourceAdmission(
+        input,
+        f.context,
+        async (tx, acquisition, hash) => {
+          if (mode === "invalid-result") return null;
+          if (mode === "native-change")
+            await tx
+              .update(financeTransactions)
+              .set({ amount: f.native.amount + 1 })
+              .where(eq(financeTransactions.id, f.native.id));
+          return f.service.applyProviderSourceFacts(
+            mode === "clone" ? structuredClone(acquisition) : acquisition,
+            hash,
+            input,
+            f.context,
+            tx,
+          );
+        },
+      );
+      await expect(run).rejects.toMatchObject({
+        code:
+          mode === "clone" ? "forbidden" : mode === "native-change" ? "conflict" : "internal_error",
+      });
+      expect(await f.ledgerSnapshot()).toEqual(before);
+      expect(await f.receipts()).toEqual([]);
+      expect(f.readHistory).toHaveBeenCalledOnce();
+    });
+
+    it("does not reacquire a corrupt, unfinished or unaudited source receipt", async () => {
+      const f = await admissionFixture();
+      await f.run();
+      const [receipt] = await f.receipts();
+      if (!receipt) throw new Error("Missing source receipt");
+      const before = await f.ledgerSnapshot();
+      const replace = (response: typeof receipt.response) =>
+        database.db
+          .update(financeMutationRecords)
+          .set({ response })
+          .where(eq(financeMutationRecords.id, receipt.id));
+      for (const invalid of [null, {}]) {
+        await replace(invalid);
+        await expect(f.run()).rejects.toMatchObject({ code: "conflict" });
+      }
+      expect(await f.ledgerSnapshot()).toEqual(before);
+      await replace(receipt.response);
+      await database.db.delete(auditEvents).where(eq(auditEvents.entityId, receipt.id));
+      await expect(f.run()).rejects.toThrow(/audit does not match/);
+      expect(f.readHistory).toHaveBeenCalledOnce();
+    });
+
+    it("routes same-day historical omissions to statements only when the currency is supported", async () => {
+      const f = await historyCompositionFixture();
+      const when = new Date("2026-07-10T12:00:00.000Z");
+      await database.db.insert(financeAccountGaps).values({
+        userId: f.owner.id,
+        accountId: f.account.id,
+        itemRecordId: f.item.id,
+        previousCursor: null,
+        lastObservedAt: when,
+        missingAt: when,
+      });
+      const read = async () =>
+        (await providerHistoryGaps(database.db, [f.account.id], now)).get(f.account.id);
+      await expect(read()).resolves.toMatchObject({
+        syncError: expect.stringContaining("2026-07-10. Contact support"),
+      });
+      await database.db
+        .update(financeAccounts)
+        .set({ currencyCode: "USD" })
+        .where(eq(financeAccounts.id, f.account.id));
+      await expect(read()).resolves.toMatchObject({
+        syncError: expect.stringContaining("statements for 2026-07-10 in Spending"),
+      });
+    });
     it("rejects changed replay payload, another actor and tampered receipt evidence before another provider acquisition", async () => {
       const f = await admissionFixture();
       await f.run();

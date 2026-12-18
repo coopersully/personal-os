@@ -818,3 +818,34 @@ it("lists each ritual by title in the Ritual filter", async () => {
     ),
   );
 });
+
+it("marks Show steps as shown in the occurrence detail and closes it with Escape", async () => {
+  mocks.history.mockResolvedValue({
+    items: [
+      {
+        ...occurrence,
+        definition: {
+          ...occurrence.definition,
+          steps: [
+            { id: "teeth", label: "Teeth" },
+            {
+              id: "glance",
+              label: "Left to spend",
+              kind: "checkbox",
+              type: "show",
+              source: "finances.left_to_spend",
+            },
+          ],
+        },
+      },
+    ],
+    nextCursor: null,
+  });
+  mount(<RitualHistory />);
+  fireEvent.click(await screen.findByRole("button", { name: /Good morning/ }));
+  const detail = await screen.findByRole("dialog");
+  expect(within(detail).getByText("Left to spend")).toBeInTheDocument();
+  expect(within(detail).getByText("Shown")).toBeInTheDocument();
+  fireEvent.keyDown(detail, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+});

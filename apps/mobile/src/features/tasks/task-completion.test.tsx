@@ -309,3 +309,61 @@ it("drops an Undo pressed after the account was replaced", async () => {
   });
   expect(client.reopenTask).not.toHaveBeenCalled();
 });
+
+it("offers Retry when a failed completion did not apply, and reports a definite rejection", async () => {
+  const { state, client } = server();
+  h.api = client;
+  client.completeTask.mockRejectedValueOnce(
+    new ApiClientError({ status: 503, code: "unavailable", message: "Down" }),
+  );
+  const { result } = setup(queryClient);
+  await act(async () => {
+    expect(await result.current.complete(open())).toMatchObject({ kind: "not_applied" });
+  });
+  expect(h.toast.error).toHaveBeenCalledWith(
+    "Couldn’t complete this task",
+    expect.objectContaining({ id: "toast-1", description: "Nothing changed. Try again." }),
+  );
+  const retry = h.toast.error.mock.calls[0]?.[1]?.action;
+  expect(retry?.label).toBe("Retry");
+  await act(async () => {
+    retry?.onClick();
+  });
+  await waitFor(() => expect(state.audits).toEqual(["task.completed"]));
+  expect(client.completeTask).toHaveBeenLastCalledWith(id, { expectedRevision: 3 });
+
+  h.toast.error.mockClear();
+  client.completeTask.mockRejectedValueOnce(
+    new ApiClientError({ status: 422, code: "invalid", message: "Not allowed" }),
+  );
+  await act(async () => {
+    expect(await result.current.complete(open(4))).toMatchObject({ kind: "rejected" });
+  });
+  expect(h.toast.error).toHaveBeenCalledWith("Couldn’t complete this task", {
+    id: "toast-1",
+    description: "Not allowed",
+  });
+});
+
+it("checks an unconfirmed completion again from the toast action", async () => {
+  const { state, client } = server();
+  state.offline = true;
+  h.api = client;
+  const { result } = setup(queryClient);
+  await act(async () => {
+    await result.current.complete(open());
+  });
+  const check = h.toast.error.mock.calls[0]?.[1]?.action;
+  state.offline = false;
+  state.task = { ...state.task, lifecycle: "completed", revision: 4 };
+  await act(async () => {
+    check?.onClick();
+  });
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith("Task completed", {
+      id: "toast-1",
+      description: "Confirmed after reconnecting.",
+    }),
+  );
+  expect(client.completeTask).toHaveBeenCalledOnce();
+});

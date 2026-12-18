@@ -268,6 +268,7 @@ struct MailNeedsYouWidget: Widget {
 struct NohmiWidgets: WidgetBundle {
   var body: some Widget {
     MailNeedsYouWidget()
+    TodayWidget()
     MailNewSenderWidget()
     MailWaitingOnWidget()
     CalendarNextWidget()

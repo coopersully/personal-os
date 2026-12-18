@@ -26,6 +26,8 @@ import {
 } from "../../components/workspace-header-inset";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
+import { DecisionStack } from "../decisions/decision-stack";
+import { BriefingBoard } from "./board";
 import {
   distinctChecklist,
   glanceClock,
@@ -36,6 +38,8 @@ import {
   workspaceName,
 } from "./live-data";
 import { TodayRitualCard } from "./ritual-card";
+import { useTodaySetup } from "./setup-data";
+import { AgentOrderQuestion, TodaySetupPanel, useTodaySetupFlow } from "./setup-panel";
 import { useTodaySky } from "./sky-context";
 import { TodayHeroBackdrop } from "./today-hero";
 
@@ -196,42 +200,31 @@ function NeedsYou({ glance, data }: { glance: TodayGlance; data: Data }) {
   );
 }
 
-/** Agent-only: the single yes/no decision stack, one card at a time. */
-function DecisionStack({ glance, data }: { glance: TodayGlance; data: Data }) {
+/**
+ * Agent-only: the single yes/no decision stack, one card at a time through the shared
+ * DecisionStack. Its section header has no panel so waiting cards can peek out behind the top one.
+ */
+function Decisions({ glance, data }: { glance: TodayGlance; data: Data }) {
   const t = useTheme();
   const decisions = glance.needsYou.filter((item) => item.action === "yes_no");
-  const top = decisions[0];
-  if (!glance.agentConnected || !top) return null;
+  if (!glance.agentConnected || !decisions.length) return null;
   return (
-    <Section title={decisions.length > 1 ? `Decide · 1 of ${decisions.length}` : "Decide"}>
-      <View style={{ padding: spacing.md, gap: spacing.sm }}>
-        <Text style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>{top.title}</Text>
-        {!!top.context && <Text style={{ color: t.ink }}>{top.context}</Text>}
-        {!!top.reason && <Text style={{ color: t.secondary }}>{top.reason}</Text>}
-        <View style={{ flexDirection: "row", gap: spacing.sm }}>
-          {(["accept", "decline"] as const).map((side) => (
-            <Pressable
-              key={side}
-              accessibilityRole="button"
-              accessibilityLabel={`${side === "accept" ? "Yes" : "No"}: ${top.title}`}
-              disabled={data.deciding}
-              onPress={() => void data.decide(top, side)}
-              style={{
-                minHeight: 44,
-                paddingHorizontal: spacing.lg,
-                justifyContent: "center",
-                borderRadius: 99,
-                backgroundColor: side === "accept" ? t.ink : t.canvas,
-              }}
-            >
-              <Text style={{ color: side === "accept" ? t.canvas : t.ink, fontWeight: "600" }}>
-                {side === "accept" ? "Yes" : "No"}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      </View>
-    </Section>
+    <View style={{ gap: spacing.xs }}>
+      <Text accessibilityRole="header" style={{ color: t.secondary, fontSize: 13 }}>
+        {decisions.length > 1 ? `Decide · 1 of ${decisions.length}` : "Decide"}
+      </Text>
+      <DecisionStack
+        decisions={decisions.map((item) => ({
+          key: item.id,
+          workspace: item.workspace,
+          question: item.title,
+          detail: item.context,
+          reason: item.reason,
+          item,
+        }))}
+        decide={(card, side) => data.decide(card.item, side === "yes" ? "accept" : "decline")}
+      />
+    </View>
   );
 }
 
@@ -378,6 +371,13 @@ export default function TodayHome() {
   const [heroVisible, setLocalHeroVisible] = useState(true);
   const data = useTodayData();
   const glance = data.glance;
+  const setupFlow = useTodaySetupFlow(glance ?? null);
+  const setupRead = useTodaySetup();
+  // Refreshing the page also rereads setup, so a workspace signal that was unknown can recover.
+  const refresh = async () => {
+    void setupRead.refetch();
+    await data.pull();
+  };
   if (!timezone)
     return (
       <Screen chrome>
@@ -399,7 +399,7 @@ export default function TodayHome() {
       chrome
       edgeToEdge
       fadingScrollbar
-      onRefresh={data.pull}
+      onRefresh={refresh}
       onScroll={({ nativeEvent }) => {
         const visible = nativeEvent.contentOffset.y < heroHeight.current - headerInset;
         setLocalHeroVisible(visible);
@@ -493,10 +493,26 @@ export default function TodayHome() {
           )}
           {glance && (
             <>
-              <DecisionStack glance={glance} data={data} />
+              {setupFlow.step && setupFlow.setup && (
+                <TodaySetupPanel
+                  glance={glance}
+                  setup={setupFlow.setup}
+                  step={setupFlow.step}
+                  onStep={setupFlow.onStep}
+                />
+              )}
+              <Decisions glance={glance} data={data} />
+              {setupFlow.askOrder && <AgentOrderQuestion onAnswer={setupFlow.answerOrder} />}
               <NeedsYou glance={glance} data={data} />
-              <Checklist items={distinctChecklist(glance)} data={data} />
-              <ComingUp glance={glance} />
+              <BriefingBoard
+                key={data.owner}
+                tasks={
+                  distinctChecklist(glance).length ? (
+                    <Checklist items={distinctChecklist(glance)} data={data} />
+                  ) : null
+                }
+                schedule={glance.nextEvent || glance.money ? <ComingUp glance={glance} /> : null}
+              />
               {glance.handledCount > 0 && (
                 <Text style={{ color: t.secondary, fontSize: 13 }}>
                   Handled for you · {glance.handledCount} today

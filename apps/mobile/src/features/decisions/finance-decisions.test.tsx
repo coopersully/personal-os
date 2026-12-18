@@ -91,6 +91,7 @@ vi.mock("../../theme", () => ({
   radius: { control: 8 },
   spacing: { md: 12, sm: 8 },
   useTheme: () => ({}),
+  withAlpha: (color: string) => color,
   workspaceColor: () => "green",
 }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
@@ -674,4 +675,227 @@ it("keeps other workspaces' decisions when one source fails and another is denie
     tasksReads,
   );
   h.listScheduleProposals.mockReset().mockResolvedValue([]);
+});
+
+function mountMail(props: Record<string, unknown> = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <FinanceDecisions workspace="mail" {...props} />
+    </QueryClientProvider>,
+  );
+}
+
+it("says when the managed inbox last checked in, or that it hasn't yet", async () => {
+  h.listMailRules.mockResolvedValue([]);
+  h.listDecisionDeferrals.mockResolvedValue({ date: "2026-12-04", deferred: [] });
+  h.getManagedMailState.mockResolvedValueOnce({
+    decisions: [],
+    lastCheckInAt: null,
+    latestStatus: { writtenAt: "2026-12-04T15:30:00Z" },
+  });
+  const first = mountMail({ bounded: true });
+  expect(await first.findByText("No action required")).toBeTruthy();
+  expect(first.getByText(/^Last check-in /)).toBeTruthy();
+  first.unmount();
+  h.getManagedMailState.mockResolvedValueOnce({ decisions: [] });
+  mountMail({ bounded: true });
+  expect(await screen.findByText("No check-in yet")).toBeTruthy();
+});
+
+it("offers a retry when Mail decisions can't be read", async () => {
+  h.listMailRules.mockResolvedValue([]);
+  h.getManagedMailState.mockRejectedValueOnce(new Error("offline"));
+  mountMail();
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "Couldn’t load Mail decisions.",
+      expect.objectContaining({ id: "managed-mail-load-demo", action: expect.any(Object) }),
+    ),
+  );
+  h.getManagedMailState.mockResolvedValue({ decisions: [repairDecision] });
+  const options = h.error.mock.calls.at(-1)?.[1] as { action: { onClick: () => void } };
+  act(() => options.action.onClick());
+  expect(await screen.findByText(repairDecision.title)).toBeTruthy();
+  expect(screen.queryByText("Couldn’t load Mail decisions.")).toBeNull();
+});
+
+it("opens on the preferred thread, pages back and forth and reports the shown decision", async () => {
+  h.listMailRules.mockResolvedValue([]);
+  h.getManagedMailState.mockResolvedValue({
+    decisions: [repairDecision, { ...repairDecision, threadId: "second", title: "Confirm pickup" }],
+  });
+  const onDecision = vi.fn();
+  const view = mountMail({ bounded: true, preferredMailThread: "second", onDecision });
+  expect(await screen.findByText("Confirm pickup")).toBeTruthy();
+  expect(screen.getByText("2 of 2")).toBeTruthy();
+  await waitFor(() =>
+    expect(onDecision).toHaveBeenLastCalledWith(
+      expect.objectContaining({ label: "Confirm pickup", color: "green", count: 2 }),
+    ),
+  );
+  fireEvent.click(btn("Previous decision"));
+  expect(await screen.findByText(repairDecision.title)).toBeTruthy();
+  expect(screen.getByText("1 of 2")).toBeTruthy();
+  view.unmount();
+  expect(onDecision).toHaveBeenLastCalledWith(null);
+});
+
+it("re-reads decisions when another window says this person answered one, not someone else", async () => {
+  h.listMailRules.mockResolvedValue([]);
+  h.getManagedMailState.mockResolvedValue({ decisions: [repairDecision] });
+  mountMail();
+  await screen.findByText(repairDecision.title);
+  const reads = h.getManagedMailState.mock.calls.length;
+  const other = new BroadcastChannel("personal-os.decisions");
+  other.postMessage("someone-else");
+  await new Promise((done) => setTimeout(done, 50));
+  expect(h.getManagedMailState.mock.calls.length).toBe(reads);
+  other.postMessage("demo");
+  await waitFor(() => expect(h.getManagedMailState.mock.calls.length).toBeGreaterThan(reads));
+  other.close();
+});
+
+const moveProposal = {
+  timezone: "UTC",
+  scheduledAt: "2026-11-25T13:00:00Z",
+  previousAt: "2026-11-25T12:00:00Z",
+  reason: "Open slot",
+  id: "move",
+  title: "Dentist",
+  workspace: "calendar",
+};
+
+it("moves a calendar event by typed reply and says when the proposal changed first", async () => {
+  h.listScheduleProposals.mockResolvedValue([moveProposal]);
+  h.listDecisionDeferrals.mockResolvedValue({ date: "2026-11-25", deferred: [] });
+  h.answerScheduleProposal.mockResolvedValue(undefined);
+  h.getScheduleProposal.mockResolvedValueOnce({ status: "accepted" });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const ref = createRef<FinanceDecisionReply>();
+  render(
+    <QueryClientProvider client={client}>
+      <FinanceDecisions workspace="calendar" replyRef={ref} joined />
+    </QueryClientProvider>,
+  );
+  await screen.findByText("Dentist");
+  expect(ref.current?.verb).toBe("move");
+  await act(async () => {
+    expect(await ref.current?.run("accept")).toBe("applied");
+  });
+  expect(h.success).toHaveBeenCalledWith("Schedule updated", { id: "toast" });
+  h.getScheduleProposal.mockResolvedValueOnce({ status: "accepted" });
+  await act(async () => {
+    expect(await ref.current?.run("decline")).toBe("stale");
+  });
+  const { toast } = await import("sonner-native");
+  expect(toast.info).toHaveBeenCalledWith("The decision changed. Check the latest proposal.", {
+    id: "toast",
+  });
+});
+
+it("only dismisses a decision's toast when its answer lands after the queue closed", async () => {
+  h.listScheduleProposals.mockResolvedValue([{ ...moveProposal, workspace: "tasks" }]);
+  h.listDecisionDeferrals.mockResolvedValue({ date: "2026-11-25", deferred: [] });
+  let answer: (value: unknown) => void = () => {};
+  h.answerScheduleProposal.mockReturnValueOnce(new Promise((done) => (answer = done)));
+  h.getScheduleProposal.mockResolvedValue({ status: "accepted" });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const ref = createRef<FinanceDecisionReply>();
+  const view = render(
+    <QueryClientProvider client={client}>
+      <FinanceDecisions workspace="tasks" replyRef={ref} />
+    </QueryClientProvider>,
+  );
+  await screen.findByText("Dentist");
+  expect(ref.current?.verb).toBe("schedule");
+  const running = ref.current?.run("accept");
+  view.unmount();
+  await act(async () => {
+    answer(undefined);
+    expect(await running).toBe("applied");
+  });
+  const { toast } = await import("sonner-native");
+  expect(toast.dismiss).toHaveBeenCalledWith("toast");
+  expect(h.success).not.toHaveBeenCalled();
+});
+
+it("labels unnamed reply fields by kind and lets a date be written instead", async () => {
+  h.listMailRules.mockResolvedValue([]);
+  h.getManagedMailState.mockResolvedValue({
+    decisions: [
+      {
+        ...repairDecision,
+        candidates: [
+          {
+            id: "when",
+            label: "Offer a slot",
+            segments: [
+              { kind: "text", value: "How about " },
+              { kind: "date", value: "" },
+              { kind: "text", value: " at " },
+              { kind: "time", value: "" },
+              { kind: "freeform", value: "" },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  mountMail();
+  await screen.findByText(repairDecision.title);
+  expect(screen.getByText("How about [date] at [time][freeform]")).toBeTruthy();
+  expect(screen.getAllByText("Date").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("Time").length).toBeGreaterThan(0);
+  expect(screen.getByLabelText("Your reply")).toBeTruthy();
+  fireEvent.click(screen.getAllByRole("button", { name: "Write instead" })[0] as HTMLElement);
+  // The date is now typed like any other free answer.
+  expect(screen.getAllByLabelText("Your reply")).toHaveLength(2);
+  expect(screen.getAllByText("Time").length).toBeGreaterThan(0);
+  expect(btn("Send")).toBeDisabled();
+});
+
+it("starts a decision without suggested replies on the person's own reply", async () => {
+  h.listMailRules.mockResolvedValue([]);
+  h.getManagedMailState.mockResolvedValue({ decisions: [{ ...repairDecision, candidates: [] }] });
+  const ref = createRef<FinanceDecisionReply>();
+  mountMail({ replyRef: ref });
+  await screen.findByText(repairDecision.title);
+  expect(screen.getByRole("radio", { name: "Write my own" })).toBeChecked();
+  fireEvent.click(btn("Reply options"));
+  expect(screen.queryByRole("button", { name: "Ask agent" })).toBeNull();
+  expect(ref.current?.id).toBe("managed-mail:demo:thread:1");
+  expect(await ref.current?.run("accept")).toBe("unconfirmed");
+});
+
+it("shows the server's words when “Not this kind” is refused", async () => {
+  h.listMailRules.mockResolvedValue([]);
+  h.getManagedMailState.mockResolvedValue({ decisions: [repairDecision] });
+  h.updateManagedMailDecision.mockRejectedValueOnce(new Error("This sender is always asked."));
+  mountMail();
+  await screen.findByText(repairDecision.title);
+  fireEvent.click(btn("Configure left swipe"));
+  fireEvent.click(screen.getAllByRole("button", { name: "Not this kind" }).at(-1) as HTMLElement);
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("This sender is always asked.", { id: "toast" }),
+  );
+  expect(screen.getByText(repairDecision.title)).toBeTruthy();
+});
+
+it("sends a reply once however often Send is pressed", async () => {
+  h.listMailRules.mockResolvedValue([]);
+  const ready = {
+    ...repairDecision,
+    candidates: [{ id: "yes", label: "Yes", segments: [{ kind: "text", value: "Yes, works." }] }],
+  };
+  h.getManagedMailState.mockResolvedValue({ decisions: [ready] });
+  let deliver: (value: unknown) => void = () => {};
+  h.sendManagedMailDecision.mockReturnValueOnce(new Promise((done) => (deliver = done)));
+  mountMail();
+  await screen.findByText(repairDecision.title);
+  fireEvent.click(btn("Send"));
+  fireEvent.click(btn("Swipe right"));
+  await act(async () => deliver({ ...ready, state: "resolved" }));
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Reply sent", { id: "toast" }));
+  expect(h.sendManagedMailDecision).toHaveBeenCalledTimes(1);
 });

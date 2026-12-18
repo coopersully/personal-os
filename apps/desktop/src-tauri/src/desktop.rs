@@ -750,11 +750,14 @@ mod tests {
 
 #[tauri::command]
 pub async fn desktop_take_action(app: tauri::AppHandle) -> Option<serde_json::Value> {
-    app.state::<DesktopState>()
-        .pending_action
-        .lock()
-        .await
-        .take()
+    let state = app.state::<DesktopState>();
+    let value = state.pending_action.lock().await.take()?;
+    if !crate::today_menu::is_scoped_open(&value) {
+        return Some(value);
+    }
+    let settings = state.settings.lock().await;
+    let account = state.account_id.lock().await;
+    crate::today_menu::current_open(&value, &settings.server_url, account.as_deref())
 }
 
 #[tauri::command]

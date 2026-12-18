@@ -637,6 +637,7 @@ it("registers a Codex schedule through a connection allowed to maintain Finance"
     ),
   );
   expect(h.api.createAutomationHostSchedule).toHaveBeenCalledExactlyOnceWith({
+    registrationId: expect.any(String),
     label: "Nightly check",
     tenantAuthorizationConnectionId: CONNECTION,
     requestedScopes: ["finances:maintain"],
@@ -663,6 +664,7 @@ it("registers a Claude routine with daily local times", async () => {
   press("Register expected schedule");
   await waitFor(() => expect(h.api.createAutomationHostSchedule).toHaveBeenCalled());
   expect(h.api.createAutomationHostSchedule).toHaveBeenCalledExactlyOnceWith({
+    registrationId: expect.any(String),
     label: "Finance maintenance",
     tenantAuthorizationConnectionId: CONNECTION,
     requestedScopes: ["finances:maintain"],
@@ -684,6 +686,7 @@ it("registers an event-triggered Claude routine without a time zone", async () =
   press("Register expected schedule");
   await waitFor(() => expect(h.api.createAutomationHostSchedule).toHaveBeenCalled());
   expect(h.api.createAutomationHostSchedule).toHaveBeenCalledExactlyOnceWith({
+    registrationId: expect.any(String),
     label: "Finance maintenance",
     tenantAuthorizationConnectionId: CONNECTION,
     requestedScopes: ["finances:maintain"],
@@ -722,8 +725,14 @@ it("treats an unconfirmed registration that the list now shows as registered", a
   await form();
   pick(/^Authorized connection,/, "Desk Mac");
   h.api.createAutomationHostSchedule.mockRejectedValueOnce(rejection(504));
-  h.api.listAutomationHostSchedules.mockResolvedValue([
-    status("setup_pending", { schedule: { id: "schedule-new", label: "Finance maintenance" } }),
+  h.api.listAutomationHostSchedules.mockImplementation(async () => [
+    status("setup_pending", {
+      schedule: {
+        id: "schedule-new",
+        registration: { id: h.api.createAutomationHostSchedule.mock.calls[0]?.[0].registrationId },
+        label: "Finance maintenance",
+      },
+    }),
   ]);
   press("Register expected schedule");
   await waitFor(() =>
@@ -763,13 +772,18 @@ it("does not mistake a registration that was already listed for the unconfirmed 
   fireEvent.click(check);
   await waitFor(() =>
     expect(h.info).toHaveBeenCalledWith(
-      "That registration isn’t listed. You can register it again.",
+      "No confirmation yet. Retry to check the same request.",
       expect.any(Object),
     ),
   );
   expect(h.api.listAutomationHostSchedules.mock.calls.length).toBeGreaterThan(reads);
   expect(button("Register expected schedule").disabled).toBe(false);
   expect(h.api.createAutomationHostSchedule).toHaveBeenCalledTimes(1);
+  const original = h.api.createAutomationHostSchedule.mock.calls[0]?.[0];
+  h.api.createAutomationHostSchedule.mockResolvedValueOnce(status("setup_pending"));
+  press("Register expected schedule");
+  await waitFor(() => expect(h.api.createAutomationHostSchedule).toHaveBeenCalledTimes(2));
+  expect(h.api.createAutomationHostSchedule.mock.calls[1]?.[0]).toEqual(original);
   expectNoInlineResult();
 });
 
@@ -819,9 +833,14 @@ it("recognises an unconfirmed daily registration whatever order its times were t
   pick(/^Host,/, /daily local times/);
   type("Daily local times", "20:00, 08:00");
   h.api.createAutomationHostSchedule.mockRejectedValueOnce(rejection(504));
-  h.api.listAutomationHostSchedules.mockResolvedValue([
+  h.api.listAutomationHostSchedules.mockImplementation(async () => [
     status("setup_pending", {
-      schedule: { id: "schedule-new", label: "Finance maintenance", ...claudeScheduled },
+      schedule: {
+        id: "schedule-new",
+        registration: { id: h.api.createAutomationHostSchedule.mock.calls[0]?.[0].registrationId },
+        label: "Finance maintenance",
+        ...claudeScheduled,
+      },
     }),
   ]);
   press("Register expected schedule");
@@ -863,7 +882,7 @@ it("keeps registering closed after an unconfirmed result until the list has been
   press(/Check automations/);
   await waitFor(() =>
     expect(h.info).toHaveBeenCalledWith(
-      "That registration isn’t listed. You can register it again.",
+      "No confirmation yet. Retry to check the same request.",
       expect.any(Object),
     ),
   );
@@ -881,8 +900,14 @@ it("finds the unconfirmed registration on a later check and leaves the form", as
   h.api.listAutomationHostSchedules.mockRejectedValue(rejection(500));
   press("Register expected schedule");
   const check = await screen.findByRole("button", { name: /Check automations/ });
-  h.api.listAutomationHostSchedules.mockResolvedValue([
-    status("setup_pending", { schedule: { id: "schedule-new", label: "Finance maintenance" } }),
+  h.api.listAutomationHostSchedules.mockImplementation(async () => [
+    status("setup_pending", {
+      schedule: {
+        id: "schedule-new",
+        registration: { id: h.api.createAutomationHostSchedule.mock.calls[0]?.[0].registrationId },
+        label: "Finance maintenance",
+      },
+    }),
   ]);
   fireEvent.click(check);
   await waitFor(() =>
@@ -917,4 +942,87 @@ it("keeps the form open when registration is refused or not confirmed", async ()
   expect(h.api.createAutomationHostSchedule).toHaveBeenCalledTimes(2);
   expect(h.back).not.toHaveBeenCalled();
   expectNoInlineResult();
+});
+
+it("recognises an unconfirmed event registration only by its own receipt", async () => {
+  await form();
+  pick(/^Authorized connection,/, "Desk Mac");
+  pick(/^Host,/, /event trigger/);
+  const listed = (registrationId: string | undefined) => [
+    status("setup_pending", {
+      schedule: {
+        id: "schedule-new",
+        label: "Finance maintenance",
+        hostSurface: "claude_code_routine",
+        trigger: { type: "event", expectedMaximumLatencyMinutes: 5 },
+        registration: { id: registrationId },
+      },
+    }),
+  ];
+  h.api.createAutomationHostSchedule.mockRejectedValueOnce(rejection(504));
+  // The same cadence under another request's receipt is not this registration.
+  h.api.listAutomationHostSchedules.mockResolvedValue(listed(crypto.randomUUID()));
+  press("Register expected schedule");
+  const check = await screen.findByRole("button", { name: /Check automations/ });
+  expect(h.success).not.toHaveBeenCalled();
+  const asked = h.api.createAutomationHostSchedule.mock.calls[0]?.[0].registrationId;
+  expect(asked).toEqual(expect.any(String));
+  h.api.listAutomationHostSchedules.mockResolvedValue(listed(asked));
+  fireEvent.click(check);
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith(
+      "Automation registered. Set it up in your host.",
+      expect.any(Object),
+    ),
+  );
+  expect(h.back).toHaveBeenCalledTimes(1);
+});
+
+it("resets the interval to a day when Codex is chosen again", async () => {
+  await form();
+  pick(/^Host,/, /event trigger/);
+  pick(/^Host,/, /Codex desktop/);
+  expect(field("Interval in minutes").value).toBe("1440");
+});
+
+it("only dismisses a registration or check that lands after the form closed", async () => {
+  await form();
+  pick(/^Authorized connection,/, "Desk Mac");
+  let finish: (value: unknown) => void = () => {};
+  h.api.createAutomationHostSchedule.mockReturnValueOnce(new Promise((done) => (finish = done)));
+  press("Register expected schedule");
+  await waitFor(() => expect(h.api.createAutomationHostSchedule).toHaveBeenCalled());
+  cleanup();
+  await act(async () => finish(status("setup_pending")));
+  expect(h.dismiss).toHaveBeenCalled();
+  expect(h.success).not.toHaveBeenCalled();
+  expect(h.back).not.toHaveBeenCalled();
+  vi.clearAllMocks();
+
+  for (const settle of ["resolve", "reject"] as const) {
+    await form();
+    pick(/^Authorized connection,/, "Desk Mac");
+    h.api.createAutomationHostSchedule.mockRejectedValueOnce(rejection(504));
+    h.api.listAutomationHostSchedules.mockRejectedValue(rejection(500));
+    press("Register expected schedule");
+    const check = await screen.findByRole("button", { name: /Check automations/ });
+    let read: { resolve: (value: unknown) => void; reject: (error: unknown) => void } = {
+      resolve: () => {},
+      reject: () => {},
+    };
+    h.api.listAutomationHostSchedules.mockReturnValueOnce(
+      new Promise((resolve, reject) => (read = { resolve, reject })),
+    );
+    fireEvent.click(check);
+    await waitFor(() => expect(h.loading).toHaveBeenCalledWith("Checking automations…"));
+    cleanup();
+    h.dismiss.mockClear();
+    h.error.mockClear();
+    await act(async () => (settle === "resolve" ? read.resolve([]) : read.reject(rejection(500))));
+    expect(h.dismiss).toHaveBeenCalled();
+    expect(h.info).not.toHaveBeenCalled();
+    expect(h.error).not.toHaveBeenCalled();
+    vi.clearAllMocks();
+    h.api.listAutomationHostSchedules.mockResolvedValue([]);
+  }
 });

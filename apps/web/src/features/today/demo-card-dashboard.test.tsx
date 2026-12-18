@@ -79,3 +79,56 @@ it("lets the user customize and pin cards and refreshes saved visibility from an
   expect(screen.queryByText("forecast")).toBeNull();
   expect(screen.getByRole("region", { name: "Money" })).toBeVisible();
 });
+
+function renderDashboard(userId = "midnight-test") {
+  return render(
+    <DemoCardDashboard
+      userId={userId}
+      timeZone="UTC"
+      decisions="questions"
+      schedule="events"
+      tasks="commitments"
+      weather="forecast"
+    />,
+  );
+}
+
+it("shows the morning cards when nothing is saved or the saved value is not an object", () => {
+  localStorage.removeItem("personal-os:demo:today-cards:fresh-user");
+  const { unmount } = renderDashboard("fresh-user");
+  expect(screen.getByRole("region", { name: "Decisions" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "Money" })).toBeVisible();
+  unmount();
+  localStorage.setItem("personal-os:demo:today-cards:midnight-test", "5");
+  renderDashboard();
+  expect(screen.getByRole("region", { name: "Schedule" })).toBeVisible();
+});
+
+it("keeps a hidden pinned card's place and explains when every card is hidden", () => {
+  const key = "personal-os:demo:today-cards:midnight-test";
+  localStorage.setItem(key, JSON.stringify({ decisions: { visibility: "always", slot: 0 } }));
+  const { container, unmount } = renderDashboard();
+  expect(screen.queryByRole("region", { name: "Decisions" })).toBeNull();
+  expect(container.querySelector(".demo-today-grid")?.firstElementChild).toHaveAttribute(
+    "aria-hidden",
+    "true",
+  );
+  expect(screen.getByRole("region", { name: "Schedule" })).toBeVisible();
+  expect(
+    screen.queryByText("Choose a card from the Cards menu to show it here."),
+  ).not.toBeInTheDocument();
+  unmount();
+  localStorage.setItem(
+    key,
+    JSON.stringify(
+      Object.fromEntries(
+        ["decisions", "schedule", "tasks", "money"].map((id) => [id, { visibility: "always" }]),
+      ),
+    ),
+  );
+  renderDashboard();
+  expect(screen.getByText("Choose a card from the Cards menu to show it here.")).toBeVisible();
+  expect(screen.getAllByRole("region").map((region) => region.getAttribute("aria-label"))).toEqual([
+    "Today cards",
+  ]);
+});

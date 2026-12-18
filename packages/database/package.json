@@ -7,7 +7,7 @@
     ".": "./src/index.ts",
     "./client": "./src/client.ts",
     "./historical-migrations.fixture": "./src/historical-migrations.fixture.ts",
-    "./schema": "./src/schema.ts"
+    "./schema": "./src/runtime-schema.ts"
   },
   "scripts": {
     "db:generate": "drizzle-kit generate",
@@ -15,11 +15,11 @@
   },
   "dependencies": {
     "@personal-os/domain": "workspace:*",
-    "drizzle-orm": "^0.45.2",
-    "pg": "^8.16.3"
+    "drizzle-orm": "^0.45.4",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
-    "@types/pg": "^8.15.4",
-    "drizzle-kit": "^0.31.4"
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "^0.31.11"
   }
 }

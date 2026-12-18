@@ -22,7 +22,7 @@ import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError, isUniqueViolation } from "./errors.js";
-import { decodeCursor, encodeCursor } from "./pagination.js";
+import { createdAtCursorCondition, decodeCursor, encodeCursor } from "./pagination.js";
 import { auditSnapshot, serializeTaskProject } from "./serialization.js";
 import type { Principal } from "./types.js";
 
@@ -719,12 +719,11 @@ export function createTaskProjectService({
     ): Promise<{ items: TaskProject[]; nextCursor: string | null }> {
       const conditions = [eq(taskProjects.userId, userId), isNull(taskProjects.deletedAt)];
       if (query.cursor) {
-        const cursor = decodeCursor(query.cursor);
-        const cursorCondition = or(
-          lt(taskProjects.createdAt, cursor.createdAt),
-          and(eq(taskProjects.createdAt, cursor.createdAt), lt(taskProjects.id, cursor.id)),
+        conditions.push(
+          createdAtCursorCondition(taskProjects, taskProjects, decodeCursor(query.cursor), {
+            userId,
+          }),
         );
-        if (cursorCondition) conditions.push(cursorCondition);
       }
       const rows = await db
         .select()

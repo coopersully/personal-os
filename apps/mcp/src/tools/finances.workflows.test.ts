@@ -168,13 +168,30 @@ describe("Finance MCP workflows", () => {
     const client = new Client({ name: "test", version: "1" });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-    await client.callTool({
-      name: "list_finance_transactions",
-      arguments: { search: "market", accountId: id, budgetId: id },
-    });
-    expect(api.listFinanceTransactions).toHaveBeenCalledWith(
-      expect.objectContaining({ search: "market", accountId: id, budgetId: id }),
-    );
+    const filters = {
+      search: "market",
+      accountId: id,
+      budgetId: id,
+      accountIds: [id],
+      categoryIds: [id],
+      merchantIds: [id],
+      uncategorized: true,
+      flow: "out",
+      minAmount: 0,
+      maxAmount: 12.34,
+      hasNotes: false,
+    };
+    await client.callTool({ name: "list_finance_transactions", arguments: filters });
+    expect(api.listFinanceTransactions).toHaveBeenCalledWith(expect.objectContaining(filters));
+    expect(
+      (
+        await client.callTool({
+          name: "list_finance_transactions",
+          arguments: { minAmount: 0.001 },
+        })
+      ).isError,
+    ).toBe(true);
+    expect(api.listFinanceTransactions).toHaveBeenCalledTimes(1);
     const input = {
       accountId: id,
       expectedUpdatedAt: "2026-09-03T12:00:00.000Z",
@@ -340,6 +357,39 @@ describe("Finance MCP workflows", () => {
     expect(called.content).toEqual([
       expect.objectContaining({ text: expect.stringContaining("Where do you live") }),
     ]);
+  });
+
+  it("requires and forwards the reviewed transaction revision for removal", async () => {
+    const removeFinanceTransaction = vi.fn(async () => ({
+      ...base,
+      data: { id, removed: true },
+      outcome: "completed",
+    }));
+    const server = new McpServer({ name: "finance-transaction-remove", version: "1" });
+    registerFinanceTools(server, { removeFinanceTransaction } as unknown as PersonalOsApiClient);
+    const client = new Client({ name: "test", version: "1" });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+    try {
+      const name = "remove_finance_transaction";
+      const args = { transactionId: id, idempotencyKey: "remove-1" };
+      expect((await client.callTool({ name, arguments: args })).isError).toBe(true);
+      expect(removeFinanceTransaction).not.toHaveBeenCalled();
+      const revision = {
+        expectedEditRevision: "a".repeat(64),
+        expectedTransactionUpdatedAt: "2026-11-01T12:00:00.000Z",
+      };
+      expect(
+        (await client.callTool({ name, arguments: { ...args, ...revision } })).isError,
+      ).not.toBe(true);
+      expect(removeFinanceTransaction).toHaveBeenCalledWith(id, {
+        ...revision,
+        idempotencyKey: args.idempotencyKey,
+      });
+    } finally {
+      await client.close();
+      await server.close();
+    }
   });
 
   it("forwards a manual transaction date correction and refuses one without a revision", async () => {

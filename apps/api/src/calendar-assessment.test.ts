@@ -491,7 +491,55 @@ describe("Calendar assessment", () => {
     expect(result.findings).toHaveLength(CALENDAR_ASSESSMENT_BUDGETS.findings);
     expect(result.evidenceLimited).toBe(true);
     expect(result.state).toBe("blocked");
-    expect(result.sourceFreshness[0]).toMatchObject({ completeness: "partial" });
+    expect(result.sourceFreshness[0]).toMatchObject({
+      completeness: "partial",
+      reason: "This source is current; the assessment stopped at its findings budget.",
+      state: "current",
+    });
+    // A truncated assessment still needs attention, but it does not call current sources stale.
+    expect(result.health.find(({ dimension }) => dimension === "source_trust")).toMatchObject({
+      signal: "attention",
+      summary:
+        "All selected calendar sources are current; this assessment covered part of their schedule.",
+    });
+    expect(result.health.find(({ dimension }) => dimension === "hard_conflicts")).toMatchObject({
+      signal: "strained",
+    });
+  });
+
+  it("keeps an event-budget truncation separate from source freshness", () => {
+    const limited = snapshot([
+      event(
+        "55555555-5555-4555-8555-555555555555",
+        "2026-08-24T13:00:00.000Z",
+        "2026-08-24T14:00:00.000Z",
+      ),
+    ]);
+    limited.evidenceLimits.eventBudgetExceeded = true;
+    const current = assessCalendar(limited);
+    expect(current.sourceFreshness[0]).toMatchObject({
+      completeness: "partial",
+      reason: "This source is current; the assessment stopped at its evidence budget.",
+    });
+    expect(current.health.find(({ dimension }) => dimension === "source_trust")).toMatchObject({
+      signal: "attention",
+      summary:
+        "All selected calendar sources are current; this assessment covered part of their schedule.",
+    });
+    expect(current.health.find(({ dimension }) => dimension === "hard_conflicts")).toMatchObject({
+      signal: "unknown",
+    });
+
+    const stale = assessCalendar({
+      ...limited,
+      sources: [{ ...source, lastSyncedAt: "2026-08-20T15:58:00.000Z" }],
+    });
+    expect(stale.sourceFreshness[0]?.state).not.toBe("current");
+    expect(stale.sourceFreshness[0]?.reason).not.toContain("assessment stopped");
+    expect(stale.health.find(({ dimension }) => dimension === "source_trust")).toMatchObject({
+      signal: "attention",
+      summary: "Some selected calendar sources are not current.",
+    });
   });
 
   it("uses provider remote event identity in material references", () => {
@@ -508,6 +556,29 @@ describe("Calendar assessment", () => {
 
     expect(result.findings[0]?.sourceReferences[0]?.remoteId).toBe(
       "44444444-4444-4444-8444-444444444444-remote",
+    );
+  });
+});
+
+describe("Calendar assessment budgets on stale sources", () => {
+  it("keeps a stale source's own reason when the findings budget truncates the assessment", () => {
+    const events = Array.from({ length: 16 }, (_, index) =>
+      event(
+        `66666666-6666-4666-8666-${String(index).padStart(12, "0")}`,
+        "2026-08-24T13:00:00.000Z",
+        "2026-08-24T14:00:00.000Z",
+      ),
+    );
+    const stale = {
+      ...snapshot(events),
+      sources: [{ ...source, lastSyncedAt: "2026-08-20T00:00:00.000Z" }],
+    };
+    const result = assessCalendar(stale);
+    expect(result.findings).toHaveLength(CALENDAR_ASSESSMENT_BUDGETS.findings);
+    expect(result.sourceFreshness[0]?.completeness).toBe("partial");
+    expect(result.sourceFreshness[0]?.state).not.toBe("current");
+    expect(result.sourceFreshness[0]?.reason).not.toBe(
+      "This source is current; the assessment stopped at its findings budget.",
     );
   });
 });

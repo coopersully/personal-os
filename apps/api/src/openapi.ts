@@ -7,8 +7,11 @@ import {
   approveFinanceReviewBatchInputSchema,
   automationHostScheduleSchema,
   confirmFinanceOpeningStatementInputSchema,
+  coordinatorChannelsSchema,
+  coordinatorHostScopes,
   createManagedMailListSchema,
   executeFinanceReviewBatchInputSchema,
+  financeAgentStepsSchema,
   financeAttentionSnapshotSchema,
   financeBudgetRolloverResponseSchema,
   financeBudgetStartPolicySchema,
@@ -28,6 +31,8 @@ import {
   financeReviewBatchContinuationSchema,
   financeReviewBatchRunSchema,
   financeReviewBatchUndoSchema,
+  financeStatedDecisionsResultSchema,
+  financeStatedDecisionUndoSchema,
   financeToolResultSchema,
   idSchema,
   loadManagedMailHostSchema,
@@ -45,7 +50,9 @@ import {
   previewFinanceReviewBatchInputSchema,
   previewFinanceReviewBatchUndoInputSchema,
   publishMailStatusSchema,
+  recordFinanceStatedDecisionsInputSchema,
   registerManagedMailHostSchema,
+  registerWorkspaceAgentHostSchema,
   resetFinanceNotificationPreferencesSchema,
   ritualActionInputSchema,
   ritualDefinitionInputSchema,
@@ -53,17 +60,24 @@ import {
   sendManagedMailDecisionSchema,
   specialistPromptSchema,
   specialistResultSchema,
+  specialistWorkspaceSchema,
   taskWorkspacePageSchema,
   textingRoutineRegistrationSchema,
   todayGlanceSchema,
+  todayMorningBriefingUpdateSchema,
   todayPreferenceSchema,
   todayPublicationSchema,
+  todaySetupSchema,
+  todaySetupStepSchema,
+  undoFinanceStatedDecisionInputSchema,
+  updateFinanceAgentStepsInputSchema,
   updateManagedMailDecisionSchema,
   updateManagedMailListSchema,
   updateManagedMailProfileSchema,
   updateWorkspaceSettingsSchema,
   upsertManagedMailDecisionSchema,
   weeklyPreferenceSchema,
+  workspaceChatTurnSchema,
   workspaceSettingsSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
@@ -172,6 +186,16 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           z.object({ bootstrap: z.string(), schedule: automationHostScheduleSchema }),
           { io: "input" },
         ),
+        RegisterCoordinatorHost: z.toJSONSchema(registerWorkspaceAgentHostSchema, { io: "input" }),
+        CoordinatorInstructions: z.toJSONSchema(
+          z.object({
+            instructions: z.string(),
+            version: z.int(),
+            schedule: automationHostScheduleSchema,
+            channels: coordinatorChannelsSchema,
+          }),
+          { io: "input" },
+        ),
         ManagedMailInstructions: z.toJSONSchema(
           z.object({
             instructions: z.string(),
@@ -193,6 +217,9 @@ export function createOpenApiDocument(apiBaseUrl: string) {
                 id: idSchema,
                 text: z.string(),
                 direction: z.enum(["outbound", "inbound"]),
+                authorKind: z.enum(["person", "agent"]),
+                author: z.string().optional(),
+                answeredBy: z.string().nullable().optional(),
               }),
             ),
           }),
@@ -201,26 +228,29 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           z.object({ id: idSchema, text: z.string().min(1).max(1600) }),
         ),
         MailChatReceipt: z.toJSONSchema(z.object({ id: idSchema })),
-        MailChatTurn: z.toJSONSchema(
-          z.object({
-            scheduleId: idSchema,
-            expectedVersion: z.int().positive(),
-            waitSeconds: z.int().min(0).max(10).optional(),
-            reply: z
-              .object({
-                deliveryId: idSchema,
-                messageId: idSchema,
-                text: z.string().min(1).max(4000),
-              })
-              .optional(),
-          }),
-        ),
+        MailChatTurn: z.toJSONSchema(workspaceChatTurnSchema, { io: "input" }),
         MailChatPending: z.toJSONSchema(
           z.object({
             recent: z
-              .array(z.object({ id: idSchema, text: z.string(), replyTo: idSchema.nullable() }))
+              .array(
+                z.object({
+                  id: idSchema,
+                  text: z.string(),
+                  replyTo: idSchema.nullable(),
+                  authorKind: z.enum(["person", "agent"]),
+                  author: z.string().optional(),
+                  answeredBy: z.string().nullable().optional(),
+                }),
+              )
               .optional(),
             pending: z.array(z.object({ id: idSchema, text: z.string(), deliveryId: idSchema })),
+            reply: z
+              .object({
+                id: idSchema.nullable(),
+                author: z.string(),
+                answeredBy: z.string(),
+              })
+              .optional(),
           }),
         ),
         ManagedMailLink: z.toJSONSchema(z.object({ messageId: idSchema })),
@@ -239,6 +269,11 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         UpdateManagedMailDecision: z.toJSONSchema(updateManagedMailDecisionSchema, { io: "input" }),
         SendManagedMailDecision: z.toJSONSchema(sendManagedMailDecisionSchema, { io: "input" }),
         MorningTime: z.toJSONSchema(morningTimeSchema, { io: "input" }),
+        TodayMorningBriefingUpdate: z.toJSONSchema(todayMorningBriefingUpdateSchema, {
+          io: "input",
+        }),
+        TodaySetup: z.toJSONSchema(todaySetupSchema),
+        TodaySetupStep: z.toJSONSchema(todaySetupStepSchema, { io: "input" }),
         TodayPreference: z.toJSONSchema(todayPreferenceSchema.or(weeklyPreferenceSchema), {
           io: "input",
         }),
@@ -246,6 +281,10 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         SpecialistPrompt: z.toJSONSchema(specialistPromptSchema, { io: "input" }),
         SpecialistResult: z.toJSONSchema(specialistResultSchema, { io: "input" }),
         FinanceAttention: z.toJSONSchema(financeAttentionSnapshotSchema, { io: "input" }),
+        FinanceAgentSteps: z.toJSONSchema(financeAgentStepsSchema, { io: "input" }),
+        UpdateFinanceAgentSteps: z.toJSONSchema(updateFinanceAgentStepsInputSchema, {
+          io: "input",
+        }),
         FinanceGlance: z.toJSONSchema(financeGlanceResponseSchema, { io: "input" }),
         FinanceBudgetStart: z.toJSONSchema(financeBudgetStartPolicySchema.nullable(), {
           io: "input",
@@ -278,6 +317,14 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           io: "input",
         }),
         FinanceDecisionDecline: z.toJSONSchema(financeDecisionDeclineSchema, { io: "input" }),
+        RecordFinanceStatedDecisions: z.toJSONSchema(recordFinanceStatedDecisionsInputSchema, {
+          io: "input",
+        }),
+        FinanceStatedDecisions: z.toJSONSchema(financeStatedDecisionsResultSchema, { io: "input" }),
+        FinanceStatedDecisionUndo: z.toJSONSchema(financeStatedDecisionUndoSchema, { io: "input" }),
+        UndoFinanceStatedDecision: z.toJSONSchema(undoFinanceStatedDecisionInputSchema, {
+          io: "input",
+        }),
         FinanceAgentCardInput: z.toJSONSchema(financeConversationAgentCardInputSchema, {
           io: "input",
         }),
@@ -521,6 +568,22 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           ["finances:read"],
         ),
       },
+      "/v1/finances/agent-steps": {
+        get: workspaceOperation(
+          "The Finance agent's hourly steps as the person sees them: defaults with titles and locked flags, the person's own steps, and the overlay version. Served with Cache-Control: no-store",
+          "FinanceAgentSteps",
+          ["finances:read"],
+        ),
+        put: {
+          ...workspaceOperation(
+            "Signed-in person only: save which steps are on, reworded or added, at the expected version. Locked steps can't change; a stale version returns 409",
+            "FinanceAgentSteps",
+            ["finances:write"],
+            "UpdateFinanceAgentSteps",
+          ),
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+        },
+      },
       "/v1/finances/glance": {
         get: workspaceOperation(
           "One Finances verdict for widgets and Siri, served with Cache-Control: no-store: okay, heads up, can't tell or not set up, with one plain reason and no account numbers or charge list. Each read also records the verdict, storing the previous state when it changes",
@@ -558,6 +621,29 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           "FinanceBudgetStart",
           ["finances:write"],
           "ApplyFinanceBudgetStart",
+        ),
+      },
+      "/v1/finances/stated-decisions": {
+        post: {
+          ...workspaceOperation(
+            "Agent records categories the person stated for unverified historical category changes; the agent stays the actor and the person the decider",
+            "FinanceStatedDecisions",
+            ["finances:read", "finances:write", "finances:execute"],
+            "RecordFinanceStatedDecisions",
+            201,
+          ),
+          // Agent credentials only: a signed-in session confirms in Finances Review instead.
+          security: [{ bearerAuth: [] }],
+        },
+      },
+      "/v1/finances/stated-decisions/{id}/undo": {
+        post: workspaceOperation(
+          "Agent or the signed-in owner retracts a stated decision exactly; refused if the transaction changed since; the historical change becomes unverified again",
+          "FinanceStatedDecisionUndo",
+          ["finances:read", "finances:write", "finances:execute"],
+          "UndoFinanceStatedDecision",
+          200,
+          true,
         ),
       },
       "/v1/finances/budget-start/previews/{id}/decline": {
@@ -1163,6 +1249,43 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           },
         },
       },
+      "/v1/today/setup": {
+        get: {
+          security,
+          summary:
+            "Read Today setup progress, the morning briefing setting and whether the agent order question was asked",
+          responses: {
+            200: {
+              description: "Setup state; an account with no Today settings has the defaults",
+              content: {
+                "application/json": { schema: { $ref: "#/components/schemas/TodaySetup" } },
+              },
+            },
+            403: { description: "Requires today:read" },
+          },
+        },
+        post: {
+          security,
+          summary: "Record the first time a Today setup step happened; replays change nothing",
+          requestBody: jsonRequest("TodaySetupStep"),
+          responses: {
+            200: { description: "Updated setup state" },
+            403: { description: "Human session required" },
+          },
+        },
+      },
+      "/v1/today/morning-briefing": {
+        patch: {
+          security,
+          summary:
+            "Switch the daily morning notification on or off, or set its time in the planning time zone",
+          requestBody: jsonRequest("TodayMorningBriefingUpdate"),
+          responses: {
+            200: { description: "Updated setup state" },
+            403: { description: "Human session required" },
+          },
+        },
+      },
       "/v1/today/preferences": {
         patch: {
           security,
@@ -1443,9 +1566,29 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           true,
         ),
       },
+      "/v1/workspaces/{workspace}/chat/turn": {
+        post: {
+          ...workspaceOperation(
+            "Read or answer queued messages in a workspace's channel as its agent. Mail is served; other workspaces answer 404 until their channel moves here.",
+            "MailChatPending",
+            ["mail:read", "mail:write"],
+            "MailChatTurn",
+            200,
+            false,
+          ),
+          parameters: [
+            {
+              name: "workspace",
+              in: "path",
+              required: true,
+              schema: { type: "string", enum: [...specialistWorkspaceSchema.options] },
+            },
+          ],
+        },
+      },
       "/v1/mail/chat/turn": {
         post: workspaceOperation(
-          "Read or answer queued Mail chat",
+          "Read or answer queued Mail chat (alias of the workspace channel turn)",
           "MailChatPending",
           ["mail:read", "mail:write"],
           "MailChatTurn",
@@ -1506,6 +1649,44 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           "Record this invocation and load fresh host instructions",
           "ManagedMailInstructions",
           ["mail:read", "mail:write"],
+          "LoadManagedMailHost",
+          200,
+          false,
+        ),
+      },
+      "/v1/today/coordinator/hosts": {
+        get: workspaceOperation(
+          "Read the coordinator's external schedules and install instructions",
+          "ManagedMailSetup",
+          ["today:read"],
+          undefined,
+          200,
+          false,
+        ),
+        post: workspaceOperation(
+          "Register the calling external coordinator host",
+          "ManagedMailHost",
+          [...coordinatorHostScopes],
+          "RegisterCoordinatorHost",
+          200,
+          false,
+        ),
+      },
+      "/v1/today/coordinator/hosts/{id}/cancel": {
+        post: workspaceOperation(
+          "Owner disconnects the coordinator host",
+          "CancelledManagedMailHost",
+          ["today:publish"],
+          "CancelManagedMailHost",
+          200,
+          true,
+        ),
+      },
+      "/v1/today/coordinator/hosts/instructions": {
+        post: workspaceOperation(
+          "Record this invocation and load fresh coordinator instructions",
+          "CoordinatorInstructions",
+          [...coordinatorHostScopes],
           "LoadManagedMailHost",
           200,
           false,
@@ -1655,6 +1836,32 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           parameters: [taskIdParameter],
           security,
           responses: { 200: { description: "Owned Mail maintenance run" } },
+        },
+      },
+      "/v1/mail/questions": {
+        get: {
+          parameters: [
+            queryParameter("cursor", { minLength: 1, type: "string" }),
+            queryParameter("limit", { maximum: 200, minimum: 1, type: "integer" }),
+            queryParameter("status", { enum: ["open", "answered", "dismissed"], type: "string" }),
+          ],
+          security,
+          responses: {
+            200: { description: "Stored Mail questions, oldest first, with total and nextCursor" },
+          },
+        },
+      },
+      "/v1/mail/obligations": {
+        get: {
+          parameters: [
+            queryParameter("cursor", { minLength: 1, type: "string" }),
+            queryParameter("limit", { maximum: 200, minimum: 1, type: "integer" }),
+            queryParameter("states", { type: "string" }),
+          ],
+          security,
+          responses: {
+            200: { description: "Mail obligations, oldest first, with total and nextCursor" },
+          },
         },
       },
       "/v1/mail/reviews/{id}": {
@@ -2269,6 +2476,21 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: { 200: { description: "Newest new sender waiting for a yes/no answer" } },
         },
       },
+      "/v1/mail/senders/waiting": {
+        get: {
+          parameters: [
+            queryParameter("cursor", { minLength: 1, type: "string" }),
+            queryParameter("limit", { maximum: 200, minimum: 1, type: "integer" }),
+          ],
+          security,
+          responses: {
+            200: {
+              description:
+                "Every sender the new-sender card waits on, newest first, with total and nextCursor",
+            },
+          },
+        },
+      },
       "/v1/mail/senders/screened": {
         get: { security, responses: { 200: { description: "Answered senders, newest first" } } },
       },
@@ -2277,6 +2499,16 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           security,
           responses: {
             200: { description: "Sender let in, screened out, or returned to unanswered" },
+          },
+        },
+      },
+      "/v1/mail/senders/screen-batch": {
+        put: {
+          security,
+          responses: {
+            200: {
+              description: "Up to 100 sender answers recorded together, or none of them",
+            },
           },
         },
       },
@@ -2442,7 +2674,17 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           },
         },
       },
-      "/v1/audit": { get: { security, responses: { 200: { description: "Activity history" } } } },
+      "/v1/audit": {
+        get: {
+          security,
+          parameters: paginationParameters,
+          responses: {
+            200: {
+              description: "Activity history, newest first, with nextCursor for older events",
+            },
+          },
+        },
+      },
     },
     servers: [{ url: apiBaseUrl }],
   } as const;

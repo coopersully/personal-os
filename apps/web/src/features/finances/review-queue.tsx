@@ -1,5 +1,20 @@
+import {
+  ApiClientError,
+  approveCompleteFinanceReview,
+  type CompleteFinanceReview,
+  encodeFinanceAnswer,
+  type FinanceAnswerDraft,
+  financeAnswerFields,
+  financeAnswerLabel,
+  financeAnswerOptions,
+  financeEvidenceLabels,
+  financeReimbursementDescription,
+  isAccountAnswer,
+  loadCompleteFinanceReview,
+  needsFinanceManifest,
+} from "@personal-os/api-client";
 import type { FinanceActionReview, FinanceQuestion } from "@personal-os/domain";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ContentSkeleton } from "@/components/content-skeleton";
 import { CircleCheckIcon } from "@/components/icons";
@@ -17,10 +32,16 @@ import {
   ItemGroup,
   ItemTitle,
 } from "@/components/ui/item";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
 import { api } from "../../api.js";
 import { QueryFeedback } from "../../components/async-state.js";
 import { MutationFeedback } from "../../components/mutation-feedback.js";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
+import { financeReviewResult } from "./review-result.js";
+
+const manifestKey = (review: FinanceActionReview) =>
+  ["finance-action-reviews", "manifest", review.id, review.fingerprint] as const;
 
 function label(kind: string) {
   return kind === "maintenance_turn"
@@ -38,19 +59,29 @@ export function FinanceAgentReviewQueue({
   approvalId?: string | undefined;
 } = {}) {
   const queryClient = useQueryClient();
-  const questions = useQuery({
-    queryFn: () => api.listFinanceQuestions(50, questionId),
+  const questions = useInfiniteQuery({
+    queryFn: ({ pageParam }) =>
+      pageParam
+        ? api.listFinanceQuestions(50, undefined, pageParam)
+        : api.listFinanceQuestions(50, questionId),
     queryKey: ["finance-questions", questionId],
-    enabled: approvalId === undefined,
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => (page.length === 50 ? page.at(-1)?.id : undefined),
+    enabled: approvalId === undefined || questionId !== undefined,
   });
-  const reviews = useQuery({
-    queryFn: () => api.listFinanceActionReviews(50, approvalId),
-    queryKey: ["finance-action-reviews", approvalId],
-    enabled: questionId === undefined,
+  const reviewsKey = ["finance-action-reviews", approvalId];
+  const reviews = useInfiniteQuery({
+    queryFn: ({ pageParam }) =>
+      pageParam
+        ? api.listFinanceActionReviews(50, undefined, pageParam)
+        : api.listFinanceActionReviews(50, approvalId),
+    queryKey: reviewsKey,
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => (page.length === 50 ? page.at(-1)?.id : undefined),
+    enabled: questionId === undefined || approvalId !== undefined,
   });
-  const [answers, setAnswers] = useState<Record<string, string>>({});
-  const refresh = async () => {
-    await onChanged?.();
+  const refresh = async (resolved: boolean) => {
+    if (resolved) await onChanged?.();
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["finance-questions"] }),
       queryClient.invalidateQueries({ queryKey: ["finance-action-reviews"] }),
@@ -58,33 +89,45 @@ export function FinanceAgentReviewQueue({
       queryClient.invalidateQueries({ queryKey: ["agent-access-work-items"] }),
     ]);
   };
-  const answer = useFeedbackMutation({
-    feedback: { action: "save this answer", safeToRetry: true, form: true },
-    mutationFn: ({ id, value }: { id: string; value: string }) =>
-      api.answerFinanceQuestion(id, value),
-    onSuccess: refresh,
-  });
   const approve = useFeedbackMutation({
-    feedback: { action: "approve this financial change", safeToRetry: false, form: false },
-    mutationFn: api.approveFinanceActionReview,
-    onSuccess: refresh,
+    feedback: {
+      action: "approve this financial change",
+      pending: "Approving…",
+      safeToRetry: false,
+      form: false,
+    },
+    mutationFn: (review: CompleteFinanceReview) => approveCompleteFinanceReview(api, review),
+    onError: async (error, review) => {
+      if (!(error instanceof ApiClientError && [404, 409].includes(error.status))) return;
+      // The proof can expire while the summary and its fingerprint stay identical.
+      await Promise.all([
+        review.manifestProof &&
+          queryClient.resetQueries({ queryKey: manifestKey(review), exact: true }),
+        queryClient.invalidateQueries({ queryKey: reviewsKey, exact: true }),
+      ]);
+    },
+    resultFeedback: (outcome) => financeReviewResult(outcome, "approve"),
+    onSuccess: (outcome) => refresh(financeReviewResult(outcome, "approve").resolved),
   });
   const dismiss = useFeedbackMutation({
-    feedback: { action: "dismiss this financial review", safeToRetry: false, form: false },
+    feedback: {
+      action: "dismiss this financial review",
+      pending: "Dismissing…",
+      safeToRetry: false,
+      form: false,
+    },
     mutationFn: api.dismissFinanceActionReview,
-    onSuccess: refresh,
+    resultFeedback: (outcome) => financeReviewResult(outcome, "dismiss"),
+    onSuccess: (outcome) => refresh(financeReviewResult(outcome, "dismiss").resolved),
   });
-  const pendingQuestions =
-    approvalId === undefined
-      ? (questions.data ?? []).filter((item) => questionId === undefined || item.id === questionId)
-      : [];
-  const pendingReviews =
-    questionId === undefined
-      ? (reviews.data ?? []).filter(
-          (item) =>
-            item.status === "pending" && (approvalId === undefined || item.id === approvalId),
-        )
-      : [];
+  const pendingQuestions = questions.isEnabled
+    ? (questions.data?.pages.flat() ?? []).filter((item) => !questionId || item.id === questionId)
+    : [];
+  const pendingReviews = reviews.isEnabled
+    ? (reviews.data?.pages.flat() ?? []).filter((item) =>
+        approvalId ? item.id === approvalId : item.status === "pending",
+      )
+    : [];
   const loading = questions.isLoading || reviews.isLoading;
   const targeted = questionId !== undefined || approvalId !== undefined;
 
@@ -92,29 +135,56 @@ export function FinanceAgentReviewQueue({
     <section aria-label="Agent review work" className="grid gap-4">
       <QueryFeedback query={questions} title="Couldn’t load finance questions." />
       <QueryFeedback query={reviews} title="Couldn’t load finance approvals." />
-      <MutationFeedback feedback={answer.feedback} />
       <MutationFeedback feedback={approve.feedback} />
       <MutationFeedback feedback={dismiss.feedback} />
       {loading ? <ContentSkeleton label="Loading Finance review work" rows={3} /> : null}
-      {pendingQuestions.map((question) => (
-        <QuestionCard
-          answer={answers[question.id] ?? ""}
-          isPending={answer.isPending}
-          key={question.id}
-          onAnswer={(value) => answer.mutate({ id: question.id, value })}
-          onChange={(value) => setAnswers((current) => ({ ...current, [question.id]: value }))}
-          question={question}
-        />
-      ))}
-      {pendingReviews.map((review) => (
-        <ReviewCard
-          isPending={approve.isPending || dismiss.isPending}
-          key={review.id}
-          onApprove={() => approve.mutate(review.id)}
-          onDismiss={() => dismiss.mutate(review.id)}
-          review={review}
-        />
-      ))}
+      {pendingQuestions.map((question) =>
+        question.resolution ? (
+          <p key={question.id}>This question was already {question.resolution}.</p>
+        ) : (
+          <QuestionCard
+            key={JSON.stringify([question.id, question.revision])}
+            refresh={refresh}
+            question={question}
+          />
+        ),
+      )}
+      {questions.isEnabled && questions.hasNextPage && (
+        <Button
+          variant="outline"
+          disabled={questions.isFetching}
+          onClick={() => void questions.fetchNextPage()}
+        >
+          More questions
+        </Button>
+      )}
+      {pendingReviews.map((review) =>
+        review.status !== "pending" ? (
+          <p key={review.id}>This review was already {review.status}.</p>
+        ) : (
+          <ReviewCard
+            isPending={
+              approve.isPending ||
+              dismiss.isPending ||
+              reviews.isError ||
+              reviews.fetchStatus !== "idle"
+            }
+            key={review.id}
+            onApprove={(complete) => approve.mutate(complete)}
+            onDismiss={() => dismiss.mutate(review.id)}
+            review={review}
+          />
+        ),
+      )}
+      {reviews.isEnabled && reviews.hasNextPage && (
+        <Button
+          variant="outline"
+          disabled={reviews.isFetching}
+          onClick={() => void reviews.fetchNextPage()}
+        >
+          More approvals
+        </Button>
+      )}
       {!loading &&
       !questions.isError &&
       !reviews.isError &&
@@ -133,18 +203,39 @@ export function FinanceAgentReviewQueue({
 }
 
 function QuestionCard({
-  answer,
-  isPending,
-  onAnswer,
-  onChange,
   question,
+  refresh,
 }: {
-  answer: string;
-  isPending: boolean;
-  onAnswer: (value: string) => void;
-  onChange: (value: string) => void;
   question: FinanceQuestion;
+  refresh: (resolved: boolean) => Promise<void>;
 }) {
+  const [draft, setDraft] = useState<FinanceAnswerDraft>({});
+  const fields = financeAnswerFields(question, draft);
+  const description = financeReimbursementDescription(question);
+  const accounts = useQuery({
+    queryKey: ["finance-accounts"],
+    queryFn: () => api.listFinanceAccounts(),
+    enabled: question.expectedAnswer?.some(isAccountAnswer) ?? false,
+  });
+  const answer = useFeedbackMutation({
+    feedback: {
+      action: "save this answer",
+      pending: "Saving your answer…",
+      safeToRetry: true,
+      form: true,
+    },
+    mutationFn: ({ value, revision }: { value: string; revision: string }) =>
+      api.answerFinanceQuestion(question.id, value, revision),
+    resultFeedback: (outcome) => financeReviewResult(outcome, "answer"),
+    onSuccess: async (outcome) => {
+      const resolved = financeReviewResult(outcome, "answer").resolved;
+      if (resolved) setDraft({});
+      await refresh(resolved);
+    },
+    onError: () => refresh(false),
+  });
+  const value =
+    question.expectedAnswer && encodeFinanceAnswer(question, draft, accounts.data?.accounts);
   return (
     <Card>
       <CardHeader>
@@ -154,37 +245,90 @@ function QuestionCard({
         </div>
         <CardTitle>{question.prompt}</CardTitle>
         <CardDescription>{question.why}</CardDescription>
+        {description && <CardDescription>{description}</CardDescription>}
       </CardHeader>
       <CardContent className="grid gap-3">
-        {question.choices.length ? (
-          <div className="flex flex-wrap gap-2">
-            {question.choices.map((choice) => (
-              <Button
-                disabled={isPending}
-                key={choice.value}
-                onClick={() => onAnswer(choice.value)}
-                size="sm"
-                variant="outline"
-              >
-                {choice.label}
-              </Button>
-            ))}
-          </div>
+        <QueryFeedback query={accounts} title="Couldn’t load your accounts." />
+        <MutationFeedback feedback={answer.feedback} />
+        {!question.revision || !fields.length ? (
+          <p>Review the source records with your Finance agent before continuing.</p>
         ) : (
-          <div className="flex gap-2">
-            <Input
-              aria-label="Your answer"
-              onChange={(event) => onChange(event.target.value)}
-              placeholder="Add the missing detail"
-              value={answer}
-            />
+          <fieldset disabled={answer.isPending} className="grid gap-3">
+            {fields.map((field) => {
+              const options = financeAnswerOptions(question, field, accounts.data?.accounts);
+              const raw = draft[field.name];
+              const set = (next: string | null) =>
+                setDraft((current) => ({ ...current, [field.name]: next }));
+              const label = financeAnswerLabel(field, question);
+              const props = {
+                "aria-label": label,
+                value: raw ?? "",
+                disabled: raw === null,
+                onChange: (event: { target: { value: string } }) => set(event.target.value),
+              };
+              return (
+                <div key={field.name} className="grid gap-1">
+                  <span className="text-sm font-medium">
+                    {label}
+                    {field.required ? "" : " (optional)"}
+                  </span>
+                  {options ? (
+                    <NativeSelect {...props}>
+                      <NativeSelectOption value="">Choose an option</NativeSelectOption>
+                      {options.map((option) => (
+                        <NativeSelectOption key={option.value} value={option.value}>
+                          {option.label}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelect>
+                  ) : field.type === "object" || field.type === "object_array" ? (
+                    <Textarea
+                      {...props}
+                      placeholder={field.type === "object" ? "JSON object" : "JSON list of objects"}
+                      maxLength={4000}
+                    />
+                  ) : (
+                    <Input
+                      {...props}
+                      type={
+                        field.type === "number"
+                          ? "number"
+                          : field.example === "YYYY-MM-DD"
+                            ? "date"
+                            : "text"
+                      }
+                      step="any"
+                      placeholder={
+                        field.type === "string_array"
+                          ? "Separate values with commas"
+                          : field.example
+                      }
+                      maxLength={4000}
+                    />
+                  )}
+                  {field.nullable && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-pressed={raw === null}
+                      onClick={() => set(raw === null ? "" : null)}
+                    >
+                      {raw === null ? "Enter a value" : "Leave unset"}
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
             <Button
-              disabled={isPending || answer.trim().length === 0}
-              onClick={() => onAnswer(answer.trim())}
+              disabled={!value}
+              onClick={() => {
+                if (value && question.revision)
+                  answer.mutate({ value, revision: question.revision });
+              }}
             >
               Answer
             </Button>
-          </div>
+          </fieldset>
         )}
         {question.sourceRefs.length ? (
           <p className="text-xs text-muted-foreground">
@@ -201,13 +345,22 @@ function ReviewCard({
   isPending,
   onApprove,
   onDismiss,
-  review,
+  review: summary,
 }: {
   isPending: boolean;
-  onApprove: () => void;
+  onApprove: (review: CompleteFinanceReview) => void;
   onDismiss: () => void;
   review: FinanceActionReview;
 }) {
+  const needed = needsFinanceManifest(summary);
+  const manifest = useQuery({
+    queryKey: manifestKey(summary),
+    queryFn: () => loadCompleteFinanceReview(api, summary),
+    enabled: needed,
+  });
+  const review = (needed && manifest.data) || summary;
+  const incomplete =
+    needed && (!manifest.data || manifest.isError || manifest.fetchStatus !== "idle");
   return (
     <Card>
       <CardHeader>
@@ -221,11 +374,14 @@ function ReviewCard({
             : `Review ${label(review.actionKind)}`}
         </CardTitle>
         <CardDescription>
-          {review.changes.length} proposed {review.changes.length === 1 ? "change" : "changes"} ·
-          prepared by {review.requestingAgentId}
+          {incomplete
+            ? "Partial preview"
+            : `${review.changes.length} proposed ${review.changes.length === 1 ? "change" : "changes"}`}{" "}
+          · prepared by {review.requestingAgentId}
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3">
+        {needed && <QueryFeedback query={manifest} title="Couldn’t load all changes." />}
         <Collapsible>
           <CollapsibleTrigger asChild>
             <Button size="sm" variant="ghost">
@@ -235,7 +391,8 @@ function ReviewCard({
           <CollapsibleContent>
             <ItemGroup className="mt-2">
               {review.changes.map((change, index) => (
-                <Item key={`${change.entityType}:${change.entityId ?? index}`} variant="outline">
+                // biome-ignore lint/suspicious/noArrayIndexKey: fixed manifest order may include the same entity twice
+                <Item key={`${index}:${change.entityType}:${change.entityId}`} variant="outline">
                   <ItemContent>
                     <ItemTitle>{change.summary}</ItemTitle>
                     <ItemDescription>{change.entityType.replaceAll("_", " ")}</ItemDescription>
@@ -243,6 +400,11 @@ function ReviewCard({
                 </Item>
               ))}
             </ItemGroup>
+            {financeEvidenceLabels(review).map((ref) => (
+              <p key={ref} className="break-all text-xs text-muted-foreground">
+                {ref}
+              </p>
+            ))}
             {review.assumptions.length ? (
               <p className="mt-2 text-xs text-muted-foreground">
                 Assumptions: {review.assumptions.join(" · ")}
@@ -251,7 +413,7 @@ function ReviewCard({
           </CollapsibleContent>
         </Collapsible>
         <ItemActions>
-          <Button disabled={isPending} onClick={onApprove}>
+          <Button disabled={isPending || incomplete} onClick={() => onApprove(review)}>
             Approve
           </Button>
           <Button disabled={isPending} onClick={onDismiss} variant="outline">

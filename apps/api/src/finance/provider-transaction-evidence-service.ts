@@ -21,6 +21,7 @@ import type { createFinanceProviderItemService } from "../finance-provider-item-
 import type { Principal } from "../types.js";
 import type { FinanceTransaction } from "./context.js";
 import { requireFinanceExecutionGuard } from "./execution-owner-guard.js";
+import { lockFinanceTransactionRevision } from "./transaction-revision-lock.js";
 
 type Options = {
   db: Database;
@@ -369,6 +370,9 @@ export function createFinanceProviderTransactionEvidenceService({
         );
       await authorize(tx, principal, sessionTokenHash, true);
       const ids = targets.map((target) => target.transactionId).sort();
+      // Splits hold the revision lock before locking the original row and
+      // inserting children that reference its account. Take all revisions first.
+      for (const id of ids) await lockFinanceTransactionRevision(tx, id);
       const accountRefs = await tx
         .select({ id: financeTransactions.accountId })
         .from(financeTransactions)

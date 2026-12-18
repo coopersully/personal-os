@@ -4,7 +4,9 @@
  * never computes its own version of the day. Formatting lives here so web, iPhone and the Mac show
  * the same lines.
  */
+
 import type { FinanceGlance } from "./finance/glance.js";
+import { financePlanningEvidenceCurrencySchema } from "./finance/planning-evidence.js";
 import type { RitualStepSource } from "./ritual.js";
 import type { TodayGlance } from "./today-glance.js";
 
@@ -34,10 +36,8 @@ const clock = (at: string, timeZone: string) =>
   new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone }).format(
     new Date(at),
   );
-const money = (cents: number, currency: string | null) =>
-  new Intl.NumberFormat("en-US", { style: "currency", currency: currency ?? "USD" }).format(
-    cents / 100,
-  );
+const money = (cents: number, currency: string) =>
+  new Intl.NumberFormat("en-US", { style: "currency", currency }).format(cents / 100);
 const day = (date: string) =>
   new Intl.DateTimeFormat("en-US", {
     weekday: "short",
@@ -85,17 +85,21 @@ export function ritualSourceView(
     const items: RitualSourceItem[] = [
       { id: "headline", title: glance.headline, detail: glance.reason, path: "/finances" },
     ];
-    if (glance.leftToSpend)
+    const currency = financePlanningEvidenceCurrencySchema.safeParse(glance.currencyCode).data;
+    if (glance.leftToSpend && currency)
       items.push({
         id: "left-to-spend",
-        title: `${money(glance.leftToSpend.amountCents, glance.currencyCode)} left to spend`,
+        title: `${money(glance.leftToSpend.amountCents, currency)} left to spend`,
         detail: `Until ${day(glance.leftToSpend.untilDate)}`,
         path: "/finances",
       });
-    if (glance.nextBill)
+    const billCurrency = financePlanningEvidenceCurrencySchema.safeParse(
+      glance.nextBill?.currencyCode,
+    ).data;
+    if (glance.nextBill && billCurrency)
       items.push({
         id: "next-bill",
-        title: `${glance.nextBill.name} · ${money(glance.nextBill.amountCents, glance.currencyCode)}`,
+        title: `${glance.nextBill.name} · ${money(glance.nextBill.amountCents, billCurrency)}`,
         detail: `Due ${day(glance.nextBill.dueDate)}`,
         path: "/finances",
       });
@@ -103,17 +107,23 @@ export function ritualSourceView(
   }
   const glance = data.today;
   if (!glance) return null;
-  if (source === "today.needs_you")
+  if (source === "today.needs_you") {
+    const decisions = glance.decisions ?? [];
+    const pending = new Set(decisions.map((row) => row.id));
+    const rows = [...decisions, ...glance.needsYou.filter((row) => !pending.has(row.id))];
     return {
-      items: glance.needsYou.map((item) => ({
+      items: rows.map((item) => ({
         id: item.id,
         title: item.title,
-        detail: item.context,
+        detail: pending.has(item.id)
+          ? [item.workspace, item.context, item.reason].filter(Boolean).join(" · ")
+          : (item.reason ?? item.context),
         path: item.path,
       })),
       empty: "Nothing needs you",
       path: "/today",
     };
+  }
   const items: RitualSourceItem[] = [
     { id: "verdict", title: todayVerdict(glance), detail: null, path: "/today" },
   ];

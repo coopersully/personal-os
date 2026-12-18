@@ -38,3 +38,58 @@ describe("knowledge claim identity", () => {
     );
   });
 });
+
+describe("knowledge claim identity for standing records", () => {
+  const constraint: KnowledgeRecordSnapshot["content"] = {
+    kind: "constraint",
+    value: {
+      subject: "  Weekday  Meetings ",
+      condition: "Before NOON",
+      boundary: "Decline",
+      validFrom: "2026-01-01T00:00:00.000Z",
+      validUntil: "2027-01-01T00:00:00.000Z",
+    },
+  };
+  const routine: KnowledgeRecordSnapshot["content"] = {
+    kind: "routine",
+    value: {
+      subject: "Gym",
+      recurrence: "Every Monday",
+      classification: "observed",
+      validFrom: "2026-01-01T00:00:00.000Z",
+      validUntil: "2027-01-01T00:00:00.000Z",
+    },
+  };
+  const decision: KnowledgeRecordSnapshot["content"] = {
+    kind: "decision",
+    value: { subject: "Bank", option: "Credit union", reason: "Lower fees", evidenceIds: [] },
+  };
+  const inference: KnowledgeRecordSnapshot["content"] = {
+    kind: "inference",
+    value: {
+      subject: "Spending",
+      proposition: "Dining spend rises on Fridays",
+      uncertainty: "Two months of data",
+      evidenceIds: [],
+      reviewCondition: "After three months",
+    },
+  };
+
+  it("keys constraints, routines and decisions by normalized subject and never keys inferences", () => {
+    expect(knowledgeClaimKey("finances", constraint)).toBe(
+      JSON.stringify(["finances", "constraint", "weekday meetings", "before noon"]),
+    );
+    expect(knowledgeClaimKey(null, routine)).toBe(
+      JSON.stringify([null, "routine", "gym", "every monday"]),
+    );
+    expect(knowledgeClaimKey(null, decision)).toBe(JSON.stringify([null, "decision", "bank"]));
+    expect(knowledgeClaimKey(null, inference)).toBeNull();
+  });
+
+  it("compares the claim that each standing record asserts", () => {
+    expect(knowledgeClaimValue(constraint)).toBe("Decline");
+    expect(knowledgeClaimValue(routine)).toBe("observed");
+    expect(knowledgeClaimValue(decision)).toBe("Credit union");
+    expect(knowledgeClaimValue(inference)).toBeNull();
+  });
+});

@@ -910,20 +910,23 @@ function mockApi() {
       updatedAt: now,
     })),
     upsertCalendarAttentionItem: vi.fn(async () => attentionItem),
-    listActivity: vi.fn(async () => [
-      {
-        id,
-        action: "reminder.created",
-        actorId: id,
-        actorType: "agent",
-        before: null,
-        after: {},
-        createdAt: now,
-        entityId: id,
-        entityType: "reminder",
-        requestId: "r",
-      },
-    ]),
+    listActivityPage: vi.fn(async () => ({
+      events: [
+        {
+          id,
+          action: "reminder.created",
+          actorId: id,
+          actorType: "agent",
+          before: null,
+          after: {},
+          createdAt: now,
+          entityId: id,
+          entityType: "reminder",
+          requestId: "r",
+        },
+      ],
+      nextCursor: null,
+    })),
     getDailyBrief: vi.fn(async () => brief),
     listXBookmarks: vi.fn(async () => []),
     syncXBookmarks: vi.fn(async () => 0),
@@ -1966,6 +1969,7 @@ describe("Personal OS MCP server", () => {
     await client.callTool({
       name: "answer_finance_question",
       arguments: {
+        expectedQuestionRevision: "f".repeat(64),
         answer: {
           amount: 220,
           dueDate: null,
@@ -1978,7 +1982,7 @@ describe("Personal OS MCP server", () => {
     });
     await client.callTool({
       name: "update_finance_recurring_obligation",
-      arguments: { id, status: "active" },
+      arguments: { id, expectedRevision: 4, status: "active" },
     });
     await client.callTool({
       name: "resolve_finance_alert",
@@ -2329,7 +2333,7 @@ describe("Personal OS MCP server", () => {
         requestedPolicy: "approved_rule",
       }),
     );
-    expect(api.listActivity).toHaveBeenCalledWith(50);
+    expect(api.listActivityPage).toHaveBeenCalledWith({ cursor: undefined, limit: 50 });
     expect(api.proposeFinanceCategorizations).toHaveBeenCalledWith({
       cursor: "next-review-page",
       limit: 50,
@@ -2359,13 +2363,17 @@ describe("Personal OS MCP server", () => {
       expect.objectContaining({ importance: "high", kind: "important" }),
     );
     expect(api.applyFinanceCategorizations).toHaveBeenCalledTimes(1);
-    expect(api.answerFinanceQuestion).toHaveBeenCalledWith(id, {
-      amount: 220,
-      dueDate: null,
-      kind: "reimbursable",
-      payer: "Alex",
-      rationale: "Alex owes their share.",
-    });
+    expect(api.answerFinanceQuestion).toHaveBeenCalledWith(
+      id,
+      {
+        amount: 220,
+        dueDate: null,
+        kind: "reimbursable",
+        payer: "Alex",
+        rationale: "Alex owes their share.",
+      },
+      "f".repeat(64),
+    );
     expect(api.listMailThreads).toHaveBeenCalledWith({
       accountIds: [accountId],
       limit: 100,
@@ -2815,7 +2823,7 @@ describe("Personal OS MCP server", () => {
     });
     expect(api.reconcileFinanceReimbursement).toHaveBeenCalledOnce();
     await client.callTool({
-      arguments: { answer: "Confirmed", id },
+      arguments: { answer: "Confirmed", id, expectedQuestionRevision: "f".repeat(64) },
       name: "resolve_finance_review",
     });
     await client.callTool({
@@ -2827,6 +2835,7 @@ describe("Personal OS MCP server", () => {
         learnMerchant: "suggest",
         rationale: "Known merchant history.",
         transactionId: accountId,
+        expectedQuestionRevision: "f".repeat(64),
       },
       name: "resolve_finance_review",
     });
@@ -2861,10 +2870,13 @@ describe("Personal OS MCP server", () => {
       rationale: "One-off receipt breakdown.",
     });
     await client.callTool({
-      arguments: { id, status: "active" },
+      arguments: { id, expectedRevision: 3, status: "active" },
       name: "update_finance_income_stream",
     });
-    expect(api.updateFinanceIncomeStream).toHaveBeenCalledWith(id, { status: "active" });
+    expect(api.updateFinanceIncomeStream).toHaveBeenCalledWith(id, {
+      expectedRevision: 3,
+      status: "active",
+    });
     await client.callTool({
       arguments: {
         effectiveDate: "2026-07-01",

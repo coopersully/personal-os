@@ -71,6 +71,9 @@ type LineShape = {
   group?: FinanceBudgetLineGroup | null | undefined;
   setAside?: boolean | undefined;
   goalId?: string | null | undefined;
+  categoryId?: string | null | undefined;
+  obligationId?: string | null | undefined;
+  lineIdentity?: string | null | undefined;
 };
 
 export function financeRolloverLineClass(line: LineShape): FinanceRolloverLineClass {
@@ -81,13 +84,21 @@ export function financeRolloverLineClass(line: LineShape): FinanceRolloverLineCl
   return line.group === "fixed" ? "bill" : "flexible";
 }
 
-/** A line keeps its identity across months by goal, else by its key. */
+/** Only a durable target and its role can identify a line across versions. */
+export function financeBudgetLineIdentity(line: LineShape) {
+  const role = financeRolloverLineClass(line);
+  if (role === "goal" && line.goalId) return `goal:${line.goalId}`;
+  if (role === "set_aside") return line.obligationId ? `bill:${line.obligationId}` : null;
+  return line.categoryId ? `category:${role}:${line.categoryId}` : null;
+}
+
+/** Persisted rows provide an identity. Pure callers can supply an opaque stable key. */
 export function financeRolloverLineIdentity(
   line: LineShape & { key: string },
 ): `goal:${string}` | `line:${string}` {
   return financeRolloverLineClass(line) === "goal" && line.goalId
     ? `goal:${line.goalId}`
-    : `line:${line.key}`;
+    : `line:${line.lineIdentity ?? line.key}`;
 }
 
 export type FinanceRolloverLineInput = LineShape & {
@@ -359,6 +370,7 @@ export type FinanceRolloverBillPayment = { categoryId: string | null; cents: num
 export const financeBudgetRolloverMonthSchema = z.object({
   month: financeMonthSchema,
   state: z.enum(["closed", "no_budget"]),
+  verification: z.enum(["confirmed", "provisional", "no_budget"]).optional(),
   budget: z.object({ id: z.string(), version: z.number().int().positive() }).nullable(),
   /** Null when the month had no approved budget; carried money then could not be placed. */
   close: financeRolloverCloseSchema.nullable(),
@@ -553,9 +565,13 @@ export const financeBudgetRolloverReadSchema = z.object({
   evidence: z.object({
     coverage: z.enum(["complete", "partial", "unknown", "none"]),
     freshness: z.string().nullable(),
+    provisionalMonths: z.array(financeMonthSchema).optional(),
+    recalculatedAt: z.iso.datetime().optional(),
   }),
   months: z.array(financeBudgetRolloverMonthSchema),
+  /** Only amounts supported by the full consecutive evidence chain. */
   carriedIntoCurrent: financeBudgetRolloverCarriedInSchema,
+  provisionalCarry: financeBudgetRolloverCarriedInSchema.optional(),
 });
 export type FinanceBudgetRolloverRead = z.infer<typeof financeBudgetRolloverReadSchema>;
 

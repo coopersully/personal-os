@@ -211,7 +211,20 @@ describe.sequential("Personal OS API", () => {
     const now = () => new Date("2026-07-13T12:00:00.000Z");
     const site = createApp({
       now,
-      config: { ...appConfig, ownerEmails: [owner], registrationMode: "invite" },
+      config: {
+        ...appConfig,
+        ownerEmails: [owner],
+        registrationMode: "invite",
+        // Exercise enrollment with texting available through the injected connector only.
+        texting: {
+          enabled: true,
+          senderPhoneNumber: "+12025550199",
+          accountSid: "",
+          authToken: "",
+          messagingServiceSid: "",
+          verifyServiceSid: "",
+        },
+      },
       db: database.db,
       email: {
         send: async (message) => {

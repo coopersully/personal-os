@@ -120,7 +120,10 @@ export type FinancePersonFactInference = {
 
 /** Commitments look ahead to the next payday, at most this many days. */
 export const financeCommitmentHorizonDays = 45;
-/** Balance history window and minimum distinct days for a balance-based floor. */
+/**
+ * Balance history window, and the minimum calendar days (from the first observation through
+ * today) for a balance-based floor.
+ */
 export const financeProtectionHistoryDays = 90;
 export const financeProtectionMinimumHistoryDays = 14;
 /** Nearest-rank percentile of daily spending balance used as the floor. */
@@ -144,6 +147,33 @@ function dollars(cents: number): string {
   return `${sign}$${Math.floor(value / 100).toLocaleString("en-US")}.${String(value % 100).padStart(2, "0")}`;
 }
 
+/** Semimonthly pay advances by this many days when its second day of the month is unknown. */
+const semimonthlyApproximateDays = 15;
+
+/**
+ * The first expected pay date after `today`. A stored date that has already passed (a sync has
+ * not yet seen the latest paycheck) is advanced by the stream's cadence: weekly and biweekly by
+ * exact steps, monthly and longer by calendar months, and semimonthly by 15 days as an
+ * approximation because one date cannot say which two days of the month it pays on.
+ */
+function nextPayAfter(nextExpectedDate: string, cadence: string, today: string): string | null {
+  if (nextExpectedDate > today) return nextExpectedDate;
+  if (cadence === "semimonthly") {
+    let date = nextExpectedDate;
+    for (let index = 0; index < 1_000 && date <= today; index += 1)
+      date = addDays(date, semimonthlyApproximateDays);
+    return date > today ? date : null;
+  }
+  return (
+    financeSetupOccurrencesBetween(
+      nextExpectedDate,
+      cadence,
+      addDays(today, 1),
+      addDays(today, 400),
+    )[0] ?? null
+  );
+}
+
 /**
  * Committed outflows before the next payday: every active bill, subscription and savings transfer
  * expected from today up to (not including) the next payday, or through the end of the month when
@@ -155,16 +185,15 @@ export function inferFinanceCommitments(
   const payday = input.incomeStreams
     .filter(
       (row) =>
-        row.status === "active" &&
-        row.cadence !== "irregular" &&
-        row.nextExpectedDate !== null &&
-        row.nextExpectedDate > input.today,
+        row.status === "active" && row.cadence !== "irregular" && row.nextExpectedDate !== null,
     )
-    .map((row) => row.nextExpectedDate as string)
+    .map((row) => nextPayAfter(row.nextExpectedDate as string, row.cadence, input.today))
+    .filter((date): date is string => date !== null)
     .toSorted()[0];
   const cap = addDays(input.today, financeCommitmentHorizonDays);
   const monthEnd = firstOfNextMonth(input.today);
   const until = [payday ?? monthEnd, cap].toSorted()[0] as string;
+  const capped = until === cap && cap < (payday ?? monthEnd);
   const due = input.obligations
     .filter((row) => row.status === "active")
     .flatMap((row) =>
@@ -175,9 +204,11 @@ export function inferFinanceCommitments(
     .toSorted((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
   const amountCents = due.reduce((sum, item) => sum + item.cents, 0);
   const through = addDays(until, -1);
-  const window = payday
-    ? `before the next payday on ${payday}`
-    : `through ${through} (no steady payday is known)`;
+  const window = capped
+    ? `through ${through}, the ${financeCommitmentHorizonDays}-day limit${payday ? ` (the next payday is ${payday})` : ""}`
+    : payday
+      ? `before the next payday on ${payday}`
+      : `through ${through} (no steady payday is known)`;
   return {
     fact: "commitments",
     amountCents,
@@ -215,10 +246,12 @@ export function inferFinanceProtectionFloor(
     day.set(row.accountId, row.balanceCents);
     byDay.set(row.date, day);
   }
-  // Carry each account's last known balance forward so a day without a sync still counts it.
+  // Every calendar day from the first observation through today counts once, carrying each
+  // account's last known balance forward, so days between syncs weigh as much as synced days.
   const known = new Map<string, number>();
   const totals: number[] = [];
-  for (const date of [...byDay.keys()].toSorted()) {
+  const first = [...byDay.keys()].toSorted()[0];
+  for (let date = first; date !== undefined && date <= input.today; date = addDays(date, 1)) {
     for (const [accountId, cents] of byDay.get(date) ?? []) known.set(accountId, cents);
     totals.push([...known.values()].reduce((sum, cents) => sum + cents, 0));
   }

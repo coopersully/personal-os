@@ -52,6 +52,10 @@ function sourceFor(fact: FinancePersonFactId): MaterialSourceReference {
 }
 
 export type FinancePersonFactQuestionResult = {
+  /** Facts still missing when the questions were reconciled, in fact order. */
+  missing: FinancePersonFactId[];
+  /** Facts only inferred when the questions were reconciled, in fact order. */
+  inferred: FinancePersonFactId[];
   /** Open question ids, one per missing fact, in fact order. */
   questionIds: string[];
   /** Open question ids for facts upkeep is using as nohmi's estimate, in fact order. */
@@ -64,7 +68,9 @@ export type FinancePersonFactQuestionResult = {
 /**
  * Keeps exactly one open Finance question per owner-only fact that is missing or only inferred.
  * Repeated upkeep runs reuse the open question (refreshing its copy) instead of adding another,
- * and a fact the person or an agent has set resolves its question. Serialized per owner so two overlapping runs cannot both insert.
+ * and a fact the person or an agent has set resolves its question. `missing` is the caller's
+ * view; a fact with a stored row when the questions reconcile is never treated as missing.
+ * Serialized per owner so two overlapping runs cannot both insert.
  */
 export function createFinancePersonFactQuestions({ db, now }: { db: Database; now: () => Date }) {
   return {
@@ -93,21 +99,24 @@ export function createFinancePersonFactQuestions({ db, now }: { db: Database; no
             ),
           )
           .orderBy(attentionItems.createdAt, attentionItems.id);
-        // A fact that is only inferred keeps its question open so the person can confirm or
-        // correct nohmi's estimate; it never blocks upkeep.
-        const inferredRows = await tx
+        // Reconcile against the fact rows as they are now, not the caller's possibly stale view:
+        // a fact set after the caller looked is no longer missing, so its question stays resolved.
+        const factRows = await tx
           .select()
           .from(financePersonFacts)
-          .where(
-            and(eq(financePersonFacts.userId, userId), eq(financePersonFacts.source, "inferred")),
-          );
+          .where(eq(financePersonFacts.userId, userId));
+        const stillMissing = financePersonFactIds.filter(
+          (fact) => missing.includes(fact) && !factRows.some((row) => row.fact === fact),
+        );
+        // A fact that is only inferred keeps its question open so the person can confirm or
+        // correct nohmi's estimate; it never blocks upkeep.
         const inferred = new Map(
-          inferredRows
-            .filter((row) => !missing.includes(row.fact))
+          factRows
+            .filter((row) => row.source === "inferred")
             .map((row) => [row.fact, inferredCopy(row.fact, row.amountCents, row.basis)]),
         );
         const wanted = financePersonFactIds.filter(
-          (fact) => missing.includes(fact) || inferred.has(fact),
+          (fact) => stillMissing.includes(fact) || inferred.has(fact),
         );
         const byRemoteId = new Map<string, string>();
         const stale: string[] = [];
@@ -170,7 +179,9 @@ export function createFinancePersonFactQuestions({ db, now }: { db: Database; no
         }
         return {
           created,
+          inferred: financePersonFactIds.filter((fact) => inferred.has(fact)),
           inferredQuestionIds,
+          missing: stillMissing,
           questionIds,
           resolved: stale.length,
           reused: wanted.length - created,

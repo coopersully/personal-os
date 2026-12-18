@@ -270,6 +270,8 @@ type Options = {
       missing: readonly FinancePersonFactId[],
     ) => Promise<{
       questionIds: string[];
+      /** Facts only inferred when the questions reconciled, aligned with inferredQuestionIds. */
+      inferred?: FinancePersonFactId[];
       inferredQuestionIds?: string[];
       created: number;
       reused: number;
@@ -511,6 +513,43 @@ function personFactsFromRecords(
   return null;
 }
 
+const positionFactForPersonFact: Record<FinancePersonFactId, "committed" | "protected"> = {
+  commitments: "committed",
+  protection_policy: "protected",
+};
+
+/**
+ * The inferred facts preflight recorded, kept only where the projection's position actually used
+ * nohmi's estimate (`inferred_person_fact`). A fact set after preflight is not reported inferred.
+ */
+function inferredPersonFactsUsed(
+  records: Awaited<ReturnType<WorkspaceMaintenanceService["listStepRecords"]>>,
+): { facts: FinancePersonFactId[]; questionIds: string[] } | null {
+  const recorded = (
+    records.find((record) => record.step === "preflight" && record.status === "completed")
+      ?.result as
+      | { inferredPersonFacts?: { facts?: FinancePersonFactId[]; questionIds?: string[] } }
+      | null
+      | undefined
+  )?.inferredPersonFacts;
+  if (!recorded?.facts?.length) return null;
+  const projection = records.find(
+    (record) => record.step === "budget_and_health_projection" && record.status === "completed",
+  )?.result as { position?: unknown } | undefined;
+  const parsed = financePositionEvidenceCheckpointSchema.safeParse(projection?.position);
+  if (!parsed.success) return null;
+  const facts: FinancePersonFactId[] = [];
+  const questionIds: string[] = [];
+  for (const [index, fact] of recorded.facts.entries()) {
+    const used = parsed.data.facts[positionFactForPersonFact[fact]];
+    if (!used?.reasons.includes("inferred_person_fact")) continue;
+    facts.push(fact);
+    const questionId = recorded.questionIds?.[index];
+    if (questionId) questionIds.push(questionId);
+  }
+  return facts.length ? { facts, questionIds } : null;
+}
+
 function samePositionIdentity(
   expected: FinancePositionEvidenceCheckpoint,
   observed: FinancePositionEvidenceCheckpoint,
@@ -606,11 +645,14 @@ export function createFinanceMaintenanceService({
     inferred: FinancePersonFactId[] = [],
   ): Promise<PersonFactsRecord> {
     const raised = await personFactQuestions?.raise(userId, missing);
+    // The questions reconcile against current fact rows, so their inferred list is the one
+    // aligned with inferredQuestionIds.
+    const inferredFacts = raised?.inferred ?? inferred;
     return {
       missing,
       questionIds: raised?.questionIds ?? [],
-      ...(inferred.length
-        ? { inferred, inferredQuestionIds: raised?.inferredQuestionIds ?? [] }
+      ...(inferredFacts.length
+        ? { inferred: inferredFacts, inferredQuestionIds: raised?.inferredQuestionIds ?? [] }
         : {}),
     };
   }
@@ -996,10 +1038,7 @@ export function createFinanceMaintenanceService({
             status: "completed_with_questions",
           });
         // Upkeep completed on nohmi's estimate of these facts; their questions stay open.
-        const inferredPersonFacts = (
-          records.find((record) => record.step === "preflight" && record.status === "completed")
-            ?.result as { inferredPersonFacts?: unknown } | null | undefined
-        )?.inferredPersonFacts;
+        const inferredPersonFacts = inferredPersonFactsUsed(records);
         return maintenance.settle({
           claimId,
           result: inferredPersonFacts ? { ...result, inferredPersonFacts } : result,

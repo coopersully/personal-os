@@ -318,6 +318,73 @@ describe.sequential("Finance person facts", () => {
     expect(denied.status).toBe(403);
   });
 
+  it("leaves non-USD and unlabeled balances out of the protection floor", async () => {
+    const { userId, accountId } = await owner();
+    await seed(userId, accountId);
+    // A later, zero balance on ten days, in another currency or with none: not USD evidence.
+    await database.db.insert(financeBalanceSnapshots).values(
+      Array.from({ length: 10 }, (_, day) => {
+        const date = new Date(at.getTime() - day * 86_400_000 + 3_600_000);
+        return {
+          userId,
+          accountId,
+          observedAt: date,
+          observedOn: date.toISOString().slice(0, 10),
+          balanceCents: 0,
+          currencyCode: day % 2 ? "EUR" : null,
+        };
+      }),
+    );
+    const { facts } = services();
+    await facts.inferMissing(userId);
+    expect((await facts.read(userId)).facts[1]).toMatchObject({ amountCents: 50_000 });
+  });
+
+  it("keeps the person's whole statement and shortens only the agent's basis", async () => {
+    const { userId } = await owner();
+    const { facts } = services();
+    const agent: Principal = {
+      actorId: "agent-3",
+      actorType: "agent",
+      scopes: new Set<AccessScope>(),
+      userId,
+    };
+    const statement = `${"s".repeat(999)}!`;
+    const result = await facts.set(agent, {
+      facts: [
+        {
+          fact: "commitments",
+          amountCents: 10_000,
+          basis: "b".repeat(1_000),
+          statedByPerson: { statement, statedAt: at.toISOString() },
+        },
+      ],
+    });
+    const basis = result.facts[0]?.basis ?? "";
+    expect(basis.length).toBe(2_000);
+    expect(basis.endsWith(`The person said: "${statement}"`)).toBe(true);
+    expect(basis.startsWith("b")).toBe(true);
+  });
+
+  it("reconciles questions against current facts, not a stale missing list", async () => {
+    const { userId } = await owner();
+    const { facts, questions } = services();
+    const principal: Principal = {
+      actorId: userId,
+      actorType: "user",
+      scopes: new Set<AccessScope>(),
+      userId,
+    };
+    await facts.set(principal, { facts: [{ fact: "protection_policy", amountCents: 1_000 }] });
+    // A caller that looked before the floor was set still lists it missing.
+    const raised = await questions.raise(userId, ["commitments", "protection_policy"]);
+    expect(raised).toMatchObject({ missing: ["commitments"], inferred: [], resolved: 0 });
+    expect(raised.questionIds).toHaveLength(1);
+    expect((await openQuestions(userId)).map((item) => item.source?.remoteId)).toEqual([
+      "finance_person_fact:commitments",
+    ]);
+  });
+
   it("refuses an agent value with neither a basis nor the person's words", async () => {
     const { userId } = await owner();
     const { facts } = services();

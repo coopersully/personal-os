@@ -2414,6 +2414,17 @@ describe.sequential("Finance maintenance service", () => {
     ]);
     const workspace = createWorkspaceMaintenanceService({ db: database.db, now: () => now });
     const deps = personFactDeps();
+    // The projection reports each fact the way the stored row qualifies it.
+    const estimated = (inferred: boolean): FinancePositionEvidence["cash"] => ({
+      ...positionFact("qualified"),
+      reasons: inferred ? ["inferred_person_fact"] : [],
+    });
+    let projectedInferred = { committed: true, protected: true };
+    deps.position.readPosition.mockImplementation(async (_userId, scope) => ({
+      ...positionEvidence({ ...scope, accountIds: scope.accountIds ?? [] }),
+      committed: estimated(projectedInferred.committed),
+      protected: estimated(projectedInferred.protected),
+    }));
     const questions = createFinancePersonFactQuestions({ db: database.db, now: () => now });
     const personFacts = createFinancePersonFactsService({
       db: database.db,
@@ -2467,9 +2478,16 @@ describe.sequential("Finance maintenance service", () => {
       asked.map((item) => item.id).sort(),
     );
 
-    // A second pass refreshes the estimate in place and reuses the same questions.
+    // A second pass refreshes the estimate in place and reuses the same questions. When the
+    // projection's position no longer used the protection estimate (it was set after preflight),
+    // only commitments are reported as inferred.
+    projectedInferred = { committed: true, protected: false };
     const second = await service.startOrResume(ownerId, { type: "all_outstanding" });
-    await completeQuestionRun(service, workspace, second.id);
+    const secondSettled = await completeQuestionRun(service, workspace, second.id);
+    const commitmentsQuestion = facts.facts[0]?.questionId;
+    expect(secondSettled?.settledResult).toMatchObject({
+      inferredPersonFacts: { facts: ["commitments"], questionIds: [commitmentsQuestion] },
+    });
     const reasked = await openPersonFactQuestions(ownerId);
     expect(reasked.map((item) => item.id).sort()).toEqual(asked.map((item) => item.id).sort());
 

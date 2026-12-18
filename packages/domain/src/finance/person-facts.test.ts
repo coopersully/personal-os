@@ -78,6 +78,32 @@ describe("inferFinanceCommitments", () => {
     expect(result.amountCents).toBe(0);
     expect(result.evidence).toEqual([]);
     expect(result.basis).toMatch(/^No active recurring item is due/);
+    expect(result.basis).toContain(
+      "through 2027-01-23, the 45-day limit (the next payday is 2027-06-01)",
+    );
+    expect(result.basis).not.toContain("before the next payday");
+  });
+
+  it("advances a payday that has already passed by the stream's cadence", () => {
+    const biweekly = inferFinanceCommitments({
+      ...base,
+      incomeStreams: [{ status: "active", cadence: "biweekly", nextExpectedDate: "2026-11-20" }],
+      obligations: [bill("Rent", 150_000, "2026-12-15"), bill("Power", 9_000, "2026-12-20")],
+    });
+    // 11-20 -> 12-04 -> 12-18: rent is before it, power is after it.
+    expect(biweekly.amountCents).toBe(150_000);
+    expect(biweekly.basis).toContain("before the next payday on 2026-12-18");
+    const monthly = inferFinanceCommitments({
+      ...base,
+      incomeStreams: [{ status: "active", cadence: "monthly", nextExpectedDate: "2026-11-05" }],
+    });
+    expect(monthly.basis).toContain("before the next payday on 2027-01-05");
+    const semimonthly = inferFinanceCommitments({
+      ...base,
+      incomeStreams: [{ status: "active", cadence: "semimonthly", nextExpectedDate: "2026-11-30" }],
+    });
+    // Approximated as 15-day steps: 11-30 -> 12-15.
+    expect(semimonthly.basis).toContain("before the next payday on 2026-12-15");
   });
 });
 
@@ -126,6 +152,30 @@ describe("inferFinanceProtectionFloor", () => {
     const result = inferFinanceProtectionFloor({ ...base, spendingBalances });
     expect(result.amountCents).toBe(0);
     expect(result.evidence.at(-1)).toContain("30 days of spending balance");
+  });
+
+  it("weighs every calendar day, carrying a sparse account's balance between syncs", () => {
+    // Synced only on 11-11 ($100) and 12-10 ($5,000): the 29 days between still hold $100.
+    const result = inferFinanceProtectionFloor({
+      ...base,
+      obligations: [bill("Rent", 150_000, "2026-12-15")],
+      spendingBalances: [
+        { accountId: "a", date: "2026-11-11", balanceCents: 10_000 },
+        { accountId: "a", date: "2026-12-10", balanceCents: 500_000 },
+      ],
+    });
+    expect(result.amountCents).toBe(10_000);
+    expect(result.evidence.at(-1)).toContain("30 days of spending balance");
+  });
+
+  it("needs 14 calendar days since the first observation for a balance floor", () => {
+    const result = inferFinanceProtectionFloor({
+      ...base,
+      obligations: [bill("Rent", 150_000, "2026-12-15")],
+      spendingBalances: [{ accountId: "a", date: "2026-11-28", balanceCents: 1_000 }],
+    });
+    // 11-28 through 12-10 is 13 days: not enough history, so fixed outflows alone.
+    expect(result.amountCents).toBe(150_000);
   });
 
   it("is zero with a plain explanation when there is no evidence", () => {

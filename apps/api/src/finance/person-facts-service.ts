@@ -64,6 +64,9 @@ export function missingFinancePersonFacts(rows: readonly PersonFactRow[]): Finan
   return financePersonFactIds.filter((fact) => !rows.some((row) => row.fact === fact));
 }
 
+/** `finance_person_facts.basis` holds at most this many characters. */
+const maxBasisLength = 2_000;
+
 const sameEvidence = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((item, index) => item === b[index]);
 
@@ -127,6 +130,7 @@ export function createFinancePersonFactsService({
         date: financeBalanceSnapshots.observedOn,
         observedAt: financeBalanceSnapshots.observedAt,
         balanceCents: financeBalanceSnapshots.balanceCents,
+        currencyCode: financeBalanceSnapshots.currencyCode,
       })
       .from(financeBalanceSnapshots)
       .where(
@@ -142,6 +146,8 @@ export function createFinancePersonFactsService({
     >();
     for (const row of snapshots) {
       if (!spendingIds.has(row.accountId)) continue;
+      // The floor is a USD amount: a foreign or unlabeled balance cannot be summed into it.
+      if (row.currencyCode?.toUpperCase() !== "USD") continue;
       const cents = financeOwnedBalanceCents(
         row.balanceCents,
         shareById.get(row.accountId) ?? null,
@@ -300,8 +306,10 @@ export function createFinancePersonFactsService({
           const said = item.statedByPerson
             ? `The person said: "${item.statedByPerson.statement}"`
             : null;
-          const basis =
-            [item.basis, said].filter(Boolean).join(" ").slice(0, 2000) || "Set by you in nohmi.";
+          // The person's words are kept whole; only the agent's optional basis is shortened.
+          const room = maxBasisLength - (said ? [...said].length + 1 : 0);
+          const agentBasis = item.basis ? [...item.basis].slice(0, Math.max(0, room)).join("") : "";
+          const basis = [agentBasis, said].filter(Boolean).join(" ") || "Set by you in nohmi.";
           const values = {
             amountCents: item.amountCents,
             basis,
@@ -322,6 +330,7 @@ export function createFinancePersonFactsService({
         }
         return readFinancePersonFactRows(tx, userId);
       });
+      // The questions reconcile against the fact rows current when they run, not these rows.
       if (questions) await questions.raise(userId, missingFinancePersonFacts(rows));
       return view(userId, rows);
     },

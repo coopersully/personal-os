@@ -94,6 +94,7 @@ describe("API configuration", () => {
         verifyServiceSid: "",
       },
       trustProxy: false,
+      waitlistRequests: true,
       xClientId: "",
       xClientSecret: "",
       xRedirectUri: "https://api.example.com/v1/x-bookmarks/callback",

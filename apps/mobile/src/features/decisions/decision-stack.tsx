@@ -1,5 +1,5 @@
 import type { WorkspaceDecisionRef } from "@personal-os/domain";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Animated, PanResponder, Pressable, Text, View } from "react-native";
 import {
   actionToast,
@@ -91,7 +91,20 @@ export function DecisionStack<T extends StackDecision>({
     });
   }, [keys]);
   const waiting = decisions.filter((decision) => !answered.has(decision.key));
+  // A refresh may change the order while the person reads or edits a card.
+  // Keep that exact revision at the front only while the owner still offers it.
+  const [activeKey, setActiveKey] = useState<string>();
+  const index = waiting.findIndex((decision) => decision.key === activeKey);
+  if (index > 0) waiting.unshift(...waiting.splice(index, 1));
   const top = waiting[0];
+  const presented = useRef<T | undefined>(undefined);
+  useLayoutEffect(() => {
+    presented.current = top;
+    setActiveKey(top?.key);
+    return () => {
+      presented.current = undefined;
+    };
+  }, [top]);
   const behind = waiting.length - 1;
   const [drag] = useState(() => new Animated.Value(0));
   const width = useRef(320);
@@ -111,7 +124,13 @@ export function DecisionStack<T extends StackDecision>({
   }
 
   async function answer(decision: T, side: DecisionSide) {
-    if (busy.current || (side === "yes" && decision.canYes === false)) return restore();
+    // Animation callbacks can arrive after a refresh or an account change.
+    if (
+      presented.current?.key !== decision.key ||
+      busy.current ||
+      (side === "yes" && presented.current.canYes === false)
+    )
+      return restore();
     busy.current = true;
     setPending(true);
     const id = actionToast("Saving decision…").loading();
@@ -140,7 +159,10 @@ export function DecisionStack<T extends StackDecision>({
             current: () => mounted.current,
             revert: async () => {
               const outcome = await revert();
-              if (outcome === "undone") hide(decision.key, false);
+              if (outcome === "undone" && mounted.current) {
+                hide(decision.key, false);
+                setActiveKey(decision.key);
+              }
               return outcome;
             },
           },
@@ -223,6 +245,7 @@ export function DecisionStack<T extends StackDecision>({
             />
           ))}
         <Animated.View
+          key={top.key}
           {...pan.panHandlers}
           style={{
             padding: spacing.lg,

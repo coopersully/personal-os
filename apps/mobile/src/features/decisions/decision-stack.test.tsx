@@ -39,6 +39,7 @@ vi.mock("react-native", async () => {
         </div>
       ),
       spring: () => ({ start: h.spring }),
+      timing: () => ({ start: h.animate }),
     },
     PanResponder: {
       create: (handlers: Handlers) => ({
@@ -80,6 +81,7 @@ vi.mock("../../components/icons", () => ({ Icon: () => null }));
 const h = vi.hoisted(() => ({
   reduceMotion: true,
   spring: vi.fn(),
+  animate: vi.fn((done: (result: { finished: boolean }) => void) => done({ finished: true })),
   toast: {
     loading: vi.fn(() => "toast-1"),
     success: vi.fn((_title: string, _options?: Record<string, unknown>) => "toast-1"),
@@ -292,4 +294,29 @@ it.each([
   fireEvent.click(button("Swipe right"));
   expect(decide).toHaveBeenLastCalledWith(expect.objectContaining({ key: "finances:2:1" }), "yes");
   await waitFor(() => expect(screen.queryByText("Use Groceries 2?")).toBeNull());
+});
+
+it("ignores a swipe that finishes after its target was superseded", async () => {
+  h.reduceMotion = false;
+  let complete = () => {};
+  h.animate.mockImplementationOnce((done) => {
+    complete = () => done({ finished: true });
+  });
+  const decide = vi.fn(
+    async (): Promise<DecisionResult> => ({ outcome: "applied", title: "Saved" }),
+  );
+  const view = render(<DecisionStack decisions={[card(1), card(2)]} decide={decide} />);
+  await act(async () => {});
+  fireEvent.click(button("Swipe right"));
+  expect(h.animate).toHaveBeenCalledTimes(1);
+  view.rerender(
+    <DecisionStack decisions={[card(1, { key: "finances:1:2" }), card(2)]} decide={decide} />,
+  );
+  await act(async () => complete());
+  expect(decide).not.toHaveBeenCalled();
+  expect(h.toast.loading).not.toHaveBeenCalled();
+  fireEvent.click(button("Yes: Use Groceries 1?"));
+  await waitFor(() =>
+    expect(decide).toHaveBeenCalledWith(expect.objectContaining({ key: "finances:1:2" }), "yes"),
+  );
 });

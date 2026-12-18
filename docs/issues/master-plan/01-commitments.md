@@ -68,6 +68,12 @@
 
 ## C8 · Reuse a project
 
+**Tasks · December 18.** Five [dependency tests](../../../apps/api/src/task-dependencies.test.ts)
+passed locally on fixtures based on `6455c5361`, including opposite completion orders,
+reopening and lost access. Run `pnpm exec vitest run --maxWorkers=1 apps/api/src/task-dependencies.test.ts`.
+The C9 read fixture assumes a Project-wide sequence for changes to links, state and access.
+It returns no reservation candidates until Tasks persists and locks those revisions.
+
 - [ ] Save a reusable List or Project with ordered tasks, headings, checklists and optional offsets from a chosen date. Preview the new dates and destination. Exclude completions, reservations, private links, assignees, invitations and previous reminders by default.
 - [ ] Create an independent copy with new IDs in one resumable operation. Apply template edits to future copies only. Test a retry after interruption and Undo after someone edits a child. Retain edits and explain any item that cannot be removed.
 - [ ] Add a “blocked by” link within a project. Reject cycles, show the reason and expose the first actionable step in the project and saved filters. Keep blocked deadlines visible. Recompute after reopening, deletion or loss of access without leaking a private title.

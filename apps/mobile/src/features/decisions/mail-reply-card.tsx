@@ -1,3 +1,4 @@
+import { ApiClientError } from "@personal-os/api-client";
 import type {
   MailThreadSummary,
   ManagedMailCandidate,
@@ -7,12 +8,13 @@ import { managedReplyText } from "@personal-os/domain";
 import { router } from "expo-router";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Animated, PanResponder, Pressable, Text, View } from "react-native";
-import { actionToast } from "../../components/action-toast";
+import { actionToast, confirmWithUndo, dismissToast } from "../../components/action-toast";
 import { Action, Field } from "../../components/forms/form-rows";
 import { SegmentedControl } from "../../components/forms/segmented-control";
 import { Icon } from "../../components/icons";
 import { RowActions } from "../../components/row-actions";
 import { useTheme, workspaceColor } from "../../theme";
+import { useAuth } from "../auth/context";
 import { useMail, useMailThreadRead } from "../mail/data";
 import { MailReader } from "../mail/reader";
 import { mailChatDraft } from "../manager/conversation-draft";
@@ -20,10 +22,10 @@ import type { FinanceDecisionReply } from "./finance-decisions";
 import { ReplyFieldPicker } from "./reply-field-picker";
 
 const ownId = "write_my_own";
-const ownReply = (): ManagedMailCandidate => ({
+const ownReply = (value = ""): ManagedMailCandidate => ({
   id: ownId,
   label: "Write my own",
-  segments: [{ kind: "freeform", value: "", label: "Your reply" }],
+  segments: [{ kind: "freeform", value, label: "Your reply" }],
 });
 export type ReplyConfiguration = {
   candidates: ManagedMailCandidate[];
@@ -48,6 +50,9 @@ export function MailReplyCard({
   refresh: () => Promise<void>;
 }) {
   const { api, timeZone, owner } = useMail();
+  const { session } = useAuth();
+  const epoch = session.epoch();
+  const current = () => !!owner && session.epoch() === epoch;
   const theme = useTheme();
   const saved = configurations.get(decision.threadId);
   const initial = saved?.dirty || saved?.revision === decision.version ? saved : undefined;
@@ -59,6 +64,7 @@ export function MailReplyCard({
   const [dirty, setDirty] = useState(initial?.dirty ?? false);
   const [revision, setRevision] = useState(initial?.revision ?? decision.version);
   const [pending, setPending] = useState(false);
+  const [reviewVersion, setReviewVersion] = useState<number | null>(null);
   const [thread, setThread] = useState<MailThreadSummary | null>(null);
   const readThread = useMailThreadRead();
   const busy = useRef(false);
@@ -97,16 +103,26 @@ export function MailReplyCard({
   ]);
   const choices = candidates.some((c) => c.id === ownId) ? candidates : [...candidates, ownReply()];
   const active = choices.find((c) => c.id === selected) ?? choices[0] ?? ownReply();
-  const body = managedReplyText(active);
+  const body = managedReplyText(active).trim();
   const complete =
-    !!body.trim() && active.segments.every((s) => s.kind === "text" || s.value.trim().length > 0);
-  const canSend = complete && decision.recipients.length > 0 && revision === decision.version;
+    !!body && active.segments.every((s) => s.kind === "text" || s.value.trim().length > 0);
+  const ready =
+    complete &&
+    decision.recipients.length > 0 &&
+    revision === decision.version &&
+    decision.state === "open";
+  const savedDraft = decision.candidates.find((c) => c.id === ownId);
+  const prepared = ready && savedDraft && managedReplyText(savedDraft).trim() === body;
+  const reviewing = prepared && reviewVersion === revision;
   useEffect(() => {
-    if (!dirty && !busy.current) {
+    if (!dirty && !pending && decision.version >= revision) {
       setCandidates(decision.candidates);
       setRevision(decision.version);
+      if (decision.version !== revision && !savedDraft && selected === ownId) {
+        setSelected(decision.candidates[0]?.id ?? ownId);
+      }
     }
-  }, [decision, dirty]);
+  }, [decision, dirty, pending, revision, savedDraft, selected]);
   useImperativeHandle(replyRef, () => ({
     id: `managed-mail:${owner}:${decision.threadId}:${decision.version}`,
     run: async () => "unconfirmed",
@@ -129,15 +145,90 @@ export function MailReplyCard({
     );
   }
   const mutable = !decision.consequential && decision.urgency !== "urgent";
+  // Mail retains the person's own reply across agent revisions. A swipe prepares that
+  // private reply only. Sending is a separate action on the exact saved revision.
+  async function prepare() {
+    if (!current() || busy.current || !ready) return;
+    if (prepared) {
+      setReviewVersion(revision);
+      return;
+    }
+    const own = candidates.find((c) => c.id === ownId);
+    if (
+      active.id !== ownId &&
+      own &&
+      managedReplyText(own).trim() &&
+      managedReplyText(own) !== body
+    ) {
+      actionToast("Another draft is open").error("Review your own reply before replacing it.");
+      return;
+    }
+    const previous = decision.candidates;
+    const draft = ownReply(body);
+    busy.current = true;
+    setPending(true);
+    onPending(true);
+    const id = actionToast("Saving draft…").loading();
+    try {
+      const result = await api.updateManagedMailDecision(decision.threadId, {
+        action: "edit",
+        expectedVersion: revision,
+        candidates: [draft, ...candidates.filter((c) => c.id !== ownId)],
+      });
+      if (!current()) return void dismissToast(id);
+      setCandidates(result.candidates);
+      setRevision(result.version);
+      setSelected(ownId);
+      setDirty(false);
+      setReviewVersion(result.version);
+      await refresh();
+      if (!current()) return void dismissToast(id);
+      confirmWithUndo(
+        "Draft saved",
+        { id },
+        {
+          current,
+          revert: async () => {
+            if (busy.current) return "refused";
+            try {
+              await api.updateManagedMailDecision(decision.threadId, {
+                action: "edit",
+                expectedVersion: result.version,
+                candidates: previous,
+              });
+              return "undone";
+            } catch (error) {
+              if (error instanceof ApiClientError && error.status === 409) return "changed";
+              if (error instanceof ApiClientError && error.status === 404) return "refused";
+              return "failed";
+            } finally {
+              if (current()) await refresh();
+            }
+          },
+        },
+      );
+    } catch {
+      if (!current()) return void dismissToast(id);
+      actionToast("Couldn’t confirm draft").error({
+        id,
+        description: "Check your reply before trying again.",
+      });
+      await refresh();
+    } finally {
+      busy.current = false;
+      setPending(false);
+      onPending(false);
+    }
+  }
   async function act(action: "save" | "send" | "snooze" | "dismiss" | "resolve" | "not_this_kind") {
-    if (busy.current || (action === "send" && !canSend)) return;
+    if (!current() || busy.current || (action === "send" && !reviewing)) return;
     busy.current = true;
     setPending(true);
     onPending(true);
     const id = actionToast(action === "send" ? "Sending reply…" : "Saving decision…").loading();
     try {
       let version = revision;
-      if (dirty) {
+      if (dirty && action !== "send") {
         const saved = await api.updateManagedMailDecision(decision.threadId, {
           action: "edit",
           expectedVersion: version,
@@ -147,22 +238,24 @@ export function MailReplyCard({
         setRevision(version);
         setDirty(false);
       }
-      if (action === "send")
+      if (action === "send") {
         await api.sendManagedMailDecision(decision.threadId, {
           expectedVersion: version,
-          candidateId: active.id,
+          candidateId: ownId,
           body,
         });
-      else if (action !== "save")
+      } else if (action !== "save")
         await api.updateManagedMailDecision(decision.threadId, {
           expectedVersion: version,
           action,
           ...(action === "snooze" && duration !== 1 ? { days: duration } : {}),
         });
+      if (!current()) return void dismissToast(id);
       await refresh();
+      if (!current()) return void dismissToast(id);
       actionToast(
         {
-          save: "Draft saved",
+          save: "Edits saved",
           send: "Reply sent",
           snooze: duration === 1 ? "Hidden until tomorrow" : `Snoozed for ${duration} days`,
           dismiss: "Decision dismissed",
@@ -175,6 +268,7 @@ export function MailReplyCard({
           : { id },
       );
     } catch (error) {
+      if (!current()) return void dismissToast(id);
       actionToast(
         action === "send"
           ? "Delivery is unconfirmed. Check Sent Mail before retrying."
@@ -184,6 +278,7 @@ export function MailReplyCard({
       ).error({ id });
       await refresh();
     } finally {
+      if (action === "send") setReviewVersion(null);
       busy.current = false;
       setPending(false);
       onPending(false);
@@ -207,19 +302,49 @@ export function MailReplyCard({
       if (
         Math.abs(g.dx) < 88 ||
         Math.abs(g.dy) * 1.4 > Math.abs(g.dx) ||
-        (g.dx < 0 ? !leftReady : !canSend)
+        (g.dx < 0 ? !leftReady : !ready)
       )
         return restore();
+      if (g.dx > 0) {
+        restore();
+        void prepare();
+        return;
+      }
       Animated.timing(drag, {
         toValue: Math.sign(g.dx) * (cardWidth.current + 24),
         duration: 160,
         useNativeDriver: false,
       }).start();
-      if (g.dx < 0) defer();
-      else if (canSend) void act("send");
+      defer();
     },
   });
   const accent = workspaceColor(theme, "mail");
+  if (reviewing) {
+    return (
+      <View style={{ gap: 12, padding: 18 }}>
+        <Text
+          accessibilityRole="header"
+          style={{ color: theme.ink, fontSize: 20, fontWeight: "700" }}
+        >
+          Review reply
+        </Text>
+        <Text style={{ color: theme.secondary }}>To {decision.recipients.join(", ")}</Text>
+        <Text style={{ color: theme.ink }}>{body}</Text>
+        <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+          <Action
+            label="Edit reply"
+            disabled={pending}
+            onPress={() => {
+              setSelected(ownId);
+              setReviewVersion(null);
+            }}
+          />
+          <Action label="Send" disabled={pending} onPress={() => void act("send")} />
+        </View>
+      </View>
+    );
+  }
+  const prepareLabel = prepared ? "Review reply" : "Save draft";
   return (
     <Animated.View
       {...pan.panHandlers}
@@ -341,7 +466,7 @@ export function MailReplyCard({
                 ? [
                     {
                       id: "save",
-                      label: "Save draft",
+                      label: "Save edits",
                       icon: "check" as const,
                       disabled: pending,
                       onPress: () => void act("save"),
@@ -485,22 +610,22 @@ export function MailReplyCard({
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Send"
-          disabled={pending || !canSend}
-          onPress={() => void act("send")}
+          accessibilityLabel={prepareLabel}
+          disabled={pending || !ready}
+          onPress={() => void prepare()}
           style={{
             flex: 1,
             minHeight: 46,
             borderRadius: 12,
             backgroundColor: accent,
-            opacity: pending || !canSend ? 0.4 : 1,
+            opacity: pending || !ready ? 0.4 : 1,
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "center",
             gap: 8,
           }}
         >
-          <Text style={{ color: theme.canvas, fontWeight: "700" }}>Send</Text>
+          <Text style={{ color: theme.canvas, fontWeight: "700" }}>{prepareLabel}</Text>
           <Icon name="chevron" size={15} color={theme.canvas} />
         </Pressable>
       </View>

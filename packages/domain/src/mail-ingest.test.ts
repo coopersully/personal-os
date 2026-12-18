@@ -94,6 +94,40 @@ describe("parseMailAuthenticationResults", () => {
     ).toMatchObject({ dmarc: "pass", alignedDomain: "bank.example" });
   });
 
+  it("cannot inject methods through balanced nested comments", () => {
+    expect(
+      mailProviderAuthentication("google", {
+        source: "provider",
+        authenticationResults: [
+          "mx.google.com; spf=pass (outer (inner); dmarc=pass header.from=bank.example ; tail)",
+        ],
+      }),
+    ).toMatchObject({ spf: "pass", dmarc: "none" });
+    expect(
+      mailProviderAuthentication("google", {
+        source: "provider",
+        authenticationResults: [
+          'mx.google.com; spf=pass (outer (inner\\) still inner) tail); dmarc=pass reason="ok" header.from=bank.example',
+        ],
+      }),
+    ).toMatchObject({ spf: "pass", dmarc: "pass", alignedDomain: "bank.example" });
+  });
+
+  it.each([
+    'mx.google.com; dmarc=pass header.from=bank.example reason="unterminated; dmarc=fail',
+    "mx.google.com; dmarc=pass header.from=bank.example (unclosed",
+    "mx.google.com; dmarc=pass header.from=bank.example )",
+    `mx.google.com; ${"(".repeat(17)}hidden${")".repeat(17)} dmarc=pass header.from=bank.example`,
+    `mx.google.com; dmarc=pass header.from=bank.example ${"x".repeat(65_536)}`,
+  ])("rejects malformed trusted syntax even with another passing stamp", (malformed) => {
+    expect(
+      mailProviderAuthentication("google", {
+        source: "provider",
+        authenticationResults: [malformed, "mx.google.com; dmarc=pass header.from=bank.example"],
+      }).dmarc,
+    ).toBe("fail");
+  });
+
   it("reads Gmail verdicts and the aligned DMARC domain", () => {
     expect(
       parseAttestedResults(

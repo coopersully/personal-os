@@ -112,10 +112,8 @@ export function parseMailAuthenticationResults(
   const conflicts = new Set<Method>();
   let sawHeader = false;
   for (const raw of evidence.authenticationResults) {
-    const header = maskQuotedAuthenticationText(raw)
-      .replace(/\([^()]*\)/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
+    const syntax = scanAuthenticationText(raw);
+    const header = syntax.text.replace(/\s+/g, " ").trim();
     const separator = header.indexOf(";");
     const authservId = header
       .slice(0, separator === -1 ? undefined : separator)
@@ -125,6 +123,10 @@ export function parseMailAuthenticationResults(
     if (!authservId || !trusted.some((id) => authservId === id || authservId.endsWith(`.${id}`)))
       continue;
     sawHeader = true;
+    if (!syntax.valid) {
+      for (const method of ["dkim", "spf", "dmarc"] as const) conflicts.add(method);
+      continue;
+    }
     if (separator === -1) continue;
     const stamp: Partial<Record<Method, MailAuthenticationVerdict>> = {};
     for (const clause of header.slice(separator + 1).split(";")) {
@@ -168,24 +170,44 @@ export function parseMailAuthenticationResults(
   };
 }
 
-/** Quoted reason text cannot introduce methods or property names, including via semicolons.
- * Preserve an invalid value marker so an empty/quoted header.from cannot disappear as absent.
+/** Bound work and comment nesting, discard quoted reason text and nested comments linearly.
+ * Malformed trusted stamps invalidate the set, so a later pass cannot repair swallowed failure.
  */
-function maskQuotedAuthenticationText(raw: string): string {
-  let result = "";
+function scanAuthenticationText(raw: string): { text: string; valid: boolean } {
+  const maxChars = 65_536;
+  const maxDepth = 16;
+  let text = "";
+  let depth = 0;
   let quoted = false;
   let escaped = false;
-  for (const char of raw) {
-    if (quoted) {
-      if (escaped) escaped = false;
-      else if (char === "\\") escaped = true;
-      else if (char === '"') quoted = false;
-    } else if (char === '"') {
+  let valid = raw.length <= maxChars;
+  for (const char of raw.slice(0, maxChars)) {
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (quoted || depth > 0) {
+      if (char === "\\") escaped = true;
+      else if (quoted) {
+        if (char === '"') quoted = false;
+      } else if (char === "(") {
+        depth++;
+        if (depth > maxDepth) valid = false;
+      } else if (char === ")") depth--;
+      continue;
+    }
+    if (char === '"') {
       quoted = true;
-      result += '""';
-    } else result += char;
+      text += '""';
+    } else if (char === "(") {
+      depth = 1;
+      text += " ";
+    } else if (char === ")") {
+      valid = false;
+      text += " ";
+    } else text += char;
   }
-  return result;
+  return { text, valid: valid && depth === 0 && !quoted && !escaped };
 }
 
 function normalizeVerdict(value: string): MailAuthenticationVerdict {

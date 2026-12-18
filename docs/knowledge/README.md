@@ -15,6 +15,10 @@ here when you need the why behind the product, the current plan, or what is stil
    to the [six checklists](../issues/master-plan/README.md) and records which earlier
    assumptions changed when this knowledge base landed.
 
+[December 18 decisions](decisions.md#december-18--defaults-approved-for-delivery) settle
+the workspace policies. Check [domain and Apple readiness](operations.md#domain-and-host-readiness)
+before release work.
+
 ## By area
 
 - [Agents and automations](agents-and-automations.md): upkeep, coordinator, channels, who owns what.
@@ -37,7 +41,7 @@ here when you need the why behind the product, the current plan, or what is stil
 - `docs/product/master-design.md`, `workspaces.md`, `workspace-stewardship.md` and
   `user-knowledge.md` stay the canonical product contract. Where they disagree with a later dated
   decision here, the decision wins and the doc needs an update; known gaps are listed in
-  [open questions](open-questions.md#docs-that-still-disagree-with-the-glossary).
+  [open questions](open-questions.md#remaining-documentation-work).
 - `docs/product/implementation-log.md`, code and tests stay the authority for what shipped.
 - Specs in `docs/specs/` and design in `docs/design/` hold the detail. This knowledge base links to
   them rather than copying them.

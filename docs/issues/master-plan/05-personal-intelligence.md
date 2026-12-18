@@ -8,6 +8,7 @@
 
 ## I1 · Authority people can inspect
 
+- [ ] Apply a global preset, workspace override and narrower capability control. Show the effective authority for the next operation. Recheck existing grants, denials, approvals and excluded sources across clients. Verify no migration silently elevates access or permits social actions, credential changes or self-escalation.
 - [ ] **Identity** inventory browser sessions, devices, OAuth grants and tokens. Show exact scopes, source coverage, expiry, rotation, last use and revoke. Support one-device sign-out, logout everywhere and removal of memory access without losing unrelated access.
 - [ ] **Platform** implement authoritative filters for provider, account, mailbox, calendar, financial account, tracker and time range where applicable. Apply before search, pagination, count, export, cache and mutation. Disable unsupported choices with a reason. Keep finer per-host record disclosure deferred.
 - [ ] Separate reading settings, changing notifications, workspace configuration, managing rules and consequential policy changes. Never let a connection expand itself. Enforce audience, expiry, incremental consent and revocation across API, MCP and pending jobs.
@@ -16,6 +17,7 @@
 
 ## I2 · Explain and correct context
 
+- [ ] From a recommendation inspect its evidence, confidence, actor and past influence. Correct or exclude an inferred preference, rule, habit note and observation. Verify the owner export, permitted agent view and next recommendation agree after the change.
 - [ ] **Knowledge** return the minimum context for setup, maintenance, advice and review. Include evidence revisions, freshness, sensitivity and a safe reason for omitted or uncertain context. Do not reveal the existence of excluded personal data.
 - [ ] Add rebuildable semantic retrieval alongside text and tags. Filter to eligible owner and purpose before ranking. Evaluate paraphrases against exact-name collisions and contradictory records. Fall back to text when indexing is delayed. A similarity match alone cannot establish a fact.
 - [ ] Link the actual revisions used to the affected suggestion. “why this time?” opens the preference and source. “only on weekdays” proposes a correction with a preview of affected future advice. Keep stale reports distinct from current evidence.
@@ -61,6 +63,7 @@
 
 Use the [workspace data inventory](../../product/workspaces.md#source-data-and-history) and I1 scopes. The [current Finance CSV collector](../../../apps/mobile/src/features/finances/transaction-csv.ts) stops at 5,000 rows. A bounded quick export cannot satisfy Export all.
 
+- [ ] Start with indefinite retention. Set a shorter period for one source, disconnect another and explicitly erase a third. Reconcile history, files, caches, derived knowledge, staged exports and restore behavior. Keep only permitted content-free markers for erased data.
 - [ ] Inventory every user-owned collection, source field, attachment, revision and relationship. Define source fidelity, retention, owner and sharing rules, export format and how to read each collection outside nohmi. Include account settings, conversations, reviews, decisions, rules and I6 history. Flag new collections without a mapping in CI.
 - [ ] Capture original records on ingestion, preserving provider IDs, version, source account, raw values, units, time zones, file integrity and retrieval time. Preserve normalized data and edits independently. Assess backfill per source. Label unavailable earlier versions, unsupported fields, expired files and unsynced ranges without guessing originals.
 - [ ] Build All records, Original and History in each workspace. Support unfiltered browsing through the oldest record, filtering and export of either all data or a named selection. Show scope, count, coverage, last sync and any gaps before download. Retain access to stored data during a provider outage. Provide an owner export across workspaces without an agent.
@@ -74,6 +77,7 @@ Use the [workspace data inventory](../../product/workspaces.md#source-data-and-h
 
 [Review contract](../../product/workspace-stewardship.md#periodic-audits) · Use I6 history and I7 snapshots. Keep manual review available independently of an external host.
 
+- [ ] Test continuous integrity checks, weekly exceptions, a monthly deep audit and repeated on-demand reviews. Verify a single reversible correction inside policy. Require a preview of affected revisions and exceptions before any material historical repair. Stop on a receipt failure.
 - [ ] Let the owner run now, select all history or a period, narrow by source or rule and optionally authorize recurring reviews. Record cadence, scope, last completed cutoff and next due time. Support pause, resume, cancellation and missed runs. Reuse one run identity across retries.
 - [ ] Compare provider inventories, statement evidence or original imports with local identities, revisions and dispositions. Reconcile all eligible records, including archived and automatically handled work. Report expected, inspected, unmatched, duplicate and unavailable counts by source. When no independent total exists, say what could be checked. A sample or incomplete scan cannot earn an all-clear.
 - [ ] Check for misclassification, unmatched sources, incorrect merges, repeated overrides, stale rules and changed patterns. Compare evidence available at decision time with later corrections. Distinguish mistakes from intentional exceptions and newly changed preferences. Show examples, counterexamples and uncertainty alongside the finding.
@@ -85,6 +89,7 @@ Use the [workspace data inventory](../../product/workspaces.md#source-data-and-h
 
 [Shared contract](../../product/workspace-stewardship.md#upkeep-by-workspace) · Apply I1–I8 to all four workspace automations and the coordinator. Each workspace owns its judgment. Share the run mechanics and controls.
 
+- [ ] As a restricted beta user edit personal upkeep in the allowed workspace. Test read-only custom steps in Watch and reject an effectful or unverifiable step. Prove a personal edit cannot enable an experiment, widen a scope or edit another person’s automation.
 - [ ] Fetch the latest published instructions and apply personal edits on top. Record both revisions. Preview conflicts on update, preserve edits on retry and suspend affected steps until resolved. Verify a changed schedule or instruction cannot widen access. Keep a single workspace identity across authorized connections.
 - [ ] Align [coordinator instructions](../../../apps/api/src/coordinator-instructions.ts) with P9. Accept only a complete, authorized permutation of the selected set with short evidence-backed reasons and valid time bounds. Reject dropped, repeated, invented or stale IDs and unsupported reasons. Record the applied order or fallback in I6. A rank cannot change permissions or notification eligibility.
 - [ ] Show one recommended automation per workspace with purpose, selected sources, permitted actions, examples of decisions, current host, expected cadence and last verified coverage. Support manual use and a test preview before connecting. Explain which steps work without an agent.

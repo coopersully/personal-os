@@ -5,6 +5,10 @@ Today issue notes are in [docs/issues/today/](../../issues/today/).
 
 ## Today
 
+December 18 keeps the verdict and Needs you in place and allows arranging the supporting
+cards. One interruption preference supports workspace overrides and individual exceptions.
+Validate the proposed ranking, grouping, batches and deferrals across real daily workflows.
+
 The [proposed experience](../../design/pages/decision-inbox.md) exercises the glossary with
 seven needs, six reversible decisions and five visible rows. Questions and repairs link to
 their owners. The ranking examples and interaction tests are proposals.

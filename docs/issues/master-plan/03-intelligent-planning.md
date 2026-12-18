@@ -8,6 +8,7 @@
 
 ## P1 · Explain the remaining day
 
+- [ ] Build an overfull day. Protect hard commitments, then actual deadlines, explicit priorities and flexible work. Explain the smallest remaining tradeoff. Recompute quietly on a meaningful change and verify a repeated sync creates no new interruption.
 - [ ] **Calendar** build a revisioned interval view of selected calendars in the planning zone. Collapse overlapping busy intervals, mirrored blocks and accepted holds. Subtract protected sleep, travel, meals and buffers once. Keep hard constraints separate from preferences.
 - [ ] Read C5 estimates and deadlines, D3 flexible windows and optional energy preferences as available. Return usable windows, infeasible work and missing inputs. Keep unknown estimates visible. Do not count disconnected calendars as free time.
 - [ ] **Today** show one reason and one action. Three free hours with two hours of fixed preparation and 90 minutes of tasks should yield “30 minutes over”. Link to the arithmetic and sources. Give fixed ordering without a coordinator.
@@ -30,6 +31,7 @@
 
 ## P4 · Plan and repair
 
+- [ ] Allow a tentative local hold without publishing availability or contacting guests. With opt-in off, propose a move. With opt-in on, move only an eligible flexible private reservation within the chosen window. Recheck grants, deadlines and availability at commit. Verify Undo, revocation, a pinned block and a concurrent invitation.
 - [ ] **Tasks** supply eligible commitments, flexible windows, priority and reasons through C6. **Calendar** supplies feasible slots and conflicts. **Coordinator** ranks combinations without workspace write authority. Move Sunday planning to the coordinator automation and post decisions to Today. Keep manual planning in Tasks. Migrate any legacy Sunday template, pending holds, skipped weeks and history without starting an external schedule or issuing duplicate suggestions.
 - [ ] At Sunday planning or a midday reset ask “move the draft to 3 pm?” Show the displaced work, cost and reason. Offer another time, split, defer or edit from detail. Protect fixed appointments. Keep skipped cards out until a material change.
 - [ ] Revalidate task and calendar revisions on acceptance. Record each child effect independently through I4. Replan only affected items after a new meeting, late start or interruption. Preserve accepted work if another slot fails.
@@ -88,6 +90,7 @@
 
 [Briefing example](../../design/pages/decision-inbox.md#a-morning-with-seven-needs) · Reuse the [glance contract](../../../packages/domain/src/today-glance.ts) and [briefing](../../../apps/mobile/src/features/briefing/today.tsx).
 
+- [ ] Rearrange and hide supporting cards independently of the verdict and Needs you. Verify that customizing the board, restricting a workspace and disabling a source have distinct effects on access and counts.
 - [ ] Render the resting chart, verdict, Needs you, daily checklist, next event, handled recap and coverage in the proposed order. Keep the verdict and decision entry reachable regardless of board pins. Omit empty sections and avoid a repeated heading when one row is enough.
 - [ ] Lead each need with an action or question and one line explaining the timing or consequence. Show workspace name and a semantic mark. Open the correct record in one tap. Preserve visible labels, text scaling, keyboard order and screen-reader context on narrow screens.
 - [ ] Cap the preview at five, label urgent overflow and make See all include direct work. Open the decision count at M9’s due-today scope. Fill up to three checklist places with other Tasks items, excluding the full needs set. Preserve collapsed completions and genuine Undo after midnight or a second-device edit.

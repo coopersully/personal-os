@@ -1,5 +1,10 @@
 # Finance MVP specification
 
+Apply the [approved December 18 defaults](../knowledge/workspaces/finances.md#accepted-defaults--december-18)
+for irregular income, rollover, review, visibility of notes and report-only insights.
+The original monthly MVP below describes the starting scope. Weekly and paycheck budgets
+share the same rolling forecast and evidence rules.
+
 **December revision.** Follow the [Finances decisions](../knowledge/workspaces/finances.md#decided)
 for new setup and the [approval policy](../design/pages/finances.md#accepted-direction-approvals-and-finance-activity)
 for execution. Synced accounts establish balances and posted activity. Existing manual accounts

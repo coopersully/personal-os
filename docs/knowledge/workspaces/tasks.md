@@ -56,6 +56,17 @@ Rules:
 - Mac checklist widget (499), iPhone checklist widget (508), goals fold-in docs (501), Tasks agent
   (641), Friends and shared projects (554).
 
+## December 18 defaults
+
+Capture immediately with editable date interpretations. Copy reminders once and re-import
+deliberately. Organize and deduplicate reversibly, close only with proof and ask before a
+deadline change or cancellation. Resolve shared Project succession or archive before deletion.
+
+Propose habits and goals from repeated evidence or a stated priority. Ask before creating
+them or changing targets. Record reliable observations with evidence and Undo. A chart
+pre-fill still waits for the person. Keep sensitive entries private by default. Show
+weekly reviews with monthly and quarterly perspectives.
+
 ## Still open
 
 - Draft PRs 466 (onboarding), 470 (checklist on Today) and 473 (Sunday planning) are still open and

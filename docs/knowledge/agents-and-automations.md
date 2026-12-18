@@ -31,7 +31,7 @@ workspace identity. The external host owns scheduling.
 | --- | --- | --- |
 | Mail | Answers and filing | Inbox-zero or the person's own goal; lists. Never creates tasks or events. |
 | Tasks | To-dos and deadlines | Suggests tasks found in Mail as cards. Closes a task itself when evidence shows it is done, with Undo. Asks about stale tasks. |
-| Calendar | Fixed-time items and every time clash | Adds an event itself only when Mail shows an agreed or given time; never picks times; Undo; asks before anything that reaches other people. Finds conflicts across mail and tasks. |
+| Calendar | Fixed-time items and every time clash | Use agreed times from Mail. Tentative local holds are separate. Move flexible private blocks only within opt-in windows or after acceptance. Offer Undo and ask before contacting others. Finds conflicts across mail and tasks. |
 | Finances | Money | As built: sync, categorize, pace, alerts, review batches. Owns payday. |
 | Coordinator | Ranking and leftovers | Ranks Today, keeps the decision stack, prepares and refines the Sunday plan (Tasks picks what, Calendar picks when). |
 
@@ -59,7 +59,11 @@ workspace identity. The external host owns scheduling.
 
 - Each automation has on/off, a version (official, or edited on top so nohmi's updates still
   arrive), when, priorities, and stages: Sync, Sort, Plan, Ask, Report.
-- Proposed autonomy levels pending policy decisions: Watch, Suggest, Act on my rules, Act and tell me.
+- December 18 replaced the proposed global autonomy choice with a shared preset,
+  per-workspace overrides and capability controls. [Effective autonomy](../product/workspace-stewardship.md#effective-autonomy)
+  governs each action. A personal step can run in Watch only when verified read-only.
+  Beta users edit their own automations within granted workspaces. Experimental actions
+  require separate access.
 - Step kinds: nohmi step (locked, verified), agent step, rule, and "your step" (host connectors
   such as Notion, unverified).
 - Shown as readable stages and rules, editable like Apple Shortcuts with better UX.

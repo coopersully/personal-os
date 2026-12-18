@@ -69,14 +69,46 @@ and `docs/engineering/` wins where this page is less precise.
   [docs/issues/dependabot-december-batch.md](../issues/dependabot-december-batch.md) and the CI
   issue files.
 
+## Domain and host readiness
+
+December 18 preflight for [F7](../issues/master-plan/06-product-completion.md#f7--security-and-recovery).
+
+| Boundary | Verified | Still to prove |
+| --- | --- | --- |
+| Registrar | Namecheap showed nohmi.xyz active with BasicDNS and accessible DNS controls. The registry listed both registrar nameservers. The primary answered directly from both Macs. | Recheck public delegation after propagation. Initial recursive lookups returned NXDOMAIN. Confirm the intended hosts before changing records. |
+| Operator | The workstation’s Cloudflare account token verified active and reported the existing production tunnel healthy. The token did not list the new zone. | Verify zone-specific authority if using Cloudflare DNS. Registrar access and tunnel health establish different capabilities. |
+| Mac Mini | SSH, production account access, operator tunnel lookup, isolated production containers and current public API readiness succeeded. The running launch service points to the installed controller. The entry point, controller and I/O module matched main at `c193d15b4`. | Check the next eligible main deployment against [continuous production](../../deploy/mac-mini/continuous.md). Reinstall only if an actual change requires it. |
+
+Use the [existing tunnel runbook](../../deploy/mac-mini/README.md) and keep registrar access
+on the operator side. The Mini needs only its runtime tunnel credential in the service.
+Keep signing keys, registrar sessions, API tokens and device identifiers out of this repository.
+Do not copy broad administrative credentials into the runtime.
+
+Before a separate cutover, inventory DNS and mail records, verify the chosen zone and
+ingress, stage TLS, callbacks, OAuth redirects, App Links, associated domains, cookies,
+MCP and webhook endpoints. Test externally and from the Mini. Keep existing origins
+available through rollback verification. No delegation, credentials or live endpoints
+changed during this check.
+
 ## Apple
 
-- One developer team; App IDs for the iPhone app, its widgets and the Mac app. App Group
-  `group.app.personal-os.mobile`. iPhone signing is automatic.
-- Claude's built-in browser holds Cooper's Apple Developer session; he signs in himself if it
-  expires. Never type his password, even from a password manager (Dec 8).
-- Still needed: an App ID for the intents extension before any device or TestFlight build with it;
-  registering Cooper's iPhone for device builds.
+Cooper confirmed app and phone registration on December 18. Xcode saw a paired,
+developer-enabled iPhone with nohmi build 20 installed. The local development identity
+matched the cached app and widget profiles. Neither profile listed the connected phone.
+No cached intents profile was found. Registration and an installed build alone cannot
+prove signing for the next revision.
+
+- Verify the existing team and phone in [Apple Developer](https://developer.apple.com/account/resources/devices/list). Refresh provisioning through
+  Xcode and check the current device against the development profiles. Avoid duplicate
+  registration. Keep signing on the trusted build machine.
+- Verify `app.personal-os.mobile`, [widgets](../../apps/mobile/targets/widgets/expo-target.config.js)
+  (`app.personal-os.mobile.widgets`) and [App Intents](../../apps/mobile/targets/intents/expo-target.config.js)
+  (`app.personal-os.mobile.intents`). Check the shared `group.app.personal-os.mobile` App Group
+  and Keychain access, plus the app’s associated domains and push environment.
+- Follow the [mobile release guide](../../apps/mobile/README.md#testflight). Inspect the signed
+  archive, distribution eligibility and extension entitlements before upload. Verify
+  widgets, Focus, Siri, Live Activity, APNs, lock-screen privacy and account switching
+  on the actual device. Keep Mac signing separate.
 
 ## Production health
 

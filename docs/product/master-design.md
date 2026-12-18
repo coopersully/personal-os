@@ -91,6 +91,10 @@ social actions kept human-only ([friends and shared projects](../specs/friends-a
 
 ## 3. Product principles and hard invariants
 
+Use the [accepted product decisions](master-plan.md#accepted-product-decisions--december-18)
+for workspace visibility, autonomy, retention, review frequency and release scope.
+One application supports both a single visible workspace and the full four-workspace journey.
+
 1. **One material, many views.** An email-derived task, event, reminder, and financial review item retain links to their original records. Views never create unsynchronized copies.
 2. **Human control at the mutation boundary.** An agent may classify, summarize, suggest, and prepare a plan freely inside its scope. Sending mail, deleting/discarding content, moving money, changing attendance, or modifying a provider record requires the policy assigned to that action.
 3. **Least privilege is legible.** Scopes are in plain language, grouped by material and action, and visible at creation, run time, activity history, and revocation.
@@ -736,9 +740,9 @@ coherent response without reproducing domain expertise.
 - SMS links require normal nohmi authentication and contain no bearer credential or action
   authority. The accepted behavior is to return the person to the requested review destination
   after sign-in; the current legacy-link fallback to Account does not satisfy that requirement.
-- A global review-bypass setting applies to every channel. When enabled, policy-authorized
-  reversible work may execute directly; when disabled, it enters exact review, which may be
-  approved by a bound, unexpired SMS response.
+- Resolve the preset, workspace and action controls before checking approval across channels.
+  Only eligible work can use standing approval. Otherwise require exact review, including
+  a bound, unexpired SMS response for supported reversible actions.
 - Bypass never widens scopes or permits missing, ambiguous, blocked, unsupported, irreversible,
   credential, scope-changing, or recipient-changing effects.
 - Privacy-safe messages retain the entity context required to answer but omit account numbers,
@@ -831,8 +835,8 @@ interactive routines; wake recovery respects the existing catch-up window.
 - **Rule-authorized:** execute only when a user-created rule, conditions, sources, and confidence floor match.
 - **Blocked:** neither human shortcut nor agent token may perform it through that route.
 
-Global review bypass is a settlement preference, not another policy tier. It allows an otherwise
-policy-authorized reversible action to execute instead of entering review. Separately registered
+The existing global review bypass settles eligible reversible actions only when the effective
+workspace policy allows execution. Separately registered
 operations (such as exact-draft Mail sending, rule activation, guidance and budget activation,
 and workspace settings) may use explicit owner-granted `<workspace>:execute` authority together
 with enabled bypass. Sending remains irreversible. Existing write grants do not acquire these
@@ -895,7 +899,7 @@ API + Domain policy engine ──► Postgres + encrypted credential store + aud
 ## 9. Design system and interaction specification
 
 - Use generated shadcn primitives first: Sidebar, Button, Card, Field, Item, Input, Textarea, Checkbox, Switch, Tabs, Dialog/Sheet, Popover, DropdownMenu, Command, Tooltip, ScrollArea, Table, Calendar, Alert, Badge, Skeleton, Sonner, and DataTable patterns where applicable.
-- Use Geist throughout the product, including compact time/date/identifier metadata. The default control height is 36px; default text is 14px; shared semantic tokens keep product chrome neutral while semantic and user material may use color.
+- Follow the brand kit with platform system type on native, Geist on web and DM Mono for compact time, date, count and identifier metadata. The default control height is 36px; default text is 14px; shared semantic tokens keep product chrome neutral while semantic and user material may use color.
 - Product chrome has no signature hue. Color belongs to semantic state or user/provider material, never a global accent override.
 - Shared semantic tokens apply at the document root so portals inherit the same neutral selection and flat focus treatment.
 - Appearance preference is account-scoped and offers System, Light, and Dark. System follows `prefers-color-scheme` as it changes; the resolved mode applies at the document root through the same semantic shadcn, sidebar, and application-surface tokens, never through feature-local overrides.

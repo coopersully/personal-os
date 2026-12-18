@@ -8,6 +8,7 @@
 
 ## C1 · Capture and import
 
+- [ ] Test “call Lee next Friday” in two time zones. Save before resolving ambiguity and let the person remove an interpretation. Change the source after initial copy. Verify no background mirroring and show the difference only on deliberate re-import.
 - [ ] **Tasks** extend quick capture on phone, desktop and keyboard. Accept a plain title immediately. Underline parsed dates, list, duration and recurrence for correction before saving. For “call Sam Friday” show the actual local date and allow removing the interpretation.
 - [ ] Add an import preview showing source, account, included lists, unsupported fields and counts for new, unchanged and conflicting items. Start with the existing Reminders copy. Keep a source link, durable import run, cursor and per-item outcome.
 - [ ] Scope identity to owner, provider, account and external ID. Use bounded fingerprints to flag uncertain matches for review. Rate-limit deliberate re-imports, resume after interruption and never overwrite local edits or propagate remote deletion silently.
@@ -44,7 +45,8 @@
 
 ## C6 · Evidence and collaboration
 
-- [ ] Preview a shared Project invite on Today. Open human-only membership controls, check the eight-person cap on concurrent joins and remove expired previews. Exercise owner deletion, transfer to an eligible member and the no-successor case without exposing private Lists.
+- [ ] Before deleting a Project owner’s account, require a named eligible successor or explicit archive for every shared Project. Test a successor who leaves mid-transfer, a sole member and a cancelled deletion. Never transfer private tasks or grant this action to an agent.
+- [ ] Preview a shared Project invite on Today. Open human-only membership controls, check the eight-person cap on concurrent joins and remove expired previews. Check that accepting an invitation exposes only the selected Project and never the owner’s private Lists.
 - [ ] Apply [I6–I8](05-personal-intelligence.md#i6--trace-every-action) to a repeated task imported from a list, moved into a shared project, completed by an agent and reopened by the owner. Compare original rows, exceptions, assignments, prompts and completion history in the app and export. Seed a skipped import and an unsupported close-out. Find both without exposing another member’s private work.
 - [ ] After I3 reconciles onboarding, verify the existing Tasks close-out policy on imported and shared records with direct completion evidence. Record source revision, affected task, actor and reason. Do not widen existing read-only grants. Ambiguous evidence or an unresolved subtask produces “is this done?” instead.
 - [ ] Write one “handled for you” entry with Undo. Recheck access and version at execution and reversal. Test a forwarded message claiming completion, duplicate reports, a reopened task and a revoked host.
@@ -72,6 +74,7 @@
 
 [Operating rules](../../product/workspace-stewardship.md#tasks-upkeep) · Reuse the shared agent’s suggestion, close-out and weekly pick records. Apply C6 across manual, imported and shared work.
 
+- [ ] Under the accepted workspace default, organize and merge verified duplicates reversibly. Preserve source links and show Undo. Require proof before closing work, a preview for uncertain matches and the person’s choice before cancellation or any deadline change.
 - [ ] Supply P9 with the actual deadline, chosen work day, duration and reservation as distinct inputs. For one task with a reminder, a clash and a due date, show the next useful action once. Restore the task after a move if completion is still due. A later reminder cannot displace an earlier hard cutoff.
 - [ ] Confirm eligible lists, source permissions, reminder handling and available suggestion capacity. Match new promises to existing tasks and prior answers by source, owner and obligation. A message that only asks for a reply belongs to Mail.
 - [ ] Show the proposed task, due date and source before creation. Consolidate related evidence into one suggestion. Preserve distinct steps in the preview. Never let an agent accept its own card. On a revised deadline show the delta on the existing task.

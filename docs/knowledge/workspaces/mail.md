@@ -22,7 +22,7 @@ waiting on, what was handled without me, and is it current.
 9. Learn single-sender habits silently; ask yes/no only for broader rules.
 10. This pattern is the template for every workspace.
 
-Providers (Dec 5): generic IMAP, then Outlook.
+December 18 provider priority is Gmail, iCloud and generic IMAP. Outlook and its Microsoft Entra app registration are deferred.
 
 Widgets and Siri (Dec 7, all twelve as recommended): a names-first "Needs you" widget; no
 unread-count widget; lock screen shows names only unless subjects are turned on; "New sender"
@@ -31,10 +31,14 @@ Yes/No on the widget; a "handled today" footer; Siri saves drafts only and never
 Spotlight indexing of mail for now; no "Watch this thread" Live Activity for now; Swift shared
 with the Mac; a Mac menu bar item later.
 
-## Assumed thresholds (not confirmed by Cooper)
+## Accepted starting behavior · December 18
 
-2 replies means "needs you", 5 ignored means it doesn't, 3 senders before a domain suggestion,
-3-day waiting-on, a new sender is a first message in 14 days, recap in-app only.
+Start with two replies to suggest “needs you”, five ignored messages to reduce priority
+and a three-day waiting interval adjusted for deadlines and context. Learn personal sorting
+quietly. Ask before broader rules or provider changes unless an exact approved rule covers
+them. Upkeep may suggest private text. The person controls drafting and sending.
+Measure false positives and missed obligations. Test the existing three-sender domain
+threshold, 14-day sender window and in-app recap separately during beta.
 
 ## Built
 
@@ -46,10 +50,8 @@ with the Mac; a Mac menu bar item later.
 
 ## Still open
 
-- Outlook is blocked until a Microsoft Entra app registration exists.
 - Turn on mail push in production; live check against Fastmail and Yahoo.
-- Not tested on a real iPhone; the App Intents extension needs its own App ID before a device
-  build.
+- Verify the [intents extension and signing](../operations.md#apple) before device acceptance.
 - Not built: Mac widget read-path token fingerprint, Mac menu bar item, Control Center controls,
   Mac Focus filter, per-notification "can't wait" signal.
 - Mail ingest trusts a forged later `dmarc=pass`; fix before Finances relies on bank alert emails.

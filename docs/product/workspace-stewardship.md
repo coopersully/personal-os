@@ -10,6 +10,22 @@ by hand. Upkeep should remove repeated work from that experience. Compare the sa
 upkeep off and on. Success means less sorting, fewer interruptions and simpler choices while the
 person can still find and correct every result.
 
+### Effective autonomy
+
+Follow the [accepted defaults](master-plan.md#one-app-and-one-permission-model). Inherit the
+global preset unless the person sets a workspace or capability override. Show the result per
+operation. Apply access limits, explicit denials, host grants, evidence and the workspace’s
+hard limits at execution. A more permissive preference cannot lift any of those boundaries.
+Revalidate after changes, including a queued retry. Watch allows only read-only custom steps.
+Permit high-confidence reversible organization where authorized. Ask before a consequential
+change unless a specific eligible standing approval covers it. Keep outgoing communication
+under explicit user control. Record the applicable revisions and the outcome.
+
+Run integrity checks continuously. Offer weekly exceptions, a deeper monthly audit and
+unlimited on-demand checks. External hosts own repeating agent schedules. Before broad
+or material historical changes show the exact records, exceptions and proposed differences.
+Isolated corrections require existing authority, evidence, receipts and Undo.
+
 ### What belongs in the decision inbox
 
 - Handle authorized, well-understood work quietly. Keep receipts in Activity and make reversible
@@ -298,7 +314,7 @@ Follow [Mail authority](../design/pages/mail.md#authority-and-learning).
 | On each pass | Handle quietly | With specific permission | What still needs the person |
 | --- | --- | --- | --- |
 | New mail | Sync each account, thread by source identity, identify known senders and separate bulk mail locally. Check every message for a request or deadline before treating the thread as handled. | Apply saved screening and list choices. Only an exact active Mail rule may mark read, star, archive or move at the provider. Respect manual returns to Inbox. | “let sam into your inbox?” Show the address and one example. Screen out keeps the mail recoverable. Ask once for the sender. |
-| Needs a reply | Gather the latest unanswered request, promised date, recipient and relevant facts into a private brief. Suppress superseded requests and replies already sent from another device. | A deliberate Reply action opens the composer on the receiving identity. Autonomous upkeep never composes, forwards or sends, including when review bypass is on. | “reply about the missing invoice?” Open the thread and brief. Keep it outstanding until answered or explicitly dismissed. |
+| Needs a reply | Gather the latest unanswered request, promised date, recipient and relevant facts into a private brief. Suppress superseded requests and replies already sent from another device. | A deliberate Reply action opens the composer on the receiving identity. Upkeep may suggest private wording. Keep it local until the person chooses to draft. Never forward, submit or send from upkeep, including with bypass. | “reply about the missing invoice?” Open the thread and brief. Keep it outstanding until answered or explicitly dismissed. |
 | Waiting on someone | Identify who owes the next answer. Reconcile later messages and retire satisfied obligations. Leave ordinary waiting in Mail until the follow-up is due. | Honor a chosen follow-up time or existing rule. A bounce or vacation reply cannot satisfy the promised response. | “follow up with sam today?” Offer only when due and still unresolved on a current thread. An unclear delivery gets a delivery check before any resend. |
 | Cleanup | Learn sender-level ranking preferences, record exceptions and recap what was filed. Make a misfile easy to return and exclude it from repeat filing. | Broader filing rules need a separate preview with counterexamples. Trash needs its individual approval. Keep unsubscribe and spam reports behind explicit provider actions. | “file receipts from this store?” Show an example and an excluded refund request. Skip if the narrow preference already solves it. |
 
@@ -336,7 +352,7 @@ titles, attendee information and locations out of shared availability.
 | --- | --- | --- | --- |
 | Bookings | Match the source to an existing event, occurrence and organizer revision across accounts. Distinguish a confirmed time from a floated option. | When enabled for this evidence kind, add one private event at the given time for a confirmed booking or agreement. Link the message, offer Undo and add no guests, recurrence or conferencing. | “use 3 pm london time?” only when the person can resolve a real ambiguity. An optional time in a discussion never becomes a booking by itself. |
 | Changes | Reflect authoritative updates and cancellations. Recheck linked holds and suppress obsolete departure cues. Preserve local edits and evidence. | Maintain configured private busy mirrors without loops. Do not treat an email about a change as permission to overwrite a locally edited event. | “update the flight to 4 pm?” Show old and new times when evidence conflicts. If the change is already confirmed by the calendar, ask only about resulting disruption. |
-| Conflicts | Merge overlapping busy periods, subtract travel, meals and buffers once, then check every affected reservation and deadline. Preserve fixed commitments. | Propose the least disruptive feasible slot. After acceptance move only the named eligible private block, with a fresh availability check and Undo. Keep local holds private unless separately published. | “move the draft to 3 pm?” Explain what displaced it. With no feasible slot offer a concrete split or deferral. Never invent availability from a stale calendar. |
+| Conflicts | Merge overlapping busy periods, subtract travel, meals and buffers once, then check every affected reservation and deadline. Preserve fixed commitments. | Propose the least disruptive feasible slot. Move the named flexible private block after acceptance or under explicit opt-in within the chosen window. Recheck availability and offer Undo. Keep local holds private unless separately published. | “move the draft to 3 pm?” Explain what displaced it. With no feasible slot offer a concrete split or deferral. Never invent availability from a stale calendar. |
 | Invitations | Inspect organizer, current response, conflicts and alternatives. Recalculate both clocks for travel and daylight saving changes. | Invite, RSVP, counterproposal, guest update and publication require a separate outward preview and explicit confirmation. A private event addition never answers an invitation. | “accept dinner on friday?” Show the organizer, local time and recipients. Keep Maybe and Decline when supported. Suppress an obsolete invitation after a newer response. |
 | Day and week | Recompute next event, usable gaps and overload. Refresh join links and suggested departure times. Supply feasible times for the Tasks picks. | Honor chosen reminders and manual buffers. Keep join, directions and optional meal ideas in context. | Only propose a break or replan if a specific constraint is at risk and a viable change exists. Routine reminders stay out of the stack. |
 

@@ -8,7 +8,7 @@
 
 ## M1 · Complete Mail triage
 
-- [ ] Verify live Fastmail and Yahoo sync, reconnect and production Mail push. Exercise generic IMAP before Outlook. Track Microsoft Entra registration and a real signed-in read and reply as separate gates.
+- [ ] Verify live Fastmail and Yahoo sync, reconnect and production Mail push. Prioritize Gmail, iCloud and generic IMAP. Outlook and Microsoft Entra registration are deferred and excluded from release acceptance.
 - [ ] Run [I6–I8](05-personal-intelligence.md#i6--trace-every-action) across two accounts including Sent, archived, spam and unlabelled messages. Compare provider message IDs, original headers, bodies and attachment bytes with the export and scoped agent reads. Count a message with two labels once. Detect a skipped page and a request incorrectly filed as a receipt, then trace the rule and reverse the filing without resending anything.
 - [ ] With upkeep off, find a receipt across two inboxes, inspect the attachment, reply from the receiving account and file the thread. Verify keyboard and phone flows preserve sender identity, search position and provider state. Count every avoidable trip to a provider app.
 
@@ -21,6 +21,7 @@
 
 ## M2 · One interruption policy
 
+- [ ] Set one interruption preference, override it for a workspace and add an individual exception. Preview which applies and why. Verify removal restores inheritance and a more permissive setting cannot bypass privacy, consent or delivery limits.
 - [ ] Schedule the enabled morning briefing inside quiet hours in the local zone. Verify one daily alert even on a clear day, no extra chart prompt, no bundled unrelated alert and silence when switched off or denied. Repeat across a clock change.
 - [ ] For one decision shown in chat, a chart and the inbox, verify one eligible alert and one resolution. Inject a rank change, a materially earlier deadline, quiet hours, deferral and resolution elsewhere. Recheck relevance at send time. Do not repeat an alert just for a new position or send a second morning ritual prompt.
 - [ ] **Messaging** accept a typed intent from each workspace with stable work ID, required action, consequence, urgency, privacy limit, expiry and deep link. Track channel attempts separately. Suppress repeats when only wording or confidence changes.
@@ -81,11 +82,12 @@
 
 [Operating rules](../../product/workspace-stewardship.md#mail-upkeep) · Extend screening, waiting-on, M1 and M7. Verify local sorting independently of provider actions.
 
+- [ ] Compare one and two replies, four and five ignored messages and a three-day wait. Adjust for a stated deadline or a later reply. Verify a correction wins and no learned ranking alone changes a provider record. Measure false positives and missed requests before tuning.
 - [ ] Before bank alerts can inform Finances, verify provider-attested sender authentication and discard untrusted authentication claims. Test conflicting and unverifiable evidence. Leave the message readable and produce no financial signal when verification fails.
 - [ ] At setup, show a real permitted example of needs a reply, waiting and handled. Save corrections, enabled lists, inbox goal and interruption preference. Keep the existing rule-based inbox working after disconnection.
 - [ ] Scan changed conversations and due obligations across selected accounts, including filed mail. Match the latest human response, aliases and duplicate deliveries. Preserve a new request inside a receipt or newsletter. Keep a stale account visible without blocking other accounts.
 - [ ] Protect prior screening answers and manual returns to Inbox. Exercise an unknown sender, an automated invoice, an already answered thread and a forward from a known sender. Broader sender rules need I5 examples and exceptions. Test the same message with no rule, an exact active rule and a revoked rule.
-- [ ] Build a private brief with the ask, facts, date and source link. A Reply decision opens M5 and preserves the obligation on cancellation. Verify no autonomous composition, send, unsubscribe or trash, even with execution scopes. A genuine reply retires M7 follow-ups across devices.
+- [ ] Build a private brief with the ask, facts, date and source link. A Reply decision opens M5 and preserves the obligation on cancellation. Allow private suggested text. Require the person to choose whether to draft and explicitly authorize sending. Verify upkeep cannot write a provider draft, send, unsubscribe or trash, even with execution scopes. A genuine reply retires M7 follow-ups across devices.
 - [ ] Show one handled recap grouped by outcome with account identity, checked times and supported Undo. Test provider uncertainty and recovery. A corrected filing stays corrected on the next run. Feed mistaken filings and missed obligations into I8.
 
 ## M9 · Group the inbox and preserve the route

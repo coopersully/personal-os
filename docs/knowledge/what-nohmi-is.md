@@ -18,6 +18,11 @@ to simplify it. People and authorized agents can inspect and export original dat
 trace every action and run periodic checks for omissions and mistaken classifications.
 The [delivery plan](../issues/master-plan/README.md) tests both journeys against the same records.
 
+The [accepted defaults](../product/master-plan.md#accepted-product-decisions--december-18)
+keep one app with selectable workspaces. People can adjust their own upkeep, restrict what
+crosses workspaces and see how stored knowledge affected an action. Preserve original data
+by default until the person changes retention or erases it.
+
 ## The idea (Dec 3)
 
 - A layer between you and the model that makes the model hyper context-aware, and that brings

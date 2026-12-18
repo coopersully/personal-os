@@ -14,6 +14,14 @@ Make every action auditable. Give the person and authorized agents on-demand acc
 original records, exports and correction history. See [what nohmi is](what-nohmi-is.md)
 and [the acceptance contract for data access](../product/master-plan.md#auditability-and-access-to-your-data).
 
+## Accepted direction
+
+Use the [December 18 defaults](../product/master-plan.md#accepted-product-decisions--december-18)
+across all five workstreams. One app supports any authorized subset of workspaces. Ship the
+four direct journeys, the cross-workspace decision flow, full audit and export and verified
+iPhone, Mac and web experiences together for the first complete release. Outlook and Microsoft
+Entra registration are deferred. Track nohmi.xyz and Apple signing in [operations](operations.md).
+
 ## Operating rules
 
 - Vocabulary: the [glossary](../product/glossary.md) is the contract.

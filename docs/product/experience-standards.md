@@ -97,7 +97,7 @@ reconcile its delivery outcome with `mail:write`, `mail:execute`, and owner-enab
 review bypass; it retains the tool's current-revision and provider prerequisites.
 Ambiguous provider acceptance is never retried automatically. The Drafts view keeps
 it visible for a person or authorized execution agent to reconcile observed evidence
-without resending. Autonomous Mail maintenance still cannot compose or send.
+without resending. Mail upkeep can suggest private wording. Saving a draft or sending requires a separate explicit action.
 
 Account identity remains visible on each conversation whenever multiple
 providers are combined. A disconnected provider is surfaced prominently without

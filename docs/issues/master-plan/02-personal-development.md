@@ -8,6 +8,7 @@
 
 ## D1 · One goal and its next action
 
+- [ ] Offer a goal or habit only from repeated observations or a stated priority. Show why, support decline and verify no record exists until accepted. Changing a target requires a separate approval during review.
 - [ ] **Tasks** add Habits and Goals alongside Today and Lists and Projects. Keep the day first. Extend a goal with horizon, status, priority, measure, baseline, target, unit and optional review cadence. Link parent goals, projects, tasks, trackers and motives by typed reference. Prevent cycles and preserve source permissions.
 - [ ] Start with “what would you like to change?” Offer a measurable target when known. Let the person save an unmeasured direction. Show one optional goal line under a related task and open its progress and supporting records on demand.
 - [ ] Support several legitimate contributions without double-counting one completed action. Keep an immediate reason on the task. Use one Goal ID across Tasks and Finances. Finances owns the authorized money projection. Restrict balances to users and hosts with Finance access. Editing the goal never changes a budget.
@@ -15,6 +16,7 @@
 
 ## D2 · Observations and check-ins
 
+- [ ] Log a reliable observation with actor, source and Undo once across devices. Keep a sensitive observation private by default. Verify it cannot influence another workspace, a shared Project or an agent export without a specific grant.
 - [ ] **Tasks** introduce typed definitions and dated entries for yes/no, count, duration, rating, quantity with unit and short text. Record owner, observed time, zone, logging time, source and revision. Preserve units when editing a definition.
 - [ ] Offer “log a walk” from a task, ritual or direct entry. Distinguish observed zero, skipped, unknown and corrected. Backdate explicitly. A missing entry never becomes a failed day.
 - [ ] Route ambiguous capture through a small choice. Recommend a task for “buy shoes”, a check-in for “walked 20 minutes” and a habit for “walk three mornings a week”. Do not create multiple records by default.
@@ -29,6 +31,7 @@
 
 ## D4 · Reviews with evidence
 
+- [ ] Default to a weekly review and offer monthly and quarterly perspectives on the same observations. Distinguish a missed entry from a missed target. Test that the annual boundary and a mid-period target change preserve prior results.
 - [ ] Reconcile goals, habit targets and observation history with original entries using [I7–I8](05-personal-intelligence.md#i7--inspect-and-export-all-data). Export a corrected observation, a skipped cue and an unknown day. Detect a duplicate log and a retroactively applied target. A later target must leave the earlier review explainable.
 - [ ] **Tasks** extend the [weekly snapshot](../../../apps/api/src/routes/weekly-review.ts) with permission-checked time allocation, commitments, open correspondence, Finance questions and goals. Save source coverage and time range. Recheck disclosure when reopening saved results.
 - [ ] Offer daily reflection, a weekly comparison and a monthly trend. Lead with the largest meaningful deviation and one proposed change. Link evidence, uncertainty and relevant context through I2. Suppress unsupported correlations and clinical conclusions.

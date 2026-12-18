@@ -38,6 +38,13 @@ payload that feeds Today, widgets, the morning notification, the Mac menu bar an
 an agent, Today orders rows by fixed rules; ranking with reasons appears only after an agent is
 added. See [master design 6.2](master-design.md#62-today-the-daily-operating-surface).
 
+## Workspace choice and access
+
+One app serves the authorized subset of Mail, Tasks, Calendar and Finances. Hide and restore
+a workspace without changing access. Enforce role and grant restrictions on every surface.
+Use [the approved workspace defaults](master-plan.md#workspace-defaults) and
+[effective autonomy](workspace-stewardship.md#effective-autonomy) in each domain.
+
 ## Shared agent conversation
 
 Agent Chat is the coordinator’s channel across windows. Each workspace keeps one specialist

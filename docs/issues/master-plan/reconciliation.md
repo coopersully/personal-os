@@ -85,6 +85,7 @@ a replacement. Verify the receiving change before counting an outcome.
   remain assumptions. If any flow drops, return it to C1, C9, P4 or F1 respectively.
   Keep the shared agent and coordinator ownership even if the older drafts land unchanged.
 
-Keep unresolved policy and launch decisions in [open questions](../../knowledge/open-questions.md).
-In particular, leave autonomy defaults, beta editing rights, irregular-pay behavior and the
-eleven proposed phrases for ten slots open. The delivery plan authorizes no rollout or cleanup.
+**Later on December 18**, Cooper approved [workspace autonomy, beta editing and irregular-pay defaults](../../product/master-plan.md#accepted-product-decisions--december-18).
+One app serves selectable workspaces. Outlook and its Entra registration are deferred.
+Track the remaining shortcut allocation and verification in [open questions](../../knowledge/open-questions.md).
+The delivery plan authorizes no rollout or cleanup.

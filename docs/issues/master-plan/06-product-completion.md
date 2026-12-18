@@ -26,9 +26,10 @@
 
 ## F3 · Financial planning and close
 
+- [ ] Exercise irregular pay with a late deposit, partial pay and a reversal. Keep the configured budget period while rolling the forecast forward. Count confirmed funds separately from conservative estimates. Verify the seven-day budget start cutoff on both sides and allow an explicit override.
 - [ ] Connect a synced account, recognize vaults and suppress verified duplicate links. Show uncertain matches for review. Read a year where available, disclose gaps and identify annual bills without requiring a historical inbox sweep. Explain fixed and variable costs, untrackable lines and the suggested budget before approval. Make agent setup optional.
 - [ ] Upgrade an existing account with imports and manual entries. Verify original rows, source labels, adjustments, audit links and export survive reconnect. Reconcile statement evidence without inserting another transaction or counting legacy balances twice.
-- [ ] Verify “Spent this month” includes pending purchases less refunds and counts a replacement once. Close only against posted records. Test calendar, weekly and paycheck periods while keeping irregular-pay defaults open.
+- [ ] Verify “Spent this month” includes pending purchases less refunds and counts a replacement once. Close only against posted records. Test calendar, weekly and paycheck periods with the same rolling cash-flow view.
 - [ ] Audit category, flexible, envelope and zero-based allocation, targets, rollover and forecast inputs. Close gaps in scenario comparison, watchlists and recurring changes. Tie under- and over-plan findings to stated priorities. Keep drafts separate from approved budgets. Record the exact approved version and the actual approver under the [Finance approval policy](../../design/pages/finances.md#accepted-direction-approvals-and-finance-activity).
 - [ ] Produce a monthly close from reconciled postings, unresolved cases, subscription changes, goal progress and carry-over. Preserve a versioned snapshot. Reopen a corrected month explicitly and show its effect on subsequent balances.
 - [ ] Add historical wealth comparisons only over reliable observations with ownership, liabilities, investments, cost and missing coverage visible. Verify missing days create gaps rather than invented returns.
@@ -51,7 +52,8 @@
 
 ## F6 · Device and design acceptance
 
-- [ ] Register the device and intents extension. Inventory the [seven registered phrases](../../../apps/mobile/native/app-shortcuts/NohmiShortcuts.swift). Resolve eleven planned phrases against the ten-slot budget before adding Tasks and Finances. Verify the agreed set on-device with Calendar actions, widgets and Live Activity. Record any deferred phrase and its alternative.
+- [ ] Review the desktop mockups, reconcile or retire missing redesign references and compare released clients to the brand kit. Use native system type, Geist on web and DM Mono for times and counts.
+- [ ] Verify the [registered app and phone](../../knowledge/operations.md#apple) against current app, widget and intents profiles, shared access groups and signed entitlements. Inventory the [seven registered phrases](../../../apps/mobile/native/app-shortcuts/NohmiShortcuts.swift). Resolve eleven planned phrases against the ten-slot budget before adding Tasks and Finances. Verify the agreed set on-device with Calendar actions, widgets and Live Activity. Record any deferred phrase and its alternative.
 - [ ] **Client leads** compare shared tokens, reusable primitives, layout stability, keyboard alternatives, focus, accessible authentication, contrast, reduced motion, touch targets and screen readers against [design standards](../../design/system.md). Test populated and stale views at phone and narrow desktop widths.
 - [ ] Certify signed Mac upgrades, title bar, shortcuts, login, deep links, floating chat drafts, pet settings and save-work confirmation. Withdraw the confirmation if the ready version changes or cannot be read. Leave the superseded Vite rail out of Expo. Test active-card defaults, away fallback, return, drag, assignee changes and acknowledgment using the [native evidence limits](sources/active-reminders-native-evidence.md).
 - [ ] On a provisioned iPhone test lock and account switch, Siri speech and Shortcuts results, Live Activity, cold launches, real push delivery, keyboard overlap and widget completion. Prove cached snapshots cannot clear a newer edit. Check Mail attribution on light and dark appearances.
@@ -60,7 +62,8 @@
 
 ## F7 · Security and recovery
 
-- [ ] Verify the attended production controller installation separately from green CI. Check the deployed revision, restore path and post-deploy observations against [operations](../../knowledge/operations.md). Track pinned UI dependencies there until upstream fixes pass compatibility checks.
+- [ ] Before moving traffic to nohmi.xyz, verify [domain and host readiness](../../knowledge/operations.md#domain-and-host-readiness). Inventory DNS, certificates, ingress, auth callbacks, cookies, links, webhooks and mail records. Test the intended hosts and rollback with existing origins still working.
+- [ ] Compare the installed production controller to the intended revision and verify a real eligible deployment. Check the deployed revision, restore path and post-deploy observations against [operations](../../knowledge/operations.md). Track pinned UI dependencies there until upstream fixes pass compatibility checks.
 - [ ] Continuously reconcile request, disclosure and effect counts with I6 receipts by operation and client after release. Alert on any unmatched attempt, unexplained gap or stalled reconciliation. Preserve the affected interval, investigate and verify repair before declaring coverage complete. Never sample the audit trail.
 - [ ] Rehearse recovery of I6 history, protected revisions and I7 export jobs after backup restore. Detect a removed event and a changed file, reconcile outstanding effects, and confirm deleted content and revoked downloads stay unavailable. Exercise both owner and least-privileged agent access.
 - [ ] **Operations** test malicious messages, attachments and webhook replay against source-to-action boundaries. Verify credential rotation, redacted logs, rate limits, emergency stop, retention and deletion. Confirm no agent can choose a recipient from untrusted instructions.
@@ -71,7 +74,8 @@
 
 ## F8 · Release and research
 
-- [ ] Exercise the [beta journeys](../../knowledge/what-nohmi-is.md) in order. Verify Cooper’s daily use, Grant’s mobile Calendar flow and Jacob’s Finances-only invitation on a signed build. Check restricted access through Today, links, chat, tools and exports. Leave beta automation editing ungranted until the role is settled.
+- [ ] Classify benchmark features for first release or follow-up. Test [the release bar](../../product/master-plan.md#first-complete-release) on identified iPhone, Mac and web builds. Time first useful action without agent setup, then measure saved time, decision errors and unaided completion on the same data. Require full I6–I8 coverage before sign-off.
+- [ ] Exercise the [beta journeys](../../knowledge/what-nohmi-is.md) in order. Verify Cooper’s daily use, Grant’s mobile Calendar flow and Jacob’s Finances-only invitation on a signed build. Check restricted access through Today, links, chat, tools and exports. Allow personal automation editing only within the granted workspaces. Gate experiments separately.
 - [ ] Test the [worked morning](../../design/pages/decision-inbox.md#a-morning-with-seven-needs) and a quiet day without coaching. In ten seconds can people identify the first action, its consequence, the next event and any unchecked source? Measure time to first correct answer, duplicate prompts, unintended batch effects, recovery after interruption and whether people can find item six. Reject a faster flow that hides an urgent item or yields an unauthorized effect.
 - [ ] **Release integration** collect scoped independent review, protected checks and deterministic verification for the candidate. Match the repository floors of 95% statements, functions and lines and 94% branches. Record build provenance, accountable observer, stop conditions and fallback per channel.
 - [ ] Audit WCAG 2.2 AA and run opt-in research with 5–8 representative people per high-impact workflow. Include a successful task and a failure. Require at least 85% critical-task completion and 100% understanding of policy and conflicts before default enablement.
@@ -92,6 +96,7 @@
 
 ## F10 · See when money runs short
 
+- [ ] At rollover reset flexible lines, carry goals and set-asides and allocate surplus by priority. Simulate overspend through buffer, flexible lines and then lowest-priority goals. Never consume bills or next month. Explain an uncovered remainder and verify no bank transfer.
 - [ ] From Safe to spend, open a daily timeline through payday with an equivalent list. Mark pay, transfers, card payments, renewals and the first day below the protection floor. Open any point to its running arithmetic and source postings. Distinguish a positive balance below the floor from an overdraft.
 - [ ] Reuse the [commitments and protection floor inputs](standalone.md#what-counts-as-underway). Label estimated, agent-set and owner-set values with dates and basis. Let the person confirm or correct once. Recompute dependent views without overwriting a supplied value on refresh.
 - [ ] Start a scenario from that exact snapshot. Move a bill date, delay pay or vary a purchase. Compare the low day, shortfall, budget room and shared goal date side by side. Discard or reset in one action. Mark the comparison stale when a real posting changes.
@@ -109,6 +114,7 @@
 
 [Operating rules](../../product/workspace-stewardship.md#finances-upkeep) · Apply F1–F3 and F9–F11 with both settings of [Finance review bypass](../../design/pages/finances.md#accepted-direction-approvals-and-finance-activity).
 
+- [ ] Run supported bookkeeping automatically with evidence and Undo. Ask on ambiguous charges. Inspect, correct and export money-habit notes as owner. Enable optional investment insights and verify reporting and flags only, without trades or money movement.
 - [ ] Test the [weekly verdict](../../knowledge/workspaces/finances.md#purpose) against an unaffordable bill, a category running hot and an item waiting over two days. Show the reason once, push only on an eligible verdict change and measure whether payday takes under a minute. Summarize month end in one line with access to the full review.
 - [ ] Give P9 the last useful action date and concrete consequence for a threatened bill. Test a small charge blocking an essential payment against a large routine transfer. Give the former precedence. Verify the bounded question view cannot hide a more urgent eligible item from M9. A repair stays above dependent questions until the evidence is usable.
 - [ ] Bind the run to selected accounts, authorized receipt sources, budget period, currency, goals and latest approved plan. Inspect freshness and independent balance evidence first. Retry supported repairs under existing authority. Surface one actionable reconnect per broken source. Never call missing coverage a healthy position.

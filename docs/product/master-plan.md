@@ -17,6 +17,61 @@ Under the [revised Tasks direction](../issues/master-plan/sources/product.md#goa
 
 The numbered epics below retain the detailed requirements and their stable links. Newer [product decisions](../issues/master-plan/README.md#knowledge-and-decisions) govern conflicts, especially the December briefing, ownership of habits, the role of external agents and supported platforms. Keep acceptance evidence with the linked checklists.
 
+## Accepted product decisions · December 18
+
+Cooper approved these defaults for the [six delivery epics](../issues/master-plan/README.md).
+They supersede earlier proposals. They do not turn on a feature, migrate a grant or authorize
+a production change. Use the [decision log](../knowledge/decisions.md) for context.
+
+### One app and one permission model
+
+- Ship one app. People choose the workspaces they use. Roles limit which workspaces they can
+  access. Hiding a workspace changes presentation only. Test restricted roles through links,
+  search, Today, tools, notifications and exports.
+- Let each person edit their own upkeep in authorized workspaces, including during beta.
+  Gate experimental features separately. Apply personal edits over the latest subscribed
+  instructions. Keep one optional preset across workspaces, workspace overrides and
+  action-specific controls. Show the effective setting and its source before saving.
+- With upkeep enabled, organize high-confidence, reversible work within existing grants.
+  Ask about consequential changes. Require explicit authority for external effects. In
+  Watch mode custom steps can only read. Unverified steps with possible effects stay off.
+  Existing review bypass can settle only specifically eligible work. It cannot overrule a
+  restriction, supply consent or turn a preset into an execution grant.
+- Give authorized agents the same data and supported actions as people within scope.
+  Keep social actions, credential changes and permission escalation human-only. Inspect
+  granted cross-workspace context and exclude a source at any time.
+- Retain originals and history indefinitely by default. Offer configurable retention,
+  explicit erasure and complete export. After erasure keep only a permitted content-free
+  audit marker. Make stored observations, inferences, preferences, rules and recommendations
+  inspectable, correctable and exportable with evidence, confidence and influence on actions.
+  Run continuous integrity checks, weekly exception reviews and monthly deeper audits.
+  Allow unlimited on-demand reviews. Correct isolated errors only under reversible authority.
+  Preview material historical changes before applying them. Stop if durable auditing fails.
+
+### Workspace defaults
+
+| Area | Accepted behavior | Delivery |
+| --- | --- | --- |
+| Tasks | Capture immediately with editable interpretations. Copy reminders once and allow deliberate re-import. Organize and deduplicate reversibly, close only with proof and ask before cancellation or deadline changes. Transfer or archive shared Projects before owner deletion. | C1, C6, C9 |
+| Personal development | Propose habits and goals from repeated evidence or stated priorities. Ask before creation and target changes. Log reliable evidence once with attribution and Undo. Review weekly with monthly and quarterly views. Keep sensitive observations private by default. | D1–D4, D6 |
+| Calendar | Replan quietly after material changes. Protect hard commitments, then deadlines, explicit priorities and flexible work. Allow tentative local holds. Moving flexible private blocks within chosen windows requires opt-in. Ask before external commitments. | C5, P1–P4, P8 |
+| Today | Keep the verdict and Needs you stable. Allow customization below them. Use one interruption preference with workspace overrides and individual exceptions. Validate ordering, grouping, deferral and batches on realistic days. | P9–P10, M2–M3, M9–M10 |
+| Mail | Prioritize Gmail, iCloud and generic IMAP. Defer Outlook and its Microsoft Entra app registration. Start with two replies, five ignores and a three-day waiting interval adjusted for context and deadlines. Learn personal sorting quietly. Review wider rules and provider changes. Allow private reply suggestions. The person controls sending. | M1, M5–M8 |
+| Finances | Automate evidenced bookkeeping. Ask about ambiguous charges. Review budget changes unless standing approval covers the exact change. Never infer missing facts. Use rolling cash flow for irregular pay alongside the chosen budget period. Keep estimates separate from confirmed funds. | F1–F3, F9–F12 |
+| Budget and wealth | Reset flexible lines, carry goals and set-asides, route surplus by priority. Cover overspend from buffer, flexible lines, then lowest-priority goals. Protect bills and future periods. Default to the seven-day start cutoff with an override. Expose habit notes to the owner. Optional investment analysis can report and flag only. | F3, F10, F12, I2, I7 |
+
+### First complete release
+
+Demonstrate all four direct journeys without an agent, then shared intelligence and
+decisions end to end. Require full audit and data-access coverage and verified iPhone,
+Mac and web experiences. Test source failure and recovery on the released builds.
+Use the [standalone comparison](../issues/master-plan/standalone.md) to prioritize the
+first journeys. Classify remaining enhancements explicitly in F8. Measure time to the
+first useful action, time saved, decision errors and completion without another organizer.
+Use the [brand kit](../design/brand-kit.md) while reconciling the remaining redesign
+references. [Operations](../knowledge/operations.md) separates domain and Apple access
+from release verification.
+
 ## Today and the decision inbox
 
 **In ten seconds, the person should know what to do first, why it matters and what can wait.**
@@ -45,7 +100,7 @@ for ranking, grouping, accessible controls and cross-device tests.
 **The job of upkeep is to finish everything it safely can and ask only what still needs the
 person.** One recommended automation per workspace uses the latest authorized instructions.
 The coordinator ranks and routes. A person can inspect and correct every result without an
-agent. These are proposed responsibilities, subject to current grants and the
+agent. Apply the accepted defaults subject to current grants and the
 [per-action rules](workspace-stewardship.md#upkeep-by-workspace).
 
 | Workspace | Quiet work on each pass | What still needs the person |
@@ -178,7 +233,7 @@ flowchart TD
   coordinate deployed domains, callbacks, protocols, infrastructure, clients, skills, and rollback.
 - Adopt `master-design.md` as the source of future UX/architecture decisions; update ADRs when a decision changes accepted system shape.
 - Finish the shared shadcn component registry and remove bespoke controls from settings and new surfaces. Add app-level layout blocks: global sidebar/top bar, command header, context sidebar, material list, inspector, editor, approval row, run row, source badge, sync state, empty/error/offline states.
-- Formalize semantic tokens, Plus Jakarta Sans/DM Mono typography, color-theme propagation, grid/spacing, desktop/mobile breakpoints, and visual regression baselines.
+- Formalize semantic tokens, native system type, Geist on web, DM Mono for compact metadata, color-theme propagation, grid/spacing, desktop/mobile breakpoints, and visual regression baselines.
 - Create a route/feature-flag registry so placeholders, beta surfaces, and unavailable provider operations are clearly marked.
 
 **Done when**
@@ -442,9 +497,9 @@ delivery plan maps current capabilities and remaining work into independently re
 - Require normal nohmi authentication for every SMS deep link, retain the requested destination
   across sign-in, and never place bearer credentials, approvals, answers, or sensitive item content
   in the URL.
-- Promote Finance's current review-bypass control into one global policy used consistently by app,
-  API, MCP, scheduled, and SMS work. Bind SMS approvals to one exact, reversible, unexpired proposal
-  and retain stronger boundaries for unsupported or higher-impact effects.
+- Apply effective workspace and action policy consistently across app, API, MCP, scheduled
+  work and SMS. Review bypass is a separate settlement setting for eligible actions only.
+  Bind SMS approval to one exact reversible, unexpired proposal. Preserve stronger restrictions.
 
 **Done when**
 

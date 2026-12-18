@@ -6,6 +6,11 @@ This is a **proposed delivery sequence** against the [master design](../../produ
 
 ## Start here
 
+Follow the [approved December 18 defaults](../../product/master-plan.md#accepted-product-decisions--december-18)
+for implementation and [operations](../../knowledge/operations.md) for readiness.
+Outlook and Microsoft Entra registration are deferred. The [first complete release](../../product/master-plan.md#first-complete-release)
+requires direct and assisted journeys, full audit coverage and verified iPhone, Mac and web builds.
+
 Read the [December 18 reconciliation](reconciliation.md) for the five workstreams, conflicts,
 remaining assumptions and changes since the snapshot. Follow the [glossary](../../product/glossary.md)
 for product terms. Use the [knowledge base](../../knowledge/README.md) for dated decisions and open questions.
@@ -21,7 +26,7 @@ The [December 18 workspace comparison](standalone.md) reconciles newer main and 
 
 ### Upkeep delivery
 
-Use the [workspace operating rules](../../product/workspace-stewardship.md#upkeep-by-workspace) to decide what happens on each pass. The [19-product comparison](standalone.md) identifies the direct work each automation should save. The [merged automation notes](../../knowledge/agents-and-automations.md) describe one recommended automation per workspace and a separate coordinator. Proposed autonomy levels remain open. Use existing execution policy and explicit grants.
+Use the [workspace operating rules](../../product/workspace-stewardship.md#upkeep-by-workspace) to decide what happens on each pass. The [19-product comparison](standalone.md) identifies the direct work each automation should save. The [merged automation notes](../../knowledge/agents-and-automations.md) describe one recommended automation per workspace and a separate coordinator. Test the [effective workspace policy](../../product/workspace-stewardship.md#effective-autonomy) against existing grants.
 
 1. **Establish controls.** [I9](05-personal-intelligence.md#i9--upkeep-controls-and-run-history) uses I1, I3, I5 and I6. Build the [M3 inbox](04-communication.md#m3--one-decision-inbox) against the same decision and receipt IDs. Keep M2 notification settings independent.
 2. **Exercise each owner.** Run [Mail M8](04-communication.md#m8--mail-upkeep), [Tasks C9](01-commitments.md#c9--tasks-upkeep) with [habits and goals D6](02-personal-development.md#d6--habit-and-goal-upkeep), [Calendar P8](03-intelligent-planning.md#p8--calendar-upkeep) and [Finances F12](06-product-completion.md#f12--finances-upkeep) independently before combining their results.
@@ -116,7 +121,7 @@ Begin at the owner that enforces the behavior. The letters link the plan to the 
 | Who may act? | [Agents](../../specs/workspace-agents.md), [hosts](../../product/automation-hosts.md), [settings](../../product/workspace-settings.md), [texting](../../product/texting-operations.md) | Coordinator delegates. Each workspace enforces its own policy. A client, channel or schedule cannot expand a grant. |
 | What can we claim? | [Implementation log](../../product/implementation-log.md), [release guide](../../releasing.md), [delivery evidence](../../engineering/acceptance-contract.md) | Reconcile old branch labels with GitHub, code and deployed builds. Use [tracking policy](../../engineering/work-context.md) for execution. |
 
-**Outside the current target.** Keep Windows, native Android and dedicated iPad delivery deferred under the [platform decision](../../engineering/expo-web-migration.md). Keep continuous two-way task sync, clinical interpretation, money movement and built-in agents out of this sequence. Per-agent disclosure categories remain a later design decision. The Finance audit's proposed autonomy thresholds do not grant authority.
+**Outside the current target.** Keep Windows, native Android and dedicated iPad delivery deferred under the [platform decision](../../engineering/expo-web-migration.md). Keep continuous two-way task sync, clinical interpretation, money movement and built-in agents out of this sequence. Apply I1 source controls and private-by-default sensitive observations from the first release. The Finance audit's proposed autonomy thresholds do not grant authority.
 
 ## How to close a slice
 

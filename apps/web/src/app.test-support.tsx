@@ -374,6 +374,7 @@ function personalOsSetupFixture() {
 const mocks = vi.hoisted(() => ({
   searchWorkspace: vi.fn(),
   getWorkspaceSettings: vi.fn(),
+  getActiveReminderPreferences: vi.fn(),
   updateWorkspaceSettings: vi.fn(),
   getTodayGlance: vi.fn(),
   listAgentAccessWorkItems: vi.fn(),
@@ -735,6 +736,12 @@ function defaults() {
   mocks.listFinanceMerchants.mockRejectedValue(unavailableCapability);
   mocks.getNotificationStatus.mockRejectedValue(unavailableCapability);
   mocks.searchWorkspace.mockResolvedValue({ items: [], nextOffset: null, coverage: "synced" });
+  mocks.getActiveReminderPreferences.mockResolvedValue({
+    defaultActiveReminder: false,
+    defaultTaskActiveReminder: false,
+    defaultReminderActiveReminder: true,
+    revision: 1,
+  });
   mocks.getWorkspaceSettings.mockImplementation(async (workspace) => ({
     workspace,
     revision: 0,

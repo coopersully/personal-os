@@ -3,6 +3,7 @@ import {
   createGoogleConnector,
   createICloudConnector,
   createPlaidConnector,
+  createPlaidWebhookVerifier,
   createTwilioConnector,
   createXConnector,
 } from "@personal-os/connectors";
@@ -39,6 +40,7 @@ import { getCookie, setCookie } from "hono/cookie";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
+import { createActiveReminderService } from "./active-reminder-service.js";
 import { createAgentAccessWorkItemService } from "./agent-access-work-items.js";
 import { createAgentAccountService } from "./agent-account-service.js";
 import { createAssistantService } from "./assistant-service.js";
@@ -82,6 +84,7 @@ import { createFinanceConversationService } from "./finance/conversation-persist
 import { createFinanceConversationUnreadService } from "./finance/conversation-unread-service.js";
 import { createFinanceDiagnosticsService } from "./finance/diagnostics-service.js";
 import { createFinanceEvidenceRefreshService } from "./finance/evidence-refresh-service.js";
+import { createFinanceForecastScoringService } from "./finance/forecast-scoring-service.js";
 import { createFinanceGlanceService } from "./finance/glance-service.js";
 import { createFinanceMailAccountsService } from "./finance/mail-accounts-service.js";
 import { createFinanceMaintenanceExecutionService } from "./finance/maintenance-execution-service.js";
@@ -147,6 +150,8 @@ import { readinessPayload } from "./release-revision.js";
 import { createReminderService } from "./reminder-service.js";
 import { readBoundedRequestBody } from "./request-body.js";
 import { createRitualService } from "./ritual-service.js";
+import { registerActiveReminderRoutes } from "./routes/active-reminders.js";
+
 import { registerAgentAccountRoutes } from "./routes/agent-accounts.js";
 import { registerAssistantRoutes } from "./routes/assistant.js";
 import { registerAutomationHostRoutes } from "./routes/automation-hosts.js";
@@ -175,6 +180,7 @@ import { registerMailStewardshipRoutes } from "./routes/mail-stewardship.js";
 import { registerManagerConversationRoutes } from "./routes/manager-conversation.js";
 import { registerNativePushRoutes } from "./routes/native-push.js";
 import { registerNotificationRoutes } from "./routes/notifications.js";
+import { registerPlaidWebhookRoutes } from "./routes/plaid-webhooks.js";
 import { registerReminderRoutes } from "./routes/reminders.js";
 import { registerRitualRoutes } from "./routes/rituals.js";
 import {
@@ -414,6 +420,11 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       from: dependencies.config.emailFrom,
       resendApiKey: dependencies.config.resendApiKey,
     });
+  const activeReminders = createActiveReminderService({
+    db: dependencies.db,
+    now,
+    cursorSecret: dependencies.config.encryptionKey,
+  });
   const reminders = createReminderService({ db: dependencies.db, now });
   const taskWorkspace = createTaskWorkspaceService({
     db: dependencies.db,
@@ -559,7 +570,8 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     db: dependencies.db,
     listEvents: calendar.listEvents,
     listReminders: listAllIncompleteReminders(reminders.list),
-    listTasks: (userId, query) => tasks.list(userId, query),
+    // Desktop notification planning consumes the daily brief.
+    listTasks: (userId, query) => tasks.list(userId, query, true),
     now,
   });
   const calendarToday = createCalendarTodayService({
@@ -598,6 +610,9 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     plaidEnvironment: dependencies.config.plaidEnvironment,
     ...(dependencies.config.plaidIosRedirectUri
       ? { plaidIosRedirectUri: dependencies.config.plaidIosRedirectUri }
+      : {}),
+    ...(dependencies.config.plaidWebhookUrl
+      ? { plaidWebhookUrl: dependencies.config.plaidWebhookUrl }
       : {}),
     encryptionKey: dependencies.config.encryptionKey,
     ...(dependencies.log ? { log: dependencies.log } : {}),
@@ -860,6 +875,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     periodReviews: financePeriodReviews,
     position: financePosition,
     status: financeStatus,
+    forecasts: createFinanceForecastScoringService({ db: dependencies.db, finances }),
   });
   const canonicalFinanceMaintenance = createFinanceMaintenanceIntentService({
     db: dependencies.db,
@@ -1106,7 +1122,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use(
     "*",
     cors({
-      allowHeaders: ["Content-Type", "Authorization", "X-Request-Id"],
+      allowHeaders: ["Content-Type", "Authorization", "X-Request-Id", "X-Nohmi-Account"],
       allowMethods: ["DELETE", "GET", "OPTIONS", "PATCH", "POST", "PUT"],
       credentials: true,
       exposeHeaders: ["X-Knowledge-Receipt-Version"],
@@ -1588,6 +1604,8 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/x-bookmarks", authenticate);
   app.use("/v1/x-bookmarks/*", authenticate);
   app.use("/v1/desktop/activity", authenticate, requireHuman);
+  app.use("/v1/desktop/active-reminders", authenticate, requireHuman);
+  app.use("/v1/active-reminders/*", authenticate, requireHuman);
   app.get("/v1/desktop/activity", async (context) => {
     const query = desktopActivityQuerySchema.parse(context.req.query());
     return context.json(
@@ -2046,6 +2064,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     steps: createFinanceAgentStepsService({ db: dependencies.db, now }),
   });
 
+  registerActiveReminderRoutes({ app, activeReminders });
   registerReminderRoutes({ app, mutationContext, reminders });
 
   registerTaskListRoutes({ app, mutationContext, taskLists });
@@ -2064,6 +2083,17 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     today: calendarToday,
   });
 
+  // Public: Plaid signs each delivery. Absent unless a webhook URL is configured.
+  const plaidWebhookKey = plaid?.getWebhookVerificationKey?.bind(plaid);
+  registerPlaidWebhookRoutes({
+    app,
+    environment: dependencies.config.plaidEnvironment,
+    ...(dependencies.log ? { log: dependencies.log } : {}),
+    requestSync: (providerItemId) => finances.requestPlaidWebhookSync(providerItemId),
+    ...(dependencies.config.plaidWebhookUrl && plaidWebhookKey
+      ? { verifier: createPlaidWebhookVerifier({ fetchKey: plaidWebhookKey, now }) }
+      : {}),
+  });
   registerTextingRoutes({
     app,
     apiBaseUrl: dependencies.config.apiBaseUrl,

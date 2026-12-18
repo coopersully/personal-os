@@ -32,6 +32,8 @@ vi.mock("../components/editor-header", () => ({
   },
   stackChromeOptions: () => ({}),
 }));
+const openSync = vi.hoisted(() => vi.fn());
+vi.mock("../features/finances/open-sync", () => ({ useFinanceOpenSync: openSync }));
 vi.mock("../theme", () => ({ useTheme: () => ({ ink: "black", canvas: "white" }) }));
 vi.mock("expo-router", () => {
   const Stack = Object.assign(
@@ -69,6 +71,10 @@ it.each([
   render(<Layout />);
   expect(screen.getByTestId("stack")).toHaveAttribute("data-header", "false");
   expect(screen.getByTestId("stack")).toHaveAttribute("data-animation", "none");
+});
+it("asks for a Finance sync when the Finances workspace opens", () => {
+  render(<Finances />);
+  expect(openSync).toHaveBeenCalled();
 });
 it("keeps regular stack navigation for settings subpages", () => {
   render(<SettingsRoot />);

@@ -288,6 +288,48 @@
       "when": 1797557122462,
       "tag": "0224_invitation_delivery",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797557122463,
+      "tag": "0231_knowledge_usage_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797557122464,
+      "tag": "0232_finance_provider_item_fast_sync",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797557122465,
+      "tag": "0233_active_reminders",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797557122466,
+      "tag": "0234_active_reminder_creation_defaults",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797557122467,
+      "tag": "0235_finance_balance_snapshots",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1797557122468,
+      "tag": "0236_finance_forecast_predictions",
+      "breakpoints": true
     }
   ]
 }

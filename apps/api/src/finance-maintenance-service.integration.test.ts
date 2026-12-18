@@ -2555,8 +2555,13 @@ describe.sequential("Finance maintenance service", () => {
       return { id: crypto.randomUUID(), status: "completed_with_questions" };
     });
     const direct = vi.fn(async () => []);
+    // Forecast scoring is evidence: its failure must not fail the person's upkeep.
+    const recordAndScoreFinanceForecasts = vi.fn(async () => {
+      throw new Error("forecast scoring unavailable");
+    });
     const service = createFinanceMaintenanceService({
       ...deps,
+      forecasts: { recordAndScoreFinanceForecasts },
       finances: operations({
         applyApprovedRules: direct,
         applyApprovedOneOffs: direct,
@@ -2606,6 +2611,7 @@ describe.sequential("Finance maintenance service", () => {
       },
     });
     expect(order).toEqual(["health", "period_review"]);
+    expect(recordAndScoreFinanceForecasts).toHaveBeenCalledExactlyOnceWith(ownerId, now);
     expect(deps.actions.settleFinanceMaintenanceCandidate).not.toHaveBeenCalled();
     const completedSteps = await workspace.listStepRecords(run.id);
     expect(completedSteps).toEqual(

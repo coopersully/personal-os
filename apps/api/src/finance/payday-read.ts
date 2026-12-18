@@ -32,6 +32,7 @@ import { forecastCashflow } from "../finance-cashflow.js";
 import { financeProviderDuplicateGroups } from "./account-duplicate-service.js";
 import { effectiveFinanceAccountSync } from "./account-source-current.js";
 import { selectApplicableBudgetVersion } from "./applicable-budget.js";
+import { readFinanceBalanceReconciliation } from "./balance-evidence.js";
 import { ownerPostingDay, readFinancePlanningDate } from "./posting-day.js";
 import { movementDirection } from "./recognition.js";
 import { createFinanceRecurringOccurrenceService } from "./recurring-occurrence-service.js";
@@ -330,7 +331,9 @@ export async function qualifyPayday(
     (account) =>
       split.spendingIds.includes(account.id) && ["manual", "connected"].includes(account.status),
   );
-  const base = { asOf: at, today, accounts, split, spendingAccounts, facts };
+  // Names of spending accounts whose posted transactions do not explain the bank's balance.
+  const unreconciledAccounts: string[] = [];
+  const base = { asOf: at, today, accounts, split, spendingAccounts, facts, unreconciledAccounts };
   const left: FinanceLeftToSpend = projectFinanceLeftToSpend({
     asOf: today,
     ...facts,
@@ -345,6 +348,13 @@ export async function qualifyPayday(
   if (left.verdict.state === "unknown") return unavailable(left.verdict.reason);
   const ids = spendingAccounts.map((account) => account.id);
   if (!ids.length) return unavailable("no_spending_account");
+  // A balance the ledger cannot explain is withheld, not spent from.
+  for (const check of await readFinanceBalanceReconciliation(tx, userId, today, spendingAccounts))
+    if (check.state === "broken")
+      unreconciledAccounts.push(
+        spendingAccounts.find((account) => account.id === check.accountId)?.name ?? "An account",
+      );
+  if (unreconciledAccounts.length) return unavailable("balance_review");
   const funding = new Set(ids);
   const pay = left.pay.filter(
     (row) =>

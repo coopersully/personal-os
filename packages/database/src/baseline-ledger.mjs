@@ -2,7 +2,57 @@ function matches(row, entry) {
   return row.created_at === String(entry.createdAt) && row.hash === entry.hash;
 }
 
+// Only complete archived releases are eligible. These four immutable receipts come
+// from b8a060eb. Preview installations must first finish the archived SQL offline.
+const [flag, reconcile, defaults, branding] = [
+  {
+    createdAt: 1792353611000,
+    hash: "53a7be4a215fb33b4fabdcd312b10320a3f5f57c1c849721158b3fdfb2944f7a",
+  },
+  {
+    createdAt: 1793635200000,
+    hash: "19f71354d7e92f89156fc3cfb778e6f827f56063d78bca02b54c730b773b12b4",
+  },
+  {
+    createdAt: 1793635200001,
+    hash: "2121aaa3c20bfa779bda3cc76482cc4c6b01435522340c76068d46fdf00fa9be",
+  },
+  {
+    createdAt: 1793635200002,
+    hash: "d0e66deda14e1dfba2c2f00d977ae448f2f743f74ff7c5acda1999a9bd4b0ad3",
+  },
+];
+
+function completePreview(rows, entries) {
+  const finance = entries.findIndex((entry) => entry.createdAt === 1792692000000);
+  const institution = entries.findIndex((entry) => entry.createdAt === 1793300055681);
+  if (finance < 0 || institution < finance) return false;
+  // A main-first install skipped the flag. A settings-first install skipped
+  // Finance branding. The two later reconciliation migrations supply both.
+  const variants = [
+    [flag, entries[institution]],
+    [undefined, entries[institution]],
+    [flag, undefined],
+  ];
+  return variants.some(([first, second]) => {
+    const expected = [
+      ...entries.slice(0, finance),
+      first,
+      ...entries.slice(finance, institution),
+      second,
+      reconcile,
+      defaults,
+      branding,
+      ...entries.slice(institution + 1),
+    ].filter(Boolean);
+    return (
+      rows.length === expected.length && rows.every((row, index) => matches(row, expected[index]))
+    );
+  });
+}
+
 function validateArchivedLedger(rows, archive) {
+  if (rows.length > archive.entries.length && completePreview(rows, archive.entries)) return;
   const expected =
     rows.length === archive.entries.length
       ? archive.entries

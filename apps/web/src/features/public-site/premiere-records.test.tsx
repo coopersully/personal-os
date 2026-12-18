@@ -9,6 +9,7 @@ describe("premiere previews", () => {
   it("drafts, saves, and reopens a mail reply only when it has text", async () => {
     const user = userEvent.setup();
     render(<PremiereMail />);
+    await user.click(screen.getByRole("button", { name: "Maya: Cinema booking" }));
     await user.click(screen.getByRole("button", { name: "Draft reply" }));
     const save = screen.getByRole("button", { name: "Save draft" });
     expect(save).toBeDisabled();

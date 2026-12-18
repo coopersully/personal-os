@@ -21,6 +21,7 @@ import {
   financeContextualQuestions,
   financeEconomicEvents,
   financeEventTransactions,
+  financeForecastPredictions,
   financeIncomeStreams,
   financeMaintenanceCandidateItems,
   financeMaintenanceCandidates,
@@ -101,6 +102,7 @@ import {
   type FinanceProviderSourceAdmissionResult,
   financeCheckInDayIndex,
   financeDomainProfileSchema,
+  financeForecastScorecard,
   financeMaintenanceCandidateItemDraftSchema,
   financeMaintenanceCandidateItemPageSchema,
   financeMaintenanceCandidateItemProjectionSchema,
@@ -154,6 +156,7 @@ import {
   assertCashflowAccountMayBeDeleted,
   createFinanceBalanceBasisService,
 } from "./finance/balance-basis-service.js";
+import { readFinanceBalanceReconciliation } from "./finance/balance-evidence.js";
 import { restoreFinanceBatchEffect } from "./finance/batch-effect-state.js";
 import {
   type FinanceBudgetApproval,
@@ -343,6 +346,8 @@ type Options = {
   plaidEnvironment?: "sandbox" | "development" | "production";
   /** Added to a Link token only when the iPhone app asks for one. */
   plaidIosRedirectUri?: string;
+  /** Public webhook destination for new Link tokens and existing Items; unset, none is sent. */
+  plaidWebhookUrl?: string;
   providerItems?: ReturnType<typeof createFinanceProviderItemService>;
   searchReceiptCandidates?: (
     userId: string,
@@ -895,6 +900,7 @@ export function createFinanceService({
   plaid,
   plaidEnvironment,
   plaidIosRedirectUri,
+  plaidWebhookUrl,
   providerItems: configuredProviderItems,
   searchReceiptCandidates,
 }: Options) {
@@ -1081,6 +1087,7 @@ export function createFinanceService({
       providerItems.findDuplicateAccounts(userId, metadata),
     ...(encryptionKey ? { encryptionKey } : {}),
     ...(plaid ? { plaid } : {}),
+    ...(plaidWebhookUrl ? { webhookUrl: plaidWebhookUrl } : {}),
     preparePersistence: async (item, context) => {
       const accounts = await getPlaid().getAccounts(item.accessToken);
       await requireFinanceExecution(db, context, now());
@@ -4675,6 +4682,7 @@ export function createFinanceService({
     ...(log ? { log } : {}),
     now,
     ...(plaid ? { plaid } : {}),
+    ...(plaidWebhookUrl ? { webhookUrl: plaidWebhookUrl } : {}),
     prepareTransaction: prepareProviderTransaction,
     resolveProjectionLookups: resolveProviderProjectionLookups,
     resolveScopeAccountId: maintenanceScopeAccountId,
@@ -5860,11 +5868,13 @@ export function createFinanceService({
         : db.transaction(read, { isolationLevel: "repeatable read", accessMode: "read only" });
     },
     async getForecast(userId: string): Promise<FinanceForecast> {
-      const { asOf, split, forecast, horizon, left } = await this.getSafeToSpendBasis(userId);
+      const { asOf, split, forecast, horizon, left, unreconciledAccounts } =
+        await this.getSafeToSpendBasis(userId);
       return {
         asOf: asOf.toISOString(),
         untilDate: horizon,
         ...(left.verdict.state === "unknown" ? { unavailableReason: left.verdict.reason } : {}),
+        ...(unreconciledAccounts.length ? { unreconciledAccounts } : {}),
         lowestProjectedBalance: forecast ? forecast.lowestBalance / 100 : null,
         lowestProjectedDate: forecast?.lowestDate ?? null,
         projectedBalanceAtNextPayday:
@@ -5940,6 +5950,7 @@ export function createFinanceService({
         products: ["transactions"],
         // Plaid requires a return address for bank OAuth in a native iOS app, in update mode too.
         ...(client === "ios" && plaidIosRedirectUri ? { redirectUri: plaidIosRedirectUri } : {}),
+        ...(plaidWebhookUrl ? { webhook: plaidWebhookUrl } : {}),
         transactions: { daysRequested: 730 },
         userId,
       });
@@ -6301,6 +6312,14 @@ export function createFinanceService({
       }
       await onProgress?.();
       return providerItemSync.syncDueItemsForUser(userId, scope, context, onProgress);
+    },
+    /** Verified Plaid webhook: mark the Item due. The webhook itself never syncs or writes. */
+    requestPlaidWebhookSync(providerItemId: string) {
+      return providerItemSync.requestSyncForProviderItem(providerItemId);
+    },
+    /** Finances opened: ask the scheduler for a sync of stale Items, never the paid refresh. */
+    requestFinanceSyncOnOpen(userId: string) {
+      return providerItemSync.requestSyncForUser(userId);
     },
     async syncDuePlaidAccounts(): Promise<FinanceSyncBatchResult> {
       await accountHandoff.expireAbandoned();
@@ -10280,8 +10299,20 @@ export function createFinanceService({
             );
           const synchronizedAccounts = await serializeFinanceAccountRows(tx, accounts, now());
           const cutoff = now().getTime() - 24 * 60 * 60 * 1000;
+          const balanceReconciliation = await readFinanceBalanceReconciliation(
+            tx,
+            userId,
+            await planningDate(userId, tx),
+            accounts.filter((account) => account.includeInPlanning),
+          );
+          const forecasts = await tx
+            .select({ outcome: financeForecastPredictions.outcome })
+            .from(financeForecastPredictions)
+            .where(eq(financeForecastPredictions.userId, userId));
           return {
             asOf: now().toISOString(),
+            balanceReconciliation,
+            forecastAccuracy: financeForecastScorecard(forecasts.map((row) => row.outcome)),
             balanceOnlyAccounts: accounts.filter(
               (account) => !transactions.some((item) => item.accountId === account.id),
             ).length,
@@ -10307,7 +10338,10 @@ export function createFinanceService({
       );
       return {
         ...health,
-        repairSuggestions: await ledgerDiagnostics.repairSuggestions(userId),
+        repairSuggestions: await ledgerDiagnostics.repairSuggestions(
+          userId,
+          health.balanceReconciliation,
+        ),
       };
     },
     async setTransactionBreakdown(

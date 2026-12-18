@@ -8,6 +8,12 @@
 
 ## M1 · Complete Mail triage
 
+**Mail and messaging owns historical sync and account capabilities.** This slice uses the existing account grant, mailbox roles and fenced sync transaction. [Mail setup](../../../packages/domain/src/mail.ts) reports available, reconnect, unavailable or local actions. A drained listing means traversed. Independent inventory and byte comparisons remain open.
+
+**Replay evidence.** The original windows missed Gmail invoice 101 and IMAP invoice 26. Both now survive an interrupted read. The [Gmail](../../../packages/connectors/src/google.test.ts) and [iCloud and IMAP](../../../packages/connectors/src/icloud.test.ts) suites passed 122 tests after the fixes, including a live burst during paging, an upgraded mailbox and a reply after discarded mail. Run both files with Vitest and one worker. [Database projection](../../../apps/api/src/connector-service.integration.test.ts), independent review and candidate verification are pending.
+
+**Release and recovery.** No schema migration is needed. Deploy compatible sync readers together. Mail and messaging will verify live reconnect, push, truthful coverage and one new delivery during backfill on the released build. Compare provider inventory with scoped reads and export before claiming completeness. On a stalled checkpoint or replayed action, pause affected sync workers, preserve the projection and cursor, and resume with a [compatible reader](../../engineering/connector-reliability.md). Older readers cannot safely consume the new checkpoints.
+
 - [ ] Fetch an invoice beyond the initial 100 Gmail threads and another beyond the latest 25 IMAP or iCloud messages per folder. Interrupt backfill, reconnect and resume. Reconcile IDs and attachment bytes through search, scoped reads, follow-ups and export. Mark gaps until coverage is proven.
 - [ ] Verify live Fastmail and Yahoo sync, reconnect and production Mail push. Prioritize Gmail, iCloud and generic IMAP. Outlook and Microsoft Entra registration are deferred and excluded from release acceptance.
 - [ ] Run [I6–I8](05-personal-intelligence.md#i6--trace-every-action) across two accounts including Sent, archived, spam and unlabelled messages. Compare provider message IDs, original headers, bodies and attachment bytes with the export and scoped agent reads. Count a message with two labels once. Detect a skipped page and a request incorrectly filed as a receipt, then trace the rule and reverse the filing without resending anything.

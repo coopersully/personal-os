@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 import { ApiClientError } from "@personal-os/api-client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createAppQueryClient } from "../../lib/query-client.js";
 import { SettingsFeedbackContext } from "../../lib/settings-feedback";
 
-vi.mock("sonner", () => ({ toast: { error: vi.fn(), dismiss: vi.fn(), success: vi.fn() } }));
+vi.mock("sonner", () => ({
+  toast: { loading: vi.fn(), error: vi.fn(), dismiss: vi.fn(), success: vi.fn() },
+}));
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(), desktop: true }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 vi.mock("./bridge.js", () => ({ isDesktop: () => mocks.desktop }));
@@ -28,6 +30,8 @@ function mount(
 }
 beforeEach(() => {
   vi.mocked(toast.error).mockClear();
+  vi.mocked(toast.loading).mockClear();
+  vi.mocked(toast.success).mockClear();
   mocks.desktop = true;
   status = {
     installedVersion: "0.1.0",
@@ -47,6 +51,15 @@ beforeEach(() => {
 afterEach(cleanup);
 function restartCalls() {
   return mocks.invoke.mock.calls.filter(([command]) => command === "desktop_update_restart");
+}
+function expectRestartToast(message: string, outcome: "error" | "success" = "error") {
+  expect(toast.loading).toHaveBeenCalledExactlyOnceWith("Preparing to restart…", {
+    id: expect.any(String),
+  });
+  const id = vi.mocked(toast.loading).mock.calls[0]?.[1]?.id;
+  expect(toast[outcome]).toHaveBeenCalledExactlyOnceWith(message, expect.objectContaining({ id }));
+  expect(screen.queryByText(message)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Preparing to restart|Installing update/)).not.toBeInTheDocument();
 }
 it("never mounts interactive content before startup resolves; escape opens safely", async () => {
   mount(
@@ -98,6 +111,51 @@ it("shows progress and requires confirmation before restart", async () => {
     expect(restartCalls()).toEqual([["desktop_update_restart", { expectedVersion: "0.2.0" }]]),
   );
 });
+it("reads local status and restarts offline without replaying confirmation on reconnect", async () => {
+  const client = new QueryClient();
+  const online = onlineManager.isOnline();
+  status = { ...status, phase: "ready", availableVersion: "0.2.0", startupBlocking: false };
+  onlineManager.setOnline(false);
+  try {
+    const view = mount(<DesktopUpdates />, client);
+    fireEvent.click(await screen.findByRole("button", { name: "Restart to update" }));
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Restart to update" }),
+    );
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expectRestartToast("Restart requested.", "success");
+    expect(restartCalls()).toHaveLength(1);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    view.unmount();
+    onlineManager.setOnline(true);
+    await client.resumePausedMutations();
+    expect(restartCalls()).toHaveLength(1);
+  } finally {
+    onlineManager.setOnline(online);
+    client.clear();
+  }
+});
+it("announces a missing ready version on Downloads without the settings provider", async () => {
+  const client = new QueryClient();
+  status = { ...status, phase: "ready", availableVersion: null, startupBlocking: false };
+  render(
+    <QueryClientProvider client={client}>
+      <DesktopUpdates />
+    </QueryClientProvider>,
+  );
+  await waitFor(() => expect(toast.error).toHaveBeenCalled());
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["desktop-update-status"] });
+  });
+  expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+    "Couldn’t read desktop update status.",
+    expect.objectContaining({ action: expect.anything() }),
+  );
+  expect(screen.queryByRole("button", { name: "Restart to update" })).not.toBeInTheDocument();
+  expect(
+    screen.queryByText(/Couldn’t read desktop update status|ready to install/),
+  ).not.toBeInTheDocument();
+});
 it.each(["replaced", "unreadable", "missing", "blank", "no longer ready"])(
   "withdraws restart confirmation when the update is %s",
   async (change) => {
@@ -137,11 +195,11 @@ it.each(["replaced", "missing", "unreadable", "no longer ready", "native mismatc
     if (change === "replaced") status.availableVersion = "0.3.0";
     else if (change === "missing") status.availableVersion = null;
     else if (change === "no longer ready") status.phase = "checking";
-    else if (change === "unreadable") mocks.invoke.mockRejectedValueOnce(new Error("unavailable"));
+    else if (change === "unreadable") mocks.invoke.mockRejectedValue(new Error("unavailable"));
     else mocks.invoke.mockResolvedValueOnce({ ...status }).mockRejectedValueOnce("stale_update");
     fireEvent.click(within(dialog).getByRole("button", { name: "Restart to update" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(toast.error).toHaveBeenCalled();
+    expectRestartToast("Restart canceled. Check the latest update before restarting.");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByText(/stale_update|unavailable/)).not.toBeInTheDocument();
     if (change === "native mismatch") {
@@ -207,6 +265,7 @@ it("keeps restart confirmation open and reports a ritual restart refusal", async
     within(screen.getByRole("dialog")).getByRole("button", { name: "Restart to update" }),
   );
   await waitFor(() => expect(toast.error).toHaveBeenCalled());
+  expectRestartToast("Finish or snooze the ritual before restarting.");
   expect(
     screen.queryByText("Finish or snooze the ritual before restarting"),
   ).not.toBeInTheDocument();
@@ -306,23 +365,32 @@ it("renders no update controls outside the desktop app", () => {
   expect(container).toBeEmptyDOMElement();
   expect(mocks.invoke).not.toHaveBeenCalled();
 });
-it("keeps the restart confirmation open while installation is pending", async () => {
-  status = { ...status, phase: "ready", availableVersion: "0.2.0", startupBlocking: false };
-  mocks.invoke.mockImplementation(async (command: string) => {
-    if (command === "desktop_update_status") return { ...status };
-    if (command === "desktop_update_restart") return new Promise(() => {});
-  });
-  mount(<DesktopUpdates />);
-  fireEvent.click(await screen.findByRole("button", { name: "Restart to update" }));
-  const dialog = screen.getByRole("dialog");
-  fireEvent.click(within(dialog).getByRole("button", { name: "Restart to update" }));
-  const installing = await within(dialog).findByRole("button", { name: "Installing update" });
-  expect(installing).toBeDisabled();
-  expect(within(dialog).getByRole("button", { name: "Not now" })).toBeDisabled();
-  fireEvent.keyDown(dialog, { key: "Escape" });
-  fireEvent.pointerDown(document.body);
-  expect(screen.getByRole("dialog")).toBeInTheDocument();
-});
+it.each(["desktop_update_status", "desktop_update_restart"])(
+  "keeps the confirmation open with only Sonner progress while waiting on %s",
+  async (pending) => {
+    status = { ...status, phase: "ready", availableVersion: "0.2.0", startupBlocking: false };
+    mount(<DesktopUpdates />);
+    fireEvent.click(await screen.findByRole("button", { name: "Restart to update" }));
+    mocks.invoke.mockImplementation(async (command: string) => {
+      if (command === pending) return new Promise(() => {});
+      return { ...status };
+    });
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Restart to update" }));
+    await waitFor(() =>
+      expect(within(dialog).getByRole("button", { name: "Restart to update" })).toBeDisabled(),
+    );
+    expect(toast.loading).toHaveBeenCalledExactlyOnceWith("Preparing to restart…", {
+      id: expect.any(String),
+    });
+    expect(screen.queryByText(/Preparing to restart|Installing update/)).not.toBeInTheDocument();
+    expect(restartCalls()).toHaveLength(pending === "desktop_update_status" ? 0 : 1);
+    expect(within(dialog).getByRole("button", { name: "Not now" })).toBeDisabled();
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    fireEvent.pointerDown(document.body);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  },
+);
 it("dismisses the idle restart confirmation with Escape", async () => {
   status = { ...status, phase: "ready", availableVersion: "0.2.0", startupBlocking: false };
   mount(<DesktopUpdates />);

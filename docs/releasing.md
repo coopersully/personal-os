@@ -155,8 +155,10 @@ After opening, native state retains verified downloaded bytes; Settings can offe
 work. The app reads the ready version again on confirmation. Under the session
 lock, the native installer checks that both the ready status and the staged
 update match that version before consuming the bytes. A missing, changed,
-unreadable or no longer ready version withdraws confirmation. An active ritual
-blocks restart. Background checks on reopen are throttled to six hours;
+unreadable or no longer ready version withdraws confirmation. Status reads and
+restart use local commands even when offline, so reconnecting cannot replay a
+restart. One toast reports the request and its outcome. An active ritual blocks
+restart. Background checks on reopen are throttled to six hours;
 manual checks bypass the throttle but share the same operation lock. Checks never
 send account credentials. Failed checks open the current app; no failed check is
 reported as up to date. A fresh launch may download again after process exit.

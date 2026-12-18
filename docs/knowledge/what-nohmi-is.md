@@ -95,7 +95,8 @@ Design research essays behind these rules are in
 
 - Not a dashboard you check. It is quiet until something needs you.
 - Not a manual budgeting app. Finance data comes only from synced accounts. Typing is for fixes
-  (Dec 5).
+  (Dec 5). This supersedes the manual accounts and CSV/OFX imports still described in
+  `docs/product/master-design.md` and `docs/product/finance-workspace-plan.md`.
 - Not a model. It never trains on your data and has no model of its own.
 - Not a place where agents act behind your back. Every agent change has Undo, and anything that
   reaches other people asks first.

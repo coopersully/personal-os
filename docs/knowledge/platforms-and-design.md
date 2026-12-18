@@ -32,7 +32,9 @@ new native build (blur, gradient and masked-view packages).
 - One shared iPhone widget target for every workspace, added with `@bacons/apple-targets`; the iOS
   project stays Expo-generated. App Group and keychain sharing hand the session to widgets.
 - Lock screen shows the last cached glance until unlock. Siri phrases are registered inside the app.
-- Apple allows 10 spoken App Shortcuts per app: Today 3, the other workspaces 2 each.
+- Apple allows 10 spoken App Shortcuts per app. The planned split (Today 3, the other four
+  workspaces 2 each) adds up to 11, so the allocation is unresolved; see
+  [open questions](open-questions.md).
 - Deep-link scheme `personal-os://` on iPhone, `nohmi://` on Mac.
 - Per-workspace plans are on each workspace page.
 

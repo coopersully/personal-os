@@ -144,8 +144,7 @@ he never answered are in [open questions](open-questions.md), not here.
 - Dec 15: never wait on Cooper for consolidation or Expo conversion PRs.
 - Dec 15: MCP tools must be as good as the UI and never show less.
 - Dec 16: confirmed category answers for the transactions blocking Finance upkeep.
-- Dec 17: approved the transfer groups; recurring small savings withdrawals are auto-invest.
-  Categories said out loud are recorded as decisions.
+- Dec 17: approved the transfer groups. Categories said out loud are recorded as decisions.
 - Dec 17: check stale branches for useful work before asking to drop them.
 - Dec 17: agents should be able to do everything. Do not ask for approval again. Run workstreams in
   parallel and merge them.

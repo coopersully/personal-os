@@ -56,10 +56,14 @@ and `docs/engineering/` wins where this page is less precise.
   production host.
 - Coverage floors: 95% statements, functions and lines; 94% branches. Cooper (Dec 15): keep the
   minimum high and write tests to close gaps.
-- Browser acceptance runs on main after merge; a PR runs it with the `ci:full` label and a push.
+- Browser acceptance runs on main for changes whose CI scope includes it. Focused web feature
+  changes merged to main skip it; the daily full run covers both browser matrices later. See
+  [delivery verification](../engineering/delivery-verification.md#main-and-background-checks).
+  A PR runs it only with the `ci:full` label and a push after labeling.
 - Mark a PR ready before pushing, or the push runs as draft (fast lane only).
-- Re-running only failed jobs breaks the coverage merge and the metadata receipt; push a real
-  catch-up commit instead. Never an empty commit.
+- For failed source CI, rerun the whole source workflow or push a real catch-up commit; do not
+  rerun only the failed source jobs. For a failed metadata gate that cleared on the same commit,
+  rerun it with `gh run rerun <metadata-run-id> --failed`. Never an empty commit.
 - Deploys ship only the newest main commit with green push CI (about 45 minutes after a merge).
 - Lessons from the Dec 18 red-main chain are in
   [docs/issues/dependabot-december-batch.md](../issues/dependabot-december-batch.md) and the CI

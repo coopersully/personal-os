@@ -25,8 +25,12 @@ surfaced only for what truly needs him, so each item says whether it needs him.
 - Finances defaults built but not confirmed (see [Finances](workspaces/finances.md)).
 - Mail learning thresholds built but not confirmed (see [Mail](workspaces/mail.md)).
 - Today stale limits assumed: Mail 2 hours, Calendar 6 hours, Finances 36 hours.
-- Upkeep: edits on top vs a copy; a per-workspace autonomy level vs the global review bypass;
-  Finance's default level; whether "your steps" run at Watch level.
+- Upkeep: a per-workspace autonomy level vs the global review bypass; Finance's default level;
+  whether "your steps" run at Watch level. (Edits on top of the subscribed version is settled in
+  the [glossary](../product/glossary.md).)
+- App Shortcuts: Apple allows 10 spoken App Shortcuts per app, but the plan adds up to 11 (Today 3,
+  four workspaces 2 each). Mail, Today and Calendar already register 7, so Tasks and Finances
+  cannot both add 2. Which phrases to cut or merge is open.
 - Who in the beta may edit automations.
 - Fonts: `shared.md` said Geist and DM Mono, the older master plan said Plus Jakarta Sans and DM
   Mono, and the cohesion audit said the system font on native. The brand kit is the tiebreaker.
@@ -36,6 +40,9 @@ surfaced only for what truly needs him, so each item says whether it needs him.
 - `docs/product/master-design.md` sections 6.6 (Tasks) and 6.9 (texting) predate the Dec 13 and 14
   decisions.
 - `docs/product/tasks-workspace-charter.md` predates the four-view design.
+- `docs/product/master-design.md` and `docs/product/finance-workspace-plan.md` still describe
+  manual accounts and CSV/OFX imports; the Dec 5 decision (finance data only from synced accounts,
+  typing only for fixes) supersedes them.
 - `docs/product/master-plan.md` is the July to September requirements plan; Cooper's draft PR 635
   consolidates it into six delivery epics.
 - The redesign rules (`shared.md`, `desktop/spec.md`, `iphone/spec.md`) are not on main, yet the

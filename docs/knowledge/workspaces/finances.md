@@ -68,7 +68,6 @@ Canonical engineering docs: [finance-workspace-plan.md](../../product/finance-wo
 - Dec 14: transfer pairing must understand wording: moving between vaults differs from a
   withdrawal, ATM, debit purchase or fee. Make it automatic in upkeep.
 - Dec 17: categories said out loud in chat are recorded as decisions without per-call approval.
-  Recurring small savings withdrawals that are auto-invest are filed as Investments.
 - Dec 17: agents must be able to execute everything, including transfer pairing.
 
 ## Defaults built but not confirmed by Cooper

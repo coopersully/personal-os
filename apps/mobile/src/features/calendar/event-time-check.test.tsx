@@ -10,7 +10,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createMobileQueryClient } from "../tasks/data";
 import { TimeCheck, useEditorTimeCheck } from "./event-conflicts";
 
@@ -24,6 +24,8 @@ vi.mock("@tanstack/react-query", async () => {
 });
 const h = vi.hoisted(() => ({
   check: vi.fn(),
+  sourceError: false,
+  sourceRefresh: vi.fn(),
   owner: "owner-a",
   selected: true,
   rows: [] as Record<string, unknown>[],
@@ -35,8 +37,9 @@ vi.mock("./data", () => ({
   useCalendarScope: () => ({ api: { checkCalendarTime: h.check }, owner: h.owner, epoch: 1 }),
   useCalendars: () => ({
     data: [{ id: "work", isSelected: h.selected }],
-    isError: false,
+    isError: h.sourceError,
     isFetching: false,
+    refetch: h.sourceRefresh,
   }),
   useEventsDuring: () => ({
     data: h.rows,
@@ -47,6 +50,8 @@ vi.mock("./data", () => ({
   }),
   useNow: () => new Date(),
 }));
+vi.mock("../auth/context", () => ({ useAuth: vi.fn() }));
+vi.mock("../auth/origin", () => ({ mobileApiOrigin: () => "https://nohmi.invalid" }));
 vi.mock("../notifications/events", () => ({ refreshDueAlerts: vi.fn() }));
 vi.mock("./ui", () => ({}));
 vi.mock("../../components/forms/form-rows", () => ({
@@ -78,6 +83,15 @@ vi.mock("../../components/action-toast", () => ({
     loading: h.loading,
   }),
 }));
+beforeEach(() => {
+  h.sourceError = false;
+  h.sourceRefresh
+    .mockReset()
+    .mockImplementation(async () => ({
+      isError: false,
+      data: [{ id: "work", isSelected: h.selected }],
+    }));
+});
 afterEach(() => {
   cleanup();
   onlineManager.setOnline(true);
@@ -184,9 +198,40 @@ it("reports an explicit failed retry with Sonner rather than inline action-resul
   );
   fireEvent.click(screen.getByRole("button", { name: "Check this time again" }));
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Availability is unconfirmed.", { id: "check-toast" }),
+    expect(h.error).toHaveBeenCalledWith("Couldn’t check this time.", { id: "check-toast" }),
   );
-  expect(screen.queryByText("Availability is unconfirmed.")).toBeNull();
+  expect(screen.queryByText("Couldn’t check this time.")).toBeNull();
   cleanup();
+  client.clear();
+});
+
+it("recovers failed sources before checking occupancy and rejects a changed selection", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const wrapper = ({ children }: PropsWithChildren) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  const span = { startsAt: "2026-12-09T17:00:00Z", endsAt: "2026-12-09T18:00:00Z" };
+  h.sourceError = true;
+  h.check.mockResolvedValue({ state: "free" });
+  const read = renderHook(() => useEditorTimeCheck(span, undefined, "UTC"), { wrapper });
+  h.sourceRefresh.mockResolvedValueOnce({
+    isError: true,
+    data: [{ id: "work", isSelected: true }],
+  });
+  await expect(read.result.current.retry()).rejects.toThrow("Sources changed or unavailable");
+  expect(h.check).not.toHaveBeenCalled();
+  await expect(read.result.current.retry()).resolves.toEqual({ state: "free" });
+  expect(h.sourceRefresh).toHaveBeenCalledTimes(2);
+  const deferred = Promise.withResolvers<{
+    isError: false;
+    data: { id: string; isSelected: boolean }[];
+  }>();
+  h.sourceRefresh.mockReturnValueOnce(deferred.promise);
+  const retry = read.result.current.retry();
+  h.selected = false;
+  read.rerender();
+  deferred.resolve({ isError: false, data: [{ id: "work", isSelected: false }] });
+  await expect(retry).rejects.toThrow("Sources changed or unavailable");
+  read.unmount();
   client.clear();
 });

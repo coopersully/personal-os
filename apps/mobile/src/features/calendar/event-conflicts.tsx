@@ -1,6 +1,6 @@
 import type { Calendar, CalendarEvent } from "@personal-os/domain";
-import { onlineManager, useQuery } from "@tanstack/react-query";
-import { useContext, useSyncExternalStore } from "react";
+import { onlineManager, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useContext, useRef, useSyncExternalStore } from "react";
 import { View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Action } from "../../components/forms/form-rows";
@@ -83,30 +83,47 @@ export function useEditorTimeCheck(
 ) {
   const { api, owner, epoch } = useCalendarScope();
   const calendars = useCalendars();
+  const cache = useQueryClient();
   const now = useNow(1000);
   const online = useSyncExternalStore(
     subscribeOnline,
     () => onlineManager.isOnline(),
     () => true,
   );
-  const sources = calendars.data?.map((calendar) => [
-    calendar.id,
-    calendar.isSelected,
-    calendar.lastSyncedAt,
-    calendar.source?.health?.state,
+  const keyFor = (records: typeof calendars.data) => [
+    "calendar",
+    owner,
+    epoch,
+    "editor-time-check",
+    span,
+    self?.id,
+    self?.updatedAt,
+    timeZone,
+    records?.map((calendar) => [
+      calendar.id,
+      calendar.isSelected,
+      calendar.lastSyncedAt,
+      calendar.source?.health?.state,
+    ]),
+  ];
+  const identity = JSON.stringify([
+    owner,
+    epoch,
+    span,
+    self?.id,
+    self?.updatedAt,
+    timeZone,
+    calendars.data?.map((calendar) => [calendar.id, calendar.isSelected]),
   ]);
+  const latest = useRef(identity);
+  latest.current = identity;
+  const load = ({ signal }: { signal: AbortSignal }) =>
+    api.checkCalendarTime(
+      { ...(span as NonNullable<typeof span>), ...(self && { excludeEventId: self.id }) },
+      signal,
+    );
   const read = useQuery({
-    queryKey: [
-      "calendar",
-      owner,
-      epoch,
-      "editor-time-check",
-      span,
-      self?.id,
-      self?.updatedAt,
-      timeZone,
-      sources,
-    ],
+    queryKey: keyFor(calendars.data),
     enabled:
       !!span &&
       !!owner &&
@@ -114,11 +131,7 @@ export function useEditorTimeCheck(
       online &&
       !calendars.isError &&
       !calendars.isFetching,
-    queryFn: ({ signal }) =>
-      api.checkCalendarTime(
-        { ...(span as NonNullable<typeof span>), ...(self && { excludeEventId: self.id }) },
-        signal,
-      ),
+    queryFn: load,
     retry: false,
     meta: { scopedReadFeedback: true },
     staleTime: 0,
@@ -140,17 +153,34 @@ export function useEditorTimeCheck(
     ...read,
     online,
     state,
-    canShowDetails: online && !calendars.isError && !calendars.isFetching,
-    selectedIds: new Set(
-      calendars.data?.filter((calendar) => calendar.isSelected).map((calendar) => calendar.id) ??
-        [],
-    ),
+    async retry() {
+      if (!onlineManager.isOnline() || !span) throw new Error("Availability is unconfirmed");
+      const requested = latest.current;
+      const confirmed = await calendars.refetch();
+      if (
+        confirmed.isError ||
+        !confirmed.data ||
+        latest.current !== requested ||
+        !onlineManager.isOnline()
+      )
+        throw new Error("Sources changed or unavailable");
+      const checked = await cache.fetchQuery({
+        queryKey: keyFor(confirmed.data),
+        queryFn: load,
+        staleTime: 0,
+        retry: false,
+        meta: { scopedReadFeedback: true },
+      });
+      if (latest.current !== requested || !onlineManager.isOnline())
+        throw new Error("Time check changed");
+      return checked;
+    },
   };
 }
 
 /**
- * Whether a proposed time is free, read before anything is saved. It reports what the shown
- * calendars hold for exactly the time on screen; `span` is null while the time is not valid.
+ * Coarse authorized occupancy for the proposed instant range, independent of shown calendars.
+ * Detailed conflict navigation stays in EventConflicts; invalid drafts have no span.
  */
 export function TimeCheck({
   span,
@@ -190,13 +220,9 @@ export function TimeCheck({
             const deadline = new Promise<never>((_, reject) => {
               timer = setTimeout(() => reject(new Error("Time check expired")), 15_000);
             });
-            void Promise.race([occupancy.refetch(), deadline])
+            void Promise.race([occupancy.retry(), deadline])
               .then((checked) => {
-                if (
-                  checked.isError ||
-                  !checked.data ||
-                  (checked.data.state !== "free" && checked.data.state !== "busy")
-                )
+                if (checked.state !== "free" && checked.state !== "busy")
                   actionToast("Availability is unconfirmed.").error({ id });
                 else actionToast("Time check finished").success({ id });
               })

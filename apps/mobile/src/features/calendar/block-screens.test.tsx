@@ -1053,6 +1053,7 @@ it("counts several overlaps, leaves out the event being edited, and retries a fa
   h.api.listEvents.mockRejectedValueOnce(offline()).mockResolvedValue([standup]);
   mount(<CalendarEventEditRoute />);
   const retry = await screen.findByRole("button", { name: "Check this time again" });
+  await waitFor(() => expect(h.api.checkCalendarTime).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(retry).toBeEnabled());
   fireEvent.click(retry);
   expect(await screen.findByText(free)).toBeVisible();

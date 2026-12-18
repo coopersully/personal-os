@@ -110,6 +110,7 @@ it("preserves per-record revisions and reports partial failure explicitly", asyn
   expect(result.failed).toEqual([
     {
       key: "reminder:r",
+      kind: "uncertain",
       message: expect.stringContaining("Couldn’t confirm whether we could complete this item"),
     },
   ]);
@@ -152,4 +153,23 @@ it("lets the session handle 401 and stops remaining writes", async () => {
     expired,
   );
   expect(transport.completeReminder).not.toHaveBeenCalled();
+});
+
+it("skips pending siblings once a Project write loses access", async () => {
+  const inProject = (id: string) =>
+    ({ ...task, record: { ...task.record, id, projectId: "trip" } }) as TaskWorkspaceItem;
+  const transport = {
+    completeTask: vi
+      .fn()
+      .mockRejectedValueOnce(
+        new ApiClientError({ status: 404, code: "not_found", message: "Missing" }),
+      ),
+  };
+  const result = await runWorkspaceBatch(
+    [inProject("a"), inProject("b"), task],
+    "complete",
+    transport as never,
+  );
+  expect(transport.completeTask.mock.calls.map(([id]) => id)).toEqual(["a", "t"]);
+  expect(result.unavailable).toEqual(["task:a", "task:b"]);
 });

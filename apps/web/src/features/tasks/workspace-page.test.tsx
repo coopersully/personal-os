@@ -302,6 +302,102 @@ it("removes a revoked shared row despite a failed refresh and keeps only repaira
   expect(screen.queryByText(/Private booking|Couldn’t complete/)).not.toBeInTheDocument();
 });
 
+it("quarantines unselected Project rows and details after a 404 even if refresh fails", async () => {
+  const projectTask = (id: string, title: string) => ({
+    ...task,
+    record: { ...task.record, id, title, projectId: "trip", notes: "Private itinerary" },
+  });
+  const denied = projectTask("a", "Private booking");
+  const sibling = projectTask("b", "Private transfer");
+  const other = projectTask("c", "Private luggage");
+  mocks.listTaskWorkspace
+    .mockResolvedValueOnce({ items: [denied, sibling, task], nextCursor: null, total: 3 })
+    .mockRejectedValue(new Error("Offline"));
+  mocks.completeTask
+    .mockRejectedValueOnce(
+      new ApiClientError({ status: 404, code: "not_found", message: "Missing" }),
+    )
+    .mockResolvedValueOnce(task.record);
+  const { browser, client } = setup();
+  const scope = { accountId: "user-a", origin: currentApiOrigin() };
+  const detail = ["tasks", "detail", scope, other.record.id];
+  client.setQueryData(detail, other.record);
+  await browser.click(await screen.findByRole("button", { name: "Select items" }));
+  await browser.click(screen.getByRole("checkbox", { name: "Select Private booking" }));
+  await browser.click(screen.getByRole("checkbox", { name: "Select Plan trip" }));
+  await browser.click(
+    within(screen.getByRole("group", { name: "Selected item actions" })).getByRole("button", {
+      name: "Complete",
+    }),
+  );
+  await screen.findByRole("button", { name: "Retry Tasks" });
+  expect(screen.queryAllByText(/Private/)).toHaveLength(0);
+  expect(client.getQueryData(detail)).toBeUndefined();
+  expect(screen.getByText("Plan trip")).toBeVisible();
+  expect(mocks.completeTask.mock.calls.map(([id]) => id)).toEqual(["a", "t"]);
+  expect(JSON.stringify(client.getQueriesData({ queryKey: ["tasks", "workspace"] }))).not.toContain(
+    "Private",
+  );
+});
+
+it("announces a redacted partial outcome if the view changed during the batch", async () => {
+  const info = vi.spyOn(toast, "info");
+  const loading = vi.spyOn(toast, "loading");
+  const first = Promise.withResolvers<void>();
+  mocks.completeTask.mockReturnValueOnce(first.promise);
+  mocks.completeReminder.mockRejectedValueOnce(
+    new ApiClientError({ status: 409, code: "conflict", message: "Call Sam" }),
+  );
+  const { browser } = setup();
+  await completeVisible(browser);
+  mocks.listTaskWorkspace.mockResolvedValue({ items: [task], total: 1, nextCursor: null });
+  await browser.click(screen.getByRole("button", { name: /^Tasks view:/ }));
+  await browser.click(screen.getByRole("menuitemradio", { name: "Today" }));
+  await screen.findByRole("button", { name: "Tasks view: Today" });
+  first.resolve();
+  await waitFor(() =>
+    expect(info).toHaveBeenCalledExactlyOnceWith("1 updated, 1 not changed.", {
+      id: loading.mock.calls[0]?.[1]?.id,
+    }),
+  );
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Call Sam/)).not.toBeInTheDocument();
+  expect(mocks.completeReminder).toHaveBeenCalledOnce();
+  info.mockRestore();
+  loading.mockRestore();
+});
+
+it("checks the latest state after a lost response and failed refresh before allowing another write", async () => {
+  const done = {
+    ...task,
+    record: {
+      ...task.record,
+      lifecycle: "completed",
+      completedAt: "2026-09-03T00:00:00Z",
+      revision: 3,
+    },
+  };
+  mocks.listTaskWorkspace
+    .mockResolvedValueOnce({ items: [task, reminder], total: 2, nextCursor: null })
+    .mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValue({ items: [done], total: 1, nextCursor: null });
+  mocks.completeTask.mockRejectedValueOnce(new Error("Response lost"));
+  mocks.completeReminder.mockResolvedValueOnce(reminder.record);
+  const { browser } = setup();
+  await completeVisible(browser);
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText("1 updated, 1 unconfirmed")).toBeVisible();
+  expect(within(dialog).queryByText(/not changed/)).not.toBeInTheDocument();
+  await browser.click(within(dialog).getByRole("button", { name: "Return to tasks" }));
+  expect(screen.queryByText("Plan trip")).not.toBeInTheDocument();
+  await browser.click(await screen.findByRole("button", { name: "Retry Tasks" }));
+  await screen.findByText("Plan trip");
+  await browser.click(screen.getByRole("button", { name: "Done selecting" }));
+  expect(screen.getByRole("checkbox", { name: "Reopen Plan trip" })).toBeChecked();
+  expect(mocks.completeTask).toHaveBeenCalledExactlyOnceWith("t", { expectedRevision: 2 });
+  expect(mocks.completeReminder).toHaveBeenCalledOnce();
+});
+
 it("announces the whole batch through one Sonner lifecycle without inline results", async () => {
   const loading = vi.spyOn(toast, "loading");
   const success = vi.spyOn(toast, "success");
@@ -383,7 +479,7 @@ it("shows exact partial batch failures and never labels them all successful", as
   mocks.completeReminder.mockRejectedValue(new Error("Changed elsewhere"));
   const { browser, client } = setup();
   await completeVisible(browser);
-  expect(await screen.findByText("1 updated, 1 not changed")).toBeInTheDocument();
+  expect(await screen.findByText("1 updated, 1 unconfirmed")).toBeInTheDocument();
   expect(screen.getByText(/Call Sam: Couldn’t confirm/)).toBeInTheDocument();
   mocks.listTaskWorkspace.mockResolvedValue({ items: [], total: 0, nextCursor: null });
   mocks.getMe.mockResolvedValueOnce({ id: "user-b" });

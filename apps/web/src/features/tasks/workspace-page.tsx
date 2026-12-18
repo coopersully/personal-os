@@ -5,7 +5,7 @@ import {
 } from "@personal-os/client-features/tasks";
 import type { Reminder, Task, TaskWorkspaceItem } from "@personal-os/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useDesktopFilters } from "@/components/data-view-controls";
 import { ListChecksIcon } from "@/components/icons";
@@ -40,10 +40,12 @@ import { useDiscardReplacedTaskScope, useTaskQueryScope } from "./task-query";
 import { TaskStack, TaskStackItem } from "./task-stack";
 import {
   availableActions,
+  type BatchResult,
   type BatchTarget,
+  batchSummary,
   batchTarget,
   itemKey,
-  removeUnavailableItem,
+  quarantineWorkspaceItems,
   runWorkspaceBatch,
   type WorkspaceAction,
   workspaceActionLabels,
@@ -157,6 +159,14 @@ function ScopedWorkspace({
   }, [global, list, lists.isSuccess, navigate, routeParams, project, projects.isSuccess]);
   const bubbles = useDesktopFilters();
   const queryIdentity = JSON.stringify([query, multi]);
+  // A mutation can outlive the view that started it. Only that view may show item details.
+  const visibleQuery = useRef<string | null>(queryIdentity);
+  useLayoutEffect(() => {
+    visibleQuery.current = queryIdentity;
+    return () => {
+      visibleQuery.current = null;
+    };
+  }, [queryIdentity]);
   // Container metadata enriches rows; it must not block independently readable scopes.
   // Only Inbox needs a list lookup to avoid accidentally requesting the global queue.
   const canReadItems = Boolean(global || query.listId || query.projectId);
@@ -191,9 +201,7 @@ function ScopedWorkspace({
   const selectedItems = items.filter((item) => selectedKeys.includes(itemKey(item)));
   const [confirmation, setConfirmation] = useState<BatchTarget[] | null>(null);
   const [preview, setPreview] = useState<TaskWorkspaceItem | null>(null);
-  const [result, setResult] = useState<
-    (Awaited<ReturnType<typeof runWorkspaceBatch>> & { query: string }) | null
-  >(null);
+  const [result, setResult] = useState<(BatchResult & { query: string }) | null>(null);
   const current = () => sameTaskQueryScope(scope, currentScope());
   const batch = useFeedbackMutation({
     feedback: {
@@ -212,12 +220,12 @@ function ScopedWorkspace({
     }) =>
       runWorkspaceBatch(items, action, api, {
         current,
-        unavailable: (item) => {
-          removeUnavailableItem(queryClient, scope, item);
-          setPreview((old) => (old && itemKey(old) === itemKey(item) ? null : old));
+        quarantine: (item, reason) => {
+          const { keys, matches } = quarantineWorkspaceItems(queryClient, scope, item, reason);
+          setPreview((old) => (old && matches(old) ? null : old));
           setSelection((old) => ({
             ...old,
-            keys: old.keys.filter((key) => key !== itemKey(item)),
+            keys: old.keys.filter((key) => !keys.has(key)),
           }));
         },
       }),
@@ -232,17 +240,16 @@ function ScopedWorkspace({
             }
           : old,
       );
-      if (outcome.failed.length) setResult({ ...outcome, query });
       await invalidateMaterial(queryClient);
+      if (current() && outcome.failed.length && visibleQuery.current === query)
+        setResult({ ...outcome, query });
     },
-    resultFeedback: ({ succeeded, failed, unavailable }) => {
-      // The review dialog owns actionable failures. End its pending toast without duplicating it.
-      if (!current() || failed.length) return;
-      if (unavailable.length)
-        return {
-          resolved: false,
-          message: `${succeeded.length} updated, ${unavailable.length} unavailable.`,
-        };
+    resultFeedback: (outcome, { query }) => {
+      const { succeeded, failed, unavailable } = outcome;
+      // Only dismiss the pending toast when the original view can take over recovery.
+      if (!current() || (failed.length && visibleQuery.current === query)) return;
+      if (failed.length || unavailable.length)
+        return { resolved: false, message: `${batchSummary(outcome)}.` };
       return {
         resolved: true,
         message: `${succeeded.length === 1 ? "Item" : `${succeeded.length} items`} updated.`,
@@ -487,8 +494,12 @@ function ScopedWorkspace({
         ) : null}
         <RecoveryRequest
           open={result?.query === queryIdentity}
-          title={`${result?.succeeded.length ?? 0} updated, ${result?.failed.length ?? 0} not changed${result?.unavailable.length ? `, ${result.unavailable.length} unavailable` : ""}`}
-          description="Review the affected items before retrying. Successful changes will not be repeated."
+          title={result ? batchSummary(result) : "Review changes"}
+          description={
+            result?.failed.some(({ kind }) => kind === "uncertain")
+              ? "Some changes may have gone through. Check the latest state before trying again. Unconfirmed items stay hidden until refreshed."
+              : "Review the affected items before retrying. Successful changes will not be repeated."
+          }
           actions={<Button onClick={() => setResult(null)}>Return to tasks</Button>}
         >
           <ul className="grid max-h-64 gap-2 overflow-y-auto text-sm">

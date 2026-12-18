@@ -26,6 +26,7 @@ import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
+import { leaveTo } from "../../navigation/leave-to";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { confirmChoice } from "../finances/goal-confirm";
@@ -237,14 +238,14 @@ export function RitualTemplateEditor({ kind }: { kind: RitualTemplateKind }) {
       key={`${state.user?.id}:${kind}`}
       kind={kind}
       definition={definitions.data.rituals.find((d) => d.template === kind)}
-      close={() => router.back()}
+      close={() => leaveTo("/settings/rituals")}
       refresh={() => client.invalidateQueries({ queryKey: key })}
     />
   );
 }
 export function RitualHistoryScreen() {
   const { state } = useAuth();
-  return <RitualHistory key={state.user?.id} close={() => router.back()} />;
+  return <RitualHistory key={state.user?.id} close={() => leaveTo("/settings/rituals")} />;
 }
 function RitualEditor({
   kind,

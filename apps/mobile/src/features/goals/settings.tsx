@@ -19,6 +19,7 @@ import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
+import { leaveTo } from "../../navigation/leave-to";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { useSettingsRefresh } from "../settings/data";
@@ -174,7 +175,7 @@ export function GoalEditorScreen() {
       key={`${state.user?.id}:${kind}:${id}`}
       kind={kind}
       record={record}
-      close={() => router.back()}
+      close={() => leaveTo("/settings/goals")}
       refresh={() => client.invalidateQueries({ queryKey: key })}
     />
   );

@@ -63,7 +63,7 @@ vi.mock("@tanstack/react-query", () => ({
   useInfiniteQuery: () => ({}),
 }));
 vi.mock("expo-router", () => ({
-  router: { back: h.back, push: vi.fn() },
+  router: { back: h.back, push: vi.fn(), canGoBack: () => true },
   Stack: { Screen: () => null },
   useLocalSearchParams: () => h.params,
   usePreventRemove: () => () => {},

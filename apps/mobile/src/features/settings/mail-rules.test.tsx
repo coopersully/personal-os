@@ -71,7 +71,7 @@ vi.mock("react-native", () => ({
   View: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
 vi.mock("expo-router", () => ({
-  router: { push: (...args: unknown[]) => h.push(...args), back: h.back },
+  router: { push: (...args: unknown[]) => h.push(...args), back: h.back, canGoBack: () => true },
   Stack: { Screen: () => null },
   useLocalSearchParams: () => h.params,
 }));

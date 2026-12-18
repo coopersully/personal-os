@@ -234,7 +234,8 @@ it("opens a transaction over the ledger and returns to the same filtered ledger"
   mount();
   expect(screen.getByText(`transaction ${first}`)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Back to transactions" }));
-  expect(lastHref()).toBe("/finances/transactions?flow=out");
+  // Replacing the detail keeps browser Back from reopening it.
+  expect(h.navigate.mock.lastCall).toEqual(["/finances/transactions?flow=out", { replace: true }]);
 });
 
 it("sorts from the column headers and the posting state from its segments", async () => {

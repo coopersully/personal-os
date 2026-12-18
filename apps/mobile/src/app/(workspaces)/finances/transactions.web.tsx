@@ -24,7 +24,10 @@ export default function FinanceTransactionsRoute() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Back to transactions"
-          onPress={() => navigate(ledgerHref({ ...ledger, transactionId: undefined }))}
+          // Replace the detail entry, so browser Back does not reopen it.
+          onPress={() =>
+            navigate(ledgerHref({ ...ledger, transactionId: undefined }), { replace: true })
+          }
           style={{ padding: 12, minHeight: 44 }}
         >
           <Text style={{ color: theme.ink }}>Back to transactions</Text>

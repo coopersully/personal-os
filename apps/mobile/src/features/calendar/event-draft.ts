@@ -200,6 +200,7 @@ export function draftFromEvent(event: CalendarEvent, timeZone: string): EventDra
   const to = wallClock(new Date(event.endsAt), timeZone);
   return {
     ...shared,
+    automaticDurationMinutes: (Date.parse(event.endsAt) - Date.parse(event.startsAt)) / 60_000,
     startDate: from.date,
     startTime: from.time,
     endDate: to.date,

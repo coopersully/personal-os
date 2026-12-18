@@ -103,6 +103,7 @@ it("reads a timed event in the account timezone, wherever it was set", () => {
     draft({
       startDate: "2026-11-13",
       startTime: "23:00",
+      automaticDurationMinutes: 60,
       endDate: "2026-11-14",
       endTime: "00:00",
       location: "Room 4",
@@ -491,3 +492,36 @@ it("retains automatic duration through a skipped hour and its correction", () =>
     "2026-03-08T09:00:00.000Z",
   );
 });
+
+it.each([
+  [
+    "2026-11-01T06:15:00.000Z",
+    "2026-11-01T06:45:00.000Z",
+    "2026-11-01T05:15:00.000Z",
+    "2026-11-01T05:45:00.000Z",
+  ],
+  [
+    "2026-11-01T05:15:00.000Z",
+    "2026-11-01T05:45:00.000Z",
+    "2026-11-01T06:15:00.000Z",
+    "2026-11-01T06:45:00.000Z",
+  ],
+])(
+  "preserves saved duration when switching existing occurrence %s",
+  (startsAt, endsAt, selectedStart, selectedEnd) => {
+    const opened = draftFromEvent(event({ startsAt, endsAt }), zone);
+    expect(opened.automaticDurationMinutes).toBe(30);
+    const moved = withOccurrence(opened, "start", selectedStart, zone);
+    expect(eventTimes(moved, "local", zone)).toMatchObject({
+      startsAt: selectedStart,
+      endsAt: selectedEnd,
+    });
+    expect(eventTimes(withOccurrence(moved, "start", startsAt, zone), "local", zone)).toMatchObject(
+      { startsAt, endsAt },
+    );
+    const explicit = withEnd(opened, { endTime: "02:30" });
+    expect(
+      eventTimes(withOccurrence(explicit, "start", selectedStart, zone), "local", zone).endsAt,
+    ).toBe("2026-11-01T07:30:00.000Z");
+  },
+);

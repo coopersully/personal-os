@@ -714,3 +714,25 @@ it("records the first breach before a later low, keeping all debit events first"
     ],
   });
 });
+
+it.each([
+  ["included", 300],
+  ["not_included", 500],
+] as const)("never funds bills from an unsettled credit (%s)", (reflection, low) => {
+  const input = fixture();
+  input.occurrences = [first(input.occurrences)];
+  input.actualMovements = [
+    actual({
+      postingStatus: "pending",
+      direction: "incoming",
+      classification: "external_income",
+      balanceReflection: reflection,
+    }),
+  ];
+  expect(projectPaydayCycle(input)).toMatchObject({
+    status: "estimated",
+    lowestIntradayBalance: { amountMinorUnits: low },
+    endingBalanceMinorUnits: low + 1000,
+    evidence: { actualMovements: [{ postingStatus: "pending", balanceReflection: reflection }] },
+  });
+});

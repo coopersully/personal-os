@@ -6,7 +6,7 @@ import {
   financeTransactions,
   users,
 } from "@personal-os/database";
-import { financeOwnedBalanceCents } from "@personal-os/domain";
+import { financeOwnedBalanceCents, pendingCashReserve } from "@personal-os/domain";
 import { and, eq, gte, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { ownerPostingDay } from "./posting-day.js";
 import { movementDirection, replacedPendingTransactionIds } from "./recognition.js";
@@ -110,8 +110,13 @@ export function balanceReservation(
   return {
     direction,
     reservation: {
-      cents:
-        row.pending && (direction === "expense") !== (ref.reflection === "included") ? owned : 0,
+      cents: row.pending
+        ? pendingCashReserve(
+            owned,
+            direction === "expense" ? "outgoing" : "incoming",
+            ref.reflection,
+          )
+        : 0,
       basisId: active.id,
       reflection: ref.reflection,
     },

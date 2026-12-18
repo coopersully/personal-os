@@ -191,6 +191,16 @@ function signed(record: MovementIdentity, amount: number): number {
   return record.direction === "incoming" ? amount : -amount;
 }
 
+/** Only an excluded debit or an included, unsettled credit reduces usable cash.
+ * The caller establishes that the bank's reflection belongs to the current balance. */
+export function pendingCashReserve(
+  amountMinorUnits: number,
+  direction: "incoming" | "outgoing",
+  reflection: "included" | "not_included",
+) {
+  return (direction === "outgoing") !== (reflection === "included") ? amountMinorUnits : 0;
+}
+
 /** Bounded debit-first and end-of-day estimates. Never returns affordability or safe-to-spend authority. */
 export function projectPaydayCycle(input: PaydayProjectionInput): PaydayProjection {
   const reasons: { code: PaydayUnavailableReason; evidenceId: string | null }[] = [];
@@ -424,12 +434,20 @@ export function projectPaydayCycle(input: PaydayProjectionInput): PaydayProjecti
       });
   }
   for (const movement of input.actualMovements) {
-    if (scope.has(movement.accountId) && movement.balanceReflection === "not_included")
+    if (!scope.has(movement.accountId) || movement.balanceReflection === "unknown") continue;
+    const amount = movement.amountMinorUnits as number;
+    const delta =
+      movement.postingStatus === "pending"
+        ? -pendingCashReserve(amount, movement.direction, movement.balanceReflection)
+        : movement.balanceReflection === "not_included"
+          ? signed(movement, amount)
+          : 0;
+    if (delta)
       append(movement.localDate as string, {
         kind: movement.postingStatus,
         id: movement.id,
         version: movement.version,
-        signedAmountMinorUnits: signed(movement, movement.amountMinorUnits as number),
+        signedAmountMinorUnits: delta,
       });
   }
   let balance = input.balances.reduce(
@@ -534,6 +552,9 @@ export function projectPaydayCycle(input: PaydayProjectionInput): PaydayProjecti
       "Expected movements, including the selected end-payday income, are estimates rather than actual receipts.",
       "Balances aggregate supplied scoped cash-account evidence; current and available bases are never inferred.",
       "When exact intraday lows are unknown, daily estimates apply debits before credits and show the closing balance separately.",
+      ...(input.actualMovements.some((row) => row.postingStatus === "pending")
+        ? ["Pending holds reserve cash only. Unsettled credits are excluded from available money."]
+        : []),
       "A protected-floor comparison is not affordability or safe-to-spend authority.",
     ],
     evidence: {

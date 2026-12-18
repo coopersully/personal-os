@@ -549,6 +549,46 @@ describe.sequential("Finances glance", () => {
       const account = await checking(person.id, { balance });
       await payday(person.id, account.id);
       const day = "2026-12-07";
+      const finance = createFinanceService({ db, now });
+      const [income] = await db
+        .select()
+        .from(financeIncomeStreams)
+        .where(eq(financeIncomeStreams.accountId, account.id));
+      await finance.confirmFinanceRecurringSchedule(
+        {
+          source: { kind: "income", id: required(income).id },
+          expectedSourceRevision: 1,
+          cadence: "biweekly",
+          accountId: account.id,
+          timezone: "America/New_York",
+          anchorLocalDate: "2026-12-11",
+          effectiveFrom: day,
+          amountBasis: "fixed",
+          amountCents: 200_000,
+          currencyCode: "USD",
+          semimonthlyDays: null,
+          supersedesId: null,
+          idempotencyKey: crypto.randomUUID(),
+        },
+        {
+          userId: person.id,
+          actorId: person.id,
+          actorType: "user",
+          canMutate: true,
+          canSelfApprove: false,
+          bypassEnabled: false,
+          requestId: crypto.randomUUID(),
+        },
+      );
+      const timeline = async () =>
+        (
+          await finance.getFinanceCashflowProjection(person.id, {
+            accountIds: [account.id],
+            from: day,
+            to: "2026-12-11",
+            selectedIncomeStreamId: required(income).id,
+          })
+        ).projection;
       const scope = { from: day, through: day, accountIds: [account.id] };
       await db.insert(financeTransactionCoverage).values({
         userId: person.id,
@@ -567,6 +607,7 @@ describe.sequential("Finances glance", () => {
         direction: "expense" as const,
         providerDirection: "expense" as const,
         merchant: "Pending",
+        category: "Groceries",
         transactionDate: day,
         currencyCode: "USD",
       };
@@ -616,6 +657,14 @@ describe.sequential("Finances glance", () => {
       expect(before.position.spendingCash?.cents).toBe(balance);
       expect(before.pendingReserve.cents).toBe(balance - 50_000);
       expect((await forecast()).left.verdict).toMatchObject({ amountCents: 50_000 });
+      expect(await timeline()).toMatchObject({
+        status: "estimated",
+        lowestIntradayBalance: { amountMinorUnits: 50_000 },
+        endingBalanceMinorUnits: 250_000,
+        evidence: {
+          actualMovements: [{ postingStatus: "pending", balanceReflection: reflection }],
+        },
+      });
       const replacement = {
         ...charge,
         amount: postedAmount,
@@ -637,6 +686,7 @@ describe.sequential("Finances glance", () => {
         state: "unknown",
         reason: "balance_review",
       });
+      expect(await timeline()).toMatchObject({ status: "unavailable" });
       const updatedBalance = 60_000 - postedAmount;
       const [updated] = await db
         .update(financeAccounts)
@@ -673,6 +723,11 @@ describe.sequential("Finances glance", () => {
       expect(posted.position.pendingExposure.cents).toBe(0);
       expect(posted.pendingReserve.cents).toBe(0);
       expect(posted.position.spendingCash?.cents).toBe(updatedBalance);
+      expect(await timeline()).toMatchObject({
+        status: "estimated",
+        lowestIntradayBalance: { amountMinorUnits: updatedBalance },
+        endingBalanceMinorUnits: updatedBalance + 200_000,
+      });
       expect((await forecast()).left.verdict).toMatchObject({
         amountCents: updatedBalance,
         pendingCents: 0,

@@ -594,3 +594,22 @@ it("opens from the list's copy, and recovers from a missing or failed event", as
   expect(screen.queryByText("Retry loading")).toBeNull();
   expect(h.api.getEvent).toHaveBeenCalledTimes(1);
 });
+
+it("keeps hybrid event detail available when directions cannot open", async () => {
+  h.params = { id: "Standup" };
+  h.api.getEvent.mockResolvedValue({
+    ...standup,
+    conferenceUrl: "https://meet.example.test/standup",
+    location: "Room 4",
+  });
+  h.openURL.mockResolvedValueOnce(false);
+  mount(<CalendarEventRoute />);
+  await screen.findByRole("button", { name: /Directions/ });
+  expect(screen.getByRole("button", { name: /Join video call/ })).toBeVisible();
+  press(/Directions/);
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t open directions.", expect.anything()),
+  );
+  expect(screen.queryByText("Couldn’t open directions.")).toBeNull();
+  expect(screen.getByRole("heading", { name: "Standup" })).toBeVisible();
+});

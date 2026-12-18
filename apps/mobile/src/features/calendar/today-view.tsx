@@ -6,6 +6,7 @@ import { ActivityIndicator, View } from "react-native";
 import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { spacing, useTheme, workspaceColor } from "../../theme";
+import { AttendanceActions } from "./attendance";
 import { useCalendarToday, useNow } from "./data";
 import { formatClock, formatDay } from "./logic";
 import {
@@ -65,17 +66,28 @@ export function TodayView({ calendars }: { calendars: CalendarsById }) {
           freeTime: { ...today.freeTime, coverage: { complete: false, reasons: ["stale"] } },
         }
       : today;
-  return <TodayAnswer today={answer} now={now} calendars={calendars} />;
+  return (
+    <TodayAnswer
+      today={answer}
+      now={now}
+      calendars={calendars}
+      attendanceEnabled={
+        !read.isError && !read.isPlaceholderData && !read.isPaused && read.failureCount === 0
+      }
+    />
+  );
 }
 
 export function TodayAnswer({
   today,
   now,
   calendars,
+  attendanceEnabled = true,
 }: {
   today: CalendarToday;
   now: Date;
   calendars: CalendarsById;
+  attendanceEnabled?: boolean;
 }) {
   const t = useTheme();
   const open = useContext(CalendarEventNavigation);
@@ -110,6 +122,7 @@ export function TodayAnswer({
               leading={<CalendarDot color={eventColor(next.event, calendars)} />}
               onPress={() => open(next.event)}
             />
+            <AttendanceActions event={next.event} enabled={attendanceEnabled} />
           </Card>
         ) : (
           <Card>

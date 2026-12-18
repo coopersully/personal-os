@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import type { Calendar, CalendarEvent, CalendarToday } from "@personal-os/domain";
 import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import CalendarRoute from "../../app/(workspaces)/calendar";
+import { attendanceLinks } from "./attendance";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -205,6 +206,8 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-12-09T15:00:00.000Z"));
   vi.clearAllMocks();
   h.timezone = zone;
+  h.openURL.mockReset().mockResolvedValue(undefined);
+  h.loading.mockReturnValue("handoff-toast");
   h.api.listEvents.mockReset().mockResolvedValue([]);
   h.api.listCalendars.mockReset().mockResolvedValue([work, sam]);
   h.api.getWorkspaceSettings
@@ -573,4 +576,131 @@ it("retires yesterday's answer at midnight in the planning zone and retries for 
   press(/Retry loading/);
   await act(() => vi.advanceTimersByTimeAsync(10));
   expect(screen.getByText("No upcoming commitments on shown calendars.")).toBeVisible();
+});
+
+it("offers both join and directions for the next hybrid event without replacing event navigation", async () => {
+  const today = answer();
+  const next = today.next;
+  if (!next) throw new Error("Missing fixture next event");
+  h.api.getCalendarToday.mockResolvedValue(
+    answer({
+      next: {
+        ...next,
+        occurrence: {
+          ...next.occurrence,
+          event: {
+            ...next.occurrence.event,
+            conferenceUrl: "https://meet.example.test/room",
+            location: "Room 4 & Main Street",
+          },
+        },
+      },
+    }),
+  );
+  mount(<CalendarRoute />);
+  await screen.findByRole("button", { name: /Join video call/ });
+  press(/Join video call/);
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Link handed off", {
+      id: "handoff-toast",
+      description: "Your device accepted the meeting link.",
+    }),
+  );
+  expect(h.openURL).toHaveBeenCalledWith("https://meet.example.test/room");
+  press(/Directions/);
+  await waitFor(() =>
+    expect(h.openURL).toHaveBeenCalledWith(
+      "https://www.google.com/maps/dir/?api=1&destination=Room%204%20%26%20Main%20Street",
+    ),
+  );
+  expect(screen.getByRole("button", { name: /Weekly 1:1/ })).toBeVisible();
+  expect(screen.queryByText("Link handed off")).toBeNull();
+});
+
+it("preserves the next event when its meeting handoff fails and uses Sonner", async () => {
+  const today = answer();
+  const next = today.next;
+  if (!next) throw new Error("Missing fixture next event");
+  h.api.getCalendarToday.mockResolvedValue(
+    answer({
+      next: {
+        ...next,
+        occurrence: {
+          ...next.occurrence,
+          event: { ...next.occurrence.event, location: "https://meet.example.test/location" },
+        },
+      },
+    }),
+  );
+  h.openURL.mockRejectedValueOnce(new Error("No handler"));
+  mount(<CalendarRoute />);
+  await screen.findByRole("button", { name: /Join video call/ });
+  press(/Join video call/);
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t open meeting link.", { id: "handoff-toast" }),
+  );
+  expect(screen.queryByText("Couldn’t open meeting link.")).toBeNull();
+  expect(screen.getByRole("button", { name: /Weekly 1:1/ })).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Directions/ })).toBeNull();
+});
+
+it.each([
+  "javascript:alert(1)",
+  "file:///tmp/example",
+  "https://user:secret@example.test/meeting",
+  "https://example.test/a b",
+  "//example.test/meeting",
+  "Join Zoom https://example.test/?pwd=secret",
+  "Room 4 token=secret",
+])("refuses unsafe meeting location %s", (location) => {
+  expect(
+    attendanceLinks({
+      location,
+      conferenceUrl: location,
+      status: "confirmed",
+      conferenceStatus: null,
+    }),
+  ).toEqual({ join: null, directions: null });
+});
+
+it("does not offer attendance for a cancelled event or pending conference", () => {
+  const event = {
+    conferenceUrl: "https://meet.example.test/room",
+    location: "Room 4",
+    conferenceStatus: null,
+  };
+  expect(attendanceLinks({ ...event, status: "cancelled" })).toEqual({
+    join: null,
+    directions: null,
+  });
+  expect(
+    attendanceLinks({ ...event, status: "confirmed", conferenceStatus: "pending" }),
+  ).toMatchObject({ join: null });
+});
+
+it("hides cached attendance actions offline and restores them only while online", async () => {
+  const today = answer();
+  const next = today.next;
+  if (!next) throw new Error("Missing fixture next event");
+  h.api.getCalendarToday.mockResolvedValue(
+    answer({
+      next: {
+        ...next,
+        occurrence: {
+          ...next.occurrence,
+          event: {
+            ...next.occurrence.event,
+            conferenceUrl: "https://meet.example.test/room",
+            location: "Room 4",
+          },
+        },
+      },
+    }),
+  );
+  mount(<CalendarRoute />);
+  await screen.findByRole("button", { name: /Join video call/ });
+  expect(screen.getByText("meet.example.test")).toBeVisible();
+  act(() => onlineManager.setOnline(false));
+  expect(screen.queryByRole("button", { name: /Join video call|Directions/ })).toBeNull();
+  expect(screen.getByRole("button", { name: /Weekly 1:1/ })).toBeVisible();
 });

@@ -213,6 +213,60 @@ it.each(["replaced", "missing", "unreadable", "no longer ready", "native mismatc
     }
   },
 );
+it("announces each newer failed check once after installation fails between polls", async () => {
+  const client = new QueryClient();
+  status = {
+    ...status,
+    phase: "ready",
+    availableVersion: "0.2.0",
+    checkedAt: "2026-09-30T12:00:00Z",
+    startupBlocking: false,
+  };
+  let check = 0;
+  mocks.invoke.mockImplementation(async (command: string) => {
+    if (command === "desktop_update_status") return { ...status };
+    if (command === "desktop_update_restart") {
+      status.phase = "error";
+      status.error =
+        "The update could not be installed. Download the latest installer or try again";
+      throw new Error("The update could not be installed");
+    }
+    if (command === "desktop_update_check") {
+      // Native checks can finish before polling sees "checking". IPC resolves even on failure.
+      status.checkedAt = `2026-09-30T12:0${++check}:00Z`;
+      status.availableVersion = null;
+      status.error = "The update check timed out. Please try again";
+    }
+  });
+  mount(<DesktopUpdates />, client);
+  fireEvent.click(await screen.findByRole("button", { name: "Restart to update" }));
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", { name: "Restart to update" }),
+  );
+  const button = await screen.findByRole("button", { name: "Check for updates" });
+  const poll = () =>
+    act(async () => {
+      await client.invalidateQueries({ queryKey: ["desktop-update-status"] });
+    });
+  await poll();
+  expectRestartToast(
+    "The update couldn’t be installed. Check for updates or download the latest release.",
+  );
+  for (const count of [2, 3]) {
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(count));
+    expect(toast.error).toHaveBeenLastCalledWith(
+      "Couldn’t complete the desktop update. Try checking again or download the latest release.",
+      expect.anything(),
+    );
+    await poll();
+    expect(toast.error).toHaveBeenCalledTimes(count);
+    expect(
+      screen.queryByText(/timed out|Couldn’t complete the desktop update/),
+    ).not.toBeInTheDocument();
+  }
+});
 it("offers manual check after a failed request", async () => {
   status.phase = "error";
   status.startupBlocking = false;

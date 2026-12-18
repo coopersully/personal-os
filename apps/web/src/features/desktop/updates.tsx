@@ -155,6 +155,7 @@ function useRestartUpdate() {
     retry: false,
     onMutate: () => {
       toast.loading("Preparing to restart…", { id });
+      return { checkedAt: cache.getQueryData<UpdateStatus>(updateKey)?.checkedAt };
     },
     onError: (error: unknown) => {
       toast.error(restartError(error), { id, duration: Number.POSITIVE_INFINITY });
@@ -181,17 +182,20 @@ export function DesktopUpdates() {
   const { isError: restartFailed, reset } = restart;
   const readFailed = status.isError || missingVersion;
   const updateFailed = status.data?.error;
-  // A failed restart already owns the error from its status refresh, even if it unmounts the dialog.
+  // Each native check advances checkedAt even when polling misses the checking phase.
+  const restartOwnsFailure = restartFailed && restart.context?.checkedAt === status.data?.checkedAt;
   useEffect(() => {
-    if (restartFailed && !readFailed && !updateFailed) reset();
-  }, [restartFailed, readFailed, updateFailed, reset]);
+    if (restartFailed && (!restartOwnsFailure || (!readFailed && !updateFailed))) reset();
+  }, [restartFailed, restartOwnsFailure, readFailed, updateFailed, reset]);
   useErrorToast(
-    readFailed ? (status.error ?? missingVersion) : updateFailed,
+    readFailed
+      ? (status.error ?? missingVersion)
+      : updateFailed && `${status.data?.checkedAt}:${updateFailed}`,
     readFailed
       ? "Couldn’t read desktop update status."
       : "Couldn’t complete the desktop update. Try checking again or download the latest release.",
     readFailed ? () => status.refetch() : undefined,
-    isDesktop() && !restart.isPending && !restartFailed,
+    isDesktop() && !restart.isPending && !restartOwnsFailure,
   );
   if (!isDesktop()) return null;
   const busy = status.data && ["checking", "downloading", "installing"].includes(status.data.phase);

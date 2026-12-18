@@ -48,7 +48,7 @@ he never answered are in [open questions](open-questions.md), not here.
 - Finances: customizable budget period; heads-up triggers; start clean on the backlog.
 - Finances target is "the Light". Build toward it with Plaid webhooks and sync on open, then alert
   emails, then the verdict on Today. Include the sync layers in onboarding.
-- Mail providers: IMAP first, then Outlook.
+- Mail providers: IMAP first, ~~then Outlook~~. Outlook deferred December 18.
 
 ## December 6: onboarding and holds
 
@@ -81,12 +81,12 @@ he never answered are in [open questions](open-questions.md), not here.
 - One hourly agent per workspace plus a coordinator set up in onboarding and shown on Today.
 - Finance chat moves into the Finance channel now. The coordinator's channel is the main Agent
   Chat. The coordinator is the first agent set up.
-- Calendar gets events from Mail only when a time is agreed or given, never picks times, and may
+- Calendar gets events from Mail only when a time is agreed or given, never guesses a booking time, and may
   look for conflicts with mail and tasks. Sunday plan: Tasks picks what, Calendar picks when, the
   coordinator may refine.
 - Agents' purposes must not overlap.
 - The Tasks agent may close a task itself when evidence shows it's done, with Undo.
-- Rituals redo (all answers): custom rituals; no step cap; Show and Decide steps; auto-done; skip is
+- Rituals redo (all answers): ~~custom rituals~~ (limited to morning and evening on Dec 13), no step cap, Show and Decide steps; auto-done; skip is
   one tap plus Undo; keep the streak number without warnings; remove snooze; Mac floating card off
   by default; nothing floats on web; agents read past answers by default; every ritual notifies by
   default. Rituals look special, not like a Needs you row.
@@ -151,3 +151,39 @@ he never answered are in [open questions](open-questions.md), not here.
 - Dec 17: everything can merge, including the app bar redo and Tasks. Only surface what truly
   needs Cooper.
 - Dec 18: consolidate all nohmi knowledge into repository docs (this knowledge base).
+
+## December 18 · Workspace priorities and accountability
+
+- First make Mail, Tasks, Calendar and Finances primary apps someone can use independently.
+  Then let upkeep reduce work to the simplest useful decisions across all four.
+- Make 100% of actions by people and agents auditable. Give the person and authorized agents
+  on-demand access to view and export the original records and inspect their history. Support
+  recurring reviews for omissions, misclassification and changes suggested by past corrections.
+- See [master requirements](../product/master-plan.md#auditability-and-access-to-your-data)
+  for coverage and [the delivery comparison](../issues/master-plan/reconciliation.md) for
+  proposals still awaiting implementation and validation.
+
+## December 18 · Defaults approved for delivery
+
+Cooper accepted the [workspace and release decisions](../product/master-plan.md#accepted-product-decisions--december-18)
+for all six epics. Keep implementation and release evidence separate.
+
+- One app with selectable workspaces and scoped roles. Everyone including beta users can
+  edit personal automations within their grants. Experimental access is separate.
+- Global preset, workspace overrides and capability controls. Organize high-confidence
+  reversible work automatically within authority. Ask on consequences and require explicit
+  authorization for external effects. Watch only reads. Credentials, escalation and social
+  actions stay human-only. Let people inspect and restrict cross-workspace context.
+- Retain original data and revisions indefinitely by default with configurable retention,
+  full export and erasure. Expose stored learning and its influence. Run continuous checks,
+  weekly exceptions, monthly audits and on-demand reviews. Require previews for material repairs.
+- Capture tasks first. Preserve deadlines and require explicit cancellation. Support private
+  holds and opt-in flexible moves. Suggest habits, goals and targets for approval. Record
+  reliable observations with Undo. Keep the verdict and Needs you stable.
+- Prioritize Gmail, iCloud and generic IMAP. Defer Outlook and its Microsoft Entra app.
+  Private reply suggestions are allowed. Sending stays under the person’s control.
+- Adopt [Finance defaults](workspaces/finances.md#accepted-defaults--december-18), including
+  irregular income, visible money-habit notes and optional report-only investment insights.
+- Cooper purchased nohmi.xyz through Namecheap and confirmed app and iPhone registration.
+  Cooper then approved Cloudflare DNS with Namecheap retained as registrar.
+  [Operations](operations.md) tracks verification. Application, API and MCP origins stay unchanged.

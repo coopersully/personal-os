@@ -15,7 +15,7 @@ The hosted app is in **invite-only alpha**. You can also run nohmi yourself unde
 | Calendar | View connected calendars together and manage events. |
 | Finances | Review transactions, track account balances, and maintain a budget. |
 
-The [implementation log](docs/product/implementation-log.md) records delivered capabilities. The [product design](docs/product/master-design.md) describes the longer-term direction for the workspaces and the agents that help maintain them.
+The [six-epic master plan](docs/issues/master-plan/README.md) maps the remaining product work to acceptance journeys. The [implementation log](docs/product/implementation-log.md) records delivered capabilities. The [product design](docs/product/master-design.md) describes the longer-term direction for the workspaces and the agents that help maintain them.
 
 ## Run locally
 

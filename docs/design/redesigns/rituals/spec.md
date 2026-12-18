@@ -1,5 +1,10 @@
 # Rituals
 
+> **December 13 revision.** The [current ritual contract](../../../knowledge/workspaces/today-and-rituals.md#rituals)
+> limits rituals to morning and evening charts. Keep the step interactions below. Custom rituals,
+> Sunday and payday templates and their Live Activity defaults are historical. The coordinator
+> prepares Sunday decisions and Finances prepares payday decisions.
+
 - **Status:** Approved, December 9, 2026. Cooper answered every question.
 - **Owner:** Cooper
 - **Related:** Today decisions (draft PR 502), ritual resting card (draft PR 509), iPhone Today

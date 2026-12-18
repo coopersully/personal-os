@@ -17,9 +17,10 @@ floating chat, Finance ledger, sign-up, Settings, Mail compose and item reviews 
 Mac app loads the Expo build for local and CI builds (PR 647). Left: a hands-on pass in the demo Mac
 app, then switch signed Mac releases and production web to the Expo build, then retire `apps/web`.
 
-Earlier (Dec 4): splitting nohmi into separate apps per workspace plus a hub app was sized at about
-3 to 4 weeks and left undecided. Invite roles that hide workspaces give a Finances-only tester most
-of the benefit in days.
+December 18 settled the earlier split-app question. Ship one app with selectable workspaces.
+A Finances-only role limits the accessible records even through tools and deep links.
+Use the [brand kit](../design/brand-kit.md) for native system type, Geist on web and DM Mono
+for times and counts. Reconcile the remaining redesign references before building those screens.
 
 ## Mobile app bar (Dec 10, merged Dec 18 as PR 553)
 
@@ -76,7 +77,7 @@ The Today hero states what the day holds instead of a slogan.
   Cooper lists them.
 - Manifesto: drafted Dec 5 in Cooper's voice, research-backed. Not yet approved for Notion or the
   site.
-- No standalone domain yet; Cooper wants one.
+- Namecheap retains nohmi.xyz registration. Cooper chose Cloudflare for DNS. Track [domain readiness](operations.md#domain-and-host-readiness) separately from launch.
 
 ## Design research essays (Dec 10)
 

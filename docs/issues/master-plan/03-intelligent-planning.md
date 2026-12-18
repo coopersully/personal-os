@@ -1,0 +1,112 @@
+# 3. Intelligent planning
+
+[Master plan](README.md) · [Calendar](../../design/pages/calendar.md) · [Today](../../design/pages/today.md) · [Rituals](../../design/redesigns/rituals/spec.md) · [Incoming scope](sources/product.md)
+
+**Job.** In under ten seconds, know what needs attention and whether the day fits. Keep Today to a verdict, up to five needs, the next event and handled work. A due ritual rests above the briefing. Calendar owns the full schedule. A clear day needs no intervention.
+
+**Assume integrated.** Keep existing free-time and day checks, private busy mirrors, shared glance, coordinator ranking, local Sunday proposals, reversible decisions and Calendar additions from agreed Mail times. An event extracted from an invitation does not send an RSVP.
+
+## P1 · Explain the remaining day
+
+- [ ] Separate display selection from authorized occupancy. Hide a busy event, mirror it and leave a recurring exception unresolved. Count known time once without exposing titles. Return coverage gaps and block booking across unknown intervals.
+- [ ] Build an overfull day. Protect hard commitments, then actual deadlines, explicit priorities and flexible work. Explain the smallest remaining tradeoff. Recompute quietly on a meaningful change and verify a repeated sync creates no new interruption.
+- [ ] **Calendar** build a revisioned interval view of authorized occupancy sources in the planning zone. Collapse overlapping busy intervals, mirrored blocks and accepted holds. Subtract protected sleep, travel, meals and buffers once. Keep hard constraints separate from preferences.
+- [ ] Read C5 estimates and deadlines, D3 flexible windows and optional energy preferences as available. Return usable windows, infeasible work and missing inputs. Keep unknown estimates visible. Do not count disconnected calendars as free time.
+- [ ] **Today** show one reason and one action. Three free hours with two hours of fixed preparation and 90 minutes of tasks should yield “30 minutes over”. Link to the arithmetic and sources. Give fixed ordering without a coordinator.
+- [ ] Test overlapping mirrors, a 45-minute task with only two 30-minute gaps, DST, changing time zones and a stale source. Offer estimate calibration only after opt-in and show how actual durations affected it.
+
+## P2 · Protect time
+
+- [ ] For Mail additions validate the enabled preference, grant and private destination at dispatch. Keep Mail evidence out of provider notes. Reconcile by booking and organizer revision across forwards, concurrent retries and timeouts after acceptance. Expect one private event and one Undo, zero writes on invalid setup.
+- [ ] Verify [I6–I8](05-personal-intelligence.md#i6--trace-every-action) across original calendar files, series exceptions, changed invitations, cancellations and local holds. Seed a missing occurrence and a duplicated busy mirror. Confirm an audit finds both and that the owner can trace the original zone, invitation revision, actor and provider response without leaking private event details through shared exports.
+- [ ] **Calendar** consume C5 requests using one source link for each reservation. Offer local time by default. Show destination and privacy before publishing a busy block. Hide private details on other calendars unless deliberately shared.
+- [ ] Extend event editing across supported providers for attendees, time zone, visibility, focus or out-of-office type, recurrence exceptions, attachments, conferencing, travel and reminders. Disable unsupported combinations with a reason.
+- [ ] Exercise search, saved calendar sets, agenda and day/week/month navigation, keyboard move/resize, pointer drag and copy across writable calendars. Preview destination effects and keep selection on error.
+- [ ] Reconcile source revisions, cancellations, mirror updates, changed permissions and external moves. Prove one visible event, no mirror loops and no duplicate provider write after a timeout. Preserve the original when a destination copy fails.
+
+## P3 · Invitations and booking
+
+- [ ] **Calendar** link organizer, UID, sequence, response status and exact source message. Verify changed and cancelled invitations against the provider. Reuse the [intake evidence](https://github.com/coopersully/personal-os/issues/41) where applicable. Treat message content as untrusted.
+- [ ] Present “accept this invitation?” only with current availability. Offer accept, maybe or decline because the provider distinguishes them. Show who receives the response and optional note. Require a person to confirm outward effects. Record a pending response until confirmed.
+- [ ] Publish revocable availability links with duration, zone, expiry, lead time, booking windows, buffers, calendar set and location or video policy. Only expose free slots. Recheck occupancy atomically when a visitor books.
+- [ ] Add controlled reschedule and cancellation. Test two visitors racing for the last opening, a withdrawn link, changed organizer, uncertain RSVP delivery and a private event title guessed through public responses. Never offer Undo for an already sent invitation.
+
+## P4 · Plan and repair
+
+- [ ] Reuse the Tasks handoff for an explicit Monday in the planning zone. The coordinator alone assembles one plan per owner and week. Run Calendar first with old picks, retry with current picks and skip. Preserve opt-in, skips and existing holds. Never invent a one-hour estimate or duplicate a prompt. Test next-week eligibility.
+- [ ] Allow a tentative local hold without publishing availability or contacting guests. With opt-in off, propose a move. With opt-in on, move only an eligible flexible private reservation within the chosen window. Recheck grants, deadlines and availability at commit. Verify Undo, revocation, a pinned block and a concurrent invitation.
+- [ ] **Tasks** supply eligible commitments, flexible windows, priority and reasons through C9. **Calendar** supplies feasible slots and conflicts. **Coordinator** ranks combinations without workspace write authority. Move Sunday planning to the coordinator automation and post decisions to Today. Keep manual planning in Tasks. Migrate any legacy Sunday template, pending holds, skipped weeks and history without starting an external schedule or issuing duplicate suggestions.
+- [ ] At Sunday planning or a midday reset ask “move the draft to 3 pm?” Show the displaced work, cost and reason. Offer another time, split, defer or edit from detail. Protect fixed appointments. Keep skipped cards out until a material change.
+- [ ] Revalidate task and calendar revisions on acceptance. Record each child effect independently through I4. Replan only affected items after a new meeting, late start or interruption. Preserve accepted work if another slot fails.
+- [ ] Complete Calendar channel views, editable steps and durable maintenance history. Show additions, source links, pending actions and Undo on supported clients. Preserve the agreed-time rule and exact grants in the [agent contract](../../specs/workspace-agents.md).
+- [ ] Test disconnection between selecting tasks and booking, resuming a partial week and conflicting concurrent moves. A repeated message creates one event. A proposed time without agreement creates none.
+
+## P5 · Daily charts and payday decisions
+
+- [ ] Keep only morning and evening charts as rituals. Edit them in Tasks and show them in Today. Retain history and export, migrate existing settings and suppress retired triggers and alerts on old devices.
+
+- [ ] Extend Ask, Show and Decide with Tasks and Calendar sources. Render the native decision inside the ritual when supported. Respect the same version, Undo and permission rules. Save progress on interruption and leave optional steps skippable.
+- [ ] Let an authorized host propose a chart edit or prefill an answer with provenance. Accept, correct or skip with one gesture. A suggestion is never a recorded answer. Honor the history access switch and remove stale proposals after edits.
+- [ ] Display only unresolved F12 choices via M3. Preserve the receipt and decision revisions across refreshes. Retire the legacy payday ritual without losing responses. Preview allocations, route approval to Finances and withdraw reversed pay.
+- [ ] Connect morning choices, midday repair and evening cleanup. Offer a bounded inbox preview and tomorrow's remaining work. Revalidate on return, support manual preparation and avoid duplicate morning and ritual alerts through M2.
+
+## P6 · Enter once and compare zones
+
+[Calendar comparisons](standalone.md#calendar) · Use P1 availability and P2’s event editor.
+
+- [ ] Open quick entry from a selected slot, keyboard or phone. Parse “dentist Tuesday 2–3 pm in London” into editable title, location, time and zone. Show the actual date, calendar, duration and conflicts on the grid before saving. Ask whether London means a place, a clock or both if ambiguous.
+- [ ] Save a reusable event template with duration, destination and reminder offsets. Preview the next instance. Leave guests, meeting credentials and private notes out by default. A changed calendar permission must leave the draft recoverable.
+- [ ] Pin a named second zone beside the time rail and show both dates at selection, including on narrow screens and in the accessible label. Offer a temporary display zone with a clear return to home. Changing display must never rewrite an instant or shift an all-day birthday.
+- [ ] Preserve the series’ local wall time and originating zone. Flag a skipped hour and offer both instants for a repeated hour. Recheck availability when the zone or calendar set changes. Test a hidden busy calendar and two regions changing daylight saving on different weeks.
+
+## P7 · Negotiate and attend
+
+- [ ] From a conflicting invitation offer the nearest viable time, then alternatives. Compare both local dates, guest availability where authorized, private buffers and unknown coverage. Never reveal a hidden event title or treat an inaccessible guest calendar as free.
+- [ ] Preview the organizer, note, affected occurrence and response status. Use a provider counterproposal when supported or open an editable Mail reply. Preserve the current invitation until the organizer updates it. Reconcile acceptance, refusal, cancellation and a crossed update using P3 identity.
+- [ ] Open a validated meeting link or directions from the next event in one action. Keep the original event accessible if the handoff fails. For hybrid events show both choices. Attach personal prep notes and linked tasks privately to the right occurrence and exclude them from guest updates and busy mirrors.
+- [ ] For an in-person event show travel mode, origin, estimate age and proposed leave time. Support a manual buffer without location access. Recompute after a move, count the interval once in P1 and retire a stale departure cue through M2.
+- [ ] Test a declined proposal, removed guest access, changed conference link, duplicate invitation and unavailable route. Never auto-send an alternative, start recording or infer attendance from opening a link.
+
+## P8 · Calendar upkeep
+
+[Operating rules](../../product/workspace-stewardship.md#calendar-upkeep) · Extend P1–P4 and P6–P7 around the existing agent’s agreed-time evidence and conflict records.
+
+- [ ] Bind each repair to all conflicting record revisions, reservation ID and availability revision. Recheck together at acceptance. Cancel the conflicting event and accept the old repair. Expect zero moves. Reintroduce it at a new time and expect one fresh proposal.
+- [ ] Confirm selected calendars, destination, accepted evidence kinds, planning zone, working hours, meals, buffers and sharing preferences. Preserve free-time checks without an agent. Explain incomplete coverage before offering alternatives.
+- [ ] Validate bookings against source, UID, organizer, sequence, occurrence and existing events. Test a ticket, an explicit acceptance, a forwarded duplicate, a tentative suggestion and a changed booking. Create only an enabled private event with the given time and Undo. No guessed time or guest effect.
+- [ ] Recompute after updates, cancellations, travel changes and task revisions. Collapse each conflict set into one decision with its affected records. Keep accepted fixed events intact. Never offer a stale slot or double-count travel and mirrored busy time.
+- [ ] Rank feasible alternatives by hard constraints and disruption. Show the proposed local move and what gets displaced. On yes, recheck both ends of C5 and the selected calendar. If the slot disappeared, recompute without writing. Keep outward replies and publication in the explicit P3 or P7 flow.
+- [ ] Feed candidate times into the coordinator’s Sunday review. Preserve the incoming limit of seven proposed cards and half the free waking time, subject to tighter current capacity and Tasks limits. Deduct accepted holds once. Show what could not fit without creating a second task or appointment.
+
+## P9 · Prioritize the full day
+
+[Priority rules](../../design/pages/decision-inbox.md#which-item-comes-first) · The [glance service](../../../apps/api/src/today-glance-service.ts) currently takes five before applying the coordinator’s order. Use the owner services for coverage and urgency facts. Apply the proposed order before the cut.
+
+- [ ] Exercise a sixth, urgent Mail item, no agent, a ranking timeout and duplicate ranked IDs. Keep all authorized decisions reachable. Exclude the full need set from the checklist before either limit, including linked reservation-only rows. In the worked morning reconcile seven needs, six decisions, five summaries and two checklist entries through reranking and Undo. Withhold exact totals for incomplete sources.
+- [ ] Use the owner’s earlier stale signal or the shared freshness limits of Mail 2 hours, Calendar 6 and Finances 24. Test just before and after the boundary on Today, widgets and the morning briefing. A stale source cannot support “you’re clear”. Verify a repair counts as a need only.
+- [ ] Define a dated candidate set per authorized caller with stable need and decision IDs, latest source revisions, current outcome, blocked dependencies, confirmed times, estimates and coverage. Combine M3 decisions with direct tasks and Mail actions. Collapse a task, reminder and decision only where the same action resolves them.
+- [ ] Establish the latest useful action time using P1 availability, travel, preparation, cutoffs and the planning zone. Handle date-only deadlines, missing durations, an overnight event, daylight saving and a future bill requiring attention today. If time has run out, ask the owner for a viable recovery.
+- [ ] Rank the complete set server-side or merge equivalent ordered pages with proof that no unseen row outranks the fifth. Require per-source totals and coverage separately. Test a Calendar clash on a late page against five routine Mail rows. Give the clash first place even if the coordinator cannot return a ranking.
+- [ ] Implement stable bands and tie-breakers. Move the actionable prerequisite up once. Exclude waiting children, flag cycles for repair and preserve independent choices. Re-evaluate when a constraint or grant changes, the last usable slot approaches, the day rolls over or a deferral ends.
+- [ ] Retain the fixed overdue, timed, due and plain Mail path with no agent. With assistance, compute the top set before sending the permitted rows to the coordinator. Validate every ID and reason, hard ordering constraints, selection revision and expiry. A stale response cannot demote new work.
+- [ ] Publish uncapped, distinct needs and decision totals for the selected scope, a stable route to all results and a separate indication of incomplete coverage. An exact total must reconcile to traversal of all pages. Keep excluded accounts out of counts, badges, reasons and overflow labels.
+
+## P10 · Make Today readable at a glance
+
+[Briefing example](../../design/pages/decision-inbox.md#a-morning-with-seven-needs) · Reuse the [glance contract](../../../packages/domain/src/today-glance.ts) and [briefing](../../../apps/mobile/src/features/briefing/today.tsx).
+
+- [ ] Rearrange and hide supporting cards independently of the verdict and Needs you. Verify that customizing the board, restricting a workspace and disabling a source have distinct effects on access and counts.
+- [ ] Render the resting chart, verdict, Needs you, daily checklist, next event, handled recap and coverage in the proposed order. Keep the verdict and decision entry reachable regardless of board pins. Omit empty sections and avoid a repeated heading when one row is enough.
+- [ ] Lead each need with an action or question and one line explaining the timing or consequence. Show workspace name and a semantic mark. Open the correct record in one tap. Preserve visible labels, text scaling, keyboard order and screen-reader context on narrow screens.
+- [ ] Cap the preview at five, label urgent overflow and make See all include direct work. Open the decision count at M9’s due-today scope. Fill up to three checklist places with other Tasks items, excluding the full needs set. Preserve collapsed completions and genuine Undo after midnight or a second-device edit.
+- [ ] Reuse Calendar’s next event, validated join or directions link and leave-by time. Open Calendar for detail. Expand handled work to distinct I6 outcomes since local midnight. Exclude retries, duplicated notices, reversed effects and actions still pending. Keep user completions separate.
+- [ ] Exercise a fresh quiet day, later-only choices, verified needs plus a stale bank, failed first sync, unconfigured account and restricted grant. A stale verdict must name the correct last check. Offer only an actionable repair. Test that no notification or widget says clear on missing coverage.
+- [ ] Preserve compatible decoders or bump the payload version before a required change. Validate old widgets, menu bar, Siri, morning notification and installed clients against the same day and access state. Keep locked defaults private and refuse stale widget actions.
+
+## Acceptance journey
+
+- [ ] Replay the seven-need morning. Show five needs, two additional checklist items, one next event and six decisions. Move the private block, observe six needs and five decisions with the next row visible, then undo. Verify counts, order and private coverage on a second device.
+- [ ] A confirmed booking and a tentative reschedule arrive together. Add only the confirmed time. Offer one clash repair. Before accepting, cancel the booking at the provider. The proposal expires, the task stays put and nobody receives an RSVP.
+- [ ] Create a meeting across midnight in two zones. Find a conflict, propose an alternative and accept an organizer revision. Confirm one occurrence, one updated departure cue and no private note in the invitation. Repeat as a remote meeting and join directly.
+- [ ] Run a Sunday proposal, receive a booking across a time change, repair the day, decline one suggestion and undo another. Verify no hard event moves, no duplicated time, and an honest partial result when the provider fails.
+- [ ] Replay a paycheck twice and reopen Today on another device. Confirm one payday decision set, one recorded answer and no budget mutation without approval. Measure orientation under [F8](06-product-completion.md#f8--release-and-research).

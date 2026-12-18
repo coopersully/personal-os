@@ -319,7 +319,7 @@ the person can adopt or remove those preferences.
 - No provider response body, token-shaped value, socket message, or exception reaches the Mail UI.
 - The exact-thread stewardship panel exposes disposition, obligation state, question answers,
   explicit feedback, Calendar evidence handoff, and a private non-transmittable response brief.
-- Autonomous Mail maintenance never composes or sends. Separately invoked MCP draft/send tools
+- Upkeep may suggest private wording. It cannot create a provider draft or send on its own. Separately invoked MCP draft/send tools
   follow the explicit execution boundary above; they do not turn a response brief into a message.
 
 Floating action sizing, colors, and labels use the shared

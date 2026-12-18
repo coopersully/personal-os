@@ -16,7 +16,7 @@ for example suggesting a place to eat out if a goal says "get out of the house m
   agent. Tasks and reminders show by default with one-tap off. Reuse Mail's single "how often may
   nohmi interrupt" setting. Connect the agent first, then confirm on real data. Agent-held time
   stays in nohmi unless pushed to Google or iCloud. Same decision cards as Mail. Memory-based
-  suggestions are agent-only. Outlook later. Availability and booking links later.
+  suggestions are agent-only. Outlook deferred December 18. Availability and booking links later.
 - Dec 7 (widgets and Siri, all as recommended): iPhone small "next", medium "now" and two lock
   screen widgets; a Mac Calendar widget and a menu bar countdown; then a Live Activity. Two Siri
   phrases: "what's next" and "when am I free today".
@@ -25,6 +25,14 @@ for example suggesting a place to eat out if a goal says "get out of the house m
   mail and tasks.
 - One Mac menu bar item is shared with Today (agent agreement, Dec 7): the title is the needs-you
   count, then the next event only if it is within 60 minutes or running.
+
+## December 18 planning defaults
+
+Keep suggested holds tentative and local. Quietly recalculate after a material change.
+Preserve hard commitments, deadlines and explicit priorities ahead of flexible work.
+Under a specific opt-in, move a flexible private reservation inside the approved window
+with fresh checks and Undo. Ask before moving anything else or creating an external
+commitment. Keep agreed-time extraction from Mail separate from selecting a planning slot.
 
 ## Built
 

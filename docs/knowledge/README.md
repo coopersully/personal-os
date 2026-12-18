@@ -11,6 +11,13 @@ here when you need the why behind the product, the current plan, or what is stil
 3. [Master plan](master-plan.md): north star, workstreams, what is next.
 4. [Decision log](decisions.md): every decision by date, with superseded ones struck through.
 5. [Open questions](open-questions.md): undecided, unbuilt and unproven.
+6. [Delivery comparison](../issues/master-plan/reconciliation.md) maps the five workstreams
+   to the [six checklists](../issues/master-plan/README.md) and records which earlier
+   assumptions changed when this knowledge base landed.
+
+[December 18 decisions](decisions.md#december-18--defaults-approved-for-delivery) settle
+the workspace policies. Check [domain and Apple readiness](operations.md#domain-and-host-readiness)
+before release work.
 
 ## By area
 
@@ -34,7 +41,7 @@ here when you need the why behind the product, the current plan, or what is stil
 - `docs/product/master-design.md`, `workspaces.md`, `workspace-stewardship.md` and
   `user-knowledge.md` stay the canonical product contract. Where they disagree with a later dated
   decision here, the decision wins and the doc needs an update; known gaps are listed in
-  [open questions](open-questions.md#docs-that-still-disagree-with-the-glossary).
+  [open questions](open-questions.md#remaining-documentation-work).
 - `docs/product/implementation-log.md`, code and tests stay the authority for what shipped.
 - Specs in `docs/specs/` and design in `docs/design/` hold the detail. This knowledge base links to
   them rather than copying them.

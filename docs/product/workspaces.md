@@ -29,30 +29,50 @@ Today is the cross-workspace operating surface, not a fifth workspace. It presen
 commitments, decisions, exceptions, and completed work that matter now without flattening the four
 workspace models into one generic record type.
 
-As decided on December 7, 2026 (target scope), Today answers “what needs me today, and is
-everything else fine?” It owns no records: only the briefing order, the morning and evening
-rituals and the morning notification. People can make their own rituals, and each ritual is
-owned by Today or by one workspace (Sunday planning by Tasks, the payday stack by Finances); a
-due ritual's card shows at the top of Today and in its owning workspace. This follows Cooper's
-December 8 answers in the [rituals spec](../design/redesigns/rituals/spec.md#decisions-cooper-december-8).
+Today answers “what needs me today, and is everything else fine?” It owns no domain
+records. It orders the briefing, shows the morning and evening charts edited in Tasks and
+owns the morning notification. The [December revision](../knowledge/workspaces/today-and-rituals.md#rituals)
+routes Sunday planning through the coordinator and payday through Finances. Both publish decisions.
 Each workspace contributes rows, a checked-at time and a coverage state to one shared glance
 payload that feeds Today, widgets, the morning notification, the Mac menu bar and Siri. Without
 an agent, Today orders rows by fixed rules; ranking with reasons appears only after an agent is
 added. See [master design 6.2](master-design.md#62-today-the-daily-operating-surface).
 
+## Workspace choice and access
+
+One app serves the authorized subset of Mail, Tasks, Calendar and Finances. Hide and restore
+a workspace without changing access. Enforce role and grant restrictions on every surface.
+Use [the approved workspace defaults](master-plan.md#workspace-defaults) and
+[effective autonomy](workspace-stewardship.md#effective-autonomy) in each domain.
+
 ## Shared agent conversation
 
-The target is a manager conversation available across windows. Each specialist retains
-its own agent, conversation, and schedule. The manager can read authorized specialist
-threads, send free-form requests, follow up across workspaces, and bring decisions back
-to the person. Specialist actions obey their existing permissions and approval rules.
+Agent Chat is the coordinator’s channel across windows. Each workspace keeps one specialist
+identity and channel. The coordinator reads authorized summaries, asks specialists for help
+and brings choices back to the person. Only the owning workspace executes an authorized change.
 
-The externally scheduled manager runs each morning. It reads current workspace records
-and available specialist results, publishes the Today brief, and notifies the person. (This
-earlier text called the manager's Today board “Today at a Glance”; it is not the Mac widget of that
-name, and the December 7 briefing above wins where they conflict.)
+On its external schedule the coordinator prepares the morning brief. Today still computes
+its fixed order and sends the enabled morning notification if no coordinator is connected.
 During the day it updates the brief quietly unless a decision is needed, waiting matters,
 or the person's plans for today change.
+
+## What makes a workspace worth switching to?
+
+Start with a job someone currently splits across apps. Bring the whole job into one coherent experience.
+Keep the account, source and any provider limits visible where they affect the outcome. A person
+should be able to use just one workspace and get its full everyday value without setting up an agent.
+
+| Workspace | What the person can do directly | What upkeep can reduce to one decision |
+| --- | --- | --- |
+| Mail | Search work and personal accounts together, read the whole thread, reply from the right address and file it without switching apps. | After filing receipts under an approved rule, flag the one that asks for a response. “Reply about the missing invoice?” opens an editable draft. |
+| Finances | Follow a charge from a bank or card statement to a subscription, its budget impact and what remains before payday. Correct the category in place. | Match posted charges to known bills and show the exception. “Update the expected bill from $12 to $18?” shows the charges and changes only the forecast. |
+| Tasks | Capture work, organize a project, set a reminder and finish it from the day's list. | Identify a promise in Mail, check for an existing task and ask “Add the renewal to Friday’s list?” |
+| Calendar | Compare calendars, respond to invitations and move events while preserving private details. | Find a conflict and an available alternative. “Move the focus block to 3 pm?” leaves the meeting untouched. |
+
+For Mail, use Gmail and other dedicated mail clients as the quality bar. For Finances, combine
+the everyday jobs a person might spread across Rocket Money, Monarch, SoFi and their bank.
+These are experience references. Institutions remain authoritative for balances and transactions.
+Banking actions such as transferring money or paying a bill stay with the institution.
 
 ## Workspace summary
 
@@ -84,6 +104,43 @@ publish concise SMS results and questions through Texting according to the perso
 per-workspace settings. The complete contracts are
 [`texting and SMS`](texting-operations.md) and
 [`per-workspace settings`](workspace-settings.md).
+
+## Source data and history
+
+**Target across all four workspaces.** From an item, open **Original** to see the source as
+received and **History** to compare versions and follow actions in either direction. Show
+source fields alongside nohmi’s labels, interpretations and user corrections. Preserve original
+values and attachments separately from normalized fields. Identify reconstructed formats and
+unavailable originals explicitly. For local records, start with the first saved version.
+
+From each workspace, **All records** opens the full collection independently of the current
+inbox, dashboard, search index or review queue. Offer **Export all** and **Export this selection**
+with explicit account, date, status, field and file coverage. Include archived, completed,
+unclassified and otherwise hidden records. Let the owner inspect recoverable Trash separately.
+Provide one account-wide export as well as workspace exports, including shared surfaces such
+as decisions, conversations, knowledge, rules, settings and Activity. Respect ownership and
+retention for each record. Keep secrets and other people’s private data out of the archive.
+
+| Workspace | What must survive a full export |
+| --- | --- |
+| Mail | Individual messages across folders, headers, bodies, original message files and attachments where supplied, drafts, thread links, labels, dispositions and delivery history. |
+| Tasks | Lists, projects, tasks, reminders, recurrence and exceptions, checklists, completion and reopening history, source links, goals, habits and observations. |
+| Calendar | Source calendars, events, series and exceptions, zones, attendees and responses, cancellations, linked holds and private overlays kept distinct from provider events. |
+| Finances | All accounts and transactions, original descriptions, exact amounts, currency, posting and pending history, imported rows, balances, splits, transfer links, categories, rules, budgets and supporting evidence. |
+
+Make inspection and export available from account settings even before workspace setup.
+For Finances, this scoped path opens only authorized retained records, history and export.
+Apply the same limits to agent tools. It cannot mark setup complete, unlock ordinary workspace
+entry or authorize edits. No scheduled review, agent or fresh provider connection is required. A disconnected source leaves retained records accessible with their last sync time.
+Show what was never fetched, removed or expired and how to repair incomplete coverage. Never
+present a provider limit, unavailable file or interrupted export as an empty or complete dataset.
+
+Offer the same full traversal, original reads and bulk export via API and MCP for authorized
+workspace data. Let the owner grant standing access and revoke it. Distinguish reading, exporting,
+sharing externally and editing. Recheck scope at every page, file and download. A blocked item
+must not leak through counts, history or linked evidence. Existing [owner-only knowledge
+controls](user-knowledge.md) still apply. An agent cannot obtain an owner archive through a
+workspace grant. See [I7](../issues/master-plan/05-personal-intelligence.md#i7--inspect-and-export-all-data).
 
 ## Agent parity verification
 
@@ -406,7 +463,7 @@ investment analysis, auditing, and coaching without claiming professional creden
 
 - Overview, transaction ledger, review inbox, budget and plan, cash flow, wealth, accounts, goals,
   and settings.
-- Unified balances and activity across connected institutions plus manual and file-import paths.
+- Unified balances and activity across connected institutions with correction, history and export for existing manual and imported records.
 - Explainable categorization, splits, transfers, recurring streams, subscriptions, reimbursements,
   ownership, exclusions, and rules.
 - Budget creation and refinement grounded in actual income, obligations, goals, reserves, debt,
@@ -504,15 +561,16 @@ or external-host acceptance; see the [implementation log](implementation-log.md)
 
 Finance navigation and disclosure: Financial profile owns durable planning inputs; Accounts owns
 connection health and account corrections; Transactions owns pending activity and transaction
-checks. Import opens in a responsive flow from a labeled header action alongside Export. The
+checks. Keep Export available. Existing Import controls describe the older client. The
+[December target](../knowledge/workspaces/finances.md#decided) connects a synced source for new data. The
 standalone Ledger health page is retired without dropping its checks. Budget displays each amount
 and assumption once, with visible blocking gaps and expandable supporting detail. Sidebar counts
 and attention indicators describe live connected accounts, missing planning inputs, and budget
 proposals awaiting approval; optional profile blanks and ordinary pending activity are not errors.
 
-Finance refinements: Accounts navigation counts all tracked accounts, including manual ones, and reflects unresolved ownership, missing balances, duplicate concerns, and connection freshness. Wealth shows current KPI cards without duplicating account records. Historical wealth views remain deferred pending reliable recorded balance history. Transaction pending/review shortcuts are omitted; only nonzero diagnostics not guaranteed to enter Reviews remain available on Transactions.
+Accounts navigation counts tracked accounts, including retained legacy accounts, and reflects unresolved ownership, missing balances, duplicate concerns, and connection freshness. Wealth shows current KPI cards without duplicating account records. Historical wealth views remain deferred pending reliable recorded balance history. Transaction pending/review shortcuts are omitted; only nonzero diagnostics not guaranteed to enter Reviews remain available on Transactions.
 
-Finance collection creation is contextual: transaction, account, budget bucket, and goal Add controls live in their collection card headers. Account attention is expressed on its record instead of a separate warning card. Posting state and decision-review state remain independent concepts and URL controls.
+Put Connect in Accounts, corrections in Transactions and budget and goal controls with their records. Account attention is expressed on its record instead of a separate warning card. Posting state and decision-review state remain independent concepts and URL controls.
 
 Finance backlog assessment, canonical profile precedence, grouped evidence and bounded execution
 follow [Finance review backlog](finance-review-backlog.md). Historical outstanding work and

@@ -11,6 +11,18 @@ when something needs you.
 Approved copy variations (Dec 5): Plain, as above. Concept: "a personal harness". Bold: "a digital
 exoskeleton".
 
+## Product priorities (Dec 18)
+
+Make every workspace a primary app first. Then use upkeep and a shared decision inbox
+to simplify it. People and authorized agents can inspect and export original data at any time,
+trace every action and run periodic checks for omissions and mistaken classifications.
+The [delivery plan](../issues/master-plan/README.md) tests both journeys against the same records.
+
+The [accepted defaults](../product/master-plan.md#accepted-product-decisions--december-18)
+keep one app with selectable workspaces. People can adjust their own upkeep, restrict what
+crosses workspaces and see how stored knowledge affected an action. Preserve original data
+by default until the person changes retention or erases it.
+
 ## The idea (Dec 3)
 
 - A layer between you and the model that makes the model hyper context-aware, and that brings
@@ -95,8 +107,7 @@ Design research essays behind these rules are in
 
 - Not a dashboard you check. It is quiet until something needs you.
 - Not a manual budgeting app. Finance data comes only from synced accounts. Typing is for fixes
-  (Dec 5). This supersedes the manual accounts and CSV/OFX imports still described in
-  `docs/product/master-design.md` and `docs/product/finance-workspace-plan.md`.
+  (Dec 5). Keep prior records available under the [Finance contract](../product/finance-workspace-plan.md).
 - Not a model. It never trains on your data and has no model of its own.
-- Not a place where agents act behind your back. Every agent change has Undo, and anything that
+- Show every agent action and offer Undo for reversible changes. Anything that
   reaches other people asks first.

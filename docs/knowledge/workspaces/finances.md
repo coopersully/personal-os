@@ -16,6 +16,11 @@ Canonical engineering docs: [finance-workspace-plan.md](../../product/finance-wo
   okay. Push only when the verdict flips. A 60-second payday stack is the only regular moment. A
   one-line month end.
 
+Follow [F1–F3 and F9–F12](../../issues/master-plan/06-product-completion.md) for proposed
+delivery checks. Keep complete history and export even for earlier manual or imported records.
+Verify the [approval boundary](../../design/pages/finances.md#accepted-direction-approvals-and-finance-activity)
+for each action. Tool parity grants no authority by itself.
+
 ## Decided
 
 - Dec 4: keep forecast, goals, net worth, reimbursements and policies, shown as a customizable
@@ -43,8 +48,8 @@ Canonical engineering docs: [finance-workspace-plan.md](../../product/finance-wo
   yearly subscriptions; draft the budget and say why; ask goals and what the person is good or bad
   at; show fixed vs variable; flag untrackable lines before approval; the connect screen stresses
   nohmi never sees logins and can't move money; "Continue with Claude" at the budget step.
-- Dec 6: card purpose never overrides what a charge is; alert and ask on mismatch. Notes are read
-  by the Finances agent only.
+- Dec 6: card purpose never overrides what a charge is; alert and ask on mismatch. The owner can inspect notes. Agent access is limited to
+  the authorized Finances agent.
 - Dec 6: **"Spent this month" counts pending charges and subtracts refunds.**
 - Dec 6: the same account must never be linked twice; duplicates are removed automatically.
 - Dec 6: sub-accounts such as savings vaults are recognized at any bank and treated as buckets,
@@ -70,12 +75,20 @@ Canonical engineering docs: [finance-workspace-plan.md](../../product/finance-wo
 - Dec 17: categories said out loud in chat are recorded as decisions without per-call approval.
 - Dec 17: agents must be able to execute everything, including transfer pairing.
 
-## Defaults built but not confirmed by Cooper
+## Accepted defaults · December 18
 
-Flexible lines reset; goals and set-asides carry over; leftover goes to savings or a chosen goal;
-overspend is covered from buffer, then flexible lines, then goals from low to high priority (never
-bills, never next month); check-in on Sunday; unbudgeted spend counts as overspend; a 7-day
-cutoff for starting the budget this month or next.
+- Automate evidenced bookkeeping within authority. Ask about ambiguous categories. Review
+  budget changes unless an exact standing authorization applies. Missing evidence remains a blocker.
+- Keep the chosen budget period. For irregular income add rolling cash flow, separate
+  confirmed funds from conservative estimates and re-evaluate when deposits settle.
+- Reset flexible lines. Carry over goals and set-asides. Assign surplus according to the
+  person’s priorities. Cover overspend from buffer, flexible lines and then goals in
+  ascending priority. Protect bills and future periods. Let people override the seven-day
+  cutoff for starting the current month.
+- Make stored money-habit notes visible, correctable and exportable to the owner.
+  Optional investment insights report and flag only. No trades or money movement.
+- The current Sunday check-in and treatment of unbudgeted spending remain tunable
+  implementation defaults. Validate both during beta.
 
 ## Built (as of Dec 18)
 
@@ -97,10 +110,7 @@ cutoff for starting the budget this month or next.
 
 - Remaining transfer reviews: Venmo (kept in review), a few legacy round-ups and grouped legs. See
   [docs/issues/finance-transfer-backlog.md](../../issues/finance-transfer-backlog.md).
-- Irregular-pay budget period.
 - Per-bank purchase email steps; which banks email each purchase is not confirmed for every bank.
-- Whether the agent's notes on money habits are viewable.
-- Optional investment-insight automation (proposed: report and flag only; undecided).
 - iPhone Finances widgets and Siri phrases on the shared widget target (not built).
 - Mail ingest must not trust forged Authentication-Results before Finances trusts bank alert
   emails.

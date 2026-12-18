@@ -1,8 +1,17 @@
 # Reviews and workspace decisions
 
-Reviews collect human decisions and actionable conditions, not a generic activity feed. The active
-experience is one shared flow in `features/reviews/flow.tsx`, using `ResponsiveDialog`: a dialog on
-desktop and a drawer on mobile. The underlying workspace or Settings page stays in place.
+Reviews collect human decisions and actionable conditions. Use the [Expo item review](../../../apps/mobile/src/features/decisions/item-review.tsx)
+and [decision stack](../../../apps/mobile/src/features/decisions/decision-stack.tsx) for new work.
+The Vite dialog and drawer in `features/reviews/flow.tsx` document earlier behavior to test
+during cutover. Preserve the originating page and focus on return.
+
+## Proposed shared decision inbox
+
+Extend this flow with [a cross-workspace scope](decision-inbox.md#enter-and-leave-a-review).
+Reuse exact workspace actions, actor checks, receipts and revisions. Preserve the existing
+single-workspace entry points and the current behavior documented below until the new navigation
+is verified. In the proposed flow, **Next** moves on for this pass. **Show later** explicitly
+defers the item across devices. Neither answers the question.
 
 ## Mac chat decisions
 
@@ -54,8 +63,8 @@ the requested work. MCP approval mappings also retain legacy or bare workspace d
 unified destination when a message spans workspaces. The current flow accepts only one
 workspace, so that cross-workspace destination is not implemented. Migrating single-workspace
 links alone cannot satisfy it; do not substitute one workspace for the complete requested set
-or claim that the current UI fulfills this target. This documentation records the divergence
-without selecting a new cross-workspace routing design.
+or claim that the current UI fulfills this target. The proposed shared flow above addresses
+the gap once implemented and verified.
 
 The producer and contract inventory distinguishes migrated Finance paths from remaining work:
 

@@ -87,5 +87,9 @@ settable.
 - [x] Per-item expectedRevision compared atomically under the owner lock before any batch write.
 - [x] Agent judgments remain qualified; forged person attribution and owner overwrite rejected.
 - [x] Unsupported inference withholds amounts and retains monotonic row revisions; manual zero preserved.
-- [ ] Focused tests and full verification pending shared runner admission.
+- [x] Focused tests so far: domain/MCP/client 24 passed; API facts/question/checkpoint 15 passed;
+      combined domain/API/upkeep-race checkpoint batch 37 passed (36 unrelated upkeep tests skipped).
+      The isolated replay rerun passed 3 after test clocks were isolated and explicit integration
+      timeouts accommodated shared-host load.
+- [ ] Final boundary/MCP adoption batch and policy-complete verification remain pending.
 - [ ] Independent review and production evidence pending.

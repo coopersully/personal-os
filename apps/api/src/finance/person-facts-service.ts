@@ -5,6 +5,7 @@ import {
   financeIncomeStreams,
   financePersonFacts,
   financeRecurringObligations,
+  financeTransactions,
 } from "@personal-os/database";
 import {
   classifyFinanceSpendingAccounts,
@@ -24,7 +25,7 @@ import { and, eq, gte, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
 import type { FinancePersonFactQuestions } from "./person-fact-questions.js";
-import { readFinancePlanningDate } from "./posting-day.js";
+import { ownerPostingDay, readFinancePlanningDate } from "./posting-day.js";
 
 type Reader = Pick<Database, "select">;
 export const unsupportedFinancePersonFactEvidence = "finance_inference_unsupported";
@@ -113,6 +114,9 @@ export function createFinancePersonFactsService({
     const obligations = await tx
       .select({
         accountId: financeRecurringObligations.accountId,
+        anchorTransactionId: financeRecurringObligations.anchorTransactionId,
+        lastObservedDate: financeRecurringObligations.lastObservedDate,
+        anchorDate: ownerPostingDay(userId),
         currencyCode: financeRecurringObligations.sourceCurrencyCode,
         displayName: financeRecurringObligations.displayName,
         kind: financeRecurringObligations.kind,
@@ -122,6 +126,14 @@ export function createFinancePersonFactsService({
         nextExpectedDate: financeRecurringObligations.nextExpectedDate,
       })
       .from(financeRecurringObligations)
+      .leftJoin(
+        financeTransactions,
+        and(
+          eq(financeTransactions.userId, userId),
+          eq(financeTransactions.accountId, financeRecurringObligations.accountId),
+          eq(financeTransactions.id, financeRecurringObligations.anchorTransactionId),
+        ),
+      )
       .where(eq(financeRecurringObligations.userId, userId));
     const accounts = await tx
       .select()
@@ -147,6 +159,7 @@ export function createFinancePersonFactsService({
     });
     const normalizedObligations = obligations.map((row) => ({
       ...row,
+      anchorDate: row.anchorTransactionId ? (row.anchorDate ?? row.lastObservedDate) : null,
       currencyCode:
         (
           row.currencyCode ?? (row.accountId ? accountsById.get(row.accountId)?.currencyCode : null)
@@ -159,7 +172,7 @@ export function createFinancePersonFactsService({
       ]),
     );
     const from = new Date(
-      Date.parse(`${today}T00:00:00Z`) - financeProtectionHistoryDays * 86_400_000,
+      Date.parse(`${today}T00:00:00Z`) - (financeProtectionHistoryDays - 1) * 86_400_000,
     )
       .toISOString()
       .slice(0, 10);

@@ -54,7 +54,7 @@ export function registerFinanceAttentionTools(server: McpServer, api: PersonalOs
     {
       title: "Read commitments and protection floor",
       description:
-        "Read both owner-only Finance position inputs: commitments (bills and other committed outflows before the next payday) and the protection floor (cash to keep untouched). Each lists its state (set, inferred or missing), amountCents, source (person, agent or inferred), basis, evidence, updatedAt and its open questionId; missing and inferred list every fact still needing the person. Finance upkeep fills a fact nobody has set with nohmi's estimate and keeps a question open until it is confirmed. Requires finances:read.",
+        "Read both owner-only Finance position inputs: commitments (bills and other committed outflows before the next payday) and the protection floor (cash to keep untouched). Each lists its state (set, inferred or missing), amountCents, source (person, agent or inferred), basis, evidence, updatedAt and its open questionId; missing and inferred list every fact still needing the person. Finance upkeep estimates a fact nobody has set only when evidence supports it and keeps a confirm-or-correct question open for 14 days; unanswered questions then stay suppressed until material evidence changes. Requires finances:read.",
       inputSchema: z.strictObject({}),
     },
     async () => apiResult(() => api.getFinancePersonFacts()),

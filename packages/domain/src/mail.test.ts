@@ -1,13 +1,17 @@
 import {
   connectImapInputSchema,
   createMailDraftInputSchema,
+  formatMailSearch,
   MAIL_SERVER_PRESETS,
+  mailAccountCapabilities,
   mailDraftSchema,
+  mailSearchDateError,
   mailServerPreset,
   mailSetupAccountSchema,
   mailSummaryQuerySchema,
   mailThreadSchema,
   mailThreadSummarySchema,
+  parseMailSearch,
   sendMailDraftInputSchema,
 } from "./mail.js";
 
@@ -53,6 +57,61 @@ describe("Mail thread summaries", () => {
       unread: true,
       updatedAt: now,
     });
+  });
+
+  it("round-trips quoted Mail search filters and preserves unknown operators", () => {
+    const input =
+      'Berlin from:"Ada Smith" filename:"April 100%.pdf" after:2026-04-01 before:2026-05-01 account:Work has:attachment';
+    const search = parseMailSearch(input);
+    expect(search).toEqual({
+      text: "Berlin",
+      from: "Ada Smith",
+      filename: "April 100%.pdf",
+      after: "2026-04-01",
+      before: "2026-05-01",
+      account: "Work",
+      attachment: true,
+    });
+    expect(formatMailSearch(search)).toBe(input);
+    const duplicates = parseMailSearch("account:work from:ada account:home from:bob");
+    expect(parseMailSearch(formatMailSearch(duplicates))).toEqual(duplicates);
+    expect(parseMailSearch("FROM:ada from:bob has:unknown before:2026-02-30")).toMatchObject({
+      from: "ada",
+      text: "from:bob has:unknown before:2026-02-30",
+    });
+    expect(parseMailSearch('from:"unfinished')).toMatchObject({
+      from: "",
+      text: 'from:"unfinished',
+    });
+    expect(mailSearchDateError(search)).toBeNull();
+    expect(mailSearchDateError({ after: "2026-02-30", before: "" })).toBeTruthy();
+    expect(mailSearchDateError({ after: "2026-05-01", before: "2026-05-01" })).toBeTruthy();
+    const match = { from: thread.from, receivedAt: now, filename: "April.pdf" };
+    expect(
+      mailThreadSummarySchema.parse({
+        ...thread,
+        match: { ...match, bodyText: "private", to: thread.to },
+      }).match,
+    ).toEqual(match);
+  });
+
+  it("keeps operator-shaped keywords literal after editing or clearing Mail search filters", () => {
+    const parsed = parseMailSearch(
+      'account:work account:home from:alice from:bob filename:a.txt filename:"b 2.txt" after:2026-04-01 after:2026-04-02 before:2026-06-01 before:2026-06-02 has:attachment has:attachment',
+    );
+    expect(parsed.text).toBe(
+      'account:home from:bob filename:"b 2.txt" after:2026-04-02 before:2026-06-02 has:attachment',
+    );
+    for (const edited of [
+      parsed,
+      { ...parsed, account: "other", from: "Claire" },
+      { ...parseMailSearch(""), text: parsed.text },
+      { ...parseMailSearch(""), text: 'keywords:"from:test" account:home has:attachment' },
+    ]) {
+      const formatted = formatMailSearch(edited);
+      expect(parseMailSearch(formatted)).toEqual(edited);
+      expect(formatMailSearch(parseMailSearch(formatted))).toBe(formatted);
+    }
   });
 
   it("leaves the full thread contract used by the web client unchanged", () => {
@@ -123,6 +182,50 @@ describe("Mail domain", () => {
 
     expect(draft).not.toHaveProperty("sendClaimId");
     expect(draft.reconciliationState).toBe("sent_mail_review_required");
+  });
+
+  it("keeps local drafts separate from per-account grants and mailbox roles", () => {
+    const access = {
+      read: "available",
+      manage: "available",
+      attachments: "available",
+      send: "reconnect",
+    } as const;
+    const folders = [{ role: "inbox" }, { role: "spam" }] as const;
+    const gmail = mailAccountCapabilities("google", folders, access);
+    expect(gmail).toEqual({
+      read: "available",
+      archive: "available",
+      labels: "available",
+      move: "available",
+      star: "available",
+      spamReversal: "available",
+      snooze: "local",
+      unsubscribe: "unavailable",
+      attachments: "available",
+      drafts: "local",
+      send: "reconnect",
+      providerFilters: "unavailable",
+    });
+    expect(mailAccountCapabilities("imap", [{ role: "inbox" }], access)).toMatchObject({
+      archive: "unavailable",
+      move: "unavailable",
+      spamReversal: "unavailable",
+      labels: "unavailable",
+      star: "available",
+    });
+    expect(
+      mailAccountCapabilities("icloud", [...folders, { role: "archive" }], {
+        ...access,
+        manage: "reconnect",
+      }),
+    ).toMatchObject({
+      archive: "reconnect",
+      move: "reconnect",
+      labels: "unavailable",
+      attachments: "available",
+      drafts: "local",
+    });
   });
 
   it("projects provider delivery capability separately from Mail health", () => {

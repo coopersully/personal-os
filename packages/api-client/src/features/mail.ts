@@ -124,6 +124,16 @@ export function createMailApiClient(
   request: Request,
   toQuery: (query: object) => string,
 ): MailApiClient {
+  function list<T>(path: string, query: Partial<MailSummaryQuery>) {
+    // Preserve the existing wire types for booleans, account IDs and cursors
+    // while keeping search terms out of browser, proxy and server URLs.
+    if (query.query)
+      return request<{ threads: T[] }>(path, {
+        method: "POST",
+        body: JSON.stringify(Object.fromEntries(new URLSearchParams(toQuery(query)))),
+      });
+    return request<{ threads: T[] }>(`${path}?${toQuery(query)}`);
+  }
   return {
     async getMailNavigationCounts(accountIds) {
       const result = await request<{ counts: MailNavigationCounts }>(
@@ -305,16 +315,10 @@ export function createMailApiClient(
       return response.result;
     },
     async listMailThreadSummaries(query = {}) {
-      const response = await request<{ threads: MailThreadSummary[] }>(
-        `/v1/mail/thread-summaries?${toQuery(query)}`,
-      );
-      return response.threads;
+      return (await list<MailThreadSummary>("/v1/mail/thread-summaries", query)).threads;
     },
     async listMailThreads(query = {}) {
-      const response = await request<{ threads: MailThread[] }>(
-        `/v1/mail/threads?${toQuery(query)}`,
-      );
-      return response.threads;
+      return (await list<MailThread>("/v1/mail/threads", query)).threads;
     },
     async updateMailThread(id, input) {
       const response = await request<{ thread: MailThread }>(`/v1/mail/threads/${id}`, {

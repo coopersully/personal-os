@@ -2389,6 +2389,7 @@ describe.sequential("Finance maintenance service", () => {
         amountTolerance: 0,
         cadence: "monthly",
         confidence: 9000,
+        currencyCode: "USD",
         displayName: "Rent",
         expectedAmount: 120_000,
         kind: "bill",
@@ -2402,6 +2403,7 @@ describe.sequential("Finance maintenance service", () => {
         amountTolerance: 0,
         cadence: "monthly",
         confidence: 9000,
+        currencyCode: "USD",
         displayName: "Streaming",
         expectedAmount: 1_500,
         kind: "subscription",
@@ -2491,28 +2493,28 @@ describe.sequential("Finance maintenance service", () => {
     const reasked = await openPersonFactQuestions(ownerId);
     expect(reasked.map((item) => item.id).sort()).toEqual(asked.map((item) => item.id).sort());
 
-    // The person confirms one through an agent and the agent sets the other: both resolve, and
+    // The authenticated owner confirms both facts: both resolve, and
     // later inference never overwrites them.
-    const agent = {
-      actorId: "agent-1",
-      actorType: "agent" as const,
+    const owner = {
+      actorId: ownerId,
+      actorType: "user" as const,
       scopes: new Set<never>(),
       userId: ownerId,
     };
-    const answered = await personFacts.set(agent, {
+    const answered = await personFacts.set(owner, {
       facts: [
         {
           amountCents: 100_000,
           fact: "commitments",
-          statedByPerson: { statedAt: now.toISOString(), statement: "Hold a thousand for rent." },
+          expectedRevision: facts.facts[0]!.revision,
         },
-        { amountCents: 50_000, basis: "Half a month of rent.", fact: "protection_policy" },
+        { amountCents: 50_000, expectedRevision: facts.facts[1]!.revision, fact: "protection_policy" },
       ],
     });
     expect(answered).toMatchObject({ inferred: [], missing: [] });
     expect(answered.facts).toMatchObject([
-      { recordedBy: "agent", source: "person", state: "set", questionId: null },
-      { recordedBy: "agent", source: "agent", basis: "Half a month of rent.", questionId: null },
+      { recordedBy: "user", source: "person", state: "set", questionId: null },
+      { recordedBy: "user", source: "person", questionId: null },
     ]);
     expect(await openPersonFactQuestions(ownerId)).toEqual([]);
     await expect(personFacts.inferMissing(ownerId)).resolves.toEqual({

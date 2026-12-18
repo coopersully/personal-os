@@ -133,7 +133,7 @@ export function createFinancePersonFactQuestions({ db, now }: { db: Database; no
         // correct nohmi's estimate; it never blocks upkeep.
         const inferred = new Map(
           factRows
-            .filter((row) => row.source !== "person" && !row.evidence.includes("finance_inference_unsupported"))
+            .filter((row) => !(row.source === "person" && row.recordedBy === "user" && row.recordedById === userId) && !row.evidence.includes("finance_inference_unsupported"))
             .map((row) => [row.fact, inferredCopy(row.fact, row.amountCents, row.basis)]),
         );
         const wanted = financePersonFactIds.filter(

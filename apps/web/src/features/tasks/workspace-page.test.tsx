@@ -1,13 +1,16 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { ApiClientError } from "@personal-os/api-client";
 import type { TaskWorkspaceItem } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { toast } from "sonner";
+import { currentApiOrigin } from "@/api-origin";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { createAppQueryClient } from "@/lib/query-client";
 import {
   TaskScopeHeader,
   TasksCreateButton,
@@ -90,15 +93,15 @@ beforeEach(() => {
 });
 function authenticatedClient() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(["me"], { id: "owner" });
+  client.setQueryData(["me"], { id: "user-a" });
   return client;
 }
 
-function setup(path = "/tasks?view=all") {
+function setup(path = "/tasks?view=all", client = authenticatedClient()) {
   const onEdit = vi.fn();
   const onEditReminder = vi.fn();
   render(
-    <QueryClientProvider client={authenticatedClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <TasksAppBarControls search={null} timeZone="America/New_York" />
         <TasksWorkspacePage
@@ -109,7 +112,7 @@ function setup(path = "/tasks?view=all") {
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return { browser: userEvent.setup(), onEdit, onEditReminder };
+  return { browser: userEvent.setup(), onEdit, onEditReminder, client };
 }
 
 function setupLegacy(path: string) {
@@ -223,21 +226,173 @@ it("filters inactive sidebar containers and recovers each navigation dependency"
   expect(mocks.listTaskProjects).toHaveBeenCalledTimes(3);
   notice.mockRestore();
 });
-it("shows exact partial batch failures and never labels them all successful", async () => {
-  mocks.completeTask.mockResolvedValue(task.record);
-  mocks.completeReminder.mockRejectedValue(new Error("Changed elsewhere"));
-  const { browser } = setup();
-  await screen.findByRole("button", { name: "Open Plan trip" });
-  await browser.click(screen.getByRole("button", { name: "Select items" }));
-  await browser.click(screen.getByRole("checkbox", { name: "Select Plan trip" }));
-  await browser.click(screen.getByRole("checkbox", { name: "Select Call Sam" }));
+async function completeVisible(browser: ReturnType<typeof userEvent.setup>) {
+  await browser.click(await screen.findByRole("button", { name: "Select items" }));
+  await browser.click(screen.getByRole("checkbox", { name: "Select visible items" }));
   await browser.click(
     within(screen.getByRole("group", { name: "Selected item actions" })).getByRole("button", {
       name: "Complete",
     }),
   );
+}
+
+it("removes a revoked shared row despite a failed refresh and keeps only repairable failures selected", async () => {
+  const shared = {
+    ...task,
+    record: {
+      ...task.record,
+      id: "shared",
+      projectId: "trip",
+      title: "Private booking",
+      revision: 7,
+    },
+  };
+  mocks.listTaskWorkspace
+    .mockResolvedValueOnce({ items: [task, shared, reminder], nextCursor: null, total: 3 })
+    .mockRejectedValue(new Error("Offline"));
+  mocks.completeTask
+    .mockResolvedValueOnce(task.record)
+    .mockRejectedValueOnce(
+      new ApiClientError({ status: 403, code: "forbidden", message: "Private booking" }),
+    );
+  mocks.completeReminder.mockRejectedValueOnce(
+    new ApiClientError({ status: 409, code: "conflict", message: "Changed" }),
+  );
+  const { browser, client } = setup();
+  const scope = { accountId: "user-a", origin: currentApiOrigin() };
+  const detail = ["tasks", "detail", scope, shared.record.id];
+  client.setQueryData(detail, shared.record);
+  client.setQueryData(["tasks", "workspace", scope, { view: "today" }], {
+    pages: [
+      { items: [task], total: 2, nextCursor: "next" },
+      { items: [shared], total: 2, nextCursor: null },
+    ],
+    pageParams: [null, "next"],
+  });
+  await screen.findByText("Private booking");
+  await completeVisible(browser);
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText(/Call Sam: Couldn’t/)).toBeVisible();
+  await waitFor(() => expect(mocks.listTaskWorkspace).toHaveBeenCalledTimes(2));
+  expect(screen.queryAllByText(/Private booking/)).toHaveLength(0);
+  expect(client.getQueryData(detail)).toBeUndefined();
+  expect(
+    JSON.stringify(
+      client
+        .getMutationCache()
+        .getAll()
+        .map((m) => m.state),
+    ),
+  ).not.toContain("Private booking");
+  expect(JSON.stringify(client.getQueriesData({ queryKey: ["tasks", "workspace"] }))).not.toContain(
+    "Private booking",
+  );
+  expect(mocks.completeTask.mock.calls).toEqual([
+    ["t", { expectedRevision: 2 }],
+    ["shared", { expectedRevision: 7 }],
+  ]);
+  expect(mocks.completeReminder).toHaveBeenCalledExactlyOnceWith(
+    "r",
+    true,
+    "2026-09-03T00:00:00.000Z",
+  );
+  await browser.click(within(dialog).getByRole("button", { name: "Return to tasks" }));
+  expect(screen.getByRole("checkbox", { name: "Select Call Sam" })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: "Select Plan trip" })).not.toBeChecked();
+  expect(screen.queryByText(/Private booking|Couldn’t complete/)).not.toBeInTheDocument();
+});
+
+it("announces the whole batch through one Sonner lifecycle without inline results", async () => {
+  const loading = vi.spyOn(toast, "loading");
+  const success = vi.spyOn(toast, "success");
+  const first = Promise.withResolvers<void>();
+  mocks.completeTask.mockReturnValueOnce(first.promise);
+  mocks.completeReminder.mockResolvedValueOnce(reminder.record);
+  const { browser } = setup();
+  await completeVisible(browser);
+  expect(loading).toHaveBeenCalledExactlyOnceWith("Updating items…", { id: expect.any(String) });
+  expect(screen.queryByText(/Updating/)).not.toBeInTheDocument();
+  first.resolve();
+  await waitFor(() =>
+    expect(success).toHaveBeenCalledExactlyOnceWith("2 items updated.", {
+      id: loading.mock.calls[0]?.[1]?.id,
+    }),
+  );
+  expect(screen.queryByText(/items updated/)).not.toBeInTheDocument();
+  loading.mockRestore();
+  success.mockRestore();
+});
+
+it("stops a batch on session rejection and clears private rows instead of offering repair", async () => {
+  const client = createAppQueryClient({ queries: { retry: false } }, { origin: currentApiOrigin });
+  client.setQueryData(["me"], { id: "user-a" });
+  mocks.completeTask.mockRejectedValueOnce(
+    new ApiClientError({ status: 401, code: "unauthorized", message: "Expired" }),
+  );
+  const { browser } = setup(undefined, client);
+  await completeVisible(browser);
+  await waitFor(() => expect(client.getQueryData(["me"])).toBeUndefined());
+  expect(mocks.completeReminder).not.toHaveBeenCalled();
+  expect(screen.queryByText(/Plan trip|Call Sam/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("drops a pending batch and its recovery when the signed-in user changes", async () => {
+  const first = Promise.withResolvers<void>();
+  mocks.completeTask.mockReturnValueOnce(first.promise);
+  const { browser, client } = setup();
+  await completeVisible(browser);
+  mocks.listTaskWorkspace.mockResolvedValue({ items: [], total: 0, nextCursor: null });
+  mocks.getMe.mockResolvedValueOnce({ id: "user-b" });
+  act(() => {
+    client.setQueryData(["me"], { id: "user-b" });
+  });
+  await waitFor(() => expect(screen.queryByText("Plan trip")).not.toBeInTheDocument());
+  first.reject(new Error("Offline"));
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  expect(mocks.completeReminder).not.toHaveBeenCalled();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Plan trip|Call Sam/)).not.toBeInTheDocument();
+});
+
+it("reports a removed item through the pending toast without offering to retry it", async () => {
+  const loading = vi.spyOn(toast, "loading");
+  const info = vi.spyOn(toast, "info");
+  mocks.completeTask.mockResolvedValueOnce(task.record);
+  mocks.completeReminder.mockRejectedValueOnce(
+    new ApiClientError({ status: 404, code: "not_found", message: "Call Sam" }),
+  );
+  const { browser } = setup();
+  await screen.findByText("Call Sam");
+  mocks.listTaskWorkspace.mockResolvedValue({ items: [task], total: 1, nextCursor: null });
+  await completeVisible(browser);
+  await waitFor(() =>
+    expect(info).toHaveBeenCalledExactlyOnceWith("1 updated, 1 unavailable.", {
+      id: loading.mock.calls[0]?.[1]?.id,
+    }),
+  );
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Call Sam|unavailable|Updating items/)).not.toBeInTheDocument();
+  expect(mocks.completeReminder).toHaveBeenCalledOnce();
+  loading.mockRestore();
+  info.mockRestore();
+});
+
+it("shows exact partial batch failures and never labels them all successful", async () => {
+  mocks.completeTask.mockResolvedValue(task.record);
+  mocks.completeReminder.mockRejectedValue(new Error("Changed elsewhere"));
+  const { browser, client } = setup();
+  await completeVisible(browser);
   expect(await screen.findByText("1 updated, 1 not changed")).toBeInTheDocument();
   expect(screen.getByText(/Call Sam: Couldn’t confirm/)).toBeInTheDocument();
+  mocks.listTaskWorkspace.mockResolvedValue({ items: [], total: 0, nextCursor: null });
+  mocks.getMe.mockResolvedValueOnce({ id: "user-b" });
+  act(() => {
+    client.setQueryData(["me"], { id: "user-b" });
+  });
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(screen.queryByText(/Call Sam/)).not.toBeInTheDocument();
+  expect(mocks.completeReminder).toHaveBeenCalledOnce();
 });
 
 it("keeps global items available when navigation dependencies fail", async () => {
@@ -954,7 +1109,6 @@ it("completes one listed task through the shared contract with one Sonner toast"
 
 it("names a task deleted elsewhere in the completion toast, not inline", async () => {
   const error = vi.spyOn(toast, "error");
-  const { ApiClientError } = await import("@personal-os/api-client");
   mocks.completeTask.mockRejectedValue(
     new ApiClientError({ status: 404, code: "not_found", message: "Missing" }),
   );

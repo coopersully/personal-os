@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ApiClientError } from "@personal-os/api-client";
 import type { TaskWorkspaceItem } from "@personal-os/domain";
 import { availableActions, runWorkspaceBatch } from "./workspace-actions";
 
@@ -109,7 +110,6 @@ it("preserves per-record revisions and reports partial failure explicitly", asyn
   expect(result.failed).toEqual([
     {
       key: "reminder:r",
-      title: "Reminder",
       message: expect.stringContaining("Couldn’t confirm whether we could complete this item"),
     },
   ]);
@@ -119,4 +119,37 @@ it("rejects incompatible actions before sending any mutation", async () => {
   await expect(
     runWorkspaceBatch([task, { ...reminder, readOnly: true }], "trash", {} as never),
   ).rejects.toThrow("not available");
+});
+
+it.each([403, 404])(
+  "drops unavailable content on %s and continues with the exact next revision",
+  async (status) => {
+    const transport = {
+      completeTask: vi.fn().mockRejectedValue(
+        new ApiClientError({
+          status,
+          code: status === 403 ? "forbidden" : "not_found",
+          message: "Private response",
+        }),
+      ),
+      completeReminder: vi.fn().mockResolvedValue({}),
+    };
+    const result = await runWorkspaceBatch([task, reminder], "complete", transport as never);
+    expect(result).toEqual({ succeeded: ["reminder:r"], failed: [], unavailable: ["task:t"] });
+    expect(transport.completeTask).toHaveBeenCalledExactlyOnceWith("t", { expectedRevision: 3 });
+    expect(transport.completeReminder).toHaveBeenCalledExactlyOnceWith(
+      "r",
+      true,
+      "2026-09-03T00:00:00.000Z",
+    );
+  },
+);
+
+it("lets the session handle 401 and stops remaining writes", async () => {
+  const expired = new ApiClientError({ status: 401, code: "unauthorized", message: "Expired" });
+  const transport = { completeTask: vi.fn().mockRejectedValue(expired), completeReminder: vi.fn() };
+  await expect(runWorkspaceBatch([task, reminder], "complete", transport as never)).rejects.toBe(
+    expired,
+  );
+  expect(transport.completeReminder).not.toHaveBeenCalled();
 });

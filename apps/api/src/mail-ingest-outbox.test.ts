@@ -3,6 +3,7 @@ import {
   buildMailMessageIngestedEvent,
   isInboundMailMessage,
   mailIngestDedupeKey,
+  mailIngestEventForDispatch,
   retryDelayMs,
 } from "./mail-ingest-outbox.js";
 
@@ -47,12 +48,16 @@ describe("mail ingest outbox helpers", () => {
     expect(retryDelayMs(0)).toBe(60_000);
   });
 
-  it("trusts Gmail's own authentication service and omits empty optional fields", () => {
+  it("uses connector-attested Gmail evidence and omits empty optional fields", () => {
     const event = buildMailMessageIngestedEvent({
       accountAddress: null,
       accountId: "00000000-0000-4000-8000-000000000001",
       message: {
         authenticationResults: ["mx.google.com; dkim=pass; spf=fail; dmarc=none"],
+        authenticationEvidence: {
+          source: "provider",
+          authenticationResults: ["mx.google.com; dkim=pass; spf=fail; dmarc=none"],
+        },
         bodyText: "Receipt",
         cc: [],
         from: { address: "Shop@Example.com", name: " " },
@@ -66,6 +71,12 @@ describe("mail ingest outbox helpers", () => {
       subject: "Receipt",
       threadId: "00000000-0000-4000-8000-000000000004",
     });
+    expect(mailIngestEventForDispatch({ ...event, schemaVersion: 1 })).toEqual({
+      ...event,
+      schemaVersion: 1,
+      authentication: { dkim: "unknown", dmarc: "unknown", spf: "unknown" },
+    });
+    expect(mailIngestEventForDispatch(event)).toBe(event);
     expect(event).toEqual({
       accountId: "00000000-0000-4000-8000-000000000001",
       authentication: { dkim: "pass", dmarc: "none", spf: "fail" },
@@ -75,7 +86,7 @@ describe("mail ingest outbox helpers", () => {
       provider: "google",
       providerRevision: null,
       receivedAt: "2026-12-05T00:00:00.000Z",
-      schemaVersion: 1,
+      schemaVersion: 2,
       subject: "Receipt",
       textBody: "Receipt",
       threadId: "00000000-0000-4000-8000-000000000004",
@@ -83,7 +94,7 @@ describe("mail ingest outbox helpers", () => {
     });
   });
 
-  it("leaves generic IMAP unknown unless its server's authserv-id is configured", () => {
+  it("leaves raw generic IMAP unknown even when its authserv-id is configured", () => {
     const build = (authservIds?: string[]) =>
       buildMailMessageIngestedEvent({
         accountAddress: null,
@@ -105,7 +116,11 @@ describe("mail ingest outbox helpers", () => {
         threadId: "00000000-0000-4000-8000-000000000004",
       }).authentication;
     expect(build()).toEqual({ dkim: "unknown", dmarc: "unknown", spf: "unknown" });
-    expect(build(["fastmail.example"])).toEqual({ dkim: "pass", dmarc: "pass", spf: "pass" });
+    expect(build(["fastmail.example"])).toEqual({
+      dkim: "unknown",
+      dmarc: "unknown",
+      spf: "unknown",
+    });
   });
 
   it("bounds provider values so a malformed message never blocks projection", () => {

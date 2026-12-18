@@ -582,24 +582,28 @@ export function createFinanceMailAccountsService({
   }
 
   /**
-   * Which headers to open a body for: a known bank or one this person linked, whose provider
-   * stamp (when it comes with the header) authenticates it, and at most
+   * Open only a known or linked bank with connector-attested authentication. Missing provenance
+   * marks this mailbox unavailable instead of implying there were no accounts. Open at most
    * `bodiesPerInstitution` per bank so the body budget reaches every sender.
    */
   function opener(
     mailbox: Mailbox,
     own: Parameters<typeof financeMailSenderInstitution>[1],
     onLimit: () => void,
+    onUnavailable: () => void,
   ) {
     let remaining = financeMailScanLimits.bodiesPerMailbox - mailbox.opened;
     const counts = { ...mailbox.openedByInstitution };
     return (header: MailSearchHeader) => {
       const institution = financeMailSenderInstitution(header.from, own);
       if (!institution) return false;
+      if (!header.authenticationEvidence) {
+        onUnavailable();
+        return false;
+      }
       if (
-        header.authenticationResults &&
         !financeMailSenderAuthenticated(
-          mailProviderAuthentication(mailbox.provider, header.authenticationResults),
+          mailProviderAuthentication(mailbox.provider, header.authenticationEvidence),
           institution.domains,
         )
       )
@@ -625,13 +629,13 @@ export function createFinanceMailAccountsService({
   ): Found[] {
     return collapseFinds(
       opened.flatMap((message) => {
-        // Only the provider's own Authentication-Results count; a forged From finds nothing.
+        // Only connector-attested evidence counts; raw provider-looking headers find nothing.
         const evidence = findFinanceMailAccount(
           {
             ...message,
             authentication: mailProviderAuthentication(
               mailbox.provider,
-              message.authenticationResults,
+              message.authenticationEvidence,
             ),
           },
           context.own,
@@ -681,6 +685,7 @@ export function createFinanceMailAccountsService({
       if (mailbox.notBefore && new Date(mailbox.notBefore).getTime() > now().getTime()) continue;
       for (let page = 0; page < financeMailScanTiming.pagesPerPass && continuing(); page += 1) {
         let skippedEligible = false;
+        let authenticationUnavailable = false;
         const outcome = await scan(run.userId, mailbox.mailAccountId, {
           since,
           gmailQuery,
@@ -692,9 +697,16 @@ export function createFinanceMailAccountsService({
             limits.messagesPerMailbox - mailbox.examined,
           ),
           maxBodies: limits.bodiesPerMailbox - mailbox.opened,
-          open: opener(mailbox, context.own, () => {
-            skippedEligible = true;
-          }),
+          open: opener(
+            mailbox,
+            context.own,
+            () => {
+              skippedEligible = true;
+            },
+            () => {
+              authenticationUnavailable = true;
+            },
+          ),
         });
         let found: Found[] = [];
         if (!outcome.ok) mailbox = afterFailure(mailbox, outcome);
@@ -711,6 +723,11 @@ export function createFinanceMailAccountsService({
             outcome.page.cursor === null ||
             examined >= limits.messagesPerMailbox ||
             opened >= limits.bodiesPerMailbox;
+          authenticationUnavailable ||= outcome.page.opened.some(
+            (message) =>
+              !message.authenticationEvidence &&
+              !!financeMailSenderInstitution(message.from, context.own),
+          );
           found = readFinds(mailbox, outcome.page.opened, context);
           // Stopped at a limit with mail left: the provider's estimate stays as the total.
           const capped =
@@ -732,15 +749,15 @@ export function createFinanceMailAccountsService({
           }
           mailbox = {
             ...mailbox,
-            state: over ? "done" : "running",
+            state: authenticationUnavailable ? "failed" : over ? "done" : "running",
             examined,
             opened,
             openedByInstitution,
             capped,
             // Once finished, the total is exactly what was read, unless a limit stopped it.
             total: over && !capped ? examined : Math.max(estimate ?? 0, examined),
-            cursor: over ? null : outcome.page.cursor,
-            failure: null,
+            cursor: over || authenticationUnavailable ? null : outcome.page.cursor,
+            failure: authenticationUnavailable ? "unavailable" : null,
             attempts: 0,
             notBefore: null,
           };

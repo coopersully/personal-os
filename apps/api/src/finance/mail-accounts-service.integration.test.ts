@@ -41,6 +41,7 @@ const message = (
   text,
   receivedAt: `2026-11-${String(day).padStart(2, "0")}T12:00:00.000Z`,
   authenticationResults: stamped(from),
+  authenticationEvidence: { source: "provider", authenticationResults: stamped(from) },
 });
 /** What Gmail and iCloud stamp on mail that passed DMARC for its From domain. */
 function stamped(from: string) {
@@ -62,6 +63,7 @@ const header = (from: string): MailSearchHeader => ({
   from,
   subject: "Statement",
   receivedAt: start.toISOString(),
+  authenticationEvidence: { source: "provider", authenticationResults: stamped(from) },
 });
 
 type Step = MailboxScanOutcome | ((request: MailboxScanRequest) => MailboxScanOutcome);
@@ -597,17 +599,22 @@ describe.sequential("Finance accounts found in Mail", () => {
       accept = request.open;
       return page(
         [
-          { ...statement, authenticationResults: [] },
+          { ...statement, authenticationResults: [], authenticationEvidence: undefined },
           {
             ...statement,
             remoteMessageId: "message-2",
             authenticationResults: ["mx.google.com; dmarc=fail header.from=chase.com"],
+            authenticationEvidence: {
+              source: "provider",
+              authenticationResults: ["mx.google.com; dmarc=fail header.from=chase.com"],
+            },
           },
           {
             ...statement,
             remoteMessageId: "message-3",
             // Written by the sender, not stamped by Gmail.
             authenticationResults: ["mx.evil.example; dmarc=pass header.from=chase.com"],
+            authenticationEvidence: undefined,
           },
         ],
         null,
@@ -624,11 +631,51 @@ describe.sequential("Finance accounts found in Mail", () => {
       open({
         ...header("alerts@chase.com"),
         authenticationResults: ["mx.google.com; dmarc=fail header.from=chase.com"],
+        authenticationEvidence: {
+          source: "provider",
+          authenticationResults: ["mx.google.com; dmarc=fail header.from=chase.com"],
+        },
       }),
     ).toBe(false);
     expect(
       open({ ...header("alerts@chase.com"), authenticationResults: stamped("alerts@chase.com") }),
     ).toBe(true);
+  });
+
+  it("reports missing provenance per mailbox while keeping another account's attested find", async () => {
+    const f = await fixture({ icloud: true });
+    const apple = required(f.icloud);
+    f.script(f.gmail.id, (request) => {
+      expect(
+        request.open({
+          ...header("alerts@chase.com"),
+          authenticationEvidence: undefined,
+          authenticationResults: [
+            "mx.google.com; dkim=pass",
+            "mx.google.com; dmarc=pass header.from=chase.com",
+          ],
+        }),
+      ).toBe(false);
+      return page([], null, 1, 1);
+    });
+    f.script(
+      apple.id,
+      page([message(1, "alerts@chase.com", "Statement", "Card ending in 5150")], null, 1, 1),
+    );
+    await f.service.scanFinanceMailAccounts(f.context);
+    await f.drain();
+    const result = await f.service.getFinanceMailAccounts(f.owner.id);
+    expect(result.finds).toHaveLength(1);
+    expect(result.scan?.mailboxes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          mailAccountId: f.gmail.id,
+          state: "failed",
+          failure: "unavailable",
+        }),
+        expect.objectContaining({ mailAccountId: apple.id, state: "done", failure: null }),
+      ]),
+    );
   });
 
   it("marks a final page capped when an otherwise eligible body exceeded its limit", async () => {

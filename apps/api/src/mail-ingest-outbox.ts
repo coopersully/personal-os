@@ -3,6 +3,7 @@ import { type Database, mailIngestOutbox } from "@personal-os/database";
 import {
   MAIL_MESSAGE_INGESTED_SCHEMA_VERSION,
   type MailAddress,
+  type MailAuthenticationEvidence,
   type MailboxRole,
   type MailIngestProvider,
   type MailMessageIngestedConsumer,
@@ -29,6 +30,7 @@ const NON_INBOUND_ROLES = new Set<MailboxRole>(["sent", "drafts", "spam", "trash
 
 export type IngestCandidateMessage = {
   authenticationResults?: string[];
+  authenticationEvidence?: MailAuthenticationEvidence;
   bodyHtml?: string | null;
   bodyText: string;
   cc: MailAddress[];
@@ -89,7 +91,7 @@ export function buildMailMessageIngestedEvent(input: {
     accountId: input.accountId,
     authentication: mailProviderAuthentication(
       input.provider,
-      input.message.authenticationResults,
+      input.message.authenticationEvidence,
       input.authservIds,
     ),
     ...(deliveredTo ? { deliveredTo: deliveredTo.slice(0, 512) } : {}),
@@ -236,7 +238,10 @@ export async function drainMailIngestOutbox(input: {
     if (parsed.success) {
       for (const consumer of input.consumers) {
         try {
-          await withTimeout(consumer.onMailMessageIngested(parsed.data), consumerTimeoutMs);
+          await withTimeout(
+            consumer.onMailMessageIngested(mailIngestEventForDispatch(parsed.data)),
+            consumerTimeoutMs,
+          );
         } catch {
           failureCode = "consumer_failed";
           failedConsumer = consumer.name;
@@ -293,6 +298,19 @@ export async function drainMailIngestOutbox(input: {
     else result.retried += 1;
   }
   return result;
+}
+
+/** Version 1 stored verdicts inferred from raw headers. Preserve mail and identity on replay,
+ * but never allow those legacy verdicts to create a financial signal. Version 2 producers
+ * require connector attestation. Upgrade every producer/drainer before activating consumers;
+ * older strict readers cannot understand version 2. No consumer is currently configured.
+ */
+export function mailIngestEventForDispatch(
+  event: MailMessageIngestedEvent,
+): MailMessageIngestedEvent {
+  return event.schemaVersion === 1
+    ? { ...event, authentication: { dkim: "unknown", dmarc: "unknown", spf: "unknown" } }
+    : event;
 }
 
 export function retryDelayMs(attempt: number): number {

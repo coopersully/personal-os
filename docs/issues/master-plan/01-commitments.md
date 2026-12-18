@@ -60,6 +60,8 @@
 
 [Tasks comparisons](standalone.md#tasks) · Extend C1–C3 without adding a fifth view.
 
+**Tasks and commitments · December 18 · In progress.** The [capture helper](../../../packages/client-features/src/tasks/capture.ts) preserves the original title and offers removable English hints for dates, duration, list and recurrence. A bare weekday suggests today or later. “Next Friday” suggests the first Friday strictly after the local day. Only “due” or “by” suggests a deadline. All seven cases passed at `34e44f01e` with `node_modules/.bin/vitest run --maxWorkers=1 packages/client-features/src/tasks/capture.test.ts`, including Los Angeles and Tokyo at the same instant. Client wiring, review controls, authorized list selection and separate work-day storage remain open.
+
 - [ ] Accept a shared link or selection on iPhone and offer Mac Quick Entry over the current app. Show title and removable source preview, default to the private Inbox and restore the previous app on save or cancel. Keep title-only capture available when link access fails.
 - [ ] Deduplicate a replayed share, retain an offline draft for its owner and strip sensitive preview text before a shared move. Require separate permission to open a source. Test a signed-out share, account switch and deleted message.
 - [ ] Add an optional day to surface a task. Keep it independent of the hard deadline, prompt and C5 block. Parse “work on it Tuesday, due Friday” into two correctable values. Preserve undated tasks and existing deadlines during migration.

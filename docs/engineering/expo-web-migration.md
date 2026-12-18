@@ -75,7 +75,7 @@ dispatch column is a test in [`dispatch.test.ts`](../../apps/mobile/src/navigati
 | Tasks | `/tasks?task\|reminder=<id>` with `from`, `list`, `project` (pilot); `/tasks?list=<id>`; `/tasks?archive=list&list=<id>`; workspace views as written | `/reminders?reminder=` → `/tasks?reminder=`; `?list=<id>&archive=list` → `?archive=list&list=<id>`; `/task-editor` → `/tasks?…` on Vite only | Malformed or ambiguous record, list or project → `/tasks` | `/tasks?list=<id>&archive=list` (D-2): normalized, then **Expo owns** the read-only archived container (NOH-148) |
 | Calendar | `/calendar?view&date&event&follow&weekends&review`, in that order | `/calendar/review?question=` → `?review=`; any other key order | Unknown view, impossible date, non-UUID event, `follow`/`weekends` not `0`/`1` → `/calendar` | `/calendar?follow=0&date=&event=` (D-3): reordered, then **Expo owns** it (NOH-149) |
 | Mail | `/mail?account*&mailbox&thread&view\|unread&q&compose&layout&review` | `view=all`, `unread=0` and empty `q` dropped; a scope view outranks `unread=1`; `/mail/review?question=` → `?review=mail-question:<id>` | Malformed ids, unknown view, `compose` other than `new`/`reply` → `/mail` | `/mail?view=all&thread=` (D-4): normalized to `/mail?thread=`, which **Expo owns** |
-| Finances | `/finances[?review]`, `/chat[?message]`, `/accounts[?accountSearch]`, `/spending[?period&mode]`, `/plan[?view]`, `/assistant[?view]`, `/transactions[?transactionId]` | `/finances/overview` → `/finances`; `/finances/budgets` → `/finances/plan`; `/finances/review[/*]?item\|case\|question\|approval\|contextualQuestion` → `/finances?review=<token>` (push links, D-8) | Malformed ids or unknown period, mode or view → `/finances` | `/finances/transactions?transactionId=` (D-5): **Expo owns** the linked transaction; push links (D-8) are then aliased to Expo screens (NOH-163, inventory I-2) |
+| Finances | `/finances[?review]`, `/chat[?message]`, `/accounts[?accountSearch]`, `/spending[?period&mode]`, `/plan[?view]`, `/assistant[?view]`, `/transactions[?transactionId]` | `/finances/overview` → `/finances`; `/finances/budgets` → `/finances/plan`; `/finances/review[/*]?item\|case\|question\|approval\|contextualQuestion` → `/finances?review=<token>` (push links, D-8) | Malformed ids or unknown period, mode or view → `/finances` | `/finances/transactions?transactionId=` (D-5): **Expo owns** the linked transaction, and the ledger with every filter `readLedger` honors (NOH-155, inventory I-1); push links (D-8) are then aliased to Expo screens (NOH-163, inventory I-2) |
 | Today | `/today`, `/messages[?workspace]`, `/reviews`, `/{workspace}/decisions` | `/agent-chat` → `/messages`; `/{workspace}/messages` → `/messages?workspace=<workspace>`; `/settings?section=reviews` → `/reviews` | Unknown `workspace` → `/today` | Expo |
 | Settings | `/settings?page[&subpage][&review]` | `?section=`, aliases (`account`, `calendars`, `agents`, `automations`, `motives`, `ritual-data`), `?section=mail&reviewRule=<id>`, `/activity`, `/goals`, `/motives`, `/automations` | Unknown page → `/settings?page=profile` | Web. Host- and permission-dependent redirects stay in the Settings page |
 | Shell | `/login\|signup\|forgot-password[?next]` (`encodeURIComponent`), `/setup` | An unsafe `next` is dropped; a legacy `next` is canonicalized | — | Web. Verification and reset tokens are never parsed |
@@ -264,6 +264,18 @@ These Finance writes offer no Undo, because none has a faithful client-side inve
 
 Server-prepared review batch corrections (`/v1/finances/review-batch-corrections`) remain the
 only Finance undo, and they stay in the conversation surface.
+
+The browser transaction ledger (`/finances/transactions`) is Expo's
+([`ledger.tsx`](../../apps/mobile/src/features/finances/ledger.tsx),
+[`ledger-url.ts`](../../apps/mobile/src/features/finances/ledger-url.ts)). Its address is its
+state: search, posting state, the filter sheet, the date range and the sort are read from the
+web ledger's own keys, checked against the API's transaction query schema, and every change writes
+the canonical address (search and filter-sheet edits replace the entry; chips, segments and
+column sorts add one). Wide windows draw Date, Merchant, Category, Account and Amount columns;
+narrow ones the iPhone rows. A row adds `transactionId`, which opens the transaction over the same
+ledger. The ledger only reads and navigates, so it raises no action feedback of its own. Imports,
+checks, setup tasks, exact Spending evidence, merchant filters, cards and grouping stay on the
+web ledger through **Detailed view** (inventory I-3).
 
 Provider linking on iPhone is native and has no web handoff. Plaid Link opens in the app. A
 bank's OAuth return arrives on `/plaid/return`, an association-file path. It resumes the open

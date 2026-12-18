@@ -820,10 +820,11 @@ describe.sequential("Finance account repair and diagnostics", () => {
         entityId: account.id,
       })),
     );
-    const volume = await diagnostics.activityVolume(principal, 7);
+    const auditReader: Principal = { ...principal, scopes: new Set(["audit:read"]) };
+    const volume = await diagnostics.activityVolume(auditReader, 7);
     expect(volume.noisy).toEqual(["finance.sync_completed"]);
     expect(volume.groups[0]).toMatchObject({ action: "finance.sync_completed", count: 200 });
-    const agentVolume = await diagnostics.activityVolume({ ...principal, actorType: "agent" }, 7);
+    const agentVolume = await diagnostics.activityVolume({ ...auditReader, actorType: "agent" }, 7);
     expect(agentVolume.total).toBeGreaterThan(0);
     await expect(
       createFinanceDiagnosticsService({ db: database.db, now }).explainUpkeep(user.id),

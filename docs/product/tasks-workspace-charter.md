@@ -2,7 +2,7 @@
 
 **Status:** Approved direction; living ledger and surgical foundation implemented
 
-**Last reconciled:** 2026-12-12 (workspace direction only)
+**Last reconciled:** 2026-12-17 (workspace direction only)
 
 This charter applies the [workspace stewardship model](./workspace-stewardship.md) to the
 existing Tasks workspace. The two approved 2026-08-12 Tasks and Tracking specifications remain the
@@ -13,14 +13,17 @@ actually ships and what a future maintenance slice must still prove.
 
 - **Current scope.** Tasks covers finite commitments. Standalone reminders remain a
   separate compatibility domain.
-- **December 7 target, not shipped.** Tasks will also cover goals, motives, routines and habits.
-  This replaces the August proposal for a separate Tracking workspace. The day’s list stays first,
-  with one line of goal context on a task. The tab keeps the name Tasks until goals ship there.
+- **Target, not shipped (decided December 7, refined December 13 and 14, 2026).** Tasks is the
+  actions workspace with four views: Today, Lists and Projects, Habits, and Goals. Habits have
+  targets and weekly progress, and a slipping habit raises at most one decision a week, with no
+  streaks. There is one Goal record, shared with Finances for money goals. A reminder becomes a
+  time on a task. This replaces the August proposal for a separate Tracking workspace. The day's
+  list stays first, with one line of goal context on a task, and the tab keeps the name Tasks.
   User Knowledge keeps remembered facts and preferences. See
   [master design 6.6](master-design.md#66-tracking-goals-motives-and-habits).
-- **Rituals.** Under the [December 8 decisions](../design/redesigns/rituals/spec.md), due cards
-  appear in Today and in the owning workspace. Today owns morning and evening, Tasks owns the
-  Sunday plan and Finances owns the payday stack.
+- **Rituals.** The morning and evening charts show in Today and are edited in Tasks. The Sunday
+  plan belongs to the coordinator automation and payday to the Finances automation; neither is a
+  ritual.
 - **User outcome:** The person can capture, organize, schedule, complete, cancel, trash, restore,
   and query finite work without confusing lifecycle, time, location, or delivery prompts.
 - **Steward promise:** Keep the person's commitment ledger structurally trustworthy and make every

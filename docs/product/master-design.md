@@ -428,33 +428,45 @@ migration exist. Shared storage does not make Reminders and Tasks one domain.
 
 ### 6.6 Tracking, goals, motives, and habits
 
-**Target decided December 7, 2026.** Tasks will bring together motives (why),
-goals (what the person wants), Projects and Tasks (what they will do), and routines and habits
-(what repeats). This expansion has not shipped. Tasks opens on the day’s list. A relevant goal
-appears as one line of context on a task. The tab keeps the name Tasks until goals ship there.
+**Target decided December 7 and refined December 13 and 14, 2026. Not shipped.** Tasks is the
+actions workspace. It holds what the person intends to do: Tasks in Lists and Projects, plus the
+goals and habits they serve. It has four views:
 
-This decision supersedes the separate Tracking workspace in the
+- **Today.** The day's list stays the first screen. A relevant goal appears as one line of context
+  on a task.
+- **Lists and Projects.** The existing structure for finite work.
+- **Habits.** Each habit has a target and shows weekly progress. A habit is logged from the morning
+  or evening chart, from the Habits view, or from agent evidence. A slipping habit raises at most
+  one decision a week with a suggested fix. This works without an agent and never shames or warns
+  about streaks.
+- **Goals.** Each goal shows the work behind it. There is one Goal record; a money goal is the same
+  record and also appears in Finances.
+
+A reminder becomes a time on a task. There is no separate Tracking area; this supersedes the
+separate Tracking workspace in the
 [August ledger design](../implementation/specs/2026-08-12-tasks-and-tracking-ledger-design.md).
-The [ontology](../implementation/specs/2026-08-12-tasks-tracking-ontology-classification-design.md)
-still distinguishes finite commitments from repeated observations. In the proposed model, a
-person could configure a Tracker as a habit with a target and an optional cue. The model
-assumes no default streak. A missing entry would leave the outcome unknown. For example, if someone
-doesn’t log a walk, nohmi cannot conclude that they skipped it.
+The tab keeps the name Tasks. The word "routine" leaves product copy: a repeating personal thing is
+a habit, a scheduled moment is a ritual, and a scheduled agent run is an automation.
 
-Food, sleep, exercise, ratings and other observations would share typed entries in a personal
-ledger outside the scope of wellness or diagnosis. Goals are evaluative targets that can link
-to Tasks or Trackers without containing them. An optional `why` records immediate motivation.
+The [ontology](../implementation/specs/2026-08-12-tasks-tracking-ontology-classification-design.md)
+still distinguishes finite commitments from repeated observations. A habit is a Tracker
+configured with a target and an optional cue. The model assumes no default streak. A missing entry
+leaves the outcome unknown. For example, if someone doesn't log a walk, nohmi cannot conclude that
+they skipped it. Goals are evaluative targets that can link to Tasks or habits without containing
+them. An optional `why` records immediate motivation.
 
 [User Knowledge](user-knowledge.md) keeps remembered facts, priorities, relationships, circumstances,
 preferences, constraints and inferred patterns, including context about goals and motives
 used across workspaces. Remembering that someone prefers morning walks does not create a daily
 walking habit in Tasks.
 
-Rituals follow the December 8 rules below. Due cards appear in Today and in the owning workspace.
-Today owns morning and evening, Tasks owns the Sunday plan and Finances owns the payday stack.
+Rituals are the morning and evening charts. They show in Today and are edited in Tasks. A ritual
+can ask about a habit, but a ritual is not a habit. The Sunday plan and payday are not rituals:
+the Sunday plan belongs to the coordinator automation and payday to the Finances automation, and
+their results show as decisions on Today.
 
-The proposed Tracker, entry, check-in and linked goal model, classifier, recurrence, Prompt delivery
-and migration of existing goals and motives remain future work.
+The habit, entry, check-in and shared goal model, the Habits and Goals views, recurrence, Prompt
+delivery, Reminder migration and migration of existing goals and motives remain future work.
 
 #### Morning and evening rituals
 

@@ -258,6 +258,15 @@ export const accessScopeSchema = z.enum([
 ]);
 export type AccessScope = z.infer<typeof accessScopeSchema>;
 
+/** Credential inventory only. Partial access never implies a whole scope for older clients. */
+export type CredentialPermissions = {
+  scopes: AccessScope[];
+  limitedAccess?: {
+    grantedScopes: AccessScope[];
+    available: "finance_upkeep_read" | "none";
+  };
+};
+
 export const createAccessTokenInputSchema = z
   .object({
     name: z.string().trim().min(1).max(80),

@@ -693,6 +693,45 @@ describe("agent access settings", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("separates current access from the original grants after downgrade and labels empty scopes", async () => {
+    const grantedScopes = ["calendar:read", "finances:read"];
+    mocks.listAccessTokens.mockResolvedValue([
+      {
+        createdAt: now,
+        expiresAt: null,
+        id,
+        lastUsedAt: now,
+        name: "Laptop helper",
+        revokedAt: null,
+        scopes: [],
+        limitedAccess: { grantedScopes, available: "finance_upkeep_read" },
+      },
+    ]);
+    mocks.listOAuthClients.mockResolvedValue([
+      {
+        id,
+        lastUsedAt: now,
+        name: "Claude",
+        redirectUris: [],
+        scopes: [],
+        limitedAccess: { grantedScopes, available: "none" },
+      },
+      { id: "other", lastUsedAt: null, name: "Empty grant", redirectUris: [], scopes: [] },
+    ]);
+    renderSettings("/settings?page=connections&subpage=agent-connections");
+    expect(
+      await screen.findByText(
+        /^Read Finances upkeep steps only · Originally granted Read calendar/,
+      ),
+    ).toBeVisible();
+    expect(
+      await screen.findByText(/^No current access · Originally granted Read calendar/),
+    ).toBeVisible();
+    expect(screen.getByText(/^No permissions · Not used yet/)).toBeVisible();
+    for (const name of ["Laptop helper", "Claude", "Empty grant"])
+      expect(screen.getByRole("button", { name: `Revoke ${name}` })).toBeEnabled();
+  });
+
   it("reports unavailable connection inventory without inventing a count", async () => {
     mocks.listAccessTokens.mockRejectedValueOnce(new Error("Token inventory unavailable"));
     renderSettings("/settings?page=connections&subpage=agent-connections");

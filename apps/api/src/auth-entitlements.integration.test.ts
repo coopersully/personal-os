@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import {
+  accessTokens,
   calendarAccounts,
   createDatabaseClient,
   type DatabaseClient,
@@ -166,6 +167,8 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
     const bearer = `Bearer ${agent.token}`;
     for (const credential of [session, bearer])
       expect((await request(credential, "/v1/calendars")).status).toBe(200);
+    const tokens = async () => (await (await request(session, "/v1/access-tokens")).json()).tokens;
+    expect(await tokens()).toMatchObject([{ id: agent.id, scopes: agent.scopes }]);
     await database.db
       .update(users)
       .set({ workspaceGrants: ["finances"] })
@@ -186,6 +189,13 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       revision: 2,
       workspaces: ["finances"],
     });
+    expect(await tokens()).toMatchObject([
+      {
+        id: agent.id,
+        scopes: [],
+        limitedAccess: { grantedScopes: agent.scopes, available: "finance_upkeep_read" },
+      },
+    ]);
     const steps = "/v1/finances/agent-steps";
     for (const credential of [session, bearer]) {
       expect((await request(credential, steps)).status).toBe(200);
@@ -209,6 +219,13 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
     expect((await request(bearer, steps, "PUT", edit)).status).toBe(403);
     expect((await request(session, steps, "PUT", edit)).status).toBe(200);
     await database.db.update(users).set({ workspaceGrants: [] }).where(eq(users.id, user.id));
+    expect(await tokens()).toMatchObject([
+      {
+        id: agent.id,
+        scopes: [],
+        limitedAccess: { grantedScopes: agent.scopes, available: "none" },
+      },
+    ]);
     expect((await request(session, steps)).status).toBe(403);
     expect((await request(bearer, steps)).status).toBe(403);
     expect(await getAccountEntitlements(database.db, user.id)).toEqual({
@@ -217,6 +234,33 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       workspaces: [],
     });
     expect(await getAccountEntitlements(database.db, crypto.randomUUID())).toBeNull();
+  });
+
+  it("never describes an expired or revoked personal token as usable after downgrade", async () => {
+    const { userId, session, agent } = await credentials("inactive@example.com");
+    await database.db
+      .update(users)
+      .set({ workspaceGrants: ["finances"] })
+      .where(eq(users.id, userId));
+    await database.db
+      .update(accessTokens)
+      .set({ expiresAt: now() })
+      .where(eq(accessTokens.id, agent.id));
+    const inventory = async () =>
+      (await (await request(session, "/v1/access-tokens")).json()).tokens;
+    const inactive = [
+      {
+        id: agent.id,
+        scopes: [],
+        limitedAccess: { grantedScopes: agent.scopes, available: "none" },
+      },
+    ];
+    expect(await inventory()).toMatchObject(inactive);
+    await database.db
+      .update(accessTokens)
+      .set({ expiresAt: null, revokedAt: now() })
+      .where(eq(accessTokens.id, agent.id));
+    expect(await inventory()).toMatchObject(inactive);
   });
 
   async function credentials(email: string) {
@@ -308,13 +352,14 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       const redirectUri = "https://client.example/callback";
       const { client_id: clientId } = await service.registerClient("Fixture", [redirectUri]);
       const codeVerifier = "v".repeat(43);
+      const scopes = service.parseScopes(texting ? "texting:read" : "calendar:read finances:read");
       const authorize = (id: string) =>
         service.authorize({
           clientId,
           redirectUri,
           userId: id,
           codeChallenge: createHash("sha256").update(codeVerifier).digest("base64url"),
-          scopes: service.parseScopes(texting ? "texting:read" : "calendar:read"),
+          scopes,
         });
       const exchange = (code: string) =>
         service.exchangeCode({ code, clientId, redirectUri, resource, codeVerifier });
@@ -348,7 +393,11 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       const id = texting ? `texting:${clientId}` : clientId;
       const target = `${path}/${encodeURIComponent(id)}`;
       expect((await (await request(session, path)).json()).clients).toEqual([
-        expect.objectContaining({ id }),
+        expect.objectContaining({
+          id,
+          scopes: [],
+          limitedAccess: { grantedScopes: scopes, available: "none" },
+        }),
       ]);
       expect((await request(bearer, path)).status).toBe(403);
       expect((await request(bearer, target, "DELETE")).status).toBe(403);

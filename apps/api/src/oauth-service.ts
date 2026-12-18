@@ -9,7 +9,11 @@ import {
 } from "@personal-os/database";
 import type { AccessScope } from "@personal-os/domain";
 import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
-import { requireCredentialIssuance } from "./account-entitlements.js";
+import {
+  getAccountEntitlements,
+  listedCredentialPermissions,
+  requireCredentialIssuance,
+} from "./account-entitlements.js";
 import { AppError } from "./errors.js";
 import {
   type OAuthActorIdentity,
@@ -200,7 +204,12 @@ export function createOAuthService(options: {
           scopes: token.scopes,
         });
       }
-      return [...clients.values()];
+      if (!clients.size) return [];
+      const grants = await getAccountEntitlements(db, userId);
+      return [...clients.values()].map((client) => ({
+        ...client,
+        ...listedCredentialPermissions(grants, client.scopes, "oauth"),
+      }));
     },
     async revokeAuthorizedClient(userId: string, clientId: string) {
       await db.transaction(async (transaction) => {

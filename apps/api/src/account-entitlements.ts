@@ -4,6 +4,7 @@ import {
   type AccountEntitlements,
   accountEntitlementsSchema,
   accountSetupWorkspaceSchema,
+  type CredentialPermissions,
 } from "@personal-os/domain";
 import { eq } from "drizzle-orm";
 import { AppError } from "./errors.js";
@@ -57,6 +58,27 @@ export async function lockAccountEntitlements(
 
 export function unrestricted(workspaces: AccountEntitlements["workspaces"]) {
   return accountSetupWorkspaceSchema.options.every((workspace) => workspaces.includes(workspace));
+}
+
+export function listedCredentialPermissions(
+  grants: AccountEntitlements | null,
+  scopes: AccessScope[],
+  kind: "active_personal" | "inactive_personal" | "oauth",
+): CredentialPermissions {
+  if (grants && unrestricted(grants.workspaces)) return { scopes };
+  // MCP requires a context request that restricted accounts cannot make. Only a live
+  // personal token can call the reviewed steps endpoint directly.
+  const canReadSteps =
+    kind === "active_personal" &&
+    grants?.workspaces.includes("finances") &&
+    scopes.includes("finances:read");
+  return {
+    scopes: [],
+    limitedAccess: {
+      grantedScopes: scopes,
+      available: canReadSteps ? "finance_upkeep_read" : "none",
+    },
+  };
 }
 
 export async function requireCredentialIssuance(

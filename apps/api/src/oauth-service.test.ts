@@ -19,6 +19,7 @@ describe("OAuth authorized clients", () => {
     const db = {
       select: () => ({
         from: () => ({
+          where: () => ({ limit: async () => [owner] }),
           innerJoin: () => ({
             innerJoin: () => ({
               where: async () => [
@@ -46,7 +47,7 @@ describe("OAuth authorized clients", () => {
     } as unknown as Database;
     const service = createOAuthService({ db, ...serviceOptions });
 
-    await expect(service.listAuthorizedClients("user-1")).resolves.toEqual([
+    await expect(service.listAuthorizedClients(owner.id)).resolves.toEqual([
       {
         id: "newer",
         lastUsedAt: null,
@@ -78,6 +79,7 @@ describe("OAuth authorized clients", () => {
     const db = {
       select: () => ({
         from: () => ({
+          where: () => ({ limit: async () => [owner] }),
           innerJoin: () => ({
             innerJoin: () => ({
               where: async () => [
@@ -152,7 +154,7 @@ describe("OAuth authorized clients", () => {
       ...serviceOptions,
     });
 
-    await expect(service.listAuthorizedClients("user-1")).resolves.toEqual([
+    await expect(service.listAuthorizedClients(owner.id)).resolves.toEqual([
       {
         id: "mcp-client",
         lastUsedAt: "2026-07-21T12:00:00.000Z",

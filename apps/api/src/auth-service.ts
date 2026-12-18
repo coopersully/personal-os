@@ -15,6 +15,7 @@ import type {
   AccountSetupWorkspace,
   CreateAccessTokenInput,
   CreateInvitationInput,
+  CredentialPermissions,
   Invitation,
   LoginInput,
   RegisterInput,
@@ -27,6 +28,8 @@ import { and, desc, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
 import {
   type AuthenticatedPrincipal,
   entitledPrincipal,
+  getAccountEntitlements,
+  listedCredentialPermissions,
   requireCredentialIssuance,
   unrestricted,
 } from "./account-entitlements.js";
@@ -108,14 +111,13 @@ export type SessionSummary = {
   userAgent: string | null;
 };
 
-export type AccessTokenSummary = {
+export type AccessTokenSummary = CredentialPermissions & {
   createdAt: string;
   expiresAt: string | null;
   id: string;
   lastUsedAt: string | null;
   name: string;
   revokedAt: string | null;
-  scopes: AccessScope[];
 };
 
 export type CreatedAccessToken = AccessTokenSummary & { token: string };
@@ -567,7 +569,23 @@ export function createAuthService(options: AuthServiceOptions) {
         .from(accessTokens)
         .where(and(eq(accessTokens.userId, userId), isNull(accessTokens.clientId)))
         .orderBy(desc(accessTokens.createdAt));
-      return records.map(serializeAccessToken);
+      if (!records.length) return [];
+      const grants = await getAccountEntitlements(db, userId);
+      const current = now();
+      return records.map((record) => {
+        const active =
+          record.audience === null &&
+          record.revokedAt === null &&
+          (record.expiresAt === null || record.expiresAt > current);
+        return {
+          ...serializeAccessToken(record),
+          ...listedCredentialPermissions(
+            grants,
+            record.scopes,
+            active ? "active_personal" : "inactive_personal",
+          ),
+        };
+      });
     },
 
     async listSessions(userId: string, currentSessionToken?: string): Promise<SessionSummary[]> {

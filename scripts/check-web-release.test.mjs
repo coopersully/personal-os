@@ -15,8 +15,10 @@ import {
   inspectText,
   parseEnvFile,
   privateValues,
+  webArtifactDigest,
 } from "./check-web-release.mjs";
 
+const artifactDigest = "a".repeat(64);
 const revision = "0123456789abcdef0123456789abcdef01234567";
 
 test("only public configuration reaches the bundler", () => {
@@ -40,13 +42,24 @@ test("only public configuration reaches the bundler", () => {
 
 test("the release stamp names revision, target and a digest of the public configuration", () => {
   const config = publicConfig("e2e", {});
-  const stamp = releaseStamp({ revision, target: "e2e", config });
+  const stamp = releaseStamp({ artifactDigest, revision, target: "e2e", config });
+  assert.equal(stamp.channel, "web");
+  assert.equal(stamp.shell, "web-compat");
+  assert.match(inspectStamp({ ...stamp, configDigest: "0".repeat(64) }).join(), /configDigest/);
+  assert.match(inspectStamp({ ...stamp, shell: "expo-native" }).join(), /shell/);
   assert.deepEqual(inspectStamp(stamp), []);
-  assert.equal(stamp.configDigest, releaseStamp({ revision, target: "x", config }).configDigest);
+  assert.equal(
+    stamp.configDigest,
+    releaseStamp({ artifactDigest, revision, target: "x", config }).configDigest,
+  );
   assert.notEqual(
     stamp.configDigest,
-    releaseStamp({ revision, target: "e2e", config: { ...config, EXPO_PUBLIC_APP_URL: "x" } })
-      .configDigest,
+    releaseStamp({
+      artifactDigest,
+      revision,
+      target: "e2e",
+      config: { ...config, EXPO_PUBLIC_APP_URL: "x" },
+    }).configDigest,
   );
   assert.match(inspectStamp({ ...stamp, revision: "abc" }).join(), /revision/);
   assert.match(
@@ -54,6 +67,35 @@ test("the release stamp names revision, target and a digest of the public config
     /non-public key SECRET_KEY/,
   );
   assert.deepEqual(inspectStamp(null), ["/release.json is missing or not JSON"]);
+});
+
+test("the native shell is an explicit candidate setting, independent of the Expo renderer", () => {
+  const env = { ...publicConfig("e2e", {}), EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL: "1" };
+  const config = publicConfig("e2e", env);
+  assert.equal(buildEnvironment(config, {}).EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL, "1");
+  const stamp = releaseStamp({ artifactDigest, revision, target: "e2e", config });
+  assert.equal(stamp.shell, "expo-native");
+  assert.equal(stamp.renderer, "expo-export");
+  assert.deepEqual(inspectStamp(stamp), []);
+  assert.throws(() => publicConfig("production", env), /cutover/);
+  assert.match(inspectStamp({ ...stamp, target: "production" }).join(), /cutover/);
+});
+
+test("an internally consistent digest cannot bless an invalid release contract", () => {
+  const config = publicConfig("e2e", {});
+  const stamp = (config) => releaseStamp({ revision, target: "e2e", config, artifactDigest });
+  assert.match(inspectStamp({ ...stamp(config), version: 1 }).join(), /version/);
+  assert.match(inspectStamp({ ...stamp(config), channel: "mac-signed" }).join(), /channel/);
+  for (const key of Object.keys(config)) {
+    const missing = { ...config };
+    delete missing[key];
+    assert.match(inspectStamp(stamp(missing)).join(), new RegExp(key));
+  }
+  for (const extra of [
+    { EXPO_PUBLIC_FUTURE: "yes" },
+    { EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL: "yes" },
+  ])
+    assert.match(inspectStamp(stamp({ ...config, ...extra })).join(), /unexpected/);
 });
 
 test("private values are the non-public, secret-shaped entries of an env file", () => {
@@ -117,11 +159,21 @@ test("an output is checked file by file with its stamp", (t) => {
   writeFileSync(join(root, "logo.png"), "a-very-private-session-secret");
   writeFileSync(
     join(root, "release.json"),
-    JSON.stringify(releaseStamp({ revision, target: "e2e", config: publicConfig("e2e", {}) })),
+    JSON.stringify(
+      releaseStamp({
+        artifactDigest: webArtifactDigest(root),
+        revision,
+        target: "e2e",
+        config: publicConfig("e2e", {}),
+      }),
+    ),
   );
   assert.deepEqual(checkWebRelease(root, [envFile]), []);
+  writeFileSync(join(root, "logo.png"), "modified non-text payload");
+  assert.match(checkWebRelease(root).join(), /artifactDigest/);
   writeFileSync(join(root, "_expo/leak.js"), "const s='a-very-private-session-secret'");
   assert.deepEqual(checkWebRelease(root, [envFile]), [
+    "/release.json: artifactDigest does not match the web payload",
     "/_expo/leak.js: contains the value of SESSION_SECRET",
   ]);
 });
@@ -133,9 +185,14 @@ test("production stamping needs a commit; only other targets may record a local 
   assert.deepEqual(resolveRevision("local", "local"), { revision: "local" });
   assert.match(resolveRevision("local", "abc").error, /full commit SHA or `local`/);
   const config = publicConfig("e2e", {});
-  assert.deepEqual(inspectStamp(releaseStamp({ revision: "local", target: "local", config })), []);
+  assert.deepEqual(
+    inspectStamp(releaseStamp({ artifactDigest, revision: "local", target: "local", config })),
+    [],
+  );
   assert.match(
-    inspectStamp(releaseStamp({ revision: "local", target: "production", config })).join(),
+    inspectStamp(
+      releaseStamp({ artifactDigest, revision: "local", target: "production", config }),
+    ).join(),
     /revision/,
   );
 });

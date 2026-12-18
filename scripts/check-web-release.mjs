@@ -8,6 +8,7 @@
 //   recognizable credential, appears in any output file.
 // - No wrong-platform modules: nothing in the browser bundle loads a native-only module, and
 //   Tauri code appears only as the desktop bridge the shared web UI loads behind `isTauri()`.
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -134,24 +135,76 @@ export function inspectText(path, text, secrets) {
   return problems;
 }
 
+/** The public configuration a web bundle may carry; everything else stays out of the build. */
+export const publicConfigKeys = [
+  "EXPO_PUBLIC_API_BASE_URL",
+  "EXPO_PUBLIC_API_URL",
+  "EXPO_PUBLIC_APP_URL",
+];
+
+export function configDigest(config) {
+  return createHash("sha256")
+    .update(JSON.stringify(Object.entries(config).sort()))
+    .digest("hex");
+}
+
+export function webShell(config) {
+  return config.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL === "1" ? "expo-native" : "web-compat";
+}
+
+// The two generated receipts describe each other. Hash the payload only, including binary
+// assets and their paths, in an order independent of filesystem enumeration and platform.
+export function webArtifactDigest(directory) {
+  const root = resolve(directory);
+  const files = outputFiles(root)
+    .map((file) => relative(root, file).split(sep).join("/"))
+    .filter((path) => path !== "release.json" && path !== "static-output.json")
+    .sort();
+  const hash = createHash("sha256");
+  for (const path of files) {
+    const digest = createHash("sha256")
+      .update(readFileSync(join(root, path)))
+      .digest("hex");
+    hash.update(JSON.stringify([path, digest]));
+  }
+  return hash.digest("hex");
+}
+
 /** The problems in a release stamp. */
 export function inspectStamp(stamp) {
   const problems = [];
   if (!stamp || typeof stamp !== "object") return ["/release.json is missing or not JSON"];
+  if (stamp.version !== 2) problems.push("/release.json: unsupported stamp version");
   // Only a non-production build may carry the explicit local identity instead of a commit.
   const localBuild = stamp.revision === localRevision && stamp.target !== "production";
   if (!localBuild && !/^[0-9a-f]{40}$/.test(stamp.revision ?? ""))
     problems.push("/release.json: revision is not a full commit SHA");
-  if (typeof stamp.target !== "string" || !stamp.target)
+  if (typeof stamp.target !== "string" || !/^[a-z][\w-]*$/.test(stamp.target))
     problems.push("/release.json: target is missing");
   if (stamp.renderer !== "expo-export") problems.push("/release.json: renderer is not expo-export");
-  const keys = Object.keys(stamp.publicConfig ?? {});
-  for (const key of keys) {
-    if (!key.startsWith("EXPO_PUBLIC_"))
-      problems.push(`/release.json: publicConfig carries the non-public key ${key}`);
+  if (stamp.channel !== "web") problems.push("/release.json: expected web channel");
+  const config = stamp.publicConfig ?? {};
+  if (stamp.shell !== webShell(config))
+    problems.push("/release.json: shell disagrees with publicConfig");
+  if (stamp.target === "production" && webShell(config) !== "web-compat")
+    problems.push("/release.json: production shell cutover is not enabled");
+  for (const key of publicConfigKeys) {
+    if (
+      typeof config[key] !== "string" ||
+      (key !== "EXPO_PUBLIC_API_BASE_URL" && !config[key].trim())
+    )
+      problems.push(`/release.json: missing or invalid ${key}`);
   }
-  if (!/^[0-9a-f]{64}$/.test(stamp.configDigest ?? ""))
-    problems.push("/release.json: configDigest is missing");
+  for (const key of Object.keys(config)) {
+    if (publicConfigKeys.includes(key)) continue;
+    if (key === "EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL" && config[key] === "1") continue;
+    const reason = key.startsWith("EXPO_PUBLIC_") ? "unexpected" : "non-public";
+    problems.push(`/release.json: publicConfig carries the ${reason} key ${key}`);
+  }
+  if (stamp.configDigest !== configDigest(config))
+    problems.push("/release.json: configDigest does not match publicConfig");
+  if (!/^[0-9a-f]{64}$/.test(stamp.artifactDigest ?? ""))
+    problems.push("/release.json: artifactDigest is missing");
   return problems;
 }
 
@@ -173,6 +226,8 @@ export function checkWebRelease(directory, envFiles = []) {
     // Reported by inspectStamp.
   }
   const problems = inspectStamp(stamp);
+  if (stamp && stamp.artifactDigest !== webArtifactDigest(root))
+    problems.push("/release.json: artifactDigest does not match the web payload");
   for (const file of outputFiles(root)) {
     const path = `/${relative(root, file).split(sep).join("/")}`;
     if (!textFile.test(path)) continue;

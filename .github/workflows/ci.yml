@@ -399,6 +399,11 @@ jobs:
         with:
           name: web-release-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/web-release
+      - name: Verify downloaded release bytes and rehearse old-tab rollback
+        if: matrix.shard == 1
+        run: |
+          node scripts/check-web-release.mjs "$RUNNER_TEMP/web-release"
+          if [ "$BROWSER_PROJECT" = desktop-chromium ]; then pnpm test:pwa-upgrade; fi
       # The release journeys run on the candidate behind the export host, which applies the
       # same delivery contract nginx was checked against.
       - id: export_tests

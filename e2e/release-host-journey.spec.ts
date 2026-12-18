@@ -12,9 +12,23 @@ const directLink = "/settings?page=security";
 // (NOH-158), whose sign-out asks with the browser's own confirmation.
 const expoSettings = renderer !== "vite";
 const signOutLabel = expoSettings ? "Sign out" : "Log out";
-// The Expo-native browser shell is opt-in until its auth screens and Mail header match the web
-// shell (EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1 at export time).
-const nativeShell = renderer !== "vite" && process.env.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL === "1";
+// A downloaded release was built in another job. Its shell need not match this runner's env.
+async function usesNativeShell(page: Page): Promise<boolean> {
+  if (renderer === "vite") return false;
+  if (renderer === "expo" || !process.env.PERSONAL_OS_E2E_EXPORT_DIR)
+    return process.env.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL === "1";
+  const response = await page.request.get("/release.json");
+  expect(response.ok()).toBe(true);
+  const stamp = await response.json();
+  expect(stamp).toMatchObject({
+    channel: "web",
+    renderer,
+    target: "e2e",
+    shell: expect.stringMatching(/^(web-compat|expo-native)$/),
+    artifactDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
+  });
+  return stamp.shell === "expo-native";
+}
 
 async function signedIn(page: Page): Promise<boolean> {
   return (await page.request.get("/v1/me")).ok();
@@ -43,9 +57,20 @@ async function signIn(page: Page) {
   await page.getByRole("button", { name: /^(Log in|Sign in)$/ }).click();
 }
 
+test("opens signup on the candidate without submitting an invitation", async ({ page }) => {
+  await page.goto("/signup");
+  await expect(page.getByRole("button", { name: "Create account", exact: true })).toBeVisible({
+    timeout: 60_000,
+  });
+});
+
 test("signs in, opens Today, reloads a direct link and signs out", async ({ page }) => {
   test.setTimeout(120_000);
+  const nativeShell = await usesNativeShell(page);
   await page.goto("/login");
+  await expect(
+    page.getByRole("button", { name: nativeShell ? "Sign in" : "Log in", exact: true }),
+  ).toBeVisible({ timeout: 60_000 });
   await signIn(page);
   await expectToday(page);
   expect(await signedIn(page)).toBe(true);
@@ -104,6 +129,35 @@ test("returns to the requested page after signing in", async ({ page }) => {
   await expect(page).toHaveURL(/\/settings\?page=desktop$/);
   await page.reload();
   await expect(page).toHaveURL(/\/settings\?page=desktop$/);
+});
+
+test("the export reopens an unsettled Mail draft without offering a second send", async ({
+  page,
+}) => {
+  test.skip(renderer !== "expo-export", "The Expo composer owns this recovery record.");
+  test.setTimeout(120_000);
+  await page.goto("/login");
+  await signIn(page);
+  await expectToday(page);
+  const response = await page.request.get("/v1/mail/drafts");
+  expect(response.ok()).toBe(true);
+  const { drafts }: { drafts: { id: string; subject: string; body: string }[] } =
+    await response.json();
+  const draft = drafts.find((entry) => entry.subject === "Archived dinner invitation");
+  if (!draft) throw new Error("The demo-full unsent draft is required.");
+  // The device had persisted the send guard before losing the reply. A new document
+  // must restore it from storage before the saved draft becomes actionable.
+  await page.evaluate(
+    ({ owner, id }) => {
+      localStorage.setItem(`personal-os.mail.unconfirmed-sends.v1.${owner}`, JSON.stringify([id]));
+    },
+    { owner: account.id, id: draft.id },
+  );
+  await page.goto("/mail?view=drafts");
+  await page.getByText(draft.subject, { exact: true }).click();
+  await expect(page.getByText(draft.body, { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Check again", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send message", exact: true })).toHaveCount(0);
 });
 
 test("export host applies production caching, MIME and missing-asset rules", async ({

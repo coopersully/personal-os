@@ -11,21 +11,22 @@
 // leaked private values. A production build needs a full commit SHA; any other target may
 // record the explicit local identity `--revision local` (a Docker context has no Git data).
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runPublicSite } from "../apps/mobile/scripts/export-app.mjs";
-import { checkWebRelease, localRevision } from "./check-web-release.mjs";
+import {
+  checkWebRelease,
+  configDigest,
+  localRevision,
+  publicConfigKeys,
+  webArtifactDigest,
+  webShell,
+} from "./check-web-release.mjs";
 
 const repository = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
-/** The public configuration a web bundle may carry; everything else stays out of the build. */
-export const publicConfigKeys = [
-  "EXPO_PUBLIC_API_BASE_URL",
-  "EXPO_PUBLIC_API_URL",
-  "EXPO_PUBLIC_APP_URL",
-];
+export { publicConfigKeys };
 
 /** Defaults per target. e2e matches the export test host (e2e/renderer.ts, e2e/serve.ts). */
 export const targetDefaults = {
@@ -47,6 +48,11 @@ export function publicConfig(target, environment) {
     if (value === undefined) throw new Error(`${key} is required for the ${target} target.`);
     config[key] = value;
   }
+  // Opt-in parity candidates may exercise the native shell. Keep the release default off.
+  const shell = environment.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL;
+  if (shell === "1" && target === "production")
+    throw new Error("The production shell cutover is not enabled.");
+  if (shell === "1") config.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL = shell;
   return config;
 }
 
@@ -76,17 +82,17 @@ export function resolveRevision(target, revision) {
   };
 }
 
-export function releaseStamp({ revision, target, config }) {
-  const configDigest = createHash("sha256")
-    .update(JSON.stringify(Object.entries(config).sort()))
-    .digest("hex");
+export function releaseStamp({ revision, target, config, artifactDigest }) {
   return {
-    version: 1,
+    version: 2,
     revision,
     target,
+    channel: "web",
     renderer: "expo-export",
+    shell: webShell(config),
     publicConfig: config,
-    configDigest,
+    configDigest: configDigest(config),
+    artifactDigest,
   };
 }
 
@@ -136,7 +142,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   );
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status ?? 1);
-  const stamp = releaseStamp({ revision, target: options.target, config });
+  const stamp = releaseStamp({
+    revision,
+    target: options.target,
+    config,
+    artifactDigest: webArtifactDigest(output),
+  });
   writeFileSync(join(output, "release.json"), `${JSON.stringify(stamp, null, 2)}\n`);
   // Describe again so /static-output.json lists the stamp with its owner, type and cache rule.
   runPublicSite("--describe", output);

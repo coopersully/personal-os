@@ -19,4 +19,4 @@ other agents now share.
 | 7 | Finance instructions as steps behind the shared loader; the person turns steps off, rewords or adds them | #607, #614 | Merged: steps split (#607); editable steps on iPhone, API and MCP (#614); loader move next |
 | 8 | Tasks agent with close-out by evidence and Undo | — | Not started; draft only, never merged |
 | 9 | Calendar agent: events from agreed times in Mail, conflicts across events, tasks and Mail | — | Not started; draft only, never merged |
-| 4c | Retire Finance's own chat tables (turns, batches, read marks, case links) | — | After the coordinator (Cooper, December 8) |
+| 4c | Retire Finance's own chat tables (turns, batches, read marks, case links) | — | First step drafted: channel outbox, migration 0229 ([checklist](../issues/pr-finance-chat-retire.md)); readers and drop remain |

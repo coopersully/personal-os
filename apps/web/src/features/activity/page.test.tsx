@@ -156,3 +156,70 @@ it("closes an opened record with Escape", async () => {
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 });
+
+it("separates disclosure outcomes within one request and keeps private payloads out of details and search", async () => {
+  const user = userEvent.setup();
+  mocks.activity.mockResolvedValue(
+    ["allowed", "denied", "failed", "secret-unknown", "allowed"].map((outcome, index) =>
+      event(index, {
+        requestId: "secret-request",
+        entityId: "secret-entity",
+        action: "activity.read",
+        entityType: "disclosure",
+        before: { outcome: "secret-before" },
+        after: {
+          outcome,
+          recordIds: ["secret-record"],
+          resultDigest: "secret-hash",
+          fields: ["secret-field"],
+        },
+      }),
+    ),
+  );
+  mount();
+  expect(await screen.findByText("1–4 of 4 records")).toBeVisible();
+  for (const outcome of ["Allowed", "Denied", "Failed", "Outcome unknown"]) {
+    const opener = screen.getByRole("button", {
+      name: new RegExp(`^Activity history · ${outcome}`),
+    });
+    expect(opener).toHaveTextContent(`Activity history · ${outcome}`);
+    await user.click(opener);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent(outcome === "Allowed" ? "2 attempts" : "1 attempt");
+    expect(dialog).not.toHaveTextContent(/changes/);
+    expect(within(dialog).getAllByText(`Outcome · ${outcome}`)).toHaveLength(
+      outcome === "Allowed" ? 2 : 1,
+    );
+    expect(dialog).not.toHaveTextContent(/secret-|recordIds|Recorded values|resultDigest|fields/);
+    await user.click(within(dialog).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  }
+  const search = screen.getByRole("searchbox", { name: "Search activity" });
+  fireEvent.change(search, { target: { value: "denied" } });
+  expect(screen.getByText("1–1 of 1 records")).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Activity history · Denied/ })).toBeVisible();
+  fireEvent.change(search, { target: { value: "secret" } });
+  expect(screen.getByText("No matching activity")).toBeVisible();
+});
+
+it("shows safe disclosure labels in the compact list even with an unrecognized action", async () => {
+  vi.stubGlobal("innerWidth", 375);
+  mocks.activity.mockResolvedValue([
+    event(0, { entityType: "disclosure", action: "secret-operation", after: null }),
+    event(1, {
+      entityType: "disclosure",
+      action: "finance.balance.export.retrieve",
+      after: { outcome: "failed" },
+    }),
+  ]);
+  mount();
+  expect(
+    await screen.findByRole("button", { name: /^Data access · Outcome unknown/ }),
+  ).toHaveTextContent("Data access · Outcome unknown");
+  expect(screen.getByRole("button", { name: /^Balance download · Failed/ })).toHaveTextContent(
+    "Balance download · Failed",
+  );
+  expect(screen.queryByText(/secret-operation/)).toBeNull();
+  expect(screen.getAllByText("Count")).toHaveLength(2);
+  expect(screen.queryByText("Changes")).toBeNull();
+});

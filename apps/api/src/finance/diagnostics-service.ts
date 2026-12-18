@@ -21,8 +21,10 @@ import {
   financePersonFactIdSchema,
   type MaintenanceScope,
 } from "@personal-os/domain";
-import { and, desc, eq, gte, inArray, notLike, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
+import { type ActivityAccess, activityWindow, readActivity } from "../scoped-read.js";
+import type { Principal } from "../types.js";
 import {
   financeAccountDuplicateEvidence,
   inspectFinanceAccountDuplicate,
@@ -30,6 +32,8 @@ import {
 import { repairPreviewTtlMs } from "./account-repair-service.js";
 
 type Options = {
+  activityCutoff?: string;
+  activityAccess?: ActivityAccess;
   db: Database;
   now: () => Date;
   /** Only the upkeep explanation reads full status; ledger health uses the other reads. */
@@ -73,9 +77,15 @@ const sourceCodePattern = /^(plaid_|finance_account_|finance_source_|connector_)
 
 /**
  * Read-only diagnosis of the Dec 14 production failure modes. Every finding names one next step;
- * none of these reads changes data.
+ * only disclosure receipts are written.
  */
-export function createFinanceDiagnosticsService({ db, now, getFinanceStatus }: Options) {
+export function createFinanceDiagnosticsService({
+  db,
+  now,
+  getFinanceStatus,
+  activityCutoff,
+  activityAccess,
+}: Options) {
   async function accountsFor(userId: string) {
     const [accounts, items] = await Promise.all([
       db
@@ -593,46 +603,53 @@ export function createFinanceDiagnosticsService({ db, now, getFinanceStatus }: O
     return suggestions;
   }
 
-  async function activityVolume(
-    principal: { userId: string; actorType: string },
-    days: number,
-  ): Promise<ActivityVolume> {
-    const until = now();
-    const since = new Date(until.getTime() - days * day);
-    const rows = await db
-      .select({
-        action: auditEvents.action,
-        entityType: auditEvents.entityType,
-        actorType: auditEvents.actorType,
-        count: sql<number>`count(*)::int`,
-      })
-      .from(auditEvents)
-      .where(
-        and(
-          eq(auditEvents.userId, principal.userId),
-          gte(auditEvents.createdAt, since),
-          principal.actorType === "user" ? undefined : notLike(auditEvents.action, "knowledge.%"),
-        ),
-      )
-      .groupBy(auditEvents.action, auditEvents.entityType, auditEvents.actorType)
-      .orderBy(desc(sql`count(*)`), auditEvents.action)
-      .limit(50);
-    const total = rows.reduce((sum, row) => sum + row.count, 0);
-    const byAction = new Map<string, number>();
-    for (const row of rows) byAction.set(row.action, (byAction.get(row.action) ?? 0) + row.count);
-    return {
-      since: since.toISOString(),
-      until: until.toISOString(),
-      total,
-      groups: rows.map((row) => ({
-        ...row,
-        perDay: Math.round((row.count / days) * 10) / 10,
-        share: total === 0 ? 0 : Math.round((row.count / total) * 1000) / 1000,
-      })),
-      noisy: [...byAction.entries()]
-        .filter(([, count]) => count / total > 0.25 && count / days > 20)
-        .map(([action]) => action),
-    };
+  async function activityVolume(principal: Principal, days: number): Promise<ActivityVolume> {
+    const { since, until } = await activityWindow(db, days, activityCutoff);
+    const operation = "activity.volume";
+    return readActivity(
+      db,
+      principal,
+      { operation, now, cutoff: until, access: activityAccess },
+      async (tx, predicate) => {
+        const rows = await tx
+          .select({
+            action: auditEvents.action,
+            entityType: auditEvents.entityType,
+            actorType: auditEvents.actorType,
+            count: sql<number>`count(*)::int`,
+          })
+          .from(auditEvents)
+          .where(and(predicate, gte(auditEvents.createdAt, sql`${since}::timestamptz`)))
+          .groupBy(auditEvents.action, auditEvents.entityType, auditEvents.actorType)
+          .orderBy(
+            desc(sql`count(*)`),
+            auditEvents.action,
+            auditEvents.entityType,
+            auditEvents.actorType,
+          );
+        // The display limit applies only to groups. Totals, shares and noisy actions
+        // must include the eligible tail even when it falls beyond that limit.
+        const total = rows.reduce((sum, row) => sum + row.count, 0);
+        const byAction = new Map<string, number>();
+        for (const row of rows)
+          byAction.set(row.action, (byAction.get(row.action) ?? 0) + row.count);
+        const volume: ActivityVolume = {
+          since,
+          until,
+          total,
+          groups: rows.slice(0, 50).map((row) => ({
+            ...row,
+            perDay: Math.round((row.count / days) * 10) / 10,
+            share: total === 0 ? 0 : Math.round((row.count / total) * 1000) / 1000,
+          })),
+          noisy: [...byAction.entries()]
+            .filter(([, count]) => count / total > 0.25 && count / days > 20)
+            .map(([action]) => action),
+        };
+        // Only aggregates are disclosed, never individual record IDs.
+        return { value: volume, fields: Object.keys(volume), recordIds: [] };
+      },
+    );
   }
 
   return {

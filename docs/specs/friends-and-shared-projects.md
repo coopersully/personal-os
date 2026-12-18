@@ -171,8 +171,9 @@ to live in one place in the Tasks domain service, never in each route or tool.
 - **Reserved time** belongs to the assignee, or to the owner while a task is unassigned.
   Only that person can read or set `scheduled_at`. Other members see the shared deadline
   (`due_at`). Their task details, filtered results, counts, sorting, cursors, MCP responses and
-  new activity entries treat the private time as absent. A timestamp alone does not confirm a
-  Calendar hold.
+  new activity entries treat the private time as absent. The task’s time zone belongs to the
+  deadline when one exists. Otherwise only the planner can see it, and it clears with their
+  reservation. A timestamp alone does not confirm a Calendar hold.
 - **Changing Projects** clears the assignment and any other member’s reserved time. The owner’s
   own time follows the task. This also applies when completing a Project moves open tasks out
   or restoring from Trash detaches a task. Moving the whole Project to another List preserves

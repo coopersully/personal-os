@@ -143,6 +143,23 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
     return scheduledAt ? "scheduled" : "inbox";
   }
 
+  function updatedTimezone(before: TaskRow, input: UpdateTaskInput) {
+    if (!before.taskProjectId) return input.timezone;
+    // A newly shared deadline cannot inherit the planner's private zone. Conversely,
+    // a reservation edit cannot replace the zone of an unchanged shared deadline.
+    if (!before.dueAt && input.dueAt) return input.timezone ?? null;
+    if (
+      before.dueAt &&
+      input.scheduledAt !== undefined &&
+      (input.dueAt === undefined ||
+        (input.dueAt && Date.parse(input.dueAt) === before.dueAt.getTime()))
+    ) {
+      return undefined;
+    }
+    if (input.scheduledAt === null && !input.dueAt && !before.dueAt) return null;
+    return input.timezone;
+  }
+
   function revisionConflict(currentRevision: number | null): AppError {
     return new AppError("conflict", "The Task changed while the mutation was applied.", {
       currentRevision,
@@ -1383,7 +1400,8 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       assertExpectedRevision(observed, input.expectedRevision);
       // Reserved time is the assignee's own plan: in a shared Project only they set it.
       if (
-        input.scheduledAt !== undefined &&
+        (input.scheduledAt !== undefined ||
+          (input.timezone !== undefined && !observed.dueAt && !input.dueAt)) &&
         observed.taskProjectId !== null &&
         (observed.assigneeUserId ?? observed.userId) !== context.principal.userId &&
         (observed.userId !== context.principal.userId ||
@@ -1405,10 +1423,9 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
             : input.scheduledAt
               ? new Date(input.scheduledAt)
               : null;
+        const timezone = updatedTimezone(before, input);
         const timingChanged =
-          input.dueAt !== undefined ||
-          input.scheduledAt !== undefined ||
-          input.timezone !== undefined;
+          input.dueAt !== undefined || input.scheduledAt !== undefined || timezone !== undefined;
         const after = requireDatabaseRecord(
           (
             await transaction
@@ -1427,7 +1444,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
                 ...(input.priority === undefined ? {} : { priority: input.priority }),
                 ...(input.scheduledAt === undefined ? {} : { scheduledAt }),
                 ...(input.tags === undefined ? {} : { tags: input.tags }),
-                ...(input.timezone === undefined ? {} : { timezone: input.timezone }),
+                ...(timezone === undefined ? {} : { timezone }),
                 ...(input.title === undefined ? {} : { title: input.title }),
                 ...(input.why === undefined ? {} : { taskWhy: input.why }),
                 ...(timingChanged

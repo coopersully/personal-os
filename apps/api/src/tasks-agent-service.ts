@@ -27,6 +27,7 @@ import {
 } from "@personal-os/domain";
 import { and, desc, eq, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
+import { taskTimezoneForViewer } from "./serialization.js";
 import type { createTaskService } from "./task-service.js";
 import {
   TASKS_AGENT_INSTRUCTION_VERSION,
@@ -239,6 +240,8 @@ export function createTasksAgentService({
         revision: reminders.taskRevision,
         lifecycle: reminders.taskLifecycle,
         dueAt: reminders.dueAt,
+        userId: reminders.userId,
+        assigneeUserId: reminders.assigneeUserId,
         timezone: reminders.timezone,
       })
       .from(reminders)
@@ -254,7 +257,7 @@ export function createTasksAgentService({
     if (task.lifecycle !== "open") throw new AppError("conflict", "That task isn’t open.");
     if (task.revision !== expectedRevision)
       throw new AppError("conflict", "That task changed. Read it again before acting on it.");
-    return task;
+    return { ...task, timezone: taskTimezoneForViewer(task, userId) };
   }
 
   /**

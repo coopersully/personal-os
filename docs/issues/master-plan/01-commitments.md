@@ -45,7 +45,9 @@ query exposed the assignee’s slot. After the fix, 42 API and [MCP](../../../in
 tests passed. The expanded [sharing suite](../../../apps/api/src/sharing-service.integration.test.ts)
 then passed all 15 tests, including detachment and re-entry. At `e6bc3a00b`, the mobile
 editor suite passed 60 tests and the web dialog lifecycle suite passed 9. After narrowing
-the MCP response, targeted TypeScript and the private slot regression passed. With C9
+the MCP response, targeted TypeScript and the private slot regression passed. A later
+26-test API and MCP run covered private time zones, shared deadlines, assignment changes,
+detachment, audit entries and the stale-task card and channel. With C9
 `b1b035f0c` in a separate local integration checkout, reassignment withdrew the weekly
 pick and kept the new planner’s time private. Weekly pick filtering still depends on
 [C9](#c9--tasks-upkeep). Audit older detached assignments before recovery. Only

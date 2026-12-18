@@ -101,13 +101,23 @@ export function serializeReminder(row: ReminderRow): Reminder {
   };
 }
 
+/** A private reservation must not supply the display zone for another person's card. */
+export function taskTimezoneForViewer(
+  row: Pick<ReminderRow, "assigneeUserId" | "userId" | "dueAt" | "timezone">,
+  viewerId: string,
+) {
+  return row.dueAt || (row.assigneeUserId ?? row.userId) === viewerId ? row.timezone : null;
+}
+
 /** The assignee plans shared work. An unassigned Task stays with its owner. */
 export function taskTimingForViewer(
   row: ReminderRow,
   viewerId: string,
-): Pick<Task, "scheduledAt" | "legacyStatus"> {
-  const scheduledAt = (row.assigneeUserId ?? row.userId) === viewerId ? row.scheduledAt : null;
+): Pick<Task, "scheduledAt" | "legacyStatus" | "timezone"> {
+  const planner = (row.assigneeUserId ?? row.userId) === viewerId;
+  const scheduledAt = planner ? row.scheduledAt : null;
   return {
+    timezone: taskTimezoneForViewer(row, viewerId),
     legacyStatus: row.status === "scheduled" && !scheduledAt ? "inbox" : row.status,
     scheduledAt: scheduledAt?.toISOString() ?? null,
   };
@@ -144,7 +154,6 @@ export function serializeTask(row: ReminderRow, viewerId: string): Task {
       sourceType: "task",
     },
     tags: row.tags,
-    timezone: row.timezone,
     title: row.title,
     updatedAt: row.updatedAt.toISOString(),
     why: row.taskWhy,

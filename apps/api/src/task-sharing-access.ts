@@ -44,14 +44,21 @@ export async function projectIsShared(db: Reader, projectId: string): Promise<bo
   return row !== undefined;
 }
 
+/** The single zone stays with a shared deadline when the private reservation ends. */
+export function clearTaskReservation(when: SQL = sql`true`) {
+  return {
+    scheduledAt: sql`CASE WHEN ${when} THEN NULL ELSE ${reminders.scheduledAt} END`,
+    timezone: sql`CASE WHEN ${when} AND ${reminders.dueAt} IS NULL THEN NULL ELSE ${reminders.timezone} END`,
+    status: sql`CASE WHEN ${when} AND ${reminders.status} = 'scheduled'
+      THEN 'inbox' ELSE ${reminders.status} END`,
+  };
+}
+
 /** Assignments belong to the Project. Only the owner's own timing follows a departing Task. */
 export function detachTaskAssignment() {
-  const otherPlanner = sql`${reminders.assigneeUserId} <> ${reminders.userId}`;
   return {
     assigneeUserId: null,
-    scheduledAt: sql`CASE WHEN ${otherPlanner} THEN NULL ELSE ${reminders.scheduledAt} END`,
-    status: sql`CASE WHEN ${otherPlanner} AND ${reminders.status} = 'scheduled'
-      THEN 'inbox' ELSE ${reminders.status} END`,
+    ...clearTaskReservation(sql`${reminders.assigneeUserId} <> ${reminders.userId}`),
   };
 }
 

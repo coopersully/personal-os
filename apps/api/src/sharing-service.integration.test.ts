@@ -459,6 +459,40 @@ describe.sequential("friends and shared Projects", () => {
     ).rejects.toMatchObject({ code: "forbidden" });
   });
 
+  it("keeps a slot-only zone out of shared reads and audits without losing deadline zones", async () => {
+    const { id } = await createTask("avery", { projectId, title: "Plan handover" });
+    await sharing.assignTask(id, { assigneeUserId: ids.sam }, as("avery"));
+    const privateTime = { scheduledAt: dueToday, timezone: "Asia/Tokyo" };
+    const hidden = { id, scheduledAt: null, timezone: null, legacyStatus: "inbox" };
+    await tasks.update(id, privateTime, as("sam"));
+    expect(await tasks.get(id, ids.avery)).toMatchObject(hidden);
+    expect(await tasks.update(id, { priority: "high" }, as("priya"))).toMatchObject(hidden);
+    const [audit] = await database.db
+      .select()
+      .from(auditEvents)
+      .where(and(eq(auditEvents.entityId, id), eq(auditEvents.userId, ids.priya)));
+    expect(audit?.before).toMatchObject(hidden);
+    expect(audit?.after).toMatchObject(hidden);
+    await expect(tasks.update(id, { timezone: null }, as("avery"))).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    expect(await tasks.get(id, ids.sam)).toMatchObject(privateTime);
+    await sharing.assignTask(id, { assigneeUserId: ids.priya }, as("avery"));
+    expect(await tasks.get(id, ids.priya)).toMatchObject(hidden);
+    await tasks.update(id, privateTime, as("priya"));
+    expect(await tasks.update(id, { scheduledAt: null }, as("priya"))).toMatchObject(hidden);
+
+    await tasks.update(id, privateTime, as("priya"));
+    const dueAt = "2026-12-12T18:00:00.000Z";
+    expect(await tasks.update(id, { dueAt }, as("avery"))).toMatchObject({ ...hidden, dueAt });
+    const deadline = { dueAt, timezone: "America/New_York" };
+    await tasks.update(id, deadline, as("avery"));
+    await tasks.update(id, { ...privateTime, dueAt }, as("priya"));
+    expect(await tasks.get(id, ids.avery)).toMatchObject({ ...hidden, ...deadline });
+    await sharing.assignTask(id, { assigneeUserId: ids.sam }, as("avery"));
+    expect(await tasks.get(id, ids.sam)).toMatchObject({ ...hidden, ...deadline });
+  });
+
   it("drops another planner's assignment on detachment and keeps the owner's new time private on return", async () => {
     const [inbox] = await database.db
       .select()
@@ -467,7 +501,7 @@ describe.sequential("friends and shared Projects", () => {
     if (!inbox) throw new Error("Inbox missing");
     const { id } = await createTask("avery", { projectId, title: "Return spare keys" });
     await sharing.assignTask(id, { assigneeUserId: ids.sam }, as("avery"));
-    await tasks.update(id, { scheduledAt: dueToday }, as("sam"));
+    await tasks.update(id, { scheduledAt: dueToday, timezone: "Asia/Tokyo" }, as("sam"));
     const move = async (destinationListId: string, destinationProjectId: string | null) => {
       const input = { destinationListId, destinationProjectId };
       const { previewToken } = await tasks.previewMove(id, input, as("avery"));
@@ -477,6 +511,7 @@ describe.sequential("friends and shared Projects", () => {
       projectId: null,
       assigneeUserId: null,
       scheduledAt: null,
+      timezone: null,
       legacyStatus: "inbox",
     });
     await expect(tasks.get(id, ids.sam)).rejects.toMatchObject({ code: "not_found" });
@@ -519,7 +554,7 @@ describe.sequential("friends and shared Projects", () => {
     const plan = async (title: string, who: "sam" | "avery") => {
       const { id } = await createTask("avery", { projectId: project.id, title });
       await sharing.assignTask(id, { assigneeUserId: ids[who] }, as("avery"));
-      await tasks.update(id, { scheduledAt: dueToday }, as(who));
+      await tasks.update(id, { scheduledAt: dueToday, timezone: "Asia/Tokyo" }, as(who));
       return id;
     };
     const memberTask = await plan("Inspect apartment", "sam");
@@ -536,6 +571,7 @@ describe.sequential("friends and shared Projects", () => {
     await projects.move(project.id, { ...destination, previewToken }, as("avery"));
     expect(await tasks.get(memberTask, ids.sam)).toMatchObject({
       scheduledAt: dueToday,
+      timezone: "Asia/Tokyo",
       assigneeUserId: ids.sam,
       projectId: project.id,
     });
@@ -548,16 +584,19 @@ describe.sequential("friends and shared Projects", () => {
     expect(await tasks.get(memberTask, ids.avery)).toMatchObject({
       ...detached,
       scheduledAt: null,
+      timezone: null,
       legacyStatus: "inbox",
     });
     expect(await tasks.get(ownerTask, ids.avery)).toMatchObject({
       ...detached,
       scheduledAt: dueToday,
+      timezone: "Asia/Tokyo",
       legacyStatus: "scheduled",
     });
     expect(await tasks.restore(trashed, {}, as("avery"))).toMatchObject({
       ...detached,
       scheduledAt: null,
+      timezone: null,
       legacyStatus: "inbox",
     });
     await sharing.leave(project.id, as("sam"));
@@ -603,7 +642,27 @@ describe.sequential("friends and shared Projects", () => {
 
   it("clears a member's assignments and plans when they leave", async () => {
     await expect(sharing.leave(projectId, as("avery"))).rejects.toMatchObject({ code: "conflict" });
+    const slot = await createTask("avery", { projectId, title: "Release slot" });
+    const due = await createTask("avery", {
+      projectId,
+      title: "Keep deadline",
+      dueAt: dueToday,
+      timezone: "Europe/Paris",
+    });
+    for (const { id } of [slot, due]) {
+      await sharing.assignTask(id, { assigneeUserId: ids.sam }, as("avery"));
+      await tasks.update(id, { scheduledAt: dueToday, timezone: "Asia/Tokyo" }, as("sam"));
+    }
     await sharing.leave(projectId, as("sam"));
+    expect(await tasks.get(slot.id, ids.avery)).toMatchObject({
+      timezone: null,
+      scheduledAt: null,
+    });
+    expect(await tasks.get(due.id, ids.avery)).toMatchObject({
+      dueAt: dueToday,
+      timezone: "Europe/Paris",
+      scheduledAt: null,
+    });
     expect(await cards("sam")).toEqual([]);
     expect(await alerts("sam")).toEqual([]);
     const held = await database.db

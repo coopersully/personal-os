@@ -454,7 +454,10 @@ Follow `get_finance_ledger_challenge` using the returned challenge ID through it
 then `submit_finance_ledger_challenge` with complete coverage. Required action approval remains
 separate. Verify the resulting run and immutable `get_finance_period_review` artifact.
 Blocked and failed states remain explicit; the portal displays those states without supplying
-agent judgments. `get_finance_status` exposes readiness, freshness, questions, and recovery.
+agent judgments. A run that finished everything except owner-only facts settles
+`completed_with_questions` with `recovery: "needs_person_facts"` and `missingFacts`; its next
+action is `explain_finance_upkeep_blocker`, which lists one `needs_person_facts:<fact>` item per
+missing fact so the agent can ask for all of them at once. `get_finance_status` exposes readiness, freshness, questions, and recovery.
 `get_finance_guided_setup` supplies domain-guidance and readiness context alongside setup.
 
 Old `/maintenance/protocol` payloads, including direct judgment and audit submissions, are

@@ -1775,7 +1775,7 @@ describe.sequential("canonical Finance intent and historical adoption", () => {
         rulebookVersion: "legacy-v1",
         settledResult: {
           code: "historical_source_missing",
-          recovery: "superseded_blockers_cleared",
+          recovery: "restart_under_current_rulebook",
         },
       });
       expect(
@@ -1787,7 +1787,7 @@ describe.sequential("canonical Finance intent and historical adoption", () => {
           before: { rulebookVersion: "legacy-v1", status: "blocked" },
           after: {
             reason: "rulebook_changed",
-            recovery: "superseded_blockers_cleared",
+            recovery: "restart_under_current_rulebook",
             rulebookVersion: "test-v1",
             status: "failed_terminal",
           },
@@ -1817,15 +1817,134 @@ describe.sequential("canonical Finance intent and historical adoption", () => {
         resumed: 0,
         superseded: 1,
       });
-      expect((await runRow(runId)).status).toBe("failed_terminal");
+      expect(await runRow(runId)).toMatchObject({
+        status: "failed_terminal",
+        settledResult: {
+          code: "finance_canonical_evidence_changed",
+          recovery: "restart_with_current_evidence",
+        },
+      });
       expect(
         await database.db.select().from(auditEvents).where(eq(auditEvents.entityId, runId)),
       ).toEqual([
         expect.objectContaining({
           action: "finance.maintenance_superseded",
-          after: expect.objectContaining({ reason: "evidence_changed" }),
+          after: expect.objectContaining({
+            reason: "evidence_changed",
+            recovery: "restart_with_current_evidence",
+          }),
         }),
       ]);
+    });
+
+    it("names the missing owner-only facts when it closes a run parked only on them", async () => {
+      const f = await sweepClock();
+      f.getFinanceStatus.mockResolvedValue(clearStatus);
+      const runId = await parkedPreflightRun(f.userId, "test-v1");
+      const fact = (reasons: string[] = []) => ({
+        quality: reasons.length ? "unavailable" : "verified",
+        reasons,
+      });
+      const position = (cash: string[] = []) => ({
+        revision: `sha256:${"e".repeat(64)}`,
+        scope: { accountIds: [], from: "2026-12-01", through: "2026-12-31" },
+        facts: {
+          cash: fact(cash),
+          postedSpend: fact(),
+          pendingExposure: fact(),
+          committed: fact(["missing_commitments"]),
+          protected: fact(["missing_protection_policy"]),
+          spendable: fact(["missing_commitments", "missing_protection_policy"]),
+          debt: fact(),
+          investments: fact(),
+          netWorth: fact(),
+        },
+      });
+      await database.db
+        .update(workspaceMaintenanceRuns)
+        .set({
+          settledResult: { code: "finance_position_evidence_unavailable", position: position() },
+        })
+        .where(eq(workspaceMaintenanceRuns.id, runId));
+      await database.pool.query(
+        `UPDATE workspace_maintenance_runs SET updated_at = NOW() - INTERVAL '1 hour' WHERE id = $1`,
+        [runId],
+      );
+      await expect(f.service.resumeClearedBlockedRuns(5)).resolves.toMatchObject({
+        superseded: 1,
+      });
+      expect(await runRow(runId)).toMatchObject({
+        status: "failed_terminal",
+        settledResult: {
+          recovery: "needs_person_facts",
+          missingFacts: ["commitments", "protection_policy"],
+        },
+      });
+      expect(
+        await database.db.select().from(auditEvents).where(eq(auditEvents.entityId, runId)),
+      ).toEqual([
+        expect.objectContaining({
+          after: expect.objectContaining({
+            reason: "person_facts_missing",
+            recovery: "needs_person_facts",
+            missingFacts: ["commitments", "protection_policy"],
+          }),
+        }),
+      ]);
+
+      // Genuinely unavailable evidence is not relabelled as a question for the person.
+      const g = await sweepClock();
+      g.getFinanceStatus.mockResolvedValue(clearStatus);
+      const broken = await parkedPreflightRun(g.userId, "test-v1");
+      await database.db
+        .update(workspaceMaintenanceRuns)
+        .set({
+          settledResult: {
+            code: "finance_position_evidence_unavailable",
+            position: position(["source_unavailable"]),
+          },
+        })
+        .where(eq(workspaceMaintenanceRuns.id, broken));
+      await database.pool.query(
+        `UPDATE workspace_maintenance_runs SET updated_at = NOW() - INTERVAL '1 hour' WHERE id = $1`,
+        [broken],
+      );
+      await expect(g.service.resumeClearedBlockedRuns(5)).resolves.toMatchObject({
+        superseded: 1,
+      });
+      const brokenRow = await runRow(broken);
+      expect(brokenRow.settledResult).toMatchObject({ recovery: "restart_with_current_evidence" });
+      expect(brokenRow.settledResult).not.toHaveProperty("missingFacts");
+    });
+
+    it("tells the agent every missing owner-only fact when upkeep finished with them", async () => {
+      const f = await fixture();
+      const [run] = await database.db
+        .insert(workspaceMaintenanceRuns)
+        .values({
+          userId: f.userId,
+          domain: "finances",
+          scope: { type: "all_outstanding" },
+          rulebookVersion: "test-v1",
+          status: "completed_with_questions",
+          settledResult: {
+            code: "needs_person_facts",
+            recovery: "needs_person_facts",
+            missingFacts: ["commitments", "protection_policy"],
+          },
+        })
+        .returning();
+      const result = await f.service.maintainFinances(
+        { operation: "resume", runId: required(run).id },
+        f.principal,
+      );
+      expect(result).toMatchObject({
+        outcome: "user_input_required",
+        nextAction: { tool: "explain_finance_upkeep_blocker", arguments: {} },
+      });
+      expect(result.nextAction?.reason).toContain("commitments, protection_policy");
+      expect(result.communication.headline).toContain("commitments, protection_policy");
+      expect(result.communication.headline).not.toMatch(/period review/u);
     });
 
     it("leaves an unsupported-scope block for its owner", async () => {

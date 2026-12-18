@@ -97,6 +97,7 @@ import { runFinanceMaintenanceTick } from "./finance/maintenance-tick.js";
 import { createFinanceOnboardingEvidenceLoader } from "./finance/onboarding-evidence.js";
 import { createFinanceOnboardingRepository } from "./finance/onboarding-repository.js";
 import { createFinanceOpeningPositionService } from "./finance/opening-position-service.js";
+import { createFinancePersonFactQuestions } from "./finance/person-fact-questions.js";
 import { createFinancePositionService } from "./finance/position-service.js";
 import { createFinanceReviewBacklogService } from "./finance/review-backlog-service.js";
 import { createFinanceReviewBatchService } from "./finance/review-batch-service.js";
@@ -882,6 +883,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     maintenance,
     now,
     periodReviews: financePeriodReviews,
+    personFactQuestions: createFinancePersonFactQuestions({ db: dependencies.db, now }),
     position: financePosition,
     status: financeStatus,
     forecasts: createFinanceForecastScoringService({ db: dependencies.db, finances }),

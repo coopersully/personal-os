@@ -188,6 +188,79 @@ describe("mixed-client occurrence rehearsal", () => {
     expect(rehearseTaskOccurrences({ ...input, authorized: [stale, source] }).plans).toEqual([]);
   });
 
+  it.each(["ios", "mac"] as const)(
+    "withholds only a replacement for an inaccessible pending alias on %s",
+    (device) => {
+      const mapped = {
+        ...reminder,
+        id: "private-id",
+        verifiedTarget: { owner, taskId: "a", taskRevision: 2, updatedAt },
+      };
+      const identifier =
+        device === "ios"
+          ? "personal-os.due.owner.reminder.private-id"
+          : `personal-os.${sha256([`${serverUrl}|${owner}`, "reminder", mapped.id, nextDue].join("\0"))}`;
+      const other = { ...source, id: "b", binding: "local" as const };
+      const input: Input = {
+        ...ios,
+        device,
+        scopes: ["tasks:read"],
+        authorized: [mapped, source, other],
+        snapshots: [row, { ...row, id: "b" }],
+        pending: [{ ...reminderAlert, device, id: mapped.id, identifier }],
+      };
+      const result = rehearseTaskOccurrences(input);
+      expect(result.unresolved).toEqual([{ kind: "task", id: "a", reason: "ambiguous" }]);
+      expect(result.plans).toMatchObject([
+        { taskId: "b", schedule: { id: "b" }, cancel: [], reminders: [] },
+      ]);
+      expect(JSON.stringify(result)).not.toContain(mapped.id);
+      expect(JSON.stringify(result)).not.toContain(identifier);
+      const outside = { ...mapped, owner: "other" };
+      expect(
+        rehearseTaskOccurrences({ ...input, authorized: [outside, source] }).plans[0]?.schedule?.id,
+      ).toBe("a");
+    },
+  );
+
+  it("defers Mac grace periods and quiet-hour delivery without replaying late iPhone alerts", () => {
+    const dueAt = "2026-09-09T03:00:00Z";
+    const due = Date.parse(dueAt);
+    // NativeTests.swift testQuietHoursCrossMidnightAndDST and Notifications.swift userInfo.
+    const delayed = {
+      ...old,
+      device: "mac" as const,
+      dueAt,
+      identifier: `personal-os.${sha256([`${serverUrl}|${owner}`, "task", row.id, dueAt].join("\0"))}`,
+      fireAt: Date.parse("2026-09-09T11:00:00Z") / 1000,
+    };
+    const mac: Input = {
+      ...ios,
+      device: "mac",
+      snapshots: [{ ...row, dueAt }],
+      pending: [delayed],
+    };
+    for (const now of [due, due + 60_000, due + 3_600_000]) {
+      expect(rehearseTaskOccurrences({ ...mac, now })).toEqual({
+        plans: [],
+        unresolved: [{ kind: "task", id: "a", reason: "native_timing" }],
+      });
+      expect(
+        plan({ ...ios, now, snapshots: mac.snapshots, pending: [{ ...old, dueAt }] }),
+      ).toMatchObject({ cancel: [old.identifier], schedule: null });
+    }
+    expect(
+      rehearseTaskOccurrences({ ...mac, now: due + 60_000, pending: [] }).unresolved[0]?.reason,
+    ).toBe("native_timing");
+    expect(plan({ ...mac, now: due + 60_001, pending: [] })).toMatchObject({
+      schedule: null,
+      cancel: [],
+    });
+    expect(
+      plan({ ...mac, now: due + 3_600_000, snapshots: [{ ...row, dueAt, state: "completed" }] }),
+    ).toMatchObject({ schedule: null, cancel: [delayed.identifier] });
+  });
+
   it("withholds the entire mapped occurrence if a legacy reminder is stale or ambiguous", () => {
     const mapped = {
       ...reminder,

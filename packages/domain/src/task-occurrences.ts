@@ -59,7 +59,11 @@ type Resolution = Identity & {
   cancel: string[];
   schedule: PendingDueAlert | null;
 };
-type Unresolved = { kind: Kind; id: string; reason: "unmapped" | "stale" | "ambiguous" };
+type Unresolved = {
+  kind: Kind;
+  id: string;
+  reason: "unmapped" | "stale" | "ambiguous" | "native_timing";
+};
 
 const key = ({ kind, id }: { kind: Kind; id: string }) => `${kind}:${id}`;
 const sameOwner = (a: Identity, b: Identity) => a.owner === b.owner && a.serverUrl === b.serverUrl;
@@ -211,6 +215,21 @@ export function rehearseTaskOccurrences(input: Input) {
     unique.set(key(ref), ref);
   }
   const blocked = new Set<string>();
+  // A verified crosswalk can outlive permission to read the Reminder. Use only
+  // its task-side identity as a veto. Never inspect the withdrawn Reminder's
+  // payload, expose its ID or cancel its alert to make room for a replacement.
+  const withheld = new Set<string>();
+  if (!input.scopes.includes("reminders:read")) {
+    for (const ref of input.authorized) {
+      if (
+        ref.kind === "reminder" &&
+        sameOwner(input, ref) &&
+        ref.verifiedTarget?.owner === input.owner
+      ) {
+        withheld.add(ref.verifiedTarget.taskId);
+      }
+    }
+  }
   // A duplicated alias may point to different tasks in either order. Suppress
   // both targets so a stale legacy prompt never sits beside a replacement.
   for (const ref of refs) {
@@ -286,8 +305,28 @@ export function rehearseTaskOccurrences(input: Input) {
       continue;
     }
     const members = [row, ...aliases];
+    const due = row.state === "open" && row.eligible && row.dueAt ? Date.parse(row.dueAt) : null;
+    // Models.swift allows a minute of lateness. The Mac also shifts fireAt
+    // through quiet hours independently of the original dueAt. Let its planner
+    // decide whether to deliver or summarize an outstanding current prompt.
+    if (
+      input.device === "mac" &&
+      due !== null &&
+      due <= input.now &&
+      (due >= input.now - 60_000 ||
+        input.pending.some(
+          (alert) =>
+            alert.device === "mac" &&
+            sameOwner(input, alert) &&
+            members.some((member) => key(member) === key(alert)) &&
+            alert.dueAt === row.dueAt,
+        ))
+    ) {
+      for (const member of members) reject(member, "native_timing");
+      continue;
+    }
     const desired =
-      row.state === "open" && row.eligible && row.dueAt && Date.parse(row.dueAt) > input.now
+      due !== null && due > input.now && row.dueAt
         ? {
             owner: input.owner,
             serverUrl: input.serverUrl,
@@ -303,6 +342,10 @@ export function rehearseTaskOccurrences(input: Input) {
     const changes = reconcileDevice(input, members, occurrence, desired);
     if (!changes) {
       for (const member of members) reject(member, "stale");
+      continue;
+    }
+    if (changes.schedule && withheld.has(ref.id)) {
+      reject(ref, "ambiguous");
       continue;
     }
     plans.push({

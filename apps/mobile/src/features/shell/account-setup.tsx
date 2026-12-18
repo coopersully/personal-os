@@ -20,7 +20,7 @@ import {
   type TextInputInstance,
   View,
 } from "react-native";
-import { actionToast } from "../../components/action-toast";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Icon, type IconName } from "../../components/icons";
 import { radius, spacing, useTheme } from "../../theme";
 import { AuthField } from "../auth/auth-field";
@@ -175,6 +175,7 @@ function useConnectionReturn(
     const id = actionToast("Confirming your connection…").loading(
       "Checking the secure result with nohmi.",
     );
+    let settled = false;
     void (async () => {
       const started = Date.now();
       try {
@@ -184,21 +185,25 @@ function useConnectionReturn(
           outcome = await session.api().getConnectorAuthorizationAttempt(back.id);
         }
         if (!live) return;
+        settled = true;
         const view = connectionOutcome(outcome);
         if (view.connected) {
           actionToast(view.title).success({ id, description: view.description });
           connected.current();
         } else actionToast(view.title).error({ id, description: view.description });
       } catch {
-        if (live)
-          actionToast("Restart the connection").error({
-            id,
-            description:
-              "nohmi couldn’t confirm that connection. Start again; your existing account was not changed.",
-          });
+        if (!live) return;
+        settled = true;
+        actionToast("Restart the connection").error({
+          id,
+          description:
+            "nohmi couldn’t confirm that connection. Start again; your existing account was not changed.",
+        });
       }
     })();
     return () => {
+      // Leaving setup mid-check must not strand the loading toast.
+      if (!settled) dismissToast(id);
       live = false;
     };
   }, []);
@@ -263,8 +268,8 @@ export function AccountSetupScreen({ user, search }: { user: User; search: strin
     setPending(true);
     const epoch = session.epoch();
     try {
-      session.acceptUserUpdate(await session.api().updateAccountSetup(input), epoch);
-      return true;
+      // A save that lands after the account changed is not this account's progress.
+      return session.acceptUserUpdate(await session.api().updateAccountSetup(input), epoch);
     } catch {
       actionToast("Couldn’t save setup").error("Check your connection and try again.");
       return false;

@@ -238,6 +238,19 @@ it("confirms a connector's return through one toast and clears the callback from
   expect(screen.queryByText("Google connected")).toBeNull();
 });
 
+it("dismisses the confirming toast when setup closes before the result arrives", async () => {
+  h.api.getConnectorAuthorizationAttempt.mockReturnValue(new Promise(() => {}));
+  const view = render(
+    <Harness
+      initial={person({ currentStep: "google", selectedWorkspaces: ["mail"] })}
+      search="?connection_attempt=attempt-1"
+    />,
+  );
+  await screen.findByText("No Google accounts connected");
+  view.unmount();
+  expect(h.toast.dismiss).toHaveBeenCalledWith("toast-id");
+});
+
 it("reports an unusable connector return without an inline alert", async () => {
   render(
     <Harness

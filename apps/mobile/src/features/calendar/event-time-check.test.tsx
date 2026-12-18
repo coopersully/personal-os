@@ -48,8 +48,16 @@ vi.mock("./data", () => ({
 }));
 vi.mock("./ui", () => ({}));
 vi.mock("../../components/forms/form-rows", () => ({
-  Action: ({ label, onPress }: { label: string; onPress: () => void }) => (
-    <button type="button" onClick={onPress}>
+  Action: ({
+    label,
+    onPress,
+    disabled,
+  }: {
+    label: string;
+    onPress: () => void;
+    disabled?: boolean;
+  }) => (
+    <button type="button" disabled={disabled} onClick={onPress}>
       {label}
     </button>
   ),
@@ -161,6 +169,9 @@ it("reports an explicit failed retry with Sonner rather than inline action-resul
         timeZone="UTC"
       />
     </QueryClientProvider>,
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Check this time again" })).toBeEnabled(),
   );
   fireEvent.click(screen.getByRole("button", { name: "Check this time again" }));
   await waitFor(() =>

@@ -30,6 +30,7 @@ const h = vi.hoisted(() => ({
   dismiss: vi.fn(),
   api: {
     listEvents: vi.fn(),
+    checkCalendarTime: vi.fn(),
     listCalendars: vi.fn(),
     getEvent: vi.fn(),
     getWorkspaceSettings: vi.fn(),
@@ -165,8 +166,7 @@ const calendarChecks = () =>
 function synced(at: string | null = "2026-11-13T15:05:00.000Z") {
   h.api.listCalendars.mockResolvedValue([work, { ...personal, lastSyncedAt: at }, holidays]);
 }
-const free =
-  "No overlap with one-off timed events on the calendars you show. Repeating and all-day events aren’t checked.";
+const free = "No busy time was found in the latest check.";
 /** No toast text may also be rendered on the page. */
 function expectNoInlineResult() {
   const calls = [...h.error.mock.calls, ...h.success.mock.calls, ...h.loading.mock.calls];
@@ -197,6 +197,7 @@ beforeEach(() => {
   h.timezone = zone;
   h.epoch = 1;
   h.params = {};
+  h.api.checkCalendarTime.mockReset().mockResolvedValue({ state: "free" });
   h.api.listEvents.mockReset().mockResolvedValue([standup]);
   h.api.listCalendars.mockReset().mockResolvedValue([work, personal, holidays]);
   h.api.getEvent.mockReset();
@@ -999,7 +1000,7 @@ it("previews whether a proposed time is free before the event is created", async
     [
       standup,
       other("Review", "2026-11-13T19:15:00.000Z", "2026-11-13T19:45:00.000Z"),
-      // Neither a repeating series nor an all-day event is compared, and the page says so.
+      // Optional shown-event detail remains separate from the authoritative occupancy check.
       other("Weekly", "2026-11-13T16:00:00.000Z", "2026-11-13T16:30:00.000Z", {
         recurrence: ["RRULE:FREQ=WEEKLY"],
       }),
@@ -1015,6 +1016,7 @@ it("previews whether a proposed time is free before the event is created", async
     to: "2026-11-13T16:30:00.000Z",
   });
 
+  h.api.checkCalendarTime.mockResolvedValue({ state: "busy" });
   type("Start time", "14:00");
   expect(
     await screen.findByText(
@@ -1053,6 +1055,7 @@ it("counts several overlaps, leaves out the event being edited, and retries a fa
   ).toBeVisible();
   cleanup();
 
+  h.api.checkCalendarTime.mockRejectedValueOnce(offline()).mockResolvedValue({ state: "free" });
   h.api.listEvents.mockRejectedValueOnce(offline()).mockResolvedValue([standup]);
   mount(<CalendarEventEditRoute />);
   fireEvent.click(await screen.findByRole("button", { name: "Check this time again" }));

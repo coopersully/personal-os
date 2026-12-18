@@ -34,6 +34,7 @@ const h = vi.hoisted(() => ({
   dismiss: vi.fn(),
   api: {
     listEvents: vi.fn(),
+    checkCalendarTime: vi.fn(),
     listCalendars: vi.fn(),
     getEvent: vi.fn(),
     getWorkspaceSettings: vi.fn(),
@@ -183,6 +184,7 @@ beforeEach(() => {
   h.params = {};
   h.history = true;
   h.guard.active = false;
+  h.api.checkCalendarTime.mockReset().mockResolvedValue({ state: "free" });
   h.api.listEvents.mockReset().mockResolvedValue([standup]);
   h.api.listCalendars.mockReset().mockResolvedValue([work, personal, holidays]);
   h.api.getEvent.mockReset().mockResolvedValue(standup);

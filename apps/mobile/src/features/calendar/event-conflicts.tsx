@@ -119,6 +119,7 @@ export function useEditorTimeCheck(
         { ...(span as NonNullable<typeof span>), ...(self && { excludeEventId: self.id }) },
         signal,
       ),
+    retry: false,
     staleTime: 0,
     refetchInterval: 30_000,
   });
@@ -136,6 +137,7 @@ export function useEditorTimeCheck(
       : "unknown";
   return {
     ...read,
+    online,
     state,
     canShowDetails: online && !calendars.isError && !calendars.isFetching,
     selectedIds: new Set(
@@ -190,9 +192,18 @@ export function TimeCheck({
       {occupancy.state === "unknown" && (
         <Action
           label="Check this time again"
+          disabled={!occupancy.online || occupancy.fetchStatus !== "idle"}
           onPress={() => {
+            if (!occupancy.online) {
+              actionToast("Go online to check time.").error();
+              return;
+            }
             const id = actionToast("Checking time…").loading();
-            void Promise.all([read.refetch(), occupancy.refetch()])
+            let timer: ReturnType<typeof setTimeout>;
+            const deadline = new Promise<never>((_, reject) => {
+              timer = setTimeout(() => reject(new Error("Time check expired")), 15_000);
+            });
+            void Promise.race([Promise.all([read.refetch(), occupancy.refetch()]), deadline])
               .then(([details, checked]) => {
                 if (
                   details.isError ||
@@ -201,16 +212,10 @@ export function TimeCheck({
                   (checked.data.state !== "free" && checked.data.state !== "busy")
                 )
                   actionToast("Availability is unconfirmed.").error({ id });
-                else
-                  actionToast("Time checked").success({
-                    id,
-                    description:
-                      checked.data.state === "busy"
-                        ? "A commitment overlaps this time."
-                        : "No busy time was found in this check.",
-                  });
+                else actionToast("Time check finished").success({ id });
               })
-              .catch(() => actionToast("Couldn’t check this time.").error({ id }));
+              .catch(() => actionToast("Couldn’t check this time.").error({ id }))
+              .finally(() => clearTimeout(timer));
           }}
         />
       )}

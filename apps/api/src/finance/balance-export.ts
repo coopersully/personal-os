@@ -194,12 +194,14 @@ export function createBalanceExport({
           operation: `finance.balance.export.${operation}`,
           scopeRevision: grant.scopeRevision,
         };
-        async function stop(reason: "denied" | "failed" | "missing") {
+        async function stop(reason: "denied" | "failed" | "missing", verified?: Manifest) {
           // An invalid part number cannot invalidate a legitimate snapshot.
           if (reason !== "missing") await store.invalidate(tx, key);
           await recordDisclosure(tx, principal, {
             ...base,
-            cutoff: grant.cutoff,
+            // Only a verified, authorized manifest may link a failed part to the original intent.
+            ...(reason === "failed" && verified ? { intentId: verified.id } : {}),
+            cutoff: verified ? new Date(verified.cutoff) : grant.cutoff,
             outcome: reason === "failed" ? "failed" : "denied",
             recordIds: [],
             fields: [],
@@ -241,6 +243,7 @@ export function createBalanceExport({
             return resultDigest;
           },
         });
+        if (output === "failed" && manifest) return stop("failed", manifest);
         if (typeof output === "string") return stop(output);
         return output;
       },

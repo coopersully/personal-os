@@ -254,6 +254,7 @@ describe.sequential("Finance balance evidence", () => {
       workspaces: ["finances"],
     };
     await expect(api.retrieve(other.principal, id, 0)).rejects.toMatchObject(denied);
+    expect(api.recordDisclosure.mock.calls.at(-1)?.[2]).not.toHaveProperty("intentId");
     api.grant.entitlements = { userId: principal.userId, revision: 1, workspaces: ["finances"] };
     expect((await api.retrieve(principal, id, 0)).records).toMatchObject([
       { id: original.id, balanceCents: "-12345" },
@@ -288,6 +289,8 @@ describe.sequential("Finance balance evidence", () => {
     await expect(api.retrieve(principal, first.id, 0)).rejects.toThrow();
     expect(api.recordDisclosure.mock.calls.at(-1)?.[2]).toMatchObject({
       outcome: "failed",
+      intentId: first.id,
+      cutoff: new Date(first.cutoff),
       fields: [],
       recordIds: [],
     });

@@ -2,7 +2,7 @@ import { StyleSheet, View } from "react-native";
 import { blurSolidFrom, fadeColors, fadeLocations } from "./page-bar-fade";
 
 /** The browser draws the same fade and masked blur with CSS. */
-export function PageBarBackdrop({ color }: { color: string; dark: boolean }) {
+export function PageBarBackdrop({ color }: { color: string; dark: boolean; overlap?: number }) {
   const stops = fadeColors(color)
     .map((stop, i) => `${stop} ${Math.round(fadeLocations[i] * 100)}%`)
     .join(", ");

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { ApiClientError } from "@personal-os/api-client";
+import { colorRoles } from "@personal-os/design-tokens/native";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, Ref } from "react";
 import type {
@@ -15,7 +16,7 @@ import { MobileDataProvider } from "../features/tasks/data";
 import { regionMotion, useWorkspaceMotion, WorkspaceMotion } from "../navigation/workspace-motion";
 import { WorkspaceAddButton } from "./workspace-add-button";
 import { useWorkspaceListPadding } from "./workspace-clearance";
-import { WorkspaceDock } from "./workspace-dock";
+import { Dock, WorkspaceDock } from "./workspace-dock";
 import { WorkspaceHeader } from "./workspace-header";
 
 vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
@@ -37,6 +38,7 @@ const h = vi.hoisted(() => ({
   params: {} as { accountSearch?: string; mailSearch?: string },
   accessibilityTap: undefined as undefined | (() => void),
   platform: { OS: "web" },
+  scheme: "light" as "light" | "dark",
   bottom: 34,
   reduced: false,
   navigate: vi.fn(),
@@ -101,8 +103,8 @@ vi.mock("./workspace-picker", () => ({
   ),
 }));
 vi.mock("./page-bar-backdrop", () => ({
-  PageBarBackdrop: ({ color }: { color: string }) => (
-    <div data-testid="page-bar-backdrop" data-color={color} />
+  PageBarBackdrop: ({ color, overlap }: { color: string; overlap: number }) => (
+    <div data-testid="page-bar-backdrop" data-color={color} data-overlap={overlap} />
   ),
 }));
 vi.mock("../features/finances/conversation-unread", () => ({
@@ -132,6 +134,10 @@ vi.mock("react-native", async () => {
     }, [onLayout]);
     if ("pointerEvents" in props && props.pointerEvents === "box-none" && "style" in props) {
       return <div style={Object.assign({}, ...[props.style].flat())}>{children}</div>;
+    }
+    if ("accessibilityElementsHidden" in props && "style" in props) {
+      const style = Object.assign({}, ...[props.style].flat());
+      return <div data-fill={style.backgroundColor}>{children}</div>;
     }
     return <native.View {...props}>{children}</native.View>;
   }
@@ -164,6 +170,12 @@ vi.mock("react-native", async () => {
   }
   return {
     ...native,
+    useColorScheme: () => h.scheme,
+    Text: ({ style, ...props }: Parameters<typeof native.Text>[0] & { style?: unknown }) => (
+      <span data-ink={Object.assign({}, ...[style].flat()).color}>
+        <native.Text {...props} />
+      </span>
+    ),
     View: Box,
     Pressable: Button,
     Platform: h.platform,
@@ -207,6 +219,7 @@ beforeEach(() => {
   h.path = "/";
   h.params = {};
   h.platform.OS = "web";
+  h.scheme = "light";
   h.bottom = 34;
   h.reduced = false;
   h.responders = [];
@@ -707,6 +720,35 @@ it("shows no dock on Today and badges only the named Finance page", () => {
   h.financeBadge = undefined;
 });
 
+it.each([
+  ["mail", "review", "Decisions", "Mail"],
+  ["finances", "assistant", "assistant", "Finances"],
+] as const)(
+  "uses the solid %s fill for white badge text and the navigation tint for the selected glyph",
+  (workspace, page, label, token) => {
+    h.platform.OS = "ios";
+    h.path = `/${workspace}/${page}`;
+    const dock = () => <Dock badges={{ [page]: { value: "3", label: "3 pending" } }} />;
+    const { rerender } = render(dock());
+    for (const scheme of ["light", "dark"] as const) {
+      h.scheme = scheme;
+      rerender(dock());
+      const tab = screen.getByRole("tab", { name: `${label}, 3 pending` });
+      expect(tab).toHaveAttribute("aria-pressed", "true");
+      // The shared token suite checks each workspaceFill against white at 4.5:1.
+      expect(tab.querySelector("[data-ink]")).toHaveAttribute("data-ink", "#ffffff");
+      expect(tab.querySelector("[data-fill]")).toHaveAttribute(
+        "data-fill",
+        colorRoles[scheme][`workspaceFill${token}`],
+      );
+      expect(tab.querySelector("[data-icon]")).toHaveAttribute(
+        "data-color",
+        colorRoles[scheme][`workspace${token}`],
+      );
+    }
+  },
+);
+
 it("routes Finance account search to the real account list without a results list", async () => {
   h.path = "/finances/accounts";
   render(
@@ -861,10 +903,12 @@ it.each([0, 4, 34])(
     const view = render(<WorkspaceDock />);
     const slot = () => screen.getByTestId("page-bar-backdrop").parentElement;
     const reserved = 52 + Math.max(8, bottom);
+    expect(screen.getByTestId("page-bar-backdrop")).toHaveAttribute("data-overlap", "0");
     expect(slot()).toHaveStyle({ height: `${reserved}px`, marginTop: "0px" });
     expect(slot()).not.toHaveStyle({ position: "absolute" });
     h.path = "/finances/spending";
     view.rerender(<WorkspaceDock />);
+    expect(screen.getByTestId("page-bar-backdrop")).toHaveAttribute("data-overlap", "56");
     expect(slot()).toHaveStyle({ height: `${reserved + 56}px`, marginTop: "-56px" });
   },
 );

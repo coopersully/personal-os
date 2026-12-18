@@ -29,7 +29,6 @@ import {
   updatePinterestWallpaperSettingsInputSchema,
   updateUserInputSchema,
   validateInvitationInputSchema,
-  waitlistPhoneSchema,
   weatherLocationSearchQuerySchema,
   weatherQuerySchema,
 } from "@personal-os/domain";
@@ -110,7 +109,7 @@ import { createFinanceSmsAcknowledgementDispatcher } from "./finance-sms-acknowl
 import { createFinanceStatusService } from "./finance-status-service.js";
 import { createGoalsService } from "./goals-service.js";
 import { createGooglePubSubAuth, GooglePubSubAuthError } from "./google-pubsub-auth.js";
-import { invitationPhoneVerification } from "./invitation-phone.js";
+import { invitationPhoneInput, invitationPhoneVerification } from "./invitation-phone.js";
 import { createKnowledgeContextService } from "./knowledge/context-service.js";
 import { createKnowledgeCoreService } from "./knowledge/core-service.js";
 import { createKnowledgeExportService } from "./knowledge/export-service.js";
@@ -209,7 +208,7 @@ import { createDashboardNotices } from "./today-dashboard-notices.js";
 import { createTodayGlanceWiring } from "./today-glance-wiring.js";
 import { createTodayBriefingBody } from "./today-morning-briefing.js";
 import type { AppDependencies, AppEnv, Principal } from "./types.js";
-import { createWaitlist, waitlistInput } from "./waitlist.js";
+import { createWaitlist, waitlistConfirmInput, waitlistInput } from "./waitlist.js";
 import { createWeatherService } from "./weather-service.js";
 import { requireWorkspaceSourceExecution } from "./workspace-execution.js";
 import { createWorkspaceMaintenanceService } from "./workspace-maintenance-service.js";
@@ -866,7 +865,13 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
           verifyServiceSid: textingConfig.verifyServiceSid,
         })
       : undefined);
-  const invitePhone = invitationPhoneVerification(twilio, dependencies.config.encryptionKey, now);
+  // Texting may be disabled with account credentials but no Verify service. Leave the
+  // connector out then so invitation phone checks return 503 instead of calling Twilio.
+  const invitePhone = invitationPhoneVerification(
+    dependencies.twilio ?? (textingConfig.verifyServiceSid ? twilio : undefined),
+    dependencies.config.encryptionKey,
+    now,
+  );
   const texting = createTextingService({
     apiBaseUrl: dependencies.config.apiBaseUrl,
     db: dependencies.db,
@@ -1149,7 +1154,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       : context.body(null, 204);
   });
   app.post("/v1/waitlist/confirm", bodyLimit({ maxSize: 1024 }), async (context) => {
-    const { token } = await parseBody(context, z.object({ token: z.string().min(1).max(128) }));
+    const { token } = await parseBody(context, waitlistConfirmInput);
     await waitlist.confirm(token);
     return context.body(null, 204);
   });
@@ -1180,10 +1185,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     return context.json(await auth.invitationDetails(inviteCode));
   });
   app.post("/v1/auth/invitations/phone", async (context) => {
-    const { inviteCode, phone } = await parseBody(
-      context,
-      validateInvitationInputSchema.extend({ phone: waitlistPhoneSchema }),
-    );
+    const { inviteCode, phone } = await parseBody(context, invitationPhoneInput);
     const invite = await auth.invitationDetails(inviteCode);
     if (!invite.waitlist)
       throw new AppError("forbidden", "A current waitlist invitation is required.");

@@ -1,6 +1,6 @@
 {
-  "id": "4d98aab0-f001-4b4c-a517-074fb4a1e3bb",
-  "prevId": "50f9a0db-82c8-4643-aaf3-a5cb150be01d",
+  "id": "50f9a0db-82c8-4643-aaf3-a5cb150be01d",
+  "prevId": "2f90361b-1a64-41ab-a4f3-3dde3926fad3",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1673,6 +1673,247 @@
         "calendar_accounts_sync_recovery_check": {
           "name": "calendar_accounts_sync_recovery_check",
           "value": "(\n        \"calendar_accounts\".\"provider\" = 'local'\n        OR\n        (\"calendar_accounts\".\"sync_failure_count\" = 0 AND \"calendar_accounts\".\"sync_error\" IS NULL AND \"calendar_accounts\".\"sync_error_code\" IS NULL AND \"calendar_accounts\".\"sync_error_category\" IS NULL AND \"calendar_accounts\".\"sync_recovery\" IS NULL)\n        OR\n        (\"calendar_accounts\".\"sync_failure_count\" > 0 AND \"calendar_accounts\".\"sync_error\" IS NOT NULL AND \"calendar_accounts\".\"sync_error_code\" IS NOT NULL AND \"calendar_accounts\".\"sync_error_category\" IN ('authorization', 'configuration', 'invalid_response', 'not_found', 'rate_limited', 'rejected', 'temporary', 'transport', 'unknown') AND \"calendar_accounts\".\"sync_recovery\" IN ('automatic', 'operator', 'reconnect'))\n      )"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.calendar_agent_events": {
+      "name": "calendar_agent_events",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mail_message_id": {
+          "name": "mail_message_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mail_thread_id": {
+          "name": "mail_thread_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "event_id": {
+          "name": "event_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "host_schedule_id": {
+          "name": "host_schedule_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "starts_at": {
+          "name": "starts_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ends_at": {
+          "name": "ends_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "timezone": {
+          "name": "timezone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evidence_kind": {
+          "name": "evidence_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evidence_summary": {
+          "name": "evidence_summary",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "input_fingerprint": {
+          "name": "input_fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "undone_at": {
+          "name": "undone_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "calendar_agent_events_message_idx": {
+          "name": "calendar_agent_events_message_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "mail_message_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "calendar_agent_events_user_created_idx": {
+          "name": "calendar_agent_events_user_created_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "calendar_agent_events_user_id_users_id_fk": {
+          "name": "calendar_agent_events_user_id_users_id_fk",
+          "tableFrom": "calendar_agent_events",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "calendar_agent_events_mail_message_id_mail_messages_id_fk": {
+          "name": "calendar_agent_events_mail_message_id_mail_messages_id_fk",
+          "tableFrom": "calendar_agent_events",
+          "tableTo": "mail_messages",
+          "columnsFrom": [
+            "mail_message_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "calendar_agent_events_mail_thread_id_mail_threads_id_fk": {
+          "name": "calendar_agent_events_mail_thread_id_mail_threads_id_fk",
+          "tableFrom": "calendar_agent_events",
+          "tableTo": "mail_threads",
+          "columnsFrom": [
+            "mail_thread_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "calendar_agent_events_event_id_calendar_events_id_fk": {
+          "name": "calendar_agent_events_event_id_calendar_events_id_fk",
+          "tableFrom": "calendar_agent_events",
+          "tableTo": "calendar_events",
+          "columnsFrom": [
+            "event_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "calendar_agent_events_host_schedule_id_automation_host_schedules_id_fk": {
+          "name": "calendar_agent_events_host_schedule_id_automation_host_schedules_id_fk",
+          "tableFrom": "calendar_agent_events",
+          "tableTo": "automation_host_schedules",
+          "columnsFrom": [
+            "host_schedule_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "calendar_agent_events_status_check": {
+          "name": "calendar_agent_events_status_check",
+          "value": "\"calendar_agent_events\".\"status\" IN ('pending', 'added', 'undone')"
+        },
+        "calendar_agent_events_evidence_kind_check": {
+          "name": "calendar_agent_events_evidence_kind_check",
+          "value": "\"calendar_agent_events\".\"evidence_kind\" IN ('ticket', 'booking', 'registration', 'explicit_acceptance')"
+        },
+        "calendar_agent_events_fingerprint_check": {
+          "name": "calendar_agent_events_fingerprint_check",
+          "value": "\"calendar_agent_events\".\"input_fingerprint\" ~ '^[0-9a-f]{64}$'"
         }
       },
       "isRLSEnabled": false
@@ -16878,18 +17119,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "sync_requested_at": {
-          "name": "sync_requested_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "webhook_url": {
-          "name": "webhook_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "sync_error": {
           "name": "sync_error",
           "type": "text",
@@ -16954,28 +17183,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "finance_provider_items_provider_item_idx": {
-          "name": "finance_provider_items_provider_item_idx",
-          "columns": [
-            {
-              "expression": "provider",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "provider_item_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"finance_provider_items\".\"provider_item_id\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}

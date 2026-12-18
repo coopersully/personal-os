@@ -1266,7 +1266,7 @@ export function createFinanceMaintenanceService({
           const observed = await assertCurrentRulebook(run);
           // Synchronization and resumed runs may have changed the evidence since preflight.
           const refreshed = await personFacts?.inferMissing(run.userId);
-          const missing = await position.readMissingPersonFacts?.(run.userId);
+          const missing = position.readMissingPersonFacts ? await position.readMissingPersonFacts(run.userId) : refreshed?.missing;
           const refreshedQuestions = missing ? await settlePersonFactQuestions(run.userId, missing, refreshed?.inferred) : null;
           if (refreshedQuestions) runPersonFacts = refreshedQuestions.missing.length ? refreshedQuestions : null;
           const readScope = positionScopeFor(run.scope, observed);
@@ -1320,7 +1320,7 @@ export function createFinanceMaintenanceService({
           await maintenance.completeStep({
             claimId,
             idempotencyKey,
-            result: { budget: budgetCheckpoint, position: positionCheckpoint, inferredPersonFacts: { facts: refreshedQuestions?.inferred ?? [], questionIdsByFact: refreshedQuestions?.questionIdsByFact ?? {}, questionIds: refreshedQuestions?.inferredQuestionIds ?? [] } },
+            result: { budget: budgetCheckpoint, position: positionCheckpoint, ...(refreshedQuestions ? { inferredPersonFacts: { facts: refreshedQuestions.inferred ?? [], questionIdsByFact: refreshedQuestions.questionIdsByFact ?? {}, questionIds: refreshedQuestions.inferredQuestionIds ?? [] } } : {}) },
             runId,
             step,
           });

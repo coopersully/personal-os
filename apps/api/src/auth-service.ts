@@ -12,6 +12,7 @@ import {
 } from "@personal-os/database";
 import type {
   AccessScope,
+  AccountSetupWorkspace,
   CreateAccessTokenInput,
   CreateInvitationInput,
   Invitation,
@@ -21,7 +22,13 @@ import type {
   UpdateUserInput,
   User,
 } from "@personal-os/domain";
+import { accountEntitlementsSchema } from "@personal-os/domain";
 import { and, desc, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
+import {
+  type AuthenticatedPrincipal,
+  entitledPrincipal,
+  unrestricted,
+} from "./account-entitlements.js";
 import { ensureAgentAccount } from "./agent-account-service.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError, isUniqueViolation } from "./errors.js";
@@ -36,7 +43,6 @@ import {
 } from "./security.js";
 import { serializeUser } from "./serialization.js";
 import { textingPhoneFingerprint } from "./texting-security.js";
-import type { Principal } from "./types.js";
 
 /** Fit a display name in the 80-unit registration limit without splitting a code point. */
 export function truncateDisplayName(name: string, limit = 80): string {
@@ -127,7 +133,7 @@ export function createAuthService(options: AuthServiceOptions) {
   const registrationMode = options.registrationMode ?? "invite";
   const serializeUserWithCapabilities = (user: typeof users.$inferSelect): User => ({
     ...serializeUser(user),
-    canManageInvitations: ownerEmails.has(user.email),
+    canManageInvitations: ownerEmails.has(user.email) && unrestricted(user.workspaceGrants),
   });
 
   async function createSession(
@@ -223,11 +229,19 @@ export function createAuthService(options: AuthServiceOptions) {
       audience?: string,
       requestId: string = randomUUID(),
       requireExactAudience = false,
-    ): Promise<Principal> {
+    ): Promise<AuthenticatedPrincipal> {
       const currentTime = now();
-      const [record] = await db
-        .select()
+      const [credential] = await db
+        .select({
+          token: accessTokens,
+          user: {
+            id: users.id,
+            workspaceGrants: users.workspaceGrants,
+            entitlementRevision: users.entitlementRevision,
+          },
+        })
         .from(accessTokens)
+        .innerJoin(users, eq(users.id, accessTokens.userId))
         .where(
           and(
             eq(accessTokens.tokenHash, hashToken(token)),
@@ -241,20 +255,26 @@ export function createAuthService(options: AuthServiceOptions) {
           ),
         )
         .limit(1);
-      if (!record) {
+      if (!credential) {
         throw new AppError("unauthorized", "The access token is invalid or expired.");
       }
+      const record = credential.token;
       await db
         .update(accessTokens)
         .set({ lastUsedAt: currentTime })
         .where(eq(accessTokens.id, record.id));
-      const principal: Principal = {
-        actorId: record.id,
-        authorizationConnectionId: record.authorizationConnectionId,
-        actorType: "agent",
-        scopes: new Set(record.scopes),
-        userId: record.userId,
-      };
+      const principal = entitledPrincipal(
+        {
+          actorId: record.id,
+          authorizationConnectionId: record.authorizationConnectionId,
+          actorType: "agent",
+          scopes: new Set(record.scopes),
+          userId: record.userId,
+        },
+        credential.user,
+      );
+      // Do not provision an agent account as a side effect of a restricted request.
+      if (!unrestricted(principal.entitlements.workspaces)) return principal;
       await db.transaction((tx) =>
         ensureAgentAccount(
           tx,
@@ -267,7 +287,7 @@ export function createAuthService(options: AuthServiceOptions) {
       return principal;
     },
 
-    async authenticateSession(token: string): Promise<Principal> {
+    async authenticateSession(token: string): Promise<AuthenticatedPrincipal> {
       const currentTime = now();
       const [record] = await db
         .select({ session: sessions, user: users })
@@ -282,13 +302,16 @@ export function createAuthService(options: AuthServiceOptions) {
         .update(sessions)
         .set({ lastSeenAt: currentTime })
         .where(eq(sessions.id, record.session.id));
-      return {
-        actorId: record.user.id,
-        actorType: "user",
-        sessionId: record.session.id,
-        scopes: allScopes,
-        userId: record.user.id,
-      };
+      return entitledPrincipal(
+        {
+          actorId: record.user.id,
+          actorType: "user",
+          sessionId: record.session.id,
+          scopes: allScopes,
+          userId: record.user.id,
+        },
+        record.user,
+      );
     },
 
     async createAccessToken(
@@ -341,6 +364,9 @@ export function createAuthService(options: AuthServiceOptions) {
       userId: string,
       input: CreateInvitationInput,
     ): Promise<Invitation & { code: string }> {
+      // Keep issuance closed until every background and cross-workspace path honors grants.
+      if (input.workspaces && !unrestricted(input.workspaces))
+        throw new AppError("forbidden", "Restricted invitations are not available yet.");
       const code = generateInvitationCode();
       return db.transaction(async (tx) => {
         if (input.email) {
@@ -370,6 +396,7 @@ export function createAuthService(options: AuthServiceOptions) {
           .insert(invitations)
           .values({
             codeHash: hashToken(code),
+            workspaceGrants: input.workspaces,
             createdByUserId: userId,
             delivery: confirmed ? "waitlist_email" : "manual",
             email: input.email ?? null,
@@ -590,6 +617,7 @@ export function createAuthService(options: AuthServiceOptions) {
         .where(
           and(
             eq(invitations.codeHash, hashToken(inviteCode)),
+            or(eq(invitations.delivery, "manual"), isNotNull(waitlistEntries.verifiedAt)),
             isNull(invitations.redeemedAt),
             isNull(users.id),
             gt(invitations.expiresAt, now()),
@@ -597,7 +625,7 @@ export function createAuthService(options: AuthServiceOptions) {
         )
         .limit(1);
       return {
-        valid: Boolean(record) || registrationMode === "open",
+        valid: Boolean(record),
         ...(record?.email
           ? {
               waitlist: {
@@ -619,6 +647,7 @@ export function createAuthService(options: AuthServiceOptions) {
       try {
         user = await db.transaction(async (transaction) => {
           let invitationId: string | null = null;
+          let grants: AccountSetupWorkspace[] | undefined;
           let waitlistRedemption = false;
           // Configured owners bootstrap the first account, even after joining the waitlist.
           // Every other account in invite mode, or with a confirmed waitlist entry, redeems an invite.
@@ -631,7 +660,10 @@ export function createAuthService(options: AuthServiceOptions) {
               isNotNull(waitlistEntries.verifiedAt),
             ),
           });
-          if (!ownerEmails.has(input.email) && (registrationMode === "invite" || entry)) {
+          if (
+            input.inviteCode ||
+            (!ownerEmails.has(input.email) && (registrationMode === "invite" || entry))
+          ) {
             if (!input.inviteCode) {
               throw new AppError(
                 "forbidden",
@@ -649,7 +681,8 @@ export function createAuthService(options: AuthServiceOptions) {
                   or(isNull(invitations.email), eq(invitations.email, input.email)),
                 ),
               )
-              .limit(1);
+              .limit(1)
+              .for("update");
             if (!invitation) {
               throw new AppError(
                 "forbidden",
@@ -658,8 +691,8 @@ export function createAuthService(options: AuthServiceOptions) {
             }
             // Only a code emailed to the confirmed address proves that address. A manually
             // shared code keeps ordinary email verification, even for a waitlisted address.
-            if (entry && invitation.delivery === "waitlist_email") {
-              if (invitation.email !== entry.email || !verified)
+            if (invitation.delivery === "waitlist_email") {
+              if (!entry || invitation.email !== entry.email || !verified)
                 throw new AppError(
                   "forbidden",
                   "Verify your phone with the invitation sent to your email.",
@@ -668,6 +701,12 @@ export function createAuthService(options: AuthServiceOptions) {
               waitlistRedemption = true;
             }
             invitationId = invitation.id;
+            const parsed = accountEntitlementsSchema.shape.workspaces.safeParse(
+              invitation.workspaceGrants,
+            );
+            if (!parsed.success)
+              throw new AppError("forbidden", "This invitation has invalid workspace access.");
+            grants = parsed.data;
           }
           const createdUser = requireDatabaseRecord(
             (
@@ -689,37 +728,41 @@ export function createAuthService(options: AuthServiceOptions) {
                   passwordHash,
                   planningTimezone: input.planningTimezone,
                   setupStatus: "not_started",
+                  workspaceGrants: grants,
+                  setupSelectedWorkspaces: grants,
                 })
                 .returning()
             )[0],
             "The account could not be created.",
           );
-          const account = requireDatabaseRecord(
-            (
-              await transaction
-                .insert(calendarAccounts)
-                .values({
-                  label: "Personal",
-                  provider: "local",
-                  providerAccountId: createdUser.id,
-                  userId: createdUser.id,
-                })
-                .returning()
-            )[0],
-            "The local calendar account could not be created.",
-          );
-          await transaction.insert(calendars).values({
-            accountId: account.id,
-            color: "#5B6CFF",
-            isPrimary: true,
-            isSelected: true,
-            isWritable: true,
-            name: "Personal",
-            provider: "local",
-            remoteCalendarId: createdUser.id,
-            timezone: createdUser.planningTimezone,
-            userId: createdUser.id,
-          });
+          if (createdUser.workspaceGrants.includes("calendar")) {
+            const account = requireDatabaseRecord(
+              (
+                await transaction
+                  .insert(calendarAccounts)
+                  .values({
+                    label: "Personal",
+                    provider: "local",
+                    providerAccountId: createdUser.id,
+                    userId: createdUser.id,
+                  })
+                  .returning()
+              )[0],
+              "The local calendar account could not be created.",
+            );
+            await transaction.insert(calendars).values({
+              accountId: account.id,
+              color: "#5B6CFF",
+              isPrimary: true,
+              isSelected: true,
+              isWritable: true,
+              name: "Personal",
+              provider: "local",
+              remoteCalendarId: createdUser.id,
+              timezone: createdUser.planningTimezone,
+              userId: createdUser.id,
+            });
+          }
           if (invitationId) {
             const [redeemed] = await transaction
               .update(invitations)

@@ -40,6 +40,7 @@ import { getCookie, setCookie } from "hono/cookie";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
+import { type AuthenticatedPrincipal, requireEntitledRoute } from "./account-entitlements.js";
 import { createActiveReminderService } from "./active-reminder-service.js";
 import { createAgentAccessWorkItemService } from "./agent-access-work-items.js";
 import { createAgentAccountService } from "./agent-account-service.js";
@@ -234,7 +235,7 @@ import { createSmsAdmission, createSmsApprovalAdmission } from "./texting-sms-ad
 import { createDashboardNotices } from "./today-dashboard-notices.js";
 import { createTodayGlanceWiring } from "./today-glance-wiring.js";
 import { createTodayBriefingBody } from "./today-morning-briefing.js";
-import type { AppDependencies, AppEnv, Principal } from "./types.js";
+import type { AppDependencies, AppEnv } from "./types.js";
 import { createWaitlist, waitlistConfirmInput, waitlistInput } from "./waitlist.js";
 import { createWeatherService } from "./weather-service.js";
 import { requireWorkspaceSourceExecution } from "./workspace-execution.js";
@@ -1394,6 +1395,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     if (!token)
       throw new AppError("unauthorized", "Sign in to nohmi before authorizing an MCP client.");
     const principal = await auth.authenticateSession(token);
+    requireEntitledRoute(principal, context.req.method, context.req.path);
     if (!(await auth.getUser(principal.userId)).emailVerified)
       throw new AppError("forbidden", "Verify your email before authorizing an MCP client.");
     return principal;
@@ -1463,7 +1465,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
 
   const authenticate: MiddlewareHandler<AppEnv> = async (context, next) => {
     const authorization = context.req.header("authorization");
-    let principal: Principal;
+    let principal: AuthenticatedPrincipal;
     if (authorization?.startsWith("Bearer ")) {
       const audience = context.req.header("x-personal-os-mcp-resource");
       const internalKey = context.req.header("x-personal-os-mcp-key");
@@ -1490,6 +1492,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       }
       principal = await auth.authenticateSession(token);
     }
+    requireEntitledRoute(principal, context.req.method, context.req.path);
     context.set("principal", principal);
     await next();
   };

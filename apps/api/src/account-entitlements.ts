@@ -1,0 +1,86 @@
+import { type Database, users } from "@personal-os/database";
+import {
+  type AccessScope,
+  type AccountEntitlements,
+  accountEntitlementsSchema,
+  accountSetupWorkspaceSchema,
+} from "@personal-os/domain";
+import { eq } from "drizzle-orm";
+import { AppError } from "./errors.js";
+import type { Principal } from "./types.js";
+
+type AuthorityRow = Pick<
+  typeof users.$inferSelect,
+  "id" | "workspaceGrants" | "entitlementRevision"
+>;
+export type AuthenticatedPrincipal = Principal & { entitlements: AccountEntitlements };
+
+export function accountEntitlements(row: AuthorityRow): AccountEntitlements {
+  return accountEntitlementsSchema.parse({
+    userId: row.id,
+    revision: row.entitlementRevision,
+    workspaces: row.workspaceGrants,
+  });
+}
+
+/** Re-read at dispatch. A deleted account has no authority; never reuse a cached grant. */
+export async function getAccountEntitlements(
+  db: Pick<Database, "select">,
+  userId: string,
+): Promise<AccountEntitlements | null> {
+  const [row] = await db
+    .select({
+      id: users.id,
+      workspaceGrants: users.workspaceGrants,
+      entitlementRevision: users.entitlementRevision,
+    })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  return row ? accountEntitlements(row) : null;
+}
+
+export function unrestricted(workspaces: AccountEntitlements["workspaces"]) {
+  return accountSetupWorkspaceSchema.options.every((workspace) => workspaces.includes(workspace));
+}
+
+export function entitledPrincipal(principal: Principal, row: AuthorityRow): AuthenticatedPrincipal {
+  const entitlements = accountEntitlements(row);
+  if (principal.userId !== entitlements.userId)
+    throw new AppError("forbidden", "The account does not match this credential.");
+  if (unrestricted(entitlements.workspaces)) return { ...principal, entitlements };
+
+  // Cross-workspace scopes need a separately filtered projection. Narrowing an exact host
+  // grant can also remove host-specific write restrictions, so retain only agent reads.
+  const scopes = new Set<AccessScope>();
+  for (const scope of principal.scopes) {
+    if (principal.actorType === "agent" && !scope.endsWith(":read")) continue;
+    if (entitlements.workspaces.some((workspace) => scope.startsWith(`${workspace}:`)))
+      scopes.add(scope);
+  }
+  return { ...principal, entitlements, scopes };
+}
+
+/** Only reviewed, single-workspace paths can run for a restricted account. */
+export function requireEntitledRoute(
+  principal: AuthenticatedPrincipal,
+  method: string,
+  path: string,
+) {
+  if (unrestricted(principal.entitlements.workspaces)) return;
+  const human = principal.actorType === "user";
+  if (
+    human &&
+    ((method === "GET" && path === "/v1/me") ||
+      (method === "PATCH" && path === "/v1/setup") ||
+      (method === "POST" && (path === "/v1/auth/logout" || path === "/v1/auth/email-verification")))
+  )
+    return;
+  if (
+    path === "/v1/finances/agent-steps" &&
+    ((method === "GET" && principal.scopes.has("finances:read")) ||
+      (method === "PUT" && human && principal.scopes.has("finances:write")))
+  )
+    return;
+  throw new AppError("forbidden", "This operation is unavailable for this account.");
+}

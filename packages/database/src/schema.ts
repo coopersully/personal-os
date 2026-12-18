@@ -143,7 +143,17 @@ export const waitlistEmailChallenges = pgTable(
   (table) => [index("waitlist_email_challenges_expiry").on(table.expiresAt)],
 );
 
+// Existing accounts and outstanding invitations retain the four original workspaces.
+// Visibility choices never define these grants.
+const workspaceGrants = () =>
+  jsonb("workspace_grants")
+    .$type<AccountSetupWorkspace[]>()
+    .notNull()
+    .default(sql`'["calendar","tasks","mail","finances"]'::jsonb`);
+
 export const users = pgTable("users", {
+  workspaceGrants: workspaceGrants(),
+  entitlementRevision: integer("entitlement_revision").notNull().default(1),
   accentColor: text("accent_color").notNull().default("#c7d23c"),
   theme: text("theme").$type<Theme>().notNull().default("system"),
   id: uuid("id").primaryKey().defaultRandom(),
@@ -663,6 +673,7 @@ export const invitations = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     codeHash: text("code_hash").notNull(),
+    workspaceGrants: workspaceGrants(),
     email: text("email"),
     // Fixed at issuance: only an invitation emailed to an already-confirmed
     // waitlist address may verify that address at redemption.

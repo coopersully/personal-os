@@ -37,20 +37,23 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("./data", () => ({
   useCalendarScope: () => ({ api: { checkCalendarTime: h.check }, owner: h.owner, epoch: 1 }),
-  useCalendars: () =>
-    h.realSources
-      ? useQuery({
-          queryKey: ["settings", h.owner, 1, "calendar-sources"],
-          queryFn: h.loadSources,
-          initialData: [{ id: "work", isSelected: true }],
-          retry: false,
-        })
+  useCalendars: () => {
+    const real = useQuery({
+      queryKey: ["settings", h.owner, 1, "calendar-sources"],
+      queryFn: h.loadSources,
+      initialData: [{ id: "work", isSelected: true }],
+      retry: false,
+      enabled: h.realSources,
+    });
+    return h.realSources
+      ? real
       : {
           data: [{ id: "work", isSelected: h.selected }],
           isError: h.sourceError,
           isFetching: false,
           refetch: h.sourceRefresh,
-        },
+        };
+  },
   useEventsDuring: () => ({
     data: h.rows,
     isError: false,

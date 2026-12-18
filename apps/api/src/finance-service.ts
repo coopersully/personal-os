@@ -4389,9 +4389,14 @@ export function createFinanceService({
       // replace the retained identity merely to free that key. Anchored rows are outside
       // this partial unique index, so they do not prevent normalizing a sole alias.
       const merchantKeyOccupied =
-        existing[0] && !existing[0].anchorTransactionId && knownObligations.some(
-          (row) => row.id !== existing[0]?.id && !row.anchorTransactionId &&
-            row.accountId === last.accountId && row.merchant === merchant,
+        existing[0] &&
+        !existing[0].anchorTransactionId &&
+        knownObligations.some(
+          (row) =>
+            row.id !== existing[0]?.id &&
+            !row.anchorTransactionId &&
+            row.accountId === last.accountId &&
+            row.merchant === merchant,
         );
       const kind = isSubscription(last)
         ? ("subscription" as const)
@@ -4408,7 +4413,7 @@ export function createFinanceService({
           expectedAmount,
           kind,
           lastObservedDate: last.transactionDate,
-          merchant: merchantKeyOccupied ? existing[0]!.merchant : merchant,
+          merchant: merchantKeyOccupied && existing[0] ? existing[0].merchant : merchant,
           merchantId: last.merchantId,
           nextExpectedDate: dateAfter(last.transactionDate, cadence.average),
           source: "inferred" as const,

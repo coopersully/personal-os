@@ -7,7 +7,11 @@ import type {
   NormalizedRemoteEvent,
   NormalizedRemoteMailThread,
 } from "@personal-os/connectors";
-import { ConnectorError, MailSendPreAcceptanceError } from "@personal-os/connectors";
+import {
+  ConnectorError,
+  createICloudConnector,
+  MailSendPreAcceptanceError,
+} from "@personal-os/connectors";
 import {
   attentionItems,
   auditEvents,
@@ -1576,6 +1580,91 @@ describe.sequential("connector service", () => {
     expect(
       await database.db.select().from(mailThreads).where(eq(mailThreads.accountId, account.id)),
     ).toHaveLength(1);
+  });
+
+  it("delivers one IMAP arrival after expunges move it into a historical page and sync restarts", async () => {
+    let clock = timestamp;
+    const email = "expunge@icloud.com";
+    const [account] = await database.db
+      .insert(calendarAccounts)
+      .values({
+        userId,
+        provider: "icloud",
+        providerAccountId: "expunge-arrival",
+        email,
+        label: "Expunge replay",
+        calendarEnabled: false,
+        mailEnabled: true,
+        encryptedCredentials: encryptJson({ email, appSpecificPassword: "private" }, encryptionKey),
+        mailSyncToken: JSON.stringify({ version: 1, mailboxes: { INBOX: "100:27:26:0:1" } }),
+      })
+      .returning();
+    if (!account) throw new Error("Missing IMAP replay fixture");
+    const uids = Array.from({ length: 27 }, (_, i) => i + 1);
+    const ranges: string[] = [];
+    const sync = async () => {
+      const uidNext = (uids.at(-1) ?? 0) + 1;
+      const imap = {
+        connect: async () => undefined,
+        logout: async () => undefined,
+        close: () => undefined,
+        mailbox: { exists: uids.length, path: "INBOX", uidValidity: 100n, uidNext },
+        getMailboxLock: async () => ({ release: () => undefined }),
+        list: async () => [
+          {
+            flags: new Set<string>(),
+            name: "Inbox",
+            path: "INBOX",
+            status: {
+              uidValidity: 100n,
+              uidNext,
+              highestModseq: BigInt(uidNext),
+              messages: uids.length,
+              unseen: 0,
+            },
+          },
+        ],
+        async *fetch(range: string) {
+          ranges.push(range);
+          const [start, end] = range.split(":");
+          for (const uid of uids.slice(Number(start) - 1, Number(end)))
+            yield {
+              uid,
+              source: Buffer.from(
+                `From: sender@example.com\r\nSubject: Invoice ${uid}\r\n\r\nBody`,
+              ),
+            };
+        },
+      };
+      const local = createConnectorService({
+        db: database.db,
+        google,
+        encryptionKey,
+        now: () => clock,
+        icloud: createICloudConnector({ createImapClient: () => imap as never }),
+      });
+      await local.syncAccount(userId, account.id);
+      clock = new Date(clock.getTime() + 6 * 60_000);
+    };
+    const deliveries = async () =>
+      (
+        await database.db
+          .select({ key: mailIngestOutbox.dedupeKey })
+          .from(mailIngestOutbox)
+          .where(eq(mailIngestOutbox.accountId, account.id))
+      )
+        .map((row) => row.key)
+        .sort();
+    await sync();
+    expect(await deliveries()).toEqual(["remote:INBOX:100:27"]);
+    uids.splice(0, 2);
+    uids.push(28);
+    await sync();
+    expect(ranges).toEqual(["3:27", "2:26"]);
+    expect(await deliveries()).toEqual(["remote:INBOX:100:27"]);
+    await sync();
+    await sync();
+    expect(await deliveries()).toEqual(["remote:INBOX:100:27", "remote:INBOX:100:28"]);
   });
 
   it("rolls back a Gmail continuation checkpoint with its projected batch when persistence fails", async () => {

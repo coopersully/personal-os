@@ -1338,6 +1338,68 @@ describe("Google Calendar connector", () => {
     );
   });
 
+  it.each([400, 404])(
+    "retains the live Gmail fence across an expired listing page (%i)",
+    async (status) => {
+      let clock = now;
+      const pending = `nohmi:gmail-sync:v1:${Buffer.from(
+        JSON.stringify({
+          version: 1,
+          historyId: "before",
+          remainingThreadIds: [],
+          reset: false,
+          notBefore: clock.toISOString(),
+          traversal: "started",
+          nextPageToken: "expired",
+          deltaChecked: true,
+        }),
+      ).toString("base64url")}`;
+      const message = { id: "fresh", labelIds: ["INBOX"], payload: { mimeType: "text/plain" } };
+      const fetch = vi.fn(async (input: string | URL | Request) => {
+        const url = new URL(String(input));
+        if (url.pathname.endsWith("/labels")) return response({ labels: [] });
+        if (url.pathname.endsWith("/profile")) return response({ historyId: "after" });
+        if (url.pathname.endsWith("/history")) {
+          if (url.searchParams.get("startHistoryId") === "before")
+            return response({
+              historyId: "after",
+              history: [
+                {
+                  id: "delivery",
+                  messagesAdded: [{ message: { id: "fresh", threadId: "thread" } }],
+                },
+              ],
+            });
+          return response({ historyId: "after" });
+        }
+        if (url.pathname.endsWith("/threads"))
+          return url.searchParams.has("pageToken")
+            ? response({}, status)
+            : response({ threads: [{ id: "thread" }] });
+        return response({ id: "thread", messages: [message] });
+      });
+      const sync = async (token: string | null) => {
+        const run = connector(fetch, true, () => clock).syncMail;
+        if (!run) throw new Error("Missing Gmail connector");
+        const { value } = await run(fresh, token);
+        clock = new Date(clock.getTime() + 65_000);
+        return value;
+      };
+      const cached = await sync(pending);
+      expect(cached.threads[0]?.historical).toBe(true);
+      expect(gmailCursor(cached.nextSyncToken).historyId).toBe("before");
+      expect(gmailTraversal(cached.nextSyncToken)).toBe("partial");
+      expect(cached.continuation).toBeDefined();
+      const live = await sync(cached.nextSyncToken);
+      expect(live.threads[0]?.arrivals).toEqual(["fresh"]);
+      expect(gmailTraversal(live.nextSyncToken)).toBe("traversed");
+      expect((await sync(live.nextSyncToken)).threads).toHaveLength(0);
+      expect(fetch.mock.calls.filter(([input]) => String(input).endsWith("/profile"))).toHaveLength(
+        0,
+      );
+    },
+  );
+
   it("upgrades a legacy Gmail fence without replaying provider actions on the original window", async () => {
     let clock = now;
     const fetch = queued(

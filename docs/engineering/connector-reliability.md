@@ -164,7 +164,8 @@ clears previously imported conversations. After draining a listing page, Gmail c
 keeps the older page token until every queued live ID commits. A message first cached by a
 historical read can still be announced by its later messagesAdded record, subject to the durable
 outbox deduplication key. A legacy history fence triggers a one-time traversal without replaying
-the original window as fresh mail. An expired page token restarts the listing.
+the original window as fresh mail. An expired listing page restarts only the
+listing. The retained history fence must be checked even if the new listing fits in one page.
 Mock tests establish these bounds and recovery semantics. Other consumers of the same user's
 Google project quota can still cause a real rate-limit failure; deployed continuation and freshness
 must be checked separately before claiming production recovery.
@@ -172,7 +173,9 @@ must be checked separately before claiming production recovery.
 IMAP and iCloud inspect each selectable folder under its own lock. A pass fetches at most 25
 messages per folder, counting down from a fixed sequence bound. New arrivals append within a
 UIDVALIDITY epoch. Expunges can cause overlap, so projection upserts by folder, epoch and UID.
-New arrivals get a separate checkpoint while older pages remain pending. Changed UIDVALIDITY
+New arrivals get a separate checkpoint while older pages remain pending. If expunges shift a
+new UID into a historical page, only the next live read may insert it. A durable refresh marker
+keeps coverage partial until that read, including when UIDNEXT is missing. Changed UIDVALIDITY
 restarts only that folder. A missing source or short page fails the pass without advancing the
 checkpoint. A legacy CONDSTORE fingerprint cannot suppress the first historical traversal.
 

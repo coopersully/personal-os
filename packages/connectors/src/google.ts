@@ -690,6 +690,7 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
     operation?: ProviderOperationOptions,
     recentPages: string[] = [],
     historical = true,
+    recheckHistory = false,
   ): Promise<MailSyncResult> {
     const threadIds: string[] = [];
     let pageToken = resume;
@@ -706,7 +707,18 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
       currentCredentials = result.credentials;
       if (resume && (result.response.status === 400 || result.response.status === 404)) {
         await result.response.body?.cancel().catch(() => undefined);
-        return fullMailSync(currentCredentials, mailboxes, operation, true);
+        // Only the listing token expired. A fresh profile would skip deliveries
+        // since the last history read, including during the quota cooldown.
+        return listBootstrapPage(
+          currentCredentials,
+          mailboxes,
+          historyId,
+          undefined,
+          operation,
+          [],
+          true,
+          true,
+        );
       }
       const page = gmailThreadListResponseSchema.parse(await parseResponse(result.response));
       pageCount += 1;
@@ -744,6 +756,9 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
         historyId,
         traversal: "started",
         ...(historical ? { historical: true as const } : {}),
+        // A restarted listing may fit in one page. Check the retained fence
+        // before declaring that page current, even when there is no next page.
+        ...(recheckHistory ? { delta: { offset: 0, recentPages: [] } } : {}),
         ...(pageToken ? { nextPageToken: pageToken, recentPages } : {}),
         remainingThreadIds: [...new Set(threadIds)],
         reset: !resume,

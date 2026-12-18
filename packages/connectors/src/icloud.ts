@@ -861,6 +861,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
               fingerprint &&
               progress?.fingerprint === fingerprint &&
               !progress.nextEnd &&
+              !progress.refreshHead &&
               !progress.backfillEnd
             ) {
               nextMailboxes.set(mailbox.path, progress);
@@ -873,7 +874,10 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
             const uidNext =
               selectedMailbox.uidNext ?? (sameEpoch ? mailbox.status?.uidNext : undefined);
             const headChanged =
-              progress && (total > progress.total || (uidNext && uidNext > progress.uidNext));
+              progress &&
+              (progress.refreshHead ||
+                total > progress.total ||
+                (uidNext && uidNext > progress.uidNext));
             // Refresh arrivals before resuming older pages, even on a busy folder with
             // more than one window of new messages. The two checkpoints never replace each other.
             const historical = Boolean(
@@ -885,6 +889,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
             const end = Math.min(total, upper ?? total);
             const start = Math.max(1, end - 24);
             const uids = new Set<number>();
+            let refreshHead = false;
             for await (const message of client.fetch(`${start}:${end}`, {
               envelope: true,
               flags: true,
@@ -897,6 +902,13 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
               throwIfProviderOperationCancelled(operation);
               if (!message.source) continue;
               uids.add(message.uid);
+              // An expunge can shift a fresh UID into this historical sequence
+              // range. Count it for page integrity but let the live pass insert
+              // it and emit delivery effects, even if SELECT omitted UIDNEXT.
+              if (historical && progress && message.uid > progress.through) {
+                refreshHead = true;
+                continue;
+              }
               if (
                 progress &&
                 (progress.nextEnd || progress.backfillEnd) &&
@@ -1013,7 +1025,11 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
               historical || !progress ? (start > 1 ? start - 1 : null) : progress.backfillEnd;
             const head = refresh ? fingerprint : (progress?.fingerprint ?? null);
             pending ||= Boolean(
-              nextEnd || backfillEnd || head !== fingerprint || (!refresh && headChanged),
+              refreshHead ||
+                nextEnd ||
+                backfillEnd ||
+                head !== fingerprint ||
+                (!refresh && headChanged),
             );
             nextMailboxes.set(mailbox.path, {
               epoch: mailboxRevision,
@@ -1024,6 +1040,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
               backfillEnd,
               // Under constant traffic give history a turn once a live burst drains.
               resumeBackfill: Boolean(backfillEnd && progress && !historical && !nextEnd),
+              ...(refreshHead ? { refreshHead: true as const } : {}),
               uidNext: refresh ? (uidNext ?? high + 1) : (progress?.uidNext ?? high + 1),
               total: refresh ? total : (progress?.total ?? total),
             });
@@ -1599,6 +1616,7 @@ const mailboxProgress = z.object({
   backfillEnd: z.int().positive().nullable(),
   total: z.int().nonnegative(),
   resumeBackfill: z.boolean().optional(),
+  refreshHead: z.literal(true).optional(),
   uidNext: z.int().nonnegative(),
 });
 type MailboxProgress = z.infer<typeof mailboxProgress>;
@@ -1687,7 +1705,9 @@ export function parseMailboxCursor(token: string | null): Map<string, MailboxPro
 export function imapTraversal(token: string | null): "unknown" | "partial" | "traversed" {
   const progress = parseMailboxCursor(token);
   if (!progress) return "unknown";
-  return [...progress.values()].some((folder) => folder.backfillEnd || folder.nextEnd)
+  return [...progress.values()].some(
+    (folder) => folder.backfillEnd || folder.nextEnd || folder.refreshHead,
+  )
     ? "partial"
     : "traversed";
 }

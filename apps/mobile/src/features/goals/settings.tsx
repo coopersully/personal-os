@@ -19,6 +19,7 @@ import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
+import { leaveTo } from "../../navigation/leave-to";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { useSettingsRefresh } from "../settings/data";
@@ -26,10 +27,14 @@ import { SettingsViewSwitcher } from "../settings/view-switcher";
 import { Action, confirmDelete, Field, ReadState, Section, ToggleRow } from "./controls";
 import { goalChanges, motiveChanges, personalDraft } from "./logic";
 export function GoalsSettingsScreen() {
-  const { state } = useAuth();
-  return <GoalsHome key={state.user?.id} />;
+  return <GoalsSettings />;
 }
-function GoalsHome() {
+/** Goals and motives; the browser's completed outcomes page opens on the Completed tab. */
+export function GoalsSettings({ initialTab = "goals" }: { initialTab?: "goals" | "completed" }) {
+  const { state } = useAuth();
+  return <GoalsHome key={state.user?.id} initialTab={initialTab} />;
+}
+function GoalsHome({ initialTab }: { initialTab: "goals" | "completed" }) {
   const t = useTheme();
   const { state, session } = useAuth();
   const key = ["personal-goals", state.user?.id];
@@ -52,7 +57,7 @@ function GoalsHome() {
     [() => goals.refetch({ throwOnError: true }), () => motives.refetch({ throwOnError: true })],
     "Goals and motives refreshed",
   );
-  const [tab, setTab] = useState("goals");
+  const [tab, setTab] = useState<string>(initialTab);
   const visibleGoals = (goals.data ?? []).filter((g) =>
     tab === "completed" ? g.status === "completed" : g.status !== "completed",
   );
@@ -170,7 +175,7 @@ export function GoalEditorScreen() {
       key={`${state.user?.id}:${kind}:${id}`}
       kind={kind}
       record={record}
-      close={() => router.back()}
+      close={() => leaveTo("/settings/goals")}
       refresh={() => client.invalidateQueries({ queryKey: key })}
     />
   );

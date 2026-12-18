@@ -44,6 +44,8 @@ type Props = {
   replyRef?: Ref<FinanceDecisionReply>;
   list?: boolean;
   preferredMailThread?: string | undefined;
+  /** A Mail rule a review link named: shown and focused even when deferred until tomorrow. */
+  requestedMailRule?: string | undefined;
   workspace?: WorkspaceDecisionRef["workspace"] | undefined;
 };
 function timeLabel(value: string, zone: string) {
@@ -79,6 +81,7 @@ export function WorkspaceDecisions(props: Props) {
 function DecisionQueue({
   replyRef,
   preferredMailThread,
+  requestedMailRule,
   bounded = false,
   list = false,
   workspace,
@@ -161,8 +164,9 @@ function DecisionQueue({
   const mailDeck = workspace === "mail" && !list;
   const [selected, setSelected] = useState("");
   useEffect(() => {
-    if (preferredMailThread) setSelected(preferredMailThread);
-  }, [preferredMailThread]);
+    const preferred = requestedMailRule ?? preferredMailThread;
+    if (preferred) setSelected(preferred);
+  }, [requestedMailRule, preferredMailThread]);
   const [deferring, setDeferring] = useState(false);
   useEffect(() => {
     if (!owner || typeof BroadcastChannel !== "function") return;
@@ -195,7 +199,10 @@ function DecisionQueue({
     rules: show("mail") ? mail.data : undefined,
     calendar: show("calendar") ? calendar.data : undefined,
     tasks: show("tasks") ? tasks.data : undefined,
-    deferred: deferrals.data?.deferred,
+    // A rule the person explicitly asked to review is not hidden by an earlier "tomorrow".
+    deferred: deferrals.data?.deferred.filter(
+      (ref) => !(requestedMailRule && ref.workspace === "mail" && ref.id === requestedMailRule),
+    ),
   });
   const index = Math.max(
     0,

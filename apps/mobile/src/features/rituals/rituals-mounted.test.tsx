@@ -51,7 +51,7 @@ vi.mock("../auth/context", () => ({
   }),
 }));
 vi.mock("expo-router", () => ({
-  router: { back: h.back, push: h.push },
+  router: { back: h.back, push: h.push, canGoBack: () => true },
   Stack: { Screen: () => null },
   useLocalSearchParams: () => h.params,
   usePreventRemove: () => () => {},

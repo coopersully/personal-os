@@ -287,7 +287,7 @@ it("with the shell on, opens every document in the Expo-native shell, Expo route
     "/today",
     "/login?next=%2Ftasks",
     "/?verifyEmail=x",
-    "/settings?page=security",
+    "/settings?page=desktop",
     "/",
     "/signup",
     "/setup",

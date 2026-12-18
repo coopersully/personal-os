@@ -59,8 +59,15 @@ single dispatch point. `owns(path, search)` combines the exact-path allowlist wi
 feature guards. `dispatch(location)` first normalizes through the shared contract, then asks
 `owns`. To switch a route, edit this module, its inventory row and its parity case together.
 `expoAlias(path, search)` (NOH-163) names the Expo screen that replaces a legacy or web-only
-address: `/{calendar,mail,tasks}?review=open` opens that workspace's decisions, and Finance review,
-activity and push links open their Finance screens. The browser host applies it at entry
+address: `/{calendar,mail,tasks}?review=open` opens that workspace's decisions; a review item
+(`?review=<item>`, package 19) opens them focused on that item, and when the link carried other
+query keys they are kept, encoded as one `return` value, as the page the review closes to (with no
+other keys it closes to the decisions); the managed Mail pages open `/mail/managed` or
+`/mail/decisions` (`view=lists|setup|decisions|questions`, `managed=lists|setup|decisions`;
+`managed=questions` stays on the web); Finance review, activity and push links open their Finance
+screens; and an Expo Settings screen address with a canonical form (`/settings/profile`,
+`/settings/mail/rule?id=`, `/memory`) becomes `/settings?page=…` (NOH-158). The browser host
+applies it at entry
 (`dispatch`), on every location it hands Expo (`enter`) and when only the query changes
 (`AliasFollower` in `_layout.web.tsx`, which reads the entry and its fragment from one window
 snapshot and never replaces an entry newer than the aliased one). The convergence audit and the remaining-fallback list are in
@@ -77,8 +84,24 @@ dispatch column is a test in [`dispatch.test.ts`](../../apps/mobile/src/navigati
 | Mail | `/mail?account*&mailbox&thread&view\|unread&q&compose&layout&review` | `view=all`, `unread=0` and empty `q` dropped; a scope view outranks `unread=1`; `/mail/review?question=` → `?review=mail-question:<id>` | Malformed ids, unknown view, `compose` other than `new`/`reply` → `/mail` | `/mail?view=all&thread=` (D-4): normalized to `/mail?thread=`, which **Expo owns** |
 | Finances | `/finances[?review]`, `/chat[?message]`, `/accounts[?accountSearch]`, `/spending[?period&mode]`, `/plan[?view]`, `/assistant[?view]`, `/transactions[?transactionId]` | `/finances/overview` → `/finances`; `/finances/budgets` → `/finances/plan`; `/finances/review[/*]?item\|case\|question\|approval\|contextualQuestion` → `/finances?review=<token>` (push links, D-8) | Malformed ids or unknown period, mode or view → `/finances` | `/finances/transactions?transactionId=` (D-5): **Expo owns** the linked transaction, and the ledger with every filter `readLedger` honors (NOH-155, inventory I-1); push links (D-8) are then aliased to Expo screens (NOH-163, inventory I-2) |
 | Today | `/today`, `/messages[?workspace]`, `/reviews`, `/{workspace}/decisions` | `/agent-chat` → `/messages`; `/{workspace}/messages` → `/messages?workspace=<workspace>`; `/settings?section=reviews` → `/reviews` | Unknown `workspace` → `/today` | Expo |
-| Settings | `/settings?page[&subpage][&review]` | `?section=`, aliases (`account`, `calendars`, `agents`, `automations`, `motives`, `ritual-data`), `?section=mail&reviewRule=<id>`, `/activity`, `/goals`, `/motives`, `/automations` | Unknown page → `/settings?page=profile` | Web. Host- and permission-dependent redirects stay in the Settings page |
+| Settings | `/settings?page[&subpage][&review]` | `?section=`, aliases (`account`, `calendars`, `agents`, `automations`, `motives`, `ritual-data`), `?section=mail&reviewRule=<id>`, `/activity`, `/goals`, `/motives`, `/automations` | Unknown page → `/settings?page=profile` | **Expo owns** every page and subpage with an iPhone screen and `review=mail-rule:<id>` (NOH-158, below); setup, the desktop pages, other review tokens and unmodeled keys stay web, whose host redirects still apply |
 | Shell | `/login\|signup\|forgot-password[?next]` (`encodeURIComponent`), `/setup` | An unsafe `next` is dropped; a legacy `next` is canonicalized | — | Web. Verification and reset tokens are never parsed |
+
+Settings in the browser (NOH-158). `features/settings/web-route.ts` is the Settings guard:
+`expoSettingsTarget` maps the parsed canonical address to its iPhone screen, `expoSettingsAlias`
+replaces an Expo screen address that has a canonical form, and `settingsScreenPaths` lists the
+Expo screen addresses without one (Friends, the tour, guidance and record editors). On the web
+build `app/settings/index.web.tsx` renders the page beside a searchable Settings list from 768 px
+(narrower, the page under a way back to the list), and the `.web.tsx` screen addresses redirect to
+their canonical form, so the address bar, reload and back always show `/settings?page=…`. Sessions
+open Security (signed-in devices are its first section), Completed outcomes open Goals on the
+Completed tab, Appearance opens Profile (the web page has none), and Invitations without
+permission open Profile, as on the web page. Setup, the desktop pages (Desktop App, and in the Mac
+app Notifications, Pet and Wallpaper), review tokens other than a mail rule and unmodeled keys
+such as a connector's `connection_result` stay on the web page; the list links the desktop pages
+for the current host. Confirmations in Goals, Rituals and Memory ask with the browser's
+`confirm` there (`confirmChoice`), and the browser's ritual device id shares the web host's
+`localStorage` key. Full list and exits: [route inventory I-3](expo-route-inventory.md#i-3-remaining-web-fallbacks).
 
 Sign-in return: `navigationReturnTarget` keeps `authenticationDestination`'s safety rules, and
 the web adapter test checks they agree. It returns typed destinations in canonical form with
@@ -221,7 +244,8 @@ web UI. The iPhone router has its own entry and is outside this matrix.
 | `/finances`, `/finances/chat`, `/finances/accounts` | Expo for bare overview and chat, and accounts with optional `accountSearch`. Extra/repeated keys, chat message references and review links use Web. | Web Finance | Verify account search, referenced conversations, and review/recovery links with their original account and item selected. |
 | `/finances/spending`, `/finances/plan`, `/finances/assistant` | Expo spending accepts today/week/month/custom and Summary/Transactions. Plan accepts Budget/Cash flow/Wealth. Assistant accepts For you/Conversation/Activity. Other keys or values use Web. Other Finance subpaths, e.g. `/finances/transactions`, also use Web except the explicit decision queue. | Web Finance, including legacy Finance redirects | Verify expanded layouts, bulk actions, specialist subpaths and their query state before removing each guard. |
 | Native-style detail links | Expo owns the exact task, calendar-event and finance paths in the [layout allowlist](../../apps/mobile/src/app/_layout.web.tsx), including `/task-editor`, `/calendar-event-edit` and `/finance-transaction`. | These top-level paths reach the workspace wildcard and redirect to Today. | Verify direct entry with valid, missing and stale IDs, then return to the originating list. |
-| `/settings`, `/setup`, sign-in and recovery | Web settings, setup and session gates | Same web screens, including the return URL after login | Verify unfinished-account redirects, settings subpages, recovery and return to the requested URL. |
+| `/settings` | Expo Settings screens beside the browser Settings list for every page and subpage with an iPhone screen (NOH-158); setup, the desktop pages, non-rule review tokens and unmodeled keys use Web | Web Settings | Export-host acceptance of each page (direct entry, reload, back, Sonner feedback), then package 32 deletes the web page. |
+| `/setup`, sign-in and recovery | Web setup and session gates | Same web screens, including the return URL after login | Verify unfinished-account redirects, recovery and return to the requested URL. |
 | Legacy review, messages and settings URLs | Web redirects, e.g. `/mail/review`, `/tasks/messages`, `/finances/profile`, `/activity` and `/automations` | Same redirects | Verify item IDs, workspace context, search parameters and fragments at the final destination. Keep aliases for existing bookmarks. |
 | Public landing, `/downloads`, public docs and unmatched URLs | Web entry handles landing and downloads. The public generator writes the documents, landing and skill files into both the Vite build and the Expo export (NOH-159). Unclaimed workspace URLs use the compatibility wildcard. | Vite serves the landing page, downloads UI and generated documents. Unmatched authenticated workspace routes redirect to Today. | Verify direct requests for each public artifact and the authenticated wildcard on the Expo release host. |
 
@@ -368,7 +392,8 @@ archive, API and seeded QA accounts as the Vite suite, runs `export:web --clear`
 `apps/mobile/dist`, and serves it from `e2e/export-host.ts` on `http://127.0.0.1:5184`
 (API on 8807). Docker is required. The renderer-neutral journey is
 `e2e/release-host-journey.spec.ts`: sign in, open Today, load and reload
-`/settings?page=security` directly, then log out and confirm the session is gone.
+`/settings?page=security` directly (Expo's Security screen on the export, web Security on Vite),
+then sign out and confirm the session is gone.
 
 ```sh
 pnpm exec playwright test e2e/release-host-journey.spec.ts             # Vite
@@ -670,7 +695,8 @@ The flag stays off until these are closed or explicitly accepted:
 
 Capture the shell with `e2e/expo-native-shell.spec.ts`: set `PERSONAL_OS_E2E_SHELL_SHOTS=<dir>`,
 `PERSONAL_OS_E2E_RENDERER=expo-export` and `EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1`. `e2e/release-host-journey.spec.ts` covers sign-in
-return, the Settings fallback (direct entry, reload, back to an Expo route) and sign-out.
+return, a Settings direct link (entry, reload, back to another Expo route), a web-only Settings page
+(Desktop App) and sign-out.
 
 ## Remaining phases
 

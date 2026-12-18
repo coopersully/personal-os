@@ -77,3 +77,6 @@ packageExtensions:
   vaul:
     peerDependencies:
       '@types/react': '*'
+
+patchedDependencies:
+  sonner-native@0.28.0: patches/sonner-native@0.28.0.patch

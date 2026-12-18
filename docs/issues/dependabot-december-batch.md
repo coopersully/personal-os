@@ -107,5 +107,5 @@ Main CI on 2b863693 failed two browser acceptance specs on both viewports:
 - The Expo web release (`expo-export` renderer) rendered a blank page: sonner-native 0.28.0's
   `getSwipeOffset` worklet captures `elasticResistance` before it is defined, so the bundle throws
   `Cannot access '_' before initialization` on load. Main never reached this step because the first
-  browser batch failed first. sonner-native is pinned to ~0.27.0. Locally, the rebuilt export passes
-  `public-documentation.spec.ts` and `release-host-journey.spec.ts` (32/32).
+  browser batch failed first. PR 648 fixed it on main with a pnpm patch for sonner-native 0.28.0, so
+  PR 645 keeps 0.28 rather than pinning 0.27.

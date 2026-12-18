@@ -8,6 +8,10 @@ const fixture = qaFixtureAccounts.find((candidate) => candidate.key === "demo-fu
 if (!fixture) throw new Error("The demo-full QA fixture is required.");
 const account = fixture;
 const directLink = "/settings?page=security";
+// Vite renders the web Security page; both Expo builds render the iPhone Security screen there
+// (NOH-158), whose sign-out asks with the browser's own confirmation.
+const expoSettings = renderer !== "vite";
+const signOutLabel = expoSettings ? "Sign out" : "Log out";
 // The Expo-native browser shell is opt-in until its auth screens and Mail header match the web
 // shell (EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1 at export time).
 const nativeShell = renderer !== "vite" && process.env.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL === "1";
@@ -48,15 +52,14 @@ test("signs in, opens Today, reloads a direct link and signs out", async ({ page
 
   await page.goto(directLink);
   await expect(page).toHaveURL(/\/settings\?page=security$/);
-  const logOut = page.getByRole("button", { name: "Log out", exact: true });
+  const logOut = page.getByRole("button", { name: signOutLabel, exact: true });
   await expect(logOut).toBeVisible();
   await page.reload();
   await expect(page).toHaveURL(/\/settings\?page=security$/);
   await expect(logOut).toBeVisible();
 
-  // With the Expo-native shell, the Settings web page hands back to an Expo route in the same
-  // document, and history moves between the two (its web fallback shares Expo Router's
-  // history). The rail it clicks exists from 768 px wide.
+  // With the Expo-native shell, Settings hands back to another Expo route in the same document,
+  // and history moves between the two. The rail it clicks exists from 768 px wide.
   if (nativeShell && (page.viewportSize()?.width ?? 0) >= 768) {
     await page
       .getByRole("navigation", { name: "Workspace navigation" })
@@ -72,11 +75,16 @@ test("signs in, opens Today, reloads a direct link and signs out", async ({ page
     await expect(logOut).toBeVisible({ timeout: 30_000 });
   }
 
-  await logOut.click();
-  await page
-    .getByRole("dialog", { name: "Log out?" })
-    .getByRole("button", { name: "Log out", exact: true })
-    .click();
+  if (expoSettings) {
+    page.once("dialog", (dialog) => void dialog.accept());
+    await logOut.click();
+  } else {
+    await logOut.click();
+    await page
+      .getByRole("dialog", { name: "Log out?" })
+      .getByRole("button", { name: "Log out", exact: true })
+      .click();
+  }
   await expect(page).not.toHaveURL(/\/settings/);
   await expect.poll(() => signedIn(page)).toBe(false);
   await page.goto(directLink);
@@ -90,11 +98,12 @@ test("returns to the requested page after signing in", async ({ page }) => {
   await signIn(page);
   await expect(page).toHaveURL(/\/tasks\?view=all$/, { timeout: 30_000 });
   expect(await signedIn(page)).toBe(true);
-  // A signed-in visit to a web-only page opens it directly, and a reload keeps it.
-  await page.goto("/settings?page=profile");
-  await expect(page).toHaveURL(/\/settings\?page=profile$/);
+  // A signed-in visit to a web-only page (Desktop App stays on the web host) opens it
+  // directly, and a reload keeps it.
+  await page.goto("/settings?page=desktop");
+  await expect(page).toHaveURL(/\/settings\?page=desktop$/);
   await page.reload();
-  await expect(page).toHaveURL(/\/settings\?page=profile$/);
+  await expect(page).toHaveURL(/\/settings\?page=desktop$/);
 });
 
 test("export host applies production caching, MIME and missing-asset rules", async ({

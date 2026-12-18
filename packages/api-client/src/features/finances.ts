@@ -108,6 +108,7 @@ import type {
   FinanceRecurringSchedule,
   FinanceReimbursement,
   FinanceReimbursementQuestionAnswer,
+  FinanceReviewAnswerUndo,
   FinanceReviewCase,
   FinanceReviewDecisionInput,
   FinanceReviewHistoryItem,
@@ -159,6 +160,7 @@ import type {
   SplitFinanceTransactionInput,
   StartFinanceAccountConnectionInput,
   SubmitFinanceLedgerChallengeInput,
+  UndoFinanceReviewAnswerInput,
   UpdateFinanceAccountInput,
   UpdateFinanceAgentStepsInput,
   UpdateFinanceBudgetBucketInput,
@@ -1125,6 +1127,15 @@ export function createFinanceApi(request: FinanceRequest) {
       input: AnswerFinanceReviewInput,
     ): Promise<FinanceToolResult<FinanceInboxCase[]>> {
       return request(`/v1/finances/inbox/${encodeURIComponent(id)}/answer`, {
+        body: JSON.stringify(input),
+        method: "POST",
+      });
+    },
+    async undoFinanceReviewAnswer(
+      id: string,
+      input: UndoFinanceReviewAnswerInput,
+    ): Promise<FinanceReviewAnswerUndo> {
+      return request(`/v1/finances/inbox/${encodeURIComponent(id)}/undo`, {
         body: JSON.stringify(input),
         method: "POST",
       });

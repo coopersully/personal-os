@@ -8710,3 +8710,31 @@ export const financeChannelCopyProgress = pgTable(
   },
   (t) => [check("finance_channel_copy_singleton", sql`${t.singleton}`)],
 );
+
+/**
+ * Finance messages waiting for delivery to the shared Finance channel. A Finance write only
+ * queues a row here, so channel contention never rolls back the Finance transaction (for
+ * example an approval's terminal state). A drain copies each row in its own short transaction.
+ */
+export const financeChannelOutbox = pgTable(
+  "finance_channel_outbox",
+  {
+    userId: uuid("user_id").notNull(),
+    messageId: uuid("message_id").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+    /** SQLSTATE of the last failed delivery; never message content. */
+    lastErrorCode: text("last_error_code"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.messageId] }),
+    foreignKey({
+      name: "finance_channel_outbox_message_fk",
+      columns: [t.userId, t.messageId],
+      foreignColumns: [financeConversationMessages.userId, financeConversationMessages.id],
+    }).onDelete("cascade"),
+    index("finance_channel_outbox_due_idx").on(t.nextAttemptAt),
+    check("finance_channel_outbox_attempts_check", sql`${t.attempts} >= 0`),
+  ],
+);

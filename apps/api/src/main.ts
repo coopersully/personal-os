@@ -96,6 +96,10 @@ const textingScheduler = setInterval(() => {
     await app.dispatchNativePush();
   });
   runtimeLifecycle.startBackgroundTask("scheduled-texting-recovery", dispatchTextingRecovery);
+  runtimeLifecycle.startBackgroundTask(
+    "scheduled-finance-channel-outbox",
+    dispatchFinanceChannelOutbox,
+  );
   runtimeLifecycle.startBackgroundTask("scheduled-finance-mail-scan", dispatchFinanceMailScans);
   runtimeLifecycle.startBackgroundTask(
     "scheduled-finance-notifications",
@@ -123,6 +127,10 @@ runtimeLifecycle.startBackgroundTask("startup-finance-account-repair", dispatchA
 runtimeLifecycle.startBackgroundTask("startup-finance-maintenance", dispatchFinanceMaintenance);
 runtimeLifecycle.startBackgroundTask("startup-finance-backfill", dispatchFinanceBackfill);
 runtimeLifecycle.startBackgroundTask("startup-texting-recovery", dispatchTextingRecovery);
+runtimeLifecycle.startBackgroundTask(
+  "startup-finance-channel-outbox",
+  dispatchFinanceChannelOutbox,
+);
 runtimeLifecycle.startBackgroundTask("startup-finance-mail-scan", dispatchFinanceMailScans);
 runtimeLifecycle.startBackgroundTask("startup-finance-notifications", dispatchFinanceNotifications);
 runtimeLifecycle.startBackgroundTask("knowledge-purge", dispatchKnowledgePurge);
@@ -172,6 +180,19 @@ async function dispatchMailIngestOutbox(): Promise<void> {
     process.stderr.write(`[personal-os] Mail ingest outbox dispatch failed: ${String(error)}\n`);
     throw new Error("Mail ingest outbox dispatch failed.");
   });
+}
+
+async function dispatchFinanceChannelOutbox(): Promise<void> {
+  const result = await app.dispatchFinanceChannelOutbox().catch((error: unknown) => {
+    process.stderr.write(
+      `[personal-os] Finance channel outbox dispatch failed: ${String(error)}\n`,
+    );
+    throw new Error("Finance channel outbox dispatch failed.");
+  });
+  if (result.retried || result.conflicts)
+    process.stdout.write(
+      `[personal-os] Finance channel outbox: ${result.delivered} delivered, ${result.retried} retrying, ${result.conflicts} conflicts.\n`,
+    );
 }
 
 async function dispatchMailMaintenance(): Promise<void> {

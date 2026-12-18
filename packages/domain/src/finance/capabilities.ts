@@ -457,6 +457,13 @@ export const financeCapabilityManifest = [
     requiredScope: "finances:write",
   },
   {
+    apiOperation: "undoFinanceReviewAnswer",
+    capability: "inbox.undo_answer",
+    mcpTool: "undo_finance_review_answer",
+    mode: "write",
+    requiredScope: "finances:write",
+  },
+  {
     apiOperation: "listFinanceMerchants",
     capability: "merchant.list",
     mcpTool: "list_finance_merchants",

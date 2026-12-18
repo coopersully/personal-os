@@ -64,6 +64,10 @@ import { createFinanceAgentStepsService } from "./finance/agent-steps-service.js
 import { createFinanceAttentionService } from "./finance/attention-service.js";
 import { createFinanceBudgetBaselineQualificationService } from "./finance/baseline-qualification-service.js";
 import { createFinanceBudgetPolicyService } from "./finance/budget-policy-service.js";
+import {
+  drainFinanceChannelOutbox,
+  type FinanceChannelOutboxDrainResult,
+} from "./finance/channel-outbox.js";
 import { loadFinanceAuthorization } from "./finance/context.js";
 import { createFinanceContextualQuestionService } from "./finance/contextual-question-service.js";
 import {
@@ -244,6 +248,7 @@ export type PersonalOsApp = Hono<AppEnv> & {
   }>;
   dispatchDueMailRuleWork: () => Promise<void>;
   dispatchMailIngestOutbox: () => Promise<MailIngestDrainResult>;
+  dispatchFinanceChannelOutbox: () => Promise<FinanceChannelOutboxDrainResult>;
   dispatchDueMailMaintenance: () => Promise<void>;
   dispatchDueFinanceMaintenance: () => Promise<void>;
   runTextingRecovery: () => Promise<void> | null;
@@ -2195,6 +2200,14 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
             requestId: randomUUID(),
             status: 500,
           }),
+        now,
+        ...(signal ? { signal } : {}),
+      });
+    },
+    async dispatchFinanceChannelOutbox() {
+      const signal = dependencies.runtimeLifecycle?.signal;
+      return drainFinanceChannelOutbox({
+        db: dependencies.db,
         now,
         ...(signal ? { signal } : {}),
       });

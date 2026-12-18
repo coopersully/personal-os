@@ -1,7 +1,8 @@
-import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { actionToast } from "../../components/action-toast";
 import { publicDocumentUrl } from "../../lib/public-documents";
 import { spacing, useTheme } from "../../theme";
-import { isDesktopHost } from "./desktop-host";
+import { isDesktopHost, openDesktopUrl } from "./desktop-host";
 
 /**
  * The public documents every signed-out screen links to, as the web `AuthFooter` does. They are
@@ -24,7 +25,12 @@ export const policyLinks = [
  */
 export function openPolicyDocument(href: string) {
   const url = publicDocumentUrl(href);
-  if (isDesktopHost()) return void Linking.openURL(url);
+  if (isDesktopHost()) {
+    openDesktopUrl(url).catch(() =>
+      actionToast("Open page").error("Couldn’t open the page in your browser. Try again."),
+    );
+    return;
+  }
   window.location.assign(url);
 }
 

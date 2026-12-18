@@ -2,7 +2,14 @@
 
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { type MacWindowControls, useMacWindowCommands, useMacWindowControls } from "./mac-window";
+import {
+  type MacWindowControls,
+  runMacCompose,
+  useMacCompose,
+  useMacComposeAvailable,
+  useMacWindowCommands,
+  useMacWindowControls,
+} from "./mac-window";
 
 // Render with the root React that @testing-library/react's react-dom expects.
 vi.mock("react", async () => {
@@ -186,4 +193,41 @@ it("ignores commands while a dialog is open or outside the Mac app", () => {
   delete (window as { webkit?: unknown }).webkit;
   expect(send("rail")).toBe(false);
   expect(run).not.toHaveBeenCalled();
+});
+
+it("offers New Message only while a page registers a composer", () => {
+  const writes: string[] = [];
+  function Reporter() {
+    return <p>{useMacComposeAvailable() ? "compose on" : "compose off"}</p>;
+  }
+  function Composer({ to }: { to: string | null }) {
+    useMacCompose(to === null ? null : () => writes.push(to));
+    return null;
+  }
+  const view = render(
+    <>
+      <Reporter />
+      <Composer to="first" />
+    </>,
+  );
+  expect(view.getByText("compose on")).toBeTruthy();
+  // The latest handler runs without re-registering.
+  view.rerender(
+    <>
+      <Reporter />
+      <Composer to="second" />
+    </>,
+  );
+  act(() => {
+    expect(runMacCompose()).toBe(true);
+  });
+  expect(writes).toEqual(["second"]);
+  view.rerender(
+    <>
+      <Reporter />
+      <Composer to={null} />
+    </>,
+  );
+  expect(view.getByText("compose off")).toBeTruthy();
+  expect(runMacCompose()).toBe(false);
 });

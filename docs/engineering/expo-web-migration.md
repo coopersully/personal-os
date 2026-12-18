@@ -59,8 +59,15 @@ single dispatch point. `owns(path, search)` combines the exact-path allowlist wi
 feature guards. `dispatch(location)` first normalizes through the shared contract, then asks
 `owns`. To switch a route, edit this module, its inventory row and its parity case together.
 `expoAlias(path, search)` (NOH-163) names the Expo screen that replaces a legacy or web-only
-address: `/{calendar,mail,tasks}?review=open` opens that workspace's decisions, and Finance review,
-activity and push links open their Finance screens. The browser host applies it at entry
+address: `/{calendar,mail,tasks}?review=open` opens that workspace's decisions; a review item
+(`?review=<item>`, package 19) opens them focused on that item, and when the link carried other
+query keys they are kept, encoded as one `return` value, as the page the review closes to (with no
+other keys it closes to the decisions); the managed Mail pages open `/mail/managed` or
+`/mail/decisions` (`view=lists|setup|decisions|questions`, `managed=lists|setup|decisions`;
+`managed=questions` stays on the web); Finance review, activity and push links open their Finance
+screens; and an Expo Settings screen address with a canonical form (`/settings/profile`,
+`/settings/mail/rule?id=`, `/memory`) becomes `/settings?page=…` (NOH-158). The browser host
+applies it at entry
 (`dispatch`), on every location it hands Expo (`enter`) and when only the query changes
 (`AliasFollower` in `_layout.web.tsx`, which reads the entry and its fragment from one window
 snapshot and never replaces an entry newer than the aliased one). The convergence audit and the remaining-fallback list are in
@@ -77,8 +84,24 @@ dispatch column is a test in [`dispatch.test.ts`](../../apps/mobile/src/navigati
 | Mail | `/mail?account*&mailbox&thread&view\|unread&q&compose&layout&review` | `view=all`, `unread=0` and empty `q` dropped; a scope view outranks `unread=1`; `/mail/review?question=` → `?review=mail-question:<id>` | Malformed ids, unknown view, `compose` other than `new`/`reply` → `/mail` | `/mail?view=all&thread=` (D-4): normalized to `/mail?thread=`, which **Expo owns** |
 | Finances | `/finances[?review]`, `/chat[?message]`, `/accounts[?accountSearch]`, `/spending[?period&mode]`, `/plan[?view]`, `/assistant[?view]`, `/transactions[?transactionId]` | `/finances/overview` → `/finances`; `/finances/budgets` → `/finances/plan`; `/finances/review[/*]?item\|case\|question\|approval\|contextualQuestion` → `/finances?review=<token>` (push links, D-8) | Malformed ids or unknown period, mode or view → `/finances` | `/finances/transactions?transactionId=` (D-5): **Expo owns** the linked transaction, and the ledger with every filter `readLedger` honors (NOH-155, inventory I-1); push links (D-8) are then aliased to Expo screens (NOH-163, inventory I-2) |
 | Today | `/today`, `/messages[?workspace]`, `/reviews`, `/{workspace}/decisions` | `/agent-chat` → `/messages`; `/{workspace}/messages` → `/messages?workspace=<workspace>`; `/settings?section=reviews` → `/reviews` | Unknown `workspace` → `/today` | Expo |
-| Settings | `/settings?page[&subpage][&review]` | `?section=`, aliases (`account`, `calendars`, `agents`, `automations`, `motives`, `ritual-data`), `?section=mail&reviewRule=<id>`, `/activity`, `/goals`, `/motives`, `/automations` | Unknown page → `/settings?page=profile` | Web. Host- and permission-dependent redirects stay in the Settings page |
+| Settings | `/settings?page[&subpage][&review]` | `?section=`, aliases (`account`, `calendars`, `agents`, `automations`, `motives`, `ritual-data`), `?section=mail&reviewRule=<id>`, `/activity`, `/goals`, `/motives`, `/automations` | Unknown page → `/settings?page=profile` | **Expo owns** every page and subpage with an iPhone screen and `review=mail-rule:<id>` (NOH-158, below); setup, the desktop pages, other review tokens and unmodeled keys stay web, whose host redirects still apply |
 | Shell | `/login\|signup\|forgot-password[?next]` (`encodeURIComponent`), `/setup` | An unsafe `next` is dropped; a legacy `next` is canonicalized | — | Web. Verification and reset tokens are never parsed |
+
+Settings in the browser (NOH-158). `features/settings/web-route.ts` is the Settings guard:
+`expoSettingsTarget` maps the parsed canonical address to its iPhone screen, `expoSettingsAlias`
+replaces an Expo screen address that has a canonical form, and `settingsScreenPaths` lists the
+Expo screen addresses without one (Friends, the tour, guidance and record editors). On the web
+build `app/settings/index.web.tsx` renders the page beside a searchable Settings list from 768 px
+(narrower, the page under a way back to the list), and the `.web.tsx` screen addresses redirect to
+their canonical form, so the address bar, reload and back always show `/settings?page=…`. Sessions
+open Security (signed-in devices are its first section), Completed outcomes open Goals on the
+Completed tab, Appearance opens Profile (the web page has none), and Invitations without
+permission open Profile, as on the web page. Setup, the desktop pages (Desktop App, and in the Mac
+app Notifications, Pet and Wallpaper), review tokens other than a mail rule and unmodeled keys
+such as a connector's `connection_result` stay on the web page; the list links the desktop pages
+for the current host. Confirmations in Goals, Rituals and Memory ask with the browser's
+`confirm` there (`confirmChoice`), and the browser's ritual device id shares the web host's
+`localStorage` key. Full list and exits: [route inventory I-3](expo-route-inventory.md#i-3-remaining-web-fallbacks).
 
 Sign-in return: `navigationReturnTarget` keeps `authenticationDestination`'s safety rules, and
 the web adapter test checks they agree. It returns typed destinations in canonical form with
@@ -221,7 +244,8 @@ web UI. The iPhone router has its own entry and is outside this matrix.
 | `/finances`, `/finances/chat`, `/finances/accounts` | Expo for bare overview and chat, and accounts with optional `accountSearch`. Extra/repeated keys, chat message references and review links use Web. | Web Finance | Verify account search, referenced conversations, and review/recovery links with their original account and item selected. |
 | `/finances/spending`, `/finances/plan`, `/finances/assistant` | Expo spending accepts today/week/month/custom and Summary/Transactions. Plan accepts Budget/Cash flow/Wealth. Assistant accepts For you/Conversation/Activity. Other keys or values use Web. Other Finance subpaths, e.g. `/finances/transactions`, also use Web except the explicit decision queue. | Web Finance, including legacy Finance redirects | Verify expanded layouts, bulk actions, specialist subpaths and their query state before removing each guard. |
 | Native-style detail links | Expo owns the exact task, calendar-event and finance paths in the [layout allowlist](../../apps/mobile/src/app/_layout.web.tsx), including `/task-editor`, `/calendar-event-edit` and `/finance-transaction`. | These top-level paths reach the workspace wildcard and redirect to Today. | Verify direct entry with valid, missing and stale IDs, then return to the originating list. |
-| `/settings`, `/setup`, sign-in and recovery | Web settings, setup and session gates | Same web screens, including the return URL after login | Verify unfinished-account redirects, settings subpages, recovery and return to the requested URL. |
+| `/settings` | Expo Settings screens beside the browser Settings list for every page and subpage with an iPhone screen (NOH-158); setup, the desktop pages, non-rule review tokens and unmodeled keys use Web | Web Settings | Export-host acceptance of each page (direct entry, reload, back, Sonner feedback), then package 32 deletes the web page. |
+| `/setup`, sign-in and recovery | Web setup and session gates | Same web screens, including the return URL after login | Verify unfinished-account redirects, recovery and return to the requested URL. |
 | Legacy review, messages and settings URLs | Web redirects, e.g. `/mail/review`, `/tasks/messages`, `/finances/profile`, `/activity` and `/automations` | Same redirects | Verify item IDs, workspace context, search parameters and fragments at the final destination. Keep aliases for existing bookmarks. |
 | Public landing, `/downloads`, public docs and unmatched URLs | Web entry handles landing and downloads. The public generator writes the documents, landing and skill files into both the Vite build and the Expo export (NOH-159). Unclaimed workspace URLs use the compatibility wildcard. | Vite serves the landing page, downloads UI and generated documents. Unmatched authenticated workspace routes redirect to Today. | Verify direct requests for each public artifact and the authenticated wildcard on the Expo release host. |
 
@@ -368,7 +392,8 @@ archive, API and seeded QA accounts as the Vite suite, runs `export:web --clear`
 `apps/mobile/dist`, and serves it from `e2e/export-host.ts` on `http://127.0.0.1:5184`
 (API on 8807). Docker is required. The renderer-neutral journey is
 `e2e/release-host-journey.spec.ts`: sign in, open Today, load and reload
-`/settings?page=security` directly, then log out and confirm the session is gone.
+`/settings?page=security` directly (Expo's Security screen on the export, web Security on Vite),
+then sign out and confirm the session is gone.
 
 ```sh
 pnpm exec playwright test e2e/release-host-journey.spec.ts             # Vite
@@ -557,7 +582,8 @@ each project runs `release-host-journey` and `public-documentation` on the downl
 candidate (`PERSONAL_OS_E2E_EXPORT_DIR`); the rest of the matrix stays on Vite until phase 4
 moves it. **macOS package (Intel, unsigned)** packages the same candidate with
 `tauri build --bundles app --no-sign` on the GitHub-hosted `macos-15-intel` runner (approved by
-Cooper); distribution signing and notarization stay in `release.yml`. It is reported, not yet a
+Cooper); distribution signing and notarization stay in `release.yml`. Since NOH-300 it packages the
+Expo desktop export rather than this browser candidate (see "Mac app renderer"). It is reported, not yet a
 required context: promote it by adding it to `jobIds` in `.github/scripts/ci-scope.mjs` and the
 ship-it `FULL_SOURCE_JOBS` once it has a green history.
 
@@ -584,8 +610,8 @@ browser acceptance ([NOH-237](https://linear.app/nohmi/issue/NOH-237)). The sign
 carry the web policy links, registration and setup are drawn by the shell with the web's history,
 and connector returns to `/setup` land there (see below). What still blocks the default is listed
 under "Before the shell becomes the default". Without it every document uses the compatibility
-web host (`navigation/compat-web-host.tsx`, itself loaded on demand). The Mac app always keeps the
-compatibility host. The measurements for this wave
+web host (`navigation/compat-web-host.tsx`, itself loaded on demand). The Mac app's own build turns
+the shell on (see "Mac app renderer" below). The measurements for this wave
 (`e2e/perf/results/noh-140-shell-{before,after}.json`) were taken with the shell on.
 
 - **Entry.** `_layout.web.tsx` dispatches the document's entry once (legacy links become
@@ -668,9 +694,67 @@ The flag stays off until these are closed or explicitly accepted:
   web host's `/signup` and `/setup` paths with package 18's deletions (inventory, "Deletion and
   retention").
 
+#### Mac app renderer (NOH-300)
+
+Phase 3 for the Tauri shell. `apps/desktop/src-tauri/tauri.conf.json` now runs
+`node scripts/expo-renderer.mjs build` (the Expo web export into `apps/mobile/dist-desktop`) and
+packages it; `tauri dev` runs `node scripts/expo-renderer.mjs dev`, Expo's development server on
+port 5173. The export is built with `EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1` (the Expo-native shell
+in the window), `PERSONAL_OS_EXPO_DESKTOP=1` (no service worker, registration script, install
+manifest or public site), `EXPO_PUBLIC_API_BASE_URL` empty and `.env` loading off. The renderer
+reaches the API only through the native bridge, so no API origin is compiled in;
+`EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_APP_URL` default to the hosted origins.
+`expo-renderer.mjs check` rejects an export with the worker, the manifest, an inline script (the
+release CSP is `script-src 'self'`) or no bundle, and `expo-renderer.mjs smoke` also starts the
+export in headless Chromium with a stand-in native host and fails on any page or console error or
+a window that never reaches the signed-out sign-in screen. CI's macOS desktop job runs `smoke`.
+Production web is unchanged and stays on Vite.
+
+**Startup TDZ in every Expo web export (fixed here).** From #627 (sonner-native 0.27 to 0.28)
+every Expo web export, browser or desktop, shell on or off, threw
+`Cannot access '_' before initialization` at startup and rendered nothing. sonner-native 0.28's
+`swipe-utils` declares `export function elasticResistance` after the `getSwipeOffset` worklet that
+uses it. The worklets 0.13 Babel plugin rewrites each worklet function declaration in place as
+`const elasticResistance = factory(...)`, which is no longer hoisted, and a worklet's factory
+reads its closure (`[getSwipeDirection, elasticResistance]`) when the module runs, so the earlier
+worklet read the binding before initialization. `patches/sonner-native@0.28.0.patch` declares
+`elasticResistance` before its first worklet user. Drop the patch when sonner-native or the
+worklets plugin fixes the order; the smoke start catches a regression.
+
+What the Vite renderer gave the Mac app, and where it lives now:
+
+| Vite renderer dependency | Expo shell |
+| --- | --- |
+| `isTauri()` / `isDesktop()` (`__TAURI_INTERNALS__`) | `isDesktopHost()` in `features/shell/desktop-host.ts`, same marker |
+| API origin and session (`desktopFetch`, Keychain) | `desktopHostFetch` through `desktop_request`; `desktop-settings-changed` and `desktop-session-invalidated` re-read the account |
+| Server settings on sign-in and recovery (`DesktopSettingsPanel connectionOnly`) | The same web panel, embedded through the web host's `DesktopServerSettings` |
+| Startup update gate (`DesktopStartupGate` in `WebRoot`) | `DesktopStartupHold` wraps the shell in the Mac app |
+| `index.html#pet` and `index.html#ritual` windows (`WebRoot`) | `_layout.web.tsx` renders the web host's overlay directly, outside the shell |
+| `nohmi://open`, tray, widget and notification actions (`useDesktopActions`) | `receiveDesktopActions` in the shell frame; the web host keeps its own for its pages |
+| External pages (`@tauri-apps/plugin-opener`) | `openDesktopUrl` (`plugin:opener|open_url`) for policy links, Google authorization and the Apple password page; the capability adds the public site and the Apple page |
+| Mac window controls (`nohmiGlass`, `nohmi-command`) | `mac-window.ts` and the shell frame (see `mac-liquid-glass.md`) |
+| Service worker (`sw.js`, skipped inside Tauri) | Not in the desktop export |
+| Desktop Settings pages (desktop, pet, wallpaper, notifications) | Web host fallback (I-3) |
+| OAuth returns | Unchanged: authorization opens in the system browser and returns to the web app; the setup screen re-reads the attempt |
+| `/dev/*` pages | `/dev/errors` is a public web page in the web host; the Vite-only design library is not in the export |
+| Injected `VITE_*` globals | The web host's Metro `import.meta.env` bridge; `VITE_API_BASE_URL` still seeds the debug host's first server at Rust compile time |
+
+`src-tauri/tauri.vite.conf.json` restores the Vite renderer. `macos/scripts/release.sh` uses it by
+default (`release.yml` also names it through `PERSONAL_OS_TAURI_CONFIG`, which overrides it), and `release-windows.yml` and the Windows
+leg of the CI desktop job use it, so signed releases and Windows stay on Vite until the cutover
+(phase 5) is approved. The CI desktop job on macOS builds the Expo export and checks it; the
+unsigned Intel package job packages it. `.github/scripts/ci-scope.mjs` now selects the desktop jobs
+for `apps/mobile` changes too. `pnpm --filter @personal-os/desktop build:expo-demo` packages the same
+renderer under the demo identity with the worktree's local API.
+
+Before signed releases switch: hands-on checks in the packaged app (listed in
+`mac-liquid-glass.md`, "Expo renderer"), then drop the override from `release.yml` and add
+`apps/mobile/` to `affectsDesktop` in `apps/desktop/scripts/automatic-release.mjs`.
+
 Capture the shell with `e2e/expo-native-shell.spec.ts`: set `PERSONAL_OS_E2E_SHELL_SHOTS=<dir>`,
 `PERSONAL_OS_E2E_RENDERER=expo-export` and `EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1`. `e2e/release-host-journey.spec.ts` covers sign-in
-return, the Settings fallback (direct entry, reload, back to an Expo route) and sign-out.
+return, a Settings direct link (entry, reload, back to another Expo route), a web-only Settings page
+(Desktop App) and sign-out.
 
 ## Remaining phases
 
@@ -688,7 +772,8 @@ Each phase is its own PR and keeps Vite working until the cutover phase.
    (DOM/Tailwind on web, native components on iOS) unless a component is genuinely shared.
 3. **Web platform features on Expo.** Verify the exported offline shell on release infrastructure, migrate
    the generated public documentation pages and agent-skill files that `vite.config.ts` emits,
-   and the Tauri desktop shell's dev server and `frontendDist`.
+   and the Tauri desktop shell's dev server and `frontendDist` (done for local and CI builds in
+   NOH-300; see "Mac app renderer").
 4. **Acceptance on the Expo export.** Run the Playwright suite (`e2e/serve.ts`) against the Expo
    web build, including production style checks, and compare bundle size and load time with Vite.
 5. **Cutover.** Point the Docker web image, deploy workflow, desktop release workflows and CI at the
@@ -706,7 +791,7 @@ Each phase is its own PR and keeps Vite working until the cutover phase.
   uses TypeScript 5.9.3. Changing the production renderer or moving the API and desktop tools
   to TypeScript 6 needs separate validation. When Vite retires, verify those consumers and
   consolidate React and TypeScript at the root.
-- A browser Expo export includes the shared installation manifest, content-versioned static assets and an offline page with a retry link. OAuth callbacks and API requests use the network. Metro skips registration and removes an earlier Expo worker on the same origin. The opt-in Tauri build excludes the worker.
+- A browser Expo export includes the shared installation manifest, content-versioned static assets and an offline page with a retry link. OAuth callbacks and API requests use the network. Metro skips registration and removes an earlier Expo worker on the same origin. The Tauri build excludes the worker.
 - Run `pnpm --filter @personal-os/mobile export:web` followed by `pnpm test:expo-pwa` to verify installation, offline navigation, reconnection and private API isolation against the local export in Chromium.
 - Run `node e2e/check-pwa-upgrade.mjs` (no build needed) to rehearse the Vite `/sw.js` handoff: stuck-shell control, interrupted handoff, offline and reconnect, preserved Web Storage, IndexedDB and app caches, private API isolation, an interrupted Expo install, and an open Vite tab beside an Expo tab whose Expo worker is already waiting.
 

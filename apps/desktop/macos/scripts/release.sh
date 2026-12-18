@@ -60,7 +60,10 @@ codesign --force --timestamp --keychain "$keychain" --sign "$APPLE_SIGNING_IDENT
 codesign --verify --strict "$workspace/signing-probe"
 cd "$desktop"
 # The initial bundle is ad-hoc; embedding signs the complete bundle exactly once with Developer ID.
-env -u APPLE_CERTIFICATE -u APPLE_CERTIFICATE_PASSWORD -u APPLE_SIGNING_IDENTITY -u APPLE_ID -u APPLE_PASSWORD -u APPLE_TEAM_ID pnpm exec tauri build --bundles app --ci
+# PERSONAL_OS_TAURI_CONFIG names a renderer overlay. Signed releases default to the Vite renderer
+# (src-tauri/tauri.vite.conf.json) until the desktop cutover to the Expo export; an explicit value wins.
+tauri_config=(--config "${PERSONAL_OS_TAURI_CONFIG:-src-tauri/tauri.vite.conf.json}")
+env -u APPLE_CERTIFICATE -u APPLE_CERTIFICATE_PASSWORD -u APPLE_SIGNING_IDENTITY -u APPLE_ID -u APPLE_PASSWORD -u APPLE_TEAM_ID pnpm exec tauri build --bundles app --ci "${tauri_config[@]}"
 app="$desktop/src-tauri/target/release/bundle/macos/nohmi.app"
 export PERSONAL_OS_SIGNING_IDENTITY="$APPLE_SIGNING_IDENTITY" PERSONAL_OS_SIGNING_KEYCHAIN="$keychain"
 export PERSONAL_OS_HOST_ENTITLEMENTS="$root/Widgets/Host.entitlements"

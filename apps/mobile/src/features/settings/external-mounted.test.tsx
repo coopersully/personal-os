@@ -76,6 +76,10 @@ vi.mock("../auth/context", () => {
 vi.mock("react-native", () => ({
   useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1, scale: 3 }),
   Alert: { alert: h.alert },
+  Platform: {
+    OS: "ios",
+    select: (choices: { ios?: unknown; default?: unknown }) => choices.ios ?? choices.default,
+  },
   Pressable: ({
     children,
     onPress,
@@ -195,7 +199,11 @@ vi.mock("expo-router", () => ({
       h.prevent = undefined;
     };
   },
-  router: { push: h.push, back: () => (h.prevent ? h.prevent({ repeat: h.back }) : h.back()) },
+  router: {
+    push: h.push,
+    canGoBack: () => true,
+    back: () => (h.prevent ? h.prevent({ repeat: h.back }) : h.back()),
+  },
   useLocalSearchParams: () => h.params,
   Stack: { Screen: () => null },
 }));

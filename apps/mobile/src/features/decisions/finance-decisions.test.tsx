@@ -899,3 +899,40 @@ it("sends a reply once however often Send is pressed", async () => {
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Reply sent", { id: "toast" }));
   expect(h.sendManagedMailDecision).toHaveBeenCalledTimes(1);
 });
+
+it("keeps a Mail rule a review link named in the deck after it was deferred", async () => {
+  const rule = (id: string, name: string) => ({
+    id,
+    version: 1,
+    enabled: false,
+    name,
+    sourceIds: [],
+    condition: { field: "subject", operator: "contains", value: name },
+    actions: [{ type: "archive" }],
+  });
+  h.getManagedMailState.mockResolvedValue({ decisions: [] });
+  h.listMailRules.mockResolvedValue([rule("first", "Receipts"), rule("deferred", "Newsletters")]);
+  h.listDecisionDeferrals.mockResolvedValue({
+    date: "2026-11-25",
+    deferred: [{ workspace: "mail", id: "deferred", revision: "1" }],
+  });
+  h.previewSavedMailRule.mockResolvedValue(undefined);
+  h.getMailSetupContext.mockResolvedValue({ accounts: [] });
+  h.getAssistantSetupStatus.mockResolvedValue({ domains: [] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <WorkspaceDecisions workspace="mail" />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Turn on Receipts?")).toBeVisible();
+  expect(screen.queryByText("Turn on Newsletters?")).toBeNull();
+  view.unmount();
+  render(
+    <QueryClientProvider client={client}>
+      <WorkspaceDecisions workspace="mail" requestedMailRule="deferred" />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Turn on Newsletters?")).toBeVisible();
+  expect(screen.queryByText("Turn on Receipts?")).toBeNull();
+});

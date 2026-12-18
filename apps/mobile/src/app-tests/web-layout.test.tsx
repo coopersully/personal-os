@@ -94,7 +94,12 @@ vi.mock("@personal-os/web/renderer", () => ({
 }));
 vi.mock("@personal-os/web/expo-host", () => ({
   expoRendererTransport: () => ({ origin: "http://localhost", fetch: vi.fn() }),
-  ExpoWebHost: ({ workspace }: { workspace: ExpoWorkspace }) => {
+  DesktopStartupHold: ({ children }: PropsWithChildren) => (
+    <div data-testid="startup hold">{children}</div>
+  ),
+  ExpoWebHost: ({ workspace }: { workspace?: ExpoWorkspace }) => {
+    // Without a workspace the web host owns its own router: the Mac app's overlay windows.
+    if (!workspace) return <main>web overlay</main>;
     h.host = workspace;
     return (
       <>
@@ -287,7 +292,7 @@ it("with the shell on, opens every document in the Expo-native shell, Expo route
     "/today",
     "/login?next=%2Ftasks",
     "/?verifyEmail=x",
-    "/settings?page=security",
+    "/settings?page=desktop",
     "/",
     "/signup",
     "/setup",
@@ -315,13 +320,34 @@ it("normalizes a legacy entry before the shell decides", () => {
   );
 });
 
-it("opens the Mac app in the Expo shell when the flag is on", () => {
+it("opens the Mac app in the Expo shell behind the startup update gate", async () => {
   window.history.replaceState(null, "", "/tasks");
-  Object.assign(window, { __TAURI_INTERNALS__: {} });
+  Object.assign(window, { __TAURI_INTERNALS__: { invoke: vi.fn() } });
   try {
     render(<WebRootLayout nativeShell />);
-    expect(screen.getByRole("region", { name: "expo shell" })).toBeInTheDocument();
+    const hold = await screen.findByTestId("startup hold");
+    expect(within(hold).getByRole("region", { name: "expo shell" })).toBeInTheDocument();
   } finally {
     delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
   }
+});
+
+it("draws the Mac app's Quick access and ritual windows in the web host, outside the shell", async () => {
+  Object.assign(window, { __TAURI_INTERNALS__: { invoke: vi.fn() } });
+  try {
+    for (const entry of ["/index.html#pet", "/index.html#ritual"]) {
+      window.history.replaceState(null, "", entry);
+      const view = render(<WebRootLayout nativeShell />);
+      expect(await screen.findByText("web overlay")).toBeInTheDocument();
+      expect(screen.queryByRole("region", { name: "expo shell" })).toBeNull();
+      expect(screen.queryByTestId("startup hold")).toBeNull();
+      view.unmount();
+    }
+  } finally {
+    delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+  }
+  // A browser with the same fragment is an ordinary shell document.
+  window.history.replaceState(null, "", "/today#pet");
+  render(<WebRootLayout nativeShell />);
+  expect(screen.getByRole("region", { name: "expo shell" })).toBeInTheDocument();
 });

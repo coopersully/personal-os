@@ -128,7 +128,7 @@ it("offers Retry saving in the checklist after a failed save and recovers", asyn
   fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: "Floss" } });
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
   const retry = await screen.findByRole("button", { name: "Retry saving" });
-  expect(toast.error).toHaveBeenCalled();
+  await waitFor(() => expect(toast.error).toHaveBeenCalled());
   expect(screen.queryByRole("switch", { name: "Enable morning ritual" })).not.toBeInTheDocument();
   fireEvent.click(retry);
   await waitFor(() =>

@@ -1425,11 +1425,16 @@ for (const width of [390, 1100, 1440]) {
           ] as const) {
             await drag("Move agent chat", x, y);
             await expect(pane).toHaveAttribute("data-corner", corner);
-            const box = await pane.boundingBox();
-            expect(box?.x).toEqual(corner.endsWith("left") ? 80 : 700);
-            expect(box?.y).toEqual(
-              corner.startsWith("top") ? 16 : corner === "bottom-left" ? 358 : 302,
-            );
+            // The pane animates into its corner; measure where it settles, not a mid-snap frame.
+            await expect
+              .poll(async () => {
+                const box = await pane.boundingBox();
+                return [box?.x, box?.y];
+              })
+              .toEqual([
+                corner.endsWith("left") ? 80 : 700,
+                corner.startsWith("top") ? 16 : corner === "bottom-left" ? 358 : 302,
+              ]);
           }
           for (const name of ["Mail", "Finances", "Calendar", "Tasks"]) {
             await rail.getByRole("link", { name, exact: true }).click();
@@ -1440,9 +1445,9 @@ for (const width of [390, 1100, 1440]) {
             await expect(composer.locator("textarea")).toBeVisible();
             await expect(composer.locator('button[type="submit"]')).toBeVisible();
             await expect(tab).toBeVisible();
-            const send = await composer.locator('button[type="submit"]').boundingBox();
-            expect(send?.x).toBeGreaterThan(1010);
-            expect(send?.y).toBeGreaterThan(715);
+            const send = composer.locator('button[type="submit"]');
+            await expect.poll(async () => (await send.boundingBox())?.x ?? 0).toBeGreaterThan(1010);
+            await expect.poll(async () => (await send.boundingBox())?.y ?? 0).toBeGreaterThan(715);
           }
           await rail.getByRole("link", { name: /Today/ }).click();
           await expect(pane).toHaveCSS("bottom", "16px");

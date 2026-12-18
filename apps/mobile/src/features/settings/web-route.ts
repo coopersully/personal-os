@@ -1,0 +1,202 @@
+import {
+  parseDestination,
+  type SettingsSection,
+  settingsDestinationHref,
+} from "@personal-os/client-features/navigation";
+import { idSchema } from "@personal-os/domain";
+import type { SettingsDestinationId } from "./navigation";
+
+/**
+ * Settings in the browser (NOH-158, inventory package 20). Expo renders the canonical
+ * `/settings?page[&subpage][&review]` addresses with the iPhone Settings screens and keeps the
+ * address canonical: an Expo screen address with a canonical form (`/settings/profile`,
+ * `/settings/mail/rule?id=`) is an alias of it. Sections Expo has no screen for (setup and the
+ * desktop pages: wallpaper, desktop, pet, notifications) and review tokens other than a mail rule
+ * stay with the compatibility renderer, which also applies their host redirects.
+ */
+export type ExpoSettingsTarget =
+  | { screen: ExpoSettingsScreen }
+  | { screen: "completed-outcomes" }
+  | { screen: "ritual-editor"; kind: "morning" | "evening" }
+  | { screen: "mail-rule"; id: string }
+  /** A section the web page itself replaces with another, such as Appearance with Profile. */
+  | { screen: "redirect"; href: string };
+
+export type ExpoSettingsScreen =
+  | "profile"
+  | "connections"
+  | "agent-settings"
+  | "agent-connections"
+  | "security"
+  | "workspace-access"
+  | "invitations"
+  | "activity"
+  | "goals"
+  | "memory"
+  | "rituals"
+  | "ritual-history"
+  | "calendar"
+  | "tasks"
+  | "mail"
+  | "finances"
+  | "texting";
+
+/** The Expo screen for each canonical section; a missing section stays on the web host. */
+const sectionTargets: Readonly<Partial<Record<SettingsSection, ExpoSettingsTarget>>> = {
+  profile: { screen: "profile" },
+  connections: { screen: "connections" },
+  "agent-settings": { screen: "agent-settings" },
+  "agent-connections": { screen: "agent-connections" },
+  security: { screen: "security" },
+  // Signed-in devices are the first section of the Security screen, as on iPhone.
+  sessions: { screen: "security" },
+  "workspace-access": { screen: "workspace-access" },
+  invitations: { screen: "invitations" },
+  activity: { screen: "activity" },
+  goals: { screen: "goals" },
+  "completed-outcomes": { screen: "completed-outcomes" },
+  memory: { screen: "memory" },
+  rituals: { screen: "rituals" },
+  "ritual-morning": { screen: "ritual-editor", kind: "morning" },
+  "ritual-evening": { screen: "ritual-editor", kind: "evening" },
+  "ritual-history": { screen: "ritual-history" },
+  calendar: { screen: "calendar" },
+  tasks: { screen: "tasks" },
+  mail: { screen: "mail" },
+  finances: { screen: "finances" },
+  texting: { screen: "texting" },
+  // The web page has no Appearance page (nohmi follows the system theme) and opens Profile.
+  appearance: { screen: "redirect", href: "/settings?page=profile" },
+};
+
+/** The Settings destination a `/settings` query names, or undefined when it is not Settings. */
+function settingsDestination(search: string | URLSearchParams) {
+  const query = String(search).replace(/^\?/, "");
+  const parsed = parseDestination(query ? `/settings?${query}` : "/settings");
+  return parsed.status === "valid" && parsed.destination.family === "settings"
+    ? parsed.destination
+    : undefined;
+}
+
+/** The Expo screen for a `/settings` query, or undefined when the web host keeps it. */
+export function expoSettingsTarget(
+  search: string | URLSearchParams = "",
+): ExpoSettingsTarget | undefined {
+  const destination = settingsDestination(search);
+  if (!destination) return undefined;
+  const { section, review } = destination;
+  if (review === undefined) return sectionTargets[section];
+  const rule = section === "mail" && review.startsWith("mail-rule:") ? review.slice(10) : "";
+  return idSchema.safeParse(rule).success ? { screen: "mail-rule", id: rule } : undefined;
+}
+
+/** The Expo destination row a target belongs to, for the browser's Settings list. */
+export function settingsTargetOwner(target: ExpoSettingsTarget): SettingsDestinationId {
+  switch (target.screen) {
+    case "agent-settings":
+    case "agent-connections":
+    case "workspace-access":
+      return "agents";
+    case "invitations":
+      return "security";
+    case "completed-outcomes":
+      return "goals";
+    case "ritual-editor":
+    case "ritual-history":
+      return "rituals";
+    case "mail-rule":
+      return "mail";
+    case "redirect":
+      return "profile";
+    default:
+      return target.screen;
+  }
+}
+
+/**
+ * Expo Settings screen addresses with no canonical form (record editors and iPhone-only pages):
+ * Expo serves them with any query, like `/task-editor`. iPhone notification policies and
+ * Widgets & Siri have no browser screen and are not listed.
+ */
+export const settingsScreenPaths: ReadonlySet<string> = new Set([
+  "/settings/friends",
+  "/settings/friends/person",
+  "/settings/workspace-tour",
+  "/settings/guidance",
+  "/settings/agents/setup",
+  "/settings/agents/reviews",
+  "/settings/agents/policy",
+  "/settings/security/device",
+  "/settings/security/create-invitation",
+  "/settings/calendar/new",
+  "/settings/calendar/source",
+  "/settings/connections/account",
+  "/settings/finances/payroll",
+  "/settings/finances/profile",
+  "/settings/goals/edit",
+  "/settings/mail/rule-new",
+  // A ritual kind or mail rule the canonical form cannot name still opens its screen.
+  "/settings/rituals/edit",
+  "/settings/mail/rule",
+  // Retired iPhone pages that redirect to Settings.
+  "/settings/app",
+  "/settings/personal",
+  "/settings/workspaces",
+]);
+
+/** Expo screen addresses (no query) whose content is one canonical Settings section. */
+const pathSections: Readonly<Record<string, SettingsSection>> = {
+  "/memory": "memory",
+  "/settings/profile": "profile",
+  "/settings/connections": "connections",
+  "/settings/agents": "agent-settings",
+  "/settings/agents/connected": "agent-connections",
+  "/settings/agents/access": "workspace-access",
+  "/settings/security": "security",
+  "/settings/security/invitations": "invitations",
+  "/settings/activity": "activity",
+  "/settings/goals": "goals",
+  "/settings/rituals": "rituals",
+  "/settings/rituals/history": "ritual-history",
+  "/settings/calendar": "calendar",
+  "/settings/tasks": "tasks",
+  "/settings/mail": "mail",
+  "/settings/finances": "finances",
+  "/settings/texting": "texting",
+  // The iPhone notification policies have no browser screen; the web page decides per host.
+  "/settings/notifications": "notifications",
+};
+
+/**
+ * The canonical Settings address for an Expo screen address, or undefined. Only the keys a
+ * screen reads are accepted: `kind` on the ritual editor and `id` on a mail rule.
+ */
+export function expoSettingsAlias(
+  path: string,
+  search: string | URLSearchParams = "",
+): string | undefined {
+  const params = new URLSearchParams(search);
+  const one = (key: string) => (params.getAll(key).length === 1 ? params.get(key) : null);
+  if (path === "/settings/rituals/edit") {
+    const kind = params.size === 0 ? "morning" : params.size === 1 ? one("kind") : null;
+    return kind === "morning" || kind === "evening"
+      ? settingsDestinationHref({ family: "settings", section: `ritual-${kind}` })
+      : undefined;
+  }
+  if (path === "/settings/mail/rule") {
+    const id = params.size === 1 ? one("id") : null;
+    return id && idSchema.safeParse(id).success
+      ? settingsDestinationHref({ family: "settings", section: "mail", review: `mail-rule:${id}` })
+      : undefined;
+  }
+  const section = pathSections[path];
+  return section && params.size === 0
+    ? settingsDestinationHref({ family: "settings", section })
+    : undefined;
+}
+
+/** Whether Expo renders a Settings location (trailing slash already stripped). */
+export function isExpoSettingsRoute(path: string, search: string | URLSearchParams = ""): boolean {
+  if (path === "/settings") return expoSettingsTarget(search) !== undefined;
+  return settingsScreenPaths.has(path);
+}

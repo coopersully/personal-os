@@ -18,6 +18,7 @@ import {
 import { type WorkspaceWithPages, workspacePages } from "../../navigation/workspace-pages";
 import { radius, useTheme, workspaceColor, workspaces } from "../../theme";
 import { useAssistantBadge } from "../finances/conversation-unread";
+import { leaveConversation } from "../mail/composer-guard";
 import { useMailUpkeep } from "../mail/data";
 import { type DesktopAction, receiveDesktopActions } from "./desktop-host";
 import { leaveEditor } from "./leave-guard";
@@ -25,6 +26,8 @@ import {
   type MacWindowControls,
   macDestinations,
   macGlassBridge,
+  runMacCompose,
+  useMacComposeAvailable,
   useMacWindowCommands,
   useMacWindowControls,
 } from "./mac-window";
@@ -292,6 +295,9 @@ function useDesktopActions() {
   );
 }
 
+/** A window command leaves the open editor and any reply written in an open Mail conversation. */
+const leave = (proceed: () => void) => leaveEditor(() => leaveConversation(proceed));
+
 export function ShellFrame({ children }: PropsWithChildren) {
   const t = useTheme();
   const { width, height } = useWindowDimensions();
@@ -306,6 +312,7 @@ export function ShellFrame({ children }: PropsWithChildren) {
   const [railCollapsed, toggleRail] = usePersistedFlag(railCollapsedKey);
   const [sidebarCollapsed, toggleSidebar] = usePersistedFlag(sidebarCollapsedKey);
   const pane = useManagerPane();
+  const compose = useMacComposeAvailable();
   const chat = docked && !!pane && managerPaneApplies(path);
   const controls: MacWindowControls = {
     ready: true,
@@ -317,7 +324,7 @@ export function ShellFrame({ children }: PropsWithChildren) {
     chatOpen: chat && !pane?.hidden,
     automations: false,
     find: true,
-    compose: false,
+    compose,
   };
   const titleBar = useMacWindowControls(controls);
   const title = shellPageTitle(path, mac);
@@ -327,10 +334,11 @@ export function ShellFrame({ children }: PropsWithChildren) {
     else if (command === "sidebar" && controls.sidebar) toggleSidebar();
     else if (command === "chat" && controls.chat) pane?.toggle();
     else if (command === "find") return focusSearch();
+    else if (command === "compose") return runMacCompose();
     else if (Object.hasOwn(macCaptureRoutes, command))
-      leaveEditor(() => router.push(macCaptureRoutes[command] as Href));
+      leave(() => router.push(macCaptureRoutes[command] as Href));
     else if (Object.hasOwn(macDestinations, command))
-      leaveEditor(() => shellNavigate(macDestinations[command as keyof typeof macDestinations]));
+      leave(() => shellNavigate(macDestinations[command as keyof typeof macDestinations]));
     else return false;
     return true;
   });

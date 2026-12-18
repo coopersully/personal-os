@@ -123,6 +123,15 @@ const cases = [
     }),
   ],
   [
+    "Expo app, which the Mac app packages",
+    ["apps/mobile/src/features/shell/shell-frame.tsx"],
+    scope({
+      node: true,
+      desktop: true,
+      changed_packages: ["@personal-os/mobile"],
+    }),
+  ],
+  [
     "API app",
     ["apps/api/src/app.ts"],
     scope({

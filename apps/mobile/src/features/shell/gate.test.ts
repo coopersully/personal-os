@@ -107,7 +107,12 @@ describe("shellGate", () => {
     // A finished account may replay setup from Settings.
     expect(shellGate(signedIn(), at("/setup/?replay=1"))).toEqual({ kind: "setup", user: user() });
     expect(shellGate(signedIn(), at("/goals?tab=active#top"))).toEqual({ kind: "web" });
-    expect(shellGate(signedIn(), at("/settings?page=security"))).toEqual({ kind: "web" });
+    expect(shellGate(signedIn(), at("/settings?page=desktop"))).toEqual({ kind: "web" });
+    // Settings pages with an iPhone screen open in Expo (NOH-158).
+    expect(shellGate(signedIn(), at("/settings?page=security"))).toEqual({
+      kind: "app",
+      user: user(),
+    });
     expect(shellGate(signedIn(), at("/signup"))).toEqual({ kind: "redirect", href: "/today" });
     // A new account leaves registration for its target, then setup takes over.
     expect(shellGate(signedIn("not_started"), at("/signup?next=%2Ftasks"))).toEqual({

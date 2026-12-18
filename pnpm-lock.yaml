@@ -44,6 +44,9 @@ overrides:
 
 packageExtensionsChecksum: sha256-8qQAzxv/fubq0RUXUgLlYPi9QG2y9+SwL4xmQO1v/Rg=
 
+patchedDependencies:
+  sonner-native@0.28.0: cbebb427fbf372754ea49446ecca2e46020f8d3b9a29eb14d021dcde63b60b9e
+
 importers:
 
   .:
@@ -343,7 +346,7 @@ importers:
         version: 0.13.0(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
       sonner-native:
         specifier: ^0.28.0
-        version: 0.28.0(63663fdb072d64cc09632aada4313f53)
+        version: 0.28.0(patch_hash=cbebb427fbf372754ea49446ecca2e46020f8d3b9a29eb14d021dcde63b60b9e)(63663fdb072d64cc09632aada4313f53)
       tldts:
         specifier: 6.1.86
         version: 6.1.86
@@ -466,8 +469,8 @@ importers:
         specifier: ^6.0.0
         version: 6.0.0
       reicon-react:
-        specifier: ^1.2.7
-        version: 1.2.7(@types/react@19.3.3)(react@19.3.1)
+        specifier: 1.2.0
+        version: 1.2.0(@types/react@19.3.3)(react@19.3.1)
       remark-gfm:
         specifier: ^4.0.1
         version: 4.0.1
@@ -7594,8 +7597,8 @@ packages:
   rehype-sanitize@6.0.0:
     resolution: {integrity: sha512-CsnhKNsyI8Tub6L4sm5ZFsme4puGfc6pYylvXo1AeqaGbjOYyzNv3qZPwvs0oMJ39eryyeOdmxwUIo94IpEhqg==}
 
-  reicon-react@1.2.7:
-    resolution: {integrity: sha512-kQAKEUa0m731XJwR1BDWFHHVTdj308kkvy91+0ZFpXPmKJZZ98+cA1Kd/gPTnvofRv3iP2G04GWb6ID7I0tOmA==}
+  reicon-react@1.2.0:
+    resolution: {integrity: sha512-1+6kKPSJPnNHYcA9rEbUVMpzKSXJuJPVHEkIo6l6DQnhNnEEpBXBn/XgBqEFniokMyXy+sitLv7vVpQ/xsJ26Q==}
     peerDependencies:
       '@types/react': '*'
       react: '>=16.8.0'
@@ -16632,7 +16635,7 @@ snapshots:
       '@types/hast': 3.0.5
       hast-util-sanitize: 5.0.2
 
-  reicon-react@1.2.7(@types/react@19.3.3)(react@19.3.1):
+  reicon-react@1.2.0(@types/react@19.3.3)(react@19.3.1):
     dependencies:
       '@types/react': 19.3.3
       react: 19.3.1
@@ -17014,7 +17017,7 @@ snapshots:
     dependencies:
       atomic-sleep: 1.0.0
 
-  sonner-native@0.28.0(63663fdb072d64cc09632aada4313f53):
+  sonner-native@0.28.0(patch_hash=cbebb427fbf372754ea49446ecca2e46020f8d3b9a29eb14d021dcde63b60b9e)(63663fdb072d64cc09632aada4313f53):
     dependencies:
       react: 19.3.1
       react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1)

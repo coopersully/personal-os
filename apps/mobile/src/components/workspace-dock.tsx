@@ -179,7 +179,7 @@ export function Dock({
                 />
                 {badge && (
                   <View
-                    style={[styles.badge, { backgroundColor: workspaceColor(theme, owner) }]}
+                    style={[styles.badge, { backgroundColor: theme[owner] }]}
                     importantForAccessibility="no-hide-descendants"
                     accessibilityElementsHidden
                   >

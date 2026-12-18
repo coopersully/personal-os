@@ -77,7 +77,7 @@ describe("design tokens", () => {
 
   it("keeps the iPhone base values for spacing, radii and touch targets", () => {
     expect(spacing).toEqual({ xs: 4, sm: 8, md: 12, lg: 16, page: 20, xl: 24, xxl: 32 });
-    expect(radius).toEqual({ sm: 4, md: 6, control: 8, menu: 12, panel: 16 });
+    expect(radius).toEqual({ sm: 4, md: 6, control: 8, menu: 12, panel: 16, pill: 999 });
     expect(size).toEqual({ touchTarget: 44 });
   });
 

@@ -1,0 +1,107 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { PropsWithChildren } from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { platformSettingsScreens } from "./platform-screens";
+import { platformSettingsScreens as iosScreens } from "./platform-screens.ios";
+import { briefingAutomations, WidgetsSettingsScreen } from "./widgets";
+
+vi.mock("react", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/package.json`)("react");
+});
+const h = vi.hoisted(() => ({
+  shown: false,
+  saves: true,
+  set: vi.fn(),
+  error: vi.fn(),
+}));
+vi.mock("../widgets/today-widget-settings", () => ({
+  showTitlesOnLockScreen: () => h.shown,
+  setShowTitlesOnLockScreen: (value: boolean) => {
+    h.set(value);
+    return h.saves;
+  },
+}));
+vi.mock("sonner-native", () => ({ toast: { error: h.error } }));
+vi.mock("../../components/forms/section-content", () => ({
+  SectionNote: ({ children }: PropsWithChildren) => <p>{children}</p>,
+}));
+vi.mock("../tasks/ui", () => ({
+  FormBody: ({ children }: PropsWithChildren) => <main>{children}</main>,
+  Section: ({ title, children }: PropsWithChildren<{ title?: string }>) => (
+    <section>
+      <h2>{title}</h2>
+      {children}
+    </section>
+  ),
+  ToggleRow: ({
+    label,
+    detail,
+    value,
+    onChange,
+  }: {
+    label: string;
+    detail?: string;
+    value: boolean;
+    onChange: (value: boolean) => void;
+  }) => (
+    <label>
+      {label}
+      <input
+        type="checkbox"
+        role="switch"
+        aria-checked={value}
+        aria-label={label}
+        checked={value}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      <small>{detail}</small>
+    </label>
+  ),
+}));
+
+beforeEach(() => {
+  h.shown = false;
+  h.saves = true;
+  h.set.mockClear();
+  h.error.mockClear();
+});
+afterEach(cleanup);
+
+it("is an iPhone-only settings screen", () => {
+  expect(platformSettingsScreens).toEqual({});
+  expect(iosScreens).toEqual({ widgets: WidgetsSettingsScreen });
+});
+
+it("keeps titles off a locked phone by default and saves the opt-in silently", () => {
+  render(<WidgetsSettingsScreen />);
+  const toggle = screen.getByRole("switch", { name: "Show titles on lock screen" });
+  expect(toggle).not.toBeChecked();
+  fireEvent.click(toggle);
+  expect(h.set).toHaveBeenCalledWith(true);
+  expect(toggle).toBeChecked();
+  expect(h.error).not.toHaveBeenCalled();
+});
+
+it("reports a change that did not save with one Sonner error and no inline copy", () => {
+  h.saves = false;
+  render(<WidgetsSettingsScreen />);
+  const toggle = screen.getByRole("switch", { name: "Show titles on lock screen" });
+  fireEvent.click(toggle);
+  expect(toggle).not.toBeChecked();
+  expect(h.error).toHaveBeenCalledOnce();
+  expect(h.error).toHaveBeenCalledWith("Couldn’t change lock screen titles", {
+    description: "Open nohmi again after it finishes setting up widgets.",
+  });
+  expect(screen.queryByText(/Couldn’t change/)).toBeNull();
+});
+
+it("explains both briefing automations with the nohmi shortcut instead of faking them", () => {
+  render(<WidgetsSettingsScreen />);
+  for (const automation of briefingAutomations) {
+    expect(screen.getByRole("heading", { name: automation.title })).toBeInTheDocument();
+    expect(automation.steps).toContain("Play my nohmi briefing");
+  }
+  expect(screen.getByText(/What needs me today in nohmi\?/)).toBeInTheDocument();
+});

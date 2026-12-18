@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { requireNativeView } from "expo";
 import { useMemo, useState } from "react";
 import { Linking, type NativeSyntheticEvent, View, type ViewProps } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { radius, useTheme } from "../../theme";
 import { useMail } from "./data";
 import { mailDocument } from "./mail-document";
@@ -80,7 +80,7 @@ export function MailMessageBody({
             return;
           }
           void Linking.openURL(nativeEvent.url).catch(() =>
-            toast.error("Couldn’t open this link."),
+            actionToast("Couldn’t open this link.").error(),
           );
         }}
       />

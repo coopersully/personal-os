@@ -127,6 +127,13 @@ export const financeCapabilityManifest = [
     requiredScope: "finances:execute",
   },
   {
+    apiOperation: "getFinanceAgentSteps",
+    capability: "workflow.agent_steps",
+    mcpTool: "get_finance_agent_steps",
+    mode: "read",
+    requiredScope: "finances:read",
+  },
+  {
     apiOperation: "getFinanceConversationBatch",
     capability: "workflow.conversation_batch_delivery",
     mcpTool: "get_finance_conversation_batch",
@@ -446,6 +453,13 @@ export const financeCapabilityManifest = [
     apiOperation: "answerFinanceReview",
     capability: "inbox.answer",
     mcpTool: "answer_finance_review",
+    mode: "write",
+    requiredScope: "finances:write",
+  },
+  {
+    apiOperation: "undoFinanceReviewAnswer",
+    capability: "inbox.undo_answer",
+    mcpTool: "undo_finance_review_answer",
     mode: "write",
     requiredScope: "finances:write",
   },

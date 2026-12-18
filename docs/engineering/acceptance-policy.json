@@ -1,5 +1,5 @@
 {
-  "revision": 4,
+  "revision": 6,
   "standards": [
     "CS-01",
     "CS-02",
@@ -18,7 +18,8 @@
     "CS-15",
     "CS-16",
     "CS-17",
-    "CS-18"
+    "CS-18",
+    "CS-19"
   ],
-  "nonExceptionStandards": ["CS-05", "CS-06", "CS-09", "CS-10", "CS-11", "CS-14"]
+  "nonExceptionStandards": ["CS-05", "CS-06", "CS-09", "CS-10", "CS-11", "CS-14", "CS-19"]
 }

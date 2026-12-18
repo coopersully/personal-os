@@ -93,3 +93,22 @@ it("flushes the last edit on unmount and reports a failed flush without a dead r
   );
   expect(onSaved).not.toHaveBeenCalled();
 });
+
+it("saves an edit only once when it is committed again", async () => {
+  vi.mocked(beginPetAppearance).mockResolvedValue({
+    serverUrl: "https://example.test",
+    accountId: "a",
+    sessionId: "session",
+  });
+  vi.mocked(savePetAppearance).mockResolvedValue({} as never);
+  const saved = vi.fn();
+  const { result } = renderHook(() => usePetAppearance("https://example.test|a", saved));
+  act(() => {
+    result.current.commit();
+    result.current.change({ color: "#123456", scale: 1.5, revision: 1 });
+    result.current.commit();
+    result.current.commit();
+  });
+  await waitFor(() => expect(saved).toHaveBeenCalledWith({}, 1));
+  expect(savePetAppearance).toHaveBeenCalledOnce();
+});

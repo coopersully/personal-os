@@ -4,6 +4,8 @@ import {
   createMailObligationInputSchema,
   createMailStewardshipFeedbackInputSchema,
   idSchema,
+  listMailObligationsQuerySchema,
+  listMailQuestionsQuerySchema,
   mailMaintenanceRequestSchema,
   previewMailResponseBriefInputSchema,
   setMailDispositionInputSchema,
@@ -51,7 +53,12 @@ export function registerMailStewardshipRoutes({
   app.use("/v1/mail/feedback", requireMailAccess);
   app.use("/v1/mail/threads/*/disposition", requireWorkspaceExecutionRoute(db, "mail"));
   app.use("/v1/mail/threads/*/obligations", requireWorkspaceExecutionRoute(db, "mail"));
-  app.use("/v1/mail/obligations/*", requireWorkspaceExecutionRoute(db, "mail"));
+  // Hono's "/*" also matches the bare list path, so reading obligations stays read-only.
+  app.use("/v1/mail/obligations/*", (context, next) =>
+    context.req.method === "GET"
+      ? next()
+      : requireWorkspaceExecutionRoute(db, "mail")(context, next),
+  );
   app.use("/v1/mail/questions/*", (context, next) =>
     context.req.method === "GET"
       ? next()
@@ -145,6 +152,22 @@ export function registerMailStewardshipRoutes({
         mutationContext(context),
       ),
     }),
+  );
+  app.get("/v1/mail/questions", async (context) =>
+    context.json(
+      await stewardship.listQuestions(
+        context.get("principal").userId,
+        listMailQuestionsQuerySchema.parse(context.req.query()),
+      ),
+    ),
+  );
+  app.get("/v1/mail/obligations", async (context) =>
+    context.json(
+      await stewardship.listObligations(
+        context.get("principal").userId,
+        listMailObligationsQuerySchema.parse(context.req.query()),
+      ),
+    ),
   );
   app.get("/v1/mail/questions/:id", async (context) =>
     context.json({

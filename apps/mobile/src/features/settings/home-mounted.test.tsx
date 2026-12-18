@@ -74,7 +74,6 @@ vi.mock("./profile", () => ({ ProfileSettingsScreen: () => <p>Profile content</p
 vi.mock("./security", () => ({ SecuritySettingsScreen: () => <p>Security content</p> }));
 vi.mock("../sharing/friends", () => ({ FriendsSettingsScreen: () => <p>Friends content</p> }));
 vi.mock("./activity", () => ({ ActivitySettingsScreen: () => <p>Activity content</p> }));
-vi.mock("./appearance", () => ({ AppearanceSettingsScreen: () => <p>Appearance content</p> }));
 vi.mock("./about", () => ({ AboutSettingsScreen: () => <p>About content</p> }));
 vi.mock("../goals/settings", () => ({ GoalsSettingsScreen: () => <p>Goals content</p> }));
 vi.mock("../rituals/settings", () => ({ RitualsSettingsScreen: () => <p>Rituals content</p> }));
@@ -85,6 +84,10 @@ vi.mock("./notifications", () => ({
   NotificationsSettingsScreen: () => <p>Notifications content</p>,
 }));
 vi.mock("./texting", () => ({ TextingSettingsScreen: () => <p>Texting content</p> }));
+// The iPhone registry, so every destination is mounted here.
+vi.mock("./platform-screens", () => ({
+  platformSettingsScreens: { widgets: () => <p>Widgets content</p> },
+}));
 vi.mock("./workspaces", () => ({
   TaskSettingsScreen: () => <p>Tasks content</p>,
   MailSettingsScreen: () => <p>Mail content</p>,
@@ -115,6 +118,29 @@ it("opens every registered destination from the grouped root without a Settings 
   expect(screen.queryByRole("tablist")).toBeNull();
   expect(screen.queryByRole("button", { name: "About" })).toBeNull();
   expect(screen.getByText("nohmi 2.4.1 · Build 81")).toBeTruthy();
+});
+
+it("labels the build from the bundle's config, or as a development build", async () => {
+  const { default: constants } = (await import("expo-constants")) as unknown as {
+    default: Record<string, unknown>;
+  };
+  const installed = { ...constants };
+  try {
+    Object.assign(constants, {
+      nativeAppVersion: null,
+      nativeBuildVersion: null,
+      expoConfig: { version: "2.5.0", ios: { buildNumber: "90" } },
+    });
+    const view = render(<SettingsHome />);
+    expect(screen.getByText("nohmi 2.5.0 · Build 90")).toBeTruthy();
+    view.unmount();
+    constants.expoConfig = undefined;
+    render(<SettingsHome />);
+    expect(screen.getByText("nohmi Development · Build Development")).toBeTruthy();
+  } finally {
+    for (const key of Object.keys(constants)) delete constants[key];
+    Object.assign(constants, installed);
+  }
 });
 
 it("filters mounted rows by field keywords, reports no results, and restores the root without navigation", () => {

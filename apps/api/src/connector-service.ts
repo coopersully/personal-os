@@ -2386,6 +2386,9 @@ export function createConnectorService({
   ): Promise<{ changed: number; credentials: GoogleCredentials | null }> {
     const provider = mailProviderOf(account.provider);
     const mailboxIds = value.mailboxes.map((mailbox) => mailbox.id);
+    // Threads removed because a mailbox was rebuilt are a real change even when the provider
+    // reports no thread changes, so they keep the sync's activity entry.
+    let revisionDeletedThreads = 0;
     const sourceProjectionApplied = await db.transaction(async (transaction) => {
       const activeAccount = (
         await transaction
@@ -2426,7 +2429,7 @@ export function createConnectorService({
             reconciledAt: now(),
             requestId,
           });
-          await transaction
+          const removed = await transaction
             .update(mailThreads)
             .set({ deletedAt: now(), updatedAt: now() })
             .where(
@@ -2435,7 +2438,9 @@ export function createConnectorService({
                 isNull(mailThreads.deletedAt),
                 sql<boolean>`${mailThreads.remoteMailboxIds} @> ${JSON.stringify([mailbox.id])}::jsonb`,
               ),
-            );
+            )
+            .returning({ id: mailThreads.id });
+          revisionDeletedThreads += removed.length;
         }
         await transaction
           .insert(mailboxes)
@@ -2694,6 +2699,14 @@ export function createConnectorService({
           userId: account.userId,
         });
       }
+      // A sync that brought no thread changes is routine and stays out of the activity log;
+      // connector health and the account's sync timestamps still record that it ran.
+      if (
+        value.threads.length === 0 &&
+        value.deletedThreadIds.length === 0 &&
+        revisionDeletedThreads === 0
+      )
+        return;
       await transaction.insert(auditEvents).values(
         auditValues({
           action: "mail.synced",

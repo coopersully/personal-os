@@ -59,8 +59,8 @@ contracts, authorization, policy levels, connector capability/freshness, synchro
 deployment, recovery, or established engineering patterns change.
 
 Durable knowledge is information a future contributor needs to avoid guessing. Keep transient
-progress in the live Nohmi Linear Project with GitHub PR evidence; keep commands and operational
-contracts in current docs; keep implementation detail in code and tests.
+progress in the Markdown checklist with GitHub PR evidence. Sync to Linear only on request.
+Keep commands and operational contracts in current docs and implementation details in code and tests.
 
 Do not promote `docs/product/master-plan.md` intent to shipped truth without checking the
 implementation log and code. When docs disagree, identify the conflict, resolve it from current code

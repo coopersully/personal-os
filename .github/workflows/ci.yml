@@ -1,6 +1,11 @@
 name: CI
 
 on:
+  # Daily full regression on main. Every push to main already runs the merge-lane
+  # acceptance, so four scheduled full runs a day mostly held runners that pull
+  # requests were waiting for.
+  schedule:
+    - cron: "23 9 * * *"
   pull_request:
     types: [opened, ready_for_review, reopened, synchronize]
   push:
@@ -10,11 +15,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
+    permissions:
+      contents: read
+      actions: read
     name: Classify changes
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -35,6 +43,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - name: Check prior production and regression results
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ github.event.before }}
+        run: node .github/scripts/production-scope.mjs
       - id: scope
         name: Classify affected validation scopes
         env:
@@ -44,9 +58,15 @@ jobs:
           # A draft runs the fast lane: the classifier omits the browser and desktop
           # matrices from required_jobs and the aggregate below reports nothing.
           CI_DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true }}
+          # A ready pull request takes the merge lane: browser and desktop acceptance run on
+          # the push to main, whose Source verification gates production deployment.
+          CI_PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
+          if [[ "$EVENT_NAME" == schedule || "${REQUIRE_FULL:-}" == true ]]; then
+            export CI_FULL=true
+          fi
           scope_json="$RUNNER_TEMP/ci-scope.json"
           scope_args=(--base "$BASE_SHA" --head "$HEAD_SHA")
           if [[ "$EVENT_NAME" == "push" ]]; then
@@ -85,6 +105,10 @@ jobs:
         if: steps.scope.outputs.lane == 'fast'
         run: |
           echo "::notice title=Draft fast lane::Browser and desktop acceptance are deferred and Source verification is not reported. Mark the pull request ready for review, or add the ci:full label and push, to run complete verification."
+      - name: Explain the merge lane
+        if: steps.scope.outputs.lane == 'merge'
+        run: |
+          echo "::notice title=Merge lane::Browser and desktop acceptance run after merge, on main, before production deployment. Add the ci:full label and push to run them on this pull request."
 
   repository:
     name: Repository contracts
@@ -123,11 +147,45 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
 
+  focused:
+    name: Feature tests and types
+    needs: changes
+    if: ${{ contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'focused') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          cache: pnpm
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - name: Check affected packages and feature suites
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node .github/scripts/verify-feature.mjs
+      - name: Build and smoke test the merged revision before deployment
+        if: github.event_name == 'push'
+        run: |
+          pnpm --filter @personal-os/api build
+          pnpm exec vitest run apps/api/src/app.integration.test.ts -t 'serves health' --reporter=json --outputFile="$RUNNER_TEMP/health.json"
+          jq -e '.numPassedTests > 0' "$RUNNER_TEMP/health.json"
+          pnpm build:web-release --target e2e --output "$RUNNER_TEMP/web-release" --max-workers 2
+          node deploy/check-static-output.mjs "$RUNNER_TEMP/web-release"
+
   # Node quality is the canonical result for types, tests, coverage and builds. The
-  # two jobs below are its inputs: it needs both, so their failure, cancellation or
+  # three jobs below are its inputs: it needs all of them, so their failure, cancellation or
   # absence skips it and fails the required gate.
   tests:
-    name: Node tests (${{ matrix.shard }}/6)
+    name: Node tests (${{ matrix.shard }}/8)
     needs: changes
     if: ${{ contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'quality') }}
     runs-on: ubuntu-latest
@@ -135,7 +193,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -155,7 +213,7 @@ jobs:
       - id: node
         env:
           NOHMI_COVERAGE_SHARD_DIR: ${{ runner.temp }}/coverage-shards/${{ matrix.shard }}
-        run: pnpm test:coverage:shard --shard=${{ matrix.shard }}/6
+        run: pnpm test:coverage:shard --shard=${{ matrix.shard }}/8
         timeout-minutes: 15
       - name: Retain raw shard coverage for the merge
         uses: actions/upload-artifact@v7
@@ -164,6 +222,38 @@ jobs:
           path: ${{ runner.temp }}/coverage-shards/${{ matrix.shard }}/
           if-no-files-found: error
           retention-days: 1
+
+  # Type checking and the build run side by side so neither waits for the other.
+  types:
+    name: Node types
+    needs: changes
+    if: ${{ contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'quality') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          cache: pnpm
+          node-version: 22
+      - name: Reuse Turbo results for unchanged packages
+        uses: actions/cache@v6
+        with:
+          path: .turbo/cache
+          key: turbo-types-${{ github.sha }}
+          restore-keys: turbo-types-
+      - id: install
+        run: pnpm install --frozen-lockfile
+      - id: typecheck
+        run: pnpm typecheck
+        timeout-minutes: 5
+        env:
+          # The integration and API type checks already need about 2.3 and 2.9 GB, above the
+          # runner's default ~2 GB heap (NOH-247). Cutting that type load is the lasting fix.
+          NODE_OPTIONS: --max-old-space-size=4096
 
   build:
     name: Node build
@@ -180,17 +270,16 @@ jobs:
         with:
           cache: pnpm
           node-version: 22
+      - name: Reuse Turbo results for unchanged packages
+        uses: actions/cache@v6
+        with:
+          path: .turbo/cache
+          key: turbo-build-${{ github.sha }}
+          restore-keys: turbo-build-
       - id: install
         run: pnpm install --frozen-lockfile
       - id: audit
         run: pnpm audit --prod
-      - id: typecheck
-        run: pnpm typecheck
-        timeout-minutes: 5
-        env:
-          # The integration and API type checks already need about 2.3 and 2.9 GB, above the
-          # runner's default ~2 GB heap (NOH-247). Cutting that type load is the lasting fix.
-          NODE_OPTIONS: --max-old-space-size=4096
       - id: build
         run: pnpm build
         timeout-minutes: 10
@@ -200,7 +289,7 @@ jobs:
 
   quality:
     name: Node quality
-    needs: [changes, tests, build]
+    needs: [changes, tests, types, build]
     if: ${{ contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'quality') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -244,9 +333,9 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           INSTALL_OUTCOME: ${{ steps.install.outcome }}
-          # This job runs only after Node build succeeded as a whole.
+          # This job runs only after Node types and Node build succeeded as a whole.
           AUDIT_OUTCOME: ${{ needs.build.result }}
-          TYPECHECK_OUTCOME: ${{ needs.build.result }}
+          TYPECHECK_OUTCOME: ${{ needs.types.result }}
           COVERAGE_OUTCOME: ${{ steps.node.outcome }}
           BUILD_OUTCOME: ${{ needs.build.result }}
         run: node .github/scripts/collect-node-coverage.mjs collect "$RUNNER_TEMP/node-coverage"
@@ -516,11 +605,15 @@ jobs:
           retention-days: 3
 
   required:
+    permissions:
+      contents: read
+      actions: read
     name: Source verification
     needs:
       - changes
       - repository
       - lint-and-format
+      - focused
       - quality
       - browser
       - desktop
@@ -531,6 +624,12 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+      - name: Recheck regression status before a scoped deployment
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.full != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ github.event.before }}
+        run: node .github/scripts/production-scope.mjs --final
       - name: Verify required CI results
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
@@ -544,12 +643,13 @@ jobs:
             Object.entries(needs).map(([name, job]) => [name, job.result]),
           );
           const scope = needs.changes?.outputs?.scope_json ?? "{}";
+          const lane = needs.changes?.outputs?.lane ?? "";
           appendFileSync(
             process.env.GITHUB_STEP_SUMMARY,
             [
               "## Required CI result",
               "",
-              "### Scope",
+              `### Scope (${lane} lane)`,
               "```json",
               scope,
               "```",
@@ -561,7 +661,7 @@ jobs:
               "",
             ].join("\n"),
           );
-          if (!requiredGate(results, JSON.parse(scope))) {
+          if (!requiredGate(results, JSON.parse(scope), lane)) {
             console.error("One or more required CI dependencies are missing or did not satisfy the selected scope.", results);
             process.exit(1);
           }

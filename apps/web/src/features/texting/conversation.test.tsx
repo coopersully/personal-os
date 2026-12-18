@@ -4,10 +4,11 @@ import { ApiClientError } from "@personal-os/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { ComposerReviews } from "@/features/agent-chat/composer";
 import { tagDecision } from "@/features/mail/decision-chat";
 import { renderWithFeedback as render } from "@/test-utils/feedback";
 import { TextingAgentSettings } from "./agent-settings.js";
-import { TextConversation } from "./conversation.js";
+import { LiveConversation, TextConversation } from "./conversation.js";
 import { TextingRunRecovery } from "./run-recovery.js";
 
 const mocks = vi.hoisted(() => ({
@@ -545,5 +546,127 @@ it("sends a Mail revision request with the exact tagged thread and revision in t
       id: expect.any(String),
       text: "Mail decision: Confirm the workshop [mail-decision:workshop@7]\n\nSuggest a later time.",
     }),
+  );
+});
+
+it("only discloses active texting details when the reader opens chat information", async () => {
+  mocks.getTextConversation.mockResolvedValue({
+    connection: {
+      state: "active",
+      senderPhoneNumber: "+18885550100",
+      maskedPhoneNumber: "•••0123",
+    },
+    messages: [message("active", "inbound", "Hello")],
+    hasEarlierMessages: false,
+  });
+  mount(<TextConversation userId="one" timeZone="UTC" />);
+  await screen.findByText("Hello");
+  expect(screen.queryByText(/Text \+1888/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Chat information" }));
+  expect(await screen.findByText("Text +18885550100 from •••0123.")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Agent settings" })).toHaveAttribute(
+    "href",
+    "/settings?page=security&subpage=workspace-access",
+  );
+  expect(screen.getByRole("link", { name: "Texting documentation" })).toHaveAttribute(
+    "rel",
+    "noreferrer",
+  );
+});
+
+it("retains the decision dock without exposing Messages before routine setup", async () => {
+  mocks.getTextingAgentStatus.mockResolvedValue({ ...status, chatReady: false, verifiedAt: null });
+  mount(
+    <ComposerReviews.Provider value={<button type="button">Calendar decisions</button>}>
+      <LiveConversation userId="one" timeZone="UTC" embedded />
+    </ComposerReviews.Provider>,
+  );
+  expect(await screen.findByRole("region", { name: "Messages locked" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Calendar decisions" })).toBeEnabled();
+  expect(screen.getByRole("textbox", { name: "Reply to your agent" })).toBeDisabled();
+  expect(mocks.getTextConversation).not.toHaveBeenCalled();
+});
+
+it("replaces only generic system finance reminders with the embedded decision dock", async () => {
+  const notice =
+    "nohmi: Review needed: Finance item. Review: https://example.test/finances?review=open";
+  const system = { ...message("system", "outbound", notice), senderKind: "system" };
+  mocks.getTextConversation.mockResolvedValue({
+    connection: { state: "disconnected" },
+    messages: [
+      system,
+      { ...system, id: "duplicate" },
+      { ...system, id: "detail", text: "Review the proposed split" },
+      { ...system, id: "parent" },
+      { ...message("reply", "inbound", "Which one?"), replyToMessageIds: ["parent"] },
+      message("user", "inbound", notice),
+    ],
+  });
+  const view = mount(
+    <ComposerReviews.Provider value={<span>Decision dock</span>}>
+      <LiveConversation embedded userId="one" timeZone="UTC" />
+    </ComposerReviews.Provider>,
+  );
+  expect(await screen.findByText("Review the proposed split")).toBeVisible();
+  expect(screen.getAllByText(notice)).toHaveLength(2);
+  expect(document.getElementById("message-parent")).toBeInTheDocument();
+  expect(document.getElementById("message-user")).toBeInTheDocument();
+  view.unmount();
+  mount(<TextConversation userId="one" timeZone="UTC" />);
+  await screen.findByText("Review the proposed split");
+  expect(screen.getAllByText(notice)).toHaveLength(4);
+});
+
+it("filters a workspace's pending work and counts several waiting messages while thinking", async () => {
+  mocks.getTextConversation.mockResolvedValue({ messages: [], hasEarlierMessages: false });
+  mocks.getTextingAgentStatus.mockResolvedValue({
+    ...status,
+    pendingCount: 2,
+    nextCheckAt: "2099-01-01T00:00:00Z",
+    runs: [
+      {
+        ...run("work", "blocked", "host_rejected", "2026-11-05T12:00:00Z"),
+        state: "running",
+        work: [
+          { key: "t", domain: "tasks", state: "pending", references: [], note: "Plan sprint" },
+          { key: "f", domain: "finances", state: "pending", references: [], note: "Budget" },
+        ],
+      },
+      {
+        ...run("memory", "blocked", "host_rejected", "2026-11-04T12:00:00Z"),
+        work: [
+          { key: "k", domain: "knowledge", state: "pending", references: [], note: "Remember" },
+        ],
+      },
+    ],
+  });
+  mount(<LiveConversation userId="one" timeZone="UTC" workspace="tasks" />);
+  expect(await screen.findByText("2 messages waiting for your agent.")).toBeVisible();
+  expect(screen.getByText("Agent is thinking…")).toBeVisible();
+  expect(screen.queryByText(/Next check/)).toBeNull();
+  fireEvent.click(screen.getByText("Agent runs", { selector: "summary" }));
+  const lists = screen.getAllByRole("list", { name: "Pending work" });
+  expect(lists).toHaveLength(1);
+  expect(lists[0]).toHaveTextContent("Plan sprint");
+  expect(lists[0]).not.toHaveTextContent("Budget");
+});
+
+it("shows knowledge work without a workspace link across all messages", async () => {
+  mocks.getTextConversation.mockResolvedValue({ messages: [], hasEarlierMessages: false });
+  mocks.getTextingAgentStatus.mockResolvedValue({
+    ...status,
+    runs: [
+      {
+        ...run("memory", "blocked", "host_rejected", "2026-11-04T12:00:00Z"),
+        work: [
+          { key: "k", domain: "knowledge", state: "pending", references: [], note: "Remember" },
+        ],
+      },
+    ],
+  });
+  mount(<TextConversation userId="one" timeZone="UTC" />);
+  fireEvent.click(await screen.findByText("Agent runs", { selector: "summary" }));
+  expect(screen.getByRole("list", { name: "Pending work" })).toHaveTextContent(
+    "knowledge: Remember",
   );
 });

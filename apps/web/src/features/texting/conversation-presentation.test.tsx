@@ -97,7 +97,7 @@ it("names missing agent permissions without implying that messages are unlocked"
   );
 });
 
-it("preserves empty-body and unsettled delivery evidence without fabricating an absent reply parent", () => {
+it("omits empty messages and their status without fabricating an absent reply parent", () => {
   const message: TextMessage = {
     id: "pending",
     text: "",
@@ -141,13 +141,52 @@ it("preserves empty-body and unsettled delivery evidence without fabricating an 
       timeZone="UTC"
     />,
   );
-  const bubble = screen.getByText("Yes please").parentElement!;
+  const bubble = screen.getByText("Yes please").closest(".chat-bubble");
   expect(screen.getByText("Turn on newsletters?")).toBeVisible();
   expect(bubble).not.toHaveTextContent("Turn on newsletters?");
-  expect(screen.getByText("Message without text")).toBeVisible();
-  expect(screen.getByText("queued")).toBeVisible();
+  expect(screen.queryByText("Message without text")).toBeNull();
+  expect(screen.queryByText("queued")).toBeNull();
   expect(screen.getByText("Delivered")).toBeVisible();
   expect(screen.queryByRole("link", { name: /Reply to/ })).not.toBeInTheDocument();
   expect(screen.getByText("November 5, 2026")).toBeVisible();
   expect(screen.getByText("November 6, 2026")).toBeVisible();
+});
+
+it("links an empty live workspace to all messages and labels raw delivery states", () => {
+  const view = mount(<ConversationView messages={[]} workspace="mail" timeZone="UTC" />);
+  expect(screen.getByRole("link", { name: "View all messages" })).toHaveAttribute(
+    "href",
+    "/messages",
+  );
+  view.unmount();
+  mount(
+    <ConversationView
+      workspace="tasks"
+      timeZone="UTC"
+      messages={[
+        {
+          id: "failed",
+          direction: "outbound",
+          senderKind: "agent",
+          text: "Could not reach you",
+          status: "failed",
+          occurredAt: "2026-11-30T10:00:00Z",
+          workspaces: ["tasks", "calendar"],
+        } as TextMessage,
+        {
+          id: "plain",
+          direction: "outbound",
+          senderKind: "agent",
+          text: "No workspace note",
+          status: "unknown",
+          occurredAt: "2026-11-30T10:05:00Z",
+        } as TextMessage,
+      ]}
+    />,
+  );
+  expect(screen.getByText("failed")).toBeVisible();
+  expect(screen.getByText("Delivery unconfirmed")).toBeVisible();
+  const full = screen.getAllByRole("link", { name: "Full conversation" });
+  expect(full).toHaveLength(1);
+  expect(full[0]).toHaveAttribute("href", "/messages#message-failed");
 });

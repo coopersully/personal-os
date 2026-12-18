@@ -7,7 +7,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Platform, Pressable, Share, Text, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { SectionNote } from "../../components/forms/section-content";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
 import { spacing, useTheme, workspaceColor } from "../../theme";
@@ -196,14 +196,14 @@ async function deliverLink(url: string, name: string) {
   if (Platform.OS === "web") {
     try {
       await globalThis.navigator?.clipboard?.writeText(url);
-      toast.success("Invite link copied");
+      actionToast("Invite link copied").success();
     } catch {
-      toast.error("Couldn’t copy the link. Select it from the address bar instead.");
+      actionToast("Couldn’t copy the link. Select it from the address bar instead.").error();
     }
     return;
   }
   await Share.share({ message: `Join ${name} on nohmi: ${url}`, url }).catch(() =>
-    toast.error("Couldn’t open the share sheet."),
+    actionToast("Couldn’t open the share sheet.").error(),
   );
 }
 

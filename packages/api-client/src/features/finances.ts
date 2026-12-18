@@ -3,6 +3,7 @@ import type {
   AddFinanceSetupBillResult,
   AnswerFinanceMailAccountInput,
   AnswerFinanceReviewInput,
+  ApplyFinanceAccountRepairInput,
   ApplyFinanceCategorizationsInput,
   ApproveFinanceBudgetInput,
   AttentionItem,
@@ -29,8 +30,10 @@ import type {
   FinanceAccountDuplicatePreview,
   FinanceAccountList,
   FinanceAccountQuery,
+  FinanceAccountRepair,
   FinanceActionOutcome,
   FinanceActionReview,
+  FinanceAgentSteps,
   FinanceAlert,
   FinanceAnswer,
   FinanceBalanceBasis,
@@ -62,7 +65,9 @@ import type {
   FinanceCategorizationProposalPage,
   FinanceCategory,
   FinanceConfiguration,
+  FinanceConnectionHealth,
   FinanceContextualQuestionResult,
+  FinanceCreationIntent,
   FinanceCsvImportInput,
   FinanceDomainOutcome,
   FinanceExport,
@@ -75,12 +80,14 @@ import type {
   FinanceLedgerChallenge,
   FinanceLedgerChallengePage,
   FinanceLedgerHealth,
+  FinanceLeftoverAccounts,
   FinanceMailAccountFind,
   FinanceMailAccounts,
   FinanceMaintenanceHistoryQuery,
   FinanceMaintenanceInput,
   FinanceMaintenancePayload,
   FinanceMerchant,
+  FinanceMissingSourceFacts,
   FinanceOccurrenceMatchEvent,
   FinanceOnboardingCompleteInput,
   FinanceOnboardingSaveInput,
@@ -101,12 +108,15 @@ import type {
   FinanceRecurringSchedule,
   FinanceReimbursement,
   FinanceReimbursementQuestionAnswer,
+  FinanceReviewAnswerUndo,
   FinanceReviewCase,
   FinanceReviewDecisionInput,
   FinanceReviewHistoryItem,
   FinanceReviewHistoryPage,
   FinanceReviewHistoryQuery,
+  FinanceReviewManifestPage,
   FinanceRule,
+  FinanceRulePreview,
   FinanceScenarioInput,
   FinanceScenarioResult,
   FinanceSetupDraft,
@@ -117,11 +127,15 @@ import type {
   FinanceSpendingQuery,
   FinanceSpendingReferenceFilter,
   FinanceSpendingReferencePage,
+  FinanceStaleBalances,
+  FinanceStatementAction,
+  FinanceStatementResult,
   FinanceStatus,
   FinanceToolResult,
   FinanceTransaction,
   FinanceTransactionQuery,
   FinanceTransactionRelationship,
+  FinanceUpkeepExplanation,
   FinanceWealthSummary,
   LinkFinanceTransactionsInput,
   MaintenanceScope,
@@ -132,8 +146,10 @@ import type {
   MergeFinanceMerchantsInput,
   PrepareFinanceBudgetBaselineQualificationInput,
   PreviewFinanceBudgetPolicyInput,
+  PreviewFinanceRuleInput,
   ReconcileFinanceReimbursementInput,
   RemoveFinanceTransactionInput,
+  RequestFinanceAccountRepairInput,
   ResolveFinanceAccountDuplicateInput,
   ResolveFinanceAlertInput,
   ReviseFinanceBudgetInput,
@@ -144,7 +160,9 @@ import type {
   SplitFinanceTransactionInput,
   StartFinanceAccountConnectionInput,
   SubmitFinanceLedgerChallengeInput,
+  UndoFinanceReviewAnswerInput,
   UpdateFinanceAccountInput,
+  UpdateFinanceAgentStepsInput,
   UpdateFinanceBudgetBucketInput,
   UpdateFinanceIncomeStreamInput,
   UpdateFinanceMerchantInput,
@@ -161,20 +179,26 @@ import {
   answerFinanceMailAccountResultSchema,
   confirmFinanceSetupDraftInputSchema,
   confirmFinanceSetupDraftResultSchema,
+  type FinancePlaidLink,
   type FinanceProviderSourceAdmissionInput,
   type FinanceProviderTransactionEvidenceInput,
+  type FinanceSetupBudgetIntent,
   financeBudgetBaselineQualificationReadSchema,
   financeBudgetBaselineReviewSchema,
+  financeCreationReceiptSchema,
   financeGlanceResponseSchema,
   financeLedgerChallengePageSchema,
   financeLedgerChallengeSchema,
   financeMailAccountsSchema,
   financeOnboardingSnapshotSchema,
   financePeriodReviewSchema,
+  financePlaidLinkSchema,
   financeProviderSourceAdmissionInputSchema,
   financeProviderSourceAdmissionResultSchema,
   financeProviderTransactionEvidenceInputSchema,
   financeProviderTransactionEvidenceSchema,
+  financeSetupBudgetIntentSchema,
+  financeSetupBudgetRecoverySchema,
   financeSetupDraftResponseSchema,
   financeSpendingDashboardSchema,
   financeSpendingReferencePageSchema,
@@ -191,6 +215,20 @@ function actionResult<T, Key extends string>(
   legacyKey: Key,
 ): FinanceActionOutcome<T> | T {
   return "status" in response ? response : response[legacyKey];
+}
+
+function pageQuery(
+  input: { limit?: number; offset?: number },
+  id?: string,
+  status?: "all" | "pending",
+) {
+  const query = new URLSearchParams({
+    limit: String(input.limit ?? 50),
+    offset: String(input.offset ?? 0),
+  });
+  if (id !== undefined) query.set("id", id);
+  if (status !== undefined) query.set("status", status);
+  return query.toString();
 }
 
 /** Typed Finance operations sharing the authenticated client transport. */
@@ -409,6 +447,14 @@ export function createFinanceApi(request: FinanceRequest) {
         }),
       );
     },
+    async manageFinanceStatementCoverage(
+      input: FinanceStatementAction,
+    ): Promise<FinanceStatementResult> {
+      return request("/v1/finances/spending/statements", {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    },
     async getFinanceSpending(query: FinanceSpendingQuery): Promise<FinanceSpendingDashboard> {
       const search = new URLSearchParams({
         from: query.scope.from,
@@ -449,6 +495,13 @@ export function createFinanceApi(request: FinanceRequest) {
         `/v1/finances/transactions/${encodeURIComponent(transactionId)}/contextual-question`,
         { method: "POST", body: JSON.stringify(input) },
       );
+    },
+    getFinanceAgentSteps(): Promise<FinanceAgentSteps> {
+      return request("/v1/finances/agent-steps");
+    },
+    /** Human-only: agents read the steps but can never change them. */
+    updateFinanceAgentSteps(input: UpdateFinanceAgentStepsInput): Promise<FinanceAgentSteps> {
+      return request("/v1/finances/agent-steps", { method: "PUT", body: JSON.stringify(input) });
     },
     getFinanceContextualQuestion(id: string): Promise<FinanceContextualQuestionResult> {
       return request(`/v1/finances/contextual-questions/${encodeURIComponent(id)}`);
@@ -603,6 +656,14 @@ export function createFinanceApi(request: FinanceRequest) {
         method: "POST",
       });
       return actionResult(response, "results");
+    },
+    async recoverFinanceCreation(input: FinanceCreationIntent) {
+      return financeCreationReceiptSchema.parse(
+        await request("/v1/finances/creations/recover", {
+          body: JSON.stringify(input),
+          method: "POST",
+        }),
+      );
     },
     async createFinanceAccount(input: CreateFinanceAccountInput): Promise<FinanceAccount> {
       const response = await request<{ account: FinanceAccount }>("/v1/finances/accounts", {
@@ -805,6 +866,14 @@ export function createFinanceApi(request: FinanceRequest) {
         method: "PATCH",
       });
     },
+    async recoverFinanceSetupBudget(intent: FinanceSetupBudgetIntent) {
+      return financeSetupBudgetRecoverySchema.parse(
+        await request("/v1/finances/setup/budget/recover", {
+          method: "POST",
+          body: JSON.stringify(financeSetupBudgetIntentSchema.parse(intent)),
+        }),
+      );
+    },
     async getFinanceBudget(planId?: string): Promise<FinanceBudgetReadResult> {
       return request(
         `/v1/finances/budget-plans${planId ? `?planId=${encodeURIComponent(planId)}` : ""}`,
@@ -919,6 +988,69 @@ export function createFinanceApi(request: FinanceRequest) {
       const response = await request<{ health: FinanceLedgerHealth }>("/v1/finances/health");
       return response.health;
     },
+    /** Start a background bank re-read for one account; poll the returned repair for its preview. */
+    async requestFinanceAccountRepair(
+      accountId: string,
+      input: Partial<RequestFinanceAccountRepairInput> = {},
+    ): Promise<FinanceAccountRepair> {
+      const response = await request<{ repair: FinanceAccountRepair }>(
+        `/v1/finances/accounts/${encodeURIComponent(accountId)}/repair`,
+        { body: JSON.stringify(input), method: "POST" },
+      );
+      return response.repair;
+    },
+    async getLatestFinanceAccountRepair(accountId: string): Promise<FinanceAccountRepair | null> {
+      const response = await request<{ repair: FinanceAccountRepair | null }>(
+        `/v1/finances/accounts/${encodeURIComponent(accountId)}/repair`,
+      );
+      return response.repair;
+    },
+    async getFinanceAccountRepair(id: string): Promise<FinanceAccountRepair> {
+      const response = await request<{ repair: FinanceAccountRepair }>(
+        `/v1/finances/repairs/${encodeURIComponent(id)}`,
+      );
+      return response.repair;
+    },
+    async applyFinanceAccountRepair(
+      id: string,
+      input: ApplyFinanceAccountRepairInput,
+    ): Promise<FinanceAccountRepair> {
+      const response = await request<{ repair: FinanceAccountRepair }>(
+        `/v1/finances/repairs/${encodeURIComponent(id)}/apply`,
+        { body: JSON.stringify(input), method: "POST" },
+      );
+      return response.repair;
+    },
+    async explainFinanceUpkeep(): Promise<FinanceUpkeepExplanation> {
+      const response = await request<{ diagnosis: FinanceUpkeepExplanation }>(
+        "/v1/finances/diagnostics/upkeep",
+      );
+      return response.diagnosis;
+    },
+    async findFinanceLeftoverAccounts(): Promise<FinanceLeftoverAccounts> {
+      const response = await request<{ diagnosis: FinanceLeftoverAccounts }>(
+        "/v1/finances/diagnostics/leftover-accounts",
+      );
+      return response.diagnosis;
+    },
+    async findFinanceMissingSourceFacts(): Promise<FinanceMissingSourceFacts> {
+      const response = await request<{ diagnosis: FinanceMissingSourceFacts }>(
+        "/v1/finances/diagnostics/missing-source-facts",
+      );
+      return response.diagnosis;
+    },
+    async findFinanceStaleBalances(thresholdDays = 3): Promise<FinanceStaleBalances> {
+      const response = await request<{ diagnosis: FinanceStaleBalances }>(
+        `/v1/finances/diagnostics/stale-balances?thresholdDays=${thresholdDays}`,
+      );
+      return response.diagnosis;
+    },
+    async getFinanceConnectionHealth(): Promise<FinanceConnectionHealth> {
+      const response = await request<{ diagnosis: FinanceConnectionHealth }>(
+        "/v1/finances/diagnostics/connections",
+      );
+      return response.diagnosis;
+    },
     async exportFinanceData(): Promise<FinanceExport> {
       const response = await request<{ export: FinanceExport }>("/v1/finances/export");
       return response.export;
@@ -997,6 +1129,15 @@ export function createFinanceApi(request: FinanceRequest) {
         method: "POST",
       });
     },
+    async undoFinanceReviewAnswer(
+      id: string,
+      input: UndoFinanceReviewAnswerInput,
+    ): Promise<FinanceReviewAnswerUndo> {
+      return request(`/v1/finances/inbox/${encodeURIComponent(id)}/undo`, {
+        body: JSON.stringify(input),
+        method: "POST",
+      });
+    },
     async maintainFinances(
       input: FinanceMaintenanceInput,
     ): Promise<FinanceToolResult<FinanceMaintenancePayload>> {
@@ -1029,6 +1170,11 @@ export function createFinanceApi(request: FinanceRequest) {
         if (value !== undefined) search.set(key, String(value));
       }
       return request(`/v1/finances/transactions${search.size ? `?${search}` : ""}`);
+    },
+    async listRecoverableFinanceConnections(): Promise<
+      Array<{ id: string; createdAt: string; expiresAt: string; busy: boolean }>
+    > {
+      return request("/v1/finances/account-connections");
     },
     async getFinanceAccountConnection(
       id: string,
@@ -1130,6 +1276,9 @@ export function createFinanceApi(request: FinanceRequest) {
     async listFinanceRules(): Promise<FinanceToolResult<FinanceRule[]>> {
       return request("/v1/finances/rules");
     },
+    async previewFinanceRule(input: PreviewFinanceRuleInput): Promise<FinanceRulePreview> {
+      return request("/v1/finances/rules/preview", { method: "POST", body: JSON.stringify(input) });
+    },
     async manageFinanceRule(
       input: ManageFinanceRuleInput,
     ): Promise<FinanceToolResult<FinanceRule | { id: string; removed: true }>> {
@@ -1202,8 +1351,8 @@ export function createFinanceApi(request: FinanceRequest) {
       });
     },
     /** `client` names a native app whose bank sign-in needs a return address on the token. */
-    async getPlaidLinkToken(accountId?: string, client?: "ios"): Promise<string> {
-      const response = await request<{ linkToken: string }>("/v1/finances/plaid/link-token", {
+    async getPlaidLinkToken(accountId?: string, client?: "ios"): Promise<FinancePlaidLink> {
+      const response = await request<unknown>("/v1/finances/plaid/link-token", {
         ...(accountId || client
           ? {
               body: JSON.stringify({
@@ -1214,13 +1363,29 @@ export function createFinanceApi(request: FinanceRequest) {
           : {}),
         method: "POST",
       });
-      return response.linkToken;
+      const link = financePlaidLinkSchema.parse(response);
+      if (Boolean(accountId) !== (link.intentId === null))
+        throw new Error("Bank sign-in did not match this request. Start again.");
+      return link;
     },
     async getPlaidStatus(): Promise<{
       available: boolean;
       environment?: "sandbox" | "development" | "production" | null;
     }> {
       return request<{ available: boolean }>("/v1/finances/plaid/status");
+    },
+    async previewFinanceImport(input: FinanceCsvImportInput): Promise<{
+      revision: string;
+      importable: number;
+      directionRepairs?: number;
+      unsupported: number;
+      duplicates: number;
+      ambiguous: number;
+    }> {
+      return request(
+        `/v1/finances/accounts/${encodeURIComponent(input.accountId)}/import/preview`,
+        { body: JSON.stringify(input), method: "POST" },
+      );
     },
     async importFinanceCsv(
       input: FinanceCsvImportInput,
@@ -1264,6 +1429,7 @@ export function createFinanceApi(request: FinanceRequest) {
     async answerFinanceQuestion(
       id: string,
       answer: string | FinanceReimbursementQuestionAnswer,
+      expectedQuestionRevision: string,
     ): Promise<FinanceActionOutcome<unknown>> {
       const response = await request<{ outcome: FinanceActionOutcome<unknown> }>(
         `/v1/finances/questions/${encodeURIComponent(id)}/answer`,
@@ -1272,6 +1438,7 @@ export function createFinanceApi(request: FinanceRequest) {
           // reimbursement answers are nested under the generic bounded
           // `answer` field rather than flattened into a prior action input.
           body: JSON.stringify({
+            expectedQuestionRevision,
             answer: typeof answer === "string" ? answer : JSON.stringify({ answer }),
           }),
           method: "POST",
@@ -1279,22 +1446,67 @@ export function createFinanceApi(request: FinanceRequest) {
       );
       return response.outcome;
     },
-    async listFinanceActionReviews(limit = 50, id?: string): Promise<FinanceActionReview[]> {
+    async listFinanceActionReviews(
+      limit = 50,
+      id?: string,
+      after?: string,
+    ): Promise<FinanceActionReview[]> {
       const response = await request<{ reviews: FinanceActionReview[] }>(
-        `/v1/finances/action-reviews?limit=${encodeURIComponent(limit)}${id === undefined ? "" : `&id=${encodeURIComponent(id)}`}`,
+        `/v1/finances/action-reviews?limit=${encodeURIComponent(limit)}${id === undefined ? "" : `&id=${encodeURIComponent(id)}`}${after ? `&after=${encodeURIComponent(after)}` : ""}`,
       );
       return response.reviews;
     },
-    async listFinanceQuestions(limit = 50, id?: string): Promise<FinanceQuestion[]> {
+    /** A page of pending action reviews with the pending total; page with the last ID as after. */
+    async listFinanceActionReviewsPage(
+      input: { after?: string | undefined; limit?: number } = {},
+    ): Promise<{ reviews: FinanceActionReview[]; total: number }> {
+      return request(
+        `/v1/finances/action-reviews?limit=${encodeURIComponent(input.limit ?? 50)}${input.after ? `&after=${encodeURIComponent(input.after)}` : ""}`,
+      );
+    },
+    /** A page of pending questions with the pending total; page with the last ID as after. */
+    async listFinanceQuestionsPage(
+      input: { after?: string | undefined; limit?: number } = {},
+    ): Promise<{
+      nextAfter: string | null;
+      questions: FinanceQuestion[];
+      total: number;
+      unreadable: Array<{ createdAt: string; id: string; invalidFields: string[] }>;
+    }> {
+      return request(
+        `/v1/finances/questions?limit=${encodeURIComponent(input.limit ?? 50)}${input.after ? `&after=${encodeURIComponent(input.after)}` : ""}`,
+      );
+    },
+    async getFinanceReviewQueuePage(
+      input: { limit?: number; offset?: number; reviewId?: string } = {},
+    ): Promise<{ nextOffset: number | null; reviews: FinanceReviewCase[]; total: number }> {
+      return request(`/v1/finances/review?${pageQuery(input, input.reviewId)}`);
+    },
+    async listFinanceQuestions(
+      limit = 50,
+      id?: string,
+      after?: string,
+    ): Promise<FinanceQuestion[]> {
       const response = await request<{ questions: FinanceQuestion[] }>(
-        `/v1/finances/questions?limit=${encodeURIComponent(limit)}${id === undefined ? "" : `&id=${encodeURIComponent(id)}`}`,
+        `/v1/finances/questions?limit=${encodeURIComponent(limit)}${id === undefined ? "" : `&id=${encodeURIComponent(id)}`}${after ? `&after=${encodeURIComponent(after)}` : ""}`,
       );
       return response.questions;
     },
-    async approveFinanceActionReview(id: string): Promise<FinanceActionOutcome<unknown>> {
+    async getFinanceReviewManifest(
+      id: string,
+      cursor?: string,
+    ): Promise<FinanceReviewManifestPage> {
+      return request(
+        `/v1/finances/action-reviews/${encodeURIComponent(id)}/manifest${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
+      );
+    },
+    async approveFinanceActionReview(
+      id: string,
+      manifestProof?: string,
+    ): Promise<FinanceActionOutcome<unknown>> {
       const response = await request<{ outcome: FinanceActionOutcome<unknown> }>(
         `/v1/finances/action-reviews/${encodeURIComponent(id)}/approve`,
-        { method: "POST" },
+        { method: "POST", ...(manifestProof ? { body: JSON.stringify({ manifestProof }) } : {}) },
       );
       return response.outcome;
     },

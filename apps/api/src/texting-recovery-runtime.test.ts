@@ -65,4 +65,30 @@ describe("Texting recovery runtime", () => {
     expect(databaseClosed).toBe(true);
     expect(lifecycle.inFlight().background).toBe(0);
   });
+
+  it("waits for an active pass, then starts a fresh pass after it settles", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    let settled = false;
+    const runtime = createTextingRecoveryRuntime(async () => {
+      calls += 1;
+      if (calls === 1) await held;
+      return calls;
+    });
+    const first = runtime.run();
+    const idle = runtime.waitForIdle().then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    release();
+    await idle;
+    expect(settled).toBe(true);
+    await expect(first).resolves.toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await expect(runtime.run()).resolves.toBe(2);
+  });
 });

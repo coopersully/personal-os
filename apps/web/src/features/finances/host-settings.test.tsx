@@ -153,6 +153,7 @@ it("shows waiting answers and ambiguous delivery without suggesting an automatic
   mocks.listFinanceAnswerContinuations.mockResolvedValue([
     {
       id: "waiting",
+      updatedAt: "2026-10-01T12:00:00Z",
       reviewCaseId: id,
       state: "pending",
       automationScheduleId: null,
@@ -176,7 +177,12 @@ it("shows waiting answers and ambiguous delivery without suggesting an automatic
   );
   await user.selectOptions(screen.getByLabelText("Choose continuation host"), id);
   await waitFor(() =>
-    expect(mocks.bindFinanceAnswerContinuation).toHaveBeenCalledWith("waiting", id),
+    expect(mocks.bindFinanceAnswerContinuation).toHaveBeenCalledWith("waiting", {
+      scheduleId: id,
+      expectedScheduleId: null,
+      expectedUpdatedAt: "2026-10-01T12:00:00Z",
+      expectedFireState: "pending",
+    }),
   );
 });
 it("explains a missing grant without displaying a setup form", async () => {
@@ -331,7 +337,7 @@ it("keeps revoked connections out of recovery choices and shows each saved answe
   expect(await screen.findByText(/Connection unavailable/)).toBeInTheDocument();
   expect(screen.getByText(/Maintenance started/)).toBeInTheDocument();
   expect(screen.getByText(/Source unavailable/)).toBeInTheDocument();
-  expect(screen.getByText(/Waiting for the bound host/)).toBeInTheDocument();
+  expect(screen.getByText(/Waiting for My Finance host/)).toBeInTheDocument();
   expect(screen.getAllByRole("link", { name: "Review source" })).toHaveLength(3);
   expect(
     screen.getByRole("combobox", { name: "Choose continuation host" }).querySelectorAll("option"),

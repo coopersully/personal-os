@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
 import { useCurrentSession } from "./budget-write";
@@ -27,15 +27,7 @@ export const addBillCadences: readonly { key: FinanceSetupAddBillCadence; label:
   { key: "yearly", label: "Every year" },
 ];
 
-/** A merchant name with case, punctuation and store or reference numbers taken out. */
-const merchantKey = (merchant: string) =>
-  merchant
-    .toLowerCase()
-    .replace(/[*#]\d+\b/g, " ")
-    .replace(/\b\d{4,}\b/g, " ")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-
+import { financeBillMerchantKey } from "@personal-os/domain";
 export type ChargeGroup = {
   key: string;
   latest: FinanceTransaction;
@@ -43,7 +35,7 @@ export type ChargeGroup = {
 };
 
 /**
- * Settled spending from synced accounts, one row per merchant with its latest charge first.
+ * Settled spending from synced accounts, one row per account, currency, amount and merchant with its latest charge first.
  * Server matching decides what is linked; this only keeps the list short.
  */
 export function chargeGroups(
@@ -53,7 +45,12 @@ export function chargeGroups(
   const groups = new Map<string, ChargeGroup>();
   for (const item of items) {
     if (item.direction !== "expense" || item.pending || !synced.has(item.accountId)) continue;
-    const key = item.merchantId ?? merchantKey(item.merchant);
+    const key = JSON.stringify([
+      item.accountId,
+      item.currencyCode,
+      item.merchantId ?? financeBillMerchantKey(item.merchant),
+      item.amount,
+    ]);
     const group = groups.get(key);
     if (!group) groups.set(key, { key, latest: item, count: 1 });
     else {
@@ -126,7 +123,7 @@ export function AddBillStep({
     keys.current.set(slot, key);
     setPending(true);
     const name = picked.latest.merchant;
-    const id = toast.loading(`Adding ${name}…`);
+    const id = actionToast(`Adding ${name}…`).loading();
     try {
       const result = await api.addFinanceSetupBill({
         idempotencyKey: key,
@@ -134,10 +131,12 @@ export function AddBillStep({
         cadence,
       });
       keys.current.delete(slot);
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       added(result);
       let used = false;
-      toast.success(`${result.restored ? "Brought back" : "Added"} ${result.bill.name} as a bill`, {
+      actionToast(
+        `${result.restored ? "Brought back" : "Added"} ${result.bill.name} as a bill`,
+      ).success({
         id,
         duration: 10_000,
         action: {
@@ -152,36 +151,35 @@ export function AddBillStep({
     } catch (error) {
       const rejected = confirmedRejection(error);
       if (rejected) keys.current.delete(slot);
-      if (!current()) return void toast.dismiss(id);
-      toast.error(
+      if (!current()) return void dismissToast(id);
+      actionToast(
         rejected
           ? `Not added.${rejectionReason(error)}`
           : "Couldn’t confirm it was added. Try again; it won’t be added twice.",
-        { id },
-      );
+      ).error({ id });
     } finally {
       if (current()) setPending(false);
     }
   }
 
   async function undo(result: AddFinanceSetupBillResult) {
-    const id = toast.loading("Undoing…");
+    const id = actionToast("Undoing…").loading();
     try {
       const outcome = await api.updateFinanceRecurringObligation(result.bill.id, {
+        expectedRevision: result.bill.revision,
         status: "cancelled",
       });
       if ("status" in outcome && !("id" in outcome) && outcome.status !== "applied")
         throw new NeedsReview();
-      toast.success(`${result.bill.name} is no longer a bill`, { id });
+      actionToast(`${result.bill.name} is no longer a bill`).success({ id });
     } catch (error) {
-      toast.error(
+      actionToast(
         error instanceof NeedsReview
           ? "Not undone. It needs your review in Finances."
           : confirmedRejection(error)
             ? `Not undone.${rejectionReason(error)}`
             : "Couldn’t confirm it was undone. Check Settings › Finances.",
-        { id },
-      );
+      ).error({ id });
     } finally {
       // This page has closed by now; the flow re-reads the draft whatever the outcome.
       refresh();
@@ -221,8 +219,8 @@ export function AddBillStep({
           <Fact label="Earlier charges" value={earlier ? `${earlier} this year` : "None found"} />
         </Stack>
         <Hint>
-          From your charge on {formatLocalDate(latest.date)}. nohmi links every charge from this
-          merchant over the last year.
+          From your charge on {formatLocalDate(latest.date)}. nohmi checks similar charges on this
+          account against the schedule you picked.
         </Hint>
       </Page>
     );

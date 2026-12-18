@@ -14,6 +14,7 @@ import { registerFinanceReviewBacklogTools } from "./tools/finance-review-backlo
 import { registerFinanceTools } from "./tools/finances.js";
 import { registerFinanceManagementTools } from "./tools/finances-management.js";
 import { registerFinancePolicyManagementTools } from "./tools/finances-policy-management.js";
+import { registerFinanceRepairTools } from "./tools/finances-repair.js";
 import { registerFinanceStewardshipTools } from "./tools/finances-stewardship.js";
 import { registerKnowledgeTools } from "./tools/knowledge.js";
 import { registerMailTools } from "./tools/mail.js";
@@ -24,6 +25,7 @@ import { registerPlanningTools } from "./tools/planning.js";
 import { registerReminderTools } from "./tools/reminders.js";
 import { registerTaskWorkspaceTools } from "./tools/task-workspace.js";
 import { registerTextingTools } from "./tools/texting.js";
+import { registerWorkspaceAgentTools } from "./tools/workspace-agents.js";
 import { registerWorkspaceNotificationTools } from "./tools/workspace-notifications.js";
 import { registerWorkspaceRecoveryTools } from "./tools/workspace-recovery.js";
 import { registerWorkspaceSettingsTools } from "./tools/workspace-settings.js";
@@ -92,6 +94,7 @@ export function createPersonalOsMcpServer(options: ServerOptions): McpServer {
   registerFinanceAttentionTools(tools, options.api);
   registerFinanceAgentChatTools(tools, options.api);
   registerFinanceManagementTools(tools, options.api);
+  registerFinanceRepairTools(tools, options.api);
   registerWorkspaceRecoveryTools(tools, options.api);
   registerWorkspaceNotificationTools(tools, options.api);
   registerWorkspaceSourceTools(tools, options.api);
@@ -99,6 +102,7 @@ export function createPersonalOsMcpServer(options: ServerOptions): McpServer {
   registerFinancePolicyManagementTools(tools, options.api);
   registerMailManagementTools(tools, options.api);
   registerManagedMailTools(tools, options.api);
+  registerWorkspaceAgentTools(tools, options.api, scopes);
   registerFinanceStewardshipTools(tools, options.api);
   registerXBookmarkTools(tools, options.api);
   registerTextingTools(tools, options.api, options.timeZone);

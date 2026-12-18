@@ -439,6 +439,33 @@ describe("server-private source fact acquisition prerequisite", () => {
     });
     expect(f.readTransactionHistory).not.toHaveBeenCalled();
   });
+  it("does not let duplicate evidence satisfy two distinct native targets by matching only row counts", async () => {
+    const second = {
+      ...row,
+      transactionId: "33333333-3333-4333-8333-333333333333",
+      providerTransactionId: "second",
+    };
+    const f = ready(row, [row, second]);
+    f.queue[5] = [row, second];
+    const [entry] = f.evidence.entries;
+    if (!entry) throw new Error("Missing original evidence");
+    f.evidence.entries.push({ ...entry });
+    await expect(
+      f.service.acquireSourceFacts(
+        principal,
+        [
+          ...targets,
+          {
+            transactionId: second.transactionId,
+            expectedTransactionRevision: "1",
+            expectedAccountRevision: "2",
+          },
+        ],
+        "session-hash",
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(f.writes).not.toHaveBeenCalled();
+  });
   it("validates a conflicting second requested target before returning any candidates", async () => {
     const second = {
       ...row,
@@ -486,5 +513,47 @@ describe("server-private source fact acquisition prerequisite", () => {
     await expect(
       f.service.acquireSourceFacts(principal, targets, "session-hash"),
     ).rejects.toMatchObject({ code: "conflict" });
+  });
+  it("rejects one provider row reported twice for one of two requested targets", async () => {
+    const second = {
+      ...row,
+      transactionId: "33333333-3333-4333-8333-333333333333",
+      providerTransactionId: "private-second",
+    };
+    const f = ready(row, [row, second]);
+    f.queue[5] = [row, second];
+    const entry = f.evidence.entries[0];
+    if (!entry) throw Error("fixture");
+    // Same entry count as targets, but the first identity appears twice and the second never.
+    f.evidence.entries.push({ ...entry });
+    f.evidence.coverage.returnedTransactions = 2;
+    await expect(
+      f.service.acquireSourceFacts(
+        principal,
+        [
+          ...targets,
+          {
+            ...targets[0],
+            transactionId: second.transactionId,
+            expectedTransactionRevision: "1",
+            expectedAccountRevision: "2",
+          },
+        ],
+        "session-hash",
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(f.writes).not.toHaveBeenCalled();
+  });
+  it("denies a current-authority check without Finance read scope before any query", async () => {
+    const f = ready();
+    const tx = { select: vi.fn() };
+    await expect(
+      f.service.assertCurrentAuthority(
+        { ...principal, scopes: new Set() },
+        tx as never,
+        "session-hash",
+      ),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    expect(tx.select).not.toHaveBeenCalled();
   });
 });

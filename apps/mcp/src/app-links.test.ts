@@ -26,6 +26,9 @@ describe("nohmi application links", () => {
       resolveAppBaseUrl({ APP_BASE_URL: "https://app.example.com?mode=1" }, { production: true }),
     ).toThrow(/query/);
     expect(() =>
+      resolveAppBaseUrl({ APP_BASE_URL: "https://app.example.com/#today" }, { production: true }),
+    ).toThrow(/fragment/);
+    expect(() =>
       resolveAppBaseUrl({ APP_BASE_URL: "ftp://app.example.com" }, { production: false }),
     ).toThrow(/HTTP or HTTPS/);
   });

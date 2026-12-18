@@ -1084,6 +1084,43 @@ describe.sequential("Mail stewardship service", () => {
     });
   });
 
+  it("never reports questions awaiting input that the status cannot list", async () => {
+    const sourceSnapshot = await service.snapshot(principal.userId, { type: "all_outstanding" });
+    const assessment = assessMail(sourceSnapshot, MAIL_PLAYBOOK);
+    expect(assessment.questions).toHaveLength(1);
+
+    // Derived but not yet stored: maintenance work, not input the person can give.
+    const before = await service.getStatus(principal.userId);
+    expect(before.details.openQuestionCount).toBe(before.details.openQuestions.length);
+    expect(before.work.awaitingInput).toBe(before.details.openQuestions.length);
+    expect(before).toMatchObject({
+      details: { openQuestionCount: 0, openQuestions: [] },
+      state: "needs_work",
+      work: { awaitingInput: 0 },
+    });
+    // The derived question behind the count is listed, never only counted.
+    expect(before.details.pendingQuestions).toEqual({
+      total: 1,
+      items: [
+        expect.objectContaining({
+          kind: "needs_disposition",
+          threadId: assessment.questions[0]?.threadId,
+          fingerprint: assessment.questions[0]?.fingerprint,
+        }),
+      ],
+    });
+
+    await service.reconcileAssessment(principal.userId, sourceSnapshot, assessment);
+    const after = await service.getStatus(principal.userId);
+    expect(after.details.openQuestionCount).toBe(after.details.openQuestions.length);
+    expect(after.work.awaitingInput).toBe(after.details.openQuestions.length);
+    expect(after).toMatchObject({
+      details: { openQuestionCount: 1, pendingQuestions: { items: [], total: 0 } },
+      state: "needs_input",
+      work: { actionable: before.work.actionable - 1, awaitingInput: 1 },
+    });
+  });
+
   it("keeps scoped review provenance distinct from the global workspace review", async () => {
     const sourceSnapshot = await service.snapshot(principal.userId, { type: "all_outstanding" });
     const assessment = assessMail(sourceSnapshot, MAIL_PLAYBOOK);
@@ -1253,6 +1290,88 @@ describe.sequential("Mail stewardship service", () => {
     await expect(service.getQuestion(principal.userId, crypto.randomUUID())).rejects.toMatchObject({
       code: "not_found",
     });
+    // Past the 100 in status, the cursor continues to every remaining question.
+    expect(result.details.openQuestionsNextCursor).toEqual(expect.any(String));
+    const rest = await service.listQuestions(principal.userId, {
+      cursor: result.details.openQuestionsNextCursor ?? undefined,
+      limit: 100,
+      status: "open",
+    });
+    expect(rest).toMatchObject({ nextCursor: null, total: 101 });
+    expect(rest.items.map((item) => item.id)).toEqual([omitted.id]);
+    // Paging the whole list in small pages reads each question exactly once, in status order.
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await service.listQuestions(principal.userId, {
+        cursor,
+        limit: 40,
+        status: "open",
+      });
+      seen.push(...page.items.map((item) => item.id));
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
+    expect(seen).toEqual([...result.details.openQuestions.map((item) => item.id), omitted.id]);
+    // The cursor is exact: deleting the boundary row neither repeats nor skips a question.
+    const head = await service.listQuestions(principal.userId, { limit: 2, status: "open" });
+    const boundary = head.items.at(-1);
+    if (!boundary) throw new Error("Expected a boundary question.");
+    await database.db
+      .delete(mailStewardshipQuestions)
+      .where(eq(mailStewardshipQuestions.id, boundary.id));
+    const after = await service.listQuestions(principal.userId, {
+      cursor: head.nextCursor ?? undefined,
+      limit: 1,
+      status: "open",
+    });
+    expect(after.items.map((item) => item.id)).toEqual([seen[2]]);
+    await expect(
+      service.listQuestions(principal.userId, { cursor: "not-a-cursor", limit: 1, status: "open" }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    // Another owner's cursor anchor and questions are never read.
+    await expect(
+      service.listQuestions(crypto.randomUUID(), { limit: 10, status: "open" }),
+    ).resolves.toEqual({ items: [], nextCursor: null, total: 0 });
+    await expect(
+      service.listQuestions(principal.userId, { limit: 10, status: "answered" }),
+    ).resolves.toMatchObject({ items: [], total: 0 });
+  });
+
+  it("lists every unresolved obligation with its total and a cursor", async () => {
+    const created = await database.db
+      .insert(mailObligations)
+      .values(
+        (["open", "waiting", "resolved"] as const).map((state, index) => ({
+          kind: (["reply", "decide", "follow_up"] as const)[index] ?? "reply",
+          owner: { kind: "user" as const },
+          rationale: `Obligation ${index}`,
+          sourceThreadRevision: new Date(threadUpdatedAt),
+          state,
+          threadId,
+          userId: principal.userId,
+        })),
+      )
+      .returning();
+    const first = await service.listObligations(principal.userId, {
+      limit: 1,
+      states: ["open", "waiting", "deferred"],
+    });
+    expect(first).toMatchObject({ total: 2, nextCursor: expect.any(String) });
+    const second = await service.listObligations(principal.userId, {
+      cursor: first.nextCursor ?? undefined,
+      limit: 1,
+      states: ["open", "waiting", "deferred"],
+    });
+    expect(second).toMatchObject({ total: 2, nextCursor: null });
+    expect([...first.items, ...second.items].map((item) => item.id).sort()).toEqual(
+      created
+        .filter((item) => item.state !== "resolved")
+        .map((item) => item.id)
+        .sort(),
+    );
+    await expect(
+      service.listObligations(principal.userId, { limit: 10, states: ["resolved"] }),
+    ).resolves.toMatchObject({ total: 1 });
   });
 
   it("bounds each all-outstanding snapshot", async () => {
@@ -1276,5 +1395,10 @@ describe.sequential("Mail stewardship service", () => {
     );
     const result = await service.snapshot(principal.userId, { type: "all_outstanding" });
     expect(result.threads).toHaveLength(500);
+    // The cut is reported, never silent, and status cannot read as clean past it.
+    expect(result.evidenceLimited).toBe(true);
+    const status = await service.getStatus(principal.userId);
+    expect(status.details.evidenceLimited).toBe(true);
+    expect(status.state).not.toBe("clean");
   }, 60_000);
 });

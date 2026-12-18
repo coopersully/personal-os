@@ -113,6 +113,15 @@ export function registerFinanceConversationRoutes({
         ),
       }),
   );
+  app.get(`${root}/receipts/:key`, requireScope("finances:read"), requireHuman, async (context) => {
+    context.header("Cache-Control", "no-store");
+    return context.json({
+      message: await conversation.messageReceipt(
+        context.get("principal").userId,
+        idSchema.parse(context.req.param("key")),
+      ),
+    });
+  });
   // Only the human owner can read live conversation history. Agents page a saved run batch.
   app.get(`${root}/messages`, requireScope("finances:read"), requireHuman, async (context) => {
     const query = financeConversationHistoryQuerySchema.parse(context.req.query());

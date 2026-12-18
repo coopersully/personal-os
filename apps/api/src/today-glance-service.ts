@@ -3,6 +3,7 @@ import type {
   Calendar,
   CalendarEvent,
   ConnectionHealthState,
+  CoordinatorRanking,
   FinanceAccount,
   FinanceGlance,
   MailGlance,
@@ -77,9 +78,13 @@ export type TodayGlanceRange = { from: string; to: string };
 export type TodayGlanceServiceOptions = {
   now: () => Date;
   /** Open tasks due before the end of today or reserved today (the Tasks "today" view). */
-  listTasks: (userId: string) => Promise<TodayGlanceCommitment[]>;
-  /** Open reminders due before `dueBefore`. */
-  listReminders: (userId: string, dueBefore: string) => Promise<TodayGlanceCommitment[]>;
+  listTasks: (userId: string, signal?: AbortSignal) => Promise<TodayGlanceCommitment[]>;
+  /** Open reminders due before `dueBefore`. Paged; no page starts once `signal` aborts. */
+  listReminders: (
+    userId: string,
+    dueBefore: string,
+    signal?: AbortSignal,
+  ) => Promise<TodayGlanceCommitment[]>;
   listCalendars: (userId: string) => Promise<Calendar[]>;
   listEvents: (userId: string, range: TodayGlanceRange) => Promise<CalendarEvent[]>;
   /** Mail-enabled provider accounts, with the health and last sync Mail reports for each. */
@@ -93,21 +98,32 @@ export type TodayGlanceServiceOptions = {
   listFinanceAccounts: (userId: string) => Promise<FinanceAccount[]>;
   /** Finance's own "Am I okay?" answer; the money line is its left-to-spend sentence. */
   financeGlance: (userId: string) => Promise<FinanceGlance>;
-  /** Whether the person has an active agent connection. */
+  /** The registered coordinator can reorder live rows without changing workspace data. */
+  coordinator?: (
+    principal: Principal,
+    at: Date,
+    zone: string,
+  ) => Promise<{ rows: CoordinatorRanking["rows"] } | null>;
   agentConnected: (principal: Principal) => Promise<boolean>;
   /** Pending yes/no schedule proposals for one workspace. */
   listScheduleDecisions: (
     userId: string,
     workspace: "tasks" | "calendar",
   ) => Promise<ScheduleProposal[]>;
+  /** Whether the person has at least one task or reminder (open, done or archived). */
+  hasCommitmentRecords: (userId: string) => Promise<boolean>;
   /** Observes a source that could not be read; the glance continues without it. */
   observeSourceFailure?: (entry: {
     durationMs: number;
     error: unknown;
     requestId: string;
     source: TodayGlanceWorkspace | "agent";
+    /** A person's request, or the background read behind the morning briefing. */
+    origin: TodayGlanceOrigin;
   }) => void;
 };
+
+export type TodayGlanceOrigin = "request" | "morning_briefing";
 
 type SourceRead<T> = { ok: true; value: T } | { ok: false };
 
@@ -138,6 +154,12 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     principal: Principal,
     timeZone: string,
     requestId: string,
+    origin: TodayGlanceOrigin = "request",
+    /**
+     * Once aborted, no further source read starts. Reads already in flight run to completion,
+     * because the workspace services take no signal; their results are discarded.
+     */
+    signal?: AbortSignal,
   ): Promise<TodayGlance> {
     const current = now();
     const generatedAt = current.toISOString();
@@ -152,15 +174,19 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
       source: TodayGlanceWorkspace | "agent",
       operation: () => Promise<T>,
     ): Promise<SourceRead<T>> {
+      if (signal?.aborted) return { ok: false };
       const started = Date.now();
       try {
         return { ok: true, value: await operation() };
       } catch (error) {
+        // An abandoned read is the caller's deadline, not a source failure.
+        if (signal?.aborted) return { ok: false };
         options.observeSourceFailure?.({
           durationMs: Date.now() - started,
           error,
           requestId,
           source,
+          origin,
         });
         return { ok: false };
       }
@@ -169,13 +195,13 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     const skip = <T>(): Promise<SourceRead<T> | null> => Promise.resolve(null);
     const [tasks, calendar, mail, finances, agent] = await Promise.all([
       readable("tasks")
-        ? read("tasks", () => readTasks(userId, today.to))
+        ? read("tasks", () => readTasks(userId, today.to, signal))
         : skip<TodayGlanceCommitment[]>(),
       readable("calendar")
         ? read("calendar", () => readCalendar(userId, today))
         : skip<Awaited<ReturnType<typeof readCalendar>>>(),
       readable("mail")
-        ? read("mail", () => readMail(userId))
+        ? read("mail", () => readMail(userId, signal))
         : skip<Awaited<ReturnType<typeof readMail>>>(),
       readable("finances")
         ? read("finances", () => readFinances(userId))
@@ -259,7 +285,27 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
       }
     }
 
-    const needsYou = orderTodayGlanceItems(items).slice(0, TODAY_GLANCE_NEEDS_YOU_LIMIT);
+    const ordered = orderTodayGlanceItems(items);
+    const fixed = ordered.slice(0, TODAY_GLANCE_NEEDS_YOU_LIMIT);
+    const { coordinator } = options;
+    const coordination =
+      agentConnected && coordinator
+        ? await read("agent", () => coordinator(principal, current, timeZone))
+        : null;
+    const ranking = coordination?.ok ? coordination.value : null;
+    // Never revive a missing row or suppress a newly urgent one. A changed set needs a new ranking.
+    const byId = new Map(fixed.map((item) => [item.id, item]));
+    const ranked = ranking?.rows.flatMap(({ id, reason }) => {
+      const item = byId.get(id);
+      return item ? [{ ...item, reason }] : [];
+    });
+    const needsYou =
+      ranked && ranked.length === fixed.length && ranking?.rows.length === fixed.length
+        ? ranked
+        : fixed;
+    const decisions = ranking
+      ? [...needsYou, ...ordered.slice(fixed.length)].filter((item) => item.action === "yes_no")
+      : undefined;
     // A record already in "needs you" is not repeated in the checklist.
     const shown = new Set(needsYou.map((item) => item.id));
     const checklist: TodayGlanceChecklistItem[] =
@@ -271,6 +317,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
         : [];
     return todayGlanceSchema.parse({
       agentConnected,
+      ...(decisions ? { decisions } : {}),
       checklist,
       generatedAt,
       handledCount,
@@ -284,10 +331,10 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     });
   }
 
-  async function readTasks(userId: string, endOfToday: string) {
+  async function readTasks(userId: string, endOfToday: string, signal?: AbortSignal) {
     const [tasks, reminders] = await Promise.all([
-      options.listTasks(userId),
-      options.listReminders(userId, endOfToday),
+      options.listTasks(userId, signal),
+      options.listReminders(userId, endOfToday, signal),
     ]);
     return [...tasks, ...reminders];
   }
@@ -300,9 +347,10 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     return { calendars, events };
   }
 
-  async function readMail(userId: string) {
+  async function readMail(userId: string, signal?: AbortSignal) {
     const accounts = await options.listMailAccounts(userId);
     if (accounts.length === 0) return { accounts, handledToday: 0, needReply: 0, threads: [] };
+    signal?.throwIfAborted();
     const glance = await options.mailGlance(userId);
     return {
       accounts,
@@ -326,7 +374,31 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     );
   }
 
-  return { glance };
+  /**
+   * Whether any workspace is set up: Mail, a provider calendar or a Finances account is connected,
+   * or Tasks/Reminders holds a record. The nohmi calendar every account starts with does not count,
+   * and neither do the always-readable Tasks sources on their own: a brand-new account is not set
+   * up. Throws only when nothing was found set up and at least one check failed, or when `signal`
+   * was already aborted.
+   */
+  async function workspaceSetUp(userId: string, signal?: AbortSignal): Promise<boolean> {
+    // Nothing starts after the caller's deadline; checks already running finish unobserved.
+    signal?.throwIfAborted();
+    const checks = await Promise.allSettled([
+      options.hasCommitmentRecords(userId),
+      options.listMailAccounts(userId).then((accounts) => accounts.length > 0),
+      options
+        .listCalendars(userId)
+        .then((calendars) => calendars.some((calendar) => calendar.provider !== "local")),
+      readFinances(userId).then((accounts) => accounts.length > 0),
+    ]);
+    if (checks.some((check) => check.status === "fulfilled" && check.value)) return true;
+    const failure = checks.find((check) => check.status === "rejected");
+    if (failure) throw failure.reason;
+    return false;
+  }
+
+  return { glance, workspaceSetUp };
 }
 
 const maximumPagesPerSource = 20;
@@ -337,11 +409,14 @@ const maximumPagesPerSource = 20;
  */
 export async function collectPages<T>(
   page: (cursor: string | null) => Promise<{ items: T[]; nextCursor: string | null }>,
+  /** Once aborted, no further page query starts. */
+  signal?: AbortSignal,
 ): Promise<T[]> {
   const items: T[] = [];
   const seen = new Set<string>();
   let cursor: string | null = null;
   for (let index = 0; index < maximumPagesPerSource; index += 1) {
+    signal?.throwIfAborted();
     const result = await page(cursor);
     items.push(...result.items);
     if (result.nextCursor === null) return items;

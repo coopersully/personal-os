@@ -1,7 +1,7 @@
 # nohmi acceptance contract
 
 - Status: Accepted policy
-- Policy revision: 4
+- Policy revision: 6
 - Adopted: 2026-10-18
 
 This contract defines how nohmi changes earn acceptance. It applies to human and agent authors
@@ -51,14 +51,14 @@ than manufacturing irrelevant work. Evidence depth follows risk, not changed-lin
 
 | Gate | Requirement and evidence | Required milestone |
 | --- | --- | --- |
-| AC-01 Scope and identity | Observable outcome, acceptance criteria, repository/branch/PR identity, direct Nohmi issues and reciprocal links agree. Use the [work-context contract](work-context.md). | Before merge |
+| AC-01 Scope and identity | Observable outcome, acceptance criteria, repository/branch/PR identity, Work map and linked task scope agree. Use the [work-context contract](work-context.md). | Before merge |
 | AC-02 Product and standards | Mission, motivations, target user jobs, master-design and relevant master-plan alignment are explicit; applicable product and code standards are mapped to changed responsibilities and consumers. Evidence demonstrates the intended behavior; exceptions are valid and bounded. | Before merge |
 | AC-03 Independent assessment | A reviewer distinct from the implementer examines the candidate and applicable concerns, validates findings, and states coverage gaps. Author self-review and bot coverage alone do not satisfy independent acceptance. | Before merge |
 | AC-04 Verification | Focused behavior/negative-case evidence plus complete candidate verification under [delivery verification](delivery-verification.md). Required scoped/platform checks also pass. No unexplained failure or weakened check. | Before merge |
 | AC-05 Operational readiness | Relevant migration, external-boundary, release, recovery and production observation plans identify owners, safe actions and required evidence. Post-deploy-only evidence is explicitly pending. | Before merge |
 | AC-06 Protected merge | Current head/base, required checks, eligible approvals, current independent deep-review acceptance, resolved conversations and normal merge authority satisfy the existing ship-it gates. No bypass or self-approval. | Before merge |
 | AC-07 Production acceptance | Release provenance establishes that the deployed revision contains the accepted change; required deployment checks, health and change-specific smoke/observation evidence pass. | Before claiming shipped to production |
-| AC-08 Reconciliation | Issue status reflects its full acceptance scope; remaining work and ownership are explicit. Delivery evidence and authorized cleanup are reconciled. | Before closing delivery ownership |
+| AC-08 Reconciliation | Task status reflects its full acceptance scope; remaining work and ownership are explicit. Delivery evidence and authorized cleanup are reconciled. | Before closing delivery ownership |
 
 The repository deep-review skill supplies AC-03 evidence. The offline readiness evaluator checks
 its revision, independent identities, complete standard dispositions and production plan before
@@ -121,14 +121,14 @@ Record these fields in the nearest canonical owning document and link that recor
 | Scope | Exact behavior, paths/contracts, consumers and releases covered |
 | Reason | Why immediate conformance is impractical; alternatives considered and consequence |
 | Containment | Safeguards and verification proving the bounded deviation remains safe |
-| Ownership | Accountable migration owner and direct Nohmi follow-up issue |
+| Ownership | Accountable migration owner and linked follow-up task |
 | Approval | Approver, authority, decision evidence and approval date |
 | Exit | Observable conformance condition and an expiry date or explicit release milestone |
 
 Expired, unapproved, expanded, or uncontained exceptions block the affected acceptance. Revalidate
 an exception when its behavior or consumers change. Extending one requires a new explicit decision;
 an agent cannot reset expiry to pass a gate. Mark it closed only with evidence of conformance.
-Keep delivery progress in Linear; keep the durable exception contract in the owning document.
+Keep delivery progress in the task checklist; keep the durable exception contract in the owning document.
 
 Migration exceptions cannot authorize cross-user access, missing action authority, secret exposure,
 known data corruption, rewriting published migrations, false success claims, weakened required

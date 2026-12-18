@@ -7,11 +7,17 @@ it("keeps host setup and continuation identifiers exact at the authenticated API
   expect(fetch.mock.calls[0]?.[0]).toBe(
     "https://example.test/v1/automation-hosts/host%2Fid/continuations",
   );
-  await api.bindFinanceAnswerContinuation("answer/id", "host/id");
+  const binding = {
+    scheduleId: "host/id",
+    expectedScheduleId: null,
+    expectedUpdatedAt: "2026-10-01T12:00:00Z",
+    expectedFireState: "pending",
+  } as const;
+  await api.bindFinanceAnswerContinuation("answer/id", binding);
   expect(fetch.mock.calls[1]?.[0]).toBe(
     "https://example.test/v1/automation-hosts/answers/answer%2Fid/bind",
   );
-  expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toEqual({ scheduleId: "host/id" });
+  expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toEqual(binding);
   await api.cancelAutomationHostSchedule("host/id", {
     expectedVersion: 7,
     expectedState: "setup_pending",
@@ -101,4 +107,19 @@ it("uses exact instruction operation, receipt and version identities through aut
     receiptId: "receipt",
     instructionVersion: 2,
   });
+});
+
+it("forwards history and continuation cursors only when the caller supplies them", async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => Response.json({}));
+  const api = createApiClient({ baseUrl: "https://example.test", fetch });
+  await api.getFinanceHostInstructionHistory("host/id");
+  await api.getFinanceHostInstructionHistory("host/id", { before: "receipt/9", limit: 5 });
+  await api.getFinanceAnswerContinuationPage("page/2");
+  await api.getFinanceContinuations("host/id", "page/3");
+  expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
+    "https://example.test/v1/automation-hosts/host%2Fid/instructions/history",
+    "https://example.test/v1/automation-hosts/host%2Fid/instructions/history?before=receipt%2F9&limit=5",
+    "https://example.test/v1/automation-hosts/answers?cursor=page%2F2",
+    "https://example.test/v1/automation-hosts/host%2Fid/continuations?cursor=page%2F3",
+  ]);
 });

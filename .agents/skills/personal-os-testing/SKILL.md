@@ -9,7 +9,7 @@ Apply the repository [tracking lifecycle](../../../docs/engineering/work-context
 to assigned durable work; pure read-only use of this skill creates no tracking work.
 
 Final acceptance requires policy-complete local or hosted verification under
-`docs/engineering/delivery-verification.md`, including its Git-verified prose-only exception;
+`docs/engineering/delivery-verification.md`, including its Git-verified prose or feature scope;
 iteration and early handoffs use focused evidence.
 The local `pnpm verify` runs environment
 checks, linting, type checks, high-threshold coverage, production builds, and
@@ -52,7 +52,7 @@ credentials or network calls in tests.
 ## Shipping verification policy
 
 For an authorized ship-it run, follow `docs/engineering/delivery-verification.md`: converge review
-with focused checks, freeze/commit the candidate, then obtain complete local or equivalent hosted
+with focused checks, freeze/commit the candidate, then obtain the selected local or hosted
 verification. This replaces duplicate full-suite invocations in the steps above; it does not waive
 any required check, unexplained failure, or issue-specific acceptance. Local `pnpm verify` uses the
 shared host runner. Metadata-only changes refresh metadata gates, not unchanged source verification.

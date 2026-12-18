@@ -12,9 +12,10 @@ import type { createManagedMailHostService } from "./mail-host-service.js";
 import { MAIL_PLAYBOOK } from "./mail-playbook.js";
 import type { MailStewardshipService } from "./mail-stewardship-service.js";
 import type { Principal } from "./types.js";
-import type {
-  WorkspaceMaintenanceService,
-  WorkspaceMaintenanceStepRecord,
+import {
+  createBlockedRunSweep,
+  type WorkspaceMaintenanceService,
+  type WorkspaceMaintenanceStepRecord,
 } from "./workspace-maintenance-service.js";
 
 export const MAIL_MAINTENANCE_STEPS = [
@@ -53,6 +54,11 @@ type ReviewStepResult = {
   review: MailReview;
 };
 type VerificationStepResult = {
+  /**
+   * The pass read only the 500 least recently updated threads in its scope. Another pass over
+   * the same scope rereads the same threads; window passes reach the rest.
+   */
+  evidenceLimited?: boolean;
   ledgerFingerprint: string;
   reviewId: string;
   verification: MaintenanceVerification;
@@ -139,12 +145,20 @@ export function createMailMaintenanceService({
       const reviewResult = completedResult<ReviewStepResult>(records, "publish_review");
       if (!reviewResult) throw new AppError("internal_error", "Mail review evidence is missing.");
       const questionCount = reviewResult.assessment.openQuestionCount;
+      // Status reads all outstanding Mail, so only that scope's flag shows there.
+      const limitedNote = verificationResult.evidenceLimited
+        ? scope.type === "all_outstanding"
+          ? " This pass read the 500 least recently updated outstanding threads, and another all-outstanding pass rereads the same ones. Maintain the rest with window passes; get_mail_status reports evidenceLimited until 500 or fewer threads are outstanding."
+          : " This pass read the 500 least recently updated threads in its scope; the rest were not maintained. Split the scope into smaller windows to reach them."
+        : "";
       const summary =
-        settlement === "completed"
-          ? "Mail maintenance completed with current evidence and no outstanding questions or effects."
+        (settlement === "completed"
+          ? verificationResult.evidenceLimited
+            ? "Mail maintenance completed for the threads it read, with no outstanding questions or effects among them."
+            : "Mail maintenance completed with current evidence and no outstanding questions or effects."
           : settlement === "completed_with_questions"
-            ? `Mail maintenance completed with ${questionCount} question${questionCount === 1 ? "" : "s"} for the user.`
-            : "Mail maintenance is blocked by source or provider-effect evidence.";
+            ? `Mail maintenance completed with ${questionCount} question${questionCount === 1 ? "" : "s"} for the user. Open questions are listed in get_mail_status details.openQuestions (the first 100, then list_mail_questions from openQuestionsNextCursor) and details.pendingQuestions.`
+            : "Mail maintenance is blocked by source or provider-effect evidence.") + limitedNote;
       const run = await workspace.settle({
         claimId,
         result: {
@@ -310,6 +324,7 @@ export function createMailMaintenanceService({
           return resultForRun(run, "Mail maintenance is waiting for provider effects to settle.");
         }
         const verificationResult: VerificationStepResult = {
+          ...(verificationSnapshot.evidenceLimited ? { evidenceLimited: true } : {}),
           ledgerFingerprint: verificationAssessment.ledgerFingerprint,
           reviewId: review.id,
           verification,
@@ -345,7 +360,38 @@ export function createMailMaintenanceService({
     return results;
   }
 
+  /** Supersede a parked run once its source and provider-effect blockers have cleared. */
+  async function reconcileBlockedRun(run: MaintenanceRun): Promise<"superseded" | "unchanged"> {
+    const assessment = assessMail(await stewardship.snapshot(run.userId, run.scope), MAIL_PLAYBOOK);
+    if (assessment.blockers.length > 0) return "unchanged";
+    await workspace.restartBlocked({
+      audit: {
+        action: "mail.maintenance_superseded",
+        principal: {
+          actorId: "mail-maintenance-scheduler",
+          actorType: "system",
+          userId: run.userId,
+        },
+        requestId: `mail-blocked-sweep:${run.id}`,
+      },
+      expectedRulebookVersion: run.rulebookVersion,
+      recovery: "superseded_blockers_cleared",
+      runId: run.id,
+      successorRulebookVersion: maintenanceRulebookVersion,
+    });
+    return "superseded";
+  }
+
   return {
+    /** Supersede parked runs whose blockers have cleared with a queued successor. */
+    resumeClearedBlocked: createBlockedRunSweep({
+      domain: "mail",
+      now,
+      outcomes: ["superseded"],
+      reconcile: reconcileBlockedRun,
+      workspace,
+    }),
+
     async maintain(
       userId: string,
       request: MailMaintenanceRequest,

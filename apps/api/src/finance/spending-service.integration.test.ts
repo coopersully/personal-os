@@ -12,6 +12,8 @@ import type { FinanceSpendingQuery } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { projectFinanceSpending } from "./spending-contributions.js";
+import { loadFinanceSpendingEvidence } from "./spending-evidence.js";
 import {
   createFinanceSpendingService,
   selectFinanceSpendingReferences,
@@ -182,6 +184,31 @@ describe.sequential("Spending owner-scoped complete storage snapshot", () => {
         .snapshot.netCents,
     ).toBe(0);
   });
+  it("loads a busy day deterministically without unrelated history or truncation", async () => {
+    for (let offset = 0; offset < 5001; offset += 500) {
+      await database.db.insert(financeTransactions).values(
+        Array.from({ length: Math.min(500, 5001 - offset) }, (_, i) => ({
+          userId: owner,
+          accountId,
+          categoryId,
+          merchant: `Busy ${i + offset}`,
+          amount: 1,
+          direction: "expense" as const,
+          transactionDate: "2025-01-11",
+        })),
+      );
+    }
+    const scope = { ...query.scope, from: "2025-01-01", through: "2025-01-31" };
+    const evidence = await database.db.transaction(
+      (tx) => loadFinanceSpendingEvidence(tx, owner, "2026-03-11T12:00:00Z", scope),
+      { isolationLevel: "repeatable read" },
+    );
+    expect(evidence.transactions).toHaveLength(5001);
+    expect(projectFinanceSpending(evidence, scope)).toMatchObject({
+      netCents: 5001,
+      coverage: "unknown",
+    });
+  }, 30000);
   it("binds exact reference pages to the current persisted snapshot", async () => {
     const service = createFinanceSpendingService({
       db: database.db,

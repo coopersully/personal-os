@@ -2,8 +2,10 @@
 
 import { ApiClientError } from "@personal-os/api-client";
 import {
+  defaultTodayComposition,
   type RitualOccurrence,
   type RitualState,
+  resolveTodayDashboard,
   ritualSkipUndoMs,
   type TodayGlance,
   type TodayGlanceItem,
@@ -62,6 +64,9 @@ vi.mock("../auth/context", () => ({
     state: { status: "signedIn", user: { id: "owner", planningTimezone: h.timezone } },
     session: { api: () => h.api },
   }),
+}));
+vi.mock("../../components/dashboard-ui", () => ({
+  CardOptions: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../../components/sheet-header", () => ({
@@ -160,7 +165,7 @@ function data(value?: TodayGlance) {
     complete: vi.fn(),
     toggleChecklist: vi.fn(),
     pending: false,
-    decide: vi.fn(),
+    decide: vi.fn(async () => ({ outcome: "unconfirmed" })),
     deciding: false,
   };
 }
@@ -230,6 +235,9 @@ beforeEach(() => {
   };
   h.data = data(glance());
   h.api = {
+    getTodayDashboard: vi.fn(async () =>
+      resolveTodayDashboard("2026-12-07", 5, {}, defaultTodayComposition, false),
+    ),
     getCurrentRitual: vi.fn(async () => ritual(null)),
     recordRitualAction: vi.fn(async () => ({
       outcome: "applied",
@@ -306,7 +314,7 @@ it("shows at most five needs-you rows, each opening its record or completing in 
   expect(h.data.complete).toHaveBeenCalledWith(rows[1]);
 });
 
-it("hides agent-only reasons and the decision stack until an agent is connected", () => {
+it("hides agent-only reasons and the decision stack until an agent is connected", async () => {
   const decision = item(9, {
     kind: "decision",
     workspace: "calendar",
@@ -339,8 +347,26 @@ it("hides agent-only reasons and the decision stack until an agent is connected"
   expect(screen.getByText("Clears your morning")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Yes: Dentist" }));
   expect(h.data.decide).toHaveBeenCalledWith(decision, "accept");
+  // An unconfirmed answer is one Sonner error and the card comes back.
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t confirm this decision. You can retry.", {
+      id: "toast-1",
+    }),
+  );
+  expect(screen.queryByText(/Couldn’t confirm/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "No: Dentist" }));
   expect(h.data.decide).toHaveBeenLastCalledWith(decision, "decline");
+  (h.data.decide as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    outcome: "applied",
+    title: "Schedule updated",
+  });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Yes: Dentist" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "Yes: Dentist" }));
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith("Schedule updated", { id: "toast-1" }),
+  );
+  expect(screen.queryByText("Dentist")).toBeNull();
+  expect(screen.queryByText("Schedule updated")).toBeNull();
 });
 
 it("checks daily-checklist items in place without inline result copy", () => {
@@ -814,4 +840,22 @@ it("dates the iPhone briefing and offers local weather only for a time-based sky
   } finally {
     Platform.OS = "web";
   }
+});
+
+it("uses the shared card position and revision and reflects the saved pin", async () => {
+  h.api.updateTodayPreference = vi.fn(async () =>
+    resolveTodayDashboard("2026-12-07", 6, { tasks: { pin: 0 } }, defaultTodayComposition, false),
+  );
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Cards" }));
+  fireEvent.click(screen.getByRole("button", { name: "Dock at 1 · Tasks & reminders" }));
+  await screen.findByRole("button", { name: "Unpin · Tasks & reminders" });
+  expect(h.api.updateTodayPreference).toHaveBeenCalledWith({
+    card: "tasks",
+    action: "pin",
+    slot: 0,
+    date: "2026-12-07",
+    revision: 5,
+  });
+  expect(h.toast.success).toHaveBeenCalledWith("Layout saved", { id: "toast-1" });
 });

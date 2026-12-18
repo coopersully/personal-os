@@ -1,5 +1,90 @@
 # nohmi — Implementation Log
 
+## 2026-12-17 — Agents record stated categories without per-call approval
+
+- Decided by Cooper: an agent with full Finance access (`finances:read`, `finances:write`,
+  `finances:execute`, an active grant and the owner's review bypass) records and undoes the
+  categories the person stated without a per-call approval. `record_finance_stated_decisions` and
+  `undo_finance_stated_decision` now carry the `approved_rule` MCP policy, like
+  `apply_finance_categorizations`, instead of `approve_each`. The ledger guards still refuse
+  possible transfers, splits and reimbursements, each record is labeled as the owner's decision
+  relayed by the agent, and every record stays undoable.
+
+## 2026-12-16 — Blocked maintenance runs resume on their own (NOH-317)
+
+- The scheduled Finance and Mail maintenance ticks re-check blocked runs. When a blocked run's
+  blockers have cleared (decisions recorded, a sync or a repair), a Finance run is requeued and
+  dispatched in the same tick, or closed as superseded when its saved evidence is stale, its
+  rulebook moved on, or its host grant lapsed. A Mail run is replaced by a queued successor;
+  host-bound Mail runs stay with their host. Before this, nothing revisited a blocked run, so it
+  stayed blocked until someone called `maintain_finances` or `maintain_mail` again.
+- Each transition records a system audit event (`finance.maintenance_blockers_cleared`,
+  `finance.maintenance_superseded`, `mail.maintenance_superseded`). A run is re-checked only after
+  15 unchanged minutes, so a run that blocks again cannot loop every tick.
+- Not yet: an immediate re-check right after recording decisions. The next sweep, at most five
+  minutes later, picks it up.
+
+## 2026-12-16 — Agent parity edges after PR 602 (NOH-316)
+
+- `list_waiting_mail_senders` pages with `limit`, `cursor` and `nextCursor`; `total` still counts
+  every waiting sender.
+- Finance question pages list a pending question whose stored form no longer reads under
+  `unreadable`, with its failing fields only, instead of failing; `nextAfter` continues the page.
+- Mail maintenance notes say an all-outstanding pass rereads the same 500 threads and point to
+  window passes for the rest.
+- New-sender answers, single or batch, record an Activity event with each earlier answer.
+- OpenAPI documents the waiting-sender list and batch screening.
+
+## 2026-12-16 — Remaining agent parity gaps (NOH-315)
+
+- Mail lists the items behind its counts. `list_mail_questions` and `list_mail_obligations` page
+  every question and obligation with a total and cursor, and Mail status gives the cursor past its
+  first 100 questions. `get_mail_review` adds the current questions and obligations behind its
+  counts.
+- Mail status reports `evidenceLimited` when more than 500 outstanding threads match one
+  maintenance pass, and is then never clean. The maintenance summary says the pass was partial.
+- `list_mail` continues past a full page. Agents can list every sender waiting for the new-sender
+  card and answer up to 100 at once, all or none.
+- Finance questions and action reviews return the pending total with each page. Finance status
+  lists pending questions it cannot read, with the failing fields, instead of dropping them.
+- Activity pages to the oldest event. Task, project, reminder and activity cursors no longer skip a
+  row written in the same millisecond as a page boundary.
+
+## 2026-12-15 — Repair account and Finance diagnosis tools (NOH-309, NOH-310)
+
+- **Repair account** re-reads one connected account's bank history in small windows in the
+  background, previews what is missing or different, and applies only additions and fill-ins.
+  Conflicts and rows the bank no longer returns go to Review. It is on the iPhone account's actions
+  and in Ledger checks, which now suggests repairs and shows any repair that is reading or ready;
+  the web accounts page offers it on every connected bank account with a current Plaid Item and
+  shows reading, ready or stopped repairs under Account repairs, with Apply. A preview can be applied for one day. Bank reads are
+  paced per Plaid Item (one `/item/get` and at most 24 listing calls a minute), a rate limit backs
+  off instead of splitting the window, and a sign-in the bank needs fails as a reconnect. Apply
+  never brings back a transaction the bank removed after the preview, and never reopens a
+  question the person already resolved. API, typed client and MCP tools ship together.
+- Six read-only diagnosis tools: why upkeep is blocked, leftover accounts after a reconnect,
+  transactions missing bank facts, stale balances in planning, connection health and activity
+  volume. Each names one next step.
+- Not yet: storing derived mail questions (NOH-310 item 3) and a recorded
+  production repair run.
+
+## 2026-12-15 — Agent tools show everything the app shows (NOH-312)
+
+- `get_finance_status` lists every unverified historical change blocking upkeep in
+  `details.unverifiedEffects`, with each transaction's date, merchant, amount and category. It used
+  to name only the first.
+- Agents can record categories the person stated with `record_finance_stated_decisions` and undo
+  them with `undo_finance_stated_decision`. The record keeps the agent as actor and the person as
+  decider, with their words and time. It works only for unverified historical category changes,
+  needs `finances:execute`, and is refused for possible transfers, splits and reimbursements.
+  Undo restores every changed field and is refused once the transaction changed; the signed-in
+  owner can also retract a stated decision through the API.
+- `get_finance_status` shows the owner's local posting day for each affected transaction, and the
+  daily brief returns the reminders it read with `reminderCoverage` instead of failing past its page cap.
+- Capped lists return totals and offsets: the Finance review queue and attention items. Mail status lists derived questions behind its
+  count. The daily brief reads every incomplete reminder. Texting can page back through history.
+- Code standard CS-19 and the MCP skill record the parity rule.
+
 ## 2026-12-11 — Ritual Show and Decide steps (NOH-59)
 
 Steps 4 and 5 of the [rituals spec](../design/redesigns/rituals/spec.md) build order, first slice.
@@ -130,6 +215,20 @@ decisions ([spec](../design/redesigns/rituals/spec.md)) adjusted the first draft
   the rituals Playwright spec (desktop and mobile Chromium), which ran against the adjusted card.
   Not verified on a Mac running the installed app, on multiple displays or Spaces, or with
   VoiceOver.
+
+## 2026-12-07 — iPhone briefing (reconciled December 12, draft)
+
+The [iPhone briefing](../issues/today/08-iphone-widgets-siri.md) adds four Today families to the
+shared widget target. The medium widget offers unlocked task and reminder completion and schedule
+decisions. Record links use the mobile parser, translating Today’s reminder path for the editor.
+The app adds three phrases to Mail and Calendar’s four, plus briefing, count and check-in actions.
+Capture goes to the Tasks inbox. Settings explains manual alarm and CarPlay setup.
+
+The shared decoder reads version-one coverage, including a failed workspace with no timestamp.
+Each Today read uses the Keychain credentials for the captured session marker. A separate generation
+binds cache fallback and widget controls across account switches. Cached verdicts cannot say clear.
+The widget schedules expiry after 15 minutes. Locked titles default off and locked speech excludes
+money. See the issue for verification and remaining on-device acceptance.
 
 ## 2026-12-07 — Today glance: server endpoint and MCP tool
 

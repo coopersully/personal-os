@@ -59,3 +59,39 @@ it("draws only the two-colour gradient and haze, with no canvas, sun, moon or cl
   expect(scene.querySelectorAll("*")).toHaveLength(1);
   expect(scene.querySelector("canvas")).toBeNull();
 });
+it("refreshes the weather only while the page is visible", async () => {
+  Object.defineProperty(navigator, "permissions", {
+    configurable: true,
+    value: { query: vi.fn().mockResolvedValue({ state: "prompt" }) },
+  });
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  mocks.weather.mockRejectedValue(new Error("offline"));
+  render(<RitualWeatherSky kind="morning" />);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(mocks.weather).not.toHaveBeenCalled();
+  hidden.mockReturnValue(false);
+  document.dispatchEvent(new Event("visibilitychange"));
+  await waitFor(() => expect(mocks.weather).toHaveBeenCalledOnce());
+  hidden.mockRestore();
+});
+it("ignores a location read that finishes after the sky unmounts", async () => {
+  let grant!: (value: { state: string }) => void;
+  Object.defineProperty(navigator, "permissions", {
+    configurable: true,
+    value: {
+      query: vi.fn(
+        () =>
+          new Promise((resolve) => {
+            grant = resolve;
+          }),
+      ),
+    },
+  });
+  const view = render(<RitualWeatherSky kind="evening" />);
+  await waitFor(() => expect(grant).toBeTypeOf("function"));
+  view.unmount();
+  grant({ state: "prompt" });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(mocks.weather).not.toHaveBeenCalled();
+});

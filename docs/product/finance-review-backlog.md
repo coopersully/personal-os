@@ -50,7 +50,26 @@ Matching amounts or a high confidence score alone do not establish an internal t
 Generic provider transfer labels, opposite signs, date proximity and uniqueness establish a
 candidate, not proof that the movements share a destination. For such pairs, show both frozen
 merchant/amount/date summaries and require the owner's explicit confirmation that they are the
-same movement between owned accounts. Agent execution alone cannot confirm these candidates.
+same movement between owned accounts. An agent may give that confirmation for its own exact
+preview only under the owner's standing consent: a current `finances:execute` grant and the
+persisted review bypass. The run records the agent as the approver and stays exactly undoable.
+Vault wording ("To Tithes Vault", "From Rent & Utilities Vault") counts as a transfer signal
+in place of a generic transfer label only when both legs come from the same provider
+connection and the wording agrees with the signed direction, because the provider category
+of a vault movement names the vault's purpose (rent, giving), not the movement. The other leg
+still needs its own transfer label or vault wording. A leg that an earlier heuristic marked
+confirmed without a transfer group or a current confirmation receipt stays available for the
+owner to pair. A receipt binds the leg it names, as confirmed leg or counterpart, until that
+leg's revision moves on, for example through an exact undo.
+Repeated identical movements, such as several same-amount round-ups into one vault or two
+same-day $100 moves between checking and savings, leave more than one counterpart. Those
+counterparts are interchangeable, so an explicitly requested pair is accepted when both legs
+share one provider connection, every candidate on each side shares the requested leg's account,
+signed direction, amount, currency and posting day, and the group is closed: each leg on one
+side sees exactly the other side's legs as counterparts. Any 1:1 choice then gives the same
+ledger; a surplus leg (three outs against two ins) stays unpaired and is rejected once its
+counterparts are used. Candidates that differ by posting day or account still reject. The
+agent `confirm_transfer` review action names no counterpart, so it still needs a unique one.
 The confirmed pair shares a persistent transfer group; an exact undo restores the previous links,
 classifications, allocations and review states. The correction preview shows both affected legs
 and the saved values being restored, rather than asking the owner to approve opaque identifiers.

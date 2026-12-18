@@ -12,8 +12,8 @@ describe("ConnectionList", () => {
       <ConnectionList
         addLabel="Add another Google account"
         connections={[
-          { id: "1", label: "person@example.com", description: "Calendar · Mail" },
           { id: "2", label: "second@example.com" },
+          { id: "1", label: "person@example.com", description: "Calendar · Mail" },
         ]}
         emptyText="No Google accounts connected"
         mark="google"
@@ -23,7 +23,9 @@ describe("ConnectionList", () => {
 
     expect(screen.getAllByRole("img", { name: "Google" })).toHaveLength(2);
     expect(screen.getByText("Calendar · Mail")).toBeInTheDocument();
-    expect(screen.getByText("second@example.com")).toBeInTheDocument();
+    expect(screen.getByText("person@example.com")).toAppearBefore(
+      screen.getByText("second@example.com"),
+    );
     await userEvent.click(screen.getByRole("button", { name: "Add another Google account" }));
     expect(onAdd).toHaveBeenCalledOnce();
   });
@@ -41,5 +43,31 @@ describe("ConnectionList", () => {
 
     expect(screen.getByText("No Apple accounts connected")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add an Apple account" })).toBeInTheDocument();
+  });
+});
+
+describe("ConnectionList account rows", () => {
+  it("shows a connected account identity with or without a description", () => {
+    const base = {
+      provider: "google",
+      label: "Work",
+      email: "work@example.com",
+      calendarEnabled: true,
+      mailEnabled: false,
+    };
+    render(
+      <ConnectionList
+        addLabel="Add another Google account"
+        connections={[
+          { id: "1", label: "work@example.com", account: base as never, description: "Calendar" },
+          { id: "2", label: "home@example.com", account: { ...base, label: "Home" } as never },
+        ]}
+        emptyText="No Google accounts connected"
+        mark="google"
+        onAdd={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Calendar")).toBeInTheDocument();
+    expect(screen.getByText("Home")).toBeInTheDocument();
   });
 });

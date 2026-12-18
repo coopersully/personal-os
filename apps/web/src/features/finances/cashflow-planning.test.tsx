@@ -252,9 +252,31 @@ beforeEach(() => {
     coverage: { complete: true, truncated: false, transactionLimit: 1000 },
   });
 });
+it("lists cash flow account filters A–Z without changing the source response", async () => {
+  const user = userEvent.setup();
+  const accounts = [
+    currentAccount,
+    { ...currentAccount, id: version, name: "Checking 10" },
+    { ...currentAccount, id: income, name: "checking 2" },
+  ];
+  mock.api.listFinanceAccounts.mockResolvedValue({ accounts });
+  mount();
+  await screen.findByRole("link", { name: "Private salary" });
+  await user.click(screen.getByRole("button", { name: "Timeline options" }));
+  await user.click(screen.getByRole("button", { name: "All source accounts" }));
+  expect((await screen.findAllByRole("menuitemcheckbox")).map((item) => item.textContent)).toEqual([
+    "checking 2",
+    "Checking 10",
+    "Private cash",
+  ]);
+  expect(accounts[0]).toBe(currentAccount);
+});
 it("uses canonical occurrences once while retaining unconfirmed next dates and undated records", async () => {
   mount();
   const agenda = await screen.findByRole("region", { name: "Upcoming money agenda" });
+  const dateRange = screen.getByRole("heading", { name: "Upcoming money" }).parentElement;
+  expect(dateRange?.querySelector('time[datetime="2026-10-01"]')).toBeVisible();
+  expect(dateRange?.querySelector('time[datetime="2026-10-31"]')).toBeVisible();
   expect(await within(agenda).findByRole("link", { name: "Private salary" })).toBeVisible();
   expect(within(agenda).getAllByRole("link", { name: "Private salary" })).toHaveLength(1);
   expect(within(agenda).getByRole("link", { name: "Private bill" })).toBeVisible();
@@ -646,4 +668,53 @@ it("discards a latched denial only when the authenticated owner remounts, withou
   expect(screen.queryByText(/Cash flow planning access unavailable/)).not.toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Private salary" })).not.toBeInTheDocument();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("uses a confirmed bill schedule's occurrence once and revises it against the bill source", async () => {
+  const billVersion = "00000000-0000-4000-8000-000000000014";
+  mock.api.listFinanceRecurringSchedules.mockResolvedValue([
+    structuredClone(schedule),
+    { ...structuredClone(schedule), id: billVersion, source: { kind: "obligation", id: bill } },
+  ]);
+  mock.api.getFinanceCashflowProjection.mockResolvedValue({
+    ...structuredClone(result),
+    schedule: {
+      ...structuredClone(result.schedule),
+      occurrences: [
+        structuredClone(occurrence),
+        {
+          ...structuredClone(occurrence),
+          key: "canonical-occurrence-bill",
+          occurrenceId: "00000000-0000-4000-8000-000000000015",
+          scheduleVersionId: billVersion,
+          source: { kind: "obligation", id: bill },
+          displayName: "Private bill",
+          localDate: "2026-10-21",
+        },
+      ],
+    },
+  });
+  const user = userEvent.setup();
+  mount();
+  const agenda = await screen.findByRole("region", { name: "Upcoming money agenda" });
+  expect(await within(agenda).findAllByRole("link", { name: "Private bill" })).toHaveLength(1);
+  expect(screen.getAllByText(/schedule unconfirmed/)).toHaveLength(1);
+  const revise = screen.getAllByRole("button", { name: "Revise schedule" });
+  await user.click(revise[revise.length - 1] as HTMLElement);
+  expect(mock.schedule.mock.lastCall?.[0]).toMatchObject({
+    source: { kind: "obligation", id: bill },
+    supersedes: { id: billVersion },
+  });
+});
+
+it("keeps planning visible when a later identity refresh fails", async () => {
+  const { client } = mount();
+  expect(await screen.findByRole("link", { name: "Private salary" })).toBeVisible();
+  mock.api.getMe.mockRejectedValue(new Error("Identity temporarily unavailable"));
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["me"] });
+  });
+  await waitFor(() => expect(mock.api.getMe).toHaveBeenCalledTimes(2));
+  expect(screen.getByRole("link", { name: "Private salary" })).toBeVisible();
+  expect(screen.queryByText("Planning access unavailable")).not.toBeInTheDocument();
 });

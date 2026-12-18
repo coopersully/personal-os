@@ -194,6 +194,56 @@ export function createFinanceProviderItemService({ db, encryptionKey, now, plaid
         throw new AppError("service_unavailable", "Historical provider evidence is unavailable.");
       }
     },
+    /** Bounded window enumeration for account repair; reads only, never syncs or moves a cursor. */
+    async readTransactionWindow(
+      input: {
+        userId: string;
+        itemRecordId: string;
+        providerAccountId: string;
+        startDate: string;
+        endDate: string;
+        preflight: boolean;
+        maxPages: number;
+      },
+      windowConnector: PlaidConnector | undefined = plaid,
+    ) {
+      if (!windowConnector?.readTransactionWindow)
+        throw new AppError("service_unavailable", "Bank history is unavailable.");
+      const [item] = await db
+        .select()
+        .from(financeProviderItems)
+        .where(
+          and(
+            eq(financeProviderItems.id, input.itemRecordId),
+            eq(financeProviderItems.userId, input.userId),
+          ),
+        )
+        .limit(1);
+      if (item?.provider !== "plaid" || !item.providerItemId)
+        throw new AppError("conflict", "The bank connection changed; start the repair again.");
+      let accessToken: string | null = null;
+      try {
+        accessToken = validatedAccessToken(
+          decryptJson<unknown>(item.encryptedCredentials, getEncryptionKey()),
+        );
+      } catch {
+        accessToken = null;
+      }
+      if (!accessToken) throw new AppError("service_unavailable", "Bank history is unavailable.");
+      try {
+        return await windowConnector.readTransactionWindow({
+          accessToken,
+          itemId: item.providerItemId,
+          accountId: input.providerAccountId,
+          startDate: input.startDate,
+          endDate: input.endDate,
+          preflight: input.preflight,
+          maxPages: input.maxPages,
+        });
+      } catch {
+        throw new AppError("service_unavailable", "Bank history is unavailable.");
+      }
+    },
     async findDuplicateAccounts(userId: string, metadata: PlaidAccountIdentityMetadata[]) {
       const accounts = await db
         .select()
@@ -537,7 +587,7 @@ export function createFinanceProviderItemService({ db, encryptionKey, now, plaid
                 kindSource: sql`CASE WHEN ${financeAccounts.kindSource} = 'user' THEN 'user' ELSE 'provider' END`,
                 lastSyncAttemptAt: null,
                 lastSyncedAt: null,
-                name: remote.officialName ?? remote.name,
+                name: sql`coalesce(${financeAccounts.userAlias}, ${remote.officialName ?? remote.name})`,
                 nextSyncAt: connectedAt,
                 providerInstitutionId: remote.institutionId ?? null,
                 providerAccountMask: remote.mask ?? null,
@@ -603,6 +653,7 @@ export function createFinanceProviderItemService({ db, encryptionKey, now, plaid
       return serializeFinanceAccountRows(
         executor ?? db,
         rows,
+        now(),
         input.context.principal.actorType === "user",
       );
     },

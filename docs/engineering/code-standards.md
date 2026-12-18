@@ -1,7 +1,7 @@
 # Personal OS code standards
 
 - Status: Accepted policy
-- Policy revision: 4
+- Policy revision: 6
 - Adopted: 2026-10-18
 
 These standards give authors and reviewers a common engineering bar. Apply them through the
@@ -51,6 +51,12 @@ where it already exists; semantic conformance still requires review.
 | --- | --- | --- |
 | CS-17 Owned reuse and SOLID | Reuse authoritative domain operations and common mechanics at their existing owner. Keep responsibilities coherent, interfaces consumer-sized and dependencies explicit; interchangeable adapters preserve contract semantics. Follow [code placement](code-placement.md). | Name the shared invariant, owning module, real consumers and preserved behavior. Explain intentional duplication where domain semantics differ. No generic utils dumping ground or speculative inheritance/framework. |
 | CS-18 Efficient verification | Choose checks from affected behavior and dependency closure, assign one execution owner, and reuse valid candidate-bound evidence. Keep offline decisions separate from provider collection. Measure cost before optimizing. | Check selection rationale, inputs/revision, elapsed time and result; follow [verification efficiency](verification-efficiency.md). Faster iteration never waives complete final verification or weakens assertions. |
+
+## Agent interface parity
+
+| ID | Required standard | Acceptance evidence |
+| --- | --- | --- |
+| CS-19 Agent parity — invariant | The agent (MCP) interface is as complete as the first-party app. A tool or status that reports a count, blocker or queue returns every item behind it, or a total with a cursor/offset the agent can follow to the end. Never name only the first or next item as a representative, return a count without its items, or truncate silently. When the app presents a stack of decisions, the agent receives the same stack and can answer it in a batch through a typed tool. A decision the person states to an agent is recorded with agent actor and owner decider, the person's words and time, never relabeled as an in-app decision, and only where policy does not reserve it for the owner in nohmi. It passes the same ledger guards as the equivalent agent write, needs the same execution authority (`finances:execute`, an active grant and the owner's review bypass for Finance, pending owner confirmation), and its undo restores every changed field only while the record is exactly as the decision left it. | A regression test with more items than the old representative or page (for example, nine blocking reviews return nine items, or a total above the limit returns a next offset). Review each changed `get_*`/`list_*` result for counts without items, `[0]`/`find` representatives and limits without totals. See [MCP contracts](../mcp.md). |
 
 The [research rationale](standards-research.md) links primary engineering guidance and explains
 its adaptation to nohmi. These standards are enforceable review criteria, not a claim that every

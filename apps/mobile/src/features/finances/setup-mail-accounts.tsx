@@ -8,7 +8,8 @@ import type {
 } from "@personal-os/domain";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
+import { byDisplayName } from "../../lib/display-order";
 import { spacing, useTheme } from "../../theme";
 import { useBankLink } from "./bank-link";
 import { useCurrentSession } from "./budget-write";
@@ -39,6 +40,7 @@ const answerCopy: Record<Exclude<FinanceMailAccountAnswer, "connected">, string>
 };
 
 type Scan =
+  | { state: "ask" }
   | { state: "looking" }
   | { state: "ready"; result: FinanceMailAccounts }
   | { state: "failed" };
@@ -90,9 +92,9 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
   const current = useCurrentSession();
   const link = useBankLink();
   const t = useTheme();
-  const [scan, setScan] = useState<Scan>({ state: "looking" });
+  const [scan, setScan] = useState<Scan>({ state: "ask" });
   const [answering, setAnswering] = useState<string | null>(null);
-  const started = useRef(false);
+
   /** Mailboxes whose failure has been told already, by look and mailbox. */
   const told = useRef(new Set<string>());
 
@@ -106,7 +108,9 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
         failed.length > 0 &&
         failed.every((mailbox) => told.current.has(`${look.id}:${mailbox.mailAccountId}`));
       if (!told.current.has(look.id) && !alreadyTold)
-        toast.error("Couldn’t look in Mail. Check the connection in Settings and try again.");
+        actionToast(
+          "Couldn’t look in Mail. Check the connection in Settings and try again.",
+        ).error();
       told.current.add(look.id);
       for (const mailbox of look.mailboxes) told.current.add(`${look.id}:${mailbox.mailAccountId}`);
       setScan({ state: "failed" });
@@ -118,11 +122,11 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
       if (mailbox.state !== "failed" || told.current.has(key)) continue;
       told.current.add(key);
       const name = mailboxName(mailbox, look?.mailboxes ?? []);
-      toast.error(
+      actionToast(
         mailbox.failure === "reconnect"
           ? `Couldn’t look in ${name}. Reconnect it in Settings.`
           : `Couldn’t look in ${name} right now.`,
-      );
+      ).error();
     }
     setScan({ state: "ready", result });
   }
@@ -135,19 +139,13 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
     } catch (error) {
       if (!current()) return;
       setScan({ state: "failed" });
-      toast.error(
+      actionToast(
         confirmedRejection(error)
           ? `Couldn’t look in Mail.${rejectionReason(error)}`
           : "Couldn’t look in Mail. Check your connection and try again.",
-      );
+      ).error();
     }
   }
-
-  useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    void look();
-  });
 
   // While the look runs, its progress and finds are read again every few seconds.
   const lookRunning = scan.state === "ready" && running(scan.result.scan);
@@ -185,13 +183,13 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
     if (answering) return;
     setAnswering(find.id);
     const name = mailFindName(find);
-    const id = toast.loading("Saving…");
+    const id = actionToast("Saving…").loading();
     try {
       const result = await api.answerFinanceMailAccount(find.id, {
         revision: find.revision,
         answer: value,
       });
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       setScan((before) =>
         before.state === "ready"
           ? {
@@ -204,7 +202,7 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
           : before,
       );
       let used = false;
-      toast.success(`Noted: ${name} ${answerCopy[value]}`, {
+      actionToast(`Noted: ${name} ${answerCopy[value]}`).success({
         id,
         duration: 10_000,
         action: {
@@ -217,14 +215,13 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
         },
       });
     } catch (error) {
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       const rejected = confirmedRejection(error);
-      toast.error(
+      actionToast(
         rejected
           ? `Not saved.${rejectionReason(error)}`
           : "Couldn’t confirm this was saved. Try again.",
-        { id },
-      );
+      ).error({ id });
       if (rejected && error.status === 409) void reread();
     } finally {
       if (current()) setAnswering(null);
@@ -232,17 +229,16 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
   }
 
   async function undo(find: FinanceMailAccountFind) {
-    const id = toast.loading("Undoing…");
+    const id = actionToast("Undoing…").loading();
     try {
       await api.answerFinanceMailAccount(find.id, { revision: find.revision, answer: null });
-      toast.success(`${mailFindName(find)} is back on the list`, { id });
+      actionToast(`${mailFindName(find)} is back on the list`).success({ id });
     } catch (error) {
-      toast.error(
+      actionToast(
         confirmedRejection(error)
           ? `Not undone.${rejectionReason(error)}`
           : "Couldn’t confirm it was undone. Check again in setup.",
-        { id },
-      );
+      ).error({ id });
     } finally {
       // The page may have moved on; whatever it shows next reads the saved answers.
       void reread();
@@ -260,7 +256,32 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
   const progressLines = (progress?.mailboxes ?? [])
     .filter((mailbox) => mailbox.state !== "failed")
     .map((mailbox) => mailboxProgress(mailbox, progress?.mailboxes ?? []));
+  const completed = scan.state === "ready" && !progress ? scan.result : null;
+  const incomplete =
+    completed?.scan?.mailboxes.filter((row) => row.state === "failed" || row.capped) ?? [];
+  const unchecked = completed?.uncheckedMailboxes ?? [];
   const linking = canLinkBank();
+  if (scan.state === "ask")
+    return (
+      <Page
+        {...common}
+        title="Missed accounts"
+        next={() => void look()}
+        nextLabel="Check Mail"
+        secondary={next}
+        secondaryLabel="Skip"
+      >
+        <Lead>Check connected Mail for bank and card accounts?</Lead>
+        <Hint>
+          nohmi looks for statements and alerts from the last year in up to 20 connected mailboxes
+          at a time.
+        </Hint>
+        <Hint>
+          For each match, nohmi saves the bank, account type, last four digits if available, sender,
+          mailbox, date, a thread reference and your answer. The scan doesn’t save message text.
+        </Hint>
+      </Page>
+    );
   return (
     <Page
       {...common}
@@ -280,10 +301,6 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
               {line}
             </Text>
           ))}
-          <Hint>
-            nohmi reads statements and alerts from the last year. It keeps only the bank, the kind
-            of account and its last four digits.
-          </Hint>
           {progress && (
             <Hint>You can continue while nohmi looks. Anything it finds waits for you here.</Hint>
           )}
@@ -292,17 +309,21 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
         <Lead>Look in Mail for accounts you haven’t linked?</Lead>
       ) : finds.length === 0 ? (
         <>
-          <Lead>Nothing missing.</Lead>
-          <Hint>Every bank and card in your Mail from the last year is linked.</Hint>
+          <Lead>
+            {completed?.mailConnected === false || completed?.scan === null
+              ? "No mailboxes checked."
+              : "No more accounts found in the mail we checked."}
+          </Lead>
+          <Hint>Linked accounts and previous answers stay off this list.</Hint>
         </>
       ) : (
         <>
           <Lead>
             {finds.length === 1
-              ? "Your Mail has 1 account that isn’t linked."
-              : `Your Mail has ${finds.length} accounts that aren’t linked.`}
+              ? "1 possible account to check."
+              : `${finds.length} possible accounts to check.`}
           </Lead>
-          {finds.map((find) => (
+          {byDisplayName(finds, mailFindName).map((find) => (
             <View key={find.id} style={[card(t), { gap: spacing.md }]}>
               <View accessible accessibilityLabel={`${mailFindName(find)}, ${detail(find)}`}>
                 <Text style={{ color: t.ink, fontSize: 17, fontWeight: "600" }}>
@@ -351,6 +372,26 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
             <Hint>Leave one for now and nohmi asks again next time.</Hint>
           )}
         </>
+      )}
+      {incomplete.map((mailbox) => (
+        <Hint key={mailbox.mailAccountId}>
+          {mailboxName(mailbox, completed?.scan?.mailboxes ?? [])}
+          {mailbox.capped
+            ? " · Only some messages checked"
+            : mailbox.failure === "reconnect"
+              ? " · Reconnect in Settings"
+              : " · Not checked"}
+        </Hint>
+      ))}
+      {unchecked.length > 0 && <Hint>Not checked this time · {unchecked.join(", ")}</Hint>}
+      {(unchecked.length > 0 || incomplete.length > 0) && (
+        <Choice
+          role="button"
+          label="Check Mail again"
+          selected={false}
+          disabled={link.pending || answering !== null}
+          onPress={() => void look()}
+        />
       )}
     </Page>
   );

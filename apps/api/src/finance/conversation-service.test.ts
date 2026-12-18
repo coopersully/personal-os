@@ -1,5 +1,6 @@
 import type { FinanceConversationBatch } from "@personal-os/domain";
 import { describe, expect, it } from "vitest";
+import { AppError } from "../errors.js";
 import {
   advanceConversationProof,
   type ConversationProof,
@@ -7,6 +8,9 @@ import {
   conversationNonceDigest,
   decodeConversationBatchCursor,
   encodeConversationBatchCursor,
+  hasUsableFinanceConversationConsumer,
+  recordFinanceConversationAcceptedAnswer,
+  recordFinanceConversationSmsContext,
   requireConversationCausality,
   requireDeliveredConversationAcknowledgment,
 } from "./conversation-service.js";
@@ -191,5 +195,234 @@ describe("Finance conversation server protocol", () => {
     expect(() => decodeConversationBatchCursor(cursor, "owner", batch, "another-key")).toThrow(
       "signed",
     );
+  });
+});
+
+/** Minimal query seam: selects resolve queued rows, inserts return queued rows. */
+function storage(selects: unknown[][], inserts: unknown[][]) {
+  const written: unknown[] = [];
+  const tx = {
+    select: () => ({
+      from: () => {
+        const rows = selects.shift() ?? [];
+        const chain = Object.assign(Promise.resolve(rows), {
+          where: () => chain,
+          innerJoin: () => chain,
+          limit: () => chain,
+        });
+        return chain;
+      },
+    }),
+    insert: () => ({
+      values: (value: unknown) => {
+        written.push(value);
+        const chain = {
+          onConflictDoUpdate: () => chain,
+          returning: async () => inserts.shift() ?? [],
+        };
+        return chain;
+      },
+    }),
+  };
+  return { tx: tx as never, written };
+}
+
+describe("Finance conversation protocol edge validation", () => {
+  const apply = (
+    value: ConversationProof,
+    operation: Parameters<typeof advanceConversationProof>[0]["operation"],
+  ) => advanceConversationProof({ proof: value, binding, liveGrant: true, now, operation });
+  const fetched = { ...proof, fetchedAt: now };
+  const acknowledged = { ...fetched, acknowledgedAt: now };
+
+  it("refuses a different challenge identity and oversized or empty responses", () => {
+    expect(() =>
+      apply(fetched, { kind: "acknowledge", challengeId: "other", nonce: "nonce" }),
+    ).toThrow("exact issued");
+    expect(() =>
+      apply(fetched, { kind: "acknowledge", challengeId: "challenge", nonce: "n".repeat(257) }),
+    ).toThrow("too long");
+    for (const response of ["   ", "x".repeat(1001)])
+      expect(() =>
+        apply(acknowledged, { kind: "respond", challengeId: "challenge", response }),
+      ).toThrow("bounded harmless");
+    expect(
+      apply(acknowledged, { kind: "respond", challengeId: "challenge", response: "  ok  " }),
+    ).toMatchObject({ response: "ok", verifiedAt: now });
+  });
+  it("rejects an oversized page cursor before verifying its signature", () => {
+    const batch: FinanceConversationBatch = {
+      runId: "run",
+      automationScheduleId: "schedule",
+      authorizationConnectionId: "connection",
+      cutoffSequence: "12",
+      capturedAt: now.toISOString(),
+    };
+    expect(decodeConversationBatchCursor("0", "owner", batch, "key")).toBe(0n);
+    expect(() => decodeConversationBatchCursor("a".repeat(2001), "owner", batch, "key")).toThrow(
+      "signed page cursor",
+    );
+  });
+});
+
+describe("Finance conversation SMS and answer message recording", () => {
+  const recordedAt = new Date("2026-10-18T20:00:00Z");
+  const sms = { userId: "owner", claimId: "claim", text: "Dinner", recordedAt };
+  const saved = {
+    id: "message",
+    authorKind: "user",
+    idempotencyKey: "sms-context:claim",
+    text: "Dinner",
+  };
+
+  it("replays an identical admitted SMS without allocating a new sequence", async () => {
+    const f = storage([[saved]], []);
+    expect(await recordFinanceConversationSmsContext(f.tx, sms)).toBe(saved);
+    expect(f.written).toEqual([]);
+  });
+  it.each([
+    ["author", { authorKind: "agent" }],
+    ["identity", { idempotencyKey: "sms-context:other" }],
+    ["text", { text: "Lunch" }],
+  ])("refuses a replayed SMS whose saved %s differs", async (_field, patch) => {
+    const f = storage([[{ ...saved, ...patch }]], []);
+    await expect(recordFinanceConversationSmsContext(f.tx, sms)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    expect(f.written).toEqual([]);
+  });
+  it("fails closed when the SMS sequence or message row is not returned", async () => {
+    await expect(
+      recordFinanceConversationSmsContext(storage([[]], [[]]).tx, sms),
+    ).rejects.toMatchObject({
+      code: "internal_error",
+      message: expect.stringContaining("sequence"),
+    });
+    await expect(
+      recordFinanceConversationSmsContext(storage([[]], [[{ nextSequence: 4n }], []]).tx, sms),
+    ).rejects.toMatchObject({
+      code: "internal_error",
+      message: expect.stringContaining("recorded"),
+    });
+    const f = storage([[]], [[{ nextSequence: 4n }], [saved]]);
+    expect(await recordFinanceConversationSmsContext(f.tx, sms)).toBe(saved);
+    expect(f.written[1]).toMatchObject({
+      sequence: 4n,
+      authorKind: "user",
+      sourceOperationId: "claim",
+      idempotencyKey: "sms-context:claim",
+    });
+  });
+
+  const answer = {
+    userId: "owner",
+    operationId: "operation",
+    caseId: "case",
+    transactionId: "transaction",
+    text: "Dinner",
+    recordedAt,
+  };
+  const canonical = {
+    id: "answer",
+    sourceOperationId: "operation",
+    caseId: null,
+    recordRefs: [{ kind: "review_case", id: "case" }],
+    text: "Dinner",
+  };
+  it("replays a canonical answer by its case reference and rejects changed replays", async () => {
+    expect(
+      await recordFinanceConversationAcceptedAnswer(storage([[canonical]], []).tx, answer),
+    ).toBe(canonical);
+    for (const patch of [
+      { sourceOperationId: "other" },
+      { recordRefs: [] },
+      { caseId: "another" },
+      { text: "Lunch" },
+    ])
+      await expect(
+        recordFinanceConversationAcceptedAnswer(
+          storage([[{ ...canonical, ...patch }]], []).tx,
+          answer,
+        ),
+      ).rejects.toMatchObject({ code: "conflict" });
+  });
+  it("cites the agent question when found and fails closed when rows are not returned", async () => {
+    const f = storage([[], [{ id: "question-message" }]], [[{ nextSequence: 7n }], [canonical]]);
+    await recordFinanceConversationAcceptedAnswer(f.tx, { ...answer, questionId: "question" });
+    expect(f.written[1]).toMatchObject({
+      sequence: 7n,
+      sourceMessageIds: ["question-message"],
+      recordRefs: [
+        { kind: "review_case", id: "case" },
+        { kind: "contextual_question", id: "question" },
+        { kind: "transaction", id: "transaction" },
+      ],
+    });
+    const missing = storage([[], []], [[{ nextSequence: 8n }], [canonical]]);
+    await recordFinanceConversationAcceptedAnswer(missing.tx, {
+      ...answer,
+      questionId: "question",
+    });
+    expect(missing.written[1]).toMatchObject({ sourceMessageIds: [] });
+    await expect(
+      recordFinanceConversationAcceptedAnswer(storage([[]], [[]]).tx, answer),
+    ).rejects.toMatchObject({
+      code: "internal_error",
+      message: expect.stringContaining("sequence"),
+    });
+    await expect(
+      recordFinanceConversationAcceptedAnswer(
+        storage([[]], [[{ nextSequence: 1n }], []]).tx,
+        answer,
+      ),
+    ).rejects.toMatchObject({
+      code: "internal_error",
+      message: expect.stringContaining("recorded"),
+    });
+  });
+});
+
+describe("Finance conversation consumer eligibility", () => {
+  const run = {
+    id: "run",
+    userId: "owner",
+    automationScheduleId: "schedule",
+    authorizationConnectionId: "connection",
+  } as never;
+  const agent = {
+    userId: "owner",
+    actorId: "token",
+    actorType: "agent" as const,
+    authorizationConnectionId: "connection",
+    scopes: new Set(["finances:read"] as const),
+  };
+  it("is unusable without a host binding or an agent principal", async () => {
+    const tx = storage([], []).tx;
+    for (const [candidate, principal] of [
+      [{ ...(run as object), automationScheduleId: null }, agent],
+      [{ ...(run as object), authorizationConnectionId: null }, agent],
+      [run, { ...agent, actorType: "user" as const, actorId: "owner" }],
+      // Host authority refuses an agent without maintenance scope; that denial means unusable.
+      [run, agent],
+    ] as const)
+      expect(
+        await hasUsableFinanceConversationConsumer(tx, candidate as never, principal, now),
+      ).toBe(false);
+  });
+  it("propagates storage failures instead of treating them as an ineligible consumer", async () => {
+    const failure = new Error("storage unavailable");
+    const tx = {
+      select: () => {
+        throw failure;
+      },
+    } as never;
+    const maintainer = {
+      ...agent,
+      scopes: new Set(["finances:read", "finances:maintain"] as const),
+    };
+    await expect(hasUsableFinanceConversationConsumer(tx, run, maintainer, now)).rejects.toBe(
+      failure,
+    );
+    expect(failure).not.toBeInstanceOf(AppError);
   });
 });

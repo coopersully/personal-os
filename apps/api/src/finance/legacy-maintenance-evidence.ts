@@ -13,6 +13,7 @@ import {
 import type { MaintenanceScope } from "@personal-os/domain";
 import { and, asc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
+import { ownerPostingDay } from "./posting-day.js";
 import { readProjectionRows } from "./search-projection-bounds.js";
 
 type ReadExecutor = Pick<Database, "select">;
@@ -32,7 +33,28 @@ function maintenanceRunId(provenance: Record<string, unknown>): string | null {
 }
 
 function isUserDecision(provenance: Record<string, unknown>): boolean {
-  return provenance.actorType === "user" && maintenanceRunId(provenance) === null;
+  // An owner retracting a stated decision reopens the effect; it decides nothing.
+  return (
+    provenance.actorType === "user" &&
+    maintenanceRunId(provenance) === null &&
+    typeof provenance.retractsStatedDecision !== "string"
+  );
+}
+
+/**
+ * A decision the person stated to an agent and the agent recorded. It keeps the
+ * agent as actor; it is never relabeled as a user-session decision. Only a
+ * non-retracted record verifies a classification effect.
+ */
+export function isStatedOwnerDecision(provenance: Record<string, unknown>): boolean {
+  return (
+    provenance.actorType === "agent" &&
+    provenance.decidedBy === "owner" &&
+    typeof provenance.statement === "string" &&
+    provenance.statement.trim().length > 0 &&
+    typeof provenance.statedAt === "string" &&
+    maintenanceRunId(provenance) === null
+  );
 }
 
 function sameTransactions(left: string[], right: string[]): boolean {
@@ -87,9 +109,9 @@ export async function findUnverifiedLegacyFinanceEffects(
       .where(
         and(
           eq(financeTransactions.userId, userId),
-          searchLimit === undefined
-            ? undefined
-            : sql`(
+          // Only transactions carrying maintenance provenance can hold an effect. Filtering
+          // here keeps later reads bounded by evidence, not by the owner's whole history.
+          sql`(
             EXISTS (
               SELECT 1 FROM finance_transaction_revisions candidate_revision
               WHERE candidate_revision.user_id = ${userId}
@@ -102,7 +124,7 @@ export async function findUnverifiedLegacyFinanceEffects(
                     AND canonical_run.id::text = candidate_revision.provenance ->> 'maintenanceRunId'
                 )
             ) OR EXISTS (
-              SELECT 1 FROM finance_transaction_relationships candidate_relationship
+              SELECT 1 FROM finance_active_transaction_relationships candidate_relationship
               WHERE candidate_relationship.user_id = ${userId}
                 AND candidate_relationship.transaction_ids ? ${financeTransactions.id}::text
                 AND jsonb_typeof(candidate_relationship.provenance -> 'maintenanceRunId') = 'string'
@@ -118,16 +140,29 @@ export async function findUnverifiedLegacyFinanceEffects(
           scope.type === "target" && scope.entityType === "finance_account"
             ? eq(financeTransactions.accountId, scope.id)
             : undefined,
-          scope.type === "window"
-            ? gte(financeTransactions.transactionDate, scope.start)
-            : undefined,
-          scope.type === "window" ? lte(financeTransactions.transactionDate, scope.end) : undefined,
+          scope.type === "window" ? gte(ownerPostingDay(userId), scope.start) : undefined,
+          scope.type === "window" ? lte(ownerPostingDay(userId), scope.end) : undefined,
         ),
       ),
     searchLimit,
   );
-  if (targetTransactionId && transactions.length === 0)
-    throw new AppError("not_found", "The Finance target was not found.");
+  if (targetTransactionId && transactions.length === 0) {
+    const [target] =
+      searchLimit === undefined
+        ? await executor
+            .select({ id: financeTransactions.id })
+            .from(financeTransactions)
+            .where(
+              and(
+                eq(financeTransactions.userId, userId),
+                eq(financeTransactions.id, targetTransactionId),
+              ),
+            )
+            .limit(1)
+        : [];
+    if (!target) throw new AppError("not_found", "The Finance target was not found.");
+    return [];
+  }
   if (transactions.length === 0) return [];
   const transactionIds = transactions.map((transaction) => transaction.id);
   const revisions = await readProjectionRows(
@@ -233,6 +268,15 @@ export async function findUnverifiedLegacyFinanceEffects(
       : { code: "finance_maintenance_evidence_missing", legacyRunId: null };
   };
 
+  const retractedStatedDecisions = new Set(
+    revisions.flatMap((revision) =>
+      typeof revision.provenance.retractsStatedDecision === "string"
+        ? [revision.provenance.retractsStatedDecision]
+        : [],
+    ),
+  );
+  const statedDecision = (revision: (typeof revisions)[number]) =>
+    isStatedOwnerDecision(revision.provenance) && !retractedStatedDecisions.has(revision.id);
   const effects: LegacyFinanceEffect[] = [];
   for (const revision of revisions) {
     const provenance = unverifiedProvenance(revision.provenance);
@@ -249,7 +293,9 @@ export async function findUnverifiedLegacyFinanceEffects(
           later.transactionId === revision.transactionId &&
           later.version > revision.version &&
           Object.hasOwn(later.changes, "category") &&
-          (unverifiedProvenance(later.provenance) !== null || isUserDecision(later.provenance)),
+          (unverifiedProvenance(later.provenance) !== null ||
+            isUserDecision(later.provenance) ||
+            statedDecision(later)),
       )
     )
       continue;

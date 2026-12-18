@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { idSchema, isoDateTimeSchema } from "../common.js";
 import { financePositiveMoneySchema } from "./common.js";
+import { financeLinkEditsSchema } from "./ledger.js";
 
 export const financeReviewReasonSchema = z.enum([
   "merchant_identity",
@@ -104,6 +105,7 @@ export const financeReviewResolutionSchema = z.discriminatedUnion("type", [
 export type FinanceReviewResolution = z.infer<typeof financeReviewResolutionSchema>;
 
 export const answerFinanceReviewInputSchema = z.object({
+  expectedEdits: financeLinkEditsSchema.optional(),
   expectedTransactionRevision: financeSourceRevision.optional(),
   expectedRevision: z
     .string()
@@ -114,3 +116,33 @@ export const answerFinanceReviewInputSchema = z.object({
   resolution: financeReviewResolutionSchema,
 });
 export type AnswerFinanceReviewInput = z.infer<typeof answerFinanceReviewInputSchema>;
+
+/**
+ * Undo one Finance Inbox answer shortly after it was given. expectedRevision is the resolved
+ * case's revision, as get_finance_review_history_item returns it; it also names the undo for
+ * safe retries. Only a decline or a category answer that recorded an exact inverse can be undone.
+ */
+export const undoFinanceReviewAnswerInputSchema = z
+  .object({ expectedRevision: z.string().regex(/^[1-9]\d{0,18}$/) })
+  .strict();
+export type UndoFinanceReviewAnswerInput = z.infer<typeof undoFinanceReviewAnswerInputSchema>;
+export type FinanceReviewAnswerUndo = {
+  reviewId: string;
+  status: "open" | "deferred";
+  revision: string;
+  /** The category put back on the transaction; null when the answer changed no category. */
+  category: { before: string | null; after: string | null } | null;
+};
+/** Read from a resolved case's provenance: when, if ever, its answer can still be undone. */
+export function financeReviewUndoUntil(
+  item: Pick<FinanceReviewHistoryItem, "status" | "resolutionProvenance">,
+): string | null {
+  const undo = item.resolutionProvenance?.undo;
+  return item.status === "resolved" &&
+    undo &&
+    typeof undo === "object" &&
+    "until" in undo &&
+    typeof undo.until === "string"
+    ? undo.until
+    : null;
+}

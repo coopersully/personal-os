@@ -9,6 +9,7 @@ type BankAccountProfile = Pick<
   | "kind"
   | "provider"
   | "providerSubtype"
+  | "confirmedRole"
   | "accountMask"
   | "institutionBranding"
 > &
@@ -23,7 +24,7 @@ export function BankAccount({
   showType?: boolean;
 }) {
   const type = financeAccountTypeLabel(account);
-  const subtype = account.providerSubtype?.replaceAll("_", " ");
+  const subtype = account.confirmedRole ? null : account.providerSubtype?.replaceAll("_", " ");
   return (
     <span className="account-profile">
       <AccountPreview account={account} />

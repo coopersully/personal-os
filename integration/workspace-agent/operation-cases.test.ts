@@ -50,8 +50,9 @@ it("exposes domain input fields instead of silently narrowing workspace mutation
     bulk_update_mail: domain.bulkUpdateMailInputSchema,
     create_mail_obligation: domain.createMailObligationInputSchema,
     update_mail_obligation: domain.updateMailObligationInputSchema,
-    create_finance_account: domain.createFinanceAccountInputSchema,
-    update_finance_account: domain.updateFinanceAccountInputSchema,
+    create_finance_account: domain.createFinanceAccountAgentInputSchema,
+    add_finance_transaction: domain.createFinanceTransactionAgentInputSchema,
+    update_finance_account: domain.updateFinanceAccountAgentInputSchema,
     create_finance_category: domain.createFinanceCategoryInputSchema,
     update_finance_transaction: domain.updateFinanceTransactionInputSchema,
     update_financial_profile: domain.updateFinancialProfileInputSchema,
@@ -84,6 +85,18 @@ it("exposes domain input fields instead of silently narrowing workspace mutation
     const tool = dictionary.get(name);
     expect(tool, name).toBeDefined();
     const actual = fields(tool?.inputSchema);
+    if (name === "create_finance_account" || name === "add_finance_transaction") {
+      expect(actual.has("idempotencyKey")).toBe(false);
+      expect(actual.has("expectedOwnerId")).toBe(false);
+    }
+    if (name === "update_finance_account") {
+      expect(
+        fields(domain.updateFinanceAccountInputSchema.toJSONSchema({ io: "input" })).has(
+          "currencyCode",
+        ),
+      ).toBe(true);
+      expect(actual.has("currencyCode")).toBe(false);
+    }
     for (const field of fields(schema.toJSONSchema({ io: "input" })))
       if (!actual.has(field)) missing.push(`${name}.${field}`);
   }

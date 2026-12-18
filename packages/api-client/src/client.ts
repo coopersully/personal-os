@@ -1,5 +1,6 @@
 import type {
   AccessScope,
+  ActivityVolume,
   ConfirmEmailVerificationInput,
   ConnectICloudInput,
   ConnectImapInput,
@@ -54,6 +55,7 @@ import { createAgentAccountApi } from "./features/agent-accounts.js";
 import { createAssistantApiClient } from "./features/assistant.js";
 import { createAutomationHostApi } from "./features/automation-hosts.js";
 import { createCalendarApiClient } from "./features/calendar.js";
+import { createCoordinatorApiClient } from "./features/coordinator.js";
 import { createDesktopReleaseApiClient } from "./features/desktop-release.js";
 import { createFinanceActivityApi } from "./features/finance-activity.js";
 import { createFinanceAttentionApi } from "./features/finance-attention.js";
@@ -257,6 +259,7 @@ export function createApiClient(options: ClientOptions) {
     ...createMailApiClient(request, toQuery),
     ...createMailStewardshipApiClient(request),
     ...createManagedMailApiClient(request),
+    ...createCoordinatorApiClient(request),
     ...createReminderApiClient(request, toQuery),
     ...createSharingApiClient(request),
     ...createTaskApiClient(request, toQuery),
@@ -404,9 +407,24 @@ export function createApiClient(options: ClientOptions) {
       return response.clients;
     },
 
+    /** Activity counts by action over recent days, to catch routine noise early. */
+    async getActivityVolume(days = 7): Promise<ActivityVolume> {
+      const response = await request<{ volume: ActivityVolume }>(`/v1/audit/volume?days=${days}`);
+      return response.volume;
+    },
+
     async listActivity(limit = 50): Promise<AuditEvent[]> {
       const response = await request<{ events: AuditEvent[] }>(`/v1/audit?limit=${limit}`);
       return response.events;
+    },
+
+    /** One page of activity, newest first; pass nextCursor back for older events. */
+    listActivityPage(
+      query: { cursor?: string | undefined; limit?: number } = {},
+    ): Promise<{ events: AuditEvent[]; nextCursor: string | null }> {
+      const params = new URLSearchParams({ limit: String(query.limit ?? 50) });
+      if (query.cursor) params.set("cursor", query.cursor);
+      return request(`/v1/audit?${params.toString()}`);
     },
 
     async listInvitations(): Promise<Invitation[]> {
@@ -555,6 +573,11 @@ export function createApiClient(options: ClientOptions) {
       return request(`/v1/decisions/schedule/${workspace}/${encodeURIComponent(id)}/answer`, {
         method: "POST",
         body: JSON.stringify({ choice }),
+      });
+    },
+    undoScheduleProposal(workspace: "tasks" | "calendar", id: string): Promise<ScheduleProposal> {
+      return request(`/v1/decisions/schedule/${workspace}/${encodeURIComponent(id)}/undo`, {
+        method: "POST",
       });
     },
     listDecisionDeferrals(): Promise<DecisionDeferrals> {
@@ -715,3 +738,6 @@ export {
   applyReviewedFinanceBatch,
   financeReviewBatchApprovalBlocker,
 } from "./features/finance-review-backlog.js";
+export * from "./features/question-fields.js";
+export * from "./features/review-manifest.js";
+export { financeRegistrationIntent } from "./finance-registration-intent.js";

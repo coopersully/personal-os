@@ -1,4 +1,5 @@
 import {
+  byDisplayName,
   cashflowScheduleRange,
   type FinanceCashflowScheduleAccount,
   type FinanceCashflowScheduleItem,
@@ -201,7 +202,7 @@ export function FinanceCashflowTimeline({
             <DropdownMenuItem onSelect={() => setParam("cashflowAccounts", "none")}>
               Select no accounts
             </DropdownMenuItem>
-            {accounts.map((account) => (
+            {byDisplayName(accounts, (account) => account.name).map((account) => (
               <DropdownMenuCheckboxItem
                 key={account.id}
                 checked={accountIds === undefined || accountIds.includes(account.id)}

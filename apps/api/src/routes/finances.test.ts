@@ -1,7 +1,8 @@
 import type { Database } from "@personal-os/database";
-import type { AccessScope } from "@personal-os/domain";
+import { type AccessScope, financeLedgerChallengeChecks } from "@personal-os/domain";
 import { Hono } from "hono";
-import { errorResponse } from "../errors.js";
+import { ZodError } from "zod";
+import { AppError, errorResponse } from "../errors.js";
 import type { createFinanceBudgetPolicyService } from "../finance/budget-policy-service.js";
 import type { createFinancePositionService } from "../finance/position-service.js";
 import type { createFinanceActionService } from "../finance-action-service.js";
@@ -966,7 +967,9 @@ describe("finance routes", () => {
     ];
     const listQuestions = vi.fn(async () => questions);
     const listReviews = vi.fn(async () => []);
-    const listReviewQueue = vi.fn(async () => []);
+    const listQuestionsPage = vi.fn(async () => ({ questions, total: 3 }));
+    const listReviewsPage = vi.fn(async () => ({ reviews: [], total: 0 }));
+    const listReviewQueuePage = vi.fn(async () => ({ nextOffset: 1, reviews: [], total: 2 }));
     const approve = vi.fn();
     const answerQuestion = vi.fn(async () => ({
       result: { reimbursementId: id },
@@ -986,11 +989,18 @@ describe("finance routes", () => {
       context.json({ error: error instanceof Error ? error.message : "unknown" }, 400),
     );
     registerFinanceRoutes({
-      actions: { answerQuestion, approve, listQuestions, listReviews } as never,
+      actions: {
+        answerQuestion,
+        approve,
+        listQuestions,
+        listQuestionsPage,
+        listReviews,
+        listReviewsPage,
+      } as never,
       app,
       financeMaintenance: {} as FinanceMaintenanceService,
       financeStatus: { getFinanceStatus: vi.fn() } as unknown as FinanceStatusService,
-      finances: { listReviewQueue } as unknown as ReturnType<typeof createFinanceService>,
+      finances: { listReviewQueuePage } as unknown as ReturnType<typeof createFinanceService>,
       mutationContext: (context) => ({
         principal: context.get("principal"),
         requestId: context.get("requestId"),
@@ -999,29 +1009,52 @@ describe("finance routes", () => {
 
     const listed = await app.request("/v1/finances/questions?limit=2");
     expect(listed.status).toBe(200);
-    await expect(listed.json()).resolves.toEqual({ questions });
-    expect(listQuestions).toHaveBeenLastCalledWith(id, 2, undefined);
+    // A pending page carries the total behind it.
+    await expect(listed.json()).resolves.toEqual({ questions, total: 3 });
+    expect(listQuestionsPage).toHaveBeenLastCalledWith(id, 2, undefined);
+    const reviews = await app.request(`/v1/finances/action-reviews?limit=2&after=${id}`);
+    await expect(reviews.json()).resolves.toEqual({ reviews: [], total: 0 });
+    expect(listReviewsPage).toHaveBeenLastCalledWith(id, 2, id);
+    // The held-review queue reports its total and continuation, never a silent cap.
+    const queue = await app.request("/v1/finances/review?limit=1&offset=1");
+    await expect(queue.json()).resolves.toEqual({ nextOffset: 1, reviews: [], total: 2 });
+    expect(listReviewQueuePage).toHaveBeenLastCalledWith(id, {
+      id: undefined,
+      limit: 1,
+      offset: 1,
+    });
+    expect((await app.request("/v1/finances/review?offset=-1")).status).toBe(400);
+    expect((await app.request(`/v1/finances/review?limit=1&id=${id}`)).status).toBe(200);
+    expect(listReviewQueuePage).toHaveBeenLastCalledWith(id, { id, limit: 1, offset: 0 });
     for (const [path, read] of [
-      ["review", listReviewQueue],
       ["action-reviews", listReviews],
       ["questions", listQuestions],
     ] as const) {
       expect((await app.request(`/v1/finances/${path}?limit=1&id=${id}`)).status).toBe(200);
-      expect(read).toHaveBeenLastCalledWith(id, 1, id);
+      expect(read).toHaveBeenLastCalledWith(id, 1, id, undefined);
       const calls = read.mock.calls.length;
       expect((await app.request(`/v1/finances/${path}?id=invalid`)).status).toBe(400);
       expect((await app.request(`/v1/finances/${path}?id=`)).status).toBe(400);
       expect(read.mock.calls).toHaveLength(calls);
     }
+    const unbound = await app.request(`/v1/finances/questions/${id}/answer`, {
+      body: JSON.stringify({ answer: JSON.stringify({ payAccountId: id }) }),
+      headers: { "content-type": "application/json" },
+      method: "POST",
+    });
+    expect(unbound.status).toBe(400);
     const oversizedAnswer = await app.request(`/v1/finances/questions/${id}/answer`, {
-      body: JSON.stringify({ answer: "😀".repeat(2001) }),
+      body: JSON.stringify({ expectedQuestionRevision: "f".repeat(64), answer: "😀".repeat(2001) }),
       headers: { "content-type": "application/json" },
       method: "POST",
     });
     expect(oversizedAnswer.status).toBe(400);
     expect(answerQuestion).not.toHaveBeenCalled();
     const answered = await app.request(`/v1/finances/questions/${id}/answer`, {
-      body: JSON.stringify({ answer: JSON.stringify({ answer: { kind: "not_reimbursement" } }) }),
+      body: JSON.stringify({
+        expectedQuestionRevision: "f".repeat(64),
+        answer: JSON.stringify({ answer: { kind: "not_reimbursement" } }),
+      }),
       headers: { "content-type": "application/json" },
       method: "POST",
     });
@@ -1032,7 +1065,10 @@ describe("finance routes", () => {
     expect(answerQuestion).toHaveBeenCalledWith(
       id,
       JSON.stringify({ answer: { kind: "not_reimbursement" } }),
-      expect.objectContaining({ requestId: "question-list" }),
+      expect.objectContaining({
+        requestId: "question-list",
+        expectedQuestionRevision: "f".repeat(64),
+      }),
     );
     expect(
       (await app.request("/v1/finances/action-reviews/not-an-id/approve", { method: "POST" }))
@@ -1086,12 +1122,24 @@ describe("finance routes", () => {
     });
   });
 
-  it("returns an authoritative Finance snapshot from the status and budget reads", async () => {
+  it("returns an authoritative Finance snapshot from a single status read", async () => {
     const app = new Hono<AppEnv>();
     const getFinanceStatus = vi.fn(async () => ({
       asOf: "2026-08-28T12:00:00.000Z",
       details: {
-        accounts: { blocked: 0, current: 2, retrying: 0, stale: 0 },
+        accounts: {
+          blocked: 0,
+          current: 2,
+          retrying: 0,
+          stale: 0,
+          semantics: {
+            excludedAccountIds: [],
+            possibleDuplicateGroups: [],
+            trustworthy: true,
+            unresolvedOwnershipAccountIds: [],
+          },
+        },
+        budget: { month: "2026-08" },
         closeReadiness: {
           missingProvenance: 0,
           possibleDuplicates: 0,
@@ -1108,38 +1156,8 @@ describe("finance routes", () => {
       recommendedNextOperation: null,
       work: { awaitingInput: 0 },
     }));
-    const getFinanceBudget = vi.fn(async () => ({
-      changes: [],
-      communication: {
-        headline: "No budget exists yet.",
-        optionalDetails: [],
-        requiredDisclosures: [],
-      },
-      data: null,
-      outcome: "completed",
-      remainingWork: { categories: [], count: 0 },
-      schemaVersion: 1,
-    }));
-    const getWealthSummary = vi.fn(async () => ({
-      accountSemantics: {
-        excludedAccountIds: [],
-        possibleDuplicateGroups: [],
-        trustworthy: true,
-        unresolvedOwnershipAccountIds: [],
-      },
-      annualIncome: 60_000,
-      cash: 12_000,
-      debt: 2_000,
-      incomeBasis: "stated" as const,
-      investments: 10_000,
-      monthlyIncome: 5_000,
-      monthlyPlanRemaining: 1_000,
-      netWorth: 20_000,
-      observedAnnualIncome: 60_000,
-      otherAssets: 0,
-      plannedThisMonth: 4_000,
-      statedAnnualIncome: 60_000,
-    }));
+    const getFinanceBudget = vi.fn();
+    const getWealthSummary = vi.fn();
     app.use("*", async (context, next) => {
       context.set("principal", {
         actorId: id,
@@ -1171,8 +1189,8 @@ describe("finance routes", () => {
       presentation: { kind: "finance_snapshot", trust: { trustworthy: true } },
     });
     expect(getFinanceStatus).toHaveBeenCalledWith(id, { type: "all_outstanding" });
-    expect(getFinanceBudget).toHaveBeenCalledWith(id);
-    expect(getWealthSummary).toHaveBeenCalledWith(id);
+    expect(getFinanceBudget).not.toHaveBeenCalled();
+    expect(getWealthSummary).not.toHaveBeenCalled();
   });
 
   it("keeps the raw period review while exposing its exact presentation route", async () => {
@@ -1262,4 +1280,270 @@ it("creates categories only for the authenticated human with write access", asyn
   scopes = new Set(["finances:read"]);
   expect((await send({ name: "Hobbies" })).status).toBe(403);
   expect(createCategory).toHaveBeenCalledTimes(1);
+});
+
+describe("finance routes with absent optional services", () => {
+  const otherId = "22222222-2222-4222-8222-222222222222";
+  const build = (
+    overrides: Partial<Parameters<typeof registerFinanceRoutes>[0]> = {},
+    actorType: "user" | "agent" = "user",
+  ) => {
+    const app = new Hono<AppEnv>();
+    app.use("*", async (context, next) => {
+      context.set("principal", {
+        actorId: id,
+        actorType,
+        scopes: new Set<AccessScope>([
+          "finances:read",
+          "finances:write",
+          "finances:maintain",
+          "finances:execute",
+        ]),
+        userId: id,
+      });
+      context.set("requestId", "absent-services");
+      await next();
+    });
+    app.onError((error, context) =>
+      error instanceof AppError || error instanceof ZodError
+        ? errorResponse(error, context)
+        : context.json({ error: error.message }, 500),
+    );
+    registerFinanceRoutes({
+      app,
+      financeMaintenance: {} as FinanceMaintenanceService,
+      financeStatus: {} as FinanceStatusService,
+      finances: {} as ReturnType<typeof createFinanceService>,
+      mutationContext: (context) => ({
+        principal: context.get("principal"),
+        requestId: context.get("requestId"),
+      }),
+      ...overrides,
+    });
+    return app;
+  };
+  const json = (body: unknown, method = "POST") => ({
+    method,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+  it("refuses source admission with a conflict when the action service is absent", async () => {
+    const response = await build().request("/v1/finances/provider-transaction-evidence/admit", {
+      ...json({ idempotencyKey: "absent", targets: [] }),
+      headers: {
+        "content-type": "application/json",
+        authorization: "Session synthetic-session",
+      },
+    });
+    expect(response.status).toBe(409);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: "conflict", message: "Finance action service is unavailable." },
+    });
+  });
+
+  it("fails closed for every optional Finance service that is not registered", async () => {
+    const app = build();
+    const expectations: Array<[Response, string]> = [
+      [
+        await app.request("/v1/finances/budget-policies"),
+        "Finance budget policy service is unavailable.",
+      ],
+      [
+        await app.request(`/v1/finances/contextual-questions/${id}`),
+        "Finance contextual question service is unavailable.",
+      ],
+      [
+        await app.request("/v1/finances/position?from=2026-08-01&through=2026-08-31"),
+        "Finance position service is unavailable.",
+      ],
+      [
+        await app.request(`/v1/finances/maintenance/challenges/${id}`),
+        "Finance challenge service is unavailable.",
+      ],
+      [
+        await app.request(`/v1/finances/maintenance/challenges/${id}/submit`, json({})),
+        "Finance challenge service is unavailable.",
+      ],
+      [
+        await app.request(`/v1/finances/period-reviews/${id}/presentation`),
+        "Finance period reviews are unavailable.",
+      ],
+      [
+        await app.request(`/v1/finances/period-reviews/${id}`),
+        "Finance period reviews are unavailable.",
+      ],
+    ];
+    for (const [response, message] of expectations) {
+      expect(response.status).toBe(500);
+      await expect(response.json()).resolves.toEqual({ error: message });
+    }
+  });
+
+  it("refuses database-backed Finance mutations when database access is absent", async () => {
+    const createPolicy = vi.fn();
+    const response = await build({
+      financeBudgetPolicies: { createPolicy } as unknown as ReturnType<
+        typeof createFinanceBudgetPolicyService
+      >,
+    }).request("/v1/finances/budget-policies", json({}));
+    expect(response.status).toBe(500);
+    await expect(response.json()).resolves.toEqual({
+      error: "Finance database access is unavailable.",
+    });
+    expect(createPolicy).not.toHaveBeenCalled();
+  });
+
+  it("defaults the budget policy page size when no limit is supplied", async () => {
+    const listPolicies = vi.fn(async () => []);
+    const response = await build({
+      financeBudgetPolicies: { listPolicies } as unknown as ReturnType<
+        typeof createFinanceBudgetPolicyService
+      >,
+    }).request("/v1/finances/budget-policies");
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ policies: [] });
+    expect(listPolicies).toHaveBeenCalledWith(id, { limit: 50 });
+  });
+
+  it("rejects a ledger challenge whose body names a different challenge than the path", async () => {
+    const submit = vi.fn();
+    const response = await build({
+      financeChallenges: { submit } as unknown as NonNullable<
+        Parameters<typeof registerFinanceRoutes>[0]["financeChallenges"]
+      >,
+    }).request(
+      `/v1/finances/maintenance/challenges/${id}/submit`,
+      json({
+        candidateRevision: `sha256:${"a".repeat(64)}`,
+        challengeId: otherId,
+        checked: [...financeLedgerChallengeChecks],
+        findings: [],
+        reviewedItemIds: [],
+        rubricVersion: "finance-ledger-challenge-v1",
+      }),
+    );
+    expect(response.status).toBe(500);
+    await expect(response.json()).resolves.toEqual({
+      error: "The Finance challenge path and body do not match.",
+    });
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it("returns 200 when a budget plan is applied without review", async () => {
+    const performDirect = vi.fn(async () => ({ status: "applied", result: { month: "2026-08" } }));
+    const response = await build({
+      actions: { performDirect } as unknown as ReturnType<typeof createFinanceActionService>,
+    }).request(
+      "/v1/finances/budget-plan",
+      json(
+        { allocations: [{ categoryId: id, limit: 1 }], month: "2026-08", rationale: "Plan." },
+        "PUT",
+      ),
+    );
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      status: "applied",
+      result: { month: "2026-08" },
+    });
+  });
+
+  it("parses account filters as absent, empty or listed for schedule and cashflow reads", async () => {
+    const listFinanceRecurringOccurrences = vi.fn(async () => ({ ok: "occurrences" }));
+    const listFinanceBalanceBases = vi.fn(async () => ({ ok: "bases" }));
+    const listFinanceBalanceBasisSources = vi.fn(async () => ({ ok: "sources" }));
+    const listFinanceCashflowSources = vi.fn(async () => ({ ok: "cashflow" }));
+    const getFinanceCashflowProjection = vi.fn(async () => ({ ok: "projection" }));
+    const app = build({
+      finances: {
+        getFinanceCashflowProjection,
+        listFinanceBalanceBases,
+        listFinanceBalanceBasisSources,
+        listFinanceCashflowSources,
+        listFinanceRecurringOccurrences,
+      } as unknown as ReturnType<typeof createFinanceService>,
+    });
+    const range = "from=2026-08-01&to=2026-08-31";
+    for (const suffix of ["", "&accountIds=", `&accountIds=${id},${otherId}`]) {
+      expect(
+        (await app.request(`/v1/finances/recurring-occurrences?${range}${suffix}`)).status,
+      ).toBe(200);
+      expect((await app.request(`/v1/finances/cashflow-sources?${range}${suffix}`)).status).toBe(
+        200,
+      );
+      expect((await app.request(`/v1/finances/cashflow-projection?${range}${suffix}`)).status).toBe(
+        200,
+      );
+      expect((await app.request(`/v1/finances/balance-bases?${suffix.slice(1)}`)).status).toBe(200);
+      expect(
+        (await app.request(`/v1/finances/balance-basis-sources?${suffix.slice(1)}`)).status,
+      ).toBe(200);
+    }
+    const range0 = { from: "2026-08-01", to: "2026-08-31" };
+    expect(listFinanceRecurringOccurrences.mock.calls).toEqual([
+      [id, range0],
+      [id, { ...range0, accountIds: [] }],
+      [id, { ...range0, accountIds: [id, otherId] }],
+    ]);
+    expect(listFinanceCashflowSources.mock.calls).toEqual(
+      listFinanceRecurringOccurrences.mock.calls,
+    );
+    expect(getFinanceCashflowProjection.mock.calls).toEqual([
+      [id, { ...range0, selectedIncomeStreamId: null }],
+      [id, { ...range0, selectedIncomeStreamId: null, accountIds: [] }],
+      [id, { ...range0, selectedIncomeStreamId: null, accountIds: [id, otherId] }],
+    ]);
+    expect(listFinanceBalanceBases.mock.calls).toEqual([
+      [id, undefined],
+      [id, []],
+      [id, [id, otherId]],
+    ]);
+    expect(listFinanceBalanceBasisSources.mock.calls).toEqual([
+      [id, {}],
+      [id, { accountIds: [] }],
+      [id, { accountIds: [id, otherId] }],
+    ]);
+    const selected = await app.request(
+      `/v1/finances/cashflow-projection?${range}&selectedIncomeStreamId=${otherId}`,
+    );
+    expect(selected.status).toBe(200);
+    expect(getFinanceCashflowProjection).toHaveBeenLastCalledWith(id, {
+      ...range0,
+      selectedIncomeStreamId: otherId,
+    });
+  });
+});
+
+it("permits Finance read without Mail and demands separate scope on receipt search", async () => {
+  const app = new Hono<AppEnv>();
+  const scopes = new Set<AccessScope>(["finances:read"]);
+  app.use("*", async (c, next) => {
+    c.set("principal", { actorId: id, actorType: "user", userId: id, scopes });
+    await next();
+  });
+  app.onError(errorResponse);
+  const reviewReceipt = vi.fn(async () => ({}));
+  registerFinanceRoutes({
+    app,
+    finances: { reviewReceipt } as unknown as ReturnType<typeof createFinanceService>,
+    financeMaintenance: {} as FinanceMaintenanceService,
+    financeStatus: {} as FinanceStatusService,
+    mutationContext: (c) => ({ principal: c.get("principal"), requestId: "receipt" }),
+  });
+  const call = (searchMail: boolean) =>
+    app.request(`/v1/finances/transactions/${id}/receipt-review`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ searchMail, mailAccountIds: [id] }),
+    });
+  const response = await call(false);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect((await call(true)).status).toBe(403);
+  scopes.add("mail:read");
+  expect((await call(true)).status).toBe(200);
+  scopes.delete("finances:read");
+  expect((await call(false)).status).toBe(403);
+  expect(reviewReceipt).toHaveBeenCalledTimes(2);
 });

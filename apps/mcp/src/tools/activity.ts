@@ -108,7 +108,7 @@ export function registerActivityTools(server: McpServer, api: PersonalOsApiClien
     "publish_today_dashboard",
     {
       description:
-        "Publish the morning card order or refresh existing cards. Read the current dashboard revision first. Only plans_changed can rearrange an existing day.",
+        "Publish the morning card order or refresh existing cards. Read the current dashboard revision first. Only plans_changed can rearrange an existing day. A registered coordinator may supply ranking with its scheduleId and the current glance row ids and reasons in priority order.",
       inputSchema: todayPublicationSchema,
       title: "Publish Today dashboard",
     },
@@ -118,11 +118,16 @@ export function registerActivityTools(server: McpServer, api: PersonalOsApiClien
     "list_activity",
     {
       annotations: { openWorldHint: false, readOnlyHint: true },
-      description: "List recent audited actions by people, agents, and connectors.",
-      inputSchema: z.object({ limit: z.number().int().min(1).max(100).default(50) }),
-      title: "List recent activity",
+      description:
+        "List audited actions by people, agents, and connectors, newest first. Returns events and nextCursor; pass nextCursor as cursor to read older activity until it is null.",
+      inputSchema: z.object({
+        limit: z.number().int().min(1).max(100).default(50),
+        cursor: z.string().min(1).max(512).optional(),
+      }),
+      title: "List activity",
     },
-    async (input) => result(await api.listActivity(input.limit)),
+    async (input) =>
+      result(await api.listActivityPage({ cursor: input.cursor, limit: input.limit })),
   );
 
   server.registerTool(

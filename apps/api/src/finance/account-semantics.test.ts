@@ -51,7 +51,7 @@ describe("Finance account planning semantics", () => {
     failed.synchronization.state = state;
     expect(summarizeFinanceAccounts([healthy, failed])).toMatchObject({
       accountSemantics: { trustworthy: false },
-      totals: { cash: 350 },
+      totals: { cash: null, netWorth: null },
     });
     failed.includeInPlanning = false;
     expect(summarizeFinanceAccounts([healthy, failed])).toMatchObject({
@@ -122,7 +122,7 @@ describe("Finance account planning semantics", () => {
         trustworthy: false,
         unresolvedOwnershipAccountIds: [first.id],
       },
-      totals: { cash: 100, debt: 0, investments: 0, netWorth: 100, otherAssets: 0 },
+      totals: { cash: null, debt: 0, investments: 0, netWorth: null, otherAssets: 0 },
     });
   });
 
@@ -162,6 +162,40 @@ describe("independent balance positions", () => {
       },
       ...overrides,
     });
+  it("honors confirmed roles and an excluded checking sibling even in filtered balances", () => {
+    const reserves = synced({
+      name: "Reserve",
+      providerSubtype: "checking",
+      confirmedRole: "savings",
+    });
+    const spending = synced({
+      name: "Spending",
+      providerSubtype: "savings",
+      confirmedRole: "checking",
+      balance: 50,
+    });
+    const vault = synced({ name: "Vault", providerSubtype: "cash management" });
+    expect(summary([reserves, spending, vault]).spendingCash.amount).toBe(50);
+    const siblings = [vault, { ...spending, includeInPlanning: false }];
+    expect(
+      financeAccountBalances([vault], summarizeFinanceAccounts([vault]).accountSemantics, siblings)
+        .reserveCash.amount,
+    ).toBe(100);
+  });
+  it("preserves a card credit, negative investments and an overdraft to the cent", () => {
+    const accounts = [
+      account({ balance: -10 }),
+      account({ name: "Card", kind: "debt", balance: -100.01, ownershipShare: 0.5 }),
+      account({ name: "Investment", kind: "investment", balance: -5 }),
+    ];
+    expect(summarizeFinanceAccounts(accounts).totals).toMatchObject({
+      cash: -10,
+      debt: -50.01,
+      investments: -5,
+      netWorth: 35.01,
+    });
+    expect(summary(accounts).netWorth.amount).toBe(35.01);
+  });
   it("keeps vaults and savings in total cash but out of spending cash", () => {
     const result = summary([
       synced({ name: "Checking", providerSubtype: "checking", balance: 8_425.34 }),

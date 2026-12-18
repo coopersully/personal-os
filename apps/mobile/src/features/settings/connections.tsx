@@ -4,13 +4,14 @@ import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { AppState, Linking, Modal, Pressable, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { formRow } from "../../components/forms/form-row";
 import { SectionFootnote, SectionNote } from "../../components/forms/section-content";
 import { Icon } from "../../components/icons";
 import { Screen } from "../../components/screen";
 import { SettingDetail, SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { SheetHeader } from "../../components/sheet-header";
+import { byDisplayName } from "../../lib/display-order";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { SearchableChoice } from "../tasks/searchable-choice";
@@ -109,7 +110,10 @@ function Connections({ detailId }: { detailId?: string } = {}) {
       {!detailId ? (
         <Section title="Accounts">
           {accounts.data?.length === 0 && <State empty="No connected accounts." />}
-          {accounts.data?.map((account) => (
+          {byDisplayName(
+            accounts.data,
+            (account) => account.label || account.email || account.provider,
+          ).map((account) => (
             <View key={account.id}>
               <Pressable
                 accessibilityRole="button"
@@ -593,7 +597,9 @@ function ICloudForm({
                   calendar: useCalendar,
                 });
                 if (!parsed.success) {
-                  toast.error(parsed.error.issues[0]?.message ?? "Check your iCloud credentials.");
+                  actionToast(
+                    parsed.error.issues[0]?.message ?? "Check your iCloud credentials.",
+                  ).error();
                   return;
                 }
                 void action

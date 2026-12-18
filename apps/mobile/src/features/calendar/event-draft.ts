@@ -33,11 +33,84 @@ export type EventDraft = {
   endTime: string;
   location: string;
   notes: string;
+  /** Chosen instant only when a wall minute repeats; stale choices never resolve another time. */
+  startInstant?: string;
+  endInstant?: string;
+  /** Retained across unresolved start edits; an explicit end edit clears it. */
+  automaticDurationMinutes?: number;
 };
 
 const minuteOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 const instantOf = (date: string, time: string, timeZone: string) =>
   localDateTimeToUtc(parseLocalDate(date), minuteOf(time), timeZone);
+const wallTimeCache = new Map<string, readonly string[]>();
+
+/** Exact instants for a wall minute, ordered earliest first; a skipped minute has none. */
+export function wallTimeChoices(date: string, time: string, timeZone: string): readonly string[] {
+  const key = `${timeZone}/${date}/${time}`;
+  const cached = wallTimeCache.get(key);
+  if (cached) return cached;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return [];
+  const day = parseLocalDate(date);
+  if (localDateToIso(addLocalDays(day, 0)) !== date) return [];
+  const wanted = Date.UTC(day.year, day.month - 1, day.day) + minuteOf(time) * 60_000;
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  const wallMinute = (instant: number) => {
+    const parts = Object.fromEntries(
+      formatter.formatToParts(instant).map((part) => [part.type, part.value]),
+    );
+    return Date.UTC(
+      Number(parts.year),
+      Number(parts.month) - 1,
+      Number(parts.day),
+      Number(parts.hour),
+      Number(parts.minute),
+    );
+  };
+  const offsets = new Set<number>();
+  // Sample both sides of a transition, including half-hour changes and a skipped date.
+  for (let hours = -36; hours <= 36; hours += 6) {
+    const probe = wanted + hours * 3_600_000;
+    offsets.add(wallMinute(probe) - probe);
+  }
+  const choices = [...offsets]
+    .map((offset) => new Date(wanted - offset).toISOString())
+    .filter((instant) => {
+      return wallMinute(Date.parse(instant)) === wanted;
+    })
+    .sort();
+  if (wallTimeCache.size >= 128) wallTimeCache.clear();
+  wallTimeCache.set(key, choices);
+  return choices;
+}
+
+function draftInstant(draft: EventDraft, edge: "start" | "end", timeZone: string): Date {
+  const choices = wallTimeChoices(draft[`${edge}Date`], draft[`${edge}Time`], timeZone);
+  const selected = draft[`${edge}Instant`];
+  if (choices.length === 1) return new Date(choices[0]);
+  if (selected && choices.includes(selected)) return new Date(selected);
+  throw new Error(
+    choices.length
+      ? `Choose which ${edge} time to use: this hour repeats in ${timeZone}.`
+      : `The ${edge} time does not exist in ${timeZone}. Choose another time.`,
+  );
+}
+
+function occurrenceChoice(instant: Date, timeZone: string): string | undefined {
+  const wall = wallClock(instant, timeZone);
+  return wallTimeChoices(wall.date, wall.time, timeZone).length > 1
+    ? new Date(Math.floor(instant.getTime() / 60_000) * 60_000).toISOString()
+    : undefined;
+}
+
 const dayNumber = (date: string) => {
   const { year, month, day } = parseLocalDate(date);
   return Date.UTC(year, month - 1, day) / 86_400_000;
@@ -76,7 +149,9 @@ export function newEventDraft(
   const nextHour = (Math.floor(minuteOf(current.time) / 60) + 1) * 60;
   const picked = !!time && /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
   const start = picked
-    ? instantOf(date, time, timeZone)
+    ? new Date(
+        wallTimeChoices(date, time, timeZone)[0] ?? instantOf(date, time, timeZone).toISOString(),
+      )
     : date !== current.date
       ? instantOf(date, "09:00", timeZone)
       : localDateTimeToUtc(
@@ -90,12 +165,16 @@ export function newEventDraft(
     title: "",
     calendarId: "",
     allDay: false,
-    startDate: from.date,
-    startTime: from.time,
+    startDate: picked ? date : from.date,
+    startTime: picked ? time : from.time,
     endDate: to.date,
     endTime: to.time,
     location: "",
     notes: "",
+    automaticDurationMinutes: durationMinutes,
+    ...(occurrenceChoice(new Date(start.getTime() + durationMinutes * 60_000), timeZone) && {
+      endInstant: occurrenceChoice(new Date(start.getTime() + durationMinutes * 60_000), timeZone),
+    }),
   };
 }
 
@@ -121,17 +200,27 @@ export function draftFromEvent(event: CalendarEvent, timeZone: string): EventDra
   const to = wallClock(new Date(event.endsAt), timeZone);
   return {
     ...shared,
+    // The editor exposes whole wall minutes; normalize both endpoints before measuring.
+    automaticDurationMinutes:
+      Math.floor(Date.parse(event.endsAt) / 60_000) -
+      Math.floor(Date.parse(event.startsAt) / 60_000),
     startDate: from.date,
     startTime: from.time,
     endDate: to.date,
     endTime: to.time,
+    ...(occurrenceChoice(new Date(event.startsAt), timeZone) && {
+      startInstant: occurrenceChoice(new Date(event.startsAt), timeZone),
+    }),
+    ...(occurrenceChoice(new Date(event.endsAt), timeZone) && {
+      endInstant: occurrenceChoice(new Date(event.endsAt), timeZone),
+    }),
   };
 }
 
 /** Moving the start keeps the event's length, so the end never falls behind it by accident. */
 export function withStart(
   draft: EventDraft,
-  change: { startDate?: string; startTime?: string },
+  change: { startDate?: string; startTime?: string; startInstant?: string },
   timeZone: string,
 ): EventDraft {
   const next = { ...draft, ...change };
@@ -143,24 +232,67 @@ export function withStart(
       endDate: localDateToIso(addLocalDays(parseLocalDate(next.startDate), days)),
     };
   }
-  const length =
-    instantOf(draft.endDate, draft.endTime, timeZone).getTime() -
-    instantOf(draft.startDate, draft.startTime, timeZone).getTime();
+  let length = draft.automaticDurationMinutes;
+  if (length === undefined) {
+    try {
+      length =
+        (draftInstant(draft, "end", timeZone).getTime() -
+          draftInstant(draft, "start", timeZone).getTime()) /
+        60_000;
+    } catch {
+      return next;
+    }
+  }
   if (length <= 0) return next;
-  const end = wallClock(
-    new Date(instantOf(next.startDate, next.startTime, timeZone).getTime() + length),
-    timeZone,
-  );
-  return { ...next, endDate: end.date, endTime: end.time };
+  const automatic = { ...next, automaticDurationMinutes: length };
+  try {
+    const instant = new Date(draftInstant(next, "start", timeZone).getTime() + length * 60_000);
+    const end = wallClock(instant, timeZone);
+    return {
+      ...automatic,
+      endDate: end.date,
+      endTime: end.time,
+      endInstant: occurrenceChoice(instant, timeZone),
+    };
+  } catch {
+    // Incomplete typing, a gap or an overlap must not turn the old end into a new duration.
+    return automatic;
+  }
+}
+
+/** Choosing a repeated start keeps the duration, including a grid-created ambiguous draft. */
+export function withOccurrence(
+  draft: EventDraft,
+  edge: "start" | "end",
+  instant: string,
+  timeZone: string,
+): EventDraft {
+  const choices = wallTimeChoices(draft[`${edge}Date`], draft[`${edge}Time`], timeZone);
+  if (!choices.includes(instant)) return draft;
+  if (edge === "end") return withEnd(draft, { endInstant: instant });
+  if (draft.automaticDurationMinutes === undefined) return { ...draft, startInstant: instant };
+  return withStart(draft, { startInstant: instant }, timeZone);
+}
+
+/** An explicit end takes precedence over the end that followed start edits. */
+export function withEnd(
+  draft: EventDraft,
+  change: { endDate?: string; endTime?: string; endInstant?: string },
+): EventDraft {
+  return { ...draft, ...change, automaticDurationMinutes: undefined };
 }
 
 /** Turning All day on for an event shorter than a day makes it that one day, not two. */
 export function withAllDay(draft: EventDraft, allDay: boolean, timeZone: string): EventDraft {
-  const length =
-    instantOf(draft.endDate, draft.endTime, timeZone).getTime() -
-    instantOf(draft.startDate, draft.startTime, timeZone).getTime();
+  const span = draftSpan(draft, "local", timeZone);
+  const length = span ? Date.parse(span.endsAt) - Date.parse(span.startsAt) : 0;
   const short = allDay && !draft.allDay && length > 0 && length < 86_400_000;
-  return { ...draft, allDay, endDate: short ? draft.startDate : draft.endDate };
+  return {
+    ...draft,
+    allDay,
+    endDate: short ? draft.startDate : draft.endDate,
+    automaticDurationMinutes: undefined,
+  };
 }
 
 /** Whether an event on the calendar is the one this draft describes: same calendar, title and span. */
@@ -172,7 +304,9 @@ export function matchesDraft(event: CalendarEvent, draft: EventDraft, timeZone: 
     found.allDay === draft.allDay &&
     found.startDate === draft.startDate &&
     found.endDate === draft.endDate &&
-    (draft.allDay || (found.startTime === draft.startTime && found.endTime === draft.endTime))
+    (draft.allDay ||
+      (draftSpan(draft, event.provider, timeZone)?.startsAt === event.startsAt &&
+        draftSpan(draft, event.provider, timeZone)?.endsAt === event.endsAt))
   );
 }
 
@@ -180,10 +314,17 @@ export function matchesDraft(event: CalendarEvent, draft: EventDraft, timeZone: 
 export function draftProblem(draft: EventDraft, timeZone: string): string | null {
   if (!draft.title.trim()) return "Add a title before saving.";
   if (!draft.calendarId) return "Choose a calendar before saving.";
+  if (!draft.allDay) {
+    try {
+      draftInstant(draft, "start", timeZone);
+      draftInstant(draft, "end", timeZone);
+    } catch (error) {
+      return (error as Error).message;
+    }
+  }
   const ordered = draft.allDay
     ? dayNumber(draft.endDate) >= dayNumber(draft.startDate)
-    : instantOf(draft.endDate, draft.endTime, timeZone) >
-      instantOf(draft.startDate, draft.startTime, timeZone);
+    : draftInstant(draft, "end", timeZone) > draftInstant(draft, "start", timeZone);
   return ordered ? null : "The event must end after it starts.";
 }
 
@@ -196,8 +337,8 @@ export function eventTimes(draft: EventDraft, provider: Calendar["provider"], ti
   if (!draft.allDay)
     return {
       allDay: false,
-      startsAt: instantOf(draft.startDate, draft.startTime, timeZone).toISOString(),
-      endsAt: instantOf(draft.endDate, draft.endTime, timeZone).toISOString(),
+      startsAt: draftInstant(draft, "start", timeZone).toISOString(),
+      endsAt: draftInstant(draft, "end", timeZone).toISOString(),
       timezone: timeZone,
     };
   const midnight = (day: LocalDate) =>
@@ -269,7 +410,11 @@ export function updateInput(
     (key) => draft[key] !== before[key],
   );
   const clock =
-    !draft.allDay && (draft.startTime !== before.startTime || draft.endTime !== before.endTime);
+    !draft.allDay &&
+    (draft.startTime !== before.startTime ||
+      draft.endTime !== before.endTime ||
+      draft.startInstant !== before.startInstant ||
+      draft.endInstant !== before.endInstant);
   return calendarOccurrenceUpdate(calendarOccurrenceTarget(event), event, {
     title: draft.title,
     location: draft.location,

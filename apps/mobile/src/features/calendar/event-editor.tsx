@@ -43,7 +43,10 @@ import {
   matchesDraft,
   newEventDraft,
   updateInput,
+  wallTimeChoices,
   withAllDay,
+  withEnd,
+  withOccurrence,
   withStart,
 } from "./event-draft";
 import { calendarSourceLabel, timeZoneName } from "./logic";
@@ -217,6 +220,10 @@ function EventForm({
     setEdited(true);
     setDraft((current) => ({ ...current, ...change }));
   };
+  const editEnd = (change: { endDate?: string; endTime?: string }) => {
+    setEdited(true);
+    setDraft((current) => withEnd(current, change));
+  };
   const moveStart = (change: { startDate?: string; startTime?: string }) => {
     setEdited(true);
     setDraft((current) => withStart(current, change, timeZone));
@@ -280,9 +287,38 @@ function EventForm({
   };
   // The time on screen, once it is a real span; the provider only shapes all-day dates.
   const span = draftSpan(draft, calendar?.provider ?? "local", timeZone);
+  const repeatedTime = (edge: "start" | "end") => {
+    if (draft.allDay) return null;
+    const choices = wallTimeChoices(draft[`${edge}Date`], draft[`${edge}Time`], timeZone);
+    if (choices.length < 2) return null;
+    return (
+      <EnumChoice
+        label={edge === "start" ? "Repeated start time" : "Repeated end time"}
+        icon="clock"
+        value={
+          choices.includes(draft[`${edge}Instant`] ?? "") ? (draft[`${edge}Instant`] ?? null) : null
+        }
+        valueLabel={
+          choices.includes(draft[`${edge}Instant`] ?? "") ? undefined : "Choose an occurrence"
+        }
+        disabled={locked}
+        options={choices.map((instant, index) => ({
+          value: instant,
+          label: `${index === 0 ? "First" : "Second"} · ${new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", timeZoneName: "shortOffset" }).format(new Date(instant))}`,
+        }))}
+        onChange={(instant) => {
+          setEdited(true);
+          setDraft((current) => withOccurrence(current, edge, instant, timeZone));
+        }}
+      />
+    );
+  };
   const names = calendars.map((candidate) => candidate.name);
+  const startZone = span ? timeZoneName(timeZone, span.startsAt) : timeZone;
+  const zoneLabel =
+    span && timeZoneName(timeZone, span.endsAt) === startZone ? startZone : timeZone;
   const footnote = [
-    draft.allDay ? null : `Times are in ${timeZoneName(timeZone, `${draft.startDate}T12:00:00Z`)}.`,
+    draft.allDay ? null : `Times are in ${zoneLabel}.`,
     event?.recurrence.length ? "Changes apply to every occurrence." : null,
   ]
     .filter(Boolean)
@@ -340,13 +376,14 @@ function EventForm({
                   onChange={(startTime) => moveStart({ startTime })}
                 />
               )}
+              {repeatedTime("start")}
               <PlanningPicker
                 label="Ends"
                 mode="date"
                 value={draft.endDate}
                 timeZone={timeZone}
                 disabled={locked}
-                onChange={(endDate) => edit({ endDate })}
+                onChange={(endDate) => editEnd({ endDate })}
               />
               {!draft.allDay && (
                 <PlanningPicker
@@ -355,9 +392,10 @@ function EventForm({
                   value={draft.endTime}
                   timeZone={timeZone}
                   disabled={locked}
-                  onChange={(endTime) => edit({ endTime })}
+                  onChange={(endTime) => editEnd({ endTime })}
                 />
               )}
+              {repeatedTime("end")}
               {!blocked && (
                 <TimeCheck span={span} allDay={draft.allDay} self={event} timeZone={timeZone} />
               )}

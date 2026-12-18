@@ -79,6 +79,34 @@ provider verification remain open.
 - [ ] Pin a named second zone beside the time rail and show both dates at selection, including on narrow screens and in the accessible label. Offer a temporary display zone with a clear return to home. Changing display must never rewrite an instant or shift an all-day birthday.
 - [ ] Preserve the series’ local wall time and originating zone. Flag a skipped hour and offer both instants for a repeated hour. Recheck availability when the zone or calendar set changes. Test a hidden busy calendar and two regions changing daylight saving on different weeks.
 
+### P6 delivery evidence · DST draft editing
+
+**Status: partial. Owner: Calendar editor implementation owner.** This slice handles timed
+wall-clock input in the existing Expo editor's account planning zone. The P6 outcome boxes above
+remain open; this evidence does not establish zone comparison or series editing completion.
+
+- Timed drafts reject skipped minutes without silently changing entered input. Repeated minutes
+  offer both instants with distinct accessible offset labels. Existing second occurrences retain
+  their identity. Automatic duration survives incomplete input, skipped-hour correction and
+  occurrence switches; explicit end edits take precedence. All-day serialization is unchanged.
+- The zone footnote uses the resolved interval rather than noon on the selected date. Unresolved
+  input and an interval spanning a clock change use the neutral IANA zone. Candidate resolution
+  is cached with a bounded 128-entry cache.
+- Focused evidence: `pnpm exec vitest run apps/mobile/src/features/calendar/event-draft.test.ts
+  apps/mobile/src/features/calendar/event-screens.test.tsx --maxWorkers=1` passed **67 tests in
+  two files** on candidate `d02308474127a4c32fd236ff0c44143cf4c5cf29`. Coverage includes New York
+  and London changing clocks on different weeks, Lord Howe's half-hour transition, all-day dates,
+  existing-event switches in both directions, partial picker input, explicit-end precedence,
+  Sonner validation and absence of inline action-result copy. The source/test bytes, pinned
+  dependency lock and test configuration are unchanged after rebasing onto the merged plan.
+- Remaining: quick-entry parsing, templates, second-zone rails and display-zone switching,
+  originating-zone and series-wall-time preservation, zone/calendar-set availability rechecks
+  and hidden busy-calendar integration. The current form still edits in the account zone.
+  Native picker interaction, narrow-screen layout, real assistive-technology inspection,
+  production-equivalent provider behavior, independent final review and policy-complete frozen
+  candidate verification remain outstanding. The Calendar outcome lead owns acceptance and
+  integration; these focused tests are draft-publication evidence, not merge or runtime proof.
+
 ## P7 · Negotiate and attend
 
 - [ ] From a conflicting invitation offer the nearest viable time, then alternatives. Compare both local dates, guest availability where authorized, private buffers and unknown coverage. Never reveal a hidden event title or treat an inaccessible guest calendar as free.

@@ -6,11 +6,16 @@ import {
   createInput,
   draftFromEvent,
   draftProblem,
+  draftSpan,
   type EventDraft,
   eventRevision,
   eventTimes,
+  matchesDraft,
   newEventDraft,
   updateInput,
+  wallTimeChoices,
+  withEnd,
+  withOccurrence,
   withStart,
 } from "./event-draft";
 import { allDaySpan } from "./logic";
@@ -98,6 +103,7 @@ it("reads a timed event in the account timezone, wherever it was set", () => {
     draft({
       startDate: "2026-11-13",
       startTime: "23:00",
+      automaticDurationMinutes: 60,
       endDate: "2026-11-14",
       endTime: "00:00",
       location: "Room 4",
@@ -344,3 +350,201 @@ it("offers to restore only events that would come back as they were", () => {
     ),
   ).toBe(true);
 });
+
+it("rejects skipped minutes without changing the entered grid slot", () => {
+  const skipped = draft({
+    startDate: "2026-03-08",
+    endDate: "2026-03-08",
+    startTime: "02:30",
+    endTime: "04:00",
+  });
+  expect(wallTimeChoices(skipped.startDate, skipped.startTime, zone)).toEqual([]);
+  expect(draftProblem(skipped, zone)).toContain("start time does not exist");
+  expect(draftSpan(skipped, "local", zone)).toBeNull();
+  expect(() => eventTimes(skipped, "local", zone)).toThrow("does not exist");
+  expect(
+    newEventDraft("2026-03-08", new Date("2026-03-01T12:00Z"), zone, 30, "02:30"),
+  ).toMatchObject({ startTime: "02:30" });
+  expect(withStart(draft(), { startDate: "2026-03-08", startTime: "02:30" }, zone)).toMatchObject({
+    startTime: "02:30",
+  });
+});
+
+it("offers both repeated instants and requires a valid choice", () => {
+  const repeated = draft({
+    startDate: "2026-11-01",
+    endDate: "2026-11-01",
+    startTime: "01:30",
+    endTime: "02:30",
+  });
+  const choices = wallTimeChoices(repeated.startDate, repeated.startTime, zone);
+  expect(choices).toEqual(["2026-11-01T05:30:00.000Z", "2026-11-01T06:30:00.000Z"]);
+  expect(draftProblem(repeated, zone)).toContain("Choose which start time");
+  expect(eventTimes({ ...repeated, startInstant: choices[1] }, "local", zone).startsAt).toBe(
+    choices[1],
+  );
+  expect(draftProblem({ ...repeated, startInstant: "2025-11-02T06:30:00.000Z" }, zone)).toContain(
+    "Choose which start time",
+  );
+});
+
+it("preserves a second occurrence when editing its end or moving its start", () => {
+  const existing = event({
+    startsAt: "2026-11-01T06:15:00.000Z",
+    endsAt: "2026-11-01T06:45:00.000Z",
+  });
+  const opened = draftFromEvent(existing, zone);
+  expect(opened.startInstant).toBe(existing.startsAt);
+  expect(opened.endInstant).toBe(existing.endsAt);
+  expect(updateInput({ ...opened, endTime: "02:00" }, existing, zone)).toMatchObject({
+    startsAt: existing.startsAt,
+    endsAt: "2026-11-01T07:00:00.000Z",
+  });
+  expect(
+    eventTimes(withStart(opened, { startDate: "2026-11-02" }, zone), "google", zone),
+  ).toMatchObject({ startsAt: "2026-11-02T06:15:00.000Z", endsAt: "2026-11-02T06:45:00.000Z" });
+  const first = "2026-11-01T05:15:00.000Z";
+  expect(updateInput({ ...opened, startInstant: first }, existing, zone)).toMatchObject({
+    startsAt: first,
+  });
+});
+
+it("uses each region's transition week and supports half-hour transitions", () => {
+  expect(wallTimeChoices("2026-03-08", "02:30", "Europe/London")).toHaveLength(1);
+  expect(wallTimeChoices("2026-03-29", "01:30", "Europe/London")).toEqual([]);
+  expect(wallTimeChoices("2026-03-29", "01:30", zone)).toHaveLength(1);
+  expect(wallTimeChoices("2026-10-25", "01:30", "Europe/London")).toHaveLength(2);
+  expect(wallTimeChoices("2026-10-25", "01:30", zone)).toHaveLength(1);
+  expect(wallTimeChoices("2026-04-05", "01:45", "Australia/Lord_Howe")).toEqual([
+    "2026-04-04T14:45:00.000Z",
+    "2026-04-04T15:15:00.000Z",
+  ]);
+  expect(
+    draftProblem(
+      draft({ allDay: true, startDate: "2026-03-08", endDate: "2026-03-08", startTime: "02:30" }),
+      zone,
+    ),
+  ).toBeNull();
+});
+
+it("keeps the grid duration when choosing the second repeated start", () => {
+  const picked = newEventDraft("2026-11-01", new Date("2026-10-20T12:00Z"), zone, 30, "01:30");
+  const selected = withOccurrence(
+    { ...picked, title: "Dentist", calendarId: "work" },
+    "start",
+    "2026-11-01T06:30:00.000Z",
+    zone,
+  );
+  expect(draftProblem(selected, zone)).toBeNull();
+  expect(eventTimes(selected, "local", zone)).toMatchObject({
+    startsAt: "2026-11-01T06:30:00.000Z",
+    endsAt: "2026-11-01T07:00:00.000Z",
+  });
+});
+
+it("does not mistake a different repeated occurrence for a retried create", () => {
+  const first = event({ startsAt: "2026-11-01T05:15:00.000Z", endsAt: "2026-11-01T05:45:00.000Z" });
+  const second = event({
+    startsAt: "2026-11-01T06:15:00.000Z",
+    endsAt: "2026-11-01T06:45:00.000Z",
+  });
+  const opened = draftFromEvent(second, zone);
+  expect(matchesDraft(second, opened, zone)).toBe(true);
+  expect(matchesDraft(first, opened, zone)).toBe(false);
+  expect(draftProblem({ ...opened, endInstant: undefined }, zone)).toContain(
+    "Choose which end time",
+  );
+});
+
+it("preserves the original hour through partial and ambiguous start edits", () => {
+  let moved = withStart(draft(), { startDate: "2026-11-01" }, zone);
+  for (const startTime of ["0", "01:", "01:30"]) moved = withStart(moved, { startTime }, zone);
+  const second = withOccurrence(moved, "start", "2026-11-01T06:30:00.000Z", zone);
+  expect(eventTimes(second, "local", zone)).toMatchObject({
+    startsAt: "2026-11-01T06:30:00.000Z",
+    endsAt: "2026-11-01T07:30:00.000Z",
+  });
+  const first = withOccurrence(second, "start", "2026-11-01T05:30:00.000Z", zone);
+  expect(eventTimes(first, "local", zone).endsAt).toBe("2026-11-01T06:30:00.000Z");
+});
+
+it("keeps an explicitly edited end when choosing a repeated start", () => {
+  const moved = withStart(
+    draft({ startDate: "2026-11-01", endDate: "2026-11-01" }),
+    { startTime: "01:30" },
+    zone,
+  );
+  const explicit = withEnd(moved, { endTime: "02:30" });
+  expect(
+    eventTimes(withOccurrence(explicit, "start", "2026-11-01T06:30:00.000Z", zone), "local", zone),
+  ).toMatchObject({ startsAt: "2026-11-01T06:30:00.000Z", endsAt: "2026-11-01T07:30:00.000Z" });
+});
+
+it("retains automatic duration through a skipped hour and its correction", () => {
+  const initial = draft({ startDate: "2026-03-08", endDate: "2026-03-08" });
+  const skipped = withStart(initial, { startTime: "02:30" }, zone);
+  expect(draftSpan(skipped, "local", zone)).toBeNull();
+  expect(eventTimes(withStart(skipped, { startTime: "03:30" }, zone), "local", zone)).toMatchObject(
+    { startsAt: "2026-03-08T07:30:00.000Z", endsAt: "2026-03-08T08:30:00.000Z" },
+  );
+  const explicit = withEnd(skipped, { endTime: "05:00" });
+  expect(eventTimes(withStart(explicit, { startTime: "03:30" }, zone), "local", zone).endsAt).toBe(
+    "2026-03-08T09:00:00.000Z",
+  );
+});
+
+it.each([
+  [
+    "2026-11-01T06:15:00.000Z",
+    "2026-11-01T06:45:00.000Z",
+    "2026-11-01T05:15:00.000Z",
+    "2026-11-01T05:45:00.000Z",
+  ],
+  [
+    "2026-11-01T05:15:00.000Z",
+    "2026-11-01T05:45:00.000Z",
+    "2026-11-01T06:15:00.000Z",
+    "2026-11-01T06:45:00.000Z",
+  ],
+])(
+  "preserves saved duration when switching existing occurrence %s",
+  (startsAt, endsAt, selectedStart, selectedEnd) => {
+    const opened = draftFromEvent(event({ startsAt, endsAt }), zone);
+    expect(opened.automaticDurationMinutes).toBe(30);
+    const moved = withOccurrence(opened, "start", selectedStart, zone);
+    expect(eventTimes(moved, "local", zone)).toMatchObject({
+      startsAt: selectedStart,
+      endsAt: selectedEnd,
+    });
+    expect(eventTimes(withOccurrence(moved, "start", startsAt, zone), "local", zone)).toMatchObject(
+      { startsAt, endsAt },
+    );
+    const explicit = withEnd(opened, { endTime: "02:30" });
+    expect(
+      eventTimes(withOccurrence(explicit, "start", selectedStart, zone), "local", zone).endsAt,
+    ).toBe("2026-11-01T07:30:00.000Z");
+  },
+);
+
+it.each([
+  ["2026-11-01T06:15:45.000Z", "2026-11-01T06:45:00.000Z"],
+  ["2026-11-01T06:15:00.000Z", "2026-11-01T06:45:45.123Z"],
+])(
+  "keeps minute precision and omits timing after reversing an occurrence switch from %s",
+  (startsAt, endsAt) => {
+    const saved = event({ startsAt, endsAt });
+    const opened = draftFromEvent(saved, zone);
+    expect(opened.automaticDurationMinutes).toBe(30);
+    const first = withOccurrence(opened, "start", "2026-11-01T05:15:00.000Z", zone);
+    expect(eventTimes(first, "local", zone)).toMatchObject({
+      startsAt: "2026-11-01T05:15:00.000Z",
+      endsAt: "2026-11-01T05:45:00.000Z",
+    });
+    const reversed = withOccurrence(first, "start", "2026-11-01T06:15:00.000Z", zone);
+    expect(reversed.endTime).toBe("01:45");
+    const input = updateInput(reversed, saved, zone);
+    expect(input).not.toHaveProperty("startsAt");
+    expect(input).not.toHaveProperty("endsAt");
+    expect(input).not.toHaveProperty("timezone");
+  },
+);

@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   params: {} as Record<string, string>,
   record: undefined as unknown,
   sharedProjects: [] as unknown[],
+  projects: [] as unknown[],
   isError: false,
   loadError: undefined as unknown,
   resourceError: false,
@@ -255,7 +256,7 @@ vi.mock("./data", async (original) => ({
   useTaskApi: () => h.api,
   useTaskResources: () => ({
     lists: { data: [inbox, garden], isError: h.resourceError, refetch: h.refetch },
-    projects: { data: [], isError: h.resourceError, refetch: h.refetch },
+    projects: { data: h.projects, isError: h.resourceError, refetch: h.refetch },
     settings: {
       data: { preferences: { defaultCaptureListId: null } },
       isError: h.resourceError,
@@ -268,6 +269,7 @@ beforeEach(() => {
   h.params = {};
   h.record = undefined;
   h.sharedProjects = [];
+  h.projects = [];
   h.isError = false;
   h.loadError = undefined;
   h.resourceError = false;
@@ -576,6 +578,97 @@ it.each(["reassign", "undo"])(
     );
   },
 );
+
+it("confirms release of another assignee separately and keeps the draft through a failed Save", async () => {
+  const projectId = "00000000-0000-4000-8000-000000000003";
+  const owner = { userId: "user-a", displayName: "Alex" };
+  const peer = { userId: "peer", displayName: "Sam" };
+  h.projects = [
+    { id: projectId, name: "Team", listId: inbox.id, lifecycle: "open", availability: "active" },
+  ];
+  h.sharedProjects = [
+    { id: projectId, name: "Team", access: "owner", owner, members: [owner, peer] },
+  ];
+  h.params = { kind: "task", id: garden.id, projectId };
+  h.record = {
+    ...existingTask(),
+    projectId,
+    assigneeUserId: peer.userId,
+    scheduledAt: "2026-12-10T10:00:00Z",
+    timezone: "Asia/Tokyo",
+  };
+  h.api.previewTaskMove.mockResolvedValue({
+    destinationListId: garden.id,
+    destinationProjectId: null,
+    detachedProjectId: projectId,
+    previewToken: "reviewed",
+    taskRevision: 4,
+  });
+  h.api.moveTask.mockResolvedValue({
+    ...existingTask(),
+    listId: garden.id,
+    assigneeUserId: null,
+    revision: 5,
+  });
+  h.api.updateTask.mockRejectedValueOnce(
+    new ApiClientError({ status: 400, code: "invalid_request", message: "Cannot save changes" }),
+  );
+  render(<TaskEditorScreen />);
+  expect(screen.getByRole("button", { name: "Assigned to, Sam" })).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Private draft" } });
+  fireEvent.click(screen.getByRole("button", { name: "List, Inbox" }));
+  fireEvent.click(screen.getByRole("button", { name: "Garden" }));
+  fireEvent.click(save());
+  expect(
+    await screen.findByText(/removes the assignment and releases any time the assignee reserved/),
+  ).toBeVisible();
+  expect(screen.queryByText(/Tokyo|10:00/)).not.toBeInTheDocument();
+  expect(save()).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel move" }));
+  expect(h.api.moveTask).not.toHaveBeenCalled();
+  expect(h.api.updateTask).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Title")).toHaveValue("Private draft");
+  fireEvent.click(save());
+  fireEvent.click(await screen.findByRole("button", { name: "Move task only" }));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith(
+      "Task moved. Edits still in draft",
+      expect.objectContaining({ id: "action" }),
+    ),
+  );
+  expect(screen.queryByText(/Task moved/)).not.toBeInTheDocument();
+  expect(h.api.moveTask).toHaveBeenCalledWith(garden.id, {
+    destinationListId: garden.id,
+    destinationProjectId: null,
+    expectedRevision: 4,
+    previewToken: "reviewed",
+  });
+  expect(h.api.updateTask).not.toHaveBeenCalled();
+  expect(h.back).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "Assigned to, Sam" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "List, Garden" })).toBeVisible();
+  expect(screen.getByLabelText("Reserved time (ISO date/time)")).toHaveValue("");
+  expect(screen.getByLabelText("Title")).toHaveValue("Private draft");
+  await waitFor(() => expect(save()).toBeEnabled());
+  fireEvent.click(save());
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Cannot save changes", { id: "action" }),
+  );
+  expect(screen.queryByText("Cannot save changes")).not.toBeInTheDocument();
+  expect(h.api.moveTask).toHaveBeenCalledOnce();
+  expect(h.api.updateTask).toHaveBeenCalledOnce();
+  expect(h.api.updateTask).toHaveBeenCalledWith(
+    garden.id,
+    expect.objectContaining({
+      title: "Private draft",
+      expectedRevision: 5,
+    }),
+  );
+  const patch = h.api.updateTask.mock.calls[0]?.[1];
+  for (const field of ["scheduledAt", "timezone", "dueAt"]) expect(patch).not.toHaveProperty(field);
+  expect(screen.getByLabelText("Title")).toHaveValue("Private draft");
+  expect(h.back).not.toHaveBeenCalled();
+});
 
 it("previews a list move before committing it and saves content against the returned revision", async () => {
   h.params = { kind: "task", id: garden.id };

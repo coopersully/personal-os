@@ -44,6 +44,16 @@ describe("owns", () => {
     ["/finances/accounts", "?accountSearch=Chase"],
     ["/finances/assistant", "?view=For+you"],
     ["/finances/transactions", `?transactionId=${id}`],
+    // The ledger and every filter shape it honors (A-F8, NOH-155).
+    ["/finances/transactions", ""],
+    ["/finances/transactions", "?search=coffee"],
+    ["/finances/transactions", `?accountId=${id}&accountId=${list}`],
+    ["/finances/transactions", `?accountIds=${id},${list}&categoryId=${id}`],
+    ["/finances/transactions", "?uncategorized=true&flow=out&minAmount=5&maxAmount=20.50"],
+    ["/finances/transactions", "?hasNotes=false&from=2026-11-01&to=2026-11-30&pending=posted"],
+    ["/finances/transactions", "?reviewState=needs_review&sortBy=amount&sortDirection=asc"],
+    ["/finances/transactions", "?review=resolved&view=table"],
+    ["/finances/transactions", `?search=rent&transactionId=${id}`],
     ["/finances/chat", `?message=${id}`],
     ["/tasks", `?list=${list}&archive=list`],
     ["/tasks", `?archive=project&project=${list}`],
@@ -78,7 +88,22 @@ describe("owns", () => {
     ["/calendar", "?view=week&layout=desktop"],
     ["/mail", "?compose=reply"],
     ["/mail", "?view=questions"],
-    ["/finances/transactions", ""],
+    // Ledger tools and presentations the Expo ledger has no screen for (inventory I-3).
+    ["/finances/transactions", "?import=1"],
+    ["/finances/transactions", "?checks=1"],
+    ["/finances/transactions", "?checks=1&financeTask=correct"],
+    ["/finances/transactions", "?financeTask=import"],
+    ["/finances/transactions", "?layout=expanded"],
+    ["/finances/transactions", `?merchantIds=${id}`],
+    ["/finances/transactions", "?view=cards"],
+    ["/finances/transactions", "?group=category"],
+    ["/finances/transactions", `?spending=${encodeURIComponent("{}")}`],
+    ["/finances/transactions", "?pending=true"],
+    ["/finances/transactions", "?flow=sideways"],
+    ["/finances/transactions", "?minAmount=20&maxAmount=5"],
+    ["/finances/transactions", "?from=2026-12-01&to=2026-11-01"],
+    ["/finances/transactions", "?search=a&search=b"],
+    ["/finances/transactions", "?review=resolved&reviewState=resolved"],
     ["/finances/accounts", "?unsupported=1"],
     ["/downloads", ""],
     // Review links Expo has no screen for stay with the web review overlay (inventory A-*).
@@ -121,6 +146,23 @@ describe("dispatch", () => {
     [
       `/finances/transactions?transactionId=${id}`,
       { owner: "expo", href: `/finances/transactions?transactionId=${id}`, replace: false },
+    ],
+    [
+      `/finances/transactions?categoryId=${id}&sortBy=amount#x`,
+      {
+        owner: "expo",
+        href: `/finances/transactions?categoryId=${id}&sortBy=amount#x`,
+        replace: false,
+      },
+    ],
+    // The shell's "Add transaction" fragment; the Expo ledger opens the editor from it.
+    [
+      "/finances/transactions#finance-add-transaction",
+      { owner: "expo", href: "/finances/transactions#finance-add-transaction", replace: false },
+    ],
+    [
+      "/finances/transactions?import=1",
+      { owner: "web", href: "/finances/transactions?import=1", replace: false },
     ],
     [
       `/tasks?list=${list}&archive=list`,

@@ -1,0 +1,28 @@
+import { createContext, useContext } from "react";
+import { workspacePages } from "../navigation/workspace-pages";
+
+export function hasWorkspaceDock(path: string) {
+  return Object.hasOwn(workspacePages, path.split("/")[1]);
+}
+
+export const captureSize = 56;
+export const captureGap = 12;
+
+/** Leave pinned message fields unobscured. Other pages scroll under the fade. */
+export function dockOverlap(path: string) {
+  const page = path.split("/")[2];
+  return page === "assistant" || page === "chat" ? 0 : 56;
+}
+
+/** The native inset already includes the row and home indicator. */
+export function nativePageClearance(path: string, bottom: number) {
+  const [, workspace, page] = path.split("/");
+  const capture = workspace === "tasks" && page !== "views" ? captureSize + captureGap : 0;
+  return bottom + Math.max(dockOverlap(path), capture);
+}
+
+// Keep extra scroll space separate from the safe area so floating controls don't move.
+export const WorkspaceClearance = createContext(0);
+export function useWorkspaceListPadding() {
+  return Math.max(100, useContext(WorkspaceClearance));
+}

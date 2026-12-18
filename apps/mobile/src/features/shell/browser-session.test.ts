@@ -112,6 +112,30 @@ describe("createBrowserSession", () => {
     await session.recover("person@example.test");
   });
 
+  it("checks an invitation without signing in and registers as the new account", async () => {
+    let valid = true;
+    const { session, states, fetch } = harness({
+      "/v1/auth/invitations/validate": () => json(200, { valid }),
+      "/v1/auth/register": () => json(201, { sessionToken: "cookie-only", user: account }),
+    });
+    await expect(session.validateInvitation("ABCD1234")).resolves.toBe(true);
+    valid = false;
+    await expect(session.validateInvitation("ABCD1234")).resolves.toBe(false);
+    expect(states).toEqual([]);
+    const epoch = session.epoch();
+    await session.register({
+      displayName: "Sam Rivera",
+      email: "sam@example.test",
+      inviteCode: "ABCD1234",
+      password: "N3w-password!",
+      planningTimezone: "UTC",
+    });
+    expect(states.at(-1)).toEqual({ status: "signedIn", user: account });
+    expect(session.epoch()).toBe(epoch + 1);
+    const body = JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body));
+    expect(body).toMatchObject({ inviteCode: "ABCD1234", displayName: "Sam Rivera" });
+  });
+
   it("confirms an email as its account and ends the session on a password reset", async () => {
     const { session, states } = harness({
       "/v1/auth/email-verification/confirm": () => json(200, { user: account }),

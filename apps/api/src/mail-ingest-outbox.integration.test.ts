@@ -10,12 +10,14 @@ import {
   createDatabaseClient,
   type DatabaseClient,
   mailIngestOutbox,
+  mailMessages,
+  mailThreads,
   migrateDatabase,
   users,
 } from "@personal-os/database";
-import type { MailMessageIngestedEvent } from "@personal-os/domain";
+import { financeMailSenderAuthenticated, type MailMessageIngestedEvent } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createConnectorService } from "./connector-service.js";
 import {
@@ -489,5 +491,52 @@ describe.sequential("mail ingest outbox", () => {
       schemaVersion: 1,
       authentication: { dkim: "unknown", dmarc: "unknown", spf: "unknown" },
     });
+  });
+  it("integrates historical suppression, readable unverified mail and one attested v2 delivery", async () => {
+    const historic = { ...message("combined-historical"), historical: true as const };
+    const unverified = message("combined-unverified", { unverified: true });
+    const trusted = message("combined-trusted");
+    await sync([historic, unverified, trusted]);
+    await sync([historic, unverified, trusted]);
+    const readable = await database.db
+      .select({ messageId: mailMessages.messageId })
+      .from(mailMessages)
+      .innerJoin(mailThreads, eq(mailMessages.threadId, mailThreads.id))
+      .where(and(eq(mailThreads.userId, userId), eq(mailThreads.accountId, accountId)));
+    for (const id of ["combined-historical", "combined-unverified", "combined-trusted"])
+      expect(readable.some((row) => row.messageId === `<${id}@bank.example>`)).toBe(true);
+    const rows = (await outbox()).filter((row) => row.dedupeKey.includes("combined-"));
+    expect(rows).toHaveLength(2);
+    expect(rows.some((row) => row.dedupeKey.includes("historical"))).toBe(false);
+    const received: MailMessageIngestedEvent[] = [];
+    const signals: string[] = [];
+    const consumers = [
+      {
+        name: "combined-finance-probe",
+        onMailMessageIngested: async (event: MailMessageIngestedEvent) => {
+          if (!event.subject.startsWith("Statement combined-")) return;
+          received.push(event);
+          if (financeMailSenderAuthenticated(event.authentication, ["bank.example"]))
+            signals.push(event.messageId);
+        },
+      },
+    ];
+    await drainMailIngestOutbox({ db: database.db, consumers, now: () => clock });
+    await drainMailIngestOutbox({ db: database.db, consumers, now: () => clock });
+    const verified = received.filter((event) => event.subject === "Statement combined-trusted");
+    expect(verified).toHaveLength(1);
+    expect(verified[0]).toMatchObject({
+      schemaVersion: 2,
+      ownerId: userId,
+      accountId,
+      authentication: { dmarc: "pass", alignedDomain: "bank.example" },
+    });
+    const persisted = rows.find((row) => row.dedupeKey.includes("combined-trusted"));
+    expect(verified[0]?.messageId).toBe(persisted?.messageId);
+    expect(verified[0]?.threadId).toBe(persisted?.payload.threadId);
+    expect(signals).toEqual([verified[0]?.messageId]);
+    expect(
+      received.find((event) => event.subject === "Statement combined-unverified")?.authentication,
+    ).toEqual({ dkim: "unknown", dmarc: "unknown", spf: "unknown" });
   });
 });

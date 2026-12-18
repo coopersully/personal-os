@@ -27,6 +27,7 @@ import { and, desc, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
 import {
   type AuthenticatedPrincipal,
   entitledPrincipal,
+  requireCredentialIssuance,
   unrestricted,
 } from "./account-entitlements.js";
 import { ensureAgentAccount } from "./agent-account-service.js";
@@ -259,10 +260,6 @@ export function createAuthService(options: AuthServiceOptions) {
         throw new AppError("unauthorized", "The access token is invalid or expired.");
       }
       const record = credential.token;
-      await db
-        .update(accessTokens)
-        .set({ lastUsedAt: currentTime })
-        .where(eq(accessTokens.id, record.id));
       const principal = entitledPrincipal(
         {
           actorId: record.id,
@@ -273,6 +270,10 @@ export function createAuthService(options: AuthServiceOptions) {
         },
         credential.user,
       );
+      await db
+        .update(accessTokens)
+        .set({ lastUsedAt: currentTime })
+        .where(eq(accessTokens.id, record.id));
       // Do not provision an agent account as a side effect of a restricted request.
       if (!unrestricted(principal.entitlements.workspaces)) return principal;
       await db.transaction((tx) =>
@@ -298,11 +299,7 @@ export function createAuthService(options: AuthServiceOptions) {
       if (!record) {
         throw new AppError("unauthorized", "The session is invalid or expired.");
       }
-      await db
-        .update(sessions)
-        .set({ lastSeenAt: currentTime })
-        .where(eq(sessions.id, record.session.id));
-      return entitledPrincipal(
+      const principal = entitledPrincipal(
         {
           actorId: record.user.id,
           actorType: "user",
@@ -312,6 +309,11 @@ export function createAuthService(options: AuthServiceOptions) {
         },
         record.user,
       );
+      await db
+        .update(sessions)
+        .set({ lastSeenAt: currentTime })
+        .where(eq(sessions.id, record.session.id));
+      return principal;
     },
 
     async createAccessToken(
@@ -324,23 +326,26 @@ export function createAuthService(options: AuthServiceOptions) {
           "Legacy automation write access is inactive and cannot be added to new tokens.",
         );
       }
-      const token = generateToken("pos");
-      const record = requireDatabaseRecord(
-        (
-          await db
-            .insert(accessTokens)
-            .values({
-              expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
-              name: input.name,
-              scopes: input.scopes,
-              tokenHash: hashToken(token),
-              userId,
-            })
-            .returning()
-        )[0],
-        "The access token could not be created.",
-      );
-      return { ...serializeAccessToken(record), token };
+      return db.transaction(async (tx) => {
+        await requireCredentialIssuance(tx, userId);
+        const token = generateToken("pos");
+        const record = requireDatabaseRecord(
+          (
+            await tx
+              .insert(accessTokens)
+              .values({
+                expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
+                name: input.name,
+                scopes: input.scopes,
+                tokenHash: hashToken(token),
+                userId,
+              })
+              .returning()
+          )[0],
+          "The access token could not be created.",
+        );
+        return { ...serializeAccessToken(record), token };
+      });
     },
 
     async getUser(userId: string): Promise<User> {

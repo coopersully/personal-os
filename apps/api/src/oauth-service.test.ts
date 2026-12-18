@@ -3,6 +3,12 @@ import { type Database, users } from "@personal-os/database";
 import type { AccessScope } from "@personal-os/domain";
 import { createOAuthService } from "./oauth-service.js";
 
+const owner = {
+  id: crypto.randomUUID(),
+  workspaceGrants: ["calendar", "mail", "tasks", "finances"],
+  entitlementRevision: 1,
+};
+
 const serviceOptions = {
   now: () => new Date("2026-07-21T12:00:00.000Z"),
   resource: "https://mcp.nohmi.example/mcp",
@@ -175,7 +181,7 @@ describe("OAuth authorized clients", () => {
         select: () => ({
           from: () => ({
             where: () => ({
-              for: () => ({ limit: async () => [{ id: "user-1" }] }),
+              for: () => ({ limit: async () => [owner] }),
               orderBy: () => ({ for: async () => [] }),
             }),
           }),
@@ -280,7 +286,15 @@ describe("OAuth authorized clients", () => {
     ];
     const values = vi.fn().mockResolvedValue(undefined);
     const db = {
-      insert: vi.fn(() => ({ values })),
+      transaction: async (run: (tx: unknown) => unknown) =>
+        run({
+          insert: vi.fn(() => ({ values })),
+          select: () => ({
+            from: () => ({
+              where: () => ({ for: () => ({ limit: async () => [owner] }) }),
+            }),
+          }),
+        }),
       select: () => ({
         from: () => ({
           where: () => ({
@@ -295,7 +309,7 @@ describe("OAuth authorized clients", () => {
       codeChallenge: "challenge",
       redirectUri: "https://client.example/callback",
       scopes: ["tasks:read"] as AccessScope[],
-      userId: "user-1",
+      userId: owner.id,
     };
 
     await expect(service.authorize(authorization)).rejects.toThrow("not registered");
@@ -307,7 +321,7 @@ describe("OAuth authorized clients", () => {
       expect.objectContaining({
         clientId: "client-1",
         redirectUri: "https://client.example/callback",
-        userId: "user-1",
+        userId: owner.id,
       }),
     );
   });
@@ -340,7 +354,7 @@ describe("OAuth authorized clients", () => {
       codeChallenge: createHash("sha256").update(verifier).digest("base64url"),
       id: "code-1",
       scopes: ["tasks:read"] as AccessScope[],
-      userId: "user-1",
+      userId: owner.id,
     };
     const exchange = {
       clientId: "client-1",
@@ -370,7 +384,7 @@ describe("OAuth authorized clients", () => {
             execute: vi.fn(),
             select: () => ({
               from: () => ({
-                where: () => ({ for: () => ({ limit: async () => [{ id: "user-1" }] }) }),
+                where: () => ({ for: () => ({ limit: async () => [owner] }) }),
               }),
             }),
             update: () => ({ set: () => ({ where: () => ({ returning: async () => used }) }) }),
@@ -398,7 +412,7 @@ describe("OAuth authorized clients", () => {
       accessTokenId: "access-1",
       clientId: "client-1",
       id: "refresh-1",
-      userId: "user-1",
+      userId: owner.id,
     };
     const input = {
       clientId: "client-1",
@@ -412,8 +426,7 @@ describe("OAuth authorized clients", () => {
             where: () => ({
               limit: async () => selectResults.shift() ?? [],
               for: () => ({
-                limit: async () =>
-                  table === users ? [{ id: "user-1" }] : (selectResults.shift() ?? []),
+                limit: async () => (table === users ? [owner] : (selectResults.shift() ?? [])),
               }),
             }),
           }),
@@ -464,7 +477,7 @@ describe("OAuth authorized clients", () => {
                 codeChallenge: createHash("sha256").update(verifier).digest("base64url"),
                 id: "code-1",
                 scopes: ["tasks:read"] as AccessScope[],
-                userId: "user-1",
+                userId: owner.id,
               },
             ],
           }),
@@ -486,7 +499,7 @@ describe("OAuth authorized clients", () => {
           execute: vi.fn(),
           select: () => ({
             from: () => ({
-              where: () => ({ for: () => ({ limit: async () => [{ id: "user-1" }] }) }),
+              where: () => ({ for: () => ({ limit: async () => [owner] }) }),
             }),
           }),
         }),

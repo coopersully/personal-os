@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import {
   calendarAccounts,
@@ -8,12 +9,14 @@ import {
   users,
   waitlistEntries,
 } from "@personal-os/database";
+import { textingAgentScopes } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { getAccountEntitlements } from "./account-entitlements.js";
 import { createApp, type PersonalOsApp } from "./app.js";
 import { createAuthService } from "./auth-service.js";
 import { loadConfig } from "./config.js";
+import { createOAuthService } from "./oauth-service.js";
 
 describe.sequential("invitation workspace authority", { timeout: 30_000 }, () => {
   let container: StartedPostgreSqlContainer;
@@ -25,6 +28,14 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
   const metadata = { ipAddress: null, userAgent: "test" };
   const account = { displayName: "Tester", password: "FixtureOnly123!", planningTimezone: "UTC" };
   const key = Buffer.alloc(32, 1).toString("base64");
+
+  const handler = vi.fn(() => new Response("private"));
+  const request = (authorization: string, path: string, method = "GET", body?: unknown) =>
+    app.request(path, {
+      method,
+      headers: { authorization, "content-type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
 
   beforeAll(async () => {
     container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
@@ -41,6 +52,7 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       OWNER_EMAILS: "owner@example.com",
     });
     app = createApp({ config, db: database.db, now, log: () => {} });
+    app.get("/v1/finances/authority-probe", handler);
     auth = createAuthService({
       db: database.db,
       now,
@@ -152,12 +164,6 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
     });
     const session = `Session ${token}`;
     const bearer = `Bearer ${agent.token}`;
-    const request = (authorization: string, path: string, method = "GET", body?: unknown) =>
-      app.request(path, {
-        method,
-        headers: { authorization, "content-type": "application/json" },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
     for (const credential of [session, bearer])
       expect((await request(credential, "/v1/calendars")).status).toBe(200);
     await database.db
@@ -212,4 +218,147 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
     });
     expect(await getAccountEntitlements(database.db, crypto.randomUUID())).toBeNull();
   });
+
+  async function credentials(email: string) {
+    const invitation = await auth.createInvitation(ownerId, { email, expiresInDays: 1 });
+    const first = await auth.register({ ...account, email, inviteCode: invitation.code }, metadata);
+    const agent = await auth.createAccessToken(first.user.id, {
+      name: "Manual",
+      scopes: ["finances:read"],
+    });
+    return {
+      userId: first.user.id,
+      session: `Session ${first.token}`,
+      bearer: `Bearer ${agent.token}`,
+      agent,
+    };
+  }
+
+  it("redacts corrupted grants before any handler can run for either credential", async () => {
+    const { userId, session, bearer } = await credentials("invalid@example.com");
+    const path = "/v1/finances/authority-probe";
+    for (const credential of [session, bearer])
+      expect((await request(credential, path)).status).toBe(200);
+    expect(handler).toHaveBeenCalledTimes(2);
+    handler.mockClear();
+    await database.pool.query("UPDATE users SET workspace_grants = $1::jsonb WHERE id=$2", [
+      JSON.stringify(["private-value"]),
+      userId,
+    ]);
+    for (const credential of [session, bearer]) {
+      const failure = await request(credential, path);
+      expect(failure.status).toBe(500);
+      expect(await failure.json()).toEqual({
+        error: {
+          code: "internal_error",
+          message: "Account access could not be verified.",
+          requestId: expect.any(String),
+        },
+      });
+    }
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("lets only the owner list and revoke existing sessions and personal tokens after downgrade", async () => {
+    const email = "revoke@example.com";
+    const { userId, session, bearer, agent } = await credentials(email);
+    const other = await credentials("other@example.com");
+    const second = await auth.login({ email, password: account.password }, metadata);
+    const secondId = (await auth.authenticateSession(second.token)).sessionId;
+    const [foreign] = await auth.listSessions(other.userId);
+    if (!foreign || !secondId) throw new Error("Missing sessions");
+    await database.db.update(users).set({ workspaceGrants: [] }).where(eq(users.id, userId));
+    expect(
+      (await request(session, "/v1/access-tokens", "POST", { name: "New", scopes: ["mail:read"] }))
+        .status,
+    ).toBe(403);
+    await expect(
+      auth.createAccessToken(userId, { name: "New", scopes: ["mail:read"] }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    for (const [path, key, ownId, otherId, replay] of [
+      ["/v1/sessions", "sessions", secondId, foreign.id, `Session ${second.token}`],
+      ["/v1/access-tokens", "tokens", agent.id, other.agent.id, bearer],
+    ] as const) {
+      const listing = await request(session, path);
+      expect(listing.status).toBe(200);
+      const ids = (await listing.json())[key].map((row: { id: string }) => row.id);
+      expect(ids).toContain(ownId);
+      expect(ids).not.toContain(otherId);
+      expect((await request(bearer, path)).status).toBe(403);
+      expect((await request(bearer, `${path}/${ownId}`, "DELETE")).status).toBe(403);
+      expect((await request(session, `${path}/${otherId}`, "DELETE")).status).toBe(404);
+      expect((await request(session, `${path}/${ownId}`, "DELETE")).status).toBe(204);
+      expect((await request(replay, "/v1/me")).status).toBe(401);
+    }
+    expect((await request(other.session, "/v1/me")).status).toBe(200);
+    expect((await request(other.bearer, "/v1/finances/agent-steps")).status).toBe(200);
+  });
+
+  it.each([false, true])(
+    "locks current grants at exchange and refresh and preserves owner revocation, texting=%s",
+    async (texting) => {
+      const { userId, session, bearer } = await credentials(`oauth-${texting}@example.com`);
+      const resource = `http://localhost:8787/mcp${texting ? "/texting" : ""}`;
+      const service = createOAuthService({
+        db: database.db,
+        now,
+        resource,
+        ...(texting ? { supportedScopes: textingAgentScopes } : {}),
+      });
+      const redirectUri = "https://client.example/callback";
+      const { client_id: clientId } = await service.registerClient("Fixture", [redirectUri]);
+      const codeVerifier = "v".repeat(43);
+      const authorize = (id: string) =>
+        service.authorize({
+          clientId,
+          redirectUri,
+          userId: id,
+          codeChallenge: createHash("sha256").update(codeVerifier).digest("base64url"),
+          scopes: service.parseScopes(texting ? "texting:read" : "calendar:read"),
+        });
+      const exchange = (code: string) =>
+        service.exchangeCode({ code, clientId, redirectUri, resource, codeVerifier });
+      const refresh = (refreshToken: string) =>
+        service.refresh({ clientId, resource, refreshToken });
+      const foreign = await exchange(await authorize(ownerId));
+      const issued = await exchange(await authorize(userId));
+      const current = await refresh(issued.refresh_token);
+      const unusedCode = await authorize(userId);
+      await database.db
+        .update(users)
+        .set({ workspaceGrants: ["finances"] })
+        .where(eq(users.id, userId));
+      const snapshot = async () =>
+        (
+          await database.pool.query(
+            `SELECT
+        (SELECT count(*) FROM access_tokens WHERE user_id=$1) AS bearer,
+        (SELECT count(*) FROM oauth_refresh_tokens WHERE user_id=$1 AND replaced_at IS NULL) AS refresh,
+        (SELECT count(*) FROM oauth_authorization_codes WHERE user_id=$1 AND used_at IS NULL) AS code,
+        (SELECT count(*) FROM oauth_access_token_rotations WHERE user_id=$1) AS rotations`,
+            [userId],
+          )
+        ).rows[0];
+      const before = await snapshot();
+      await expect(authorize(userId)).rejects.toMatchObject({ code: "forbidden" });
+      await expect(exchange(unusedCode)).rejects.toMatchObject({ code: "forbidden" });
+      await expect(refresh(current.refresh_token)).rejects.toMatchObject({ code: "forbidden" });
+      expect(await snapshot()).toEqual(before);
+      const path = "/v1/oauth/clients";
+      const id = texting ? `texting:${clientId}` : clientId;
+      const target = `${path}/${encodeURIComponent(id)}`;
+      expect((await (await request(session, path)).json()).clients).toEqual([
+        expect.objectContaining({ id }),
+      ]);
+      expect((await request(bearer, path)).status).toBe(403);
+      expect((await request(bearer, target, "DELETE")).status).toBe(403);
+      expect((await request(session, target, "DELETE")).status).toBe(204);
+      expect((await (await request(session, path)).json()).clients).toEqual([]);
+      await expect(
+        auth.authenticateAccessToken(current.access_token, resource),
+      ).rejects.toMatchObject({ code: "unauthorized" });
+      await expect(refresh(current.refresh_token)).rejects.toMatchObject({ code: "unauthorized" });
+      await expect(refresh(foreign.refresh_token)).resolves.toHaveProperty("access_token");
+    },
+  );
 });

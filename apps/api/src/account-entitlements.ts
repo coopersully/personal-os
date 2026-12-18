@@ -16,11 +16,25 @@ type AuthorityRow = Pick<
 export type AuthenticatedPrincipal = Principal & { entitlements: AccountEntitlements };
 
 export function accountEntitlements(row: AuthorityRow): AccountEntitlements {
-  return accountEntitlementsSchema.parse({
+  const result = accountEntitlementsSchema.safeParse({
     userId: row.id,
     revision: row.entitlementRevision,
     workspaces: row.workspaceGrants,
   });
+  if (!result.success)
+    throw new AppError("internal_error", "Account access could not be verified.");
+  return result.data;
+}
+
+function accountProjection(db: Pick<Database, "select">, userId: string) {
+  return db
+    .select({
+      id: users.id,
+      workspaceGrants: users.workspaceGrants,
+      entitlementRevision: users.entitlementRevision,
+    })
+    .from(users)
+    .where(eq(users.id, userId));
 }
 
 /** Re-read at dispatch. A deleted account has no authority; never reuse a cached grant. */
@@ -28,20 +42,30 @@ export async function getAccountEntitlements(
   db: Pick<Database, "select">,
   userId: string,
 ): Promise<AccountEntitlements | null> {
-  const [row] = await db
-    .select({
-      id: users.id,
-      workspaceGrants: users.workspaceGrants,
-      entitlementRevision: users.entitlementRevision,
-    })
-    .from(users)
-    .where(eq(users.id, userId))
-    .limit(1);
+  const [row] = await accountProjection(db, userId).limit(1);
+  return row ? accountEntitlements(row) : null;
+}
+
+/** Use inside the caller's transaction. KEY SHARE alone permits workspace grant changes. */
+export async function lockAccountEntitlements(
+  tx: Pick<Database, "select">,
+  userId: string,
+): Promise<AccountEntitlements | null> {
+  const [row] = await accountProjection(tx, userId).for("share").limit(1);
   return row ? accountEntitlements(row) : null;
 }
 
 export function unrestricted(workspaces: AccountEntitlements["workspaces"]) {
   return accountSetupWorkspaceSchema.options.every((workspace) => workspaces.includes(workspace));
+}
+
+export async function requireCredentialIssuance(
+  tx: Parameters<Parameters<Database["transaction"]>[0]>[0],
+  userId: string,
+) {
+  const grants = await lockAccountEntitlements(tx, userId);
+  if (!grants || !unrestricted(grants.workspaces))
+    throw new AppError("forbidden", "New credentials are unavailable for this account.");
 }
 
 export function entitledPrincipal(principal: Principal, row: AuthorityRow): AuthenticatedPrincipal {
@@ -71,7 +95,10 @@ export function requireEntitledRoute(
   const human = principal.actorType === "user";
   if (
     human &&
-    ((method === "GET" && path === "/v1/me") ||
+    ((method === "GET" &&
+      ["/v1/me", "/v1/sessions", "/v1/access-tokens", "/v1/oauth/clients"].includes(path)) ||
+      (method === "DELETE" &&
+        /^\/v1\/(?:sessions|access-tokens|oauth\/clients)\/[^/]+$/.test(path)) ||
       (method === "PATCH" && path === "/v1/setup") ||
       (method === "POST" && (path === "/v1/auth/logout" || path === "/v1/auth/email-verification")))
   )

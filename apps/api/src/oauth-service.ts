@@ -9,6 +9,7 @@ import {
 } from "@personal-os/database";
 import type { AccessScope } from "@personal-os/domain";
 import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
+import { requireCredentialIssuance } from "./account-entitlements.js";
 import { AppError } from "./errors.js";
 import {
   type OAuthActorIdentity,
@@ -259,18 +260,21 @@ export function createOAuthService(options: {
       if (input.scopes.some((scope) => !allowedScopes.has(scope)))
         throw new AppError("invalid_request", "One or more requested scopes are not supported.");
       await getAuthorizationClient(input.clientId, input.redirectUri);
-      const code = generateToken("oauth_code");
-      await db.insert(oauthAuthorizationCodes).values({
-        clientId: input.clientId,
-        codeChallenge: input.codeChallenge,
-        codeHash: hashToken(code),
-        expiresAt: new Date(now().getTime() + 5 * 60_000),
-        redirectUri: input.redirectUri,
-        resource,
-        scopes: input.scopes,
-        userId: input.userId,
+      return db.transaction(async (transaction) => {
+        await requireCredentialIssuance(transaction, input.userId);
+        const code = generateToken("oauth_code");
+        await transaction.insert(oauthAuthorizationCodes).values({
+          clientId: input.clientId,
+          codeChallenge: input.codeChallenge,
+          codeHash: hashToken(code),
+          expiresAt: new Date(now().getTime() + 5 * 60_000),
+          redirectUri: input.redirectUri,
+          resource,
+          scopes: input.scopes,
+          userId: input.userId,
+        });
+        return code;
       });
-      return code;
     },
     async exchangeCode(input: {
       clientId: string;
@@ -300,6 +304,7 @@ export function createOAuthService(options: {
         throw new AppError("unauthorized", "The authorization code is invalid or expired.");
       return db.transaction(async (transaction) => {
         await lockOAuthGrant(transaction, code.userId, code.clientId, resource);
+        await requireCredentialIssuance(transaction, code.userId);
         const [used] = await transaction
           .update(oauthAuthorizationCodes)
           .set({ usedAt: now() })
@@ -339,6 +344,7 @@ export function createOAuthService(options: {
       if (!record) throw new AppError("unauthorized", "The refresh token is invalid or expired.");
       return db.transaction(async (transaction) => {
         await lockOAuthGrant(transaction, record.userId, record.clientId, resource);
+        await requireCredentialIssuance(transaction, record.userId);
         const [replaced] = await transaction
           .update(oauthRefreshTokens)
           .set({ replacedAt: now() })

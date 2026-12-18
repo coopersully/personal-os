@@ -80,7 +80,7 @@
 
 ## P9 · Prioritize the full day
 
-[Priority rules](../../design/pages/decision-inbox.md#which-item-comes-first) · The [glance service](../../../apps/api/src/today-glance-service.ts) currently takes five before applying the coordinator’s order. Use the owner services for coverage and urgency facts. Apply the proposed order before the cut.
+[Priority rules](../../design/pages/decision-inbox.md#which-item-comes-first) · **Today and decisions** owns selection in the [glance service](../../../apps/api/src/today-glance-service.ts). The first slice orders all rows returned by the existing workspace reads and validates the coordinator’s five-row ranking. The [service tests](../../../apps/api/src/today-glance-service.test.ts) exercise the preview, complete schedule decision list and checklist together. Mail still limits its own results. Full priority bands and reliable totals need P1 availability, M3 revisions, M9 grouping and owner coverage beyond the current reads. P10 owns navigation and Undo.
 
 - [ ] Exercise a sixth, urgent Mail item, no agent, a ranking timeout and duplicate ranked IDs. Keep all authorized decisions reachable. Exclude the full need set from the checklist before either limit, including linked reservation-only rows. In the worked morning reconcile seven needs, six decisions, five summaries and two checklist entries through reranking and Undo. Withhold exact totals for incomplete sources.
 - [ ] Use the owner’s earlier stale signal or the shared freshness limits of Mail 2 hours, Calendar 6 and Finances 24. Test just before and after the boundary on Today, widgets and the morning briefing. A stale source cannot support “you’re clear”. Verify a repair counts as a need only.

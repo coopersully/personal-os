@@ -17,6 +17,18 @@ Keep the complete list of today's needs reachable even when only some require de
 The coordinator prepares the Sunday plan and Finances owns payday. Those choices use the
 inbox. The morning and evening charts remain voluntary rituals.
 
+### Glance selection in the first P9 slice
+
+The [glance service](../../apps/api/src/today-glance-service.ts) orders distinct rows from
+the current workspace reads before taking five. Mail supplies a limited list and a separate
+reply count. A coordinator may explain the selected rows and reorder ties. An invalid or
+missing ranking leaves the fixed order intact. With an agent, the response includes all
+returned pending schedule choices even when the preview fills with other work.
+
+Before taking three checklist entries, exclude every returned need and any task linked to
+a pending Tasks scheduling choice. The full inbox, priority bands and cross-workspace
+decision totals remain [follow-up work](../../issues/master-plan/03-intelligent-planning.md#p9--prioritize-the-full-day).
+
 ## Shared cards (December 13, 2026)
 
 On Mac and iPhone, people can arrange the cards under the briefing. Keep the

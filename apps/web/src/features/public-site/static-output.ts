@@ -78,6 +78,7 @@ export const nginxMimeTypes: Readonly<Record<string, string>> = {
 export const additionalMimeTypes: Readonly<Record<string, string>> = {
   ".md": "text/markdown; charset=utf-8",
   ".ttf": "font/ttf",
+  ".wav": "audio/wav",
   ".webmanifest": "application/manifest+json",
   ".yaml": "application/yaml; charset=utf-8",
 };
@@ -163,18 +164,40 @@ export type StaticOwner =
   | "release-metadata"
   | "search";
 
+/** Shared by the Expo export and Vite preview. Keep unknown uploads unowned. */
+export const activeCardPreviewFiles = [
+  "/active-cards-playground.html",
+  "/sounds/active-cards/EARSHOT-LICENSE.txt",
+  "/sounds/active-cards/manifest.json",
+  ...[
+    "arrive",
+    "complete",
+    "error",
+    "gather",
+    "grab",
+    "lock",
+    "resize",
+    "slot",
+    "snap",
+    "unlock",
+  ].map((name) => `/sounds/active-cards/${name}.wav`),
+];
+
 const iconFile =
   /^\/(?:icon(?:-[\w-]+)?\.(?:png|svg)|favicon(?:-32)?\.(?:png|ico)|apple-touch-icon\.png|wordmark\.svg)$/;
 
 /** Which generator or build step owns an output file. Unknown files are reported, not guessed. */
 export function ownerOf(path: string): StaticOwner | null {
-  if (path === "/index.html" || path === "/offline.html") return "app-shell";
+  // signup-link.js runs before the shell to carry an invite link into sign-up.
+  if (path === "/index.html" || path === "/offline.html" || path === "/signup-link.js")
+    return "app-shell";
   if (path === associationPath) return "association";
   if (path.startsWith("/skills/")) return "agent-skill";
   if (path.startsWith("/_expo/") || path.startsWith("/assets/")) return "bundle";
   if (path.startsWith("/fonts/")) return "font";
   if (iconFile.test(path)) return "icon";
-  if (path.startsWith("/previews/")) return "public-preview";
+  if (path.startsWith("/previews/") || activeCardPreviewFiles.includes(path))
+    return "public-preview";
   if (path.startsWith("/brand/")) return "public-media";
   if (path === "/robots.txt" || path === "/sitemap.xml") return "search";
   if (path === staticOutputManifestPath || path === "/metadata.json" || path === releaseStampPath)

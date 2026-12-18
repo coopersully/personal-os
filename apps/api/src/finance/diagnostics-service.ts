@@ -486,6 +486,7 @@ export function createFinanceDiagnosticsService({ db, now, getFinanceStatus }: O
   /** Repair suggestions for ledger health: drift the ordinary sync cannot fix on its own. */
   async function repairSuggestions(
     userId: string,
+    reconciliation: NonNullable<FinanceLedgerHealth["balanceReconciliation"]> = [],
   ): Promise<FinanceLedgerHealth["repairSuggestions"]> {
     const [{ accounts, items }, missing, gaps, repairs] = await Promise.all([
       accountsFor(userId),
@@ -514,6 +515,7 @@ export function createFinanceDiagnosticsService({ db, now, getFinanceStatus }: O
       const gap = gaps.rows.find((row) => row.account_id === account.id);
       const item = items.find((entry) => entry.id === account.providerItemRecordId);
       const repair = repairs.rows.find((row) => row.account_id === account.id);
+      const mismatch = reconciliation.find((row) => row.accountId === account.id);
       const ready =
         repair?.status === "preview_ready" &&
         repair.completed_at !== null &&
@@ -545,6 +547,13 @@ export function createFinanceDiagnosticsService({ db, now, getFinanceStatus }: O
           name: account.name,
           reason: "history_gap",
           message: `No transactions for ${gap.gap_days} days in a row. Repair the account to check the bank for missing history.`,
+        });
+      else if (mismatch?.state === "broken")
+        suggestions.push({
+          accountId: account.id,
+          name: account.name,
+          reason: "balance_mismatch",
+          message: `The bank balance changed by ${(Math.abs(mismatch.gapCents) / 100).toFixed(2)} more than this account's transactions explain between ${mismatch.from} and ${mismatch.through}. Repair the account to check the bank for missing transactions.`,
         });
       else if (item?.syncErrorCode === "plaid_invalid_cursor_replay_failed")
         suggestions.push({

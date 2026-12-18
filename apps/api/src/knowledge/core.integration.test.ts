@@ -5,6 +5,7 @@ import {
   createDatabaseClient,
   type DatabaseClient,
   knowledgeRecords,
+  knowledgeUsageEvents,
   migrateDatabase,
   sessions,
   users,
@@ -149,9 +150,12 @@ async function setUp() {
       } as KnowledgeLifecycleInput);
     },
     /** An agent token by default; `Session` sends the owner's signed-in session. */
-    async context(token: string, scheme: "Bearer" | "Session" = "Bearer") {
+    async context(token: string, scheme: "Bearer" | "Session" = "Bearer", omitMemory = false) {
       const response = await app().request("https://api.example.com/v1/assistant/context", {
-        headers: { authorization: `${scheme} ${token}` },
+        headers: {
+          authorization: `${scheme} ${token}`,
+          ...(omitMemory ? { "X-Nohmi-Omit-Memory": "1" } : {}),
+        },
       });
       expect(response.status).toBe(200);
       // The context can carry memory, so no cache may keep it.
@@ -189,11 +193,21 @@ describe("session-start memory core", () => {
       evidence: [statement("Oat flat white, please.")],
     });
     const fresh = await f.newAgent(["knowledge:read"]);
+    expect((await f.context(fresh.token, "Bearer", true)).memory).toBeUndefined();
     const context = await f.context(fresh.token);
+    expect(
+      await database.db.query.knowledgeUsageEvents.findMany({
+        where: eq(knowledgeUsageEvents.actorId, fresh.actorId),
+      }),
+    ).toMatchObject([
+      { kind: "surfaced", surface: "core", recordId: saved.id, revision: saved.revision },
+    ]);
+
     const memory = knowledgeCoreSchema.parse(context.memory);
     expect(memory.records).toEqual([
       {
         id: saved.id,
+        revision: saved.revision,
         text: "Coffee order: Oat",
         tags: ["coffee", "morning-routine"],
         origin: "stated",
@@ -510,7 +524,9 @@ describe("session-start memory core", () => {
       },
     });
     const memory = await f.core.build(f.agent);
-    expect(memory.records).toEqual([{ id: saved.id, label: "Travel notes" }]);
+    expect(memory.records).toEqual([
+      { id: saved.id, revision: saved.revision, label: "Travel notes" },
+    ]);
     expect(memory.truncated.records).toBe(false);
   });
 

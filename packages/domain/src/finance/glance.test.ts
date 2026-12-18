@@ -88,6 +88,22 @@ describe("Finances glance verdict", () => {
     });
   });
 
+  it("names the account whose transactions do not explain its balance", () => {
+    const unknown = { state: "unknown", reason: "balance_review" } as const;
+    expect(verdictFor(unknown, { unreconciledAccounts: ["Checking"] })).toMatchObject({
+      state: "cant_tell",
+      reasonCode: "balance_review",
+      reason: "Checking’s balance changed by more than its transactions explain",
+      leftToSpend: null,
+    });
+    expect(verdictFor(unknown, { unreconciledAccounts: ["A", "B"] }).reason).toBe(
+      "2 accounts’ balances changed by more than their transactions explain",
+    );
+    expect(verdictFor(unknown, { unreconciledAccounts: [] }).reason).toBe(
+      "Check which payments your balance includes",
+    );
+  });
+
   it("never sends an amount while a bank needs sign-in or a sync is unfinished", () => {
     const reconnect = verdictFor(estimate(31_060), { reconnectInstitutions: ["Chase", "Chase"] });
     expect(reconnect).toMatchObject({

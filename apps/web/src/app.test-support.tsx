@@ -374,6 +374,7 @@ function personalOsSetupFixture() {
 const mocks = vi.hoisted(() => ({
   searchWorkspace: vi.fn(),
   getWorkspaceSettings: vi.fn(),
+  getActiveReminderPreferences: vi.fn(),
   updateWorkspaceSettings: vi.fn(),
   getTodayGlance: vi.fn(),
   listAgentAccessWorkItems: vi.fn(),
@@ -592,7 +593,8 @@ const mocks = vi.hoisted(() => ({
   updateTaskProject: vi.fn(),
   upsertDomainProfile: vi.fn(),
   updateUser: vi.fn(),
-  validateInvitation: vi.fn(),
+  invitationDetails: vi.fn(),
+  startInvitationPhoneVerification: vi.fn(),
   checkTextingVerification: vi.fn(),
 }));
 
@@ -734,6 +736,12 @@ function defaults() {
   mocks.listFinanceMerchants.mockRejectedValue(unavailableCapability);
   mocks.getNotificationStatus.mockRejectedValue(unavailableCapability);
   mocks.searchWorkspace.mockResolvedValue({ items: [], nextOffset: null, coverage: "synced" });
+  mocks.getActiveReminderPreferences.mockResolvedValue({
+    defaultActiveReminder: false,
+    defaultTaskActiveReminder: false,
+    defaultReminderActiveReminder: true,
+    revision: 1,
+  });
   mocks.getWorkspaceSettings.mockImplementation(async (workspace) => ({
     workspace,
     revision: 0,
@@ -1493,7 +1501,7 @@ function defaults() {
     redeemedBy: null,
   });
   mocks.confirmEmailVerification.mockResolvedValue(user);
-  mocks.validateInvitation.mockResolvedValue(true);
+  mocks.invitationDetails.mockResolvedValue({ valid: true });
   mocks.requestPasswordReset.mockResolvedValue(undefined);
   mocks.resendEmailVerification.mockResolvedValue(undefined);
   mocks.resetPassword.mockResolvedValue(undefined);

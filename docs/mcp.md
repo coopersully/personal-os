@@ -133,6 +133,9 @@ hints, not access checks:
   `knowledge:read`, a `memory` section: the compact session-start core of lasting memories, the tag
   index with counts, totals and truncation flags, capped at 4 KiB;
 - `search_user_knowledge` finds memory by text and tags, and `get_knowledge` reads one record;
+- `record_memory_use` reports exact memory revisions applied to a single outcome. Finance cards also accept `usedMemories` in their publish call.
+- `dream_memories` returns a paged consolidation review with reasons, excerpts and revisions.
+  Read the [dream review workflow](product/user-knowledge.md#dream-review) before applying edits.
 - `get_context_for_intent` returns a bounded context pack for an optional purpose and target;
 - `save_knowledge` saves typed memory with 1-8 tags, active at once;
 - `update_knowledge` revises, supersedes, disputes, archives, unarchives, restricts or raises the

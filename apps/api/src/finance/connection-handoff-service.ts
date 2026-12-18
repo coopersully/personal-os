@@ -82,6 +82,8 @@ export function createFinanceConnectionHandoffService(options: {
   encryptionKey?: string;
   log?: (entry: RequestLog) => void;
   plaid?: PlaidConnector;
+  /** Transaction webhook destination for the new Item; unset, none is requested. */
+  webhookUrl?: string;
   accounts: ReturnType<typeof createFinanceAccountService>;
   findDuplicateAccounts?: (
     userId: string,
@@ -358,6 +360,7 @@ export function createFinanceConnectionHandoffService(options: {
             products: ["transactions"],
             transactions: { daysRequested: 730 },
             userId: context.userId,
+            ...(options.webhookUrl ? { webhook: options.webhookUrl } : {}),
           });
           providerCompleted = true;
           await db

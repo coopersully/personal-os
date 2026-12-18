@@ -51,6 +51,8 @@ import {
   connectorAuthorizationOutcomeSchema,
   connectorSyncResultSchema,
 } from "@personal-os/domain";
+import { createActiveReminderApiClient } from "./features/active-reminders.js";
+
 import { createAgentAccountApi } from "./features/agent-accounts.js";
 import { createAssistantApiClient } from "./features/assistant.js";
 import { createAutomationHostApi } from "./features/automation-hosts.js";
@@ -234,6 +236,13 @@ export function createApiClient(options: ClientOptions) {
     return body.length === 0 ? (undefined as T) : (JSON.parse(body) as T);
   }
 
+  function invitationDetails(input: ValidateInvitationInput) {
+    return request<{ valid: boolean; waitlist?: { email: string; displayName: string } }>(
+      "/v1/auth/invitations/validate",
+      { body: JSON.stringify(input), method: "POST" },
+    );
+  }
+
   return {
     ...createAssistantApiClient(request, toQuery),
     async getDesktopActivity(cursor?: string): Promise<DesktopActivityPage> {
@@ -262,6 +271,7 @@ export function createApiClient(options: ClientOptions) {
     ...createDesktopReleaseApiClient(request),
     ...createMailApiClient(request, toQuery),
     ...createMailStewardshipApiClient(request),
+    ...createActiveReminderApiClient(request, toQuery),
     ...createManagedMailApiClient(request),
     ...createCoordinatorApiClient(request),
     ...createReminderApiClient(request, toQuery),
@@ -653,11 +663,16 @@ export function createApiClient(options: ClientOptions) {
     },
 
     async validateInvitation(input: ValidateInvitationInput): Promise<boolean> {
-      const response = await request<{ valid: boolean }>("/v1/auth/invitations/validate", {
+      return (await invitationDetails(input)).valid;
+    },
+
+    invitationDetails,
+
+    startInvitationPhoneVerification(input: { inviteCode: string; phone: string }) {
+      return request<{ challenge: string }>("/v1/auth/invitations/phone", {
         body: JSON.stringify(input),
         method: "POST",
       });
-      return response.valid;
     },
 
     async requestPasswordReset(input: RequestPasswordResetInput): Promise<void> {

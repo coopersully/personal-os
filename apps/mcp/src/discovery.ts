@@ -50,6 +50,7 @@ export function registerPersonalOsContextTool(server: McpServer, options: Discov
                     ? [
                         "Save memory as soon as the person says something important.",
                         "Search before saving; update or supersede a memory instead of duplicating it.",
+                        "Report the exact revisions that influenced an outcome using usedMemories or record_memory_use.",
                         "Reuse tags from the tag index and mark lasting memories core.",
                       ]
                     : []),

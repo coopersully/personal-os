@@ -33,8 +33,8 @@ host service and `register_tasks_host` alias are superseded; its onboarding UI s
 - [x] Tasks service: optional in-transaction `confirm` on create, complete, cancel, reopen and trash
       (update already had one), so no card or close-out is recorded without its task change.
 - [x] Tasks host config, hourly pack (v1, seven steps), install text and bootstrap.
-- [x] `tasks_agent_items` table, migration `0231_tasks_agent_items` (journal idx 36, snapshot
-      0036); baseline table count 223.
+- [x] `tasks_agent_items` table, migration `0237_tasks_agent_items` (journal idx 47, snapshot
+      0047); baseline table count 229.
 - [x] API under `/v1/tasks/agent/*`: hosts (register, cancel, instructions), channel (chat,
       messages), items, suggestions, close-outs, stale, answer, undo, week; OpenAPI entries.
 - [x] MCP: `suggest_task_from_mail`, `close_out_task`, `ask_about_stale_task`, `plan_week_tasks`,

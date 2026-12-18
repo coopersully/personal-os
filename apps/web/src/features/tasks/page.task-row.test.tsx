@@ -24,6 +24,7 @@ beforeEach(() => vi.resetAllMocks());
 const baseTask: Task = {
   id: "task",
   title: "Plan trip",
+  activeReminder: false,
   lifecycle: "open",
   deletedAt: null,
   dueAt: null,

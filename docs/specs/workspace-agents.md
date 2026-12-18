@@ -242,7 +242,7 @@ hourly pack with `load_workspace_instructions` and answers the Tasks channel thr
   and only while the task is as the answer left it: Undo of an added task puts it in Trash, of a
   drop reopens it, of a move restores the old due date, of a no brings the card back. A close-out
   Undo has no window; the agent may undo one when the person says in the channel it isn't done.
-- `tasks_agent_items` (migration 0231) holds cards, close-outs and weekly picks, each kept once by
+- `tasks_agent_items` (migration 0237) holds cards, close-outs and weekly picks, each kept once by
   a per-person key. `list_tasks_agent_items` and the app list every waiting card and the 50 most
   recent handled items.
 - iPhone: "Add the Tasks agent" on "You're set up" opens `/tasks/agent`: share the setup message,

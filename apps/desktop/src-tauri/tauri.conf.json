@@ -52,6 +52,9 @@
     },
     "resources": {
       "sounds/*.wav": "sounds/",
+      "sounds/EARSHOT-LICENSE.txt": "sounds/EARSHOT-LICENSE.txt",
+      "sounds/earshot-manifest.json": "sounds/earshot-manifest.json",
+      "card-icons/*.png": "card-icons/",
       "../../mobile/assets/workspace-menu/*.png": "workspace-menu/",
       "../../mobile/assets/navigation/Plus@3x.png": "actions/Plus.png",
       "../../mobile/assets/navigation/Calendar@3x.png": "actions/Calendar.png",

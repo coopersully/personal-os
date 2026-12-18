@@ -123,6 +123,7 @@ export default defineConfig(({ mode }) => {
           navigateFallbackDenylist: [
             /^\/previews\//,
             /^\/(about|manifesto|docs|privacy|terms|data-use|sms|support)(?:\/|$)/,
+            /^\/active-cards-playground\.html(?:\?|$)/,
           ],
           runtimeCaching: [
             {

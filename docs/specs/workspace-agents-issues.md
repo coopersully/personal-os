@@ -17,6 +17,6 @@ other agents now share.
 | 5 | Coordinator registers, loads hourly instructions, ranks Today | #531 | Merged |
 | 6 | Coordinator in first-run onboarding, offering each workspace agent | #606 | Merged |
 | 7 | Finance instructions as steps behind the shared loader; the person turns steps off, rewords or adds them | #607, #614 | Merged: steps split (#607); editable steps on iPhone, API and MCP (#614); loader move next |
-| 8 | Tasks agent with close-out by evidence and Undo | [branch `claude/automations-tasks`](../issues/pr-tasks-agent.md) | In review; migration 0231 (journal idx 36) |
+| 8 | Tasks agent with close-out by evidence and Undo | [branch `claude/automations-tasks`](../issues/pr-tasks-agent.md) | #641; migration 0237 (journal idx 47) |
 | 9 | Calendar agent: events from agreed times in Mail, conflicts across events, tasks and Mail | [branch `claude/automations-calendar`](../issues/pr-calendar-agent.md) | Merged (#633); migration 0230 (journal idx 35); pack v2 reads Tasks' Sunday picks (slice 8) |
 | 4c | Retire Finance's own chat tables (turns, batches, read marks, case links) | #632 | First step merged: channel outbox, migration 0229 ([checklist](../issues/pr-finance-chat-retire.md)); readers and drop remain |

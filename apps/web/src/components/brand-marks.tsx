@@ -59,6 +59,14 @@ function monochrome(icon: { title: string; path: string }): BrandMark {
   };
 }
 
+// SVG artwork from @lobehub/icons-static-svg 1.107.0 (MIT, public/brand/mcp/LICENSE).
+function clientMark(title: string, file: string): BrandMark {
+  return {
+    title,
+    render: () => <use href={`/brand/mcp/${file}.svg#mark`} width="24" height="24" />,
+  };
+}
+
 /**
  * Google requires its own multi-colour asset. Its branding guidelines forbid a monochrome "G" and
  * forbid changing the mark's colors, so `simple-icons`' single-path monochrome Google entry cannot
@@ -92,12 +100,28 @@ const googleMark: BrandMark = {
 /**
  * Keys are lower-cased provider identifiers and connected-client names.
  *
- * Deliberately absent: OpenAI/ChatGPT, Microsoft, Slack, and Plaid. simple-icons removes brands at
+ * Deliberately absent: Microsoft, Slack, and Plaid. simple-icons removes brands at
  * their owner's request — Microsoft required that only approved, unedited assets be used — so no
  * CC0 artwork exists for them. They render the monogram fallback until we have artwork we are
  * entitled to ship.
  */
 const brandMarks: Record<string, BrandMark> = {
+  chatgpt: clientMark("ChatGPT", "openai"),
+  codex: clientMark("Codex", "codex"),
+  "gemini cli": clientMark("Gemini CLI", "geminicli"),
+  "grok build": clientMark("Grok Build", "grok"),
+  "kimi code": clientMark("Kimi Code", "kimi"),
+  "qwen code": clientMark("Qwen Code", "qwen"),
+  cursor: clientMark("Cursor", "cursor"),
+  windsurf: clientMark("Windsurf", "windsurf"),
+  cline: clientMark("Cline", "cline"),
+  opencode: clientMark("OpenCode", "opencode"),
+  kiro: clientMark("Kiro", "kiro"),
+  goose: clientMark("Goose", "goose"),
+  antigravity: clientMark("Antigravity", "antigravity"),
+  amp: clientMark("Amp", "amp"),
+  lobehub: clientMark("LobeHub", "lobehub"),
+  n8n: clientMark("n8n", "n8n"),
   // Institution fallbacks from the installed simple-icons release. Provider PNGs take precedence.
   "american express": monochrome(siAmericanexpress),
   amex: monochrome(siAmericanexpress),

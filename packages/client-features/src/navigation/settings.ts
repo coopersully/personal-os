@@ -33,6 +33,7 @@ export const settingsSections = [
   "finances",
   "appearance",
   "notifications",
+  "active-cards",
   "texting",
   "wallpaper",
   "desktop",

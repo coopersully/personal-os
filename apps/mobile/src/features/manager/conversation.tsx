@@ -57,20 +57,23 @@ import { AgentWaitStatus } from "./wait-status";
 
 export function ManagerConversation({
   embedded = false,
+  hidden = false,
   workspace,
 }: {
   embedded?: boolean;
+  /** A docked pane the person hid stays mounted for its draft, but polls and reports nothing. */
+  hidden?: boolean;
   workspace?: "mail";
 } = {}) {
   const setOpen = useContext(ManagerPaneVisibility)?.setOpen;
   useEffect(() => {
-    if (embedded && setOpen) {
+    if (embedded && !hidden && setOpen) {
       setOpen(true);
       return () => setOpen(false);
     }
-  }, [embedded, setOpen]);
+  }, [embedded, hidden, setOpen]);
   return embedded ? (
-    <Conversation focused workspace={workspace} />
+    <Conversation focused={!hidden} workspace={workspace} />
   ) : (
     <FocusedConversation workspace={workspace} />
   );

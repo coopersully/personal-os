@@ -11,6 +11,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
 import { FloatingAdd } from "../../components/floating-add";
 import { SheetHeader } from "../../components/sheet-header";
+import { useWorkspaceListPadding } from "../../components/workspace-clearance";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { WebShellOwnsCapture } from "../../navigation/web-shell-capture";
 import { entityDictionary } from "../../product/entities";
@@ -85,6 +86,7 @@ export function TaskListScreen({
 }) {
   const t = useTheme();
   const headerInset = useWorkspaceHeaderInset();
+  const bottom = useWorkspaceListPadding();
   // The compatibility host's web shell draws Tasks' create button; one capture per page.
   const shellOwnsCapture = useContext(WebShellOwnsCapture);
   const api = useTaskApi();
@@ -431,7 +433,7 @@ export function TaskListScreen({
         contentContainerStyle={{
           paddingHorizontal: spacing.page,
           paddingTop: headerInset + spacing.page,
-          paddingBottom: 100,
+          paddingBottom: bottom,
         }}
         refreshControl={
           <RefreshControl

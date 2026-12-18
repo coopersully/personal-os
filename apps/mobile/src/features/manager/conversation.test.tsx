@@ -227,6 +227,22 @@ it("shares a draft between the embedded pane and focused screen and sends with E
   expect(input().value).toBe("");
 });
 
+it("keeps a hidden pane's draft without polling, reporting failures or claiming the pane", async () => {
+  h.history.mockRejectedValue(new Error("offline"));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ManagerPaneVisibility.Provider value={{ open: false, setOpen: h.pane }}>
+        <ManagerConversation embedded hidden />
+      </ManagerPaneVisibility.Provider>
+    </QueryClientProvider>,
+  );
+  await act(async () => {});
+  expect(h.history).not.toHaveBeenCalled();
+  expect(h.pane).not.toHaveBeenCalled();
+  expect(h.error).not.toHaveBeenCalled();
+});
+
 it("paginates older messages before newer ones, separates reply references and opens workspace links", async () => {
   h.history.mockImplementation(async (_tz, cursor) =>
     cursor

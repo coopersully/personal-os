@@ -38,6 +38,8 @@ import { answerContextualWork } from "./answer-service.js";
 import { createFinanceContextualQuestionService } from "./contextual-question-service.js";
 import { createFinanceMaintenanceIntentService } from "./maintenance-intent-service.js";
 import { legacyMaintenanceScope } from "./maintenance-service.js";
+import { createFinancePersonFactQuestions } from "./person-fact-questions.js";
+import { createFinancePersonFactsService } from "./person-facts-service.js";
 
 function required<T>(value: T | null | undefined): T {
   if (value == null) throw new Error("Missing fixture value");
@@ -1917,42 +1919,76 @@ describe.sequential("canonical Finance intent and historical adoption", () => {
       expect(brokenRow.settledResult).not.toHaveProperty("missingFacts");
     });
 
-    it("tells the agent every missing owner-only fact when upkeep finished with them", async () => {
-      const f = await fixture();
-      const [run] = await database.db
-        .insert(workspaceMaintenanceRuns)
-        .values({
-          userId: f.userId,
-          domain: "finances",
-          scope: { type: "all_outstanding" },
-          rulebookVersion: "test-v1",
-          status: "completed_with_questions",
-          settledResult: {
-            code: "needs_person_facts",
-            recovery: "needs_person_facts",
-            missingFacts: ["commitments", "protection_policy"],
-          },
-        })
-        .returning();
-      const result = await f.service.maintainFinances(
-        { operation: "resume", runId: required(run).id },
-        f.principal,
-      );
-      expect(result).toMatchObject({
-        outcome: "user_input_required",
-        nextAction: { tool: "explain_finance_upkeep_blocker", arguments: {} },
-      });
-      expect(result.nextAction?.reason).toContain("commitments, protection_policy");
-      expect(result.communication.headline).toContain("commitments, protection_policy");
-      expect(result.nextAction?.reason).toContain("Read current facts and revisions first");
-      expect(result.nextAction?.reason).toContain("get_finance_person_facts");
-      expect(result.nextAction?.reason).toContain("basis and expectedRevision");
-      expect(result.nextAction?.reason).toContain("Only authenticated owner confirmation");
-      expect(result.nextAction?.reason).toContain("suppressed question");
-      expect(result.nextAction?.reason).not.toContain("statedByPerson");
-      expect(result.communication.headline).not.toContain("waiting on facts only the person");
-      expect(result.communication.headline).not.toMatch(/period review/u);
-    });
+    it.each(["correction", "expiration"])(
+      "tells the agent current missing facts and suppresses historical replay after %s",
+      async (mode) => {
+        let clock = now();
+        const currentNow = () => clock;
+        const f = await fixture({ now: currentNow });
+        const questions = createFinancePersonFactQuestions({ db: database.db, now: currentNow });
+        const facts = createFinancePersonFactsService({
+          db: database.db,
+          now: currentNow,
+          questions,
+        });
+        await questions.raise(f.userId, ["commitments", "protection_policy"]);
+        const [run] = await database.db
+          .insert(workspaceMaintenanceRuns)
+          .values({
+            userId: f.userId,
+            domain: "finances",
+            scope: { type: "all_outstanding" },
+            rulebookVersion: "test-v1",
+            status: "completed_with_questions",
+            settledResult: {
+              code: "needs_person_facts",
+              recovery: "needs_person_facts",
+              missingFacts: ["commitments", "protection_policy"],
+            },
+          })
+          .returning();
+        const result = await f.service.maintainFinances(
+          { operation: "resume", runId: required(run).id },
+          f.principal,
+        );
+        expect(result).toMatchObject({
+          outcome: "user_input_required",
+          nextAction: { tool: "explain_finance_upkeep_blocker", arguments: {} },
+        });
+        expect(result.nextAction?.reason).toContain("commitments, protection_policy");
+        expect(result.communication.headline).toContain("commitments, protection_policy");
+        expect(result.nextAction?.reason).toContain("Read current facts and revisions first");
+        expect(result.nextAction?.reason).toContain("get_finance_person_facts");
+        expect(result.nextAction?.reason).toContain("basis and expectedRevision");
+        expect(result.nextAction?.reason).toContain("Only authenticated owner confirmation");
+        expect(result.nextAction?.reason).toContain("suppressed question");
+        expect(result.nextAction?.reason).not.toContain("statedByPerson");
+        expect(result.communication.headline).not.toContain("waiting on facts only the person");
+        expect(result.communication.headline).not.toMatch(/period review/u);
+        if (mode === "correction") {
+          await facts.set(f.principal, {
+            facts: [{ fact: "commitments", amountCents: 0, expectedRevision: null }],
+          });
+          const partial = await f.service.maintainFinances(
+            { operation: "resume", runId: required(run).id },
+            f.principal,
+          );
+          expect(partial.nextAction?.reason).toContain("(protection_policy)");
+          await facts.set(f.principal, {
+            facts: [{ fact: "protection_policy", amountCents: 0, expectedRevision: null }],
+          });
+        } else {
+          clock = new Date(clock.getTime() + 14 * 86400000);
+        }
+        const replay = await f.service.maintainFinances(
+          { operation: "resume", runId: required(run).id },
+          f.principal,
+        );
+        expect(replay.outcome).not.toBe("user_input_required");
+        expect(replay.nextAction).toBeUndefined();
+        expect(replay.data.run?.settledResult).toMatchObject({ recovery: "needs_person_facts" });
+      },
+    );
 
     it("leaves an unsupported-scope block for its owner", async () => {
       const f = await sweepClock();

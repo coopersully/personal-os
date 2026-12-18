@@ -30,6 +30,8 @@ import { registerFinanceRepairRoutes } from "../routes/finance-repair.js";
 import type { AppEnv, Principal } from "../types.js";
 import { loadFinanceAuthorization } from "./context.js";
 import { createFinanceDiagnosticsService } from "./diagnostics-service.js";
+import { createFinancePersonFactQuestions } from "./person-fact-questions.js";
+import { createFinancePersonFactsService } from "./person-facts-service.js";
 
 type WindowReader = (input: PlaidTransactionWindowInput) => Promise<PlaidTransactionWindow>;
 
@@ -442,6 +444,106 @@ describe.sequential("Finance account repair and diagnostics", () => {
     ).rejects.toMatchObject({ code: "conflict" });
   });
 
+  it("limits historical person-fact diagnostics to live missing questions without writes", async () => {
+    const { user, principal } = await fixture();
+    let blocked = false;
+    const diagnostics = createFinanceDiagnosticsService({
+      db: database.db,
+      now,
+      getFinanceStatus: async () =>
+        ({
+          details: {},
+          freshness: {
+            blockers: blocked
+              ? [{ code: "independent_source", message: "Reconnect bank", recovery: "reconnect" }]
+              : [],
+          },
+        }) as never,
+    });
+    await database.db
+      .insert(workspaceMaintenanceRuns)
+      .values({
+        userId: user.id,
+        domain: "finances",
+        scope: { type: "all_outstanding" },
+        status: "completed_with_questions",
+        rulebookVersion: "test",
+        settledResult: {
+          code: "needs_person_facts",
+          recovery: "needs_person_facts",
+          missingFacts: ["commitments", "protection_policy"],
+        },
+      });
+    const questions = createFinancePersonFactQuestions({ db: database.db, now });
+    const facts = createFinancePersonFactsService({ db: database.db, now, questions });
+    await questions.raise(user.id, ["commitments", "protection_policy"]);
+    const codes = async () =>
+      (await diagnostics.explainUpkeep(user.id)).blockers
+        .filter((item) => item.code.startsWith("needs_person_facts"))
+        .map((item) => item.code);
+    expect(await codes()).toEqual([
+      "needs_person_facts:commitments",
+      "needs_person_facts:protection_policy",
+    ]);
+    await facts.set(principal, {
+      facts: [{ fact: "commitments", amountCents: 0, expectedRevision: null }],
+    });
+    expect(await codes()).toEqual(["needs_person_facts:protection_policy"]);
+    // Expiration alone is enough: no raise/inference or maintenance rerun occurs.
+    clock = new Date(clock.getTime() + 14 * 86400000);
+    expect(await diagnostics.explainUpkeep(user.id)).toMatchObject({
+      state: "clear",
+      latestRun: { code: "needs_person_facts" },
+    });
+    expect(await codes()).toEqual([]);
+    blocked = true;
+    expect(await diagnostics.explainUpkeep(user.id)).toMatchObject({
+      state: "blocked",
+      blockers: [expect.objectContaining({ code: "independent_source" })],
+    });
+    blocked = false;
+    await facts.set(principal, {
+      facts: [{ fact: "protection_policy", amountCents: 0, expectedRevision: null }],
+    });
+    expect(await diagnostics.explainUpkeep(user.id)).toMatchObject({
+      state: "clear",
+      latestRun: { status: "completed_with_questions" },
+    });
+    // A qualified agent estimate is present, not a missing input, even if its question is active.
+    const other = await fixture();
+    await database.db
+      .insert(workspaceMaintenanceRuns)
+      .values({
+        userId: other.user.id,
+        domain: "finances",
+        scope: { type: "all_outstanding" },
+        status: "completed_with_questions",
+        rulebookVersion: "test",
+        settledResult: {
+          code: "needs_person_facts",
+          recovery: "needs_person_facts",
+          missingFacts: ["commitments"],
+        },
+      });
+    await facts.set(
+      { ...other.principal, actorType: "agent", actorId: "agent" },
+      {
+        facts: [
+          {
+            fact: "commitments",
+            amountCents: 10,
+            expectedRevision: null,
+            basis: "supported estimate",
+          },
+        ],
+      },
+    );
+    expect(await diagnostics.explainUpkeep(other.user.id)).toMatchObject({
+      state: "clear",
+      blockers: [],
+    });
+  });
+
   it("explains upkeep, leftovers, missing facts, stale balances, connections and activity", async () => {
     const { account, insert, principal, user } = await fixture();
     const diagnostics = createFinanceDiagnosticsService({
@@ -794,6 +896,10 @@ describe.sequential("Finance account repair and diagnostics", () => {
         },
       })
       .where(eq(workspaceMaintenanceRuns.userId, user.id));
+    await createFinancePersonFactQuestions({ db: database.db, now }).raise(user.id, [
+      "commitments",
+      "protection_policy",
+    ]);
     const personFacts = await clearDiagnostics.explainUpkeep(user.id);
     expect(personFacts).toMatchObject({
       state: "waiting_on_you",

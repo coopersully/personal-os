@@ -73,6 +73,7 @@ import {
   legacyMaintenanceScope,
 } from "./maintenance-service.js";
 import { readFinanceMonthlyWork } from "./monthly-work.js";
+import { activeMissingFinancePersonFacts } from "./person-fact-recovery.js";
 import { canRecoverFinancePreflight } from "./preflight-recovery.js";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -279,6 +280,12 @@ export function createFinanceMaintenanceIntentService({
     run: MaintenanceRun | null,
     recovery: FinanceMaintenanceRecovery | null = null,
   ): Promise<FinanceMaintenancePayload> {
+    const activePersonFacts = await activeMissingFinancePersonFacts(
+      db,
+      now,
+      userId,
+      run ? missingPersonFactsOf(run) : [],
+    );
     let challengeId: string | null = null;
     let challengeNeedsReading = false;
     if (run?.status === "awaiting_agent_challenge") {
@@ -355,11 +362,11 @@ export function createFinanceMaintenanceIntentService({
               arguments: { operation: "resume", runId: run.id },
               reason: "Resume this durable run; committed steps are retained.",
             }
-          : run && missingPersonFactsOf(run).length > 0
+          : run && activePersonFacts.length > 0
             ? {
                 tool: "explain_finance_upkeep_blocker",
                 arguments: {},
-                reason: `Explain this run, then read get_finance_person_facts. The last run recorded gaps (${missingPersonFactsOf(run).join(", ")}). Read current facts and revisions first. Optionally record a supported qualified estimate with basis and expectedRevision via set_finance_person_facts. Only authenticated owner confirmation resolves a question. Do not prompt from historical gaps or replay a suppressed question.`,
+                reason: `Explain this run, then read get_finance_person_facts. The last run recorded gaps (${activePersonFacts.join(", ")}). Read current facts and revisions first. Optionally record a supported qualified estimate with basis and expectedRevision via set_finance_person_facts. Only authenticated owner confirmation resolves a question. Do not prompt from historical gaps or replay a suppressed question.`,
               }
             : run?.status === "blocked"
               ? {
@@ -385,10 +392,14 @@ export function createFinanceMaintenanceIntentService({
     const monthly = data.monthlyWork?.enabled ? data.monthlyWork : null;
     const completed =
       data.run?.status === "completed" && (!monthly || monthly.attention.budgetReady);
+    const factGapRun =
+      (data.run?.settledResult as { recovery?: unknown } | null)?.recovery === "needs_person_facts";
     const inputRequired = monthly
       ? monthly.attention.activeDecisionCount > 0
       : !data.run ||
-        ["completed_with_questions", "blocked", "awaiting_approval"].includes(data.run.status);
+        ["blocked", "awaiting_approval"].includes(data.run.status) ||
+        (data.run.status === "completed_with_questions" &&
+          (!factGapRun || data.nextAction !== null));
     const failed = data.run?.status === "failed_terminal";
     return {
       schemaVersion: 1,

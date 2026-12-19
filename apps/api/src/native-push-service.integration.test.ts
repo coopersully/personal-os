@@ -632,6 +632,50 @@ describe.sequential("private native Finance delivery", () => {
     expect(transport).toHaveBeenCalledTimes(NATIVE_PUSH_DAILY_LIMIT);
   });
 
+  it("does not re-notify a review notified under its old timestamp revision, which still opens", async () => {
+    const principal = await owner(),
+      input = deviceInput(),
+      sourceId = randomUUID();
+    await service().register(principal, input);
+    await database.db.insert(financeAgentActionReviews).values({
+      id: sourceId,
+      userId: principal.userId,
+      requestingAgentId: randomUUID(),
+      actionKind: "question",
+      privatePayload: {},
+      fingerprint: randomUUID(),
+      createdAt: clock,
+      updatedAt: clock,
+    });
+    await database.db.transaction((tx) =>
+      enqueueNativePushEvent(tx, {
+        userId: principal.userId,
+        sourceId,
+        sourceType: "action_review",
+        kind: "attention",
+        sourceRevision: String(clock.getTime()),
+        createdAt: clock,
+      }),
+    );
+    await service().dispatch();
+    expect(transport).toHaveBeenCalledTimes(1);
+    const runtime = createNativePushRuntime({
+      db: database.db,
+      enabled: () => true,
+      dispatch: service().dispatch,
+      now: outsideMorning,
+    });
+    await runtime.run();
+    expect(transport).toHaveBeenCalledTimes(1);
+    const events = await database.db.select().from(nativePushEvents);
+    expect(events).toHaveLength(1);
+    const [legacy] = events;
+    if (!legacy) throw new Error("missing event");
+    expect(await service().resolve(principal, legacy.id, input.installationId)).toMatchObject({
+      destination: "finance_attention",
+    });
+  });
+
   it("discovers fresh work without filling the batch with expired post-enrollment work", async () => {
     const principal = await owner();
     const currentTime = new Date();

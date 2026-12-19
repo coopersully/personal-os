@@ -359,7 +359,7 @@ export function createNativePushService(options: {
     const result = await tx.execute<{ current: boolean }>(sql`SELECT EXISTS(
       SELECT 1 FROM workspace_maintenance_runs WHERE ${event.sourceType}='maintenance_run' AND id=${event.sourceId}::uuid AND user_id=${event.userId}::uuid AND domain='finances' AND status=${event.sourceRevision}
       UNION ALL SELECT 1 FROM finance_contextual_questions WHERE ${event.sourceType}='contextual_question' AND id=${event.sourceId}::uuid AND user_id=${event.userId}::uuid AND state='open' AND action_revision::text=${event.sourceRevision}
-      UNION ALL SELECT 1 FROM finance_agent_action_reviews WHERE ${event.sourceType}='action_review' AND id=${event.sourceId}::uuid AND user_id=${event.userId}::uuid AND status='pending' AND ${event.sourceRevision}='pending'
+      UNION ALL SELECT 1 FROM finance_agent_action_reviews WHERE ${event.sourceType}='action_review' AND id=${event.sourceId}::uuid AND user_id=${event.userId}::uuid AND status='pending' AND (${event.sourceRevision}='pending' OR floor(extract(epoch FROM updated_at)*1000)::bigint::text=${event.sourceRevision})
       UNION ALL SELECT 1 FROM finance_review_cases WHERE ${event.sourceType}='review_case' AND id=${event.sourceId}::uuid AND user_id=${event.userId}::uuid AND status='open' AND human_action->>'state'='open' AND human_action->'request'->'work'->>'actionRevision'=${event.sourceRevision}
     ) AS current`);
     return result.rows[0]?.current === true;
@@ -426,7 +426,8 @@ export function createNativePushService(options: {
             eq(financeAgentActionReviews.id, event.sourceId),
             eq(financeAgentActionReviews.userId, event.userId),
             eq(financeAgentActionReviews.status, "pending"),
-            sql`${event.sourceRevision} = 'pending'`,
+            // `pending`, or an unchanged review's timestamp revision from before Dec 19.
+            sql`(${event.sourceRevision} = 'pending' OR floor(extract(epoch FROM ${financeAgentActionReviews.updatedAt})*1000)::bigint::text = ${event.sourceRevision})`,
           ),
         );
       if (!review) throw new AppError("not_found", "This notification is no longer available.");

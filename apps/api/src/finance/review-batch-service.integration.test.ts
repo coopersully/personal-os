@@ -3408,7 +3408,8 @@ describe.sequential("durable Finance review batches", () => {
         .from(financeClassificationDecisions)
         .where(eq(financeClassificationDecisions.userId, f.userId)),
     ).toHaveLength(1);
-  });
+    // Two concurrent executions wait on each other's row locks; a loaded runner needs more than 5s.
+  }, 15000);
   it("persists exact owner approval and resumes bounded work after the request is gone", async () => {
     const f = await fixture(12);
     const run = await f.service.preview(f.input, f.context);

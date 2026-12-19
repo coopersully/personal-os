@@ -567,9 +567,14 @@ describe.sequential("private native Finance delivery", () => {
         (delivery) => delivery.outcomeCode === "push_budget_exhausted",
       ),
     ).toHaveLength(26 - NATIVE_PUSH_HOURLY_LIMIT);
-    const [completion] = await database.db.select().from(nativePushEvents);
-    if (!completion) throw new Error("missing completion");
-    expect(await service().resolve(principal, completion.id, input.installationId)).toMatchObject({
+    // Only a delivered push opens its source; a suppressed one is never shown to the person.
+    const [delivered] = (await database.db.select().from(nativePushDeliveries)).filter(
+      (delivery) => delivery.state === "accepted",
+    );
+    if (!delivered) throw new Error("missing delivered completion");
+    expect(
+      await service().resolve(principal, delivered.eventId, input.installationId),
+    ).toMatchObject({
       destination: "finance_activity",
     });
   });
@@ -584,7 +589,8 @@ describe.sequential("private native Finance delivery", () => {
           id,
           userId: principal.userId,
           domain: "finances",
-          status: "blocked",
+          // A terminal status: only one open run per person and domain may exist at a time.
+          status: "failed_terminal",
           scope: { type: "all_outstanding" },
           rulebookVersion: "1",
           createdAt: clock,
@@ -596,7 +602,7 @@ describe.sequential("private native Finance delivery", () => {
             sourceId: id,
             sourceType: "maintenance_run",
             kind: "attention",
-            sourceRevision: "blocked",
+            sourceRevision: "failed_terminal",
             createdAt: clock,
           }),
         );

@@ -28,7 +28,12 @@ import { insertFinanceChatMessages } from "./finance/chat-messages.js";
 import { createFinanceContextualQuestionService } from "./finance/contextual-question-service.js";
 import { issueMaintenanceReviewQuestion } from "./finance/review-action-service.js";
 import { createNativePushRuntime } from "./native-push-runtime.js";
-import { createNativePushService, enqueueNativePushEvent } from "./native-push-service.js";
+import {
+  createNativePushService,
+  enqueueNativePushEvent,
+  NATIVE_PUSH_DAILY_LIMIT,
+  NATIVE_PUSH_HOURLY_LIMIT,
+} from "./native-push-service.js";
 import type { NativePushProviderResult } from "./native-push-transport.js";
 import type { Principal } from "./types.js";
 
@@ -487,7 +492,7 @@ describe.sequential("private native Finance delivery", () => {
           sourceId,
           sourceType: "action_review",
           kind: "attention",
-          sourceRevision: String(clock.getTime()),
+          sourceRevision: "pending",
           createdAt: clock,
         }),
       );
@@ -555,12 +560,70 @@ describe.sequential("private native Finance delivery", () => {
     expect(await database.db.select().from(nativePushEvents)).toHaveLength(25);
     await runtime.run();
     expect(await database.db.select().from(nativePushEvents)).toHaveLength(26);
-    expect(transport).toHaveBeenCalledTimes(26);
+    // Discovery still records all 26, but the person's ceiling lets only the first few through.
+    expect(transport).toHaveBeenCalledTimes(NATIVE_PUSH_HOURLY_LIMIT);
+    expect(
+      (await database.db.select().from(nativePushDeliveries)).filter(
+        (delivery) => delivery.outcomeCode === "push_budget_exhausted",
+      ),
+    ).toHaveLength(26 - NATIVE_PUSH_HOURLY_LIMIT);
     const [completion] = await database.db.select().from(nativePushEvents);
     if (!completion) throw new Error("missing completion");
     expect(await service().resolve(principal, completion.id, input.installationId)).toMatchObject({
       destination: "finance_activity",
     });
+  });
+
+  it("caps pushes per person per hour and per day and never sends the overflow later", async () => {
+    const principal = await owner();
+    await service().register(principal, deviceInput());
+    async function burst(count: number) {
+      for (let index = 0; index < count; index++) {
+        const id = randomUUID();
+        await database.db.insert(workspaceMaintenanceRuns).values({
+          id,
+          userId: principal.userId,
+          domain: "finances",
+          status: "blocked",
+          scope: { type: "all_outstanding" },
+          rulebookVersion: "1",
+          createdAt: clock,
+          updatedAt: clock,
+        });
+        await database.db.transaction((tx) =>
+          enqueueNativePushEvent(tx, {
+            userId: principal.userId,
+            sourceId: id,
+            sourceType: "maintenance_run",
+            kind: "attention",
+            sourceRevision: "blocked",
+            createdAt: clock,
+          }),
+        );
+      }
+      await service().dispatch();
+    }
+    await burst(NATIVE_PUSH_HOURLY_LIMIT + 3);
+    expect(transport).toHaveBeenCalledTimes(NATIVE_PUSH_HOURLY_LIMIT);
+    const suppressed = (await database.db.select().from(nativePushDeliveries)).filter(
+      (delivery) => delivery.state === "suppressed",
+    );
+    expect(suppressed).toHaveLength(3);
+    expect(suppressed.every((delivery) => delivery.outcomeCode === "push_budget_exhausted")).toBe(
+      true,
+    );
+    // Suppressed is final: later passes do not deliver the overflow.
+    clock = new Date(clock.getTime() + 2 * 3_600_000);
+    await service().dispatch();
+    expect(transport).toHaveBeenCalledTimes(NATIVE_PUSH_HOURLY_LIMIT);
+    // A new hour reopens the hourly window until the daily ceiling is reached.
+    while (transport.mock.calls.length < NATIVE_PUSH_DAILY_LIMIT) {
+      clock = new Date(clock.getTime() + 3_600_000);
+      await burst(NATIVE_PUSH_HOURLY_LIMIT);
+    }
+    clock = new Date(clock.getTime() + 3_600_000);
+    await burst(1);
+    expect(transport).toHaveBeenCalledTimes(NATIVE_PUSH_DAILY_LIMIT);
   });
 
   it("discovers fresh work without filling the batch with expired post-enrollment work", async () => {

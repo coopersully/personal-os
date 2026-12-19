@@ -123,10 +123,12 @@ export function createNativePushRuntime(options: {
       createdAt: Date;
       key: string;
     }>(sql`
+      -- A pending action review notifies once. Its revision used to be updated_at, so every touch
+      -- of the row (a sweep, a refresh) sent another push for the same unanswered review.
       WITH sources AS (
         SELECT user_id,id AS source_id,'contextual_question'::text AS source_type,'attention'::text AS kind,action_revision::text AS revision,updated_at AS changed_at FROM finance_contextual_questions WHERE state='open'
         UNION ALL SELECT user_id,id,'review_case','attention',human_action->'request'->'work'->>'actionRevision',updated_at FROM finance_review_cases WHERE status='open' AND human_action->>'state'='open'
-        UNION ALL SELECT user_id,id,'action_review','attention',floor(extract(epoch FROM updated_at)*1000)::bigint::text,updated_at FROM finance_agent_action_reviews WHERE status='pending'
+        UNION ALL SELECT user_id,id,'action_review','attention','pending',created_at FROM finance_agent_action_reviews WHERE status='pending'
         UNION ALL SELECT user_id,id,'maintenance_run',CASE WHEN status IN ('completed','completed_with_questions') THEN 'activity' ELSE 'attention' END,status,updated_at FROM workspace_maintenance_runs WHERE domain='finances' AND status IN ('awaiting_approval','blocked','failed_recoverable','failed_terminal','completed','completed_with_questions')
       ), eligible AS (
         SELECT s.*,s.user_id::text||':'||s.source_id::text||':'||s.source_type||':'||s.kind AS key FROM sources s

@@ -28,6 +28,7 @@ import {
   inspectFinanceAccountDuplicate,
 } from "./account-duplicate-service.js";
 import { repairPreviewTtlMs } from "./account-repair-service.js";
+import { activeMissingFinancePersonFacts } from "./person-fact-recovery.js";
 
 type Options = {
   db: Database;
@@ -436,12 +437,20 @@ export function createFinanceDiagnosticsService({ db, now, getFinanceStatus }: O
         nextStep: step("Start upkeep again.", "maintain_finances"),
       });
     // Every missing owner-only fact is its own item, so an agent sees them all at once.
-    const personFacts = (() => {
+    const personFactRecovery =
+      (run?.settledResult as { recovery?: unknown } | null)?.recovery === "needs_person_facts";
+    const historicalPersonFacts = (() => {
       const settled = run?.settledResult as { recovery?: unknown; missingFacts?: unknown } | null;
       if (settled?.recovery !== "needs_person_facts") return [];
       const parsed = z.array(financePersonFactIdSchema).safeParse(settled.missingFacts);
       return parsed.success ? parsed.data : [];
     })();
+    const personFacts = await activeMissingFinancePersonFacts(
+      db,
+      now,
+      userId,
+      historicalPersonFacts,
+    );
     for (const fact of personFacts)
       blockers.push({
         code: `needs_person_facts:${fact}`,
@@ -449,8 +458,8 @@ export function createFinanceDiagnosticsService({ db, now, getFinanceStatus }: O
         message: personFactMessages[fact],
         count: 1,
         nextStep: step(
-          "Ask the person and answer the open Finance question; upkeep keeps running meanwhile.",
-          "list_attention_items",
+          "Read current facts and revisions first. If evidence supports an estimate, use set_finance_person_facts with basis and expectedRevision; it stays qualified. Only authenticated owner confirmation resolves a question. Do not prompt from historical gaps or replay a suppressed question. Upkeep keeps running meanwhile.",
+          "get_finance_person_facts",
         ),
       });
     const open = reviewRows.reduce((sum, row) => sum + row.count, 0);
@@ -460,7 +469,8 @@ export function createFinanceDiagnosticsService({ db, now, getFinanceStatus }: O
         .filter((value): value is string => value !== null)
         .sort()[0] ?? null;
     const waiting =
-      run?.status === "completed_with_questions" ||
+      (run?.status === "completed_with_questions" &&
+        (!personFactRecovery || personFacts.length > 0)) ||
       run?.status === "awaiting_approval" ||
       run?.status === "awaiting_agent_challenge";
     if (open > 0)

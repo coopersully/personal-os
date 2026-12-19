@@ -499,7 +499,7 @@ it("reopens a prepared reply without writing twice and lets the person edit it b
   fireEvent.click(btn("Save draft"));
   await screen.findByText("Review reply");
   unmount();
-  mountWorkspace("mail");
+  mountMail({ bounded: true });
   expect(await screen.findByLabelText("Your reply")).toHaveValue("I agree.");
   expect(screen.queryByRole("button", { name: "Swipe right" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Swipe left" })).toBeNull();
@@ -776,7 +776,7 @@ it("offers saved replies in Mail outside the choice count even when their option
     ],
   });
   const onDecision = vi.fn();
-  mountMail({ onDecision });
+  mountMail({ onDecision, bounded: true });
   fireEvent.click(await screen.findByRole("button", { name: "Review reply · Lease for Jo" }));
   expect(screen.getByLabelText("Your reply")).toHaveValue("I agree.");
   expect(screen.queryByRole("button", { name: "Swipe right" })).toBeNull();

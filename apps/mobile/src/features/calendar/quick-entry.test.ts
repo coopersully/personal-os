@@ -1,6 +1,12 @@
 import { expect, it } from "vitest";
 import { draftProblem, type EventDraft, eventTimes } from "./event-draft";
-import { comparison, quickEntry, safeTemplate } from "./quick-entry";
+import {
+  applySafeTemplate,
+  comparison,
+  quickEntry,
+  reminderOffsets,
+  safeTemplate,
+} from "./quick-entry";
 
 const now = new Date("2026-03-09T12:00:00Z");
 const draft: EventDraft = {
@@ -86,4 +92,32 @@ it("supports optional places, named zones, explicit IANA zones and selected-date
     ),
   ).toMatchObject({ startDate: "2026-04-14", timeZone: "Asia/Tokyo" });
   expect(quickEntry("walk Tuesday 2–3 pm in New York", now, "Europe/London")).toBeNull();
+});
+
+it("rejects inherited zone names, invalid dates, and empty reminder components safely", () => {
+  expect(quickEntry("walk Tuesday 2–3 pm in constructor", now, "UTC")).toMatchObject({
+    timeZone: "UTC",
+    location: "constructor",
+  });
+  expect(quickEntry("walk Tuesday 2–3 pm", now, "UTC", undefined, "2026-02-31")).toBeNull();
+  expect(quickEntry("walk Tuesday 2–3 pm", now, "UTC", undefined, "nope")).toBeNull();
+  expect(reminderOffsets("10,,20")).toBeNull();
+});
+it("applies template duration from the selected second occurrence and refuses all-day drafts", () => {
+  const current = {
+    ...draft,
+    timeZone: "America/New_York",
+    startDate: "2026-11-01",
+    endDate: "2026-11-01",
+    startTime: "01:30",
+    endTime: "02:30",
+    startInstant: "2026-11-01T06:30:00.000Z",
+  };
+  const template = { calendarId: "local", durationMinutes: 30, reminderMinutes: [] };
+  const applied = applySafeTemplate(current, template, "Europe/London");
+  expect(applied && eventTimes(applied, "local", "Europe/London")).toMatchObject({
+    startsAt: "2026-11-01T06:30:00.000Z",
+    endsAt: "2026-11-01T07:00:00.000Z",
+  });
+  expect(applySafeTemplate({ ...current, allDay: true }, template, "UTC")).toBeNull();
 });

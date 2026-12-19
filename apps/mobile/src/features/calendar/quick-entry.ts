@@ -1,5 +1,5 @@
 import { addLocalDays, localDateAt, localDateToIso, parseLocalDate } from "@personal-os/domain";
-import { draftSpan, type EventDraft } from "./event-draft";
+import { draftSpan, type EventDraft, withStart } from "./event-draft";
 
 const namedZones: Record<string, string> = {
   london: "Europe/London",
@@ -8,7 +8,7 @@ const namedZones: Record<string, string> = {
 };
 export function quickEntryAmbiguity(text: string) {
   const place = /\s+in\s+(.+)$/i.exec(text.trim())?.[1]?.trim();
-  return place && namedZones[place.toLowerCase()] ? place : null;
+  return place && Object.hasOwn(namedZones, place.toLowerCase()) ? place : null;
 }
 
 export type PlaceMeaning = "place" | "clock" | "both";
@@ -28,7 +28,9 @@ export function quickEntry(
     );
   if (!match?.[1]?.trim()) return null;
   const place = match[9]?.trim() ?? "";
-  const mappedZone = namedZones[place.toLowerCase()];
+  const mappedZone = Object.hasOwn(namedZones, place.toLowerCase())
+    ? namedZones[place.toLowerCase()]
+    : undefined;
   if (mappedZone && !meaning) return null;
   let explicitZone: string | undefined;
   if (place.includes("/")) {
@@ -50,6 +52,12 @@ export function quickEntry(
   const end = minute(match[6] ?? "", match[7], match[8] ?? "");
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
   const zone = explicitZone ?? (mappedZone && meaning !== "place" ? mappedZone : accountZone);
+  if (
+    selectedDate &&
+    (!/^\d{4}-\d{2}-\d{2}$/.test(selectedDate) ||
+      localDateToIso(addLocalDays(parseLocalDate(selectedDate), 0)) !== selectedDate)
+  )
+    return null;
   const today = selectedDate ? parseLocalDate(selectedDate) : localDateAt(now, zone);
   const weekday = new Date(Date.UTC(today.year, today.month - 1, today.day)).getUTCDay();
   let delta = (weekdays.indexOf((match[2] ?? "").toLowerCase()) - weekday + 7) % 7;
@@ -102,4 +110,31 @@ export function comparison(span: { startsAt: string; endsAt: string }, zone: str
     timeStyle: "short",
   });
   return `${zone}: ${formatter.format(new Date(span.startsAt))} – ${formatter.format(new Date(span.endsAt))}`;
+}
+
+export function reminderOffsets(text: string): number[] | null {
+  if (!text.trim()) return [];
+  const parts = text.split(",");
+  if (parts.length > 10 || parts.some((part) => !part.trim() || !/^\d+$/.test(part.trim())))
+    return null;
+  const values = parts.map((part) => Number(part.trim()));
+  return values.every((value) => Number.isInteger(value) && value >= 0 && value <= 40320)
+    ? values
+    : null;
+}
+export function applySafeTemplate(
+  draft: EventDraft,
+  template: SafeEventTemplate,
+  zone: string,
+): EventDraft | null {
+  if (draft.allDay || !draftSpan(draft, "local", zone)) return null;
+  return {
+    ...withStart(
+      { ...draft, automaticDurationMinutes: template.durationMinutes },
+      { startTime: draft.startTime },
+      zone,
+    ),
+    calendarId: template.calendarId,
+    reminderMinutes: [...template.reminderMinutes],
+  };
 }

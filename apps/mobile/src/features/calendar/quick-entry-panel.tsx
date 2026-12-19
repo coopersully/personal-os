@@ -1,15 +1,17 @@
 import type { Calendar } from "@personal-os/domain";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { actionToast } from "../../components/action-toast";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Field, Section } from "../../components/forms/form-rows";
 import { SectionNote } from "../../components/forms/section-content";
-import { draftSpan, type EventDraft, newEventDraft } from "./event-draft";
+import { draftSpan, type EventDraft } from "./event-draft";
 import {
+  applySafeTemplate,
   comparison,
   type PlaceMeaning,
   quickEntry,
   quickEntryAmbiguity,
+  reminderOffsets,
   type SafeEventTemplate,
   safeTemplate,
 } from "./quick-entry";
@@ -34,12 +36,14 @@ export function QuickEntryPanel({
   const [meaning, setMeaning] = useState<PlaceMeaning | null>(null);
   const [offsets, setOffsets] = useState("");
   const [saved, setSaved] = useState<{ owner: string; template: SafeEventTemplate } | null>(null);
+  const revision = useRef(0);
   useEffect(() => {
     let active = true;
+    const requested = revision.current;
     if (owner)
       void readTemplate(owner)
         .then((template) => {
-          if (active && template) setSaved({ owner, template });
+          if (active && revision.current === requested && template) setSaved({ owner, template });
         })
         .catch(() => {
           if (active)
@@ -126,9 +130,7 @@ export function QuickEntryPanel({
           label="Apply reminder offsets"
           disabled={locked}
           onPress={() => {
-            const values = offsets.trim()
-              ? offsets.split(",").map((value) => Number(value.trim()))
-              : [];
+            const values = reminderOffsets(offsets);
             if (
               calendars.find((calendar) => calendar.id === draft.calendarId)?.provider !== "local"
             ) {
@@ -137,10 +139,7 @@ export function QuickEntryPanel({
               );
               return;
             }
-            if (
-              values.length > 10 ||
-              values.some((value) => !Number.isInteger(value) || value < 0 || value > 40320)
-            ) {
+            if (!values) {
               actionToast("Use valid reminder minutes.").error(
                 "Enter up to ten whole numbers between 0 and 40320.",
               );
@@ -168,6 +167,7 @@ export function QuickEntryPanel({
               actionToast("Choose a valid timed draft first.").error();
               return;
             }
+            revision.current += 1;
             const id = actionToast("Saving template…").loading();
             void writeTemplate(owner, candidate)
               .then(() => {
@@ -201,23 +201,12 @@ export function QuickEntryPanel({
                 );
                 return;
               }
-              const next = newEventDraft(
-                draft.startDate,
-                new Date(),
-                draft.timeZone ?? accountZone,
-                template.durationMinutes,
-                draft.startTime,
-              );
-              const { endInstant: _end, ...base } = draft;
-              onChange({
-                ...base,
-                calendarId: template.calendarId,
-                endDate: next.endDate,
-                endTime: next.endTime,
-                ...(next.endInstant && { endInstant: next.endInstant }),
-                automaticDurationMinutes: template.durationMinutes,
-                reminderMinutes: [...template.reminderMinutes],
-              });
+              const next = applySafeTemplate(draft, template, accountZone);
+              if (!next) {
+                actionToast("Choose a valid timed draft first.").error("Your draft is still here.");
+                return;
+              }
+              onChange(next);
               actionToast("Template applied").success("Review this draft before saving.");
             }}
           />

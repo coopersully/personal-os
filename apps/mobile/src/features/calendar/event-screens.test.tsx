@@ -10,6 +10,7 @@ import CalendarEventRoute from "../../app/calendar-event";
 import CalendarEventEditRoute from "../../app/calendar-event-edit";
 import { leaveEditor } from "../shell/leave-guard";
 import { eventWriteFailure } from "./data";
+import * as templateStore from "./safe-template-store";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -1267,6 +1268,7 @@ it("reuses only safe local template fields after closing and rejects invalid off
   await openNewEvent();
   type("Event title", "Private appointment");
   type("Location", "Private address");
+  press("Notes, Not set");
   type("Notes", "Secret meeting credential");
   type("Reminder offsets in minutes", "invalid");
   press("Apply reminder offsets");
@@ -1284,7 +1286,7 @@ it("reuses only safe local template fields after closing and rejects invalid off
   press(/Apply template/);
   expect(field("Event title").value).toBe("");
   expect(field("Location").value).toBe("");
-  expect(field("Notes").value).toBe("");
+  expect(button("Notes, Not set")).toBeVisible();
   expect(h.api.createEvent).not.toHaveBeenCalled();
   localStorage.clear();
 });
@@ -1302,9 +1304,28 @@ it("keeps an editable draft when a saved template destination loses permission",
   await act(async () => {
     await client.invalidateQueries({ queryKey: ["settings"] });
   });
+  await screen.findByRole("button", { name: "Calendar, None" });
   press(/Apply template/);
-  expect(h.error).toHaveBeenCalledWith("Template calendar is unavailable.", expect.anything());
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Template calendar is unavailable.", expect.anything()),
+  );
   expect(field("Event title").value).toBe("Keep this draft");
   expect(h.api.createEvent).not.toHaveBeenCalled();
+  localStorage.clear();
+});
+
+it("does not let an older asynchronous template read overwrite a newly saved template", async () => {
+  localStorage.clear();
+  const pending = Promise.withResolvers<Awaited<ReturnType<typeof templateStore.readTemplate>>>();
+  const read = vi.spyOn(templateStore, "readTemplate").mockReturnValueOnce(pending.promise);
+  await openNewEvent();
+  press("Save safe template");
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Template saved", expect.anything()));
+  await act(async () =>
+    pending.resolve({ calendarId: "personal", durationMinutes: 90, reminderMinutes: [] }),
+  );
+  expect(button("Apply template · 30 minutes")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Apply template · 90 minutes" })).toBeNull();
+  read.mockRestore();
   localStorage.clear();
 });

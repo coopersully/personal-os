@@ -4315,44 +4315,75 @@ export function createFinanceService({
                 normalizedMerchant(row.displayName) === merchant,
             )
           : [];
-      const directLiveMatches = lastRow?.merchantId
-        ? knownObligations.filter(
-            (row) =>
-              row.accountId === lastRow.accountId &&
-              row.status !== "cancelled" &&
-              (row.merchantId === lastRow.merchantId ||
-                normalizedMerchant(row.merchant) === merchant),
-          )
-        : [];
+      const dateCompatible = (row: (typeof knownObligations)[number]) =>
+        Boolean(
+          lastRow &&
+            row.nextExpectedDate &&
+            [lastRow.transactionDate, dateAfter(lastRow.transactionDate, cadence.average)].some(
+              (date) =>
+                Math.abs(Date.parse(date) - Date.parse(row.nextExpectedDate ?? "")) <= 3 * 86400000,
+            ),
+        );
+      const equivalentSeries = (row: (typeof knownObligations)[number]) =>
+        Boolean(
+          lastRow &&
+            row.cadence === cadence.cadence &&
+            dateCompatible(row) &&
+            Math.abs(row.expectedAmount - lastRow.amount) <= row.amountTolerance,
+        );
+      const directLiveMatches = knownObligations.filter(
+        (row) =>
+          row.accountId === lastRow?.accountId &&
+          row.status !== "cancelled" &&
+          (normalizedMerchant(row.merchant) === merchant ||
+            Boolean(lastRow?.merchantId && row.merchantId === lastRow.merchantId)),
+      );
+      const directOwner = directLiveMatches.some(
+        (row) => row.source === "user" && row.status === "active",
+      );
       const hasDirectMerchantMatch = Boolean(
-        potentialAliasPeers.length === 1 &&
-          directLiveMatches.length === 1 &&
-          potentialAliasPeers[0]?.id === directLiveMatches[0]?.id &&
-          potentialAliasPeers[0]?.merchantId === lastRow?.merchantId &&
+        directLiveMatches.length === 1 &&
+          directLiveMatches[0]?.merchantId &&
+          directLiveMatches[0].merchantId === lastRow?.merchantId &&
+          directLiveMatches[0].cadence === cadence.cadence &&
+          dateCompatible(directLiveMatches[0]) &&
+          (potentialAliasPeers.length === 0 ||
+            (potentialAliasPeers.length === 1 &&
+              potentialAliasPeers[0]?.id === directLiveMatches[0].id)) &&
           (!withdrawnKey?.merchantId || withdrawnKey.merchantId === lastRow?.merchantId),
       );
       if (
+        !directOwner &&
+        (potentialAliasPeers.some((row) => row.status === "paused") ||
+          directLiveMatches.some((row) => row.status === "paused"))
+      )
+        continue;
+      if (
+        !directOwner &&
         !hasDirectMerchantMatch &&
         (potentialAliasPeers.length > 1 ||
           (potentialAliasPeers[0] &&
             (!potentialAliasPeers[0].merchantId ||
               (lastRow?.merchantId && potentialAliasPeers[0].merchantId !== lastRow.merchantId) ||
-              potentialAliasPeers[0].cadence !== cadence.cadence ||
-              !lastRow ||
-              Math.abs(potentialAliasPeers[0].expectedAmount - lastRow.amount) >
-                potentialAliasPeers[0].amountTolerance ||
+              !equivalentSeries(potentialAliasPeers[0]) ||
               (withdrawnKey?.merchantId &&
                 potentialAliasPeers[0].merchantId !== withdrawnKey.merchantId))))
       )
         continue;
-      const retainedAlias = hasDirectMerchantMatch ? undefined : potentialAliasPeers[0];
+      const retainedAlias =
+        directOwner || hasDirectMerchantMatch ? undefined : potentialAliasPeers[0];
       const matches = knownObligations
         .filter(
           (row) =>
             row.accountId === lastRow?.accountId &&
             (row.id === retainedAlias?.id ||
               normalizedMerchant(row.merchant) === merchant ||
-              Boolean(lastRow?.merchantId && row.merchantId === lastRow.merchantId)),
+              Boolean(lastRow?.merchantId && row.merchantId === lastRow.merchantId)) &&
+            (row.source === "user" ||
+              normalizedMerchant(row.merchant) === merchant ||
+              row.id === retainedAlias?.id ||
+              equivalentSeries(row) ||
+              (hasDirectMerchantMatch && row.id === directLiveMatches[0]?.id)),
         )
         // A stable order: what the person confirmed first, then open bills before withdrawn
         // ones, then active schedules, the normalized merchant name and the oldest.
@@ -4472,7 +4503,11 @@ export function createFinanceService({
           kind,
           lastObservedDate: last.transactionDate,
           merchant: merchantKeyOccupied && existing[0] ? existing[0].merchant : merchant,
-          merchantId: last.merchantId ?? existing[0]?.merchantId ?? null,
+          ...(last.merchantId
+            ? { merchantId: last.merchantId }
+            : existing[0]
+              ? {}
+              : { merchantId: null }),
           nextExpectedDate: dateAfter(last.transactionDate, cadence.average),
           source: "inferred" as const,
           status:

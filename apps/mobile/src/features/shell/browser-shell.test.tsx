@@ -549,10 +549,30 @@ it("follows the system theme, not a stored account choice, and resets on sign-ou
 
 it("replaces a legacy entry link and shows its recovery notice once the account is open", async () => {
   h.me = () => json(200, { user: account() });
-  shell({ owner: "expo", href: "/tasks", replace: true, notice: "This link can’t be opened." });
+  const view = shell({
+    owner: "expo",
+    href: "/tasks",
+    replace: true,
+    notice: "This link can’t be opened.",
+  });
   expect(h.replace).toHaveBeenCalledWith("/tasks");
   await screen.findByText("routed screen");
-  expect(h.noticeError).toHaveBeenCalledExactlyOnceWith("Open link", "This link can’t be opened.");
+  // The routed screen can commit before the account's notice effect runs.
+  const expectOneNotice = () =>
+    expect(h.noticeError).toHaveBeenCalledExactlyOnceWith(
+      "Open link",
+      "This link can’t be opened.",
+    );
+  await waitFor(expectOneNotice);
+
+  h.path = "/mail";
+  view.rerender(
+    <ExpoBrowserShell>
+      <p>routed screen</p>
+    </ExpoBrowserShell>,
+  );
+  expect(screen.getByTestId("renderer")).toHaveAttribute("data-location", "/mail");
+  expectOneNotice();
 });
 
 it("draws the rail and the workspace's page sidebar on a wide window", async () => {

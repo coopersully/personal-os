@@ -49,4 +49,7 @@ Clients and release owns this prerequisite. The previous description gate could 
   ready receipts and retries. A later synchronize or reopen can recover.
 - [x] Confirm the bounded GitHub timeline read with local credentials on an open PR and
   a merged PR. Both returned the corresponding ready transition.
+- [x] Fix the [Node shard 4 failure](https://github.com/coopersully/personal-os/actions/runs/50554157784/job/155989884247).
+  The Expo shell test read the notice spy before the effect ran. It now awaits the exact
+  notice and checks it still appeared once after navigation. All 26 shell tests passed locally.
 - [ ] Verify Actions token access, hosted timing and both protected results on the exact reviewed candidate.

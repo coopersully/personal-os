@@ -635,3 +635,83 @@ it("converts London timed events to one local all-day account date and back with
     timezone: "Europe/London",
   });
 });
+
+it("saves only changed supported local options without touching time or private metadata", () => {
+  const original = event({
+    provider: "local",
+    transparency: "busy",
+    visibility: "private",
+    eventType: "focus",
+    reminders: [{ minutes: 10 }],
+    attendees: [
+      { email: "guest@example.test", name: null, response: "accepted", isOrganizer: false },
+    ],
+    conferenceUrl: "https://meeting.example.test/private",
+    recurrence: ["RRULE:FREQ=WEEKLY"],
+  });
+  const opened = draftFromEvent(original, tokyo);
+  expect(updateInput({ ...opened, notes: "Updated" }, original, tokyo)).toEqual({
+    title: original.title,
+    notes: "Updated",
+    expectedUpdatedAt: original.updatedAt,
+    expectedBlockUpdatedAtById: {},
+  });
+  expect(
+    updateInput(
+      {
+        ...opened,
+        transparency: "free",
+        visibility: "public",
+        eventType: "out_of_office",
+        reminderMinutes: [],
+      },
+      original,
+      tokyo,
+    ),
+  ).toEqual({
+    title: original.title,
+    transparency: "free",
+    visibility: "public",
+    eventType: "out_of_office",
+    reminders: [],
+    expectedUpdatedAt: original.updatedAt,
+    expectedBlockUpdatedAtById: {},
+  });
+});
+it("omits unsupported connected options even if a stale draft contains edits", () => {
+  const original = event({
+    transparency: "busy",
+    visibility: "private",
+    eventType: "focus",
+    reminders: [{ minutes: 10 }],
+  });
+  const opened = draftFromEvent(original, zone);
+  const next = updateInput(
+    {
+      ...opened,
+      transparency: "free",
+      visibility: "public",
+      eventType: "out_of_office",
+      reminderMinutes: [],
+    },
+    original,
+    zone,
+  );
+  expect(next).toEqual({
+    title: original.title,
+    expectedUpdatedAt: original.updatedAt,
+    expectedBlockUpdatedAtById: {},
+  });
+});
+it("sends supported options only to local destinations on create", () => {
+  const input = draft({ transparency: "free", visibility: "private", eventType: "focus" });
+  expect(createInput(input, { id: "local", provider: "local" }, zone)).toMatchObject({
+    transparency: "free",
+    visibility: "private",
+    eventType: "focus",
+  });
+  const connected = createInput(input, { id: "connected", provider: "google" }, zone);
+  expect(connected).not.toHaveProperty("transparency");
+  expect(connected).not.toHaveProperty("visibility");
+  expect(connected).not.toHaveProperty("eventType");
+});

@@ -1369,3 +1369,53 @@ it("synchronizes template offsets and allows clearing before saving to a connect
   );
   localStorage.clear();
 });
+
+it("edits local event options and clears reminders without timing or guest changes", async () => {
+  h.api.getEvent.mockResolvedValue({
+    ...standup,
+    calendarId: "personal",
+    provider: "local",
+    transparency: "busy",
+    visibility: "private",
+    eventType: "focus",
+    reminders: [{ minutes: 10 }],
+  });
+  await openStandup();
+  press("Show time as, Busy");
+  fireEvent.click(screen.getByRole("radio", { name: "Free" }));
+  type("Reminder minutes before", "10,,20");
+  press("Save changes");
+  expect(h.api.updateEvent).not.toHaveBeenCalled();
+  expect(h.error).toHaveBeenCalledWith(
+    expect.stringContaining("reminder offsets"),
+    expect.anything(),
+  );
+  expect(field("Reminder minutes before").value).toBe("10,,20");
+  type("Reminder minutes before", "");
+  press("Save changes");
+  await waitFor(() => expect(h.api.updateEvent).toHaveBeenCalled());
+  expect(h.api.updateEvent).toHaveBeenCalledWith("Standup", {
+    title: "Standup",
+    transparency: "free",
+    reminders: [],
+    expectedUpdatedAt: standup.updatedAt,
+    expectedBlockUpdatedAtById: {},
+  });
+  expectNoInlineResult();
+});
+it("explains unavailable connected metadata options and leaves them untouched", async () => {
+  await openStandup();
+  expect(button("Show time as, Busy")).toBeDisabled();
+  expect(button("Visibility, Calendar default")).toBeDisabled();
+  expect(button("Event type, Standard")).toBeDisabled();
+  expect(
+    screen.getByText(/Connected calendar reminders and advanced options stay as they are/),
+  ).toBeVisible();
+  type("Notes", "Updated safely");
+  press("Save changes");
+  await waitFor(() => expect(h.api.updateEvent).toHaveBeenCalled());
+  const sent = h.api.updateEvent.mock.calls[0]?.[1];
+  expect(sent).not.toHaveProperty("reminders");
+  expect(sent).not.toHaveProperty("visibility");
+  expect(sent).not.toHaveProperty("startsAt");
+});

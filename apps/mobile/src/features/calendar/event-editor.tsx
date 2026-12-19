@@ -50,6 +50,7 @@ import {
   withOccurrence,
   withStart,
 } from "./event-draft";
+import { EventFieldsPanel } from "./event-fields-panel";
 import { calendarSourceLabel, timeZoneName } from "./logic";
 import { QuickEntryPanel, ZoneComparison } from "./quick-entry-panel";
 
@@ -257,7 +258,7 @@ function EventForm({
   const review = () =>
     event ? returnTo(event) : exit({ family: "calendar", date: draft.startDate });
   const save = async () => {
-    if (draft.reminderMinutes?.length && calendar?.provider !== "local") {
+    if (!event && draft.reminderMinutes?.length && calendar?.provider !== "local") {
       actionToast("Reminders aren’t supported here.").error(
         "Choose a local calendar. Your draft is still here.",
       );
@@ -446,6 +447,13 @@ function EventForm({
                 onChange={(calendarId) => edit({ calendarId })}
               />
             </Section>
+            <EventFieldsPanel
+              draft={draft}
+              calendar={calendar}
+              editing={!!event}
+              locked={locked}
+              onChange={edit}
+            />
             <Section title="Details">
               <Field
                 label="Location"

@@ -17,6 +17,7 @@ import {
   localDateToIso,
   parseLocalDate,
 } from "@personal-os/domain";
+import { parseEventReminderMinutes } from "./event-fields";
 import { allDaySpan } from "./logic";
 
 /**
@@ -35,6 +36,10 @@ export type EventDraft = {
   location: string;
   notes: string;
   reminderMinutes?: number[];
+  reminderInput?: string;
+  transparency?: "busy" | "free";
+  visibility?: "default" | "private" | "public";
+  eventType?: "default" | "focus" | "out_of_office";
   /** Existing timed events retain the source zone independently of the account display. */
   timeZone?: string;
   /** Chosen instant only when a wall minute repeats; stale choices never resolve another time. */
@@ -190,6 +195,12 @@ export function draftFromEvent(event: CalendarEvent, timeZone: string): EventDra
     allDay: event.allDay,
     location: event.location ?? "",
     notes: event.notes ?? "",
+    transparency: event.transparency,
+    visibility: event.visibility,
+    eventType: event.eventType,
+    ...(event.provider === "local" && {
+      reminderMinutes: (event.reminders ?? []).map(({ minutes }) => minutes),
+    }),
   };
   if (event.allDay) {
     const { first, last } = allDaySpan(event, timeZone);
@@ -320,6 +331,8 @@ export function matchesDraft(event: CalendarEvent, draft: EventDraft, timeZone: 
 
 /** What stops this draft from being saved, in the words the person sees; null when it can be. */
 export function draftProblem(draft: EventDraft, timeZone: string): string | null {
+  if (draft.reminderInput !== undefined && parseEventReminderMinutes(draft.reminderInput) === null)
+    return "Use up to ten reminder offsets from 0 to 40320 minutes, separated by commas.";
   if (!draft.title.trim()) return "Add a title before saving.";
   if (!draft.calendarId) return "Choose a calendar before saving.";
   if (!draft.allDay) {
@@ -402,6 +415,11 @@ export function createInput(
     ...(draft.reminderMinutes && {
       reminders: draft.reminderMinutes.map((minutes) => ({ minutes })),
     }),
+    ...(calendar.provider === "local" && {
+      ...(draft.transparency !== undefined && { transparency: draft.transparency }),
+      ...(draft.visibility !== undefined && { visibility: draft.visibility }),
+      ...(draft.eventType !== undefined && { eventType: draft.eventType }),
+    }),
     ...eventTimes(draft, calendar.provider, timeZone),
   };
 }
@@ -428,12 +446,27 @@ export function updateInput(
       draft.endTime !== before.endTime ||
       draft.startInstant !== before.startInstant ||
       draft.endInstant !== before.endInstant);
-  return calendarOccurrenceUpdate(calendarOccurrenceTarget(event), event, {
-    title: draft.title,
-    location: draft.location,
-    notes: draft.notes,
-    ...((timing || clock) && { timing: eventTimes(draft, event.provider, timeZone) }),
-  });
+  return {
+    ...calendarOccurrenceUpdate(calendarOccurrenceTarget(event), event, {
+      title: draft.title,
+      location: draft.location,
+      notes: draft.notes,
+      ...((timing || clock) && { timing: eventTimes(draft, event.provider, timeZone) }),
+    }),
+    ...(event.provider === "local" && {
+      ...(draft.transparency !== undefined &&
+        draft.transparency !== event.transparency && { transparency: draft.transparency }),
+      ...(draft.visibility !== undefined &&
+        draft.visibility !== event.visibility && { visibility: draft.visibility }),
+      ...(draft.eventType !== undefined &&
+        draft.eventType !== event.eventType && { eventType: draft.eventType }),
+      ...(draft.reminderMinutes !== undefined &&
+        JSON.stringify(draft.reminderMinutes) !==
+          JSON.stringify((event.reminders ?? []).map(({ minutes }) => minutes)) && {
+          reminders: draft.reminderMinutes.map((minutes) => ({ minutes })),
+        }),
+    }),
+  };
 }
 
 /** The revision a write is conditioned on; the shared contract owns its shape. */

@@ -1,4 +1,6 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import {
   accessTokens,
@@ -18,6 +20,7 @@ import { createApp, type PersonalOsApp } from "./app.js";
 import { createAuthService } from "./auth-service.js";
 import { loadConfig } from "./config.js";
 import { createOAuthService } from "./oauth-service.js";
+import { hashPassword, hashToken } from "./security.js";
 
 describe.sequential("invitation workspace authority", { timeout: 30_000 }, () => {
   let container: StartedPostgreSqlContainer;
@@ -67,6 +70,146 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
     await database?.close();
     await container?.stop();
   });
+
+  it("preserves an existing session, pending invitations, push charges and Finance facts across 0241", async () => {
+    await database.pool.query("CREATE DATABASE entitlement_upgrade");
+    const url = new URL(container.getConnectionUri());
+    url.pathname = "/entitlement_upgrade";
+    const current = resolve("packages/database/migrations");
+    const folder = await mkdtemp(resolve(tmpdir(), "personal-os-entitlement-upgrade-"));
+    const { db, pool, close } = createDatabaseClient(url.toString());
+    try {
+      await cp(current, folder, {
+        recursive: true,
+        filter: (path) => !path.endsWith("_snapshot.json"),
+      });
+      const path = resolve(folder, "meta/_journal.json");
+      const journal = JSON.parse(await readFile(path, "utf8")) as {
+        entries: { tag: string; when: number }[];
+      };
+      const index = journal.entries.findIndex((entry) => entry.tag === "0241_account_entitlements");
+      expect(journal.entries[index - 1]?.tag).toBe("0240_native_push_charges");
+      await writeFile(
+        path,
+        JSON.stringify({ ...journal, entries: journal.entries.slice(0, index) }),
+      );
+      await migrateDatabase(db, folder);
+      const owner = randomUUID();
+      const email = "upgrade@example.com";
+      const token = randomUUID();
+      const expires = new Date(now().getTime() + 86_400_000);
+      await pool.query(
+        `INSERT INTO users(id,email,display_name,password_hash,setup_selected_workspaces)
+         VALUES ($1,$2,'Owner',$3,'["finances"]')`,
+        [owner, email, await hashPassword(account.password)],
+      );
+      await pool.query("INSERT INTO sessions(user_id,token_hash,expires_at) VALUES ($1,$2,$3)", [
+        owner,
+        hashToken(token),
+        expires,
+      ]);
+      await pool.query("INSERT INTO native_push_charges(event_id,user_id) VALUES ($1,$2)", [
+        randomUUID(),
+        owner,
+      ]);
+      await pool.query(
+        `INSERT INTO finance_person_facts(user_id,fact,amount_cents,source,basis,recorded_by,recorded_by_id)
+         VALUES ($1,'commitments',12500,'person','Rent','user',$2)`,
+        [owner, owner],
+      );
+      const pending = [
+        { email: "manual@example.com", delivery: "manual", code: "XMNP3245" },
+        { email: "linked@example.com", delivery: "waitlist_email", code: "YJKT7645" },
+      ];
+      for (const invite of pending) {
+        if (invite.delivery === "waitlist_email")
+          await pool.query(
+            `INSERT INTO waitlist_entries(email,first_name,last_name,intended_use,verified_at)
+             VALUES ($1,'Lee','Test','Finance',$2)`,
+            [invite.email, now()],
+          );
+        await pool.query(
+          `INSERT INTO invitations(code_hash,email,delivery,created_by_user_id,expires_at)
+           VALUES ($1,$2,$3,$4,$5)`,
+          [hashToken(invite.code), invite.email, invite.delivery, owner, expires],
+        );
+      }
+      const rows = async (sql: string) => (await pool.query(sql)).rows;
+      const retained = () =>
+        Promise.all([
+          rows("SELECT * FROM sessions"),
+          rows("SELECT * FROM native_push_charges"),
+          rows("SELECT * FROM finance_person_facts"),
+          rows(
+            "SELECT id,email,delivery,code_hash,redeemed_at,redeemed_by_user_id FROM invitations ORDER BY email",
+          ),
+        ]);
+      const ledger = "SELECT id,hash,created_at FROM drizzle.__drizzle_migrations ORDER BY id";
+      const before = await rows(ledger);
+      const records = await retained();
+      await migrateDatabase(db, current);
+      const after = await rows(ledger);
+      expect(after.slice(0, index)).toEqual(before);
+      expect(after[index].created_at).toBe(String(journal.entries[index]?.when));
+      await migrateDatabase(db, current);
+      expect(await rows(ledger)).toEqual(after);
+      expect(await retained()).toEqual(records);
+
+      const service = createAuthService({
+        db,
+        now,
+        sessionTtlDays: 7,
+        registrationMode: "invite",
+        ownerEmails: [email],
+      });
+      const full = ["calendar", "tasks", "mail", "finances"];
+      const principal = await service.authenticateSession(token);
+      expect(principal.entitlements).toEqual({ revision: 1, userId: owner, workspaces: full });
+      expect(
+        (await service.login({ email, password: account.password }, metadata)).user,
+      ).toMatchObject({
+        canManageInvitations: true,
+        entitlementRevision: 1,
+        setup: { selectedWorkspaces: ["finances"] },
+      });
+      for (const invite of pending) {
+        const waitlist = invite.delivery === "waitlist_email";
+        const input = { ...account, email: invite.email, inviteCode: invite.code };
+        if (waitlist)
+          await expect(service.register(input, metadata)).rejects.toMatchObject({
+            code: "forbidden",
+          });
+        const session = await service.register(
+          input,
+          metadata,
+          waitlist ? { key, phone: "+12025550128" } : undefined,
+        );
+        expect(session.user.emailVerified).toBe(waitlist);
+        expect((await service.authenticateSession(session.token)).entitlements.workspaces).toEqual(
+          full,
+        );
+        await expect(service.register(input, metadata)).rejects.toMatchObject({
+          code: "forbidden",
+        });
+      }
+      await pool.query("UPDATE users SET entitlement_revision = 42 WHERE id = $1", [owner]);
+      expect((await service.authenticateSession(token)).entitlements).toEqual(
+        principal.entitlements,
+      );
+      await pool.query(
+        `UPDATE users SET workspace_grants = '[]', entitlement_revision = 1 WHERE id = $1`,
+        [owner],
+      );
+      expect((await service.authenticateSession(token)).entitlements).toEqual({
+        revision: 2,
+        userId: owner,
+        workspaces: [],
+      });
+    } finally {
+      await close();
+      await rm(folder, { recursive: true, force: true });
+    }
+  }, 120_000);
 
   async function invite(email: string, waitlist: boolean) {
     if (waitlist)
@@ -218,6 +361,7 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
     const bearer = `Bearer ${agent.token}`;
     for (const credential of [session, bearer])
       expect((await request(credential, "/v1/calendars")).status).toBe(200);
+    expect((await request(session, "/v1/finances/person-facts")).status).toBe(200);
     const tokens = async () => (await (await request(session, "/v1/access-tokens")).json()).tokens;
     expect(await tokens()).toMatchObject([{ id: agent.id, scopes: agent.scopes }]);
     await database.db
@@ -252,6 +396,7 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       expect((await request(credential, steps)).status).toBe(200);
       for (const path of [
         "/v1/calendars",
+        "/v1/finances/person-facts",
         "/v1/knowledge/export",
         "/v1/today/dashboard",
         "/v1/desktop/activity",

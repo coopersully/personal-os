@@ -86,29 +86,25 @@
 ## F8 · Release and research
 
 **Clients and release · F8 auth** — On `c193d15b4`, an old session retained Calendar read after a
-Finances-only downgrade. At `6c42834fc` (rebased unchanged to `922adb9e0`), 16 focused checks
-passed, including an isolated PostgreSQL rehearsal over Finance migration 0239 at `8e2876a57`.
-Both invitation paths bound the grants. Preferences could not expand them. The old session and
-bearer lost Calendar access and only the person could edit Finance upkeep.
+Finances-only downgrade. The server integration carried the original `de1952376` access checks,
+`6bcc720ee` user revision, `b1b2266af` atomic login and verification, and `4e4a978ed` F7
+invitation checks onto `e13cae99f`. Settings distinguishes original grants from usable access.
+Restricted owners can revoke credentials. A live personal token with Finances read may read
+upkeep steps, and only the person can edit them.
 
-At `a6def42be`, owners could still revoke sessions, personal tokens and OAuth clients after
-downgrade. Stale OAuth codes and refresh tokens could not issue new credentials. At `5ed74a34d`,
-22 focused checks passed across the isolated PostgreSQL rehearsal, OAuth service, Expo and Vite
-component tests. Settings separates original grants from current access. Only a live personal
-token with Finances read can still read upkeep steps on a Finances-only account.
+At `7c4df6511`, 26 focused checks passed on PostgreSQL 17 and in local unit tests. The actual
+[0241 migration](../../../packages/database/migrations/0241_account_entitlements.sql) replaced
+the earlier private rehearsal. Fresh startup, a populated 0240 upgrade and replay preserved the
+ledger, Finance facts, native push charges, a live session and both pending invitation types.
+The original owner kept all four grants despite a Finances-only preference. Manual and waitlist
+redemption bound the stored grants. Only the waitlist link required a phone challenge. With a
+stub provider enabled, enrollment created no texting consent. Invalid grants left login and
+verification state unchanged. After downgrade, the old session and bearer lost access to
+Calendar and Finance person facts.
 
-The server integration starts at `de1952376`. It carries the user access revision
-(`6bcc720ee` → `da80392dc`), atomic login and email verification (`b1b2266af` → `227c737f4`)
-and F7 invitation checks (`4e4a978ed` → `a4fdb4a98`). At `a4fdb4a98`, 16 focused checks passed.
-Both redemption paths bound Finances-only grants in the auth service. At the API, only the
-verified waitlist link required a phone challenge. Enrollment created no texting consent with
-the stub provider enabled. Invalid grants left login and verification state unchanged.
-PostgreSQL used a private migration fixture over Finance 0239 at `c7cbdf79f`. The F8 ledger
-entry is still pending.
-
-Keep restricted invitations disabled. After 0239 lands on main, allocate and replay the account
-migration. I1 must recheck [account grants and revision](../../../apps/api/src/account-entitlements.ts)
-at dispatch. Browser, device, background delivery, MCP and export acceptance remain open.
+Keep restricted invitations disabled. I1 must recheck
+[account grants and revision](../../../apps/api/src/account-entitlements.ts) at dispatch.
+Browser, device, background delivery, MCP and export acceptance remain open.
 
 - [ ] Bind the invite’s workspace grants atomically at redemption. Intersect sessions and agent scopes with current entitlements on each request and dispatch. Test both invitation paths, visibility edits and stale credentials. A Finances-only user can edit personal upkeep but gets no Calendar data through API, links, search, Today, notifications, MCP or export.
 - [ ] Classify benchmark features for first release or follow-up. Test [the release bar](../../product/master-plan.md#first-complete-release) on identified iPhone, Mac and web builds. Time first useful action without agent setup, then measure saved time, decision errors and unaided completion on the same data. Require full I6–I8 coverage before sign-off.

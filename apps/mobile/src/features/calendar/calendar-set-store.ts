@@ -37,3 +37,24 @@ export async function writeCalendarSets(owner: string, sets: SavedCalendarSet[])
     if (pending.get(owner) === write) pending.delete(owner);
   }
 }
+
+/** Merge against the latest durable preference, never a possibly unloaded UI snapshot. */
+export async function saveCalendarSet(owner: string, set: SavedCalendarSet) {
+  const [safe] = decode(JSON.stringify([set]));
+  if (!safe) throw new Error("Invalid saved set");
+  let merged: SavedCalendarSet[] = [];
+  const write = (pending.get(owner) ?? Promise.resolve())
+    .catch(() => {})
+    .then(async () => {
+      const latest = decode(await storage.read(key(owner)));
+      merged = [...latest.filter((row) => row.name !== safe.name), safe].slice(-5);
+      await storage.write(key(owner), JSON.stringify(merged));
+    });
+  pending.set(owner, write);
+  try {
+    await write;
+    return merged;
+  } finally {
+    if (pending.get(owner) === write) pending.delete(owner);
+  }
+}

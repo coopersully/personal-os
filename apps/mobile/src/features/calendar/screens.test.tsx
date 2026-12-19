@@ -676,13 +676,16 @@ it("retains an owner-bound preset calendar set after closing and reopening", asy
   await screen.findByText("2 of 3 calendars shown");
   press("Choose calendars");
   fireEvent.click(screen.getByRole("checkbox", { name: "Show Work, work@example.test" }));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Save preview as set" })).not.toBeDisabled(),
+  );
   press("Save preview as set");
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Calendar set saved", expect.anything()),
   );
   press("Close");
   press("Choose calendars");
-  press("Preview Everyday");
+  fireEvent.click(await screen.findByRole("button", { name: "Preview Everyday" }));
   expect(screen.getByRole("checkbox", { name: "Show Work, work@example.test" })).not.toBeChecked();
   expect(h.api.applyCalendarSelection).not.toHaveBeenCalled();
 });

@@ -21,7 +21,7 @@ import {
   calendarSetNames,
   readCalendarSets,
   type SavedCalendarSet,
-  writeCalendarSets,
+  saveCalendarSet,
 } from "./calendar-set-store";
 import { useCalendarScope, useCalendars } from "./data";
 import { calendarFreshness, calendarSourceLabel, fallbackEventColor } from "./logic";
@@ -156,13 +156,9 @@ function CalendarPickerSession({ onClose }: { onClose: () => void }) {
                   if (!owner || saveLock.current) return;
                   saveLock.current = true;
                   generation.current += 1;
-                  const next = [
-                    ...sets.filter((set) => set.name !== name.trim()),
-                    { name: name.trim(), selectedIds: [...desired] },
-                  ].slice(-5);
                   const id = actionToast("Saving calendar set…").loading();
-                  void writeCalendarSets(owner, next)
-                    .then(() => {
+                  void saveCalendarSet(owner, { name, selectedIds: [...desired] })
+                    .then((next) => {
                       if (!mounted.current) {
                         dismissToast(id);
                         return;

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { readCalendarSets, writeCalendarSets } from "./calendar-set-store";
+import { readCalendarSets, saveCalendarSet, writeCalendarSets } from "./calendar-set-store";
 
 const h = vi.hoisted(() => ({ values: new Map<string, string>() }));
 vi.mock("./template-storage", () => ({
@@ -18,4 +18,22 @@ it("isolates saved preferences and rejects invalid writes before changing them",
     writeCalendarSets("owner-a", [{ name: "Private diagnosis", selectedIds: [] }]),
   ).rejects.toThrow();
   expect(await readCalendarSets("owner-a")).toHaveLength(1);
+});
+
+it("merges concurrent early saves with unread existing labels", async () => {
+  await writeCalendarSets("owner-a", [{ name: "Work", selectedIds: ["work"] }]);
+  await Promise.all([
+    saveCalendarSet("owner-a", { name: "Everyday", selectedIds: ["daily"] }),
+    saveCalendarSet("owner-a", { name: "Focus", selectedIds: ["focus"] }),
+  ]);
+  expect((await readCalendarSets("owner-a")).map((set) => set.name)).toEqual([
+    "Work",
+    "Everyday",
+    "Focus",
+  ]);
+});
+it("refuses to overwrite unreadable preferences", async () => {
+  h.values.set("calendar-sets-v1.owner-a", "broken");
+  await expect(saveCalendarSet("owner-a", { name: "Everyday", selectedIds: [] })).rejects.toThrow();
+  expect(h.values.get("calendar-sets-v1.owner-a")).toBe("broken");
 });

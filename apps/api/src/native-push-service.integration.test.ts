@@ -632,6 +632,46 @@ describe.sequential("private native Finance delivery", () => {
     expect(transport).toHaveBeenCalledTimes(NATIVE_PUSH_DAILY_LIMIT);
   });
 
+  it("keeps the push ceiling across logout and re-enrollment", async () => {
+    const principal = await owner();
+    await service().register(principal, deviceInput());
+    async function burst(count: number) {
+      for (let index = 0; index < count; index++) {
+        const id = randomUUID();
+        await database.db.insert(workspaceMaintenanceRuns).values({
+          id,
+          userId: principal.userId,
+          domain: "finances",
+          status: "failed_terminal",
+          scope: { type: "all_outstanding" },
+          rulebookVersion: "1",
+          createdAt: clock,
+          updatedAt: clock,
+        });
+        await database.db.transaction((tx) =>
+          enqueueNativePushEvent(tx, {
+            userId: principal.userId,
+            sourceId: id,
+            sourceType: "maintenance_run",
+            kind: "attention",
+            sourceRevision: "failed_terminal",
+            createdAt: clock,
+          }),
+        );
+      }
+      await service().dispatch();
+    }
+    await burst(NATIVE_PUSH_HOURLY_LIMIT);
+    expect(transport).toHaveBeenCalledTimes(NATIVE_PUSH_HOURLY_LIMIT);
+    // Logging out removes the device and, with it, every delivery row.
+    await database.db.delete(nativePushDevices);
+    expect(await database.db.select().from(nativePushDeliveries)).toHaveLength(0);
+    clock = new Date(clock.getTime() + 60_000);
+    await service().register(principal, deviceInput());
+    await burst(2);
+    expect(transport).toHaveBeenCalledTimes(NATIVE_PUSH_HOURLY_LIMIT);
+  });
+
   it("does not re-notify a review notified under its old timestamp revision, which still opens", async () => {
     const principal = await owner(),
       input = deviceInput(),

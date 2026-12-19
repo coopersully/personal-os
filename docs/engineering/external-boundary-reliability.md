@@ -440,7 +440,8 @@ forwards these values. The deployment owner provisions secrets separately; never
 **Outbound ceilings and kill switch.** Every push and every SMS passes a hard per-person ceiling
 just before the provider call, whatever produced it (Finance discovery, Mail, agent replies,
 notices). Native push allows `NATIVE_PUSH_HOURLY_LIMIT` (4) per hour and `NATIVE_PUSH_DAILY_LIMIT`
-(12) per rolling day across all devices, excluding the once-a-day morning briefing; a delivery
+(12) per rolling day across all devices, excluding the once-a-day morning briefing, counted from the
+per-person `native_push_charges` ledger so logout or re-enrollment never resets it; a delivery
 over the ceiling ends `suppressed` with `push_budget_exhausted` and is never sent later, so a
 backlog held by quiet hours cannot arrive as a burst. SMS, agent texts and nohmi notices together,
 allows `SMS_LIMITS` in `apps/api/src/texting-service.ts`: 5 per minute, 6 per hour, 15 per rolling

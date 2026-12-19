@@ -7941,6 +7941,23 @@ export const nativePushEvents = pgTable(
   ],
 );
 
+/**
+ * One row per push handed to APNs, kept per person rather than per device so the per-person push
+ * ceiling survives logout, device removal and re-enrollment (deliveries cascade with the device).
+ * No foreign key to the event: the charge outlives the event's other rows by design.
+ */
+export const nativePushCharges = pgTable(
+  "native_push_charges",
+  {
+    eventId: uuid("event_id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    chargedAt: timestamp("charged_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("native_push_charges_user_idx").on(table.userId, table.chargedAt)],
+);
+
 export const nativePushDeliveries = pgTable(
   "native_push_deliveries",
   {

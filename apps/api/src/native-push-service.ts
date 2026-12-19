@@ -6,6 +6,7 @@ import {
   financeContextualQuestions,
   financeReviewCases,
   mailWorkspaceSettings,
+  nativePushCharges,
   nativePushDeliveries,
   nativePushDevices,
   nativePushEvents,
@@ -187,22 +188,18 @@ export function pushBudgetExceeded(sent: { lastHour: number; lastDay: number }) 
   return sent.lastHour >= NATIVE_PUSH_HOURLY_LIMIT || sent.lastDay >= NATIVE_PUSH_DAILY_LIMIT;
 }
 
-/** Distinct notifications handed to the provider for this person, excluding the one in hand
- * (so its other devices still receive it). */
+/** Pushes charged to this person, excluding the one in hand (so its other devices still get it).
+ * Charges live per person, not per device, so logging out or re-enrolling never resets them. */
 async function recentPushCounts(tx: Store, userId: string, excludeEventId: string, at: Date) {
   const hourAgo = new Date(at.getTime() - 3_600_000).toISOString();
   const dayAgo = new Date(at.getTime() - 86_400_000).toISOString();
   const result = await tx.execute<{ lastHour: number; lastDay: number }>(sql`
     SELECT
-      count(DISTINCT d.event_id) FILTER (WHERE d.updated_at >= ${hourAgo}::timestamptz)::int AS "lastHour",
-      count(DISTINCT d.event_id)::int AS "lastDay"
-    FROM native_push_deliveries d
-    JOIN native_push_events e ON e.id = d.event_id
-    WHERE e.user_id = ${userId}
-      AND e.source_type <> ${TODAY_BRIEFING}
-      AND d.event_id <> ${excludeEventId}
-      AND d.state IN ('accepted', 'uncertain', 'submitting')
-      AND d.updated_at >= ${dayAgo}::timestamptz
+      count(*) FILTER (WHERE charged_at >= ${hourAgo}::timestamptz)::int AS "lastHour",
+      count(*)::int AS "lastDay"
+    FROM native_push_charges
+    WHERE user_id = ${userId} AND event_id <> ${excludeEventId}
+      AND charged_at >= ${dayAgo}::timestamptz
   `);
   const [row] = result.rows;
   return { lastHour: Number(row?.lastHour ?? 0), lastDay: Number(row?.lastDay ?? 0) };
@@ -844,6 +841,11 @@ export function createNativePushService(options: {
               await finish("suppressed", "push_budget_exhausted");
               return;
             }
+            // Charged before the provider call: an attempt with an unknown outcome still counts.
+            await tx
+              .insert(nativePushCharges)
+              .values({ eventId: row.event.id, userId: row.event.userId, chargedAt: now() })
+              .onConflictDoNothing();
           }
           let body = mailAlert(row.event.sourceType)?.body ?? "You have a Finance update.";
           if (isToday(row.event.sourceType)) {

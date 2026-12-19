@@ -694,7 +694,7 @@ describe("agent access settings", () => {
   });
 
   it("separates current access from the original grants after downgrade and labels empty scopes", async () => {
-    const grantedScopes = ["calendar:read", "finances:read"];
+    const grantedScopes = ["calendar:read", "mail:read", "tasks:read", "finances:read"];
     mocks.listAccessTokens.mockResolvedValue([
       {
         createdAt: now,
@@ -705,6 +705,16 @@ describe("agent access settings", () => {
         revokedAt: null,
         scopes: [],
         limitedAccess: { grantedScopes, available: "finance_upkeep_read" },
+      },
+      {
+        createdAt: "2020-01-01T00:00:00.000Z",
+        expiresAt: "2020-02-01T00:00:00.000Z",
+        id: "expired",
+        lastUsedAt: null,
+        name: "Old helper",
+        revokedAt: null,
+        scopes: [],
+        limitedAccess: { grantedScopes, available: "none" },
       },
     ]);
     mocks.listOAuthClients.mockResolvedValue([
@@ -719,16 +729,21 @@ describe("agent access settings", () => {
       { id: "other", lastUsedAt: null, name: "Empty grant", redirectUris: [], scopes: [] },
     ]);
     renderSettings("/settings?page=connections&subpage=agent-connections");
-    expect(
-      await screen.findByText(
-        /^Read Finances upkeep steps only · Originally granted Read calendar/,
-      ),
-    ).toBeVisible();
-    expect(
-      await screen.findByText(/^No current access · Originally granted Read calendar/),
-    ).toBeVisible();
+    await userEvent.click(await screen.findByRole("button", { name: "Inactive tokens · 1" }));
+    const original =
+      "Originally granted Read calendar · Read mail · Read tasks · Read sensitive financial accounts and activity";
+    for (const summary of [
+      `Read Finances upkeep steps only · ${original} · Used recently`,
+      `No current access · ${original} · Used recently`,
+      `Expired · No current access · ${original}`,
+    ]) {
+      const description = await screen.findByText(summary);
+      expect(description).toBeVisible();
+      expect(description).toHaveClass("line-clamp-none", "wrap-anywhere");
+      expect(description).not.toHaveClass("line-clamp-2");
+    }
     expect(screen.getByText(/^No permissions · Not used yet/)).toBeVisible();
-    for (const name of ["Laptop helper", "Claude", "Empty grant"])
+    for (const name of ["Laptop helper", "Claude", "Old helper", "Empty grant"])
       expect(screen.getByRole("button", { name: `Revoke ${name}` })).toBeEnabled();
   });
 

@@ -689,7 +689,7 @@ function AgentAccessSettings({
                         </ItemMedia>
                         <ItemContent>
                           <ItemTitle>{client.name}</ItemTitle>
-                          <ItemDescription>
+                          <ItemDescription className="line-clamp-none wrap-anywhere">
                             {credentialSummary(client)} ·{" "}
                             {client.lastUsedAt ? "Used recently" : "Not used yet"}
                           </ItemDescription>
@@ -1256,7 +1256,7 @@ function TokenAccess({
                 </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{token.name}</ItemTitle>
-                  <ItemDescription>
+                  <ItemDescription className="line-clamp-none wrap-anywhere">
                     {credentialSummary(token)}
                     {" · "}
                     {token.lastUsedAt ? "Used recently" : "Not used yet"}
@@ -1293,7 +1293,7 @@ function TokenAccess({
                   <Item key={token.id} size="xs" variant="secondary">
                     <ItemContent>
                       <ItemTitle>{token.name}</ItemTitle>
-                      <ItemDescription>
+                      <ItemDescription className="line-clamp-none wrap-anywhere">
                         {token.revokedAt
                           ? "Revoked"
                           : token.expiresAt && new Date(token.expiresAt).getTime() <= currentTime

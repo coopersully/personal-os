@@ -1466,7 +1466,8 @@ export function createCalendarService({
       return db.transaction(async (tx) => {
         // Match the calendar-ID lock order used for booking and repair. Include the
         // account and owner FK targets so an insert cannot bypass the comparison.
-        // Read display order in a fresh statement after any waits.
+        // Discovery can already own a later account and still need the owner's FK.
+        // Give up the whole set immediately rather than waiting with earlier locks.
         const locked = await tx
           .select({ id: calendars.id })
           .from(calendars)
@@ -1474,7 +1475,13 @@ export function createCalendarService({
           .innerJoin(users, eq(users.id, calendars.userId))
           .where(and(eq(calendars.userId, userId), eq(calendarAccounts.userId, userId)))
           .orderBy(calendars.id)
-          .for("update");
+          .for("update", { noWait: true })
+          .catch((error: unknown) => {
+            const cause = error instanceof Error ? error.cause : undefined;
+            if (cause && typeof cause === "object" && "code" in cause && cause.code === "55P03")
+              throw new AppError("conflict", "Calendars are being updated. Refresh and try again.");
+            throw error;
+          });
         const lockedIds = new Set(locked.map((row) => row.id));
         const all = await calendarInventory(tx, userId, true);
         const rows = all.filter(({ account }) => account.calendarEnabled);

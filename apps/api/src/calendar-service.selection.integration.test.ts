@@ -162,6 +162,62 @@ describe("Atomic Calendar selection", () => {
     expect(await f.audit()).toEqual([]);
   });
 
+  it("releases earlier locks while discovery holds a later account and inserts a calendar", async () => {
+    const f = await fixture();
+    const before = await f.rows();
+    // Mirror saveCalendars: the claim locks the account before existing calendar
+    // rows and the insert needs a key-share lock on the owner. Choose a late row
+    // in the selection's ID order so this also exercises a partially locked set.
+    const lastRemote = before.filter((row) => row.provider === "google").at(-1);
+    if (!lastRemote) throw new Error("Missing discovery source");
+    const discovered = randomUUID();
+    // Bound a regression where selection waits on discovery instead of returning.
+    const client = createDatabaseClient({
+      connectionString: container.getConnectionUri(),
+      options: "-c statement_timeout=5000",
+    });
+    try {
+      const competing = createCalendarService({
+        db: client.db,
+        now: () => new Date(),
+        connectedEvents: { create: gateway, update: gateway, delete: gateway },
+      });
+      await database.db.transaction(async (tx) => {
+        await tx
+          .select({ id: calendarAccounts.id })
+          .from(calendarAccounts)
+          .where(eq(calendarAccounts.id, lastRemote.accountId))
+          .for("update");
+        await tx
+          .select({ id: calendars.id })
+          .from(calendars)
+          .where(eq(calendars.accountId, lastRemote.accountId))
+          .orderBy(calendars.id)
+          .for("update");
+        await expect(competing.applyCalendarSelection(f.input, f.context)).rejects.toMatchObject({
+          code: "conflict",
+          status: 409,
+        });
+        await tx.insert(calendars).values({
+          id: discovered,
+          accountId: lastRemote.accountId,
+          userId: lastRemote.userId,
+          provider: "google",
+          remoteCalendarId: "discovered",
+          name: "New",
+          timezone: "UTC",
+        });
+      });
+      await expect(f.apply()).rejects.toMatchObject({ code: "conflict" });
+      const after = await f.rows();
+      expect(after.some((row) => row.id === discovered)).toBe(true);
+      expect(after.filter((row) => row.id !== discovered)).toEqual(before);
+      expect(await f.audit()).toEqual([]);
+    } finally {
+      await client.close();
+    }
+  });
+
   it("serializes competing clicks with the same starting inventory", async () => {
     const f = await fixture();
     const attempts = await Promise.allSettled([f.apply(), f.apply()]);

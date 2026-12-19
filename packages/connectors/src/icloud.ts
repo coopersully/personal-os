@@ -29,6 +29,7 @@ import {
   MAX_MAIL_SOURCE_BYTES,
   redactedProjectionOverflowPartId,
 } from "./mail-attachments.js";
+import { DISABLED_EXTENDED_MAIL_MIME, mailDeliveryMime } from "./mail-delivery-mime.js";
 import { type MailHostLookup, resolveMailServerEndpoint } from "./mail-server.js";
 import type {
   ICloudConnector,
@@ -44,7 +45,11 @@ import type {
   RemoteEventChange,
   RemoteMailbox,
 } from "./types.js";
-import { extractConferenceUrl, throwIfProviderOperationCancelled } from "./types.js";
+import {
+  extractConferenceUrl,
+  MailSendPreAcceptanceError,
+  throwIfProviderOperationCancelled,
+} from "./types.js";
 
 type DavClient = Awaited<ReturnType<typeof createDAVClient>>;
 type ImapClient = Pick<
@@ -974,6 +979,15 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
     /* v8 ignore stop */
     /* v8 ignore start -- SMTP formatting variants are covered by connector contract tests */
     async sendMail(credentials, input) {
+      let message: SendMailOptions;
+      try {
+        message = mailDeliveryMime(
+          { ...input, from: credentials.email },
+          DISABLED_EXTENDED_MAIL_MIME,
+        );
+      } catch (error) {
+        throw new MailSendPreAcceptanceError("Mail composition failed before SMTP access.", error);
+      }
       let smtpCredentials: ICloudCredentials;
       try {
         smtpCredentials = await pinned(credentials);
@@ -985,25 +999,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
         ((value: ICloudCredentials) => createICloudSmtpTransport(value))
       )(smtpCredentials);
       try {
-        await transport.sendMail({
-          ...(input.cc.length
-            ? {
-                cc: input.cc.map((address) => ({
-                  address: address.address,
-                  ...(address.name ? { name: address.name } : {}),
-                })),
-              }
-            : {}),
-          from: credentials.email,
-          ...(input.inReplyTo ? { inReplyTo: input.inReplyTo } : {}),
-          ...(input.references?.length ? { references: input.references } : {}),
-          subject: input.subject,
-          text: input.body,
-          to: input.to.map((address) => ({
-            address: address.address,
-            ...(address.name ? { name: address.name } : {}),
-          })),
-        });
+        await transport.sendMail(message);
       } catch (error) {
         throw mailError(error);
       } finally {

@@ -5,7 +5,6 @@ import {
   providerAllDayEndDate,
   type UpdateEventInput,
 } from "@personal-os/domain";
-import nodemailer from "nodemailer";
 import { z } from "zod";
 import { ConnectorError, connectorHttpError } from "./failures.js";
 import { providerFetch } from "./http.js";
@@ -19,6 +18,7 @@ import {
   MAX_MAIL_MIME_PARTS_PER_MESSAGE,
   mailAttachmentMetadataIsBounded,
 } from "./mail-attachments.js";
+import { DISABLED_EXTENDED_MAIL_MIME, renderMailMime } from "./mail-delivery-mime.js";
 import type {
   CredentialResult,
   GmailScanPageQuery,
@@ -38,7 +38,11 @@ import type {
   RemoteMailbox,
   SyncResult,
 } from "./types.js";
-import { extractConferenceUrl, throwIfProviderOperationCancelled } from "./types.js";
+import {
+  extractConferenceUrl,
+  MailSendPreAcceptanceError,
+  throwIfProviderOperationCancelled,
+} from "./types.js";
 
 const tokenResponseSchema = z.object({
   access_token: z.string(),
@@ -46,12 +50,6 @@ const tokenResponseSchema = z.object({
   refresh_token: z.string().optional(),
   scope: z.string().default(""),
   token_type: z.string().default("Bearer"),
-});
-
-const mailComposer = nodemailer.createTransport({
-  buffer: true,
-  newline: "unix",
-  streamTransport: true,
 });
 
 const profileSchema = z.object({
@@ -205,15 +203,7 @@ const gmailMinimalThreadSchema = z.object({
 type GoogleEvent = z.infer<typeof eventSchema>;
 
 /** A local composition or credential-refresh failure before a Mail send request begins. */
-export class MailSendPreAcceptanceError extends Error {
-  public override readonly cause: unknown;
-
-  public constructor(message: string, cause: unknown) {
-    super(message);
-    this.name = "MailSendPreAcceptanceError";
-    this.cause = cause;
-  }
-}
+export { MailSendPreAcceptanceError } from "./types.js";
 
 type GoogleConnectorOptions = {
   clientId: string;
@@ -1162,24 +1152,7 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
       let currentCredentials: GoogleCredentials;
       let raw: Buffer;
       try {
-        const composed = (await mailComposer.sendMail({
-          cc: input.cc.map((address) => ({
-            address: address.address,
-            ...(address.name ? { name: address.name } : {}),
-          })),
-          from: input.from,
-          ...(input.inReplyTo ? { inReplyTo: input.inReplyTo } : {}),
-          ...(input.references?.length ? { references: input.references } : {}),
-          subject: input.subject,
-          text: input.body,
-          to: input.to.map((address) => ({
-            address: address.address,
-            ...(address.name ? { name: address.name } : {}),
-          })),
-        })) as { message: Buffer | string };
-        raw = Buffer.isBuffer(composed.message)
-          ? composed.message
-          : Buffer.from(String(composed.message));
+        raw = (await renderMailMime(input, DISABLED_EXTENDED_MAIL_MIME)).raw;
         currentCredentials = await validCredentials(credentials);
       } catch (error) {
         throw new MailSendPreAcceptanceError(

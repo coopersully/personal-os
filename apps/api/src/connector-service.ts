@@ -1008,7 +1008,16 @@ export function createConnectorService({
       const providerInput = { ...input, from: account.email };
       const appPassword = appPasswordMail(account);
       if (appPassword?.sendMail) {
-        await appPassword.sendMail(credentials<ICloudCredentials>(account), providerInput);
+        try {
+          await appPassword.sendMail(credentials<ICloudCredentials>(account), providerInput);
+        } catch (error) {
+          if (error instanceof MailSendPreAcceptanceError)
+            throw new MailProviderRejectedError(
+              "Mail composition was rejected before submission.",
+              error,
+            );
+          throw error;
+        }
         return;
       }
       if (account.provider !== "google" || !google.sendMail) {

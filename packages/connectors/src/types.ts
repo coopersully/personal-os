@@ -312,7 +312,21 @@ export type UpdateRemoteMailThreadInput = {
   removeMailboxIds?: string[];
 };
 
+/** A local preflight failure proves no provider submission was attempted. */
+export class MailSendPreAcceptanceError extends Error {
+  public override readonly cause: unknown;
+  public constructor(message: string, cause: unknown) {
+    super(message);
+    this.name = "MailSendPreAcceptanceError";
+    this.cause = cause;
+  }
+}
+
 export type SendRemoteMailInput = {
+  /** Optional extended data; current live adapters reject it until capability acceptance. */
+  html?: string;
+  bcc?: MailAddress[];
+  files?: import("./mail-delivery-mime.js").VerifiedMailMimeFile[];
   body: string;
   cc: MailAddress[];
   from: string;

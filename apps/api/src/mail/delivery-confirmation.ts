@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { localDateTimeToUtc, parseLocalDate } from "@personal-os/domain";
 
 /** Internal adapter contract; this module does not grant sending authority or persist work. */
 export type MailSendingEvidence =
@@ -45,6 +46,13 @@ export type MailDeliveryDraft = {
 type VerifiedIdentity = Extract<MailSendingEvidence, { state: "verified" }>;
 export type MailDeliveryHold = "stale" | "revoked" | "unknown" | "unsupported" | "expired";
 type Snapshot = ReturnType<typeof snapshot>;
+export type MailScheduleTerms = Readonly<{
+  date: string;
+  time: string;
+  timeZone: string;
+  instant: string;
+  lateToleranceMs: number;
+}>;
 export type MailDeliveryConfirmation = Readonly<{
   id: string;
   snapshot: Snapshot;
@@ -52,6 +60,7 @@ export type MailDeliveryConfirmation = Readonly<{
   confirmedAt: number;
   holdUntil: number;
   expiresAt: number;
+  schedule?: MailScheduleTerms;
 }>;
 
 export type MailConfirmationResult =
@@ -150,6 +159,15 @@ function confirmationDigest(value: Omit<MailDeliveryConfirmation, "contentHash">
       value.holdUntil,
       value.expiresAt,
       snapshotDigest(value.snapshot),
+      value.schedule
+        ? [
+            value.schedule.date,
+            value.schedule.time,
+            value.schedule.timeZone,
+            value.schedule.instant,
+            value.schedule.lateToleranceMs,
+          ]
+        : null,
     ]),
   );
 }
@@ -159,7 +177,25 @@ function confirmationIntact(value: MailDeliveryConfirmation): boolean {
     [value.confirmedAt, value.holdUntil, value.expiresAt].every(Number.isFinite) &&
     value.confirmedAt <= value.holdUntil &&
     value.holdUntil < value.expiresAt &&
+    (!value.schedule || coherentSchedule(value.schedule, value.holdUntil, value.expiresAt)) &&
     confirmationDigest(value) === value.contentHash
+  );
+}
+
+function coherentSchedule(schedule: MailScheduleTerms, hold: number, expiry: number): boolean {
+  if (
+    !Number.isSafeInteger(schedule.lateToleranceMs) ||
+    schedule.lateToleranceMs <= 0 ||
+    schedule.lateToleranceMs > 300_000 ||
+    Date.parse(schedule.instant) !== hold ||
+    expiry !== hold + schedule.lateToleranceMs
+  )
+    return false;
+  const resolved = previewMailSchedule(schedule.date, schedule.time, schedule.timeZone);
+  return (
+    resolved.state === "ready" &&
+    resolved.instant === schedule.instant &&
+    resolved.timeZone === schedule.timeZone
   );
 }
 
@@ -196,6 +232,7 @@ export function confirmMailDelivery(input: {
   now: number;
   holdUntil: number;
   expiresAt: number;
+  schedule?: MailScheduleTerms;
 }): MailConfirmationResult {
   const reason = evidenceProblem(input.draft, input.identity);
   if (reason) return { state: "held", reason };
@@ -213,11 +250,22 @@ export function confirmMailDelivery(input: {
     confirmedAt: input.now,
     holdUntil: input.holdUntil,
     expiresAt: input.expiresAt,
+    ...(input.schedule
+      ? {
+          schedule: Object.freeze({
+            date: input.schedule.date,
+            time: input.schedule.time,
+            timeZone: input.schedule.timeZone,
+            instant: input.schedule.instant,
+            lateToleranceMs: input.schedule.lateToleranceMs,
+          }),
+        }
+      : {}),
   };
-  return {
-    state: "confirmed",
-    confirmation: Object.freeze({ ...confirmation, contentHash: confirmationDigest(confirmation) }),
-  };
+  const result = Object.freeze({ ...confirmation, contentHash: confirmationDigest(confirmation) });
+  return confirmationIntact(result)
+    ? { state: "confirmed", confirmation: result }
+    : { state: "held", reason: "stale" };
 }
 
 export type MailDeliveryRecord = {
@@ -226,6 +274,8 @@ export type MailDeliveryRecord = {
   reason?: MailDeliveryHold;
   claimId?: string;
   providerReceipt?: string;
+  /** Retained original draft, editable after cancellation; store by draftId, never clone. */
+  editableDraft?: Snapshot;
 };
 
 /** The owner-scoped row lock/CAS and its write must commit atomically. Never hold it over I/O.
@@ -309,6 +359,7 @@ export function pickupMailDelivery(
         holdUntil: confirmed.holdUntil,
         expiresAt: confirmed.expiresAt,
         contentHash: confirmed.contentHash,
+        ...(confirmed.schedule ? { schedule: Object.freeze({ ...confirmed.schedule }) } : {}),
         snapshot: snapshot(
           {
             ...confirmed.snapshot,
@@ -346,7 +397,7 @@ export function cancelMailDelivery(
       )
         return { record, result: { state: "unavailable" } };
       return {
-        record: { ...record, state: "cancelled" },
+        record: { ...record, state: "cancelled", editableDraft: record.confirmation.snapshot },
         result: {
           state: "cancelled",
           draftId: record.confirmation.snapshot.draftId,
@@ -421,4 +472,108 @@ export async function prepareMailDeliveryFiles(
   } catch {
     return { state: "blocked", reason: "unavailable" } as const;
   }
+}
+
+/** Exact wall-time preview. Gaps/overlaps require a new explicit choice instead of silent shifts. */
+export function previewMailSchedule(date: string, time: string, timeZone: string) {
+  try {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time))
+      throw new Error("Invalid local time");
+    const local = parseLocalDate(date),
+      minute = Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+    const formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+    const near = localDateTimeToUtc(local, minute, timeZone).getTime();
+    const matches: number[] = [];
+    for (let at = near - 4 * 3_600_000; at <= near + 4 * 3_600_000; at += 60_000) {
+      const parts = Object.fromEntries(
+        formatter.formatToParts(at).map((part) => [part.type, part.value]),
+      );
+      if (
+        `${parts.year}-${parts.month}-${parts.day}` === date &&
+        `${parts.hour}:${parts.minute}` === time
+      )
+        matches.push(at);
+    }
+    if (matches.length !== 1)
+      return {
+        state: "held",
+        reason: matches.length ? "ambiguous_time" : "nonexistent_time",
+      } as const;
+    return {
+      state: "ready",
+      instant: new Date(matches[0] ?? Number.NaN).toISOString(),
+      date,
+      time,
+      timeZone: formatter.resolvedOptions().timeZone,
+    } as const;
+  } catch {
+    return { state: "held", reason: "invalid_time" } as const;
+  }
+}
+
+/** Reuses the frozen delivery contract. No scheduler, database or provider is activated. */
+export function confirmMailSendLater(
+  input: Omit<Parameters<typeof confirmMailDelivery>[0], "holdUntil" | "schedule" | "expiresAt"> & {
+    date: string;
+    time: string;
+    timeZone: string;
+    lateToleranceMs: number;
+    undoWindowMs?: number;
+  },
+) {
+  const preview = previewMailSchedule(input.date, input.time, input.timeZone);
+  if (preview.state !== "ready") return preview;
+  const holdUntil = Date.parse(preview.instant),
+    undo = input.undoWindowMs ?? 0;
+  if (
+    !Number.isSafeInteger(input.lateToleranceMs) ||
+    input.lateToleranceMs <= 0 ||
+    input.lateToleranceMs > 300_000 ||
+    !Number.isSafeInteger(undo) ||
+    undo < 0 ||
+    undo > 10_000 ||
+    input.now + undo > holdUntil
+  )
+    return { state: "held", reason: "invalid_window" } as const;
+  return confirmMailDelivery({
+    id: input.id,
+    draft: input.draft,
+    identity: input.identity,
+    now: input.now,
+    holdUntil,
+    expiresAt: holdUntil + input.lateToleranceMs,
+    schedule: {
+      date: preview.date,
+      time: preview.time,
+      timeZone: preview.timeZone,
+      instant: preview.instant,
+      lateToleranceMs: input.lateToleranceMs,
+    },
+  });
+}
+
+export function confirmMailSendNow(
+  input: Omit<Parameters<typeof confirmMailDelivery>[0], "holdUntil" | "schedule"> & {
+    undoWindowMs?: number;
+  },
+) {
+  const undo = input.undoWindowMs ?? 0;
+  if (!Number.isSafeInteger(undo) || undo < 0 || undo > 10_000)
+    return { state: "held", reason: "invalid_window" } as const;
+  return confirmMailDelivery({
+    id: input.id,
+    draft: input.draft,
+    identity: input.identity,
+    now: input.now,
+    holdUntil: input.now + undo,
+    expiresAt: input.expiresAt,
+  });
 }

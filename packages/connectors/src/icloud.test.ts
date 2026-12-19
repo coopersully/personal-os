@@ -128,6 +128,8 @@ describe("iCloud connector", () => {
     ).resolves.toBeUndefined();
 
     expect(sendMail).toHaveBeenCalledWith({
+      disableFileAccess: true,
+      disableUrlAccess: true,
       cc: [{ address: "copy@example.com" }],
       from: credentials.email,
       inReplyTo: "<prior@example.com>",

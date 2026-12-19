@@ -160,9 +160,14 @@ card on a failed or stalled refresh. The next action now works after save, Undo 
 cancellation. A confirmed send stays blocked. Late responses leave removed and
 superseded cards alone, and Undo preserves new edits for review.
 
-**Still open.** Mail and Today must project the saved reply as direct work and verify
-seven needs, five decisions and the unchanged deadline together. Device accessibility,
-live provider recovery and release acceptance remain unverified.
+**Prepared replies in the core candidate.** The [shared decision list](../../../packages/api-client/src/features/workspace-decisions.ts)
+excludes a complete private reply. [Mobile Mail](../../../apps/mobile/src/features/decisions/finance-decisions.tsx)
+keeps it available for explicit review with its deadline. A link to a particular revision
+cannot fall through to another question. Undo of the private save can restore the proposal.
+
+**Still open.** Verify Today’s direct work projection, seven needs, five decisions and the
+unchanged deadline together. Device accessibility, live provider recovery and release
+acceptance remain unverified.
 
 - [ ] Remove direct send from reply-card gestures. Swipe Yes on Jo’s suggestion and verify one reversible private draft, zero sends, seven remaining needs, five decisions and the same deadline. Require separate confirmation of the exact draft to send.
 - [ ] Use the workspace color for Yes plus explicit outcome labels. Verify Undo of both answers, restore the same choice and keep direct send, RSVP and repair outside swipe actions. Saving Jo’s draft leaves seven needs and five decisions.

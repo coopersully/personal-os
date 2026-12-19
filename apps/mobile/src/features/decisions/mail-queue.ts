@@ -11,6 +11,7 @@ export const refId = workspaceDecisionKey;
 export function useMailQueue(
   { api, owner }: Pick<ReturnType<typeof useMail>, "api" | "owner">,
   enabled = true,
+  focusedReply = false,
 ) {
   const settings = {
     enabled: Boolean(owner),
@@ -28,6 +29,7 @@ export function useMailQueue(
     ...settings,
     enabled: !!owner && enabled,
     queryKey: managedMailKey(owner),
+    refetchOnMount: focusedReply ? "always" : true,
     queryFn: () => api.getManagedMailState(),
   });
   const deferrals = useQuery({

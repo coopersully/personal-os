@@ -5,7 +5,7 @@ import type {
   ManagedMailDecision,
   ManagedMailState,
 } from "@personal-os/domain";
-import { managedReplyText } from "@personal-os/domain";
+import { isPreparedManagedReply, managedReplyText } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
@@ -71,12 +71,14 @@ export type ReplyConfiguration = {
 export function MailReplyCard({
   decision,
   configurations,
+  onEdited,
   onPending,
   replyRef,
   refresh,
 }: {
   decision: ManagedMailDecision;
   configurations: Map<string, ReplyConfiguration>;
+  onEdited: (updated: ManagedMailDecision) => void;
   onPending: (pending: boolean) => void;
   replyRef?: Ref<FinanceDecisionReply> | undefined;
   refresh: () => Promise<void>;
@@ -90,19 +92,33 @@ export function MailReplyCard({
   // advance a still-visible open decision in the same signed-in Mail queue.
   function publishEdit(next: ManagedMailDecision) {
     if (!current() || next.threadId !== decision.threadId || next.state !== "open") return;
-    client.setQueryData<ManagedMailState>(managedMailKey(owner), (state) => {
+    const updated = client.setQueryData<ManagedMailState>(managedMailKey(owner), (state) => {
       if (!state) return;
       const previous = state.decisions.find((row) => row.threadId === next.threadId);
       if (previous?.state !== "open" || previous.version >= next.version) return;
       return { ...state, decisions: state.decisions.map((row) => (row === previous ? next : row)) };
     });
+    if (updated) onEdited(next);
   }
   const theme = useTheme();
+  const direct = isPreparedManagedReply(decision);
+  const deadline = decision.deadlineAt ? (
+    <Text style={{ color: theme.secondary }}>
+      Reply by{" "}
+      {new Intl.DateTimeFormat("en-US", {
+        timeZone,
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      }).format(new Date(decision.deadlineAt))}
+    </Text>
+  ) : null;
   const saved = configurations.get(decision.threadId);
   const initial = saved?.dirty || saved?.revision === decision.version ? saved : undefined;
   const [candidates, setCandidates] = useState(initial?.candidates ?? decision.candidates);
   const [selected, setSelected] = useState(
-    initial?.selected ?? decision.candidates[0]?.id ?? ownId,
+    initial?.selected ?? (direct ? ownId : (decision.candidates[0]?.id ?? ownId)),
   );
   const [editing, setEditing] = useState(initial?.editing ?? false);
   const [dirty, setDirty] = useState(initial?.dirty ?? false);
@@ -155,7 +171,9 @@ export function MailReplyCard({
   const delivery = replyDelivery(owner ?? "", decision.threadId, revision);
   // Refresh is a follow-up read. Its failure never changes a confirmed write.
   function sync() {
-    if (current()) void refresh().catch(() => undefined);
+    if (!current()) return;
+    void refresh().catch(() => undefined);
+    void client.invalidateQueries({ queryKey: ["today", owner, "glance"] }).catch(() => undefined);
   }
   async function checkDelivery() {
     try {
@@ -252,11 +270,12 @@ export function MailReplyCard({
     if (!dirty && !pending && decision.version >= revision) {
       setCandidates(decision.candidates);
       setRevision(decision.version);
-      if (decision.version !== revision && !savedDraft && selected === ownId) {
+      if (decision.version !== revision && direct) setSelected(ownId);
+      else if (decision.version !== revision && !savedDraft && selected === ownId) {
         setSelected(decision.candidates[0]?.id ?? ownId);
       }
     }
-  }, [decision, dirty, pending, revision, savedDraft, selected]);
+  }, [decision, direct, dirty, pending, revision, savedDraft, selected]);
   useImperativeHandle(replyRef, () => ({
     id: `managed-mail:${owner}:${decision.threadId}:${decision.version}`,
     run: async () => "unconfirmed",
@@ -523,6 +542,7 @@ export function MailReplyCard({
         <Text accessibilityRole="header" style={{ color: theme.ink }}>
           {decision.title}
         </Text>
+        {deadline}
         <Action
           label="Check Sent Mail and Drafts"
           disabled={pending}
@@ -549,6 +569,7 @@ export function MailReplyCard({
           Review reply
         </Text>
         <Text style={{ color: theme.secondary }}>To {decision.recipients.join(", ")}</Text>
+        {deadline}
         <Text style={{ color: theme.ink }}>{body}</Text>
         <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
           <Action
@@ -567,7 +588,7 @@ export function MailReplyCard({
   const prepareLabel = prepared ? "Review reply" : "Save draft";
   return (
     <Animated.View
-      {...pan.panHandlers}
+      {...(direct ? {} : pan.panHandlers)}
       onLayout={(e) => {
         cardWidth.current = e.nativeEvent.layout.width;
       }}
@@ -598,6 +619,7 @@ export function MailReplyCard({
       </Text>
       <Text style={{ color: theme.ink, fontSize: 16, lineHeight: 22 }}>{decision.summary}</Text>
       <Text style={{ color: theme.secondary }}>{decision.evidence}</Text>
+      {deadline}
       {dirty && revision !== decision.version && (
         <View>
           <Text style={{ color: theme.secondary }}>

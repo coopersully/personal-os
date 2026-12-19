@@ -501,7 +501,9 @@ it("reopens a prepared reply without writing twice and lets the person edit it b
   unmount();
   mountWorkspace("mail");
   expect(await screen.findByLabelText("Your reply")).toHaveValue("I agree.");
-  fireEvent.click(btn("Swipe right"));
+  expect(screen.queryByRole("button", { name: "Swipe right" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Swipe left" })).toBeNull();
+  fireEvent.click(btn("Review reply"));
   fireEvent.click(await screen.findByRole("button", { name: "Edit reply" }));
   fireEvent.change(screen.getByLabelText("Your reply"), { target: { value: "I have questions." } });
   h.updateManagedMailDecision.mockRejectedValueOnce(new Error("offline"));
@@ -749,6 +751,86 @@ const markedReply = {
     ...jo.candidates,
   ],
 };
+it("converts a focused Mail proposal to direct review without a second swipe and preserves its deadline", async () => {
+  mockDraftWrites();
+  const onDecision = vi.fn();
+  mountMail({ requestedMailReply: { thread: "thread", revision: "1" }, onDecision });
+  await screen.findByText(jo.title);
+  expect(screen.getByText(/Reply by Dec 18.*9:00 AM/)).toBeVisible();
+  fireEvent.click(btn("Swipe right"));
+  expect(await screen.findByRole("button", { name: "Send" })).toBeEnabled();
+  expect(screen.getByText(/Reply by Dec 18.*9:00 AM/)).toBeVisible();
+  expect(onDecision).toHaveBeenLastCalledWith(null);
+  fireEvent.click(btn("Edit reply"));
+  expect(screen.queryByRole("button", { name: "Swipe right" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Next decision" })).toBeNull();
+  expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
+});
+
+it("offers saved replies in Mail outside the choice count even when their options reorder", async () => {
+  h.listMailRules.mockResolvedValue([]);
+  h.getManagedMailState.mockResolvedValue({
+    decisions: [
+      { ...markedReply, candidates: [...markedReply.candidates].reverse(), title: "Lease for Jo" },
+      { ...jo, threadId: "second", title: "Confirm pickup" },
+    ],
+  });
+  const onDecision = vi.fn();
+  mountMail({ onDecision });
+  fireEvent.click(await screen.findByRole("button", { name: "Review reply · Lease for Jo" }));
+  expect(screen.getByLabelText("Your reply")).toHaveValue("I agree.");
+  expect(screen.queryByRole("button", { name: "Swipe right" })).toBeNull();
+  expect(onDecision).toHaveBeenLastCalledWith(null);
+  fireEvent.click(btn("Back to decisions"));
+  expect(screen.getByText("Confirm pickup")).toBeVisible();
+  expect(onDecision).toHaveBeenLastCalledWith(expect.objectContaining({ count: 1 }));
+});
+
+it.each(["superseded", "closed", "revoked", "missing"] as const)(
+  "never substitutes another decision when a Mail target becomes %s",
+  async (state) => {
+    const { ApiClientError } = await import("@personal-os/api-client");
+    const other = { ...jo, threadId: "other", title: "Unrelated question" };
+    h.listMailRules.mockResolvedValue([]);
+    h.getManagedMailState.mockResolvedValue({ decisions: [other, markedReply] });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <WorkspaceDecisions
+          workspace="mail"
+          requestedMailReply={{ thread: "thread", revision: "1" }}
+        />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("button", { name: "Review reply" });
+    if (state === "revoked")
+      h.getManagedMailState.mockRejectedValueOnce(
+        new ApiClientError({ code: "forbidden", status: 403, message: "denied" }),
+      );
+    else
+      h.getManagedMailState.mockResolvedValue({
+        decisions: [
+          other,
+          ...(state === "missing"
+            ? []
+            : [
+                {
+                  ...markedReply,
+                  version: state === "superseded" ? 2 : 1,
+                  state: state === "closed" ? "resolved" : "open",
+                },
+              ]),
+        ],
+      });
+    await act(() => client.invalidateQueries({ queryKey: ["mail", "demo", "managed"] }));
+    expect(await screen.findByText("This reply is no longer available.")).toBeVisible();
+    expect(screen.queryByText("Unrelated question")).toBeNull();
+    expect(screen.queryByText(jo.title)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
+  },
+);
+
 async function openInterruptedSend(refresh?: "fails" | "hangs") {
   const { replyDelivery } = await import("./managed-reply-delivery");
   mockDraftWrites(markedReply);

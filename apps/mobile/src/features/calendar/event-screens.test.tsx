@@ -1386,10 +1386,7 @@ it("edits local event options and clears reminders without timing or guest chang
   type("Reminder minutes before", "10,,20");
   press("Save changes");
   expect(h.api.updateEvent).not.toHaveBeenCalled();
-  expect(h.error).toHaveBeenCalledWith(
-    expect.stringContaining("reminder offsets"),
-    expect.anything(),
-  );
+  expect(h.error).toHaveBeenCalledWith(expect.stringContaining("reminder offsets"));
   expect(field("Reminder minutes before").value).toBe("10,,20");
   type("Reminder minutes before", "");
   press("Save changes");
@@ -1411,11 +1408,30 @@ it("explains unavailable connected metadata options and leaves them untouched", 
   expect(
     screen.getByText(/Connected calendar reminders and advanced options stay as they are/),
   ).toBeVisible();
-  type("Notes", "Updated safely");
+  type("Location", "Updated safely");
   press("Save changes");
   await waitFor(() => expect(h.api.updateEvent).toHaveBeenCalled());
   const sent = h.api.updateEvent.mock.calls[0]?.[1];
   expect(sent).not.toHaveProperty("reminders");
   expect(sent).not.toHaveProperty("visibility");
   expect(sent).not.toHaveProperty("startsAt");
+});
+
+it("requires explicit reset after private local options lose their destination", async () => {
+  await openNewEvent();
+  type("Event title", "Private appointment");
+  press("Visibility, Calendar default");
+  fireEvent.click(screen.getByRole("radio", { name: "Private" }));
+  press("Calendar, Personal");
+  fireEvent.click(screen.getByRole("radio", { name: "Work" }));
+  press("Create event");
+  expect(h.api.createEvent).not.toHaveBeenCalled();
+  expect(h.error).toHaveBeenCalledWith("Review unsupported event options.", expect.anything());
+  expect(button("Visibility, Private")).toBeDisabled();
+  expect(field("Event title").value).toBe("Private appointment");
+  press("Reset unsupported draft options");
+  expect(button("Visibility, Calendar default")).toBeDisabled();
+  press("Create event");
+  await waitFor(() => expect(h.api.createEvent).toHaveBeenCalled());
+  expect(h.api.createEvent.mock.calls[0]?.[0]).not.toHaveProperty("visibility");
 });

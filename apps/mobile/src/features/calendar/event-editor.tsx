@@ -258,6 +258,18 @@ function EventForm({
   const review = () =>
     event ? returnTo(event) : exit({ family: "calendar", date: draft.startDate });
   const save = async () => {
+    if (
+      !event &&
+      calendar?.provider !== "local" &&
+      (draft.transparency === "free" ||
+        (draft.visibility && draft.visibility !== "default") ||
+        (draft.eventType && draft.eventType !== "default"))
+    ) {
+      actionToast("Review unsupported event options.").error(
+        "Choose a nohmi calendar or reset the unsupported draft options before saving.",
+      );
+      return;
+    }
     if (!event && draft.reminderMinutes?.length && calendar?.provider !== "local") {
       actionToast("Reminders aren’t supported here.").error(
         "Choose a local calendar. Your draft is still here.",

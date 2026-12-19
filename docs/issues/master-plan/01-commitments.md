@@ -75,6 +75,14 @@ dates without handing control of the private zone to another member.
 Set a Project task’s first deadline directly in Tasks when another person plans it or
 the planner has a private time zone. Older pending cards for these cases expire.
 
+**Personal Task compatibility.** At `19b89dfbe`, clearing both dates also erased a
+personal Task’s time zone when omitted or explicitly replaced. The original
+[public API assertion](../../../apps/api/src/app.integration.test.ts) and two new cases
+reproduced the failure. After limiting private-zone cleanup to Project Tasks, all four
+selected API and 26 sharing tests passed. Fresh reads confirmed that omitting the zone
+keeps it, null clears it and a new zone replaces it. Clearing both Project dates removed
+the zone even when the request supplied a replacement.
+
 **Combined Tasks changes**
 
 | Source | Behavior | Verification |

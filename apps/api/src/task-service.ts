@@ -146,8 +146,8 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
   }
 
   function updatedTimezone(before: TaskRow, input: UpdateTaskInput, viewerId: string) {
-    if (input.dueAt === null && input.scheduledAt === null) return null;
     if (!before.taskProjectId) return input.timezone;
+    if (input.dueAt === null && input.scheduledAt === null) return null;
     // A deadline editor can clear the shared date, but cannot choose a private
     // zone for someone else's remaining reservation. Clients may echo null here.
     if (

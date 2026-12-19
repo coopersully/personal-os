@@ -536,12 +536,14 @@ describe.sequential("friends and shared Projects", () => {
       ...deadline,
       scheduledAt: null,
     });
-    await tasks.update(id, { scheduledAt }, as("sam"));
-    expect(await tasks.update(id, { scheduledAt: null, dueAt: null }, as("sam"))).toMatchObject({
-      dueAt: null,
-      scheduledAt: null,
-      timezone: null,
-    });
+    for (const patch of [{}, { timezone: "Asia/Tokyo" }]) {
+      await tasks.update(id, { ...deadline, scheduledAt }, as("sam"));
+      const cleared = { scheduledAt: null, dueAt: null, timezone: null };
+      expect(
+        await tasks.update(id, { scheduledAt: null, dueAt: null, ...patch }, as("sam")),
+      ).toMatchObject(cleared);
+      expect(await tasks.get(id, ids.sam)).toMatchObject(cleared);
+    }
 
     for (const slot of [null, scheduledAt]) {
       for (const timezone of ["Asia/Tokyo", null]) {

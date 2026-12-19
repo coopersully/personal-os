@@ -3055,14 +3055,16 @@ describe.sequential("durable Finance review batches", () => {
           ...f.finance,
           async applyCategorizations(...args) {
             calls++;
-            const result = await f.finance.applyCategorizations(...args);
             if (calls === 2) {
               const tx = required(args[2]);
               // Use the production pre-BEGIN session setup. Every statement stays
               // below its 1500ms statement timeout, but the sequence crosses the
               // real 3s server transaction deadline after real writer effects.
-              // Allow normal writer/setup work room under parallel DB suites.
+              // Allow normal writer/setup work room under parallel DB suites. On a
+              // loaded runner the deadline can already pass inside the writer itself,
+              // so the writer runs inside the same observation as the sleeps.
               try {
+                await f.finance.applyCategorizations(...args);
                 for (let step = 0; step < 60; step++) await tx.execute(sql`SELECT pg_sleep(0.1)`);
               } catch (error) {
                 let cause: unknown = error;
@@ -3082,7 +3084,7 @@ describe.sequential("durable Finance review batches", () => {
               }
               throw new Error("PostgreSQL did not enforce the transaction timeout");
             }
-            return result;
+            return f.finance.applyCategorizations(...args);
           },
         },
       });

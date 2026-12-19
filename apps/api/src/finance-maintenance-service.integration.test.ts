@@ -44,6 +44,8 @@ import { createAutomationHostService } from "./automation-host-service.js";
 import { AppError } from "./errors.js";
 import { createFinanceMaintenanceIntentService } from "./finance/maintenance-intent-service.js";
 import { createFinancePersonFactQuestions } from "./finance/person-fact-questions.js";
+import { createFinancePersonFactsService } from "./finance/person-facts-service.js";
+import { createFinancePositionService } from "./finance/position-service.js";
 import {
   createFinanceMaintenanceService,
   type FinanceMaintenanceOperations,
@@ -2325,7 +2327,7 @@ describe.sequential("Finance maintenance service", () => {
     expect(JSON.stringify(settled?.settledResult)).not.toContain("superseded_blockers_cleared");
     // Preflight knew the facts were missing: no position read, budget or period review ran,
     // while synchronization, preparation, the challenge and the health refresh still did.
-    expect(readMissingPersonFacts).toHaveBeenCalledTimes(1);
+    expect(readMissingPersonFacts).toHaveBeenCalledTimes(2);
     expect(deps.position.readPosition).not.toHaveBeenCalled();
     expect(deps.budget.evaluateMaintenance).not.toHaveBeenCalled();
     expect(deps.periodReviews.createForRun).not.toHaveBeenCalled();
@@ -2378,6 +2380,208 @@ describe.sequential("Finance maintenance service", () => {
     expect(await openPersonFactQuestions(ownerId)).toEqual([]);
     expect(deps.position.readPosition).toHaveBeenCalledTimes(1);
     expect(deps.budget.evaluateMaintenance).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["preflight", "projection"])(
+    "uses reconciled gaps when the owner answers after the %s read",
+    async (stage) => {
+      const ownerId = await createUser("Owner answers during preflight");
+      const workspace = createWorkspaceMaintenanceService({ db: database.db, now: () => now });
+      const deps = personFactDeps();
+      const questions = createFinancePersonFactQuestions({ db: database.db, now: () => now });
+      const facts = createFinancePersonFactsService({ db: database.db, now: () => now, questions });
+      let answered = false;
+      deps.position.readPosition.mockImplementation(async (_userId, scope) => {
+        const evidence = positionEvidence({ ...scope, accountIds: scope.accountIds ?? [] });
+        if (stage === "projection" && !answered)
+          evidence.committed = {
+            ...evidence.committed,
+            cents: null,
+            quality: "unavailable",
+            reasons: ["missing_commitments"],
+          };
+        return evidence;
+      });
+      const service = createFinanceMaintenanceService({
+        ...deps,
+        finances: operations({
+          projectMaintenanceCandidateQuestionsForUser: async () => ({ created: 0, total: 0 }),
+        }),
+        maintenance: workspace,
+        now: () => now,
+        status: { getFinanceStatus: async () => status() },
+        position: {
+          ...deps.position,
+          readMissingPersonFacts: async () => (stage === "preflight" ? ["commitments"] : []),
+        },
+        personFactQuestions: {
+          raise: async (userId, missing) => {
+            if (
+              !answered &&
+              (stage === "preflight" || deps.position.readPosition.mock.calls.length > 0)
+            ) {
+              answered = true;
+              await facts.set(
+                { actorId: ownerId, actorType: "user", scopes: new Set(), userId: ownerId },
+                { facts: [{ fact: "commitments", amountCents: 0, expectedRevision: null }] },
+              );
+            }
+            return questions.raise(userId, missing);
+          },
+        },
+      });
+      const first = await service.startOrResume(ownerId, { type: "all_outstanding" });
+      const settled = await completeQuestionRun(service, workspace, first.id);
+      expect(settled?.status).toBe("completed");
+      expect(deps.position.readPosition).toHaveBeenCalled();
+      expect(settled?.settledResult).not.toMatchObject({ recovery: "needs_person_facts" });
+    },
+  );
+
+  it("completes upkeep on inferred owner-only facts and keeps one confirm question per fact", async () => {
+    const ownerId = await createUser("Inferred owner facts");
+    await database.db.insert(financeRecurringObligations).values([
+      {
+        amountTolerance: 0,
+        cadence: "monthly",
+        confidence: 9000,
+        sourceCurrencyCode: "USD",
+        displayName: "Rent",
+        expectedAmount: 120_000,
+        kind: "bill",
+        merchant: "Landlord",
+        nextExpectedDate: "2026-08-20",
+        source: "user",
+        status: "active",
+        userId: ownerId,
+      },
+      {
+        amountTolerance: 0,
+        cadence: "monthly",
+        confidence: 9000,
+        sourceCurrencyCode: "USD",
+        displayName: "Streaming",
+        expectedAmount: 1_500,
+        kind: "subscription",
+        merchant: "Stream Co",
+        nextExpectedDate: "2026-09-05",
+        source: "user",
+        status: "active",
+        userId: ownerId,
+      },
+    ]);
+    const workspace = createWorkspaceMaintenanceService({ db: database.db, now: () => now });
+    const deps = personFactDeps();
+    // The projection reports each fact the way the stored row qualifies it.
+    const estimated = (inferred: boolean): FinancePositionEvidence["cash"] => ({
+      ...positionFact("qualified"),
+      reasons: inferred ? ["inferred_person_fact"] : [],
+    });
+    let projectedInferred = { committed: true, protected: true };
+    deps.position.readPosition.mockImplementation(async (_userId, scope) => ({
+      ...positionEvidence({ ...scope, accountIds: scope.accountIds ?? [] }),
+      committed: estimated(projectedInferred.committed),
+      protected: estimated(projectedInferred.protected),
+    }));
+    const questions = createFinancePersonFactQuestions({ db: database.db, now: () => now });
+    const personFacts = createFinancePersonFactsService({
+      db: database.db,
+      now: () => now,
+      questions,
+    });
+    const position = createFinancePositionService({ db: database.db, now: () => now });
+    const service = createFinanceMaintenanceService({
+      ...deps,
+      finances: operations({
+        projectMaintenanceCandidateQuestionsForUser: async () => ({ created: 0, total: 0 }),
+      }),
+      maintenance: workspace,
+      now: () => now,
+      personFactQuestions: questions,
+      personFacts,
+      position: { ...deps.position, readMissingPersonFacts: position.readMissingPersonFacts },
+      status: { getFinanceStatus: async () => status() },
+    });
+
+    const first = await service.startOrResume(ownerId, { type: "all_outstanding" });
+    const settled = await completeQuestionRun(service, workspace, first.id);
+    expect(settled?.status).toBe("completed");
+    expect(settled?.settledResult).not.toHaveProperty("code");
+    expect(settled?.settledResult).toMatchObject({
+      inferredPersonFacts: { facts: ["commitments", "protection_policy"] },
+    });
+    // The position, budget evaluation and period review all ran on nohmi's estimates.
+    expect(deps.position.readPosition).toHaveBeenCalled();
+    expect(deps.budget.evaluateMaintenance).toHaveBeenCalled();
+    expect(deps.periodReviews.createForRun).toHaveBeenCalledTimes(1);
+    const facts = await personFacts.read(ownerId);
+    expect(facts).toMatchObject({ missing: [], inferred: ["commitments", "protection_policy"] });
+    // Rent on the 20th is due before the end of August; streaming is not.
+    expect(facts.facts[0]).toMatchObject({
+      amountCents: 120_000,
+      source: "inferred",
+      state: "inferred",
+      evidence: ["2026-08-20 Rent $1,200.00"],
+    });
+    // No balance history yet: the floor is one month of fixed outflows.
+    expect(facts.facts[1]).toMatchObject({ amountCents: 121_500, source: "inferred" });
+    const asked = await openPersonFactQuestions(ownerId);
+    expect(asked).toHaveLength(2);
+    expect(asked.map((item) => item.title)).toEqual([
+      "Confirm how much cash nohmi keeps protected",
+      "Confirm what nohmi holds for upcoming bills",
+    ]);
+    expect(asked.find((item) => item.title.includes("bills"))?.summary).toContain("$1,200.00");
+    expect(facts.facts.map((fact) => fact.questionId).sort()).toEqual(
+      asked.map((item) => item.id).sort(),
+    );
+
+    // A second pass refreshes the estimate in place and reuses the same questions. When the
+    // projection's position no longer used the protection estimate (it was set after preflight),
+    // only commitments are reported as inferred.
+    projectedInferred = { committed: true, protected: false };
+    const second = await service.startOrResume(ownerId, { type: "all_outstanding" });
+    const secondSettled = await completeQuestionRun(service, workspace, second.id);
+    const commitmentsQuestion = facts.facts[0]?.questionId;
+    expect(secondSettled?.settledResult).toMatchObject({
+      inferredPersonFacts: { facts: ["commitments"], questionIds: [commitmentsQuestion] },
+    });
+    const reasked = await openPersonFactQuestions(ownerId);
+    expect(reasked.map((item) => item.id).sort()).toEqual(asked.map((item) => item.id).sort());
+
+    // The authenticated owner confirms both facts: both resolve, and
+    // later inference never overwrites them.
+    const owner = {
+      actorId: ownerId,
+      actorType: "user" as const,
+      scopes: new Set<never>(),
+      userId: ownerId,
+    };
+    const answered = await personFacts.set(owner, {
+      facts: [
+        {
+          amountCents: 100_000,
+          fact: "commitments",
+          expectedRevision: facts.facts[0]?.revision ?? null,
+        },
+        {
+          amountCents: 50_000,
+          expectedRevision: facts.facts[1]?.revision ?? null,
+          fact: "protection_policy",
+        },
+      ],
+    });
+    expect(answered).toMatchObject({ inferred: [], missing: [] });
+    expect(answered.facts).toMatchObject([
+      { recordedBy: "user", source: "person", state: "set", questionId: null },
+      { recordedBy: "user", source: "person", questionId: null },
+    ]);
+    expect(await openPersonFactQuestions(ownerId)).toEqual([]);
+    await expect(personFacts.inferMissing(ownerId)).resolves.toEqual({
+      inferred: [],
+      missing: [],
+    });
+    expect((await personFacts.read(ownerId)).facts[0]).toMatchObject({ amountCents: 100_000 });
   });
 
   it("degrades to questions when the projection finds only owner-only facts missing", async () => {

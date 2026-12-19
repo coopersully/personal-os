@@ -154,20 +154,21 @@ export function MailThreadList({
   const accounts = useMailAccounts();
   const pinned = browser ? browser.pinned : privateSearch.accounts(routeSearch);
   const selectedIds = browser?.accountIds ?? inboxFilter;
-  const accountIds = pinned ?? selectedIds;
-  const searchContext = JSON.stringify([owner, epoch, scopeTarget(scope), accountIds]);
   const noInboxes = inboxFilter?.length === 0;
-  const inScope = noInboxes ? [] : searchAccounts(accounts.data ?? [], scope, accountIds);
+  // Check every saved inbox against the selection, then intersect the search with the folder.
+  const selectedAccounts = noInboxes
+    ? []
+    : searchAccounts(accounts.data ?? [], { kind: "inbox" }, selectedIds);
+  const inScope = searchAccounts(selectedAccounts, scope, pinned);
+  const accountIds = pinned ? inScope.map((row) => row.accountId) : selectedIds;
+  const searchContext = JSON.stringify([owner, epoch, scopeTarget(scope), pinned ?? selectedIds]);
   const { text: searchText, unavailable } = useBoundMailSearch(
     inScope,
     browser?.query ?? mailSearch ?? "",
     searchContext,
   );
   const missingInbox =
-    (!!pinned &&
-      (accounts.isError ||
-        !canRestoreMailView(inScope, pinned) ||
-        (!!selectedIds?.length && pinned.some((id) => !selectedIds.includes(id))))) ||
+    (!!pinned && (accounts.isError || !canRestoreMailView(selectedAccounts, pinned, inScope))) ||
     (!onBack && controls?.unavailable) ||
     accountIds?.some((id) => !accounts.data?.some((account) => account.accountId === id));
   const emptyFilter = expired || noInboxes || unavailable || !!missingInbox;
@@ -548,6 +549,7 @@ export function MailThreadList({
           query={searchText}
           timeZone={timeZone}
           accounts={inScope}
+          viewAccounts={selectedAccounts}
           stale={accounts.isError}
           pinned={pinned}
           close={() => setFiltersOpen(false)}

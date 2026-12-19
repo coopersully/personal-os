@@ -215,7 +215,12 @@ describe.sequential("managed Mail", () => {
     const { thread, input } = await fixture("billing@example.test");
     const sent = await fixture("owner@example.com");
     try {
-      await service.managed.upsert(owner, thread.id, { ...input, category: "receipt" });
+      // Keep this search fixture out of the passive Receipts list used by the next test.
+      await service.managed.upsert(owner, thread.id, {
+        ...input,
+        category: "receipt",
+        consequential: true,
+      });
       await client.db.insert(mailMessages).values({
         threadId: thread.id,
         remoteMessageId: randomUUID(),
@@ -545,7 +550,7 @@ describe.sequential("managed Mail", () => {
     await expect(sendReply("My reply")).rejects.toMatchObject({ code: "conflict" });
     expect(send).toHaveBeenCalledTimes(calls + 1);
   });
-  it("keeps one unsubscribe entry per sender and retires an answered follow-up", async () => {
+  it("keeps one unsubscribe entry per sender and asks about an unverified follow-up", async () => {
     const a = await fixture("newsletter@example.com");
     const unsubscribe = required(
       (await service.managed.state(owner.userId)).lists.find((l) => l.kind === "unsubscribe"),
@@ -568,12 +573,14 @@ describe.sequential("managed Mail", () => {
       receivedAt: current,
       bodyText: "Here is the answer",
     });
-    expect(
-      (await service.managed.state(owner.userId)).decisions.some(
-        (c) => c.threadId === card.threadId,
-      ),
-    ).toBe(false);
-    expect((await service.managed.getDecision(owner.userId, b.thread.id))?.state).toBe("resolved");
+    expect((await service.managed.state(owner.userId)).decisions).toContainEqual(
+      expect.objectContaining({
+        threadId: card.threadId,
+        title: "Check the response",
+        candidates: [],
+      }),
+    );
+    expect((await service.managed.getDecision(owner.userId, b.thread.id))?.state).toBe("open");
   });
   it("saves setup atomically, preserves a permanent list and expires a temporary list despite new links", async () => {
     const initial = await service.managed.state(other.userId);

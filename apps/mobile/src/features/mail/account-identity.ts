@@ -43,9 +43,13 @@ export function inboxName(accounts: MailSetupAccount[], account: MailSetupAccoun
 }
 
 /** A persisted view requires current, positive read evidence for every pinned inbox. */
-export function canRestoreMailView(accounts: MailSetupAccount[], ids: readonly string[]) {
+export function canRestoreMailView(
+  accounts: MailSetupAccount[],
+  ids: readonly string[],
+  scope: MailSetupAccount[] = accounts,
+) {
   return (
-    ids.length > 0 &&
+    scope.some((row) => ids.includes(row.accountId)) &&
     ids.every((id) =>
       accounts.some(
         (row) =>

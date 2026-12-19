@@ -46,7 +46,7 @@ import {
 import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { AppError } from "./errors.js";
-import { clearAnsweredWaitsSql, managedAnsweredSql } from "./mail-follow-up.js";
+import { type ConfirmedHumanReply, managedResponseSql } from "./mail-follow-up.js";
 import { syncManagedMailNotice } from "./mail-managed-notices.js";
 import { enqueueNativePushEvent } from "./native-push-service.js";
 import type { Principal } from "./types.js";
@@ -78,6 +78,27 @@ const starters = [
     description: "Subscriptions you may want to stop receiving.",
   },
 ] as const;
+// A first read can show the same starter IDs a later authorized setup will
+// insert. Existing accounts retain their original persisted list identities.
+function starterLists(userId: string, updatedAt: Date): List[] {
+  return starters.map((starter) => {
+    const hash = createHash("sha256")
+      .update(`mail-starter:${userId}:${starter.kind}`)
+      .digest("hex");
+    return {
+      ...starter,
+      userId,
+      id: `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`,
+      retention: "permanent",
+      enabled: true,
+      read: true,
+      agentManaged: true,
+      quietCategory: null,
+      expiresAt: null,
+      updatedAt,
+    };
+  });
+}
 function missing(): never {
   throw new AppError("not_found", "This managed Mail record could not be found.");
 }
@@ -230,7 +251,11 @@ async function releaseDraft(tx: Tx, row: Stored) {
     .where(eq(managedMailDecisions.threadId, row.threadId));
   await tx.delete(mailDrafts).where(eq(mailDrafts.id, row.draftId));
 }
-export function createManagedMailService(db: Database, now: () => Date) {
+export function createManagedMailService(
+  db: Database,
+  now: () => Date,
+  confirmedReply?: (userId: string, threadId: string) => ConfirmedHumanReply | undefined,
+) {
   const listUpdatedAt = () =>
     sql`greatest(date_trunc('milliseconds',${managedMailLists.updatedAt}) + interval '1 millisecond',${now().toISOString()}::timestamptz)`;
   async function classify(tx: Tx, userId: string, card: ManagedMailDecision, hide: boolean) {
@@ -358,17 +383,7 @@ export function createManagedMailService(db: Database, now: () => Date) {
       if (!stored) missing();
       // Rows saved before the interrupt setting existed are read in the current shape.
       const profile = { ...stored, profile: normalizeManagedMailProfile(stored.profile) };
-      if (created.length)
-        await tx.insert(managedMailLists).values(
-          starters.map((starter) => ({
-            ...starter,
-            userId,
-            retention: "permanent" as const,
-            enabled: true,
-            read: true,
-            updatedAt: now(),
-          })),
-        );
+      if (created.length) await tx.insert(managedMailLists).values(starterLists(userId, now()));
       await tx
         .delete(managedMailLists)
         .where(
@@ -480,25 +495,11 @@ export function createManagedMailService(db: Database, now: () => Date) {
       .limit(limit);
     return rows.map((row) => ({ ...row, writtenAt: row.writtenAt.toISOString() }));
   }
-  async function snapshot(
-    tx: Tx,
-    profile: typeof managedMailProfiles.$inferSelect,
-  ): Promise<ManagedMailState> {
-    const userId = profile.userId;
-    // An incoming reply ends an outstanding wait even before a host reassesses it.
-    const cleared = await tx.execute<{
-      list_id: string;
-    }>(clearAnsweredWaitsSql(userId));
-    const listIds = [...new Set(cleared.rows.map((r) => r.list_id))];
-    if (listIds.length)
-      await tx
-        .update(managedMailLists)
-        .set({ read: false, updatedAt: listUpdatedAt() })
-        .where(inArray(managedMailLists.id, listIds));
-    const rows = await tx
+  function readDecisions(tx: Tx, userId: string, id?: string) {
+    return tx
       .select({
         record: managedMailDecisions,
-        replied: managedAnsweredSql(),
+        response: sql<boolean>`case when ${managedMailDecisions.card}->>'expectedReplyAt' is not null then ${managedResponseSql()} else false end`,
         laterUntil: mailSnoozes.until,
         sendStatus: mailDrafts.sendStatus,
         sentAt: mailDrafts.sentAt,
@@ -522,72 +523,109 @@ export function createManagedMailService(db: Database, now: () => Date) {
         mailSnoozes,
         and(eq(mailSnoozes.threadId, mailThreads.id), eq(mailSnoozes.userId, userId)),
       )
-      .where(eq(managedMailDecisions.userId, userId))
-      .orderBy(desc(mailThreads.receivedAt));
-    const decisions: ManagedMailDecision[] = [];
-
-    for (const { record, sendStatus, sentAt, replied, laterUntil } of rows) {
-      let card = record.card;
-      if (sendStatus === "sent" && card.state !== "resolved") card = await settleSend(tx, record);
-      if (
-        card.expectedReplyAt &&
-        ((card.state === "resolved" && sentAt) ||
-          (card.category === "follow_up" && ["open", "snoozed"].includes(card.state)))
-      ) {
-        if (replied) {
-          card = await save(
-            tx,
-            { ...record, card },
-            { state: "resolved", expectedReplyAt: null, snoozedUntil: null },
-          );
-        } else if (
-          card.state === "resolved" &&
-          sentAt &&
-          record.draftId &&
-          (!laterUntil || laterUntil <= now()) &&
-          Date.parse(card.expectedReplyAt) <= now().getTime()
-        ) {
-          card = await save(
-            tx,
-            { ...record, card },
-            {
-              state: "open",
-              category: "follow_up",
-              obligationKey: `follow_up:${record.draftId}`,
-              title: "Follow up",
-              summary: "The expected reply is late.",
-              evidence: `A reply was expected by ${card.expectedReplyAt}.`,
-              // Preserve the confirmed source and recipients. A changed thread
-              // must pass the normal fresh review before any further send.
-              consequential: false,
-              urgency: "digest",
-              deadlineAt: null,
-              candidates: [
-                {
-                  id: "follow-up",
-                  label: "Follow up",
-                  segments: [
-                    {
-                      kind: "text",
-                      value:
-                        "Hi, I wanted to follow up on my last message. Could you let me know when you have an update?",
-                    },
-                  ],
-                },
-              ],
-            },
-            true,
-          );
-        }
-      }
-
-      if (laterUntil && laterUntil > now()) continue;
-      if (
-        card.state === "snoozed" &&
-        card.snoozedUntil &&
-        Date.parse(card.snoozedUntil) <= now().getTime()
+      .where(
+        and(
+          eq(managedMailDecisions.userId, userId),
+          id ? eq(managedMailDecisions.threadId, id) : undefined,
+        ),
       )
-        card = await save(tx, record, { state: "open", snoozedUntil: null });
+      .orderBy(desc(mailThreads.receivedAt));
+  }
+  type DecisionRead = Awaited<ReturnType<typeof readDecisions>>[number];
+
+  // A read projects visibility without consuming a version or changing a list.
+  // The owner action below rechecks this projection after locking the decision.
+  function projected({
+    record,
+    sendStatus,
+    sentAt,
+    response,
+    laterUntil,
+  }: DecisionRead): ManagedMailDecision {
+    let card = record.card;
+    if (laterUntil && laterUntil > now()) return card;
+    if (sendStatus === "sent" && card.state !== "resolved")
+      return { ...card, state: "resolved", snoozedUntil: null };
+    if (
+      card.state === "snoozed" &&
+      card.snoozedUntil &&
+      Date.parse(card.snoozedUntil) <= now().getTime()
+    )
+      card = { ...card, state: "open", snoozedUntil: null };
+    if (!card.expectedReplyAt || Date.parse(card.expectedReplyAt) > now().getTime()) return card;
+    if (card.state === "resolved" && sentAt && record.draftId) {
+      card = {
+        ...card,
+        state: "open",
+        category: "follow_up",
+        obligationKey: `follow_up:${record.draftId}`,
+        title: "Follow up",
+        summary: "The expected reply is late.",
+        evidence: `A reply was expected by ${card.expectedReplyAt}.`,
+        consequential: false,
+        urgency: "digest",
+        deadlineAt: null,
+        candidates: [
+          {
+            id: "follow-up",
+            label: "Follow up",
+            segments: [
+              {
+                kind: "text",
+                value:
+                  "Hi, I wanted to follow up on my last message. Could you let me know when you have an update?",
+              },
+            ],
+          },
+        ],
+      };
+    }
+    if (response && card.category === "follow_up" && card.state === "open") {
+      return {
+        ...card,
+        title: "Check the response",
+        summary: "A message arrived. Check whether it answers your request.",
+        evidence: "Mail cannot verify whether the response was automatic.",
+        candidates: [],
+      };
+    }
+    return card;
+  }
+
+  async function decisionForAction(tx: Tx, userId: string, id: string, expectedVersion: number) {
+    const row = (await decision(tx, userId, id)) ?? missing();
+    if (row.card.version !== expectedVersion) return row;
+    if (
+      row.card.state !== "snoozed" &&
+      !(row.card.state === "resolved" && row.card.expectedReplyAt)
+    )
+      return row;
+    const [latest] = await readDecisions(tx, userId, id);
+    if (!latest) missing();
+    const card = projected(latest);
+    if (card.state !== "open") return row;
+    const changes = {
+      card,
+      ...(row.card.state === "resolved"
+        ? { draftId: null, draftRevision: null, sendVersion: null }
+        : {}),
+    };
+    await tx.update(managedMailDecisions).set(changes).where(eq(managedMailDecisions.threadId, id));
+    return { ...row, ...changes };
+  }
+
+  async function snapshot(tx: Tx, userId: string): Promise<ManagedMailState> {
+    const [stored] = await tx
+      .select()
+      .from(managedMailProfiles)
+      .where(eq(managedMailProfiles.userId, userId));
+    const profile = stored
+      ? { ...stored, profile: normalizeManagedMailProfile(stored.profile) }
+      : { profile: defaults, mutedCategories: [] as string[] };
+    const decisions: ManagedMailDecision[] = [];
+    for (const row of await readDecisions(tx, userId)) {
+      if (row.laterUntil && row.laterUntil > now()) continue;
+      const card = projected(row);
       if (
         card.state !== "open" ||
         muted(profile.mutedCategories, card) ||
@@ -600,7 +638,6 @@ export function createManagedMailService(db: Database, now: () => Date) {
         Date.parse(card.expectedReplyAt) > now().getTime()
       )
         continue;
-      if (card.category === "follow_up" && card.expectedReplyAt) await notify(tx, userId, card);
       decisions.push(card);
     }
     const suggestions = (await patterns(tx, userId))
@@ -609,11 +646,18 @@ export function createManagedMailService(db: Database, now: () => Date) {
     const lists = await materialize(
       tx,
       userId,
-      await tx
-        .select()
-        .from(managedMailLists)
-        .where(eq(managedMailLists.userId, userId))
-        .orderBy(asc(managedMailLists.updatedAt), asc(managedMailLists.id)),
+      stored
+        ? await tx
+            .select()
+            .from(managedMailLists)
+            .where(
+              and(
+                eq(managedMailLists.userId, userId),
+                sql`(${managedMailLists.expiresAt} is null or ${managedMailLists.expiresAt} > ${now().toISOString()}::timestamptz)`,
+              ),
+            )
+            .orderBy(asc(managedMailLists.updatedAt), asc(managedMailLists.id))
+        : starterLists(userId, now()),
     );
     const rank = { urgent: 0, digest: 1, silent: 2 };
     decisions.sort(
@@ -748,7 +792,51 @@ export function createManagedMailService(db: Database, now: () => Date) {
       );
     },
     state(userId: string) {
-      return owned(userId, snapshot);
+      return db.transaction((tx) => snapshot(tx, userId), {
+        accessMode: "read only",
+        isolationLevel: "repeatable read",
+      });
+    },
+    // No route or agent payload supplies a classification. An internal caller
+    // must hold both grants and recheck the receipt and exact projected revision.
+    async reconcileReply(principal: Principal, id: string, expectedVersion: number) {
+      if (!principal.scopes.has("mail:read") || !principal.scopes.has("mail:write"))
+        throw new AppError("forbidden", "Reconciling a reply requires Mail read and write access.");
+      const { userId } = principal;
+      const proof = confirmedReply?.(userId, id);
+      if (
+        !proof ||
+        proof.threadId !== id ||
+        proof.userId !== userId ||
+        !proof.providerRevision.trim()
+      )
+        return false;
+      return owned(
+        userId,
+        async (tx) => {
+          const row = await decision(tx, userId, id);
+          if (
+            !row ||
+            row.card.version !== expectedVersion ||
+            !row.card.expectedReplyAt ||
+            !(
+              (row.card.state === "resolved" && row.draftId) ||
+              (row.card.category === "follow_up" && ["open", "snoozed"].includes(row.card.state))
+            )
+          )
+            return false;
+          const [match] = await tx
+            .select({ confirmed: managedResponseSql(proof) })
+            .from(managedMailDecisions)
+            .where(
+              and(eq(managedMailDecisions.threadId, id), eq(managedMailDecisions.userId, userId)),
+            );
+          if (!match?.confirmed) return false;
+          await save(tx, row, { state: "resolved", expectedReplyAt: null, snoozedUntil: null });
+          return true;
+        },
+        principal,
+      );
     },
     /**
      * Up to ten inbox conversations from the last two weeks for the setup check. Each carries the
@@ -840,7 +928,13 @@ export function createManagedMailService(db: Database, now: () => Date) {
       );
     },
     getDecision(userId: string, id: string) {
-      return owned(userId, async (tx) => (await decision(tx, userId, id))?.card ?? null);
+      return db.transaction(
+        async (tx) => {
+          const [row] = await readDecisions(tx, userId, id);
+          return row ? projected(row) : null;
+        },
+        { accessMode: "read only" },
+      );
     },
     updateProfile(userId: string, input: z.infer<typeof updateManagedMailProfileSchema>) {
       return owned(userId, async (tx, row) => {
@@ -1146,12 +1240,16 @@ export function createManagedMailService(db: Database, now: () => Date) {
     },
     change(userId: string, id: string, input: z.infer<typeof updateManagedMailDecisionSchema>) {
       return owned(userId, async (tx) => {
-        const row = (await decision(tx, userId, id)) ?? missing();
+        const row = await decisionForAction(tx, userId, id, input.expectedVersion);
+        if (row.card.version !== input.expectedVersion) stale();
         if (
-          row.card.version !== input.expectedVersion ||
-          !["open", "snoozed"].includes(row.card.state)
+          input.action === "resolve" &&
+          row.card.state === "resolved" &&
+          row.card.expectedReplyAt &&
+          row.draftId
         )
-          stale();
+          return save(tx, row, { expectedReplyAt: null, snoozedUntil: null });
+        if (!["open", "snoozed"].includes(row.card.state)) stale();
         await releaseDraft(tx, row);
         if (input.action === "edit") {
           const editedCandidates = input.candidates
@@ -1224,7 +1322,11 @@ export function createManagedMailService(db: Database, now: () => Date) {
         return save(
           tx,
           row,
-          { state: input.action === "resolve" ? "resolved" : "dismissed", snoozedUntil: null },
+          {
+            state: input.action === "resolve" ? "resolved" : "dismissed",
+            expectedReplyAt: null,
+            snoozedUntil: null,
+          },
           true,
         );
       });
@@ -1258,7 +1360,7 @@ export function createManagedMailService(db: Database, now: () => Date) {
       sendDraft: (input: { draftId: string; confirmedUpdatedAt: string }) => Promise<void>,
     ) {
       const prepared = await owned(userId, async (tx) => {
-        const row = (await decision(tx, userId, id)) ?? missing();
+        const row = await decisionForAction(tx, userId, id, input.expectedVersion);
         const [receipt] = await tx
           .select({ draft: mailDrafts })
           .from(managedMailSendReceipts)

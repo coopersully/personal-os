@@ -20,7 +20,6 @@ export type MailAssessmentMessageSnapshot = {
 export type MailAssessmentObligationSnapshot = {
   id: string;
   kind: MailObligationKind;
-  participantReplied?: boolean;
   sourceThreadRevision: string;
   state: MailObligationState;
   version: number;
@@ -76,7 +75,7 @@ export type MailAssessment = {
     expectedVersion: number;
     nextState: "resolved";
     obligationId: string;
-    reasonCode: "newer_outbound_observed" | "participant_reply_observed";
+    reasonCode: "newer_outbound_observed";
     threadId: string;
   }>;
   openQuestionCount: number;
@@ -160,8 +159,7 @@ function assessmentIdentity(
           })),
         obligations: [...thread.obligations]
           .sort((left, right) => left.id.localeCompare(right.id))
-          .map(({ id, kind, participantReplied, sourceThreadRevision, state, version }) => ({
-            participantReplied,
+          .map(({ id, kind, sourceThreadRevision, state, version }) => ({
             id,
             kind,
             sourceThreadRevision,
@@ -198,23 +196,8 @@ export function assessMail(
     }
     for (const obligation of thread.obligations) {
       obligationCounts[obligation.state] += 1;
-      if (
-        obligation.kind === "follow_up" &&
-        obligation.participantReplied &&
-        (obligation.state === "open" || obligation.state === "waiting")
-      ) {
-        obligationTransitions.push({
-          evidence: [thread.source],
-          expectedVersion: obligation.version,
-          nextState: "resolved",
-          obligationId: obligation.id,
-          reasonCode: "participant_reply_observed",
-          threadId: thread.id,
-        });
-        obligationCounts[obligation.state] -= 1;
-        obligationCounts.resolved += 1;
-        continue;
-      }
+      // Inbound projections do not establish human authorship. Independent
+      // follow-ups stay open until an explicit, versioned obligation correction.
       if (
         obligation.kind !== "reply" ||
         obligation.state === "resolved" ||

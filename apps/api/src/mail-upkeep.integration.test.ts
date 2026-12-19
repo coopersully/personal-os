@@ -14,6 +14,10 @@ import {
   mailObligations,
   mailSnoozes,
   mailThreads,
+  managedMailDecisions,
+  managedMailLinks,
+  managedMailLists,
+  managedMailProfiles,
   migrateDatabase,
   users,
 } from "@personal-os/database";
@@ -22,7 +26,9 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { ConnectedMailGateway } from "./connector-service.js";
+import { errorResponse } from "./errors.js";
 import { assessMail } from "./mail-assessment.js";
+import { createManagedMailService } from "./mail-managed-service.js";
 import { MAIL_PLAYBOOK } from "./mail-playbook.js";
 import { createMailService } from "./mail-service.js";
 import { createMailStewardshipService } from "./mail-stewardship-service.js";
@@ -177,15 +183,20 @@ describe.sequential("Mail follow-up and correction", () => {
     messageId: string = randomUUID(),
     providerMailboxIds: string[] = [],
   ) {
-    await client.db.insert(mailMessages).values({
-      threadId,
-      remoteMessageId: randomUUID(),
-      from: addr(address),
-      receivedAt: at(minute),
-      bodyText,
-      messageId,
-      providerMailboxIds,
-    });
+    const [message] = await client.db
+      .insert(mailMessages)
+      .values({
+        providerRevision: "fresh",
+        threadId,
+        remoteMessageId: randomUUID(),
+        from: addr(address),
+        receivedAt: at(minute),
+        bodyText,
+        messageId,
+        providerMailboxIds,
+      })
+      .returning();
+    return required(message);
   }
   async function waiting(threadId: string) {
     const state = await service.managed.state(owner.userId);
@@ -228,6 +239,114 @@ describe.sequential("Mail follow-up and correction", () => {
     current = start;
     expect(gateway.send).not.toHaveBeenCalled();
     expect(gateway.update).not.toHaveBeenCalled();
+  });
+  function managedRoute(principal: Principal) {
+    const app = new Hono<AppEnv>();
+    app.onError(errorResponse);
+    app.use("*", async (c, next) => {
+      c.set("principal", principal);
+      await next();
+    });
+    registerMailRoutes({
+      app,
+      mail: service,
+      mutationContext: () => ({ principal, requestId: randomUUID() }),
+    });
+    return app;
+  }
+  const reader = (person: Principal): Principal => ({
+    ...person,
+    actorType: "agent",
+    scopes: new Set(["mail:read"]),
+  });
+  async function stored() {
+    return {
+      profiles: await client.db
+        .select()
+        .from(managedMailProfiles)
+        .orderBy(managedMailProfiles.userId),
+      lists: await client.db.select().from(managedMailLists).orderBy(managedMailLists.id),
+      links: await client.db
+        .select()
+        .from(managedMailLinks)
+        .orderBy(managedMailLinks.listId, managedMailLinks.messageId),
+      decisions: await client.db
+        .select()
+        .from(managedMailDecisions)
+        .orderBy(managedMailDecisions.threadId),
+    };
+  }
+  it("serves starter lists to a mail:read agent without initializing storage", async () => {
+    const app = managedRoute(reader(other));
+    const before = await stored();
+    const response = await app.request("/v1/mail/managed/state");
+    expect(response.status).toBe(200);
+    const { lists } = await response.json();
+    expect(lists).toHaveLength(3);
+    expect((await (await app.request("/v1/mail/managed/state")).json()).lists).toEqual(lists);
+    expect(await stored()).toEqual(before);
+    await service.managed.updateProfile(other.userId, { enabledListIds: [lists[0].id] });
+    expect(
+      (await service.managed.state(other.userId)).lists
+        .filter((row) => row.enabled)
+        .map((row) => row.id),
+    ).toEqual([lists[0].id]);
+  });
+  it("holds an unmarked automatic response for review without a GET write and accepts only explicit owner correction", async () => {
+    const { thread, input } = await fixture();
+    const card = await service.managed.upsert(owner, thread.id, {
+      ...input,
+      expectedReplyAt: at(5).toISOString(),
+    });
+    const sent = await service.managed.send(
+      owner.userId,
+      thread.id,
+      { expectedVersion: card.version, body: "Checking." },
+      async ({ draftId }) => {
+        await client.db
+          .update(mailDrafts)
+          .set({ sendStatus: "sent", sentAt: at(1) })
+          .where(eq(mailDrafts.id, draftId));
+      },
+    );
+    await receive(
+      thread.id,
+      thread.from.address,
+      2,
+      "I’m away until Monday and will respond when I return",
+    );
+    current = at(6);
+    const before = await stored();
+    const app = managedRoute(reader(owner));
+    const response = await app.request("/v1/mail/managed/state");
+    expect(response.status).toBe(200);
+    expect(await stored()).toEqual(before);
+    const { decisions } = await response.json();
+    expect(decisions).toContainEqual(
+      expect.objectContaining({ threadId: thread.id, title: "Check the response", candidates: [] }),
+    );
+    const path = `/v1/mail/managed/decisions/${thread.id}`;
+    expect((await app.request(path)).status).toBe(200);
+    expect(await stored()).toEqual(before);
+    expect(await waiting(thread.id)).toBe(true);
+    expect(await visibleWait(thread.id)).toBe(true);
+    const resolve = (principal: Principal, expectedVersion: number) =>
+      managedRoute(principal).request(path, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ expectedVersion, action: "resolve" }),
+      });
+    expect((await resolve(reader(owner), sent.version)).status).toBe(403);
+    expect((await resolve({ ...owner, actorType: "agent" }, sent.version)).status).toBe(403);
+    expect((await resolve(other, sent.version)).status).toBe(404);
+    expect((await resolve(owner, card.version)).status).toBe(409);
+    expect(await stored()).toEqual(before);
+    expect((await resolve(owner, decisions[0].version)).status).toBe(200);
+    expect(await waiting(thread.id)).toBe(false);
+    expect(await visibleWait(thread.id)).toBe(false);
+    expect(
+      (await service.managed.getDecision(owner.userId, thread.id))?.expectedReplyAt,
+    ).toBeNull();
   });
   it("keeps a confirmed wait through noise, duplicate sync, other inbox and aliases, then finds a buried participant reply", async () => {
     const { thread, msg, input } = await fixture();
@@ -297,8 +416,36 @@ describe.sequential("Mail follow-up and correction", () => {
       .update(mailThreads)
       .set({ remoteMailboxIds: ["inbox"] })
       .where(eq(mailThreads.id, thread.id));
-    await receive(thread.id, "REPLY@example.com", 9, "Thanks!", "human");
+    const reply = await receive(thread.id, "REPLY@example.com", 9, "Thanks!", "human");
     await receive(thread.id, participant, 9, "Thanks!", "human");
+    expect(await waiting(thread.id)).toBe(true);
+    const version = required((await service.managed.getDecision(owner.userId, thread.id))?.version);
+    const evidence = {
+      userId: owner.userId,
+      accountId,
+      threadId: thread.id,
+      messageId: reply.id,
+      providerRevision: "fresh",
+    };
+    const reconcile = (proof: typeof evidence, principal = owner) =>
+      createManagedMailService(
+        client.db,
+        () => current,
+        () => proof,
+      ).reconcileReply(principal, thread.id, version);
+    await expect(reconcile(evidence, reader(owner))).rejects.toMatchObject({ code: "forbidden" });
+    for (const invalid of [
+      { accountId: secondId },
+      { userId: other.userId },
+      { threadId: otherThread.id },
+      { providerRevision: "stale" },
+      { messageId: msg.id },
+    ]) {
+      expect(await reconcile({ ...evidence, ...invalid })).toBe(false);
+    }
+    expect(await waiting(thread.id)).toBe(true);
+    expect(await reconcile(evidence)).toBe(true);
+    expect(await reconcile(evidence)).toBe(false);
     expect(await inbox(thread.id)).toBe(true);
     expect(await visibleWait(thread.id)).toBe(false);
     expect(await glance()).toBeUndefined();
@@ -372,6 +519,12 @@ describe.sequential("Mail follow-up and correction", () => {
     ).rejects.toMatchObject({ code: "conflict" });
     expect(await decision()).toEqual(late);
     await receive(thread.id, thread.from.address, 2);
+    const check = required(await decision());
+    expect(check).toMatchObject({ title: "Check the response", candidates: [] });
+    await service.managed.change(owner.userId, thread.id, {
+      action: "resolve",
+      expectedVersion: check.version,
+    });
     expect(await decision()).toBeUndefined();
   });
   it("does not start a wait without confirmed dispatch", async () => {
@@ -419,7 +572,7 @@ describe.sequential("Mail follow-up and correction", () => {
     ).toContain(msg.id);
     await service.managed.updateList(owner, list.id, { enabled: true, agentManaged: true });
   });
-  it("reconciles one filed sent-source obligation and retains one attention item", async () => {
+  it("requires confirmation for a filed sent-source obligation and retains one attention item", async () => {
     const { thread, msg } = await fixture();
     const steward = createMailStewardshipService({ db: client.db, now: () => current });
     await client.db
@@ -460,14 +613,23 @@ describe.sequential("Mail follow-up and correction", () => {
     await receive(thread.id, "other@example.com", 1);
     await receive(thread.id, thread.from.address, 2, "Out of office");
     expect(assessMail(await snapshot(), MAIL_PLAYBOOK).obligationTransitions).toEqual([]);
-    await receive(thread.id, thread.from.address, 3);
+    await receive(
+      thread.id,
+      thread.from.address,
+      3,
+      "I’m away until Monday and will respond when I return",
+    );
     const before = await snapshot();
     expect(before.threads[0]?.attentionLinked).toBe(true);
     const assessment = assessMail(before, MAIL_PLAYBOOK);
-    expect(assessment.obligationTransitions).toMatchObject([
-      { obligationId: obligation.id, reasonCode: "participant_reply_observed" },
-    ]);
+    expect(assessment.obligationTransitions).toEqual([]);
     await steward.reconcileAssessment(owner.userId, before, assessment);
+    await steward.updateObligation(
+      owner.userId,
+      obligation.id,
+      { expectedVersion: obligation.version, state: "resolved" },
+      context(),
+    );
     expect(assessMail(await snapshot(), MAIL_PLAYBOOK).obligationTransitions).toEqual([]);
     expect(
       await client.db.select().from(mailObligations).where(eq(mailObligations.id, obligation.id)),

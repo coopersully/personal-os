@@ -7,6 +7,7 @@ import {
   calendars,
   type Database,
   domainProfiles,
+  users,
 } from "@personal-os/database";
 import type {
   AttentionItem,
@@ -109,12 +110,14 @@ function normalizeAttendees(
   }));
 }
 
+function calendarIdentity(record: CalendarRecord) {
+  return record.remoteCalendarId ? `${record.provider}:${record.remoteCalendarId}` : record.id;
+}
+
 function deduplicateCalendars(records: CalendarRecord[]): CalendarRecord[] {
   const seen = new Set<string>();
   return records.filter((record) => {
-    const key = record.remoteCalendarId
-      ? `${record.provider}:${record.remoteCalendarId}`
-      : record.id;
+    const key = calendarIdentity(record);
     if (seen.has(key)) {
       return false;
     }
@@ -503,6 +506,45 @@ function serializeCalendarSource(
             : account.syncStatus,
     },
   };
+}
+
+// Keep the same representative and ordering for list, compare-and-set and the reply.
+function calendarInventory(
+  reader: Pick<Database, "select">,
+  userId: string,
+  includeDisabled = false,
+) {
+  return reader
+    .select({ account: calendarAccounts, calendar: calendars })
+    .from(calendars)
+    .innerJoin(calendarAccounts, eq(calendarAccounts.id, calendars.accountId))
+    .where(
+      and(
+        eq(calendars.userId, userId),
+        eq(calendarAccounts.userId, userId),
+        includeDisabled ? undefined : eq(calendarAccounts.calendarEnabled, true),
+        isNull(calendars.deletedAt),
+      ),
+    )
+    .orderBy(
+      desc(calendars.isPrimary),
+      desc(calendars.isWritable),
+      asc(calendars.name),
+      asc(calendars.id),
+    );
+}
+type Inventory = Awaited<ReturnType<typeof calendarInventory>>;
+function displayed(rows: Inventory): Calendar[] {
+  const accountsById = new Map(rows.map(({ account }) => [account.id, account]));
+  return deduplicateCalendars(rows.map(({ calendar }) => calendar))
+    .sort((left, right) => left.name.localeCompare(right.name))
+    .map((calendar) => {
+      const account = accountsById.get(calendar.accountId);
+      if (!account) {
+        throw new AppError("internal_error", "The Calendar source account is missing.");
+      }
+      return serializeCalendarSource(calendar, account);
+    });
 }
 
 export function createCalendarService({
@@ -1397,33 +1439,103 @@ export function createCalendarService({
     },
 
     async list(userId: string): Promise<Calendar[]> {
-      const rows = await db
-        .select({ account: calendarAccounts, calendar: calendars })
-        .from(calendars)
-        .innerJoin(calendarAccounts, eq(calendarAccounts.id, calendars.accountId))
-        .where(
-          and(
-            eq(calendars.userId, userId),
-            eq(calendarAccounts.calendarEnabled, true),
-            isNull(calendars.deletedAt),
-          ),
+      return displayed(await calendarInventory(db, userId));
+    },
+
+    async applyCalendarSelection(
+      input: { expected: Array<{ id: string; isSelected: boolean }>; selectedIds: string[] },
+      context: MutationContext,
+    ): Promise<Calendar[]> {
+      const { principal } = context;
+      const { userId } = principal;
+      if (
+        principal.actorType !== "user" ||
+        principal.actorId !== userId ||
+        !principal.scopes.has("calendar:read") ||
+        !principal.scopes.has("calendar:write")
+      )
+        throw new AppError("forbidden", "Only the account owner can apply a calendar set.");
+      const expected = new Map(input.expected.map((row) => [row.id, row.isSelected]));
+      const selected = new Set(input.selectedIds);
+      if (
+        expected.size !== input.expected.length ||
+        selected.size !== input.selectedIds.length ||
+        input.selectedIds.some((id) => !expected.has(id))
+      )
+        throw new AppError("invalid_request", "Choose each listed calendar at most once.");
+      return db.transaction(async (tx) => {
+        // Match the calendar-ID lock order used for booking and repair. Include the
+        // account and owner FK targets so an insert cannot bypass the comparison.
+        // Read display order in a fresh statement after any waits.
+        const locked = await tx
+          .select({ id: calendars.id })
+          .from(calendars)
+          .innerJoin(calendarAccounts, eq(calendarAccounts.id, calendars.accountId))
+          .innerJoin(users, eq(users.id, calendars.userId))
+          .where(and(eq(calendars.userId, userId), eq(calendarAccounts.userId, userId)))
+          .orderBy(calendars.id)
+          .for("update");
+        const lockedIds = new Set(locked.map((row) => row.id));
+        const all = await calendarInventory(tx, userId, true);
+        const rows = all.filter(({ account }) => account.calendarEnabled);
+        const visible = displayed(rows);
+        const changed = () =>
+          new AppError("conflict", "Your calendars changed. Refresh before applying this set.");
+        if (
+          all.some(({ calendar }) => !lockedIds.has(calendar.id)) ||
+          visible.length !== expected.size ||
+          visible.some((c) => expected.get(c.id) !== c.isSelected)
         )
-        .orderBy(
-          desc(calendars.isPrimary),
-          desc(calendars.isWritable),
-          asc(calendars.name),
-          asc(calendars.id),
-        );
-      const accountsById = new Map(rows.map(({ account }) => [account.id, account]));
-      return deduplicateCalendars(rows.map(({ calendar }) => calendar))
-        .sort((left, right) => left.name.localeCompare(right.name))
-        .map((calendar) => {
-          const account = accountsById.get(calendar.accountId);
-          if (!account) {
-            throw new AppError("internal_error", "The Calendar source account is missing.");
-          }
-          return serializeCalendarSource(calendar, account);
+          throw changed();
+        const target = new Map<string, boolean>();
+        for (const { calendar } of rows) {
+          if (expected.has(calendar.id))
+            target.set(calendarIdentity(calendar), selected.has(calendar.id));
+        }
+        const changes = all.flatMap(({ account, calendar }) => {
+          const value = target.get(calendarIdentity(calendar));
+          if (value === undefined) return [];
+          if (
+            !account.calendarEnabled ||
+            connectionHealthForAccount(account, "calendar").state !== "ready"
+          )
+            throw changed();
+          return value === calendar.isSelected ? [] : [{ calendar, value }];
         });
+        if (!changes.length) return visible;
+        const updatedAt = now();
+        for (const value of [false, true]) {
+          const ids = changes
+            .filter((change) => change.value === value)
+            .map((change) => change.calendar.id);
+          if (!ids.length) continue;
+          const updated = await tx
+            .update(calendars)
+            .set({ isSelected: value, updatedAt })
+            .where(
+              and(
+                eq(calendars.userId, userId),
+                inArray(calendars.id, ids),
+                isNull(calendars.deletedAt),
+              ),
+            )
+            .returning({ id: calendars.id });
+          if (updated.length !== ids.length) throw changed();
+        }
+        await tx.insert(auditEvents).values(
+          changes.map(({ calendar, value }) =>
+            auditValues({
+              action: value ? "calendar.selected" : "calendar.hidden",
+              before: { isSelected: calendar.isSelected },
+              after: { isSelected: value },
+              entityId: calendar.id,
+              entityType: "calendar",
+              ...context,
+            }),
+          ),
+        );
+        return visible.map((calendar) => ({ ...calendar, isSelected: selected.has(calendar.id) }));
+      });
     },
 
     /**

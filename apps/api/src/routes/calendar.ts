@@ -21,7 +21,7 @@ import type { createCalendarStewardshipService } from "../calendar-stewardship-s
 import type { createCalendarTodayService } from "../calendar-today-service.js";
 import { AppError } from "../errors.js";
 import type { AppEnv, Principal } from "../types.js";
-import { parseBody, requireFeatureAccess, requireScope } from "./support.js";
+import { parseBody, requireFeatureAccess, requireHuman, requireScope } from "./support.js";
 
 type MutationContext = { principal: Principal; requestId: string };
 
@@ -59,6 +59,21 @@ export function registerCalendarRoutes({
   app.get("/v1/calendars", async (context) =>
     context.json({ calendars: await calendar.list(context.get("principal").userId) }),
   );
+  app.put("/v1/calendars/selection", requireHuman, calendarReadAccess, async (context) => {
+    const principal = context.get("principal");
+    if (principal.actorId !== principal.userId)
+      throw new AppError("forbidden", "Only the account owner can apply a calendar set.");
+    const input = await parseBody(
+      context,
+      z.strictObject({
+        expected: z.array(z.strictObject({ id: z.uuid(), isSelected: z.boolean() })).max(1000),
+        selectedIds: z.array(z.uuid()).max(1000),
+      }),
+    );
+    return context.json({
+      calendars: await calendar.applyCalendarSelection(input, mutationContext(context)),
+    });
+  });
   app.post("/v1/calendars", async (context) =>
     context.json(
       {

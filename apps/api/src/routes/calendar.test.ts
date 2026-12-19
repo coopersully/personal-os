@@ -109,6 +109,55 @@ const status: CalendarStatus = {
 const unusedToday = { today: vi.fn() } as unknown as ReturnType<typeof createCalendarTodayService>;
 
 describe("Calendar routes", () => {
+  it("applies a complete selection only for the authenticated owner with read and write", async () => {
+    const app = new Hono<AppEnv>();
+    const scopes = new Set<AccessScope>(["calendar:read"]);
+    let actorType: "agent" | "user" = "user";
+    let actorId = id;
+    const applyCalendarSelection = vi.fn(async () => [{ id, isSelected: true }]);
+    app.use("*", async (context, next) => {
+      context.set("principal", { actorId, actorType, userId: id, scopes });
+      context.set("requestId", "select-set");
+      await next();
+    });
+    app.onError(errorResponse);
+    registerCalendarRoutes({
+      app,
+      calendar: { applyCalendarSelection } as unknown as ReturnType<typeof createCalendarService>,
+      mutationContext: (c) => ({ principal: c.get("principal"), requestId: c.get("requestId") }),
+      stewardship: {} as ReturnType<typeof createCalendarStewardshipService>,
+      today: unusedToday,
+    });
+    const input = { expected: [{ id, isSelected: false }], selectedIds: [id] };
+    const apply = (body: unknown = input) =>
+      app.request("/v1/calendars/selection", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    expect((await apply()).status).toBe(403);
+    scopes.add("calendar:write");
+    scopes.delete("calendar:read");
+    expect((await apply()).status).toBe(403);
+    scopes.add("calendar:read");
+    actorType = "agent";
+    expect((await apply()).status).toBe(403);
+    actorType = "user";
+    actorId = accountId;
+    expect((await apply()).status).toBe(403);
+    actorId = id;
+    expect((await apply({ ...input, userId: accountId })).status).toBe(400);
+    expect((await apply({ ...input, selectedIds: ["not-an-id"] })).status).toBe(400);
+    expect(applyCalendarSelection).not.toHaveBeenCalled();
+    const response = await apply();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ calendars: [{ id, isSelected: true }] });
+    expect(applyCalendarSelection).toHaveBeenCalledWith(
+      input,
+      expect.objectContaining({ requestId: "select-set" }),
+    );
+  });
+
   it("serves today's answer to a Calendar reader with the caller's scopes", async () => {
     const app = new Hono<AppEnv>();
     let scopes = new Set<AccessScope>();

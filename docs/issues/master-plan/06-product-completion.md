@@ -120,6 +120,11 @@
 
 ## F12 · Finances upkeep
 
+Delivery in progress: PR #651 — Finance commitments and protection floor now has revision-checked
+owner/agent boundaries, withheld unsupported estimates and replay-safe questions under focused
+verification. Full acceptance below remains open; evidence is tracked in
+[the upkeep checklist](../finance-upkeep-missing-facts.md).
+
 [Operating rules](../../product/workspace-stewardship.md#finances-upkeep) · Apply F1–F3 and F9–F11 with both settings of [Finance review bypass](../../design/pages/finances.md#accepted-direction-approvals-and-finance-activity).
 
 - [ ] Require verified provenance and expected revisions for facts. Race an agent assertion against a person’s correction. A caller-supplied attribution cannot verify a fact. Test manual inputs and scheduled reruns. Keep qualified estimates separate from verified budget room. Suppress an expired unanswered question on day 15 until material change without granting authority.

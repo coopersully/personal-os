@@ -6,6 +6,7 @@ import {
   financeContextualQuestions,
   financeReviewCases,
   mailWorkspaceSettings,
+  nativePushCharges,
   nativePushDeliveries,
   nativePushDevices,
   nativePushEvents,
@@ -176,6 +177,34 @@ export async function enqueueNativePushEvent(
       .onConflictDoNothing();
 }
 
+/**
+ * Pushes one person may receive, across every device and source except the morning briefing.
+ * Anything past the ceiling is suppressed, never queued for later, so a flood cannot arrive late.
+ */
+export const NATIVE_PUSH_HOURLY_LIMIT = 4;
+export const NATIVE_PUSH_DAILY_LIMIT = 12;
+
+export function pushBudgetExceeded(sent: { lastHour: number; lastDay: number }) {
+  return sent.lastHour >= NATIVE_PUSH_HOURLY_LIMIT || sent.lastDay >= NATIVE_PUSH_DAILY_LIMIT;
+}
+
+/** Pushes charged to this person, excluding the one in hand (so its other devices still get it).
+ * Charges live per person, not per device, so logging out or re-enrolling never resets them. */
+async function recentPushCounts(tx: Store, userId: string, excludeEventId: string, at: Date) {
+  const hourAgo = new Date(at.getTime() - 3_600_000).toISOString();
+  const dayAgo = new Date(at.getTime() - 86_400_000).toISOString();
+  const result = await tx.execute<{ lastHour: number; lastDay: number }>(sql`
+    SELECT
+      count(*) FILTER (WHERE charged_at >= ${hourAgo}::timestamptz)::int AS "lastHour",
+      count(*)::int AS "lastDay"
+    FROM native_push_charges
+    WHERE user_id = ${userId} AND event_id <> ${excludeEventId}
+      AND charged_at >= ${dayAgo}::timestamptz
+  `);
+  const [row] = result.rows;
+  return { lastHour: Number(row?.lastHour ?? 0), lastDay: Number(row?.lastDay ?? 0) };
+}
+
 function humanSession(principal: Principal): string {
   if (principal.actorType !== "user" || !principal.sessionId)
     throw new AppError("forbidden", "A current human session is required.");
@@ -327,7 +356,7 @@ export function createNativePushService(options: {
     const result = await tx.execute<{ current: boolean }>(sql`SELECT EXISTS(
       SELECT 1 FROM workspace_maintenance_runs WHERE ${event.sourceType}='maintenance_run' AND id=${event.sourceId}::uuid AND user_id=${event.userId}::uuid AND domain='finances' AND status=${event.sourceRevision}
       UNION ALL SELECT 1 FROM finance_contextual_questions WHERE ${event.sourceType}='contextual_question' AND id=${event.sourceId}::uuid AND user_id=${event.userId}::uuid AND state='open' AND action_revision::text=${event.sourceRevision}
-      UNION ALL SELECT 1 FROM finance_agent_action_reviews WHERE ${event.sourceType}='action_review' AND id=${event.sourceId}::uuid AND user_id=${event.userId}::uuid AND status='pending' AND floor(extract(epoch FROM updated_at)*1000)::bigint::text=${event.sourceRevision}
+      UNION ALL SELECT 1 FROM finance_agent_action_reviews WHERE ${event.sourceType}='action_review' AND id=${event.sourceId}::uuid AND user_id=${event.userId}::uuid AND status='pending' AND (${event.sourceRevision}='pending' OR floor(extract(epoch FROM updated_at)*1000)::bigint::text=${event.sourceRevision})
       UNION ALL SELECT 1 FROM finance_review_cases WHERE ${event.sourceType}='review_case' AND id=${event.sourceId}::uuid AND user_id=${event.userId}::uuid AND status='open' AND human_action->>'state'='open' AND human_action->'request'->'work'->>'actionRevision'=${event.sourceRevision}
     ) AS current`);
     return result.rows[0]?.current === true;
@@ -394,7 +423,8 @@ export function createNativePushService(options: {
             eq(financeAgentActionReviews.id, event.sourceId),
             eq(financeAgentActionReviews.userId, event.userId),
             eq(financeAgentActionReviews.status, "pending"),
-            sql`floor(extract(epoch FROM ${financeAgentActionReviews.updatedAt})*1000)::bigint::text = ${event.sourceRevision}`,
+            // `pending`, or an unchanged review's timestamp revision from before Dec 19.
+            sql`(${event.sourceRevision} = 'pending' OR floor(extract(epoch FROM ${financeAgentActionReviews.updatedAt})*1000)::bigint::text = ${event.sourceRevision})`,
           ),
         );
       if (!review) throw new AppError("not_found", "This notification is no longer available.");
@@ -801,6 +831,21 @@ export function createNativePushService(options: {
               .where(eq(nativePushDeliveries.id, claimed.id));
             await finish("pending", "quiet_hours");
             return;
+          }
+          // Hard per-person ceiling, checked just before the transport call so a backlog held by
+          // quiet hours or a run of source churn can never turn into a burst. The morning
+          // briefing is once a day by construction and stays outside the ceiling.
+          if (!isToday(row.event.sourceType)) {
+            const sent = await recentPushCounts(tx, row.event.userId, claimed.eventId, now());
+            if (pushBudgetExceeded(sent)) {
+              await finish("suppressed", "push_budget_exhausted");
+              return;
+            }
+            // Charged before the provider call: an attempt with an unknown outcome still counts.
+            await tx
+              .insert(nativePushCharges)
+              .values({ eventId: row.event.id, userId: row.event.userId, chargedAt: now() })
+              .onConflictDoNothing();
           }
           let body = mailAlert(row.event.sourceType)?.body ?? "You have a Finance update.";
           if (isToday(row.event.sourceType)) {

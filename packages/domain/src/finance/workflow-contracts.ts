@@ -34,6 +34,8 @@ export const financeMoneyFactReasonCodeSchema = z.enum([
   "unresolved_reimbursement",
   "missing_commitments",
   "missing_protection_policy",
+  /** An owner-only fact nohmi estimated and is waiting for the person to confirm. */
+  "inferred_person_fact",
   "unsupported_account_type",
 ]);
 export type FinanceMoneyFactReasonCode = z.infer<typeof financeMoneyFactReasonCodeSchema>;

@@ -85,6 +85,9 @@ function CalendarPickerSession({ onClose }: { onClose: () => void }) {
     calendarSelectionRevision(baseline) !== calendarSelectionRevision(calendars.data) ||
     calendars.isError ||
     calendars.isFetching;
+  const close = () => {
+    if (!selection.isPending()) onClose();
+  };
   const preview = (ids: string[]) => {
     if (!calendars.data || ids.some((id) => !calendars.data?.some((row) => row.id === id))) {
       actionToast("Saved calendars need review.").error(
@@ -96,9 +99,15 @@ function CalendarPickerSession({ onClose }: { onClose: () => void }) {
     setEdited(true);
   };
   return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
       <View style={{ flex: 1, backgroundColor: t.canvas }}>
-        <SheetHeader title="Calendars" label="Close" dismiss="trailing" onClose={onClose} />
+        <SheetHeader
+          title="Calendars"
+          label="Close"
+          dismiss="trailing"
+          onClose={close}
+          disabled={selection.pending}
+        />
         <ScrollView
           contentContainerStyle={{
             gap: spacing.lg,
@@ -110,158 +119,171 @@ function CalendarPickerSession({ onClose }: { onClose: () => void }) {
             <Field
               label="Search events"
               value={typed}
-              onChangeText={setTyped}
+              editable={!selection.pending}
+              onChangeText={(value) => {
+                if (!selection.isPending()) setTyped(value);
+              }}
               placeholder="Search Calendar"
             />
           </Section>
           {!!typed.trim() && (
-            <WorkspaceSearchResults scope={["calendar"]} query={typed} onOpen={onClose} />
+            <View
+              style={{ position: "relative", height: 520 }}
+              accessibilityLabel="Calendar search results"
+            >
+              <WorkspaceSearchResults scope={["calendar"]} query={typed} onOpen={close} />
+            </View>
           )}
-          {calendars.data && (
-            <Section title="Preview calendar set">
-              <SectionNote>{`${desired.length} calendars in preview. Apply to change what is shown; closing discards the preview.`}</SectionNote>
-              <Action
-                label="Apply calendar preview"
-                disabled={!edited || stale || selection.pending}
-                onPress={() => {
-                  if (baseline)
-                    void selection.apply(baseline, desired).then((ok) => {
-                      if (ok && mounted.current) setEdited(false);
-                    });
-                }}
-              />
-              <Action
-                label="Reload preview"
-                disabled={selection.pending}
-                onPress={() => {
-                  void selection.reload().then((result) => {
-                    if (result && mounted.current) {
-                      setBaseline(result);
-                      setDesired(result.filter((row) => row.isSelected).map((row) => row.id));
-                      setEdited(false);
-                    }
-                  });
-                }}
-              />
-              <EnumChoice
-                label="Set label"
-                value={name}
-                options={calendarSetNames.map((label) => ({ value: label, label }))}
-                onChange={setName}
-              />
-              <Action
-                label="Save preview as set"
-                disabled={!owner || stale || !name.trim() || selection.pending}
-                onPress={() => {
-                  if (!owner || saveLock.current) return;
-                  saveLock.current = true;
-                  generation.current += 1;
-                  const id = actionToast("Saving calendar set…").loading();
-                  void saveCalendarSet(owner, { name, selectedIds: [...desired] })
-                    .then((next) => {
-                      if (!mounted.current) {
-                        dismissToast(id);
-                        return;
-                      }
-                      setSets(next);
-                      actionToast("Calendar set saved").success({ id });
-                    })
-                    .catch(() => {
-                      if (mounted.current) actionToast("Couldn’t save calendar set.").error({ id });
-                      else dismissToast(id);
-                    })
-                    .finally(() => {
-                      saveLock.current = false;
-                    });
-                }}
-              />
-              {sets.map((set) => (
-                <Action
-                  key={set.name}
-                  label={`Preview ${set.name}`}
-                  disabled={selection.pending}
-                  onPress={() => preview(set.selectedIds)}
-                />
-              ))}
-            </Section>
-          )}
-          {calendars.isPending ? (
-            <ActivityIndicator
-              color={t.secondary}
-              accessibilityLabel="Loading calendars"
-              style={{ padding: 24 }}
-            />
-          ) : !calendars.data ? (
-            <SettingsAccentProvider workspace="calendar">
-              {/* The row sizes the action to its label, so the label starts on the page edge. */}
-              <View style={{ flexDirection: "row", marginLeft: -spacing.md }}>
-                <Action
-                  label="Retry loading"
-                  disabled={selection.pending}
-                  onPress={() => void selection.reload()}
-                />
-              </View>
-            </SettingsAccentProvider>
-          ) : !calendars.data.length ? (
-            <Copy>No calendars yet. Connect or create one in Settings.</Copy>
-          ) : (
-            <Group>
-              {calendars.data.map((calendar) => {
-                const freshness = calendarFreshness(calendar, timeZone ?? "UTC");
-                return (
-                  <Pressable
-                    key={calendar.id}
-                    accessibilityRole="checkbox"
-                    accessibilityLabel={[
-                      `Show ${calendar.name}`,
-                      calendarSourceLabel(calendar),
-                      calendar.isWritable ? null : "Read only",
-                    ]
-                      .filter(Boolean)
-                      .join(", ")}
-                    accessibilityHint={freshness.label}
-                    accessibilityState={{
-                      checked: desired.includes(calendar.id),
-                      disabled: selection.pending,
+          {!typed.trim() && (
+            <>
+              {calendars.data && (
+                <Section title="Preview calendar set">
+                  <SectionNote>{`${desired.length} calendars in preview. Apply to change what is shown; closing discards the preview.`}</SectionNote>
+                  <Action
+                    label="Apply calendar preview"
+                    disabled={!edited || stale || selection.pending}
+                    onPress={() => {
+                      if (baseline)
+                        void selection.apply(baseline, desired).then((ok) => {
+                          if (ok && mounted.current) setEdited(false);
+                        });
                     }}
+                  />
+                  <Action
+                    label="Reload preview"
                     disabled={selection.pending}
-                    onPress={() =>
-                      preview(
-                        desired.includes(calendar.id)
-                          ? desired.filter((id) => id !== calendar.id)
-                          : [...desired, calendar.id],
-                      )
-                    }
-                    style={[
-                      formRow,
-                      { alignItems: "flex-start", opacity: selection.pending ? 0.6 : 1 },
-                    ]}
-                  >
-                    <CalendarDot color={calendar.color ?? fallbackEventColor} />
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={{ color: t.ink, fontSize: 16, fontWeight: "500" }}>
-                        {calendar.name}
-                      </Text>
-                      <Text style={{ color: t.secondary, fontSize: 14 }}>
-                        {calendarSourceLabel(calendar)}
-                        {calendar.isWritable ? "" : " · Read only"}
-                      </Text>
-                      <Text
-                        style={{
-                          color: freshness.attention ? t.warning : t.secondary,
-                          fontSize: 14,
+                    onPress={() => {
+                      void selection.reload().then((result) => {
+                        if (result && mounted.current) {
+                          setBaseline(result);
+                          setDesired(result.filter((row) => row.isSelected).map((row) => row.id));
+                          setEdited(false);
+                        }
+                      });
+                    }}
+                  />
+                  <EnumChoice
+                    label="Set label"
+                    value={name}
+                    options={calendarSetNames.map((label) => ({ value: label, label }))}
+                    onChange={setName}
+                  />
+                  <Action
+                    label="Save preview as set"
+                    disabled={!owner || stale || !name.trim() || selection.pending}
+                    onPress={() => {
+                      if (!owner || saveLock.current) return;
+                      saveLock.current = true;
+                      generation.current += 1;
+                      const id = actionToast("Saving calendar set…").loading();
+                      void saveCalendarSet(owner, { name, selectedIds: [...desired] })
+                        .then((next) => {
+                          if (!mounted.current) {
+                            dismissToast(id);
+                            return;
+                          }
+                          setSets(next);
+                          actionToast("Calendar set saved").success({ id });
+                        })
+                        .catch(() => {
+                          if (mounted.current)
+                            actionToast("Couldn’t save calendar set.").error({ id });
+                          else dismissToast(id);
+                        })
+                        .finally(() => {
+                          saveLock.current = false;
+                        });
+                    }}
+                  />
+                  {sets.map((set) => (
+                    <Action
+                      key={set.name}
+                      label={`Preview ${set.name}`}
+                      disabled={selection.pending}
+                      onPress={() => preview(set.selectedIds)}
+                    />
+                  ))}
+                </Section>
+              )}
+              {calendars.isPending ? (
+                <ActivityIndicator
+                  color={t.secondary}
+                  accessibilityLabel="Loading calendars"
+                  style={{ padding: 24 }}
+                />
+              ) : !calendars.data ? (
+                <SettingsAccentProvider workspace="calendar">
+                  {/* The row sizes the action to its label, so the label starts on the page edge. */}
+                  <View style={{ flexDirection: "row", marginLeft: -spacing.md }}>
+                    <Action
+                      label="Retry loading"
+                      disabled={selection.pending}
+                      onPress={() => void selection.reload()}
+                    />
+                  </View>
+                </SettingsAccentProvider>
+              ) : !calendars.data.length ? (
+                <Copy>No calendars yet. Connect or create one in Settings.</Copy>
+              ) : (
+                <Group>
+                  {calendars.data.map((calendar) => {
+                    const freshness = calendarFreshness(calendar, timeZone ?? "UTC");
+                    return (
+                      <Pressable
+                        key={calendar.id}
+                        accessibilityRole="checkbox"
+                        accessibilityLabel={[
+                          `Show ${calendar.name}`,
+                          calendarSourceLabel(calendar),
+                          calendar.isWritable ? null : "Read only",
+                        ]
+                          .filter(Boolean)
+                          .join(", ")}
+                        accessibilityHint={freshness.label}
+                        accessibilityState={{
+                          checked: desired.includes(calendar.id),
+                          disabled: selection.pending,
                         }}
+                        disabled={selection.pending}
+                        onPress={() =>
+                          preview(
+                            desired.includes(calendar.id)
+                              ? desired.filter((id) => id !== calendar.id)
+                              : [...desired, calendar.id],
+                          )
+                        }
+                        style={[
+                          formRow,
+                          { alignItems: "flex-start", opacity: selection.pending ? 0.6 : 1 },
+                        ]}
                       >
-                        {freshness.label}
-                      </Text>
-                    </View>
-                    {desired.includes(calendar.id) && (
-                      <Icon name="save" size={20} color={workspaceColor(t, "calendar")} />
-                    )}
-                  </Pressable>
-                );
-              })}
-            </Group>
+                        <CalendarDot color={calendar.color ?? fallbackEventColor} />
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <Text style={{ color: t.ink, fontSize: 16, fontWeight: "500" }}>
+                            {calendar.name}
+                          </Text>
+                          <Text style={{ color: t.secondary, fontSize: 14 }}>
+                            {calendarSourceLabel(calendar)}
+                            {calendar.isWritable ? "" : " · Read only"}
+                          </Text>
+                          <Text
+                            style={{
+                              color: freshness.attention ? t.warning : t.secondary,
+                              fontSize: 14,
+                            }}
+                          >
+                            {freshness.label}
+                          </Text>
+                        </View>
+                        {desired.includes(calendar.id) && (
+                          <Icon name="save" size={20} color={workspaceColor(t, "calendar")} />
+                        )}
+                      </Pressable>
+                    );
+                  })}
+                </Group>
+              )}
+            </>
           )}
         </ScrollView>
       </View>

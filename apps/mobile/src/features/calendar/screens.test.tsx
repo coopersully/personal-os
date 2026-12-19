@@ -689,3 +689,67 @@ it("retains an owner-bound preset calendar set after closing and reopening", asy
   expect(screen.getByRole("checkbox", { name: "Show Work, work@example.test" })).not.toBeChecked();
   expect(h.api.applyCalendarSelection).not.toHaveBeenCalled();
 });
+
+it.each(["success", "lost acknowledgment"])(
+  "keeps the picker mounted through %s despite Close and search attempts",
+  async (outcome) => {
+    const pending = Promise.withResolvers<Calendar[]>();
+    h.api.applyCalendarSelection.mockReturnValue(pending.promise);
+    mount(<CalendarRoute />);
+    await screen.findByText("2 of 3 calendars shown");
+    press("Choose calendars");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Show Work, work@example.test" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Apply calendar preview" })).not.toBeDisabled(),
+    );
+    press("Apply calendar preview");
+    expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
+    press("Close");
+    fireEvent.change(screen.getByLabelText("Search events"), { target: { value: "dentist" } });
+    expect(screen.getByRole("dialog")).toBeVisible();
+    expect(h.api.searchWorkspace).not.toHaveBeenCalled();
+    const confirmed = [work, personal, holidays].map((row) => ({
+      ...row,
+      isSelected: row.id !== "work",
+    }));
+    h.api.listCalendars.mockResolvedValue(confirmed);
+    await act(async () => {
+      if (outcome === "success") pending.resolve(confirmed);
+      else pending.reject(new Error("lost response"));
+    });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Close" })).not.toBeDisabled());
+    expect(client.getQueryData(["settings", "owner-a", 1, "calendar-sources"])).toEqual(confirmed);
+    if (outcome === "success")
+      expect(h.success).toHaveBeenCalledWith("Calendars applied", expect.anything());
+    else
+      expect(h.error).toHaveBeenCalledWith(
+        "Couldn’t confirm calendar selection.",
+        expect.anything(),
+      );
+    press("Close");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  },
+);
+it("shows search without settings beneath its overlay and opens the authorized event", async () => {
+  h.api.searchWorkspace.mockResolvedValue({
+    items: [
+      {
+        id: "dentist-1",
+        kind: "Event",
+        title: "Dentist visit",
+        preview: "London",
+        href: "/calendar?event=dentist-1",
+        state: null,
+      },
+    ],
+    nextOffset: null,
+  });
+  mount(<CalendarRoute />);
+  await screen.findByText("2 of 3 calendars shown");
+  press("Choose calendars");
+  fireEvent.change(screen.getByLabelText("Search events"), { target: { value: "dentist" } });
+  expect(screen.queryByRole("button", { name: "Apply calendar preview" })).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: /Dentist visit/ }));
+  expect(h.push).toHaveBeenCalledWith({ pathname: "/calendar-event", params: { id: "dentist-1" } });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});

@@ -30,6 +30,7 @@ export function useCalendarSetApply() {
   const [pending, setPending] = useState(false);
   return {
     pending,
+    isPending: () => busy.current,
     async reload() {
       if (busy.current || !owner) return null;
       const current = () => active.current && currentScope.current === scope;

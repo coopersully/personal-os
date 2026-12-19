@@ -37,6 +37,8 @@ export function QuickEntryPanel({
   const [offsets, setOffsets] = useState("");
   const [saved, setSaved] = useState<{ owner: string; template: SafeEventTemplate } | null>(null);
   const revision = useRef(0);
+  const savingRef = useRef(false);
+  const [saving, setSaving] = useState(false);
   useEffect(() => {
     let active = true;
     const requested = revision.current;
@@ -151,8 +153,9 @@ export function QuickEntryPanel({
         />
         <Action
           label="Save safe template"
-          disabled={locked || !owner}
+          disabled={locked || !owner || saving}
           onPress={() => {
+            if (savingRef.current) return;
             if (
               draft.reminderMinutes?.length &&
               calendars.find((calendar) => calendar.id === draft.calendarId)?.provider !== "local"
@@ -168,6 +171,8 @@ export function QuickEntryPanel({
               return;
             }
             revision.current += 1;
+            savingRef.current = true;
+            setSaving(true);
             const id = actionToast("Saving template…").loading();
             void writeTemplate(owner, candidate)
               .then(() => {
@@ -183,7 +188,11 @@ export function QuickEntryPanel({
                   id,
                   description: "Your draft is still here. Try again.",
                 }),
-              );
+              )
+              .finally(() => {
+                savingRef.current = false;
+                setSaving(false);
+              });
           }}
         />
         {!!template && (

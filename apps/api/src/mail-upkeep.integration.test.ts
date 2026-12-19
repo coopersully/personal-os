@@ -266,13 +266,28 @@ describe.sequential("Mail follow-up and correction", () => {
     expect(await inbox(thread.id)).toBe(false);
     expect(await visibleWait(thread.id)).toBe(true);
     expect(await visibleWait(thread.id, [secondId])).toBe(false);
+    const glance = async (ids = [accountId, secondId]) =>
+      (await service.glance(owner.userId, { accountIds: ids })).waitingOn.find(
+        (row) => row.threadId === thread.id,
+      );
+    expect(await glance()).toMatchObject({
+      accountId,
+      person: { address: participant },
+      since: at(2).toISOString(),
+    });
+    expect(await glance([secondId])).toBeUndefined();
     await service.screenSender(context(), { address: thread.from.address, decision: "blocked" });
     expect(await visibleWait(thread.id)).toBe(false);
     await service.screenSender(context(), { address: thread.from.address, decision: null });
     await service.snoozeThread(owner.userId, thread.id, at(30));
     expect(await visibleWait(thread.id)).toBe(false);
+    expect(await glance()).toBeUndefined();
     await service.unsnoozeThread(owner.userId, thread.id);
     expect(await visibleWait(thread.id, [accountId])).toBe(true);
+    expect(await glance([accountId])).toMatchObject({
+      person: { address: participant },
+      since: at(2).toISOString(),
+    });
     await client.db
       .update(mailThreads)
       .set({ remoteMailboxIds: ["SENT"] })
@@ -286,11 +301,34 @@ describe.sequential("Mail follow-up and correction", () => {
     await receive(thread.id, participant, 9, "Thanks!", "human");
     expect(await inbox(thread.id)).toBe(true);
     expect(await visibleWait(thread.id)).toBe(false);
+    expect(await glance()).toBeUndefined();
     expect(await waiting(thread.id)).toBe(false);
     expect(
       (await service.managed.getDecision(owner.userId, thread.id))?.expectedReplyAt,
     ).toBeNull();
     expect(await waiting(thread.id)).toBe(false);
+  });
+  it("withholds ambiguous wait attribution and keeps ordinary single-recipient waits", async () => {
+    const { thread, msg } = await fixture("owner@example.com");
+    const row = async () =>
+      (await service.glance(owner.userId)).waitingOn.find((item) => item.threadId === thread.id);
+    try {
+      await client.db
+        .update(mailMessages)
+        .set({ to: [addr("one@example.com"), addr("two@example.com")] })
+        .where(eq(mailMessages.id, msg.id));
+      expect(await row()).toMatchObject({ person: { name: null, address: "" } });
+      await client.db
+        .update(mailMessages)
+        .set({ to: [addr("one@example.com")] })
+        .where(eq(mailMessages.id, msg.id));
+      expect(await row()).toMatchObject({
+        person: { address: "one@example.com" },
+        since: start.toISOString(),
+      });
+    } finally {
+      await client.db.delete(mailThreads).where(eq(mailThreads.id, thread.id));
+    }
   });
   it("holds a late follow-up for Reply later and never redirects it to the latest bystander", async () => {
     const { thread, input } = await fixture();

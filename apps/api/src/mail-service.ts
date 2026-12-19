@@ -106,7 +106,7 @@ import {
 import { connectionHealthForAccount } from "./connector-sync-health.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError } from "./errors.js";
-import { managedWaitingSql } from "./mail-follow-up.js";
+import { managedWaitDetailsSql, managedWaitingSql } from "./mail-follow-up.js";
 import { createMailLearningService } from "./mail-learning-service.js";
 import { createManagedMailService, verifyManagedMailSend } from "./mail-managed-service.js";
 import { enqueueDurableMailRuleWork } from "./mail-rule-work.js";
@@ -799,16 +799,20 @@ export function createMailService({
     )`;
   }
 
+  function activeSnoozeSql(at: Date) {
+    return sql`exists (
+        select 1 from ${mailSnoozes}
+        where ${mailSnoozes.threadId} = ${mailThreads.id}
+          and ${mailSnoozes.until} > ${at}
+      )`;
+  }
+
   async function threadConditions(userId: string, input: MailListQuery) {
     // The filed view is always a view of the inbox.
     const query: MailListQuery =
       input.rules === "filed" ? { ...input, mailboxRole: "inbox" } : input;
     const conditions = [eq(mailThreads.userId, userId), isNull(mailThreads.deletedAt)];
-    const activeSnooze = sql`exists (
-        select 1 from ${mailSnoozes}
-        where ${mailSnoozes.threadId} = ${mailThreads.id}
-          and ${mailSnoozes.until} > ${now()}
-      )`;
+    const activeSnooze = activeSnoozeSql(now());
     conditions.push(query.snoozed ? activeSnooze : sql`not ${activeSnooze}`);
     if (query.accountIds?.length) conditions.push(inArray(mailThreads.accountId, query.accountIds));
     if (query.starred !== undefined) conditions.push(eq(mailThreads.starred, query.starred));
@@ -908,7 +912,7 @@ export function createMailService({
    * a sender who usually needs the person counts even when read, and one who usually doesn't (or a
    * domain the person accepted) never counts. Screened-out senders stay out of every view.
    */
-  async function ruleViews(userId: string, at: Date, accountIds?: string[]) {
+  async function ruleViews(userId: string, at: Date, accountIds?: string[], includeHeld = false) {
     const inbox = [
       ...(await threadConditions(userId, { accountIds, mailboxRole: "inbox" } as MailListQuery)),
       notBlockedSql(userId),
@@ -941,6 +945,7 @@ export function createMailService({
       ...(accountIds?.length ? [inArray(mailThreads.accountId, accountIds)] : []),
       ruleLiveSql(),
       notBlockedSql(userId),
+      ...(includeHeld ? [] : [sql`not ${activeSnoozeSql(at)}`]),
       managedWaitingSql(
         userId,
         at,
@@ -1160,17 +1165,17 @@ export function createMailService({
       if (query.accountIds && !covered.length)
         throw new AppError("not_found", "No connected Mail account matches that filter.");
       const rules = await ruleViews(userId, at, query.accountIds);
-      // The person's own latest message in the thread: who it went to and when.
-      const latestOwn = sql`(
-        select m.to_addresses->0 from mail_messages m
+      // Only an untracked wait derives its participant from the latest outgoing message.
+      const participant = sql`case when managed_wait.id is not null then managed_wait.person else (
+        select case when jsonb_array_length(m.to_addresses)=1 then m.to_addresses->0 end from mail_messages m
         where m.thread_id = mail_threads.id
         order by m.received_at desc, m.id desc limit 1
-      )`;
-      const latestAt = sql`(
+      ) end`;
+      const waitingSince = sql`coalesce(managed_wait.since,(
         select m.received_at from mail_messages m
         where m.thread_id = mail_threads.id
         order by m.received_at desc, m.id desc limit 1
-      )`;
+      ))`;
       const [needReply, waiting, needRows, waitRows, screening, handled, checkedAt] =
         await Promise.all([
           countThreads(rules.needReply),
@@ -1211,13 +1216,14 @@ export function createMailService({
             .select({
               accountId: mailThreads.accountId,
               id: mailThreads.id,
-              person: sql<MailAddress | null>`${latestOwn}`,
-              since: sql<Date | string>`${latestAt}`,
+              person: sql<MailAddress | null>`${participant}`,
+              since: sql<Date | string>`${waitingSince}`,
               subject: mailThreads.subject,
             })
             .from(mailThreads)
+            .leftJoinLateral(managedWaitDetailsSql(userId, at), sql`true`)
             .where(and(...rules.waiting))
-            .orderBy(sql`${latestAt} asc`, asc(mailThreads.id))
+            .orderBy(sql`${waitingSince} asc`, asc(mailThreads.id))
             .limit(MAIL_GLANCE_ROW_LIMIT),
           // Screening is one queue across accounts; a filtered glance keeps only matching cards.
           senderScreening(userId, query.accountIds),
@@ -3371,7 +3377,7 @@ export function createMailService({
       );
       if (search?.condition) conditions.push(search.condition);
       if (search?.reply) {
-        const views = await ruleViews(userId, now(), query.accountIds);
+        const views = await ruleViews(userId, now(), query.accountIds, query.snoozed);
         conditions.push(...(search.reply === "needed" ? views.needReply : views.waiting));
       }
       if (cursor?.beforeReceivedAt && cursor.beforeId) {

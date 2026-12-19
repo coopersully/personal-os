@@ -48,13 +48,12 @@ export function obligationAnsweredSql() {
 
 // A resurfaced decision clears draftId. Its obligation key still identifies
 // the original confirmed receipt, even if sync delivered unrelated messages.
-function waitAnsweredSql() {
-  const recipients = sql`(case when sent.id is not null then sent.to_addresses
+const waitRecipients = sql`(case when sent.id is not null then sent.to_addresses
     when lower(origin.from_address->>'address')=lower(account.email) then origin.to_addresses
     when jsonb_array_length(origin.reply_to_addresses)>0 then origin.reply_to_addresses
     else jsonb_build_array(origin.from_address) end)`;
-  return sql`exists (
-    select 1 from mail_messages origin
+const waitSince = sql`coalesce(sent.sent_at,origin.received_at)`;
+const waitSource = sql`from mail_messages origin
     join mail_threads conversation on conversation.id=origin.thread_id
     join calendar_accounts account on account.id=conversation.account_id and account.user_id=conversation.user_id and account.mail_enabled
     left join managed_mail_decisions decision on decision.thread_id=conversation.id
@@ -64,9 +63,9 @@ function waitAnsweredSql() {
       and (sent.id=decision.draft_id or (decision.draft_id is null and decision.card->>'obligationKey'='follow_up:'||sent.id::text))
       and exists(select 1 from managed_mail_send_receipts receipt where receipt.thread_id=conversation.id and receipt.draft_id=sent.id)
     where origin.id=anchor.id and conversation.deleted_at is null
-      and (sent.id is not null or (decision.draft_id is null and coalesce(decision.card->>'obligationKey','') !~ '^follow_up:[0-9a-f-]{36}$'))
-      and ${participantReplySql(sql`coalesce(sent.sent_at,origin.received_at)`, recipients)}
-  )`;
+      and (sent.id is not null or (decision.draft_id is null and coalesce(decision.card->>'obligationKey','') !~ '^follow_up:[0-9a-f-]{36}$'))`;
+function waitAnsweredSql() {
+  return sql`exists (select 1 ${waitSource} and ${participantReplySql(waitSince, waitRecipients)})`;
 }
 
 export function managedAnsweredSql() {
@@ -74,12 +73,31 @@ export function managedAnsweredSql() {
     and anchor.id::text=${managedMailDecisions.card}->>'sourceMessageId' and ${waitAnsweredSql()})`;
 }
 
-export function managedWaitingSql(userId: string, at: Date, plainRuleFallback?: SQL) {
-  const waiting = sql`exists (select 1 from managed_mail_lists l join managed_mail_links link on link.list_id=l.id
+function activeWaitAnchors(userId: string, at: Date) {
+  return sql`select anchor.id,anchor.received_at from managed_mail_lists l join managed_mail_links link on link.list_id=l.id
     join mail_messages anchor on anchor.id=link.message_id
     where l.user_id=${userId} and l.enabled and l.kind='waiting' and anchor.thread_id=${mailThreads.id}
       and (l.expires_at is null or l.expires_at>${at})
-      and (not l.agent_managed or not ${waitAnsweredSql()}))`;
+      and (not l.agent_managed or not ${waitAnsweredSql()})`;
+}
+
+// A later bystander message cannot change the participant or start time. If
+// several anchors or recipients remain, the glance retains the wait unnamed.
+export function managedWaitDetailsSql(userId: string, at: Date) {
+  return sql`(
+    select anchor.id, coalesce(evidence.since,anchor.received_at) as since,
+      case when count(*) over ()=1 and jsonb_array_length(evidence.recipients)=1
+        and not exists(select 1 from calendar_accounts own where own.user_id=${userId}
+          and lower(trim(own.email))=lower(trim(evidence.recipients->0->>'address')))
+        then evidence.recipients->0 end as person
+    from (${activeWaitAnchors(userId, at)}) anchor
+    left join lateral (select ${waitRecipients} as recipients,${waitSince} as since ${waitSource}) evidence on true
+    order by since, anchor.id limit 1
+  ) managed_wait`;
+}
+
+export function managedWaitingSql(userId: string, at: Date, plainRuleFallback?: SQL) {
+  const waiting = sql`exists (${activeWaitAnchors(userId, at)})`;
   if (!plainRuleFallback) return waiting;
   return sql`(${waiting} or (${plainRuleFallback}
     and not exists(select 1 from managed_mail_decisions d where d.user_id=${userId} and d.thread_id=${mailThreads.id}

@@ -237,7 +237,8 @@ export function ViewControls({
   return (
     <View style={{ gap: spacing.xs }}>
       <Text style={{ color: t.secondary }}>
-        Views search the current folder in the saved inboxes.
+        Views use the saved inboxes. Waiting in the unified Inbox includes sent and archived mail.
+        Choosing a folder limits results to that folder.
       </Text>
       {views.map((view) => {
         const usable = available(view.accountIds);

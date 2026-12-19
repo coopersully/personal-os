@@ -76,4 +76,27 @@ describe("Finance attention client", () => {
       body: JSON.stringify({ expectedTransactionUpdatedAt: "2026-12-02T00:00:00.000Z" }),
     });
   });
+  it("reads and sets owner-only person facts", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockImplementation(async () => Response.json({ facts: [], missing: [], inferred: [] }));
+    const api = createApiClient({ baseUrl: "https://example.test", token: "fixture", fetch });
+    const input = {
+      facts: [
+        {
+          fact: "commitments" as const,
+          expectedRevision: null,
+          amountCents: 10_000,
+          basis: "Rent.",
+        },
+      ],
+    };
+    await api.getFinancePersonFacts();
+    await api.setFinancePersonFacts(input);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      "https://example.test/v1/finances/person-facts",
+      "https://example.test/v1/finances/person-facts",
+    ]);
+    expect(fetch.mock.calls[1]?.[1]).toMatchObject({ method: "PUT", body: JSON.stringify(input) });
+  });
 });

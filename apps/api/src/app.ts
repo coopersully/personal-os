@@ -98,6 +98,7 @@ import { createFinanceOnboardingEvidenceLoader } from "./finance/onboarding-evid
 import { createFinanceOnboardingRepository } from "./finance/onboarding-repository.js";
 import { createFinanceOpeningPositionService } from "./finance/opening-position-service.js";
 import { createFinancePersonFactQuestions } from "./finance/person-fact-questions.js";
+import { createFinancePersonFactsService } from "./finance/person-facts-service.js";
 import { createFinancePositionService } from "./finance/position-service.js";
 import { createFinanceReviewBacklogService } from "./finance/review-backlog-service.js";
 import { createFinanceReviewBatchService } from "./finance/review-batch-service.js";
@@ -173,6 +174,7 @@ import { registerFinanceConversationUnreadRoutes } from "./routes/finance-conver
 import { registerFinanceGlanceRoutes } from "./routes/finance-glance.js";
 import { registerFinanceMaintenanceExecutionRoutes } from "./routes/finance-maintenance-execution.js";
 import { registerFinanceOnboardingRoutes } from "./routes/finance-onboarding.js";
+import { registerFinancePersonFactRoutes } from "./routes/finance-person-facts.js";
 import { registerFinanceSetupDraftRoutes } from "./routes/finance-setup-draft.js";
 import { registerFinanceSetupMailAccountRoutes } from "./routes/finance-setup-mail-accounts.js";
 import { registerFinanceStatedDecisionRoutes } from "./routes/finance-stated-decisions.js";
@@ -864,6 +866,12 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     }),
   });
   const financePosition = createFinancePositionService({ db: dependencies.db, now });
+  const financePersonFactQuestions = createFinancePersonFactQuestions({ db: dependencies.db, now });
+  const financePersonFacts = createFinancePersonFactsService({
+    db: dependencies.db,
+    now,
+    questions: financePersonFactQuestions,
+  });
   const financeChallenges = createFinanceChallengeService({
     actions: financeActions,
     db: dependencies.db,
@@ -883,7 +891,8 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     maintenance,
     now,
     periodReviews: financePeriodReviews,
-    personFactQuestions: createFinancePersonFactQuestions({ db: dependencies.db, now }),
+    personFactQuestions: financePersonFactQuestions,
+    personFacts: financePersonFacts,
     position: financePosition,
     status: financeStatus,
     forecasts: createFinanceForecastScoringService({ db: dependencies.db, finances }),
@@ -2010,6 +2019,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     now,
     getFinanceStatus: (userId, scope) => financeStatus.getFinanceStatus(userId, scope),
   });
+  registerFinancePersonFactRoutes({ app, service: financePersonFacts });
   registerFinanceStatedDecisionRoutes({
     app,
     service: createFinanceStatedDecisionService({ db: dependencies.db, now }),

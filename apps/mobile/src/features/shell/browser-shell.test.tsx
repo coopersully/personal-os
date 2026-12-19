@@ -35,7 +35,6 @@ const h = vi.hoisted(() => ({
     error: vi.fn(),
     dismiss: vi.fn(),
   },
-  noticeError: vi.fn(),
   financeBadge: undefined as { value: string; label: string } | undefined,
   mailHosts: undefined as { schedules: { state: string }[] } | undefined,
 }));
@@ -58,17 +57,6 @@ vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
 vi.mock("../auth/storage", () => ({ sessionStorage: vi.fn() }));
 vi.mock("../auth/query-lifecycle", () => ({ bindForegroundRefresh: () => () => {} }));
-vi.mock("../../components/action-toast", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../components/action-toast")>();
-  return {
-    ...actual,
-    // The shell's own entry notice is observed directly; session screens reach the Sonner mock.
-    actionToast: (title: string) =>
-      title === "Open link"
-        ? { error: (description: string) => h.noticeError(title, description) }
-        : actual.actionToast(title),
-  };
-});
 vi.mock("../../components/app-toaster", () => ({ AppToaster: () => <p>toaster</p> }));
 vi.mock("../../components/icons", () => ({
   Icon: ({ name, filled }: { name: string; filled?: boolean }) => (
@@ -558,11 +546,13 @@ it("replaces a legacy entry link and shows its recovery notice once the account 
   expect(h.replace).toHaveBeenCalledWith("/tasks");
   await screen.findByText("routed screen");
   // The routed screen can commit before the account's notice effect runs.
-  const expectOneNotice = () =>
-    expect(h.noticeError).toHaveBeenCalledExactlyOnceWith(
-      "Open link",
-      "This link can’t be opened.",
-    );
+  const expectOneNotice = () => {
+    expect(h.toast.error).toHaveBeenCalledExactlyOnceWith("Open link", {
+      description: "This link can’t be opened.",
+    });
+    expect(document.body).not.toHaveTextContent("Open link");
+    expect(document.body).not.toHaveTextContent("This link can’t be opened.");
+  };
   await waitFor(expectOneNotice);
 
   h.path = "/mail";

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { resolve } from "node:path";
+import { createApiClient } from "@personal-os/api-client";
 import {
   attentionItems,
   calendarAccounts,
@@ -19,12 +20,14 @@ import {
 import { upsertManagedMailDecisionSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq, sql } from "drizzle-orm";
+import { Hono } from "hono";
 import type { ConnectedMailGateway } from "./connector-service.js";
 import { assessMail } from "./mail-assessment.js";
 import { MAIL_PLAYBOOK } from "./mail-playbook.js";
 import { createMailService } from "./mail-service.js";
 import { createMailStewardshipService } from "./mail-stewardship-service.js";
-import type { Principal } from "./types.js";
+import { registerMailRoutes } from "./routes/mail.js";
+import type { AppEnv, Principal } from "./types.js";
 
 function required<T>(value: T | undefined): T {
   if (value === undefined) throw new Error("Expected the Mail fixture to exist.");
@@ -195,6 +198,32 @@ describe.sequential("Mail follow-up and correction", () => {
       await service.listThreads(owner.userId, { mailboxRole: "inbox", limit: 100, rules: "sorted" })
     ).some((item) => item.id === threadId);
   }
+  // Exercise the same private, body-free search request as Expo's sorted unified Inbox.
+  async function visibleWait(threadId: string, accountIds = [accountId, secondId]) {
+    const app = new Hono<AppEnv>();
+    app.use("*", async (c, next) => {
+      c.set("principal", owner);
+      await next();
+    });
+    registerMailRoutes({ app, mail: service, mutationContext: context });
+    const api = createApiClient({
+      baseUrl: "https://example.test",
+      fetch: async (input, init) => {
+        const request = new Request(input, init);
+        expect(request.method).toBe("POST");
+        expect(request.url).toBe("https://example.test/v1/mail/thread-summaries");
+        return app.request(request);
+      },
+    });
+    const page = await api.listMailThreadSummaries({
+      accountIds,
+      query: "reply:waiting",
+      mailboxRole: "inbox",
+      rules: "sorted",
+      limit: 50,
+    });
+    return page.some((row) => row.id === threadId);
+  }
   afterEach(() => {
     current = start;
     expect(gateway.send).not.toHaveBeenCalled();
@@ -235,9 +264,28 @@ describe.sequential("Mail follow-up and correction", () => {
     current = at(12);
     expect(await waiting(thread.id)).toBe(true);
     expect(await inbox(thread.id)).toBe(false);
+    expect(await visibleWait(thread.id)).toBe(true);
+    expect(await visibleWait(thread.id, [secondId])).toBe(false);
+    await service.screenSender(context(), { address: thread.from.address, decision: "blocked" });
+    expect(await visibleWait(thread.id)).toBe(false);
+    await service.screenSender(context(), { address: thread.from.address, decision: null });
+    await service.snoozeThread(owner.userId, thread.id, at(30));
+    expect(await visibleWait(thread.id)).toBe(false);
+    await service.unsnoozeThread(owner.userId, thread.id);
+    expect(await visibleWait(thread.id, [accountId])).toBe(true);
+    await client.db
+      .update(mailThreads)
+      .set({ remoteMailboxIds: ["SENT"] })
+      .where(eq(mailThreads.id, thread.id));
+    expect(await visibleWait(thread.id)).toBe(true);
+    await client.db
+      .update(mailThreads)
+      .set({ remoteMailboxIds: ["inbox"] })
+      .where(eq(mailThreads.id, thread.id));
     await receive(thread.id, "REPLY@example.com", 9, "Thanks!", "human");
     await receive(thread.id, participant, 9, "Thanks!", "human");
     expect(await inbox(thread.id)).toBe(true);
+    expect(await visibleWait(thread.id)).toBe(false);
     expect(await waiting(thread.id)).toBe(false);
     expect(
       (await service.managed.getDecision(owner.userId, thread.id))?.expectedReplyAt,
@@ -321,8 +369,10 @@ describe.sequential("Mail follow-up and correction", () => {
     await service.managed.link(owner, list.id, second.msg.id);
     await receive(second.thread.id, second.thread.from.address, 3);
     expect(await waiting(second.thread.id)).toBe(true);
+    expect(await visibleWait(second.thread.id)).toBe(true);
     await service.managed.updateList(owner, list.id, { enabled: false });
     expect(await inbox(second.thread.id)).toBe(true);
+    expect(await visibleWait(second.thread.id)).toBe(false);
     expect(await inbox(thread.id)).toBe(true);
     expect(
       (await service.managed.state(owner.userId)).lists

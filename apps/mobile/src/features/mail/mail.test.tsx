@@ -497,6 +497,41 @@ it("saves and corrects a named Mail view with both stable accounts, intent and r
   expect(h.saveView).toHaveBeenCalledTimes(3);
 });
 
+it("opens reply:waiting through a saved two-inbox view in the sorted Inbox", async () => {
+  h.accounts.mockResolvedValue({ accounts: sources });
+  h.views.mockResolvedValue({
+    revision: 1,
+    views: [{ ...savedView, name: "Replies", query: "reply:waiting" }],
+  });
+  h.summaries.mockImplementation(async ({ query }) =>
+    query === "reply:waiting"
+      ? [summary("waiting", { accountId: inboxIds[0], subject: "Waiting on an answer" })]
+      : [],
+  );
+  const renderInbox = () =>
+    wrap(
+      <InboxControls.Provider
+        value={{ title: "All inboxes", heading: "All inboxes", accountIds: undefined }}
+      >
+        <InboxRoute />
+      </InboxControls.Provider>,
+    );
+  const view = render(renderInbox());
+  fireEvent.click(await screen.findByRole("button", { name: "Search filters" }));
+  clickButton("Saved views");
+  fireEvent.click(await screen.findByRole("button", { name: "Open Replies" }));
+  h.params = { mailSearch: expectPrivateSearch("reply:waiting") };
+  view.rerender(renderInbox());
+  expect(await screen.findByText("Waiting on an answer")).toBeVisible();
+  expect(h.summaries).toHaveBeenLastCalledWith({
+    mailboxRole: "inbox",
+    rules: "sorted",
+    query: "reply:waiting",
+    accountIds: inboxIds,
+    limit: MAIL_PAGE_SIZE,
+  });
+});
+
 it("restores a private saved Mail view across pages, pins both inboxes and stops on revoked access", async () => {
   h.accounts.mockResolvedValue({ accounts: sources });
   h.views.mockResolvedValue({ revision: 3, views: [savedView] });

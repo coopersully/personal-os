@@ -941,9 +941,13 @@ export function createMailService({
       ...(accountIds?.length ? [inArray(mailThreads.accountId, accountIds)] : []),
       ruleLiveSql(),
       notBlockedSql(userId),
-      ruleAwaitingSql(
-        new Date(at.getTime() - MAIL_RULE_WAITING_WINDOW_DAYS * 86_400_000),
-        new Date(at.getTime() + 1),
+      managedWaitingSql(
+        userId,
+        at,
+        ruleAwaitingSql(
+          new Date(at.getTime() - MAIL_RULE_WAITING_WINDOW_DAYS * 86_400_000),
+          new Date(at.getTime() + 1),
+        ),
       ),
     ];
     return { filed, inbox, needReply, waiting };
@@ -3351,8 +3355,20 @@ export function createMailService({
       query: MailListQuery,
       cursor?: MailSummaryCursor,
     ): Promise<MailThread[]> {
-      const conditions = await threadConditions(userId, query);
       const search = query.query ? mailSearchSql(userId, query.query, query.accountIds) : undefined;
+      // The unified Inbox's Waiting search follows the same live conversations as
+      // its status line, including Sent and archived mail. Explicit folders still
+      // narrow the search. The normal Inbox continues to suppress managed waits.
+      const allWaiting =
+        search?.reply === "waiting" &&
+        query.mailboxRole === "inbox" &&
+        query.rules === "sorted" &&
+        !query.mailboxId &&
+        !query.listId;
+      const conditions = await threadConditions(
+        userId,
+        allWaiting ? { ...query, mailboxRole: undefined } : query,
+      );
       if (search?.condition) conditions.push(search.condition);
       if (search?.reply) {
         const views = await ruleViews(userId, now(), query.accountIds);

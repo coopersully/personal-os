@@ -1053,6 +1053,17 @@ describe.sequential("mail service", () => {
         invoiceThreads.map((item, index) => ({
           threadId: item.id,
           remoteMessageId: `journey-invoice-${index}`,
+          messageId: `<invoice-${index}@billing.example.test>`,
+          references: [`<original-${index}@billing.example.test>`],
+          replyTo: [{ address: `accounts-${index}@billing.example.test`, name: "Accounts" }],
+          to: [
+            {
+              address: index === 0 ? "enabled@example.com" : (accountB.email ?? "missing"),
+              name: null,
+            },
+          ],
+          cc: [{ address: `copy-${index}@billing.example.test`, name: null }],
+          providerRevision: `provider-${index}-revision-1`,
           from: { address: "billing@example.test", name: "Billing" },
           bodyText: "Journey invoice",
           receivedAt: new Date("2026-04-01T00:00:00Z"),
@@ -1111,6 +1122,53 @@ describe.sequential("mail service", () => {
         threadId: selected.threadId,
         messageId: selected.id,
         bytes: Buffer.from(downloaded.data, "base64"),
+        readParent: async () => {
+          const [message] = await database.db
+            .select()
+            .from(mailMessages)
+            .where(eq(mailMessages.id, selected.id));
+          const [parent] = await database.db
+            .select()
+            .from(mailThreads)
+            .where(eq(mailThreads.id, selected.threadId));
+          if (!message?.messageId || !message.providerRevision || !parent)
+            throw new Error("Missing stored parent evidence");
+          const [account] = await database.db
+            .select()
+            .from(calendarAccounts)
+            .where(eq(calendarAccounts.id, parent.accountId));
+          if (!account?.email) throw new Error("Missing scoped account");
+          return {
+            accountId: account.id,
+            address: account.email,
+            remoteThreadId: parent.remoteThreadId,
+            rfcMessageId: message.messageId,
+            references: message.references,
+            providerRevision: message.providerRevision,
+            from: message.from.address,
+            to: message.to.map((item) => item.address),
+            cc: message.cc.map((item) => item.address),
+            replyTo: message.replyTo.map((item) => item.address),
+            sendingSupported:
+              account.mailEnabled &&
+              (await gateway.sendCapability(userId, account.id)) === "available",
+          };
+        },
+        changeParent: async (kind) => {
+          await database.db
+            .update(mailThreads)
+            .set({ accountId: kind === "account" ? enabledAccountId : accountB.id })
+            .where(eq(mailThreads.id, selected.threadId));
+          await database.db
+            .update(mailMessages)
+            .set({
+              messageId:
+                kind === "rfc"
+                  ? "<changed@billing.example.test>"
+                  : "<invoice-1@billing.example.test>",
+            })
+            .where(eq(mailMessages.id, selected.id));
+        },
       });
       expect(gateway.send).not.toHaveBeenCalled();
     } finally {

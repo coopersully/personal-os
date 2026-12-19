@@ -19,6 +19,19 @@ import {
   type ReplyEnvelopeInput,
 } from "./reply-envelope.js";
 
+export type InvoiceParentEvidence = {
+  accountId: string;
+  address: string;
+  remoteThreadId: string;
+  rfcMessageId: string;
+  references: string[];
+  providerRevision: string;
+  from: string;
+  to: string[];
+  cc: string[];
+  replyTo: string[];
+  sendingSupported: boolean;
+};
 /** Disposable fixture ports, not installed application storage or verified provider authority. */
 export async function invoiceDeliveryJourney(
   pool: Pool,
@@ -29,6 +42,8 @@ export async function invoiceDeliveryJourney(
     threadId: string;
     messageId: string;
     bytes: Buffer;
+    readParent(): Promise<InvoiceParentEvidence>;
+    changeParent(kind: "account" | "rfc" | "restore"): Promise<void>;
   },
 ) {
   const a = await pool.connect(),
@@ -53,20 +68,24 @@ export async function invoiceDeliveryJourney(
       contentType: "application/pdf",
       uploadComplete: true,
     });
+    const parentEvidence = await selected.readParent();
+    const parentRevision = (value: InvoiceParentEvidence) =>
+      digest(Buffer.from(JSON.stringify(value)));
     const current: ReplyEnvelopeInput = {
       id: randomUUID(),
       mode: "reply",
-      expectedParentRevision: "p1",
+      expectedParentRevision: parentRevision(parentEvidence),
       parent: {
         ownerId: selected.ownerId,
         accountId: selected.accountId,
         messageId: selected.messageId,
         threadId: selected.threadId,
-        revision: "p1",
-        from: "billing@example.test",
-        to: [selected.address],
-        cc: [],
-        replyTo: { state: "absent", addresses: [] },
+        revision: parentRevision(parentEvidence),
+        from: parentEvidence.from,
+        to: parentEvidence.to,
+        cc: parentEvidence.cc,
+        // Stored Reply-To is used only as explicitly simulated trusted scoped evidence.
+        replyTo: { state: "verified", addresses: parentEvidence.replyTo },
       },
       own: {
         ownerId: selected.ownerId,
@@ -82,7 +101,7 @@ export async function invoiceDeliveryJourney(
         aliasRevision: "alias1",
         address: selected.address,
         authorityRevision: "grant1",
-        sendingSupported: true,
+        sendingSupported: parentEvidence.sendingSupported,
       },
       draft: {
         ownerId: selected.ownerId,
@@ -100,7 +119,7 @@ export async function invoiceDeliveryJourney(
         bodyHtml: null,
         files: [descriptor(selected.bytes, "original")],
       },
-      edited: { to: ["billing@example.test"], cc: [], bcc: ["private@example.test"] },
+      edited: { to: parentEvidence.replyTo, cc: parentEvidence.cc, bcc: ["private@example.test"] },
       now,
       timing: {
         kind: "scheduled",
@@ -126,6 +145,14 @@ export async function invoiceDeliveryJourney(
           )
         ).rows[0];
         const fresh = row ? { ...row.current, now } : null;
+        if (fresh && kind === "approval") {
+          const evidence = await selected.readParent();
+          fresh.parent = {
+            ...fresh.parent,
+            accountId: evidence.accountId,
+            revision: parentRevision(evidence),
+          };
+        }
         const next = operation(row?.record ?? null, fresh);
         if (next.record)
           await client.query(`UPDATE ${table} SET record=$3 WHERE kind=$1 AND id=$2`, [
@@ -204,6 +231,12 @@ export async function invoiceDeliveryJourney(
         claimId,
         principal: { kind: "human_session", ownerId: selected.ownerId, sessionId: "human" },
       });
+    for (const drift of ["account", "rfc"] as const) {
+      const pending = await issue();
+      await selected.changeParent(drift);
+      expect(await approve(pending)).toEqual({ state: "held", reason: "stale_review" });
+      await selected.changeParent("restore");
+    }
     const stale = await issue();
     const corrected = Buffer.concat([selected.bytes, Buffer.from("\ncorrected")]);
     current.draft = {
@@ -269,8 +302,11 @@ export async function invoiceDeliveryJourney(
       {
         from: envelope.identity.address,
         to: envelope.to.map((address) => ({ address, name: null })),
-        cc: [],
+        cc: envelope.cc.map((address) => ({ address, name: null })),
         bcc: envelope.bcc.map((address) => ({ address, name: null })),
+        threadId: parentEvidence.remoteThreadId,
+        inReplyTo: parentEvidence.rfcMessageId,
+        references: [...parentEvidence.references, parentEvidence.rfcMessageId],
         subject: envelope.subject,
         body: envelope.bodyText,
         files: [...envelope.files],
@@ -279,11 +315,17 @@ export async function invoiceDeliveryJourney(
     );
     expect(mime.raw.toString()).toContain(corrected.toString("base64"));
     expect(mime.raw.toString()).toContain("application/pdf");
+    expect(mime.raw.toString()).toContain(`In-Reply-To: ${parentEvidence.rfcMessageId}`);
+    expect(mime.raw.toString()).toContain(parentEvidence.references[0] ?? "missing-reference");
     expect(mime.raw.toString()).toContain("invoice.pdf");
     expect(mime.raw.toString()).not.toMatch(/^bcc:/im);
     expect(mime.raw.toString()).not.toContain("private@example.test");
     expect(mime.envelope.from).toBe(selected.address);
-    expect(mime.envelope.to).toEqual(["billing@example.test", "private@example.test"]);
+    expect(mime.envelope.to).toEqual([
+      ...parentEvidence.replyTo,
+      ...parentEvidence.cc,
+      "private@example.test",
+    ]);
     expect(envelope.accountId).toBe(selected.accountId);
     expect(envelope.parent?.messageId).toBe(selected.messageId);
     expect(

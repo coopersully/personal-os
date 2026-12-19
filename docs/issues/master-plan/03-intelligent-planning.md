@@ -159,7 +159,7 @@ bounded editor correction does not complete the P6 outcome boxes above.
   The runtime and test files were verified unchanged from that commit; only this evidence record
   changed during verification. This supersedes reliance on the historical/integrated receipts for
   the isolated correction. Real device and full acceptance limits below still apply.
-- Remaining: quick-entry parsing, templates, second-zone rails, display-zone switching
+- Remaining for the earlier DST correction: second-zone rails, global display-zone switching
   and live verification of zone and hidden calendar changes. The editor
   cannot move existing events to another calendar and does not repair bad/missing provider-zone
   provenance, unsupported recurrence rules or provider exceptions. Provider recurrence expansion,
@@ -198,6 +198,52 @@ bounded editor correction does not complete the P6 outcome boxes above.
   and test files remain byte-identical here. Runs used `nice -n 19`, `--maxWorkers=1`,
   `--testTimeout=60000` and `--hookTimeout=180000`. No complete type/build/runtime verification
   or live provider acceptance is claimed. Wider P1/P6 outcomes remain open.
+
+### P6 delivery evidence · Editable quick entry and device templates
+
+Clean A follow-up branch is based on `de9d8a892`. It replays the standalone P6 delivery
+`d4717df1`, versioned selection API `4601d0b4a` plus `c60097e09`, picker/search `244f35445`
+and local fields `043362ac` without unrelated branch ancestry. Runtime and focused-test blobs
+match combined checkpoint `2736875f5`; no new integrated test run is claimed. Earlier focused
+receipts are reused below. Full frozen-candidate and device verification remain open.
+
+**Status: partial. Owner: Calendar mobile editor.** New-event phone forms accept a bounded
+weekday/time-range grammar, optional place, London/New York/Tokyo names and explicit valid IANA
+paths. A recognized place/clock ambiguity requires Place, Clock or Both before applying a preview.
+The selected calendar-day context is retained. Preview updates editable fields only; saving remains
+an explicit action using the existing DST validation and advisory occupancy controls.
+
+- Compare clocks shows both complete local dates/times and elapsed duration in the editor, without
+  rewriting instants or all-day dates. This is not a second time rail or a global display switch.
+- One reusable safe template per account is stored on this device using the existing Expo secure
+  storage/browser preference pattern: opaque destination ID, duration and numeric reminder offsets
+  only. No title, location, notes, guest, invitation or meeting credential is copied. Reminders are
+  available only for local calendars because connected providers do not write them faithfully.
+  Reads cannot supersede a newer save; invalid offsets and failed storage leave the draft intact.
+- Applying a template uses the selected source-zone instant, including the second repeated hour.
+  Invalid/all-day drafts cannot announce application. A destination losing write permission leaves
+  the same form and draft mounted for correction; no automatic event or provider write occurs.
+- Evidence: **88 tests in four focused suites** passed in 7.51 seconds at `e657255a` using
+  `nice -n 19`, `--maxWorkers=1`, `--testTimeout=60000`, `--hookTimeout=180000` (quick-entry,
+  safe-template-store, event-screens and event-draft). Mounted tests cover the requested London
+  phrase, editable preview, safe reuse after remount, invalid offsets, destination loss and stale
+  read/save races; pure tests cover owner isolation, storage failure, selected-date context and DST.
+- Save follow-through: per-owner writes are serialized across editor instances, reads wait for
+  pending writes and repeated save commands are disabled immediately. A slower earlier write
+  cannot replace a newer template. Store/editor focused recheck passed **51 tests in two suites**
+  in 5.91 seconds at `48f5bada` with the same worker/priority limits; earlier four-suite receipt
+  remains the broader parser/editor evidence.
+- Independent follow-through: weekday resolution checks candidate instants before advancing a
+  week, preserving a future second occurrence on the current DST Sunday. Applied template offsets
+  synchronize with the editable field and can be cleared after switching to a connected calendar.
+  Unwritable destinations cannot replace the previous template. Unpreviewed text/offset edits
+  activate discard protection without enabling event Save. Four focused P6 suites passed
+  **92 tests** in 6.75 seconds at `52bdb446` with the same priority/worker limits; this branch's
+  P6 runtime/test files are identical to those exercised on the local P2 descendant.
+- Remaining: broad natural-language/overnight parsing, on-grid preview, arbitrary zone search,
+  second-zone rails, cross-device/server templates, recurrence/provider reminder support and real
+  native storage/device/assistive-technology verification. Full frozen-candidate verification and
+  independent final acceptance remain pending; wider P6 checkboxes stay open.
 
 ## P7 · Negotiate and attend
 

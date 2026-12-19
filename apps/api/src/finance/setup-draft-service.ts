@@ -453,7 +453,8 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
           // Refresh can retain a differently keyed inferred alias while the canonical key
           // stays withdrawn. A weak display name never transfers ownership to that alias,
           // but compatible retained peers must prevent resurrecting a second active bill.
-          const withdrawn = existing.filter(
+          // Key occupancy survives stale amounts/dates; compatibility belongs to the live alias.
+          const withdrawn = known.filter(
             (row) =>
               row.status === "cancelled" &&
               row.source === "inferred" &&

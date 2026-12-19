@@ -168,19 +168,19 @@ export function QuickEntryPanel({
           onPress={() => {
             if (savingRef.current) return;
             if (
+              !calendars.some((calendar) => calendar.id === draft.calendarId && calendar.isWritable)
+            ) {
+              actionToast("Template calendar is unavailable.").error(
+                "Your previous template and draft are still here.",
+              );
+              return;
+            }
+            if (
               draft.reminderMinutes?.length &&
               calendars.find((calendar) => calendar.id === draft.calendarId)?.provider !== "local"
             ) {
               actionToast("Reminders aren’t supported here.").error(
                 "Choose a local calendar. Your draft is still here.",
-              );
-              return;
-            }
-            if (
-              !calendars.some((calendar) => calendar.id === draft.calendarId && calendar.isWritable)
-            ) {
-              actionToast("Template calendar is unavailable.").error(
-                "Your previous template and draft are still here.",
               );
               return;
             }

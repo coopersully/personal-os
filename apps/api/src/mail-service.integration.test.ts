@@ -27,6 +27,7 @@ import { eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { type ConnectedMailGateway, MailProviderRejectedError } from "./connector-service.js";
 import { errorResponse } from "./errors.js";
+import { invoiceDeliveryJourney } from "./mail/invoice-journey.test-support.js";
 import { durableMailRuleActionFingerprint } from "./mail-rule-work.js";
 import { createMailService } from "./mail-service.js";
 import { projectReconnect } from "./review-projections/helpers.js";
@@ -1010,6 +1011,122 @@ describe.sequential("mail service", () => {
         .update(mailThreads)
         .set({ receivedAt: new Date(original.receivedAt) })
         .where(eq(mailThreads.id, secondThreadId));
+    }
+  });
+
+  it("combines two scoped invoices with corrected-file approval, cancellation, rescheduling and exact MIME", async () => {
+    const [accountB] = await database.db
+      .insert(calendarAccounts)
+      .values({
+        userId,
+        email: "invoice-b@example.com",
+        label: "Invoice B",
+        mailEnabled: true,
+        provider: "google",
+        providerAccountId: crypto.randomUUID(),
+      })
+      .returning();
+    if (!accountB?.email) throw new Error("Missing account B email");
+    const [original] = await database.db
+      .select()
+      .from(mailThreads)
+      .where(eq(mailThreads.id, threadId));
+    if (!original) throw new Error("Missing original thread");
+    const { id: _id, ...thread } = original;
+    const invoiceThreads = await database.db
+      .insert(mailThreads)
+      .values([
+        { ...thread, remoteThreadId: crypto.randomUUID(), subject: "Journey invoice A" },
+        {
+          ...thread,
+          accountId: accountB.id,
+          remoteThreadId: crypto.randomUUID(),
+          subject: "Journey invoice B",
+        },
+      ])
+      .returning();
+    const bytesA = Buffer.from("%PDF invoice A"),
+      bytesB = Buffer.from("%PDF invoice B");
+    const messages = await database.db
+      .insert(mailMessages)
+      .values(
+        invoiceThreads.map((item, index) => ({
+          threadId: item.id,
+          remoteMessageId: `journey-invoice-${index}`,
+          from: { address: "billing@example.test", name: "Billing" },
+          bodyText: "Journey invoice",
+          receivedAt: new Date("2026-04-01T00:00:00Z"),
+          attachments: [
+            {
+              id: "invoice-file",
+              filename: "invoice.pdf",
+              size: index === 0 ? bytesA.length : bytesB.length,
+              contentType: "application/pdf",
+            },
+          ],
+        })),
+      )
+      .returning();
+    try {
+      gateway.send.mockClear();
+      gateway.downloadAttachment.mockClear();
+      let matchedThreadB: string | undefined;
+      for (const [index, accountId] of [enabledAccountId, accountB.id].entries()) {
+        const found = await service.listThreads(userId, {
+          accountIds: [accountId],
+          query: "Journey filename:invoice.pdf",
+          limit: 10,
+        });
+        expect(found).toHaveLength(1);
+        expect(found[0]?.id).toBe(invoiceThreads[index]?.id);
+        if (index === 1) matchedThreadB = found[0]?.id;
+      }
+      if (!matchedThreadB) throw new Error("Missing matched account B thread");
+      const selected = (await service.listMessages(userId, matchedThreadB)).find((message) =>
+        message.attachments.some((file) => file.id === "invoice-file"),
+      );
+      if (!selected) throw new Error("Missing selected invoice B");
+      expect(selected.id).toBe(messages.find((message) => message.threadId === matchedThreadB)?.id);
+      expect(
+        (await service.listMessages(userId, selected.threadId)).some(
+          (message) => message.id === selected.id,
+        ),
+      ).toBe(true);
+      await expect(
+        service.downloadAttachment(crypto.randomUUID(), selected.id, "invoice-file"),
+      ).rejects.toMatchObject({ code: "not_found" });
+      expect(gateway.downloadAttachment).not.toHaveBeenCalled();
+      gateway.downloadAttachment.mockResolvedValueOnce(bytesB);
+      const downloaded = await service.downloadAttachment(userId, selected.id, "invoice-file");
+      expect(gateway.downloadAttachment.mock.calls[0]?.slice(0, 3)).toEqual([
+        userId,
+        accountB.id,
+        "journey-invoice-1",
+      ]);
+      expect(Buffer.from(downloaded.data, "base64")).not.toEqual(bytesA);
+      await invoiceDeliveryJourney(database.pool, {
+        ownerId: userId,
+        accountId: accountB.id,
+        address: accountB.email,
+        threadId: selected.threadId,
+        messageId: selected.id,
+        bytes: Buffer.from(downloaded.data, "base64"),
+      });
+      expect(gateway.send).not.toHaveBeenCalled();
+    } finally {
+      await database.db.delete(mailMessages).where(
+        inArray(
+          mailMessages.id,
+          messages.map((item) => item.id),
+        ),
+      );
+      await database.db.delete(mailThreads).where(
+        inArray(
+          mailThreads.id,
+          invoiceThreads.map((item) => item.id),
+        ),
+      );
+      await database.db.delete(calendarAccounts).where(eq(calendarAccounts.id, accountB.id));
     }
   });
 

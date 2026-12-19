@@ -29,6 +29,8 @@ volume kept) and Texting was disconnected. This effort makes a repeat impossible
 - [ ] Confirm the cause from production data once the Mac Mini is reachable:
   `native_push_events` and `native_push_deliveries` by source type per hour, and `text_messages`
   outbound counts for Dec 18.
+- [ ] Keep push budget history in a person-level ledger, so logging out and enrolling again within
+  the same hour does not reopen the window (deliveries cascade with the device today).
 - [ ] Bring production back only after this merges and Cooper agrees.
 
 ## Evidence

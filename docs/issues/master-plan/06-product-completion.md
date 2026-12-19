@@ -102,6 +102,11 @@ stub provider enabled, enrollment created no texting consent. Invalid grants lef
 verification state unchanged. After downgrade, the old session and bearer lost access to
 Calendar and Finance person facts.
 
+At `d536128fb`, the focused web Settings test covered complete grant summaries for hosts,
+active tokens and expired tokens. In a 320 px Chromium fixture with the Vite stylesheet, the
+two-line limit hid the final permission in all three rows. After wrapping, each final permission
+and revoke control fit. This check covered the component only.
+
 Keep restricted invitations disabled. I1 must recheck
 [account grants and revision](../../../apps/api/src/account-entitlements.ts) at dispatch.
 Browser, device, background delivery, MCP and export acceptance remain open.

@@ -29,7 +29,9 @@ export function decodeTemplate(raw: string | null): SafeEventTemplate | null {
     reminderMinutes: [...record.reminderMinutes],
   };
 }
+const writes = new Map<string, Promise<void>>();
 export async function readTemplate(owner: string) {
+  await writes.get(owner)?.catch(() => undefined);
   return decodeTemplate(await storage.read(key(owner)));
 }
 export async function writeTemplate(owner: string, template: SafeEventTemplate) {
@@ -41,5 +43,14 @@ export async function writeTemplate(owner: string, template: SafeEventTemplate) 
     }),
   );
   if (!safe) throw new Error("Invalid template");
-  await storage.write(key(owner), JSON.stringify(safe));
+  const prior = writes.get(owner) ?? Promise.resolve();
+  const current = prior
+    .catch(() => undefined)
+    .then(() => storage.write(key(owner), JSON.stringify(safe)));
+  writes.set(owner, current);
+  try {
+    await current;
+  } finally {
+    if (writes.get(owner) === current) writes.delete(owner);
+  }
 }

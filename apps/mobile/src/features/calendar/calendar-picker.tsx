@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { actionToast } from "../../components/action-toast";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import {
   Action,
   Field,
@@ -41,12 +41,12 @@ function CalendarPickerSession({ onClose }: { onClose: () => void }) {
   const saveLock = useRef(false);
   const generation = useRef(0);
   const mounted = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
       mounted.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   useEffect(() => {
     if (!edited && calendars.data) {
       setBaseline(calendars.data);
@@ -156,10 +156,17 @@ function CalendarPickerSession({ onClose }: { onClose: () => void }) {
                   const id = actionToast("Saving calendar set…").loading();
                   void writeCalendarSets(owner, next)
                     .then(() => {
+                      if (!mounted.current) {
+                        dismissToast(id);
+                        return;
+                      }
                       setSets(next);
                       actionToast("Calendar set saved").success({ id });
                     })
-                    .catch(() => actionToast("Couldn’t save calendar set.").error({ id }))
+                    .catch(() => {
+                      if (mounted.current) actionToast("Couldn’t save calendar set.").error({ id });
+                      else dismissToast(id);
+                    })
                     .finally(() => {
                       saveLock.current = false;
                     });

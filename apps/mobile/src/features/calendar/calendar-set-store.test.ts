@@ -1,0 +1,18 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { readCalendarSets, writeCalendarSets } from "./calendar-set-store";
+
+const h = vi.hoisted(() => ({ values: new Map<string, string>() }));
+vi.mock("./template-storage", () => ({
+  read: async (key: string) => h.values.get(key) ?? null,
+  write: async (key: string, value: string) => {
+    h.values.set(key, value);
+  },
+}));
+afterEach(() => h.values.clear());
+it("isolates saved preferences and rejects invalid writes before changing them", async () => {
+  await writeCalendarSets("owner-a", [{ name: "Work", selectedIds: ["a", "a"] }]);
+  expect(await readCalendarSets("owner-a")).toEqual([{ name: "Work", selectedIds: ["a"] }]);
+  expect(await readCalendarSets("owner-b")).toEqual([]);
+  await expect(writeCalendarSets("owner-a", [{ name: "", selectedIds: [] }])).rejects.toThrow();
+  expect(await readCalendarSets("owner-a")).toHaveLength(1);
+});

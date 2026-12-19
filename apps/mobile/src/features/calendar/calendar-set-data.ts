@@ -18,12 +18,12 @@ export function useCalendarSetApply() {
   const cache = useQueryClient();
   const busy = useRef(false);
   const active = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    active.current = true;
+    return () => {
       active.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   const [pending, setPending] = useState(false);
   return {
     pending,

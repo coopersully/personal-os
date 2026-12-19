@@ -1,8 +1,7 @@
 import * as storage from "./template-storage";
 export type SavedCalendarSet = { name: string; selectedIds: string[] };
 const key = (owner: string) => `calendar-sets-v1.${encodeURIComponent(owner)}`;
-export async function readCalendarSets(owner: string): Promise<SavedCalendarSet[]> {
-  const raw = await storage.read(key(owner));
+function decode(raw: string | null): SavedCalendarSet[] {
   if (!raw) return [];
   const data: unknown = JSON.parse(raw);
   if (!Array.isArray(data) || data.length > 5) throw new Error("Invalid saved sets");
@@ -21,9 +20,13 @@ export async function readCalendarSets(owner: string): Promise<SavedCalendarSet[
     return { name: row.name, selectedIds: [...new Set(row.selectedIds as string[])] };
   });
 }
+export async function readCalendarSets(owner: string) {
+  return decode(await storage.read(key(owner)));
+}
 export async function writeCalendarSets(owner: string, sets: SavedCalendarSet[]) {
+  const safe = decode(JSON.stringify(sets));
   await storage.write(
     key(owner),
-    JSON.stringify(sets.map(({ name, selectedIds }) => ({ name, selectedIds }))),
+    JSON.stringify(safe.map(({ name, selectedIds }) => ({ name, selectedIds }))),
   );
 }

@@ -36,6 +36,8 @@ const h = vi.hoisted(() => ({
     getEvent: vi.fn(),
     getWorkspaceSettings: vi.fn(),
     setCalendarSelected: vi.fn(),
+    applyCalendarSelection: vi.fn(),
+    searchWorkspace: vi.fn(),
   },
 }));
 vi.mock("react-native", async () => ({
@@ -175,6 +177,8 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ workspace: "calendar", preferences: { weekStartsOn: "sunday" } });
   h.api.setCalendarSelected.mockReset();
+  h.api.applyCalendarSelection.mockReset();
+  h.api.searchWorkspace.mockReset().mockResolvedValue({ items: [], nextOffset: null });
   h.openURL.mockReset().mockResolvedValue(undefined);
   h.replaceTab.mockReset();
   h.closeTab.mockReset();
@@ -359,7 +363,11 @@ it("lists a bounded agenda from the chosen day, grouped by day", async () => {
 });
 
 it("saves which calendars are shown and re-reads events", async () => {
-  h.api.setCalendarSelected.mockResolvedValue({ ...holidays, isSelected: true });
+  h.api.applyCalendarSelection.mockResolvedValue([
+    work,
+    personal,
+    { ...holidays, isSelected: true },
+  ]);
   mount(<CalendarRoute />);
   await screen.findByText("2 of 3 calendars shown");
   press("Choose calendars");
@@ -369,7 +377,7 @@ it("saves which calendars are shown and re-reads events", async () => {
     sheet.getByRole("checkbox", { name: "Show Holidays, work@example.test, Read only" }),
   ).not.toBeChecked();
   // Shared chrome: a sheet that only confirms keeps Done trailing, and its rows share one group.
-  const done = sheet.getByRole("button", { name: "Done" });
+  const done = sheet.getByRole("button", { name: "Close" });
   expect(sheet.getByTestId("sheet-header-trailing").contains(done)).toBe(true);
   expect(sheet.getByTestId("sheet-header-leading").contains(done)).toBe(false);
   expect(
@@ -389,25 +397,28 @@ it("saves which calendars are shown and re-reads events", async () => {
       sheet.getByRole("checkbox", { name: "Show Holidays, work@example.test, Read only" }),
     ).toBeChecked(),
   );
-  expect(h.api.setCalendarSelected).toHaveBeenCalledWith("holidays", true);
+  expect(h.api.applyCalendarSelection).not.toHaveBeenCalled();
+  fireEvent.click(sheet.getByRole("button", { name: "Apply calendar preview" }));
+  await waitFor(() => expect(h.api.applyCalendarSelection).toHaveBeenCalledOnce());
   await waitFor(() => expect(h.api.listEvents).toHaveBeenCalledTimes(2));
   expect(screen.queryByText(/calendars shown/)).toBeNull();
-  expect(h.success).not.toHaveBeenCalled();
+  expect(h.success).toHaveBeenCalledWith("Calendars applied", expect.anything());
   expect(h.error).not.toHaveBeenCalled();
 
-  fireEvent.click(sheet.getByRole("button", { name: "Done" }));
+  fireEvent.click(sheet.getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 it("reports a failed calendar choice through Sonner and keeps the saved choice", async () => {
-  h.api.setCalendarSelected.mockRejectedValue(new Error("offline"));
+  h.api.applyCalendarSelection.mockRejectedValue(new Error("lost response"));
   mount(<CalendarRoute />);
   await screen.findByText("2 of 3 calendars shown");
   press("Choose calendars");
   fireEvent.click(screen.getByRole("checkbox", { name: "Show Work, work@example.test" }));
+  press("Apply calendar preview");
   await waitFor(() => expect(h.error).toHaveBeenCalledTimes(1));
-  expect(h.error.mock.calls[0]?.[0]).toMatch(/Couldn’t confirm the result/);
-  expect(screen.getByRole("checkbox", { name: "Show Work, work@example.test" })).toBeChecked();
+  expect(h.error.mock.calls[0]?.[0]).toBe("Couldn’t confirm calendar selection.");
+  expect(screen.getByRole("checkbox", { name: "Show Work, work@example.test" })).not.toBeChecked();
   expect(screen.queryByText(/Couldn’t confirm/)).toBeNull();
   expect(h.api.listEvents).toHaveBeenCalledTimes(1);
 });

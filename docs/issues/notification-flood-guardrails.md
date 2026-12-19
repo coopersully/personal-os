@@ -31,6 +31,7 @@ volume kept) and Texting was disconnected. This effort makes a repeat impossible
   outbound counts for Dec 18.
 - [ ] Keep push budget history in a person-level ledger, so logging out and enrolling again within
   the same hour does not reopen the window (deliveries cascade with the device today).
+- [ ] Finance SMS acknowledgements: contain a quota refusal to its row instead of ending the batch.
 - [ ] Bring production back only after this merges and Cooper agrees.
 
 ## Evidence

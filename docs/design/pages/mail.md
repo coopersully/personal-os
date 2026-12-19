@@ -452,3 +452,10 @@ omits senders, subjects, bodies, and summary text. A tap resolves the event agai
 session and opens the conversation, chat, or summary history.
 
 The simulated pickup boundary uses complete server-owned upload descriptors (object revision, size, digest) under the authority lock. Exact bytes are retrieved and verified afterward before simulated provider submission; returned bytes use immutable base64 strings. Hydrated pickup envelopes are detached and deeply frozen. Retrieval failure or mismatch never releases pickup for automatic replay. A same-claim uncertain result may become failed only with explicit runtime-validated no-provider-effect proof; accepted results remain terminal.
+
+
+## Local composition and scheduling checkpoint (disabled)
+
+Google and SMTP plain delivery share the allowlisted connector MIME composer. It disables file/URL access, accepts only verified in-memory bytes/metadata and checks declared aggregate plus conservative encoded size before decoding; raw rendering checks the actual MIME size too. Extended HTML/files/Bcc are disabled in both live adapters. The capable local SMTP compositor keeps Bcc only in its separate envelope; raw transports without such an envelope reject it. SMTP local validation occurs before credential pinning or transport construction and is mapped to known pre-acceptance, not uncertain delivery.
+
+The existing confirmation contract now binds optional schedule date/time/zone/instant and a bounded late window, including validation at the base constructor and hydration. Explicit local gaps/overlaps require another choice. Immediate Undo is optional up to ten seconds; missed scheduled windows hold for review. Cancellation retains one original draft snapshot in the isolated port. These are reusable logic seams with local fixture evidence, not shipped scheduler, upload storage, editable-draft restoration or composer controls. Activation still requires provider/device round trips and durable authorized adapters.

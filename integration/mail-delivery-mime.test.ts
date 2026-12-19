@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { simpleParser } from "mailparser";
 import { describe, expect, it } from "vitest";
 import {
   confirmMailDelivery,
@@ -8,14 +7,15 @@ import {
   type MailDeliveryRecord,
   pickupMailDelivery,
   prepareMailDeliveryFiles,
-} from "../../../apps/api/src/mail/delivery-confirmation.js";
-import { createICloudConnector } from "./icloud.js";
+} from "../apps/api/src/mail/delivery-confirmation.js";
+import type { SendRemoteMailInput } from "../packages/connectors/src/index.js";
 import {
+  createICloudConnector,
   DISABLED_EXTENDED_MAIL_MIME,
   mailDeliveryMime,
   renderMailMime,
-} from "./mail-delivery-mime.js";
-import type { SendRemoteMailInput } from "./types.js";
+} from "../packages/connectors/src/index.js";
+import { simpleParser } from "../packages/connectors/test-support/mail-parser.js";
 
 const capability = { html: true, attachments: true, bccEnvelope: true, maxBytes: 100_000 };
 const input = (): SendRemoteMailInput => ({

@@ -16,6 +16,9 @@ export function calendarSelectionRevision(calendars: readonly Calendar[]) {
 export function useCalendarSetApply() {
   const { api, owner, epoch } = useCalendarScope();
   const cache = useQueryClient();
+  const scope = `${owner}/${epoch}`;
+  const currentScope = useRef(scope);
+  currentScope.current = scope;
   const busy = useRef(false);
   const active = useRef(true);
   useEffect(() => {
@@ -27,8 +30,44 @@ export function useCalendarSetApply() {
   const [pending, setPending] = useState(false);
   return {
     pending,
+    async reload() {
+      if (busy.current || !owner) return null;
+      const current = () => active.current && currentScope.current === scope;
+      busy.current = true;
+      setPending(true);
+      const id = actionToast("Reloading calendars…").loading();
+      const key = ["settings", owner, epoch, "calendar-sources"];
+      const release = holdReadFeedback(
+        cache.getQueryCache().findAll({ queryKey: key, exact: true }),
+      );
+      try {
+        const calendars = await api.listCalendars();
+        await cache.cancelQueries({ queryKey: key, exact: true });
+        if (!current()) {
+          dismissToast(id);
+          return null;
+        }
+        cache.setQueryData<Calendar[]>(key, calendars);
+        await cache.invalidateQueries({ queryKey: ["calendar", owner, epoch] });
+        if (!current()) {
+          dismissToast(id);
+          return null;
+        }
+        actionToast("Calendars reloaded").success({ id });
+        return calendars;
+      } catch {
+        if (current()) actionToast("Couldn’t reload calendars.").error({ id });
+        else dismissToast(id);
+        return null;
+      } finally {
+        release();
+        busy.current = false;
+        if (current()) setPending(false);
+      }
+    },
     async apply(expected: readonly Calendar[], selectedIds: string[]) {
       if (busy.current || !owner) return false;
+      const current = () => active.current && currentScope.current === scope;
       busy.current = true;
       setPending(true);
       const id = actionToast("Applying calendars…").loading();
@@ -41,30 +80,41 @@ export function useCalendarSetApply() {
           expected: expected.map(({ id, isSelected }) => ({ id, isSelected })),
           selectedIds,
         });
-        if (!active.current) {
+        if (!current()) {
           dismissToast(id);
           return false;
         }
         await cache.cancelQueries({ queryKey: key, exact: true });
+        if (!current()) {
+          dismissToast(id);
+          return false;
+        }
         cache.setQueryData<Calendar[]>(key, calendars);
         await cache.invalidateQueries({ queryKey: ["calendar", owner, epoch] });
+        if (!current()) {
+          dismissToast(id);
+          return false;
+        }
         actionToast("Calendars applied").success({ id });
         return true;
       } catch {
-        if (!active.current) {
+        if (!current()) {
           dismissToast(id);
           return false;
         }
         try {
           const latest = await api.listCalendars();
-          if (active.current) {
+          if (current()) {
             await cache.cancelQueries({ queryKey: key, exact: true });
-            cache.setQueryData<Calendar[]>(key, latest);
+            if (current()) {
+              cache.setQueryData<Calendar[]>(key, latest);
+              await cache.invalidateQueries({ queryKey: ["calendar", owner, epoch] });
+            }
           }
         } catch {
           /* An uncertain write is not retried. Reload remains the recovery action. */
         }
-        if (active.current)
+        if (current())
           actionToast("Couldn’t confirm calendar selection.").error({
             id,
             description:
@@ -75,7 +125,7 @@ export function useCalendarSetApply() {
       } finally {
         release();
         busy.current = false;
-        setPending(false);
+        if (current()) setPending(false);
       }
     },
   };

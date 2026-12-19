@@ -168,6 +168,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-11-13T15:00:00.000Z"));
   vi.clearAllMocks();
+  localStorage.clear();
   h.timezone = zone;
   h.params = {};
   h.api.listEvents.mockReset().mockResolvedValue([standup, review, lunch, overnight, holiday]);
@@ -415,12 +416,15 @@ it("reports a failed calendar choice through Sonner and keeps the saved choice",
   await screen.findByText("2 of 3 calendars shown");
   press("Choose calendars");
   fireEvent.click(screen.getByRole("checkbox", { name: "Show Work, work@example.test" }));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Apply calendar preview" })).not.toBeDisabled(),
+  );
   press("Apply calendar preview");
   await waitFor(() => expect(h.error).toHaveBeenCalledTimes(1));
   expect(h.error.mock.calls[0]?.[0]).toBe("Couldn’t confirm calendar selection.");
   expect(screen.getByRole("checkbox", { name: "Show Work, work@example.test" })).not.toBeChecked();
   expect(screen.queryByText(/Couldn’t confirm/)).toBeNull();
-  expect(h.api.listEvents).toHaveBeenCalledTimes(1);
+  expect(h.api.listEvents).toHaveBeenCalledTimes(2);
 });
 
 it("explains hidden, missing and unavailable calendars instead of an empty day", async () => {
@@ -652,4 +656,33 @@ it("retains location and meeting metadata offline while suppressing handoffs", a
   expect(screen.getByText("Room 4")).toBeVisible();
   expect(screen.getByText("https://meet.example.test/standup")).toBeVisible();
   expect(screen.getByRole("heading", { name: "Standup" })).toBeVisible();
+});
+
+it("searches Calendar through the existing authorized workspace search", async () => {
+  mount(<CalendarRoute />);
+  await screen.findByText("2 of 3 calendars shown");
+  press("Choose calendars");
+  fireEvent.change(screen.getByLabelText("Search events"), { target: { value: "dentist" } });
+  await waitFor(() =>
+    expect(h.api.searchWorkspace).toHaveBeenCalledWith(
+      "calendar",
+      expect.objectContaining({ q: "dentist", kind: "content" }),
+      expect.anything(),
+    ),
+  );
+});
+it("retains an owner-bound preset calendar set after closing and reopening", async () => {
+  mount(<CalendarRoute />);
+  await screen.findByText("2 of 3 calendars shown");
+  press("Choose calendars");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Show Work, work@example.test" }));
+  press("Save preview as set");
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Calendar set saved", expect.anything()),
+  );
+  press("Close");
+  press("Choose calendars");
+  press("Preview Everyday");
+  expect(screen.getByRole("checkbox", { name: "Show Work, work@example.test" })).not.toBeChecked();
+  expect(h.api.applyCalendarSelection).not.toHaveBeenCalled();
 });

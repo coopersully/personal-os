@@ -14,5 +14,8 @@ it("isolates saved preferences and rejects invalid writes before changing them",
   expect(await readCalendarSets("owner-a")).toEqual([{ name: "Work", selectedIds: ["a"] }]);
   expect(await readCalendarSets("owner-b")).toEqual([]);
   await expect(writeCalendarSets("owner-a", [{ name: "", selectedIds: [] }])).rejects.toThrow();
+  await expect(
+    writeCalendarSets("owner-a", [{ name: "Private diagnosis", selectedIds: [] }]),
+  ).rejects.toThrow();
   expect(await readCalendarSets("owner-a")).toHaveLength(1);
 });

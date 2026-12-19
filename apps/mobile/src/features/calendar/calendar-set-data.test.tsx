@@ -2,7 +2,7 @@
 import type { Calendar } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook } from "@testing-library/react";
-import type { PropsWithChildren } from "react";
+import { type PropsWithChildren, StrictMode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useCalendarSetApply } from "./calendar-set-data";
 
@@ -14,11 +14,18 @@ vi.mock("@tanstack/react-query", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
-const h = vi.hoisted(() => ({ apply: vi.fn(), list: vi.fn(), error: vi.fn(), success: vi.fn() }));
+const h = vi.hoisted(() => ({
+  owner: "owner-a",
+  epoch: 1,
+  apply: vi.fn(),
+  list: vi.fn(),
+  error: vi.fn(),
+  success: vi.fn(),
+}));
 vi.mock("./data", () => ({
   useCalendarScope: () => ({
-    owner: "owner-a",
-    epoch: 1,
+    owner: h.owner,
+    epoch: h.epoch,
     api: { applyCalendarSelection: h.apply, listCalendars: h.list },
   }),
 }));
@@ -33,6 +40,8 @@ vi.mock("../../components/action-toast", () => ({
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  h.owner = "owner-a";
+  h.epoch = 1;
 });
 const records = [
   { id: "a", isSelected: true },
@@ -42,7 +51,9 @@ function mount() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(["settings", "owner-a", 1, "calendar-sources"], records);
   const wrapper = ({ children }: PropsWithChildren) => (
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    <StrictMode>
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    </StrictMode>
   );
   return { ...renderHook(useCalendarSetApply, { wrapper }), client };
 }
@@ -83,5 +94,30 @@ it("reconciles an uncertain write by reading without retrying or claiming unchan
   expect(read.client.getQueryData(["settings", "owner-a", 1, "calendar-sources"])).toEqual(latest);
   expect(h.apply).toHaveBeenCalledOnce();
   expect(h.error).toHaveBeenCalledWith("Couldn’t confirm calendar selection.", expect.anything());
+  read.client.clear();
+});
+
+it("suppresses old-owner completion even across asynchronous cache cancellation", async () => {
+  h.apply.mockResolvedValue(records);
+  const read = mount();
+  const cancelled = Promise.withResolvers<void>();
+  vi.spyOn(read.client, "cancelQueries").mockReturnValue(cancelled.promise);
+  let result!: Promise<boolean>;
+  act(() => {
+    result = read.result.current.apply(records, ["b"]);
+  });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  h.owner = "owner-b";
+  h.epoch = 2;
+  read.rerender();
+  await act(async () => {
+    cancelled.resolve();
+    await result;
+  });
+  expect(h.success).not.toHaveBeenCalled();
+  expect(read.client.getQueryData(["settings", "owner-b", 2, "calendar-sources"])).toBeUndefined();
+  expect(read.client.getQueryData(["settings", "owner-a", 1, "calendar-sources"])).toEqual(records);
   read.client.clear();
 });

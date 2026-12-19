@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { EnumChoice } from "../../components/forms/enum-choice";
 import {
   Action,
   Field,
@@ -16,7 +17,12 @@ import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import { WorkspaceSearchResults } from "../search/results";
 import { calendarSelectionRevision, useCalendarSetApply } from "./calendar-set-data";
-import { readCalendarSets, type SavedCalendarSet, writeCalendarSets } from "./calendar-set-store";
+import {
+  calendarSetNames,
+  readCalendarSets,
+  type SavedCalendarSet,
+  writeCalendarSets,
+} from "./calendar-set-store";
 import { useCalendarScope, useCalendars } from "./data";
 import { calendarFreshness, calendarSourceLabel, fallbackEventColor } from "./logic";
 import { CalendarDot, Copy } from "./ui";
@@ -33,11 +39,13 @@ function CalendarPickerSession({ onClose }: { onClose: () => void }) {
   const calendars = useCalendars();
   const selection = useCalendarSetApply();
   const [typed, setTyped] = useState("");
-  const [desired, setDesired] = useState<string[]>([]);
-  const [baseline, setBaseline] = useState<typeof calendars.data>();
+  const [desired, setDesired] = useState<string[]>(
+    () => calendars.data?.filter((row) => row.isSelected).map((row) => row.id) ?? [],
+  );
+  const [baseline, setBaseline] = useState<typeof calendars.data>(calendars.data);
   const [edited, setEdited] = useState(false);
   const [sets, setSets] = useState<SavedCalendarSet[]>([]);
-  const [name, setName] = useState("");
+  const [name, setName] = useState<string>("Everyday");
   const saveLock = useRef(false);
   const generation = useRef(0);
   const mounted = useRef(true);
@@ -118,7 +126,7 @@ function CalendarPickerSession({ onClose }: { onClose: () => void }) {
                 onPress={() => {
                   if (baseline)
                     void selection.apply(baseline, desired).then((ok) => {
-                      if (ok) setEdited(false);
+                      if (ok && mounted.current) setEdited(false);
                     });
                 }}
               />
@@ -126,21 +134,20 @@ function CalendarPickerSession({ onClose }: { onClose: () => void }) {
                 label="Reload preview"
                 disabled={selection.pending}
                 onPress={() => {
-                  void calendars.refetch().then((result) => {
-                    if (result.data && !result.isError) {
-                      setBaseline(result.data);
-                      setDesired(result.data.filter((row) => row.isSelected).map((row) => row.id));
+                  void selection.reload().then((result) => {
+                    if (result && mounted.current) {
+                      setBaseline(result);
+                      setDesired(result.filter((row) => row.isSelected).map((row) => row.id));
                       setEdited(false);
                     }
                   });
                 }}
               />
-              <Field
-                label="Set name"
+              <EnumChoice
+                label="Set label"
                 value={name}
-                maxLength={50}
-                onChangeText={setName}
-                editable={!selection.pending}
+                options={calendarSetNames.map((label) => ({ value: label, label }))}
+                onChange={setName}
               />
               <Action
                 label="Save preview as set"
@@ -192,7 +199,11 @@ function CalendarPickerSession({ onClose }: { onClose: () => void }) {
             <SettingsAccentProvider workspace="calendar">
               {/* The row sizes the action to its label, so the label starts on the page edge. */}
               <View style={{ flexDirection: "row", marginLeft: -spacing.md }}>
-                <Action label="Retry loading" onPress={() => void calendars.refetch()} />
+                <Action
+                  label="Retry loading"
+                  disabled={selection.pending}
+                  onPress={() => void selection.reload()}
+                />
               </View>
             </SettingsAccentProvider>
           ) : !calendars.data.length ? (

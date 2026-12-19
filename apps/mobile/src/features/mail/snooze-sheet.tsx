@@ -19,10 +19,12 @@ import { conversations, pickedSnooze, pickerDay, snoozeChoices, snoozeTime } fro
  */
 export function SnoozeSheet({
   count,
+  replyLater,
   choose,
   close,
 }: {
   count: number;
+  replyLater?: boolean;
   choose: (until: Date) => void;
   close: () => void;
 }) {
@@ -43,7 +45,9 @@ export function SnoozeSheet({
       <SettingsAccentProvider workspace="mail">
         <SafeAreaView style={{ flex: 1, backgroundColor: t.canvas }}>
           <SheetHeader
-            title={count === 1 ? "Snooze" : `Snooze ${conversations(count)}`}
+            title={
+              replyLater ? "Reply later" : count === 1 ? "Snooze" : `Snooze ${conversations(count)}`
+            }
             label="Cancel"
             onClose={close}
           />

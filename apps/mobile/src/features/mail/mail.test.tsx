@@ -3702,12 +3702,70 @@ it("explains an empty search, an empty snooze list and an unchosen split reader"
   expect(await screen.findByText("No matching messages")).toBeVisible();
   expect(screen.getByText("Try another search.")).toBeVisible();
   expect(screen.getByText("Select a conversation")).toBeVisible();
-  expect(screen.getByText("Use j and k to move between conversations.")).toBeVisible();
+  expect(
+    screen.getByText("Use j and k to move between conversations. Press l to reply later."),
+  ).toBeVisible();
   view.unmount();
   client.clear();
   render(wrap(<MailThreadList scope={{ kind: "snoozed" }} />));
   expect(await screen.findByText("Nothing is snoozed")).toBeVisible();
   expect(screen.getByText("Conversations you snooze wait here until they return.")).toBeVisible();
+});
+
+it("opens Reply later from the row and leaves the ordinary snooze available", async () => {
+  render(wrap(<InboxRoute />));
+  await screen.findByRole("button", unreadRow);
+  choose("Actions for Board packet", "Reply later");
+  const sheet = await screen.findByRole("dialog");
+  expect(within(sheet).getByRole("heading", { name: "Reply later" })).toBeVisible();
+  fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
+  expect(h.snooze).not.toHaveBeenCalled();
+  choose("Actions for Board packet", "Snooze");
+  expect(screen.getByRole("heading", { name: "Snooze" })).toBeVisible();
+});
+
+it("uses Reply later only for the open browser thread and submits one hold after choosing a time", async () => {
+  const open = vi.fn();
+  const browser = {
+    accountIds: ["personal"],
+    query: "",
+    open,
+    writing: false,
+    compose: vi.fn(),
+    sender: "personal",
+  };
+  const show = (thread: MailThreadSummary | null, replying = false) =>
+    wrap(<MailThreadList scope={{ kind: "inbox" }} browser={{ ...browser, thread, replying }} />);
+  const view = render(show(null));
+  const later = () => fireEvent.keyDown(document.body, { key: "l" });
+  await screen.findByRole("button", unreadRow);
+  later();
+  expect(screen.queryByRole("heading", { name: "Reply later" })).toBeNull();
+  view.rerender(show(summary("two"), true));
+  later();
+  expect(screen.queryByRole("heading", { name: "Reply later" })).toBeNull();
+  view.rerender(show(summary("two")));
+  let done = () => {};
+  h.snooze.mockReturnValue(
+    new Promise<void>((resolve) => {
+      done = resolve;
+    }),
+  );
+  later();
+  const sheet = await screen.findByRole("dialog");
+  expect(within(sheet).getByRole("heading", { name: "Reply later" })).toBeVisible();
+  expect(h.snooze).not.toHaveBeenCalled();
+  fireEvent.click(within(sheet).getByRole("button", { name: /Tomorrow morning/ }));
+  expect(h.snooze).toHaveBeenCalledExactlyOnceWith("two", expect.any(String));
+  later();
+  expect(screen.queryByRole("heading", { name: "Reply later" })).toBeNull();
+  expect(open).toHaveBeenCalledExactlyOnceWith(null);
+  await act(async () => done());
+  expect(h.snooze).toHaveBeenCalledTimes(1);
+  expect(h.toast.success).toHaveBeenCalledWith(
+    expect.stringMatching(/^Snoozed/),
+    expect.objectContaining({ duration: 10000 }),
+  );
 });
 
 it("moves the browser reader with j, k and Escape only while nothing else owns the keys", async () => {

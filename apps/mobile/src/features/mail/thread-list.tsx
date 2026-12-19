@@ -270,6 +270,7 @@ export function MailThreadList({
   const [selected, setSelected] = useState<string[]>([]);
   // What a snooze sheet is choosing a time for: one conversation, or the selection.
   const [snoozing, setSnoozing] = useState<MailThreadSummary | "selection" | null>(null);
+  const [later, setLater] = useState(false);
   const sender = emptyFilter
     ? undefined
     : browser
@@ -308,8 +309,15 @@ export function MailThreadList({
   const picked = rows.filter((thread) => selected.includes(thread.id));
   const [selectMode, setSelectMode] = useState(false);
   const selecting = selectMode || picked.length > 0;
+  const replyLater = (thread: MailThreadSummary) => {
+    if (snoozed || triage.pending || triage.changes.has(thread.id)) return false;
+    setLater(true);
+    setSnoozing(thread);
+    return true;
+  };
   useMailKeyboard(!!browser, (command) => {
     if (!browser || writing || snoozing || selecting || filtersOpen) return false;
+    if (command === "replyLater") return !!open && !browser.replying && replyLater(open);
     if (command === "close") {
       if (!open) return false;
       setOpen(null);
@@ -358,6 +366,8 @@ export function MailThreadList({
   useEffect(() => {
     setSelected([]);
     setSelectMode(false);
+    setSnoozing(null);
+    setLater(false);
   }, [query, searchContext, list?.id, filedView, emptyFilter]);
   const perform = (action: BulkAction, until?: Date) =>
     triage.bulk(action, picked, setSelected, until);
@@ -378,13 +388,23 @@ export function MailThreadList({
           },
         ]
       : []),
-    ...triage.actions(thread, { onLeave, scope, onSnooze: () => setSnoozing(thread) }),
+    ...triage.actions(thread, {
+      onLeave,
+      scope,
+      onSnooze: () => setSnoozing(thread),
+      ...(!snoozed ? { onReplyLater: () => replyLater(thread) } : {}),
+    }),
   ];
   const sheet = snoozing && (
     <SnoozeSheet
       count={snoozing === "selection" ? picked.length : 1}
-      close={() => setSnoozing(null)}
+      replyLater={later}
+      close={() => {
+        setLater(false);
+        setSnoozing(null);
+      }}
       choose={(until) => {
+        setLater(false);
         setSnoozing(null);
         if (snoozing === "selection") perform("snooze", until);
         else triage.snooze(snoozing, until, () => setOpen(null));
@@ -926,7 +946,7 @@ export function MailThreadList({
             Select a conversation
           </Text>
           <Text style={{ color: t.secondary, marginTop: spacing.xs, textAlign: "center" }}>
-            Use j and k to move between conversations.
+            Use j and k to move between conversations. Press l to reply later.
           </Text>
         </View>
       )}

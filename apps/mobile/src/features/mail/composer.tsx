@@ -17,6 +17,7 @@ import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { byDisplayName } from "../../lib/display-order";
 import { spacing, useTheme } from "../../theme";
+import { useAuth } from "../auth/context";
 import { confirm } from "../tasks/ui";
 import { CompactComposer } from "./composer-fields";
 import { ComposerFrame } from "./composer-frame";
@@ -32,6 +33,7 @@ import {
   sendProblem,
 } from "./draft-logic";
 import { type SendResult, sendUnconfirmed, type UnconfirmedSave, useDraftWrites } from "./drafts";
+import { type BodySelection, PrivateSnippets, unfinishedSnippet } from "./private-snippets";
 
 const same = (a: DraftForm, b: DraftForm) =>
   a.accountId === b.accountId &&
@@ -73,7 +75,20 @@ export function MailComposer({
   const [reviewing, setReviewing] = useState(false);
   // Delivery is not known: set by an unconfirmed send, cleared only by a check or a record.
   // It starts from what this device remembers, so reopening a draft cannot skip the check.
-  const { owner } = useMail();
+  const { owner, epoch } = useMail();
+  const { session } = useAuth();
+  const [openedBy] = useState({ owner, epoch });
+  const literalBody = useRef<string | null>(null);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const [selection, setSelection] = useState<BodySelection | null>(null);
+  const select = (next: BodySelection) =>
+    setSelection((prev) => (prev?.start === next.start && prev?.end === next.end ? prev : next));
   const [unknown, setUnknown] = useState(
     () => !!start.draft && sendUnconfirmed(owner, start.draft.id),
   );
@@ -81,12 +96,37 @@ export function MailComposer({
   const stage = draft ? draftStage(draft) : "editable";
   const locked = unknown || stage !== "editable";
   const dirty = !locked && !same(form, saved ?? opened);
-  const edit = (change: Partial<DraftForm>) => setForm((current) => ({ ...current, ...change }));
+  const edit = (change: Partial<DraftForm>) => {
+    if (change.body !== undefined) setSelection(null);
+    setForm((current) => ({ ...current, ...change }));
+  };
+  const latest = useRef({ form, draft, reviewing, locked, pending: writes.pending });
+  latest.current = { form, draft, reviewing, locked, pending: writes.pending };
+  const insert = (body: string) => {
+    const inserted = { ...form, body };
+    setForm(inserted);
+    setSelection(null);
+    return () => {
+      const state = latest.current;
+      if (
+        state.form !== inserted ||
+        state.draft !== draft ||
+        state.pending ||
+        state.locked ||
+        state.reviewing
+      )
+        return false;
+      setForm(form);
+      setSelection(null);
+      return true;
+    };
+  };
 
   const adopt = (record: MailDraft) => {
     const next = formFromDraft(record);
     setDraft(record);
     setForm(next);
+    setSelection(null);
     setSaved(next);
   };
   /**
@@ -150,14 +190,41 @@ export function MailComposer({
       true,
     );
   };
+  const sendReviewed = () => {
+    if (!owner || !draft || session.epoch() !== epoch) return;
+    if (unfinishedSnippet(draft.body) && draft.body !== literalBody.current)
+      return void actionToast("Check the saved snippet fields.").error();
+    void writes.send(draft).then(settle);
+  };
   const reviewDraft = () => {
+    if (!owner || session.epoch() !== epoch) return;
     const problem = sendProblem(form);
     if (problem) return void actionToast(problem).error();
-    // Review shows the saved record, so what is confirmed is what is sent.
-    if (draft && !dirty) return setReviewing(true);
-    void save().then((record) => {
-      if (record) setReviewing(true);
-    });
+    const review = () => {
+      if (
+        !mounted.current ||
+        session.epoch() !== epoch ||
+        latest.current.form !== form ||
+        latest.current.draft !== draft ||
+        latest.current.pending ||
+        latest.current.locked ||
+        latest.current.reviewing
+      )
+        return;
+      literalBody.current = unfinishedSnippet(form.body) ? form.body : null;
+      // Review shows the saved record, so what is confirmed is what is sent.
+      if (draft && !dirty) return setReviewing(true);
+      void save().then((record) => {
+        if (record) setReviewing(true);
+      });
+    };
+    if (unfinishedSnippet(form.body))
+      confirm(
+        "Keep the double braces?",
+        "Your message has unfilled fields. Continue to review only if you want to send those fields exactly as written.",
+        review,
+      );
+    else review();
   };
   const saveDraft = () => {
     const problem = saveProblem(form);
@@ -168,6 +235,33 @@ export function MailComposer({
   const shown = draft && (reviewing || locked) ? formFromDraft(draft) : form;
   const account = accounts.find((candidate) => candidate.accountId === shown.accountId);
   const from = account ? (account.email ?? account.label) : "This account is not connected";
+  if (owner && (openedBy.owner !== owner || openedBy.epoch !== epoch)) return null;
+  const snippets =
+    owner &&
+    account &&
+    !locked &&
+    !reviewing &&
+    !writes.pending &&
+    start.form.threadId === opened.threadId &&
+    (!start.draft || start.draft.id === draft?.id) ? (
+      <PrivateSnippets
+        key={JSON.stringify([
+          owner,
+          epoch,
+          form.accountId,
+          draft?.id,
+          draft?.updatedAt,
+          start.draft?.updatedAt,
+          from,
+        ])}
+        owner={owner}
+        epoch={epoch}
+        from={from}
+        form={form}
+        selection={selection}
+        insert={insert}
+      />
+    ) : null;
   const line = (label: string, value: string) => (
     <View style={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.md, gap: 2 }}>
       <Text style={{ color: t.secondary, fontSize: 13 }}>{label}</Text>
@@ -189,6 +283,8 @@ export function MailComposer({
               title={start.title}
               form={form}
               edit={edit}
+              snippets={snippets}
+              select={select}
               from={from}
               accounts={accounts}
               owner={owner}
@@ -212,7 +308,7 @@ export function MailComposer({
                       icon="send"
                       tint={t.mail}
                       disabled={writes.pending || !draft}
-                      onPress={() => draft && void writes.send(draft).then(settle)}
+                      onPress={sendReviewed}
                     />
                   ) : undefined
                 }
@@ -291,7 +387,7 @@ export function MailComposer({
                           <Action
                             label="Send message"
                             disabled={writes.pending || !draft}
-                            onPress={() => draft && void writes.send(draft).then(settle)}
+                            onPress={sendReviewed}
                           />
                         )}
                       </Actions>
@@ -356,10 +452,12 @@ export function MailComposer({
                         scrollEnabled={false}
                         value={form.body}
                         onChangeText={(body) => edit({ body })}
+                        onSelectionChange={({ nativeEvent }) => select(nativeEvent.selection)}
                         editable={!writes.pending}
                         style={{ minHeight: 200 }}
                       />
                     </Section>
+                    {snippets}
                     <Actions>
                       {draft && (
                         <Action

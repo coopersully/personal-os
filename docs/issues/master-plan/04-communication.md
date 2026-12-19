@@ -131,6 +131,14 @@ Mail service owner, unpublished from `17054762f`. Both affected checkboxes remai
 
 **Mail glance.** Two PostgreSQL checks reproduced an unrelated message changing the wait time and a multi-recipient message naming the first person without supporting evidence. [Glance and reply matching](../../../apps/api/src/mail-follow-up.ts) now use the same participant and start time for recorded waits. An ambiguous wait stays unnamed. A snooze hides the wait until it ends, and a later reply from the participant clears it. Eleven checks passed across upkeep, managed Mail and Today glance with one worker. They covered owner and account separation, the receipt time, a bystander, a hold and a later reply. Widget and voice rendering on device remain unverified. To roll back, restore the compatible view reader and waiting predicate together. Leave stored views, snoozes and dispatch receipts intact.
 
+### M7 snippets
+
+Expo Mail composer owner, local checkpoint from `d2d408a57`. The [snippet picker](../../../apps/mobile/src/features/mail/private-snippets.tsx) uses Mail’s memory-only policy, scoped by signed-in owner, session and sending account. Templates clear on sign-out, reload or cache clear and expire after 30 minutes away from that account’s composer. Each account can hold 24 names with 4,000 characters per template. Expansion stops before creating a preview larger than 8,000 characters. Inserted text follows the existing draft lifecycle.
+
+Choose a name to preview the current sending account, subject and one recipient’s name and email. Edit unknown fields directly in the preview. Unfilled fields prevent insertion. Changing the selection or draft requires a fresh preview. Switching accounts keeps the draft and recipients and closes the old picker. The sender address is never substituted. A literal named field typed into an ordinary draft needs confirmation before review. Nested JSON still goes through normal review. Inserting or undoing a snippet never invokes Save or Send.
+
+All 96 [snippet](../../../apps/mobile/src/features/mail/private-snippets.test.tsx) and [draft](../../../apps/mobile/src/features/mail/drafts.test.tsx) checks passed with one Vitest worker. The first run exposed a signed-out draft regression. The corrected guard removes private controls while preserving the signed-out no-write behavior. Coverage includes both layouts, account and session changes, selection replacement, Undo after edits, delayed confirmation and expansion limits. Biome checked all four touched TypeScript files. Physical keyboard, selection and focus on device, typecheck and independent review remain open. No persistent library or cross-device sync is included.
+
 ## M8 · Mail upkeep
 
 [Operating rules](../../product/workspace-stewardship.md#mail-upkeep) · Extend screening, waiting-on, M1 and M7. Verify local sorting independently of provider actions.

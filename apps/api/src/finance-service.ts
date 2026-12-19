@@ -4355,7 +4355,7 @@ export function createFinanceService({
               Boolean(lastRow?.merchantId && row.merchantId === lastRow.merchantId)),
         )
         // A stable order: what the person confirmed first, then open bills before withdrawn
-        // ones, then active schedules, the exact stored merchant key and the oldest.
+        // ones, then active schedules, the normalized merchant name and the oldest.
         // Otherwise row order could pick a withdrawn bill on one refresh
         // and its open twin on the next, flipping both every time.
         .sort(
@@ -4363,7 +4363,8 @@ export function createFinanceService({
             Number(a.source === "inferred") - Number(b.source === "inferred") ||
             Number(a.status === "cancelled") - Number(b.status === "cancelled") ||
             Number(b.status === "active") - Number(a.status === "active") ||
-            Number(b.merchant === merchant) - Number(a.merchant === merchant) ||
+            Number(normalizedMerchant(a.merchant) !== merchant) -
+              Number(normalizedMerchant(b.merchant) !== merchant) ||
             a.createdAt.getTime() - b.createdAt.getTime() ||
             a.id.localeCompare(b.id),
         );

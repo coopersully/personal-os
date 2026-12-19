@@ -121,3 +121,9 @@ it("applies template duration from the selected second occurrence and refuses al
   });
   expect(applySafeTemplate({ ...current, allDay: true }, template, "UTC")).toBeNull();
 });
+
+it("keeps a future second occurrence on the same Sunday instead of skipping a week", () => {
+  expect(
+    quickEntry("dentist Sunday 1:30–2:30 am", new Date("2026-11-01T05:45:00Z"), "America/New_York"),
+  ).toMatchObject({ startDate: "2026-11-01", startTime: "01:30" });
+});

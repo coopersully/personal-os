@@ -1,5 +1,5 @@
 import { addLocalDays, localDateAt, localDateToIso, parseLocalDate } from "@personal-os/domain";
-import { draftSpan, type EventDraft, withStart } from "./event-draft";
+import { draftSpan, type EventDraft, wallTimeChoices, withStart } from "./event-draft";
 
 const namedZones: Record<string, string> = {
   london: "Europe/London",
@@ -61,18 +61,12 @@ export function quickEntry(
   const today = selectedDate ? parseLocalDate(selectedDate) : localDateAt(now, zone);
   const weekday = new Date(Date.UTC(today.year, today.month - 1, today.day)).getUTCDay();
   let delta = (weekdays.indexOf((match[2] ?? "").toLowerCase()) - weekday + 7) % 7;
-  const clock = new Intl.DateTimeFormat("en-GB", {
-    timeZone: zone,
-    hourCycle: "h23",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(now);
-  if (
-    localDateToIso(today) === localDateToIso(localDateAt(now, zone)) &&
-    delta === 0 &&
-    start <= Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3))
-  )
-    delta = 7;
+  if (localDateToIso(today) === localDateToIso(localDateAt(now, zone)) && delta === 0) {
+    const clock = `${String(Math.floor(start / 60)).padStart(2, "0")}:${String(start % 60).padStart(2, "0")}`;
+    const candidates = wallTimeChoices(localDateToIso(today), clock, zone);
+    if (candidates.length && candidates.every((instant) => Date.parse(instant) <= now.getTime()))
+      delta = 7;
+  }
   const date = localDateToIso(addLocalDays(today, delta));
   const time = (value: number) =>
     `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;

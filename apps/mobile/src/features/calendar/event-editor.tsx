@@ -212,14 +212,15 @@ function EventForm({
   const [draft, setDraft] = useState(initial);
   const timeZone = draft.allDay ? accountTimeZone : (draft.timeZone ?? accountTimeZone);
   const [edited, setEdited] = useState(false);
+  const [inputEdited, setInputEdited] = useState(false);
   // Mac window commands (File, Go) leave through the same discard prompt as Cancel.
-  useLeaveGuard(edited, (proceed) =>
+  useLeaveGuard(edited || inputEdited, (proceed) =>
     confirm("Discard changes?", "Unsaved edits will be lost.", proceed),
   );
   const [blocked, setBlocked] = useState<"conflict" | "uncertain" | "landed" | null>(null);
   // An unconfirmed create is retried with exactly what was sent, never a changed draft.
   const sent = useRef<CreateEventInput | null>(null);
-  const permitDismiss = useDirtyDismiss(edited, writes.pending);
+  const permitDismiss = useDirtyDismiss(edited || inputEdited, writes.pending);
   const locked = writes.pending || !!blocked;
   const calendar = calendars.find((candidate) => candidate.id === draft.calendarId);
   const edit = (change: Partial<EventDraft>) => {
@@ -342,7 +343,7 @@ function EventForm({
           options={{
             title: event ? "edit event" : "new event",
             ...editorDismissOptions({
-              label: edited ? "Cancel" : "Close",
+              label: edited || inputEdited ? "Cancel" : "Close",
               disabled: writes.pending,
               onPress: () => router.back(),
             }),
@@ -357,6 +358,7 @@ function EventForm({
                 calendars={calendars}
                 owner={owner}
                 locked={locked}
+                onInputEdit={() => setInputEdited(true)}
                 onChange={(next) => {
                   setEdited(true);
                   setDraft(next);

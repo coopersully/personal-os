@@ -1329,3 +1329,43 @@ it("does not let an older asynchronous template read overwrite a newly saved tem
   read.mockRestore();
   localStorage.clear();
 });
+
+it("guards unpreviewed quick text without enabling Save", async () => {
+  await openNewEvent();
+  type("Event in words", "draft words");
+  expect(h.guard.active).toBe(true);
+  expect(button("Create event")).toBeDisabled();
+  expect(button("Cancel")).toBeEnabled();
+});
+
+it("synchronizes template offsets and allows clearing before saving to a connected calendar", async () => {
+  localStorage.setItem(
+    "calendar-template-v1.owner-a",
+    JSON.stringify({ calendarId: "personal", durationMinutes: 30, reminderMinutes: [10] }),
+  );
+  h.api.listCalendars.mockResolvedValue([personal, work]);
+  await openNewEvent();
+  fireEvent.click(await screen.findByRole("button", { name: /Apply template/ }));
+  await waitFor(() => expect(field("Reminder offsets in minutes").value).toBe("10"));
+  type("Event title", "Appointment");
+  h.api.listCalendars.mockResolvedValue([work]);
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["settings"] });
+  });
+  await screen.findByRole("button", { name: "Calendar, None" });
+  press("Save safe template");
+  expect(h.error).toHaveBeenCalledWith("Template calendar is unavailable.", expect.anything());
+  expect(JSON.parse(localStorage.getItem("calendar-template-v1.owner-a") ?? "{}").calendarId).toBe(
+    "personal",
+  );
+  press("Calendar, None");
+  fireEvent.click(screen.getByRole("radio", { name: "Work" }));
+  type("Reminder offsets in minutes", "");
+  press("Apply reminder offsets");
+  press("Create event");
+  await waitFor(() => expect(h.api.createEvent).toHaveBeenCalledOnce());
+  expect(h.api.createEvent).toHaveBeenCalledWith(
+    expect.objectContaining({ calendarId: "work", reminders: [] }),
+  );
+  localStorage.clear();
+});

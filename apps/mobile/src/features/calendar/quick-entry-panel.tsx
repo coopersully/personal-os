@@ -24,6 +24,7 @@ export function QuickEntryPanel({
   owner,
   locked,
   onChange,
+  onInputEdit,
 }: {
   draft: EventDraft;
   accountZone: string;
@@ -31,10 +32,14 @@ export function QuickEntryPanel({
   owner: string | undefined;
   locked: boolean;
   onChange: (draft: EventDraft) => void;
+  onInputEdit: () => void;
 }) {
   const [text, setText] = useState("");
   const [meaning, setMeaning] = useState<PlaceMeaning | null>(null);
   const [offsets, setOffsets] = useState("");
+  useEffect(() => {
+    setOffsets(draft.reminderMinutes?.join(", ") ?? "");
+  }, [draft.reminderMinutes]);
   const [saved, setSaved] = useState<{ owner: string; template: SafeEventTemplate } | null>(null);
   const revision = useRef(0);
   const savingRef = useRef(false);
@@ -66,6 +71,7 @@ export function QuickEntryPanel({
           label="Event in words"
           value={text}
           onChangeText={(value) => {
+            onInputEdit();
             setText(value);
             setMeaning(null);
           }}
@@ -119,13 +125,17 @@ export function QuickEntryPanel({
         )}
       </Section>
       <Section title="Safe template">
-        {calendars.find((calendar) => calendar.id === draft.calendarId)?.provider === "local" && (
+        {(calendars.find((calendar) => calendar.id === draft.calendarId)?.provider === "local" ||
+          !!draft.reminderMinutes?.length) && (
           <Field
             label="Reminder offsets in minutes"
             value={offsets}
             placeholder="10, 30"
             editable={!locked}
-            onChangeText={setOffsets}
+            onChangeText={(value) => {
+              setOffsets(value);
+              onInputEdit();
+            }}
           />
         )}
         <Action
@@ -134,6 +144,7 @@ export function QuickEntryPanel({
           onPress={() => {
             const values = reminderOffsets(offsets);
             if (
+              values?.length &&
               calendars.find((calendar) => calendar.id === draft.calendarId)?.provider !== "local"
             ) {
               actionToast("Reminders aren’t supported here.").error(
@@ -162,6 +173,14 @@ export function QuickEntryPanel({
             ) {
               actionToast("Reminders aren’t supported here.").error(
                 "Choose a local calendar. Your draft is still here.",
+              );
+              return;
+            }
+            if (
+              !calendars.some((calendar) => calendar.id === draft.calendarId && calendar.isWritable)
+            ) {
+              actionToast("Template calendar is unavailable.").error(
+                "Your previous template and draft are still here.",
               );
               return;
             }

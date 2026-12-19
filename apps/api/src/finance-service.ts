@@ -4354,8 +4354,18 @@ export function createFinanceService({
       );
       if (
         !directOwner &&
-        (potentialAliasPeers.some((row) => row.status === "paused") ||
-          directLiveMatches.some((row) => row.status === "paused"))
+        (potentialAliasPeers.some(
+          (row) =>
+            row.status === "paused" &&
+            ((row.cadence === cadence.cadence && dateCompatible(row)) ||
+              normalizedMerchant(row.merchant) === merchant),
+        ) ||
+          directLiveMatches.some(
+            (row) =>
+              row.status === "paused" &&
+              ((row.cadence === cadence.cadence && dateCompatible(row)) ||
+                normalizedMerchant(row.merchant) === merchant),
+          ))
       )
         continue;
       if (
@@ -4399,6 +4409,7 @@ export function createFinanceService({
             a.createdAt.getTime() - b.createdAt.getTime() ||
             a.id.localeCompare(b.id),
         );
+      if (!matches.length && directLiveMatches.some((row) => row.status === "paused")) continue;
       const everyday =
         lastRow !== undefined &&
         !isSubscription(lastRow) &&

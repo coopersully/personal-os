@@ -29,6 +29,11 @@ original parent, expanded To/Cc/Bcc, plain/HTML content, completed file byte has
 and server-side hold/expiry. The confirmation ID, confirmed-at, hold and expiry timestamps all
 participate in the digest, including a separately declared immediate Undo duration when present. A future hold requires complete reviewed schedule terms or an explicit matching Undo duration of at most ten seconds. Numeric-only delayed holds fail closed at construction and hydrated pickup. Hydration checks finite timestamps and confirmed-at ≤ hold < expiry;
 changed metadata requires fresh confirmation. Its ordered hash representation survives JSONB key reordering.
+When supplied, `parent.transport` validates and binds the provider revision, RFC parent Message-ID,
+ordered reference chain and remote thread ID into the detached snapshot and digest. A reply adapter
+must load complete trusted transport evidence under the pickup fence and render only that confirmed
+snapshot; a changed RFC parent or remote thread holds for new review. Legacy internal-parent fixture
+seams may omit transport, so the type alone is not proof that reply dispatch is ready to activate.
 Callers must authorize the principal, validate recipients/content, establish the verified identity,
 finish uploads and show this exact snapshot before confirmation. The type alone grants no authority.
 

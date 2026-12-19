@@ -43,7 +43,7 @@ export async function invoiceDeliveryJourney(
     messageId: string;
     bytes: Buffer;
     readParent(): Promise<InvoiceParentEvidence>;
-    changeParent(kind: "account" | "rfc" | "restore"): Promise<void>;
+    changeParent(kind: "account" | "rfc" | "thread" | "restore"): Promise<void>;
   },
 ) {
   const a = await pool.connect(),
@@ -71,6 +71,12 @@ export async function invoiceDeliveryJourney(
     const parentEvidence = await selected.readParent();
     const parentRevision = (value: InvoiceParentEvidence) =>
       digest(Buffer.from(JSON.stringify(value)));
+    const transport = (value: InvoiceParentEvidence) => ({
+      providerRevision: value.providerRevision,
+      rfcMessageId: value.rfcMessageId,
+      references: [...value.references],
+      remoteThreadId: value.remoteThreadId,
+    });
     const current: ReplyEnvelopeInput = {
       id: randomUUID(),
       mode: "reply",
@@ -110,7 +116,11 @@ export async function invoiceDeliveryJourney(
         revision: "d1",
         aliasId: "selected-alias",
         aliasRevision: "alias1",
-        parent: { messageId: selected.messageId, threadId: selected.threadId },
+        parent: {
+          messageId: selected.messageId,
+          threadId: selected.threadId,
+          transport: transport(parentEvidence),
+        },
         to: [],
         cc: [],
         bcc: ["private@example.test"],
@@ -145,6 +155,14 @@ export async function invoiceDeliveryJourney(
           )
         ).rows[0];
         const fresh = row ? { ...row.current, now } : null;
+        if (fresh) {
+          const evidence = await selected.readParent();
+          fresh.draft = {
+            ...fresh.draft,
+            accountId: evidence.accountId,
+            parent: { ...fresh.draft.parent, transport: transport(evidence) },
+          };
+        }
         if (fresh && kind === "approval") {
           const evidence = await selected.readParent();
           fresh.parent = {
@@ -279,6 +297,22 @@ export async function invoiceDeliveryJourney(
     };
     current.expiresAt = 125000;
     expect((await approve(await issue())).state).toBe("confirmed");
+    for (const drift of ["rfc", "thread"] as const) {
+      await selected.changeParent(drift);
+      now = 120000;
+      expect(
+        await pickupMailDelivery(delivery(a), {
+          ownerId: selected.ownerId,
+          confirmationId: current.id,
+          claimId: "must-not-submit",
+        }),
+      ).toEqual({ state: "held", reason: "stale" });
+      await selected.changeParent("restore");
+      now = 100;
+      current.id = randomUUID();
+      current.draft = { ...current.draft, revision: `${current.draft.revision}-fresh` };
+      expect((await approve(await issue())).state).toBe("confirmed");
+    }
     now = 120000;
     const picked = await pickupMailDelivery(delivery(a), {
       ownerId: selected.ownerId,
@@ -298,15 +332,18 @@ export async function invoiceDeliveryJourney(
     }));
     if (prepared.state !== "ready") throw new Error("Missing corrected bytes");
     const envelope = prepared.envelope;
+    const confirmedParent = envelope.parent?.transport;
+    if (!confirmedParent) throw new Error("Missing confirmed transport parent");
+    expect(Object.isFrozen(confirmedParent.references)).toBe(true);
     const mime = await renderMailMime(
       {
         from: envelope.identity.address,
         to: envelope.to.map((address) => ({ address, name: null })),
         cc: envelope.cc.map((address) => ({ address, name: null })),
         bcc: envelope.bcc.map((address) => ({ address, name: null })),
-        threadId: parentEvidence.remoteThreadId,
-        inReplyTo: parentEvidence.rfcMessageId,
-        references: [...parentEvidence.references, parentEvidence.rfcMessageId],
+        threadId: confirmedParent.remoteThreadId,
+        inReplyTo: confirmedParent.rfcMessageId,
+        references: [...confirmedParent.references, confirmedParent.rfcMessageId],
         subject: envelope.subject,
         body: envelope.bodyText,
         files: [...envelope.files],

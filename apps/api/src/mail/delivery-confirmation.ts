@@ -15,6 +15,12 @@ export type MailSendingEvidence =
     }
   | { state: "revoked" | "unknown" };
 
+export type MailReplyTransport = Readonly<{
+  providerRevision: string;
+  rfcMessageId: string;
+  references: readonly string[];
+  remoteThreadId: string;
+}>;
 export type MailDeliveryDraft = {
   ownerId: string;
   accountId: string;
@@ -23,7 +29,7 @@ export type MailDeliveryDraft = {
   aliasId: string;
   aliasRevision: string;
   /** Fixed at composition; receiving newer mail never replaces this parent. */
-  parent: { messageId: string; threadId: string } | null;
+  parent: { messageId: string; threadId: string; transport?: MailReplyTransport } | null;
   /** Already expanded; the adapter must keep Bcc out of visible message headers. */
   to: readonly string[];
   cc: readonly string[];
@@ -90,7 +96,20 @@ function snapshot(draft: MailDeliveryDraft, identity: VerifiedIdentity) {
       sendingSupported: identity.sendingSupported,
     }),
     parent: draft.parent
-      ? Object.freeze({ messageId: draft.parent.messageId, threadId: draft.parent.threadId })
+      ? Object.freeze({
+          messageId: draft.parent.messageId,
+          threadId: draft.parent.threadId,
+          ...(draft.parent.transport
+            ? {
+                transport: Object.freeze({
+                  providerRevision: draft.parent.transport.providerRevision,
+                  rfcMessageId: draft.parent.transport.rfcMessageId,
+                  references: Object.freeze([...draft.parent.transport.references]),
+                  remoteThreadId: draft.parent.transport.remoteThreadId,
+                }),
+              }
+            : {}),
+        })
       : null,
     to: Object.freeze([...draft.to]),
     cc: Object.freeze([...draft.cc]),
@@ -133,7 +152,20 @@ function snapshotDigest(value: Snapshot): string {
         identity.authorityRevision,
         identity.sendingSupported,
       ],
-      value.parent ? [value.parent.messageId, value.parent.threadId] : null,
+      value.parent
+        ? [
+            value.parent.messageId,
+            value.parent.threadId,
+            value.parent.transport
+              ? [
+                  value.parent.transport.providerRevision,
+                  value.parent.transport.rfcMessageId,
+                  value.parent.transport.references,
+                  value.parent.transport.remoteThreadId,
+                ]
+              : null,
+          ]
+        : null,
       value.to,
       value.cc,
       value.bcc,
@@ -189,6 +221,7 @@ function confirmationIntact(value: MailDeliveryConfirmation): boolean {
           value.undoWindowMs >= 0 &&
           value.undoWindowMs <= 10_000 &&
           value.holdUntil === value.confirmedAt + value.undoWindowMs) &&
+    (!value.snapshot.parent?.transport || validReplyTransport(value.snapshot.parent.transport)) &&
     confirmationDigest(value) === value.contentHash
   );
 }
@@ -210,6 +243,21 @@ function coherentSchedule(schedule: MailScheduleTerms, hold: number, expiry: num
   );
 }
 
+function validReplyTransport(value: MailReplyTransport): boolean {
+  const field = (text: unknown) =>
+    typeof text === "string" && text.length > 0 && text.length <= 998 && !/[\r\n\0]/.test(text);
+  return (
+    !!value &&
+    field(value.providerRevision) &&
+    field(value.remoteThreadId) &&
+    field(value.rfcMessageId) &&
+    /^<[^<>\s]+>$/.test(value.rfcMessageId) &&
+    Array.isArray(value.references) &&
+    value.references.length <= 100 &&
+    value.references.every((reference) => field(reference) && /^<[^<>\s]+>$/.test(reference))
+  );
+}
+
 function evidenceProblem(
   draft: MailDeliveryDraft,
   identity: MailSendingEvidence,
@@ -217,6 +265,7 @@ function evidenceProblem(
   if (identity.state !== "verified") return identity.state;
   if (!identity.sendingSupported) return "unsupported";
   if (
+    (draft.parent?.transport !== undefined && !validReplyTransport(draft.parent.transport)) ||
     identity.ownerId !== draft.ownerId ||
     identity.accountId !== draft.accountId ||
     identity.aliasId !== draft.aliasId ||

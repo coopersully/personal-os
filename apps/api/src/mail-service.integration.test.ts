@@ -1097,6 +1097,8 @@ describe.sequential("mail service", () => {
         message.attachments.some((file) => file.id === "invoice-file"),
       );
       if (!selected) throw new Error("Missing selected invoice B");
+      const selectedThread = invoiceThreads.find((thread) => thread.id === selected.threadId);
+      if (!selectedThread) throw new Error("Missing selected thread metadata");
       expect(selected.id).toBe(messages.find((message) => message.threadId === matchedThreadB)?.id);
       expect(
         (await service.listMessages(userId, selected.threadId)).some(
@@ -1157,7 +1159,11 @@ describe.sequential("mail service", () => {
         changeParent: async (kind) => {
           await database.db
             .update(mailThreads)
-            .set({ accountId: kind === "account" ? enabledAccountId : accountB.id })
+            .set({
+              accountId: kind === "account" ? enabledAccountId : accountB.id,
+              remoteThreadId:
+                kind === "thread" ? "changed-remote-thread" : selectedThread.remoteThreadId,
+            })
             .where(eq(mailThreads.id, selected.threadId));
           await database.db
             .update(mailMessages)

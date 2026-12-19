@@ -351,6 +351,13 @@
       "when": 1797600173073,
       "tag": "0239_finance_person_facts",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797645030157,
+      "tag": "0240_native_push_charges",
+      "breakpoints": true
     }
   ]
 }

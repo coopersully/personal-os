@@ -107,6 +107,7 @@ export type EditView = { view: SavedMailView; revision: number };
 
 export function ViewControls({
   accounts,
+  viewAccounts,
   stale,
   query,
   account,
@@ -115,6 +116,7 @@ export function ViewControls({
   open,
 }: {
   accounts: MailSetupAccount[];
+  viewAccounts: MailSetupAccount[];
   stale: boolean;
   query: string;
   account: string | undefined;
@@ -154,12 +156,12 @@ export function ViewControls({
   const accountIds = account
     ? [account]
     : (editing?.view.accountIds ?? accounts.map((row) => row.accountId));
-  const available = (ids: string[]) => !stale && canRestoreMailView(accounts, ids);
+  const available = (ids: string[]) => !stale && canRestoreMailView(viewAccounts, ids, accounts);
   const names = (ids: string[]) =>
     ids
       .map((id) => {
-        const row = accounts.find((item) => item.accountId === id);
-        return row ? accountName(accounts, row) : "Unavailable inbox";
+        const row = viewAccounts.find((item) => item.accountId === id);
+        return row ? accountName(viewAccounts, row) : "Unavailable inbox";
       })
       .join(", ");
   const update = async (input: ChangeMailView) => {

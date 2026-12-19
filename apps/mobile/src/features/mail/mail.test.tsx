@@ -532,6 +532,63 @@ it("opens reply:waiting through a saved two-inbox view in the sorted Inbox", asy
   });
 });
 
+it("narrows a saved two-inbox view to this folder while checking both inboxes", async () => {
+  const rows = sources.map((row, index) => ({ ...row, mailboxes: [{ id: `folder-${index}` }] }));
+  h.accounts.mockResolvedValue({ accounts: rows });
+  h.views.mockResolvedValue({ revision: 1, views: [savedView] });
+  h.summaries.mockImplementation(async ({ query }) =>
+    query
+      ? [
+          summary("one", { accountId: inboxIds[0], subject: "Invoice in A" }),
+          summary("two", { accountId: inboxIds[1], subject: "Invoice in B" }),
+        ]
+      : [],
+  );
+  const folder = () =>
+    wrap(
+      <MailThreadList
+        scope={{
+          kind: "mailbox",
+          mailboxId: "folder-0",
+          title: "Invoices folder",
+          account: "Work",
+        }}
+        onBack={() => {}}
+      />,
+    );
+  const view = render(folder());
+  fireEvent.click(await screen.findByRole("button", { name: "Search filters" }));
+  clickButton("Saved views");
+  const open = await screen.findByRole("button", { name: "Open Invoices" });
+  expect(open).toBeEnabled();
+  fireEvent.click(open);
+  h.params = { mailSearch: expectPrivateSearch(savedView.query) };
+  view.rerender(folder());
+  expect(await screen.findByText("Invoice in A")).toBeVisible();
+  expect(screen.queryByText("Invoice in B")).toBeNull();
+  expect(h.summaries).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      query: savedView.query,
+      mailboxId: "folder-0",
+      accountIds: [inboxIds[0]],
+    }),
+  );
+  h.summaries.mockClear();
+  for (const unavailable of [
+    [rows[1]],
+    [rows[0], { ...rows[1], health: { state: "reconnect" } }],
+  ]) {
+    act(() => client.setQueryData(["mail", h.owner, "accounts"], unavailable));
+    expect(await screen.findByText(/A selected inbox is unavailable/)).toBeVisible();
+    expect(screen.queryByText("Invoice in A")).toBeNull();
+    expect(screen.queryByText("Invoice in B")).toBeNull();
+    expect(h.summaries).not.toHaveBeenCalled();
+  }
+  clickButton("Search filters");
+  clickButton("Saved views");
+  expect(await screen.findByRole("button", { name: "Open Invoices" })).toBeDisabled();
+});
+
 it("restores a private saved Mail view across pages, pins both inboxes and stops on revoked access", async () => {
   h.accounts.mockResolvedValue({ accounts: sources });
   h.views.mockResolvedValue({ revision: 3, views: [savedView] });
@@ -3753,6 +3810,7 @@ it("opens Reply later from the row and leaves the ordinary snooze available", as
   choose("Actions for Board packet", "Reply later");
   const sheet = await screen.findByRole("dialog");
   expect(within(sheet).getByRole("heading", { name: "Reply later" })).toBeVisible();
+  expect(within(sheet).getByRole("button", { name: "Remind me at this time" })).toBeVisible();
   fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
   expect(h.snooze).not.toHaveBeenCalled();
   choose("Actions for Board packet", "Snooze");

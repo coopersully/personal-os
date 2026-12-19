@@ -67,6 +67,7 @@ export function incompleteSearch(accounts: MailSetupAccount[], query: string) {
 export function MailSearchFilters({
   query,
   accounts,
+  viewAccounts,
   apply,
   stale,
   pinned,
@@ -75,6 +76,7 @@ export function MailSearchFilters({
 }: {
   query: string;
   accounts: MailSetupAccount[];
+  viewAccounts: MailSetupAccount[];
   apply: (query: string, ids?: string[]) => void;
   stale: boolean;
   pinned: string[] | undefined;
@@ -90,7 +92,7 @@ export function MailSearchFilters({
   const next = formatMailSearch({ ...search, account: resolved?.accountId ?? search.account });
   const chosen = accounts.find((row) => row.accountId === search.account.toLowerCase());
   const error =
-    (restored && (stale || !canRestoreMailView(accounts, restored))
+    (restored && (stale || !canRestoreMailView(viewAccounts, restored, accounts))
       ? "Check access to the saved inboxes."
       : null) ??
     mailSearchDateError(search) ??
@@ -124,6 +126,7 @@ export function MailSearchFilters({
             {views && (
               <ViewControls
                 accounts={accounts}
+                viewAccounts={viewAccounts}
                 stale={stale}
                 query={error ? "" : next}
                 account={resolved?.accountId}

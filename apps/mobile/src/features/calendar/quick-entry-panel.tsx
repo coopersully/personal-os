@@ -46,7 +46,7 @@ export function QuickEntryPanel({
           if (active && revision.current === requested && template) setSaved({ owner, template });
         })
         .catch(() => {
-          if (active)
+          if (active && revision.current === requested)
             actionToast("Couldn’t load your template.").error(
               "Your draft is still here. You can keep a new template to retry.",
             );

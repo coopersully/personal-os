@@ -34,6 +34,7 @@ export type EventDraft = {
   endTime: string;
   location: string;
   notes: string;
+  reminderMinutes?: number[];
   /** Existing timed events retain the source zone independently of the account display. */
   timeZone?: string;
   /** Chosen instant only when a wall minute repeats; stale choices never resolve another time. */
@@ -398,6 +399,9 @@ export function createInput(
     title: draft.title.trim(),
     location: optional(draft.location),
     notes: optional(draft.notes),
+    ...(draft.reminderMinutes && {
+      reminders: draft.reminderMinutes.map((minutes) => ({ minutes })),
+    }),
     ...eventTimes(draft, calendar.provider, timeZone),
   };
 }

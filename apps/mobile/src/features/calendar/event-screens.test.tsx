@@ -1243,3 +1243,68 @@ it("keeps the source-zone occurrence choices when the account has already change
   expect(field("Start time").value).toBe("01:15");
   expect(button("Repeated start time, Second · 01:15 GMT-5")).toBeEnabled();
 });
+
+it("previews ambiguous quick entry as an editable draft with both clocks and no write", async () => {
+  await openNewEvent("2026-11-13");
+  type("Event in words", "dentist Tuesday 2–3 pm in London");
+  expect(button("Preview entry")).toBeDisabled();
+  press(/London means/);
+  fireEvent.click(screen.getByRole("radio", { name: "Place and clock" }));
+  press("Preview entry");
+  expect(field("Event title").value).toBe("dentist");
+  expect(field("Starts").value).toBe("2026-11-17");
+  expect(field("Start time").value).toBe("14:00");
+  expect(field("Location").value).toBe("London");
+  expect(screen.getByText("60 minutes")).toBeVisible();
+  expect(screen.getAllByText(/Europe\/London:/).length).toBeGreaterThan(0);
+  expect(h.api.createEvent).not.toHaveBeenCalled();
+  expectNoInlineResult();
+});
+
+it("reuses only safe local template fields after closing and rejects invalid offsets", async () => {
+  localStorage.clear();
+  h.api.listCalendars.mockResolvedValue([{ ...personal, provider: "local" }]);
+  await openNewEvent();
+  type("Event title", "Private appointment");
+  type("Location", "Private address");
+  type("Notes", "Secret meeting credential");
+  type("Reminder offsets in minutes", "invalid");
+  press("Apply reminder offsets");
+  expect(h.error).toHaveBeenCalledWith("Use valid reminder minutes.", expect.anything());
+  type("Reminder offsets in minutes", "10, 30");
+  press("Apply reminder offsets");
+  press("Save safe template");
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Template saved", expect.anything()));
+  expect(localStorage.getItem("calendar-template-v1.owner-a")).not.toMatch(
+    /Private|Secret|credential/,
+  );
+  cleanup();
+  await openNewEvent();
+  await screen.findByRole("button", { name: /Apply template/ });
+  press(/Apply template/);
+  expect(field("Event title").value).toBe("");
+  expect(field("Location").value).toBe("");
+  expect(field("Notes").value).toBe("");
+  expect(h.api.createEvent).not.toHaveBeenCalled();
+  localStorage.clear();
+});
+
+it("keeps an editable draft when a saved template destination loses permission", async () => {
+  localStorage.setItem(
+    "calendar-template-v1.owner-a",
+    JSON.stringify({ calendarId: "personal", durationMinutes: 30, reminderMinutes: [] }),
+  );
+  h.api.listCalendars.mockResolvedValue([{ ...personal, provider: "local" }]);
+  await openNewEvent();
+  await screen.findByRole("button", { name: /Apply template/ });
+  type("Event title", "Keep this draft");
+  h.api.listCalendars.mockResolvedValue([{ ...personal, isWritable: false }]);
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["settings"] });
+  });
+  press(/Apply template/);
+  expect(h.error).toHaveBeenCalledWith("Template calendar is unavailable.", expect.anything());
+  expect(field("Event title").value).toBe("Keep this draft");
+  expect(h.api.createEvent).not.toHaveBeenCalled();
+  localStorage.clear();
+});

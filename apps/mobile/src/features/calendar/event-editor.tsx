@@ -51,11 +51,12 @@ import {
   withStart,
 } from "./event-draft";
 import { calendarSourceLabel, timeZoneName } from "./logic";
+import { QuickEntryPanel, ZoneComparison } from "./quick-entry-panel";
 
 /** Create an event, or change one on a calendar the person can write to. */
 export function CalendarEventEditScreen() {
   const { id, day, time } = useLocalSearchParams<{ id?: string; day?: string; time?: string }>();
-  const { timeZone } = useCalendarScope();
+  const { timeZone, owner } = useCalendarScope();
   const calendars = useCalendars();
   const editing = typeof id === "string" && !!id;
   if (!timeZone)
@@ -71,9 +72,9 @@ export function CalendarEventEditScreen() {
       />
     );
   return editing ? (
-    <ExistingEvent id={id} calendars={calendars.data} timeZone={timeZone} />
+    <ExistingEvent key={owner} id={id} calendars={calendars.data} timeZone={timeZone} />
   ) : (
-    <NewEvent day={day} time={time} calendars={calendars.data} timeZone={timeZone} />
+    <NewEvent key={owner} day={day} time={time} calendars={calendars.data} timeZone={timeZone} />
   );
 }
 
@@ -125,9 +126,10 @@ type FormScope = { calendars: Calendar[]; timeZone: string };
 
 function NewEvent({ day, time, calendars, timeZone }: FormScope & { day?: string; time?: string }) {
   const defaults = useEventDefaults();
+  const initialDraft = useRef<EventDraft | null>(null);
   const writable = calendars.filter((calendar) => calendar.isWritable);
-  if (!defaults.ready) return <Unavailable editing={false} loading />;
-  if (!writable.length)
+  if (!defaults.ready && !initialDraft.current) return <Unavailable editing={false} loading />;
+  if (!writable.length && !initialDraft.current)
     return (
       <Unavailable editing={false}>
         None of your calendars can take new events. Connect or create one in Settings.
@@ -141,14 +143,15 @@ function NewEvent({ day, time, calendars, timeZone }: FormScope & { day?: string
     shown[0] ??
     writable.find((candidate) => candidate.isPrimary) ??
     writable[0];
+  initialDraft.current ??= {
+    ...newEventDraft(day, new Date(), timeZone, defaults.durationMinutes, time),
+    calendarId: calendar?.id ?? "",
+  };
   return (
     <EventForm
       calendars={writable}
       timeZone={timeZone}
-      initial={() => ({
-        ...newEventDraft(day, new Date(), timeZone, defaults.durationMinutes, time),
-        calendarId: calendar?.id ?? "",
-      })}
+      initial={() => initialDraft.current as EventDraft}
     />
   );
 }
@@ -202,6 +205,7 @@ function EventForm({
   reload?: () => void;
 }) {
   const writes = useEventWrites();
+  const { owner } = useCalendarScope();
   // The form keeps the revision it opened with, so a change made elsewhere is a conflict
   // rather than something this draft silently overwrites.
   const [event] = useState(latest);
@@ -252,6 +256,12 @@ function EventForm({
   const review = () =>
     event ? returnTo(event) : exit({ family: "calendar", date: draft.startDate });
   const save = async () => {
+    if (draft.reminderMinutes?.length && calendar?.provider !== "local") {
+      actionToast("Reminders aren’t supported here.").error(
+        "Choose a local calendar. Your draft is still here.",
+      );
+      return;
+    }
     const problem = draftProblem(draft, timeZone);
     if (problem || !calendar) {
       actionToast(problem ?? "Choose a calendar before saving.").error();
@@ -340,6 +350,24 @@ function EventForm({
         />
         <FormBody>
           <View pointerEvents={locked ? "none" : "auto"}>
+            {!event && (
+              <QuickEntryPanel
+                draft={draft}
+                accountZone={accountTimeZone}
+                calendars={calendars}
+                owner={owner}
+                locked={locked}
+                onChange={(next) => {
+                  setEdited(true);
+                  setDraft(next);
+                }}
+              />
+            )}
+            <ZoneComparison
+              draft={draft}
+              accountZone={accountTimeZone}
+              provider={calendar?.provider ?? "local"}
+            />
             <Section>
               <TitleField
                 label="Event title"

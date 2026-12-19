@@ -31,6 +31,10 @@ preview. A mixed batch kept an authorized conflict selected,
 skipped denied siblings and stopped after session replacement. Switching views showed only
 counts. A lost reply followed by an offline refresh required a fresh read before another
 write. The read confirmed completion without repeating the original change.
+The [browser recovery check](../../../e2e/workspace-feedback-recovery.spec.ts) passed
+in desktop and mobile Chromium after integrating `e13cae99f`. Two simulated 503 responses
+left both writes unconfirmed. A fresh workspace read returned both rows unchecked,
+with no repeated writes or layout shift.
 Other surfaces and caches, live membership changes, bulk move, defer, tag and Undo remain open.
 
 - [ ] Add optional subtasks or checklist items, attachments with ownership checks, energy and context, and typed links to mail, events and goals. Keep deadline and reserved time independent. A checklist toggle must not silently complete its parent.

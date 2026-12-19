@@ -1,8 +1,11 @@
-import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLayoutEffect, useRef, useState } from "react";
+import { MAIL_MESSAGE_RESOURCE, scopedQueryKey } from "@personal-os/client-features/query";
+import type { MailSetupAccount } from "@personal-os/domain";
+import { skipToken, useQueries, useQueryClient } from "@tanstack/react-query";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { actionToast } from "../../components/action-toast";
 import { Action, Actions, Field, Section, SectionNote } from "../../components/forms/form-rows";
 import { useAuth } from "../auth/context";
+import { bindQueryClientSession } from "../auth/query-session";
 import { messageMeta } from "./data";
 import { type DraftForm, MAIL_BODY_LIMIT, parseRecipients } from "./draft-logic";
 
@@ -12,8 +15,7 @@ const previewLimit = 8000;
 type Snippet = { name: string; text: string };
 export type BodySelection = { start: number; end: number };
 type Props = {
-  owner: string;
-  epoch: number;
+  store: NonNullable<ReturnType<typeof useComposerSnippets>>;
   from: string;
   form: DraftForm;
   selection: BodySelection | null;
@@ -47,18 +49,56 @@ function resolveFields(text: string, form: DraftForm) {
 
 type Preview = Pick<Props, "selection" | "form" | "from"> & { source: Snippet; text: string };
 
-/** Private templates live only in this signed-in query client. Never put names
- * or text in query keys, route params or device storage. Only inserted text becomes draft content. */
-export function PrivateSnippets({ owner, epoch, form, from, selection, insert }: Props) {
+/** Keep each connected sender's templates observed while the composer is open.
+ * Zero GC applies as soon as the last composer leaves. Session revocation removes
+ * the whole scope, including observed entries, even if the picker is still open. */
+export function useComposerSnippets(
+  owner: string | undefined,
+  epoch: number,
+  accounts: MailSetupAccount[],
+  senderId: string,
+) {
   const { session } = useAuth();
   const client = useQueryClient();
-  const queryKey = ["mail", owner, "private-snippets", epoch, form.accountId] as const;
-  const { data: entries = [] } = useQuery<Snippet[]>({
-    queryKey,
-    queryFn: skipToken,
-    meta: messageMeta,
-    gcTime: 30 * 60_000,
+  const controller = bindQueryClientSession(client);
+  const state = useSyncExternalStore(controller.subscribe, controller.state, controller.state);
+  const scope = state.status === "active" && state.scope.accountId === owner ? state.scope : null;
+  const keys = scope
+    ? accounts.map(({ accountId }) =>
+        scopedQueryKey("mail", "private-snippets", scope, epoch, accountId),
+      )
+    : [];
+  useQueries({
+    queries: keys.map(
+      (queryKey) =>
+        ({
+          queryKey,
+          queryFn: skipToken,
+          enabled: false,
+          meta: messageMeta,
+          gcTime: MAIL_MESSAGE_RESOURCE.freshness.gcTimeMs,
+          staleTime: MAIL_MESSAGE_RESOURCE.freshness.staleTimeMs,
+        }) as const,
+    ),
   });
+  const queryKey = keys[accounts.findIndex((a) => a.accountId === senderId)];
+  if (!queryKey || !scope) return null;
+  const current = () => session.epoch() === epoch && controller.state() === state;
+  const available = () =>
+    current() &&
+    client.getQueryCache().find({ queryKey })?.getObserversCount() &&
+    client
+      .getQueryData<MailSetupAccount[]>(["mail", owner, "accounts"])
+      ?.some((a) => a.accountId === senderId);
+  const read = () => client.getQueryData<Snippet[]>(queryKey) ?? [];
+  const write = (entries: Snippet[]) =>
+    available() ? client.setQueryData<Snippet[]>(queryKey, entries) : undefined;
+  return { generation: state.generation, current, available, read, write };
+}
+
+export function PrivateSnippets({ store, form, from, selection, insert }: Props) {
+  const { read, write } = store;
+  const entries = read();
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
@@ -71,11 +111,7 @@ export function PrivateSnippets({ owner, epoch, form, from, selection, insert }:
       live.current = false;
     };
   }, []);
-  const current = () =>
-    live.current &&
-    session.epoch() === epoch &&
-    client.getQueryCache().find({ queryKey })?.meta === messageMeta;
-  const read = () => client.getQueryData<Snippet[]>(queryKey) ?? [];
+  const current = () => live.current && store.available();
   const choose = (source: Snippet) => {
     if (!current() || !read().includes(source)) return;
     const rendered = resolveFields(source.text, form);
@@ -100,21 +136,19 @@ export function PrivateSnippets({ owner, epoch, form, from, selection, insert }:
       return void actionToast("The preview is too long.").error();
     if (previous.some((entry) => entry.name.toLowerCase() === label.toLowerCase()))
       return void actionToast("Choose a different snippet name.").error();
-    const saved = client
-      .setQueryData<Snippet[]>(queryKey, [...previous, { name: label, text }])
-      ?.at(-1);
+    const saved = write([...previous, { name: label, text }])?.at(-1);
     if (!saved) return;
     setName("");
     setText("");
     choose(saved);
-    actionToast("Snippet saved").undoable("Available for this account in this session.", () => {
-      if (!current()) return;
-      if (!read().includes(saved)) return;
-      client.setQueryData<Snippet[]>(
-        queryKey,
-        read().filter((item) => item !== saved),
-      );
-      setPreview((active) => (active?.source === saved ? null : active));
+    let undone = false;
+    actionToast("Snippet saved").undoable("Available while this composer is open.", () => {
+      if (undone || !store.current()) return;
+      undone = true;
+      const entries = read();
+      if (!entries.includes(saved) || !write(entries.filter((item) => item !== saved)))
+        return void actionToast("The snippet is no longer available.").error();
+      if (live.current) setPreview((active) => (active?.source === saved ? null : active));
       actionToast("Snippet removed").success();
     });
   };
@@ -153,9 +187,11 @@ export function PrivateSnippets({ owner, epoch, form, from, selection, insert }:
       return void actionToast("The message would be too long.").error();
     const undo = insert(body);
     close();
+    let undone = false;
     actionToast("Snippet inserted").undoable("Review your message before sending.", () => {
-      if (!current()) return;
-      if (undo()) actionToast("Insertion undone").success();
+      if (undone || !store.current()) return;
+      undone = true;
+      if (current() && undo()) actionToast("Insertion undone").success();
       else actionToast("The draft has changed.").error();
     });
   };
@@ -205,8 +241,8 @@ export function PrivateSnippets({ owner, epoch, form, from, selection, insert }:
         ) : (
           <>
             <SectionNote>
-              Up to 24 snippets for this account on this device. Snippets clear on sign-out, reload
-              or after 30 minutes away from the composer.
+              Keep up to 24 snippets for this account while composing. They clear when you close the
+              last composer, reload or sign out.
             </SectionNote>
             {entries.map((entry) => (
               <Action

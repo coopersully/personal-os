@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { scopedQueryKey, shouldPersistQuery } from "@personal-os/client-features/query";
+import { dehydrate, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { Platform } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { bindQueryClientSession } from "../auth/query-session";
 import { MailComposer } from "./composer";
 import { messageMeta } from "./data";
 import { newStart } from "./draft-logic";
@@ -77,6 +79,8 @@ vi.mock("../auth/context", () => ({
     session: { epoch: () => h.epoch, api: () => ({ getMailSetupContext: h.accounts }) },
   }),
 }));
+const scope = { accountId: "owner", origin: "https://first.example.test" };
+const key = (account: string) => scopedQueryKey("mail", "private-snippets", scope, 1, account);
 let client: QueryClient;
 const platform = Platform.OS;
 beforeEach(() => {
@@ -92,6 +96,7 @@ beforeEach(() => {
     })),
   });
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  bindQueryClientSession(client).confirm(scope);
 });
 afterEach(() => {
   Platform.OS = platform;
@@ -116,7 +121,7 @@ const open = async () => {
 };
 async function create(text = "Hello {{name}}") {
   press("Snippets");
-  expect(screen.getByText(/30 minutes away/)).toBeTruthy();
+  expect(screen.getByText(/close the last composer/)).toBeTruthy();
   press("New snippet");
   type("Snippet name", "Greeting");
   type("Snippet text", text);
@@ -144,9 +149,7 @@ it.each(["ios", "web"] as const)(
     expect(input("Message").value).toBe("Draft. Hi Maya Chen, Thursday at ten.");
     expect(input("To").value).toBe("Maya Chen <maya@example.test>");
     expect(input("Subject").value).toBe("Thursday");
-    const entry = client
-      .getQueryCache()
-      .find({ queryKey: ["mail", "owner", "private-snippets", 1, "home"] });
+    const entry = client.getQueryCache().find({ queryKey: key("home") });
     expect(entry?.meta).toEqual(messageMeta);
     expect(JSON.stringify(entry?.queryKey)).not.toMatch(/Greeting|Maya|Hi/);
     switchToWork();
@@ -185,15 +188,15 @@ it("requires a fresh preview when the recipient or selected text changes", async
 it("isolates names across session, owner, account and cache clear, including uncommitted creation", async () => {
   const view = await open();
   await create();
-  view.unmount();
-  const again = await open();
+  press("Close snippets");
   press("Snippets");
   press("Preview Greeting");
   expect(input("Snippet preview").value).toBe("Hello Maya Chen");
   h.epoch++;
   press("Insert snippet");
   expect(input("Message").value).toBe("");
-  again.unmount();
+  view.unmount();
+  await waitFor(() => expect(client.getQueryState(key("home"))).toBeUndefined());
   const fresh = await open();
   press("Snippets");
   expect(screen.queryByText("Greeting")).toBeNull();
@@ -206,11 +209,13 @@ it("isolates names across session, owner, account and cache clear, including unc
   expect(screen.queryByRole("textbox", { name: "Snippet text" })).toBeNull();
   fresh.unmount();
   h.epoch = 1;
+  bindQueryClientSession(client).confirm({ ...scope, accountId: h.owner });
   const other = await open();
   press("Snippets");
   expect(screen.queryByText("Greeting")).toBeNull();
   other.unmount();
   h.owner = "owner";
+  bindQueryClientSession(client).confirm(scope);
   client.clear();
   await open();
   press("Snippets");
@@ -254,7 +259,7 @@ it("allows nested JSON and quoted addresses through ordinary review", async () =
   expect(h.save).toHaveBeenCalledOnce();
   expect(h.send).not.toHaveBeenCalled();
 });
-it("refuses stale Undo after a later body edit and ignores it after an account change", async () => {
+it("refuses stale Undo after a later body edit and ignores a second click", async () => {
   await open();
   await create();
   press("Insert snippet");
@@ -277,4 +282,81 @@ it("prevents a delayed literal-field confirmation after changing the draft", asy
   act(() => continueReview());
   expect(h.save).not.toHaveBeenCalled();
   expect(h.send).not.toHaveBeenCalled();
+});
+
+it.each(["sign-out", "origin change", "owner change", "rejection"])(
+  "evicts observed private templates on %s and silences both old Undo actions",
+  async (change) => {
+    await open();
+    await create();
+    const remove = h.toast.success.mock.calls.at(-1)?.[1].action.onClick;
+    press("Insert snippet");
+    const undo = h.toast.success.mock.calls.at(-1)?.[1].action.onClick;
+    const query = client.getQueryCache().find({ queryKey: key("home") });
+    if (!query) throw new Error("No private query");
+    expect(query.gcTime).toBe(0);
+    expect(shouldPersistQuery(query)).toBe(false);
+    expect(dehydrate(client, { shouldDehydrateQuery: shouldPersistQuery }).queries).toHaveLength(0);
+    expect(client.getQueryData(key("home"))).toEqual([
+      { name: "Greeting", text: "Hello {{name}}" },
+    ]);
+    press("Snippets");
+    press("Preview Greeting");
+    expect(input("Snippet preview").value).toBe("Hello Maya Chen");
+    const controller = bindQueryClientSession(client);
+    await act(async () => {
+      if (change === "sign-out") controller.signOut();
+      if (change === "origin change")
+        controller.confirm({ ...scope, origin: "https://second.example.test" });
+      if (change === "owner change") controller.confirm({ ...scope, accountId: "replacement" });
+      if (change === "rejection") controller.reject();
+    });
+    expect(client.getQueryState(key("home"))).toBeUndefined();
+    expect(client.getQueryState(key("work"))).toBeUndefined();
+    expect(screen.queryByRole("textbox", { name: "Snippet preview" })).toBeNull();
+    await act(async () => {
+      controller.confirm(scope);
+    });
+    act(() => {
+      remove();
+      undo();
+    });
+    expect(client.getQueryData(key("home"))).toBeUndefined();
+    expect(h.toast.success).toHaveBeenCalledTimes(2);
+    expect(h.toast.error).not.toHaveBeenCalled();
+  },
+);
+it("reports a stale insertion and undoes a saved template only in its original sender", async () => {
+  await open();
+  await create();
+  const remove = h.toast.success.mock.calls.at(-1)?.[1].action.onClick;
+  press("Insert snippet");
+  const undo = h.toast.success.mock.calls.at(-1)?.[1].action.onClick;
+  switchToWork();
+  await create("Work greeting");
+  act(() => undo());
+  expect(input("Message").value).toBe("Hello Maya Chen");
+  expect(h.toast.error).toHaveBeenCalledExactlyOnceWith("The draft has changed.");
+  act(() => remove());
+  expect(h.toast.success).toHaveBeenLastCalledWith("Snippet removed");
+  expect(client.getQueryData(key("home"))).toEqual([]);
+  expect(client.getQueryData(key("work"))).toEqual([{ name: "Greeting", text: "Work greeting" }]);
+  expect(input("Snippet preview").value).toBe("Work greeting");
+  expect(screen.queryByText("Snippet removed")).toBeNull();
+  expect(screen.queryByText("The draft has changed.")).toBeNull();
+});
+it("does not restore or remove content after the original sender disconnects", async () => {
+  await open();
+  await create();
+  const remove = h.toast.success.mock.calls.at(-1)?.[1].action.onClick;
+  switchToWork();
+  act(() => {
+    client.setQueryData(
+      ["mail", "owner", "accounts"],
+      [{ accountId: "work", label: "Work", email: "work@example.test" }],
+    );
+  });
+  act(() => remove());
+  expect(h.toast.error).toHaveBeenCalledExactlyOnceWith("The snippet is no longer available.");
+  await waitFor(() => expect(client.getQueryState(key("home"))).toBeUndefined());
 });

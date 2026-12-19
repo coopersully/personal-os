@@ -33,7 +33,12 @@ import {
   sendProblem,
 } from "./draft-logic";
 import { type SendResult, sendUnconfirmed, type UnconfirmedSave, useDraftWrites } from "./drafts";
-import { type BodySelection, PrivateSnippets, unfinishedSnippet } from "./private-snippets";
+import {
+  type BodySelection,
+  PrivateSnippets,
+  unfinishedSnippet,
+  useComposerSnippets,
+} from "./private-snippets";
 
 const same = (a: DraftForm, b: DraftForm) =>
   a.accountId === b.accountId &&
@@ -235,9 +240,10 @@ export function MailComposer({
   const shown = draft && (reviewing || locked) ? formFromDraft(draft) : form;
   const account = accounts.find((candidate) => candidate.accountId === shown.accountId);
   const from = account ? (account.email ?? account.label) : "This account is not connected";
+  const store = useComposerSnippets(owner, epoch, accounts, form.accountId);
   if (owner && (openedBy.owner !== owner || openedBy.epoch !== epoch)) return null;
   const snippets =
-    owner &&
+    store &&
     account &&
     !locked &&
     !reviewing &&
@@ -246,7 +252,7 @@ export function MailComposer({
     (!start.draft || start.draft.id === draft?.id) ? (
       <PrivateSnippets
         key={JSON.stringify([
-          owner,
+          store.generation,
           epoch,
           form.accountId,
           draft?.id,
@@ -254,8 +260,7 @@ export function MailComposer({
           start.draft?.updatedAt,
           from,
         ])}
-        owner={owner}
-        epoch={epoch}
+        store={store}
         from={from}
         form={form}
         selection={selection}

@@ -61,6 +61,8 @@ export type MailDeliveryConfirmation = Readonly<{
   holdUntil: number;
   expiresAt: number;
   schedule?: MailScheduleTerms;
+  /** Explicit immediate-send Undo duration; never a substitute for scheduled wall terms. */
+  undoWindowMs?: number;
 }>;
 
 export type MailConfirmationResult =
@@ -159,6 +161,7 @@ function confirmationDigest(value: Omit<MailDeliveryConfirmation, "contentHash">
       value.holdUntil,
       value.expiresAt,
       snapshotDigest(value.snapshot),
+      value.undoWindowMs ?? null,
       value.schedule
         ? [
             value.schedule.date,
@@ -177,7 +180,15 @@ function confirmationIntact(value: MailDeliveryConfirmation): boolean {
     [value.confirmedAt, value.holdUntil, value.expiresAt].every(Number.isFinite) &&
     value.confirmedAt <= value.holdUntil &&
     value.holdUntil < value.expiresAt &&
-    (!value.schedule || coherentSchedule(value.schedule, value.holdUntil, value.expiresAt)) &&
+    (value.schedule
+      ? value.undoWindowMs === undefined &&
+        coherentSchedule(value.schedule, value.holdUntil, value.expiresAt)
+      : value.undoWindowMs === undefined
+        ? value.holdUntil === value.confirmedAt
+        : Number.isSafeInteger(value.undoWindowMs) &&
+          value.undoWindowMs >= 0 &&
+          value.undoWindowMs <= 10_000 &&
+          value.holdUntil === value.confirmedAt + value.undoWindowMs) &&
     confirmationDigest(value) === value.contentHash
   );
 }
@@ -233,6 +244,8 @@ export function confirmMailDelivery(input: {
   holdUntil: number;
   expiresAt: number;
   schedule?: MailScheduleTerms;
+  /** Explicit immediate-send Undo duration; never a substitute for scheduled wall terms. */
+  undoWindowMs?: number;
 }): MailConfirmationResult {
   const reason = evidenceProblem(input.draft, input.identity);
   if (reason) return { state: "held", reason };
@@ -250,6 +263,7 @@ export function confirmMailDelivery(input: {
     confirmedAt: input.now,
     holdUntil: input.holdUntil,
     expiresAt: input.expiresAt,
+    ...(input.undoWindowMs !== undefined ? { undoWindowMs: input.undoWindowMs } : {}),
     ...(input.schedule
       ? {
           schedule: Object.freeze({
@@ -359,6 +373,7 @@ export function pickupMailDelivery(
         holdUntil: confirmed.holdUntil,
         expiresAt: confirmed.expiresAt,
         contentHash: confirmed.contentHash,
+        ...(confirmed.undoWindowMs !== undefined ? { undoWindowMs: confirmed.undoWindowMs } : {}),
         ...(confirmed.schedule ? { schedule: Object.freeze({ ...confirmed.schedule }) } : {}),
         snapshot: snapshot(
           {
@@ -574,6 +589,7 @@ export function confirmMailSendNow(
     identity: input.identity,
     now: input.now,
     holdUntil: input.now + undo,
+    undoWindowMs: undo,
     expiresAt: input.expiresAt,
   });
 }

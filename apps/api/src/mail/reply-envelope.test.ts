@@ -167,20 +167,40 @@ describe("reply envelope preparation", () => {
 
   it("preserves scheduled terms after review and consumes the opaque claim once", async () => {
     const input = fixture();
-    input.timing = { kind: "scheduled", holdUntil: 150 };
+    input.expiresAt = 65_000;
+    input.timing = {
+      kind: "scheduled",
+      date: "1970-01-01",
+      time: "00:01",
+      timeZone: "UTC",
+      lateToleranceMs: 5_000,
+    };
     const a = approval(input);
     input.now = 120;
     expect(await a.confirm()).toMatchObject({
       state: "confirmed",
-      confirmation: { confirmedAt: 120, holdUntil: 150, expiresAt: 200 },
+      confirmation: { confirmedAt: 120, holdUntil: 60_000, expiresAt: 65_000 },
     });
     const elapsed = fixture();
-    elapsed.timing = { kind: "scheduled", holdUntil: 150 };
+    elapsed.expiresAt = 65_000;
+    elapsed.timing = {
+      kind: "scheduled",
+      date: "1970-01-01",
+      time: "00:01",
+      timeZone: "UTC",
+      lateToleranceMs: 5_000,
+    };
     const late = approval(elapsed);
-    elapsed.now = 151;
+    elapsed.now = 60_001;
     expect(await late.confirm()).toMatchObject({ state: "held" });
     const changed = approval(fixture());
-    changed.current.timing = { kind: "scheduled", holdUntil: 160 };
+    changed.current.timing = {
+      kind: "scheduled",
+      date: "1970-01-01",
+      time: "00:02",
+      timeZone: "UTC",
+      lateToleranceMs: 5_000,
+    };
     expect(await changed.confirm()).toMatchObject({ state: "held" });
   });
 
@@ -211,6 +231,64 @@ describe("reply envelope preparation", () => {
     const expired = approval(fixture());
     expired.current.now = 201;
     expect(await expired.confirm()).toMatchObject({ state: "held" });
+  });
+
+  it.each([
+    { kind: "scheduled", holdUntil: 150 },
+    { kind: "scheduled", date: "2026-12-20", time: "09:30", lateToleranceMs: 300_000 },
+    { kind: "scheduled", date: "2026-12-20", time: "09:30", timeZone: "America/New_York" },
+    { kind: "immediate", holdUntil: 150 },
+  ])("rejects incomplete or untyped delayed approval terms %j", (timing) => {
+    const input = fixture();
+    expect(
+      prepareReplyEnvelope({ ...input, timing: timing as unknown as ReplyEnvelopeInput["timing"] })
+        .state,
+    ).toBe("held");
+  });
+
+  it.each([
+    { timeZone: "Africa/Abidjan" },
+    { lateToleranceMs: 10_000 },
+    { timeZone: "Asia/Tokyo" },
+  ])("invalidates changed reviewed schedule terms %j", async (patch) => {
+    const input = fixture();
+    input.expiresAt = 65_000;
+    input.timing = {
+      kind: "scheduled",
+      date: "1970-01-01",
+      time: "00:01",
+      timeZone: "UTC",
+      lateToleranceMs: 5_000,
+    };
+    const a = approval(input);
+    expect(Object.isFrozen(a.preview)).toBe(true);
+    expect(Object.isFrozen(a.preview.preview.terms.timing)).toBe(true);
+    input.timing = { ...input.timing, ...patch };
+    expect(await a.confirm()).toEqual({ state: "held", reason: "stale_review" });
+    expect(await a.confirm()).toEqual({ state: "unavailable" });
+  });
+
+  it("binds bounded immediate Undo duration separately from an absolute schedule", async () => {
+    const input = fixture();
+    input.expiresAt = 30_000;
+    input.timing = { kind: "immediate", undoWindowMs: 10_000 };
+    const a = approval(input);
+    input.now = 120;
+    expect(a.preview.preview.terms.timing).toEqual({ kind: "immediate", undoWindowMs: 10_000 });
+    expect(await a.confirm()).toMatchObject({
+      state: "confirmed",
+      confirmation: { confirmedAt: 120, holdUntil: 10_120, expiresAt: 30_000 },
+    });
+    const changed = fixture();
+    changed.expiresAt = 30_000;
+    changed.timing = { kind: "immediate", undoWindowMs: 1_000 };
+    const before = approval(changed);
+    changed.timing = { kind: "immediate", undoWindowMs: 2_000 };
+    expect(await before.confirm()).toMatchObject({ state: "held", reason: "stale_review" });
+    expect(
+      prepareReplyEnvelope({ ...fixture(), timing: { kind: "immediate", undoWindowMs: 10_001 } })
+        .state,
+    ).toBe("held");
   });
 
   it("holds stale parent, unverified Reply-To, revoked aliases and another account without fallback", () => {

@@ -59,6 +59,7 @@ function fixture(reorderStoredKeys = false) {
     identity: identity(),
     now: 1_000,
     holdUntil: 2_000,
+    undoWindowMs: 1_000,
     expiresAt: 10_000,
   });
   if (confirmed.state !== "confirmed") throw new Error("Confirmation fixture failed");
@@ -150,6 +151,11 @@ function fixture(reorderStoredKeys = false) {
     corruptSchedule(patch: Partial<MailDeliveryConfirmation>) {
       if (!record) throw new Error("Missing record");
       record = { ...record, confirmation: { ...record.confirmation, ...patch } };
+    },
+    omitStoredUndo() {
+      if (!record) throw new Error("Missing record");
+      const { undoWindowMs: _undo, ...confirmation } = record.confirmation;
+      record = { ...record, confirmation };
     },
     replaceRecordIdentity() {
       if (!record) throw new Error("Missing record");
@@ -371,6 +377,10 @@ describe("frozen Mail delivery confirmation", () => {
   });
 
   it.each([
+    { undoWindowMs: 0 },
+    { undoWindowMs: 10_001 },
+    { undoWindowMs: -1 },
+    { undoWindowMs: 500 },
     { confirmedAt: 500 },
     { holdUntil: 1_500 },
     { expiresAt: 20_000 },
@@ -382,6 +392,23 @@ describe("frozen Mail delivery confirmation", () => {
     const f = fixture();
     f.corruptSchedule(patch);
     expect(await f.pick()).toEqual({ state: "held", reason: "stale" });
+  });
+
+  it("rejects unreviewed numeric holds and incomplete immediate Undo at the base boundary", async () => {
+    const base = { id: "c", draft: draft(), identity: identity(), now: 1_000, expiresAt: 20_000 };
+    expect(confirmMailDelivery({ ...base, holdUntil: 2_000 })).toEqual({
+      state: "held",
+      reason: "stale",
+    });
+    for (const undoWindowMs of [-1, 500, 10_001, Number.NaN]) {
+      expect(confirmMailDelivery({ ...base, holdUntil: 2_000, undoWindowMs }).state).toBe("held");
+    }
+    expect(confirmMailDelivery({ ...base, holdUntil: 2_000, undoWindowMs: 1_000 }).state).toBe(
+      "confirmed",
+    );
+    const hydrated = fixture(true);
+    hydrated.omitStoredUndo();
+    expect(await hydrated.pick()).toEqual({ state: "held", reason: "stale" });
   });
 
   it("distinguishes unsupported verified sending at confirmation", () => {

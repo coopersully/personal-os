@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import { mailRecipientInputSchema } from "@personal-os/domain";
+import { z } from "zod";
 import {
-  confirmMailDelivery,
+  confirmMailSendLater,
+  confirmMailSendNow,
   type MailDeliveryConfirmation,
   type MailDeliveryDraft,
   type MailSendingEvidence,
@@ -24,6 +26,21 @@ export type ReplyParent = {
     | { state: "unknown" | "revoked" };
 };
 
+const replyTimingSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("immediate"),
+    undoWindowMs: z.number().int().min(0).max(10_000).optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("scheduled"),
+    date: z.string(),
+    time: z.string(),
+    timeZone: z.string(),
+    lateToleranceMs: z.number().int().positive().max(300_000),
+  }),
+]);
+export type ReplyTiming = z.infer<typeof replyTimingSchema>;
+
 export type ReplyEnvelopeInput = {
   id: string;
   mode: "reply" | "reply_all";
@@ -39,9 +56,33 @@ export type ReplyEnvelopeInput = {
   draft: MailDeliveryDraft;
   edited?: { to: readonly string[]; cc: readonly string[]; bcc: readonly string[] };
   now: number;
-  timing: { kind: "immediate" } | { kind: "scheduled"; holdUntil: number };
+  timing: ReplyTiming;
   expiresAt: number;
 };
+
+function reviewedDelivery(
+  input: ReplyEnvelopeInput,
+  draft: MailDeliveryDraft,
+  timing: ReplyTiming,
+) {
+  const common = { id: input.id, draft, identity: input.identity, now: input.now };
+  if (timing.kind === "immediate")
+    return confirmMailSendNow({
+      ...common,
+      expiresAt: input.expiresAt,
+      ...(timing.undoWindowMs !== undefined ? { undoWindowMs: timing.undoWindowMs } : {}),
+    });
+  const candidate = confirmMailSendLater({
+    ...common,
+    date: timing.date,
+    time: timing.time,
+    timeZone: timing.timeZone,
+    lateToleranceMs: timing.lateToleranceMs,
+  });
+  if (candidate.state === "confirmed" && candidate.confirmation.expiresAt !== input.expiresAt)
+    return { state: "held", reason: "invalid_expiry" } as const;
+  return candidate;
+}
 
 function address(value: string): string {
   return mailRecipientInputSchema.parse({ address: value, name: null }).address.toLowerCase();
@@ -55,12 +96,10 @@ function address(value: string): string {
 export function prepareReplyEnvelope(input: ReplyEnvelopeInput) {
   const held = (reason: string) => ({ state: "held" as const, reason });
   const { parent, draft, identity, own } = input;
-  if (!input.timing || (input.timing.kind !== "immediate" && input.timing.kind !== "scheduled"))
-    return held("missing_timing");
-  const timing =
-    input.timing.kind === "immediate"
-      ? Object.freeze({ kind: "immediate" as const })
-      : Object.freeze({ kind: "scheduled" as const, holdUntil: input.timing.holdUntil });
+  if (!input.timing) return held("missing_timing");
+  const parsedTiming = replyTimingSchema.safeParse(input.timing);
+  if (!parsedTiming.success) return held("invalid_timing");
+  const timing = Object.freeze(parsedTiming.data);
   if (identity.state !== "verified") return held(identity.state);
   if (own.state !== "verified") return held(own.state);
   if (parent.replyTo.state === "unknown" || parent.replyTo.state === "revoked")
@@ -109,14 +148,7 @@ export function prepareReplyEnvelope(input: ReplyEnvelopeInput) {
     const outsideRecipients = Object.freeze(
       [...to, ...cc, ...bcc].filter((value) => !baseline.includes(value)),
     );
-    const candidate = confirmMailDelivery({
-      id: input.id,
-      draft: { ...draft, to, cc, bcc },
-      identity,
-      now: input.now,
-      holdUntil: timing.kind === "immediate" ? input.now : timing.holdUntil,
-      expiresAt: input.expiresAt,
-    });
+    const candidate = reviewedDelivery(input, { ...draft, to, cc, bcc }, timing);
     if (candidate.state !== "confirmed") return candidate;
     const reviewHash = createHash("sha256")
       .update(
@@ -132,7 +164,7 @@ export function prepareReplyEnvelope(input: ReplyEnvelopeInput) {
         ]),
       )
       .digest("hex");
-    return {
+    return Object.freeze({
       state: "review" as const,
       reviewHash,
       outsideRecipients,
@@ -144,7 +176,7 @@ export function prepareReplyEnvelope(input: ReplyEnvelopeInput) {
           expiresAt: input.expiresAt,
         }),
       }),
-    };
+    });
   } catch {
     return held("invalid_recipient");
   }
@@ -206,14 +238,11 @@ export function confirmReplyEnvelope(
       if (review.state !== "review" || review.reviewHash !== record.reviewHash)
         return { record: consumed, result: { state: "held", reason: "stale_review" } };
       const snapshot = review.preview.snapshot;
-      const result = confirmMailDelivery({
-        id: current.id,
-        identity: current.identity,
-        draft: { ...current.draft, to: snapshot.to, cc: snapshot.cc, bcc: snapshot.bcc },
-        now: current.now,
-        holdUntil: current.timing.kind === "immediate" ? current.now : current.timing.holdUntil,
-        expiresAt: current.expiresAt,
-      });
+      const result = reviewedDelivery(
+        current,
+        { ...current.draft, to: snapshot.to, cc: snapshot.cc, bcc: snapshot.bcc },
+        review.preview.terms.timing,
+      );
       return {
         record:
           result.state === "confirmed"

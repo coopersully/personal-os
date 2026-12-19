@@ -133,7 +133,7 @@ describe.sequential("PostgreSQL reply approval and delivery rehearsal", () => {
     consume: (owner, id, operation) => transaction("approval", owner, id, operation, { crash }),
   });
 
-  async function fixture(options: { id?: string; body?: string; scheduled?: number } = {}) {
+  async function fixture(options: { id?: string; body?: string; scheduled?: boolean } = {}) {
     const id = options.id ?? randomUUID(),
       claim = randomUUID();
     const input: ReplyEnvelopeInput = {
@@ -182,8 +182,14 @@ describe.sequential("PostgreSQL reply approval and delivery rehearsal", () => {
       timing:
         options.scheduled === undefined
           ? { kind: "immediate" }
-          : { kind: "scheduled", holdUntil: options.scheduled },
-      expiresAt: 200,
+          : {
+              kind: "scheduled",
+              date: "1970-01-01",
+              time: "00:01",
+              timeZone: "UTC",
+              lateToleranceMs: 5_000,
+            },
+      expiresAt: options.scheduled ? 65_000 : 200,
     };
     const review = prepareReplyEnvelope(input);
     if (review.state !== "review") throw new Error("Missing review");
@@ -268,16 +274,16 @@ describe.sequential("PostgreSQL reply approval and delivery rehearsal", () => {
   );
 
   it("uses fresh server time for scheduled waiting, due pickup and expired restart", async () => {
-    const scheduled = await fixture({ scheduled: 150 });
+    const scheduled = await fixture({ scheduled: true });
     await scheduled.approve();
     serverNow = 120;
     expect(await scheduled.pick()).toEqual({ state: "waiting" });
-    serverNow = 160;
+    serverNow = 60_100;
     expect((await scheduled.pick()).state).toBe("submitted");
     serverNow = 100;
-    const expired = await fixture({ scheduled: 150 });
+    const expired = await fixture({ scheduled: true });
     await expired.approve();
-    serverNow = 201;
+    serverNow = 65_001;
     expect(await expired.pick(deliveryPort())).toEqual({ state: "held", reason: "expired" });
     serverNow = 100;
     const approval = await fixture();

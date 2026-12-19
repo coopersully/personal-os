@@ -13,8 +13,7 @@ export type ConfirmedHumanReply = {
 };
 
 function participantReplySql(after: SQL, recipients: SQL, proof?: ConfirmedHumanReply) {
-  return sql`exists (
-    select 1 from mail_messages reply
+  return sql`from mail_messages reply
     where reply.thread_id=origin.thread_id
       and reply.received_at > ${after}
       and reply.id<>origin.id
@@ -38,8 +37,7 @@ function participantReplySql(after: SQL, recipients: SQL, proof?: ConfirmedHuman
       and not exists (select 1 from mail_messages earlier
         where earlier.thread_id=origin.thread_id and earlier.received_at<=${after}
         and earlier.message_id=reply.message_id)
-      ${proof ? sql`for share of reply` : sql``}
-  )`;
+      ${proof ? sql`for share of reply` : sql``}`;
 }
 
 // A resurfaced decision clears draftId. Its obligation key still identifies
@@ -62,10 +60,21 @@ const waitSource = sql`from mail_messages origin
       and (sent.id is not null or (decision.draft_id is null and coalesce(decision.card->>'obligationKey','') !~ '^follow_up:[0-9a-f-]{36}$'))`;
 // A candidate without a trusted classification is enough to request review,
 // never enough to resolve. Lock the matching revision during a confirmed write.
-export function managedResponseSql(proof?: ConfirmedHumanReply) {
+export function managedResponseSql(proof: ConfirmedHumanReply) {
   return sql<boolean>`exists(select 1 from mail_messages anchor where anchor.thread_id=${managedMailDecisions.threadId}
     and anchor.id::text=${managedMailDecisions.card}->>'sourceMessageId'
-    and exists (select 1 ${waitSource} and ${participantReplySql(waitSince, waitRecipients, proof)}))`;
+    and exists (select 1 ${waitSource} and exists(select 1 ${participantReplySql(waitSince, waitRecipients, proof)})))`;
+}
+
+// Late sync can add an earlier message while leaving the newest one unchanged.
+// Bind the review to every matching identity and revision without reading bodies.
+export function managedResponseRevisionSql() {
+  return sql<string | null>`(select (
+      select (select jsonb_agg(jsonb_build_array(reply.id,reply.provider_revision,reply.updated_at)
+        order by reply.id)::text ${participantReplySql(waitSince, waitRecipients)})
+      ${waitSource})
+    from mail_messages anchor where anchor.thread_id=${managedMailDecisions.threadId}
+      and anchor.id::text=${managedMailDecisions.card}->>'sourceMessageId')`;
 }
 
 function activeWaitAnchors(userId: string, at: Date) {

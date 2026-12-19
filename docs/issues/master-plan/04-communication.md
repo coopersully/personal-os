@@ -136,6 +136,8 @@ Mail service owner, unpublished from `17054762f`. Both affected checkboxes remai
 
 Run [upkeep](../../../apps/api/src/mail-upkeep.integration.test.ts), managed service and its edge cases, assessment and stewardship with one Vitest worker. All 89 checks passed after isolating the Receipts fixture. On rollback retain the read-only and explicit-correction safeguards. Keep existing list IDs and sent receipts.
 
+**Stale corrections and interrupted sends.** Two further [PostgreSQL regressions](../../../apps/api/src/mail-upkeep.integration.test.ts) exposed a stale resolution returning HTTP 200 and a missing reminder after confirmed delivery. Review versions now include the matching message revisions. A stale correction returns 409 without changing the decision or lists, even after an earlier message arrives late. Refreshing permits the current correction. Reads show one overdue reminder before settlement. Retrying the original authorized send restores Waiting from its receipt without dispatching twice. All 52 managed service, edge and upkeep tests passed with one worker. Repeat the interruption with a real provider before release. Preserve receipt replay and review version checks together on rollback.
+
 ## M8 · Mail upkeep
 
 [Operating rules](../../product/workspace-stewardship.md#mail-upkeep) · Extend screening, waiting-on, M1 and M7. Verify local sorting independently of provider actions.

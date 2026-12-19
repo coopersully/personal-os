@@ -309,13 +309,15 @@ describe.sequential("Mail follow-up and correction", () => {
           .where(eq(mailDrafts.id, draftId));
       },
     );
+    current = at(6);
+    const followUp = required(await service.managed.getDecision(owner.userId, thread.id));
+    expect(followUp.title).toBe("Follow up");
     await receive(
       thread.id,
       thread.from.address,
-      2,
+      4,
       "I’m away until Monday and will respond when I return",
     );
-    current = at(6);
     const before = await stored();
     const app = managedRoute(reader(owner));
     const response = await app.request("/v1/mail/managed/state");
@@ -340,8 +342,31 @@ describe.sequential("Mail follow-up and correction", () => {
     expect((await resolve({ ...owner, actorType: "agent" }, sent.version)).status).toBe(403);
     expect((await resolve(other, sent.version)).status).toBe(404);
     expect((await resolve(owner, card.version)).status).toBe(409);
+    expect((await resolve(owner, followUp.version)).status).toBe(409);
     expect(await stored()).toEqual(before);
-    expect((await resolve(owner, decisions[0].version)).status).toBe(200);
+    expect(decisions[0].version).not.toBe(followUp.version);
+    await expect(
+      service.managed.send(
+        owner.userId,
+        thread.id,
+        { expectedVersion: decisions[0].version, body: "Do not send." },
+        send,
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(send).not.toHaveBeenCalled();
+    const earlier = await receive(thread.id, thread.from.address, 3, "Another message");
+    expect((await resolve(owner, decisions[0].version)).status).toBe(409);
+    expect(await stored()).toEqual(before);
+    const refreshed = (await (await app.request(path)).json()).decision;
+    expect(refreshed.version).not.toBe(decisions[0].version);
+    await client.db
+      .update(mailMessages)
+      .set({ providerRevision: "corrected" })
+      .where(eq(mailMessages.id, earlier.id));
+    expect((await resolve(owner, refreshed.version)).status).toBe(409);
+    expect(await stored()).toEqual(before);
+    const latest = (await (await app.request(path)).json()).decision;
+    expect((await resolve(owner, latest.version)).status).toBe(200);
     expect(await waiting(thread.id)).toBe(false);
     expect(await visibleWait(thread.id)).toBe(false);
     expect(
@@ -419,6 +444,7 @@ describe.sequential("Mail follow-up and correction", () => {
     const reply = await receive(thread.id, "REPLY@example.com", 9, "Thanks!", "human");
     await receive(thread.id, participant, 9, "Thanks!", "human");
     expect(await waiting(thread.id)).toBe(true);
+    current = at(61);
     const version = required((await service.managed.getDecision(owner.userId, thread.id))?.version);
     const evidence = {
       userId: owner.userId,
@@ -526,6 +552,55 @@ describe.sequential("Mail follow-up and correction", () => {
       expectedVersion: check.version,
     });
     expect(await decision()).toBeUndefined();
+  });
+  it("projects one overdue reminder after a send crash and restores Waiting on authorized replay", async () => {
+    const { thread, input } = await fixture();
+    const managed = service.managed;
+    const card = await managed.upsert(owner, thread.id, {
+      ...input,
+      expectedReplyAt: at(5).toISOString(),
+    });
+    const request = { expectedVersion: card.version, body: "Please check." };
+    const dispatch = vi.fn(async ({ draftId }: { draftId: string }) => {
+      await client.db
+        .update(mailDrafts)
+        .set({ sendStatus: "sent", sentAt: at(1) })
+        .where(eq(mailDrafts.id, draftId));
+      throw new Error("Interrupted after send");
+    });
+    await expect(managed.send(owner.userId, thread.id, request, dispatch)).rejects.toThrow(
+      "Interrupted after send",
+    );
+    const before = await stored();
+    const app = managedRoute(reader(owner));
+    const state = async () =>
+      (await (await app.request("/v1/mail/managed/state")).json()).decisions.filter(
+        (d: { threadId: string }) => d.threadId === thread.id,
+      );
+    current = at(3);
+    expect(await state()).toEqual([]);
+    current = at(6);
+    const due = await state();
+    expect(due).toEqual([
+      expect.objectContaining({ state: "open", category: "follow_up", title: "Follow up" }),
+    ]);
+    expect(await state()).toEqual(due);
+    expect(await managed.getDecision(owner.userId, thread.id)).toEqual(due[0]);
+    expect(await stored()).toEqual(before);
+    expect(await waiting(thread.id)).toBe(false);
+    for (let i = 0; i < 2; i++) {
+      await managed.send(owner.userId, thread.id, request, dispatch);
+      expect(await waiting(thread.id)).toBe(true);
+      expect(await visibleWait(thread.id)).toBe(true);
+      expect(await state()).toEqual(due);
+    }
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    await managed.change(owner.userId, thread.id, {
+      action: "resolve",
+      expectedVersion: due[0].version,
+    });
+    expect(await state()).toEqual([]);
+    expect(await waiting(thread.id)).toBe(false);
   });
   it("does not start a wait without confirmed dispatch", async () => {
     const { thread, input } = await fixture();

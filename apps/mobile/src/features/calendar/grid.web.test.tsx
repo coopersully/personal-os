@@ -736,3 +736,77 @@ it("creates an event on the half hour when the lower half of an hour is picked",
     params: { day: "2026-11-18", time: "14:30" },
   });
 });
+
+it("adds a named removable companion rail without changing home slots or events", () => {
+  h.timeZone = "America/New_York";
+  grid("Week", "view=week&date=2026-03-15");
+  const slots = screen
+    .getAllByRole("button", { name: /^New event / })
+    .map((node) => node.getAttribute("aria-label"));
+  fireEvent.click(screen.getByRole("button", { name: "Add comparison zone" }));
+  fireEvent.change(screen.getByLabelText("Comparison rail zone"), {
+    target: { value: "Asia/Tokyo" },
+  });
+  const rail = screen.getByRole("complementary", {
+    name: "Tokyo comparison for home date 2026-03-15",
+  });
+  expect(
+    within(rail).getByRole("note", {
+      name: "2026-03-15 23:00 America/New_York. 2026-03-16 12:00 GMT+9 Asia/Tokyo",
+    }),
+  ).toBeVisible();
+  const comparedSlots = screen
+    .getAllByRole("button", { name: /^New event / })
+    .map((node) => node.getAttribute("aria-label"));
+  expect(comparedSlots).toHaveLength(slots.length);
+  expect(comparedSlots.every((label, index) => label?.startsWith(`${slots[index]}. `))).toBe(true);
+  expect(
+    screen.getByRole("button", {
+      name: /^New event Sunday, March 15 at 11 PM\. 2026-03-15 23:00 America\/New_York\. 2026-03-16 12:00 GMT\+9 Asia\/Tokyo$/,
+    }),
+  ).toBeVisible();
+  expect(rail.style.width).toBe("100px");
+  expect(screen.getByRole("region", { name: "Sunday, March 15 timeline" }).style.marginLeft).toBe(
+    "100px",
+  );
+  expect(
+    screen.getByText("Home zone: America/New_York. Event times stay in the home zone."),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Remove comparison" }));
+  expect(screen.queryByRole("complementary", { name: /comparison for home date/ })).toBeNull();
+  expect(
+    screen
+      .getAllByRole("button", { name: /^New event / })
+      .map((node) => node.getAttribute("aria-label")),
+  ).toEqual(slots);
+  expect(h.move).not.toHaveBeenCalled();
+  expect(h.push).not.toHaveBeenCalled();
+});
+it.each([
+  [
+    "2026-03-08",
+    "2026-03-08 02:00 America/New_York. Skipped hour in home zone. No corresponding comparison instant.",
+  ],
+  [
+    "2026-11-01",
+    "2026-11-01 01:00 America/New_York. First occurrence: 2026-11-01 05:00 GMT Europe/London. Second occurrence: 2026-11-01 06:00 GMT Europe/London",
+  ],
+])("exposes accessible home DST context for %s", (day, label) => {
+  h.timeZone = "America/New_York";
+  grid("Week", `view=week&date=${day}`);
+  fireEvent.click(screen.getByRole("button", { name: "Add comparison zone" }));
+  expect(screen.getByRole("note", { name: label })).toBeVisible();
+});
+it("keeps all-day ownership and timed event labels intact when comparing zones", () => {
+  grid("Week", "view=week&date=2026-11-17");
+  const allDay = screen.getByLabelText("Thursday, November 19 all-day events").textContent;
+  const timedLabels = screen
+    .getAllByTestId("calendar-timeline-event")
+    .map((node) => node.getAttribute("aria-label"));
+  fireEvent.click(screen.getByRole("button", { name: "Add comparison zone" }));
+  expect(screen.getByLabelText("Thursday, November 19 all-day events").textContent).toBe(allDay);
+  expect(
+    screen.getAllByTestId("calendar-timeline-event").map((node) => node.getAttribute("aria-label")),
+  ).toEqual(timedLabels);
+  expect(h.move).not.toHaveBeenCalled();
+});

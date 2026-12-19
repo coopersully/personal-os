@@ -46,6 +46,7 @@ import type {
   ConnectImapInput,
   ConnectorCapabilitySync,
   CreateEventInput,
+  MailProviderAccess,
   MailRuleAction,
   StartGoogleAuthorizationInput,
   UpdateEventInput,
@@ -275,6 +276,7 @@ export type ConnectedMailGateway = {
     attachment: import("@personal-os/domain").MailAttachment,
     signal?: AbortSignal,
   ) => Promise<Uint8Array>;
+  providerAccess?: (userId: string, accountId: string) => Promise<MailProviderAccess>;
   sendCapability?: (
     userId: string,
     accountId: string,
@@ -983,19 +985,45 @@ export function createConnectorService({
         "Attachment downloads are unavailable for this connection.",
       );
     },
-    async sendCapability(userId, accountId) {
+    async providerAccess(userId, accountId) {
+      const unavailable = {
+        read: "unavailable",
+        manage: "unavailable",
+        attachments: "unavailable",
+        send: "unavailable",
+      } as const;
       try {
         const account = await getAccount(userId, accountId);
-        if (!account.mailEnabled || !account.email) return "unavailable";
-        const appPassword = appPasswordMail(account);
-        if (appPassword) return appPassword.sendMail ? "available" : "unavailable";
-        if (account.provider !== "google" || !google.sendMail) return "unavailable";
-        return googleMailSendGranted(credentials<GoogleCredentials>(account))
-          ? "available"
-          : "reconnect";
+        if (!account.mailEnabled) return unavailable;
+        const adapter = appPasswordMail(account) ?? (account.provider === "google" ? google : null);
+        if (!adapter) return unavailable;
+        const grant =
+          account.provider === "google" ? credentials<GoogleCredentials>(account) : null;
+        const manage = !grant || googleGrantedServices(grant).includes("mail");
+        const read =
+          manage ||
+          grant?.scope.split(/\s+/).includes("https://www.googleapis.com/auth/gmail.readonly");
+        return {
+          read: !adapter.syncMail ? "unavailable" : read ? "available" : "reconnect",
+          manage: !adapter.updateMailThread ? "unavailable" : manage ? "available" : "reconnect",
+          attachments: !adapter.downloadMailAttachment
+            ? "unavailable"
+            : read
+              ? "available"
+              : "reconnect",
+          send:
+            !account.email || !adapter.sendMail
+              ? "unavailable"
+              : !grant || googleMailSendGranted(grant)
+                ? "available"
+                : "reconnect",
+        };
       } catch {
-        return "unavailable";
+        return unavailable;
       }
+    },
+    async sendCapability(userId, accountId) {
+      return (await mailGateway.providerAccess?.(userId, accountId))?.send ?? "unavailable";
     },
     async send(userId, accountId, input) {
       const account = await getAccount(userId, accountId);
@@ -2398,6 +2426,8 @@ export function createConnectorService({
     // Threads removed because a mailbox was rebuilt are a real change even when the provider
     // reports no thread changes, so they keep the sync's activity entry.
     let revisionDeletedThreads = 0;
+    const desktopThreads: MailSyncResult["value"]["threads"] = [];
+    const ruleThreads: MailSyncResult["value"]["threads"] = [];
     const sourceProjectionApplied = await db.transaction(async (transaction) => {
       const activeAccount = (
         await transaction
@@ -2556,6 +2586,13 @@ export function createConnectorService({
         if (!storedThread)
           throw new AppError("internal_error", "The mail conversation could not be saved.");
         const projectedMessages = thread.messages ?? [];
+        // History returns a full conversation, including uncached old replies.
+        // Only its explicit additions can be new deliveries, even on first insert.
+        const additions =
+          provider === "google" && thread.arrivals !== undefined
+            ? new Set(thread.arrivals)
+            : undefined;
+        const deliveries: typeof projectedMessages = [];
         for (const message of projectedMessages) {
           const [storedMessage] = await transaction
             .insert(mailMessages)
@@ -2597,10 +2634,22 @@ export function createConnectorService({
             .returning({ ...getTableColumns(mailMessages), inserted: sql<boolean>`(xmax = 0)` });
           if (!storedMessage)
             throw new AppError("internal_error", "The mail message could not be saved.");
-          if (
-            storedMessage.inserted &&
-            isInboundMailMessage({ accountAddress: account.email, mailboxRoles, message })
-          ) {
+          const discarded =
+            provider === "google" &&
+            message.mailboxIds?.some((id) => id === "SPAM" || id === "TRASH");
+          const inbound = isInboundMailMessage({
+            accountAddress: account.email,
+            mailboxRoles,
+            message,
+          });
+          // Historical observations still invalidate stale Calendar evidence,
+          // but cannot create an intake or initiate any delivery effect.
+          const delivery =
+            !thread.historical &&
+            !discarded &&
+            (!additions || (additions.has(message.remoteMessageId) && inbound));
+          if (delivery) deliveries.push(message);
+          if (delivery && inbound && (storedMessage.inserted || additions)) {
             await enqueueMailMessageIngested(transaction, {
               dedupeKey: mailIngestDedupeKey(message),
               event: buildMailMessageIngestedEvent({
@@ -2618,6 +2667,7 @@ export function createConnectorService({
           }
           await recordMailCalendarCommitmentIntakes(transaction, {
             accountId: account.id,
+            reconcileOnly: !delivery,
             message: storedMessage,
             principal,
             privacyKey: encryptionKey,
@@ -2626,6 +2676,13 @@ export function createConnectorService({
             requestId,
             thread: storedThread,
           });
+        }
+        if (!thread.historical) {
+          const latest = projectedMessages.at(-1);
+          // Rules match the projected subject, sender and snippet of the latest
+          // message. Never run those predicates against an unrelated reply.
+          if (latest ? deliveries.includes(latest) : !additions) ruleThreads.push(thread);
+          if (deliveries.length) desktopThreads.push({ ...thread, messages: deliveries });
         }
         if (thread.messagesComplete === true) {
           await reconcileMissingMailCalendarCommitmentMessages(transaction, {
@@ -2670,11 +2727,13 @@ export function createConnectorService({
         "The connector synchronization claim was superseded before Mail projection.",
       );
     }
-    const rules = await executableMailRules(account, principal, requestId);
+    const rules = ruleThreads.length
+      ? await executableMailRules(account, principal, requestId)
+      : [];
     await db.transaction(async (transaction) => {
       await requireConnectorSyncClaim(transaction, account, syncClaim, "durable Mail rule handoff");
       for (const { profileVersion, resolved, rule } of rules) {
-        const matchingRemoteThreadIds = value.threads
+        const matchingRemoteThreadIds = ruleThreads
           .filter((thread) =>
             matchesMailRule(resolved.condition, {
               from: thread.from,
@@ -2733,7 +2792,7 @@ export function createConnectorService({
         }),
       );
     });
-    await recordDesktopMailSync(db, account.userId, account.id, value.threads, now());
+    await recordDesktopMailSync(db, account.userId, account.id, desktopThreads, now());
     return {
       changed: value.mailboxes.length + value.threads.length,
       credentials: initialGoogleCredentials,

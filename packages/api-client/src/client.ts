@@ -510,6 +510,13 @@ export function createApiClient(options: ClientOptions) {
       },
       signal?: AbortSignal,
     ): Promise<WorkspaceSearchPage> {
+      if (workspace === "mail") {
+        return request("/v1/workspaces/mail/search", {
+          method: "POST",
+          body: JSON.stringify({ ...query, includeArchived: query.includeArchived?.toString() }),
+          ...(signal ? { signal } : {}),
+        });
+      }
       return request(`/v1/workspaces/${workspace}/search?${toQuery(query)}`, {
         ...(signal ? { signal } : {}),
       });

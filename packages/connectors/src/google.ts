@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   type CreateEventInput,
   providerAllDayDate,
@@ -138,7 +138,7 @@ const labelSchema = z.object({
 
 const labelListResponseSchema = z.object({ labels: z.array(labelSchema).default([]) });
 const gmailThreadListResponseSchema = z.object({
-  nextPageToken: z.string().optional(),
+  nextPageToken: z.string().min(1).max(2048).optional(),
   threads: z.array(z.object({ id: z.string() })).default([]),
 });
 const gmailProfileSchema = z.object({
@@ -224,6 +224,25 @@ const GMAIL_CURSOR_PREFIX = "nohmi:gmail-sync:v1:";
 const gmailSyncCursorSchema = z
   .object({
     version: z.literal(1),
+    // Pre-backfill cursors only covered the first 100. Drain any pending IDs before
+    // starting a fresh traversal for those accounts.
+    historical: z.literal(true).optional(),
+    // Yield between listing pages for messages that arrived during backfill.
+    deltaChecked: z.literal(true).optional(),
+    // History and the older listing have independent page tokens. A single
+    // history record may exceed a full batch, so retain its consumed prefix.
+    delta: z
+      .object({
+        pageToken: z.string().min(1).max(2048).optional(),
+        offset: z.int().nonnegative(),
+        prefix: z.string().length(64).optional(),
+        recentPages: z.array(z.string().length(16)).max(MAX_GMAIL_HISTORY_PAGES),
+      })
+      .optional(),
+    recentPages: z.array(z.string().length(16)).max(10).optional(),
+    arrivals: z.array(z.string().min(1).max(256)).max(1000).optional(),
+    traversal: z.enum(["required", "started"]).optional(),
+    nextPageToken: z.string().min(1).max(2048).optional(),
     historyId: z.string().min(1).max(256),
     remainingThreadIds: z
       .array(
@@ -240,6 +259,41 @@ const gmailSyncCursorSchema = z
   .strict()
   .refine((value) => new Set(value.remainingThreadIds).size === value.remainingThreadIds.length);
 type GmailSyncCursor = z.infer<typeof gmailSyncCursorSchema>;
+
+function decodeMailCursor(value: string): GmailSyncCursor {
+  try {
+    const encoded = value.slice(GMAIL_CURSOR_PREFIX.length);
+    if (value.length > 96_000 || !/^[A-Za-z0-9_-]+$/u.test(encoded))
+      throw new Error("Invalid cursor");
+    const decoded = Buffer.from(encoded, "base64url");
+    if (decoded.toString("base64url") !== encoded) throw new Error("Invalid cursor");
+    return gmailSyncCursorSchema.parse(JSON.parse(decoded.toString("utf8")));
+  } catch {
+    throw new ConnectorError({
+      category: "invalid_response",
+      code: "google_mail_cursor_invalid",
+      disposition: "retry",
+      message: "Google Mail synchronization progress could not be read safely.",
+      status: 502,
+    });
+  }
+}
+
+/** A drained listing is not independent proof of export completeness. */
+export function gmailTraversal(token: string | null): "unknown" | "partial" | "traversed" {
+  if (!token?.startsWith(GMAIL_CURSOR_PREFIX)) return "unknown";
+  try {
+    const cursor = decodeMailCursor(token);
+    return cursor.traversal === "started" &&
+      !cursor.remainingThreadIds.length &&
+      !cursor.nextPageToken &&
+      !cursor.delta
+      ? "traversed"
+      : "partial";
+  } catch {
+    return "unknown";
+  }
+}
 
 export function createGoogleConnector(options: GoogleConnectorOptions): GoogleConnector {
   const request = options.fetch ?? globalThis.fetch;
@@ -598,7 +652,8 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
     credentials: GoogleCredentials,
     mailboxes: RemoteMailbox[],
     operation?: ProviderOperationOptions,
-  ) {
+    upgrading = false,
+  ): Promise<MailSyncResult> {
     const profileResult = await authenticatedRequest(
       credentials,
       "https://gmail.googleapis.com/gmail/v1/users/me/profile",
@@ -606,30 +661,67 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
       operation,
     );
     const profile = gmailProfileSchema.parse(await parseResponse(profileResult.response));
+    return listBootstrapPage(
+      profileResult.credentials,
+      mailboxes,
+      profile.historyId,
+      undefined,
+      operation,
+      [],
+      upgrading,
+    );
+  }
+
+  async function listBootstrapPage(
+    credentials: GoogleCredentials,
+    mailboxes: RemoteMailbox[],
+    historyId: string,
+    resume: string | undefined,
+    operation?: ProviderOperationOptions,
+    recentPages: string[] = [],
+    historical = true,
+    recheckHistory = false,
+  ): Promise<MailSyncResult> {
     const threadIds: string[] = [];
-    let pageToken: string | undefined;
-    const seenPageTokens = new Set<string>();
+    let pageToken = resume;
+    const seenPageTokens = new Set<string>(resume ? [resume] : []);
     let pageCount = 0;
-    let currentCredentials = profileResult.credentials;
+    let currentCredentials = credentials;
     do {
       throwIfProviderOperationCancelled(operation);
       const url = new URL("https://gmail.googleapis.com/gmail/v1/users/me/threads");
       url.searchParams.set("maxResults", String(MAX_GMAIL_SYNC_THREADS - threadIds.length));
+      url.searchParams.set("includeSpamTrash", "true");
       if (pageToken) url.searchParams.set("pageToken", pageToken);
       const result = await authenticatedRequest(currentCredentials, url.toString(), {}, operation);
       currentCredentials = result.credentials;
+      if (resume && (result.response.status === 400 || result.response.status === 404)) {
+        await result.response.body?.cancel().catch(() => undefined);
+        // Only the listing token expired. A fresh profile would skip deliveries
+        // since the last history read, including during the quota cooldown.
+        return listBootstrapPage(
+          currentCredentials,
+          mailboxes,
+          historyId,
+          undefined,
+          operation,
+          [],
+          true,
+          true,
+        );
+      }
       const page = gmailThreadListResponseSchema.parse(await parseResponse(result.response));
       pageCount += 1;
-      threadIds.push(
-        ...page.threads
-          .slice(0, MAX_GMAIL_SYNC_THREADS - threadIds.length)
-          .map((thread) => thread.id),
-      );
-      const nextPageToken =
-        threadIds.length < MAX_GMAIL_SYNC_THREADS ? page.nextPageToken : undefined;
+      threadIds.push(...page.threads.map((thread) => thread.id));
+      const nextPageToken = page.nextPageToken;
+      const pageKey =
+        nextPageToken && createHash("sha256").update(nextPageToken).digest("hex").slice(0, 16);
       if (
-        nextPageToken &&
-        (pageCount >= MAX_GMAIL_FULL_SYNC_PAGES || seenPageTokens.has(nextPageToken))
+        (pageKey && recentPages.includes(pageKey)) ||
+        threadIds.length > MAX_GMAIL_SYNC_THREADS ||
+        (nextPageToken &&
+          (seenPageTokens.has(nextPageToken) ||
+            (pageCount >= MAX_GMAIL_FULL_SYNC_PAGES && threadIds.length === 0)))
       ) {
         throw new ConnectorError({
           category: "invalid_response",
@@ -640,15 +732,26 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
         });
       }
       if (nextPageToken) seenPageTokens.add(nextPageToken);
+      if (pageKey) recentPages = [...recentPages, pageKey].slice(-10);
       pageToken = nextPageToken;
-    } while (pageToken);
+    } while (
+      pageToken &&
+      threadIds.length < MAX_GMAIL_SYNC_THREADS &&
+      pageCount < MAX_GMAIL_FULL_SYNC_PAGES
+    );
     return fetchMailBatch(
       currentCredentials,
       mailboxes,
       {
-        historyId: profile.historyId,
+        historyId,
+        traversal: "started",
+        ...(historical ? { historical: true as const } : {}),
+        // A restarted listing may fit in one page. Check the retained fence
+        // before declaring that page current, even when there is no next page.
+        ...(recheckHistory ? { delta: { offset: 0, recentPages: [] } } : {}),
+        ...(pageToken ? { nextPageToken: pageToken, recentPages } : {}),
         remainingThreadIds: [...new Set(threadIds)],
-        reset: true,
+        reset: !resume,
         version: 1,
         notBefore: now().toISOString(),
       },
@@ -657,26 +760,16 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
   }
 
   function encodeMailCursor(cursor: GmailSyncCursor): string {
-    return `${GMAIL_CURSOR_PREFIX}${Buffer.from(JSON.stringify(gmailSyncCursorSchema.parse(cursor))).toString("base64url")}`;
-  }
-
-  function decodeMailCursor(value: string): GmailSyncCursor {
-    try {
-      const encoded = value.slice(GMAIL_CURSOR_PREFIX.length);
-      if (value.length > 40_000 || !/^[A-Za-z0-9_-]+$/u.test(encoded))
-        throw new Error("Invalid cursor");
-      const decoded = Buffer.from(encoded, "base64url");
-      if (decoded.toString("base64url") !== encoded) throw new Error("Invalid cursor");
-      return gmailSyncCursorSchema.parse(JSON.parse(decoded.toString("utf8")));
-    } catch {
+    const token = `${GMAIL_CURSOR_PREFIX}${Buffer.from(JSON.stringify(gmailSyncCursorSchema.parse(cursor))).toString("base64url")}`;
+    if (token.length > 96_000)
       throw new ConnectorError({
         category: "invalid_response",
-        code: "google_mail_cursor_invalid",
+        code: "google_mail_cursor_too_large",
         disposition: "retry",
-        message: "Google Mail synchronization progress could not be read safely.",
+        message: "Google Mail synchronization progress exceeded the safe limit.",
         status: 502,
       });
-    }
+    return token;
   }
 
   async function fetchMailBatch(
@@ -689,28 +782,52 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
     const deletedThreadIds: string[] = [];
     let currentCredentials = credentials;
     const batch = cursor.remainingThreadIds.slice(0, MAX_GMAIL_BATCH_THREADS);
+    const arrivals = new Set(cursor.arrivals);
     for (const threadId of batch) {
       throwIfProviderOperationCancelled(operation);
       const result = await fetchMailThread(currentCredentials, threadId, operation);
       currentCredentials = result.credentials;
-      if (result.value) threads.push(result.value);
-      else deletedThreadIds.push(threadId);
+      if (result.value) {
+        // System labels are per message. Retain every message in the projection,
+        // but an older discarded reply cannot suppress a live delivery.
+        const eligible = result.value.messages?.filter(
+          (message) => !message.mailboxIds?.some((id) => id === "SPAM" || id === "TRASH"),
+        );
+        const historical = cursor.historical || eligible?.length === 0;
+        const added = eligible
+          ?.filter((message) => arrivals.has(message.remoteMessageId))
+          .map((message) => message.remoteMessageId);
+        threads.push(
+          cursor.arrivals !== undefined
+            ? { ...result.value, arrivals: added ?? [] }
+            : historical
+              ? { ...result.value, historical: true }
+              : result.value,
+        );
+      } else deletedThreadIds.push(threadId);
     }
     const remainingThreadIds = cursor.remainingThreadIds.slice(batch.length);
     // Retain the cooldown even on the terminal batch; manual and push syncs must
     // not immediately spend another full batch in the same provider quota window.
     const notBefore = new Date(now().getTime() + GMAIL_BATCH_COOLDOWN_MS).toISOString();
+    const pending =
+      remainingThreadIds.length > 0 ||
+      Boolean(cursor.nextPageToken || cursor.delta) ||
+      cursor.traversal !== "started";
     return {
       credentials: currentCredentials,
       value: {
         deletedThreadIds,
         mailboxes,
-        nextSyncToken: batch.length
-          ? encodeMailCursor({ ...cursor, remainingThreadIds, notBefore, reset: false })
-          : cursor.historyId,
-        reset: cursor.reset && remainingThreadIds.length === 0,
+        nextSyncToken: encodeMailCursor({
+          ...cursor,
+          remainingThreadIds,
+          notBefore: batch.length ? notBefore : now().toISOString(),
+          reset: false,
+        }),
+        reset: cursor.reset && !pending,
         threads,
-        ...(remainingThreadIds.length ? { continuation: { notBefore } } : {}),
+        ...(pending ? { continuation: { notBefore } } : {}),
       },
     };
   }
@@ -1054,16 +1171,38 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
       const mailboxResult = await listMailboxes(credentials, operation);
       if (pending?.remainingThreadIds.length)
         return fetchMailBatch(mailboxResult.credentials, mailboxResult.value, pending, operation);
-      if (!syncToken) {
+      if (pending?.nextPageToken && pending.deltaChecked && !pending.delta)
+        return listBootstrapPage(
+          mailboxResult.credentials,
+          mailboxResult.value,
+          pending.historyId,
+          pending.nextPageToken,
+          operation,
+          pending.recentPages,
+        );
+      if (!syncToken)
         return fullMailSync(mailboxResult.credentials, mailboxResult.value, operation);
+      if (pending && !pending.delta && pending.traversal !== "started") {
+        // Keep the fence from before the upgrade so an arrival between passes is
+        // still observed as a messagesAdded change even if listing cached it first.
+        return listBootstrapPage(
+          mailboxResult.credentials,
+          mailboxResult.value,
+          pending.historyId,
+          undefined,
+          operation,
+        );
       }
 
       const threadIds = new Set<string>();
-      let pageToken: string | undefined;
+      const arrivals = new Set<string>();
+      let delta = pending?.delta;
+      let pageToken = delta?.pageToken;
+      let recentPages = delta?.recentPages ?? [];
       let currentCredentials = mailboxResult.credentials;
       let nextSyncToken = syncToken;
       let pageCount = 0;
-      do {
+      historyPages: do {
         throwIfProviderOperationCancelled(operation);
         pageCount += 1;
         const url = new URL("https://gmail.googleapis.com/gmail/v1/users/me/history");
@@ -1077,35 +1216,100 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
           operation,
         );
         currentCredentials = result.credentials;
+        if (pageToken && (result.response.status === 400 || result.response.status === 404)) {
+          await result.response.body?.cancel().catch(() => undefined);
+          // A page token can expire independently of startHistoryId. Restart
+          // from the committed live fence, leaving the older listing intact.
+          delta = { offset: 0, recentPages: [] };
+          break;
+        }
         if (result.response.status === 404) {
           await result.response.body?.cancel().catch(() => undefined);
-          return fullMailSync(currentCredentials, mailboxResult.value, operation);
+          return fullMailSync(currentCredentials, mailboxResult.value, operation, true);
         }
         const page = gmailHistoryResponseSchema.parse(await parseResponse(result.response));
+        const prefix = createHash("sha256");
+        let offset = 0;
+        const skip = delta?.offset ?? 0;
         for (const history of page.history) {
-          for (const change of [
-            ...history.messagesAdded,
-            ...history.messagesDeleted,
-            ...history.labelsAdded,
-            ...history.labelsRemoved,
+          for (const changes of [
+            history.messagesAdded,
+            history.messagesDeleted,
+            history.labelsAdded,
+            history.labelsRemoved,
           ]) {
-            threadIds.add(change.message.threadId);
-            if (threadIds.size > MAX_GMAIL_SYNC_THREADS) {
-              return fullMailSync(currentCredentials, mailboxResult.value, operation);
+            const added = changes === history.messagesAdded;
+            for (const { message } of changes) {
+              if (offset >= skip) {
+                if (
+                  (!threadIds.has(message.threadId) && threadIds.size >= MAX_GMAIL_SYNC_THREADS) ||
+                  (added && !arrivals.has(message.id) && arrivals.size >= 1000)
+                ) {
+                  delta = { pageToken, recentPages, offset, prefix: prefix.digest("hex") };
+                  break historyPages;
+                }
+                threadIds.add(message.threadId);
+                if (added) arrivals.add(message.id);
+              }
+              prefix.update(JSON.stringify([history.id, added, message.threadId, message.id]));
+              offset++;
+              if (offset === skip && prefix.copy().digest("hex") !== delta?.prefix) {
+                // A provider page changed across attempts. Replay the original
+                // history fence instead of skipping unrelated changes.
+                delta = { offset: 0, recentPages: [] };
+                break historyPages;
+              }
             }
           }
         }
-        nextSyncToken = page.historyId;
-        pageToken = page.nextPageToken;
-        if (pageToken && pageCount >= MAX_GMAIL_HISTORY_PAGES) {
-          return fullMailSync(currentCredentials, mailboxResult.value, operation);
+        if (offset < skip) {
+          delta = { offset: 0, recentPages: [] };
+          break;
         }
+        pageToken = page.nextPageToken;
+        if (!pageToken) {
+          delta = undefined;
+          nextSyncToken = page.historyId;
+          break;
+        }
+        const key = createHash("sha256").update(pageToken).digest("hex").slice(0, 16);
+        if (recentPages.includes(key)) {
+          throw new ConnectorError({
+            category: "invalid_response",
+            code: "google_mail_page_limit_exceeded",
+            disposition: "retry",
+            message: "Google Mail history repeated a page.",
+            status: 502,
+          });
+        }
+        recentPages = [...recentPages, key].slice(-MAX_GMAIL_HISTORY_PAGES);
+        delta = { pageToken, offset: 0, recentPages };
+        if (pageCount >= MAX_GMAIL_HISTORY_PAGES || threadIds.size >= MAX_GMAIL_SYNC_THREADS) break;
       } while (pageToken);
+      if (pending?.nextPageToken && !threadIds.size && !delta)
+        return listBootstrapPage(
+          currentCredentials,
+          mailboxResult.value,
+          nextSyncToken,
+          pending.nextPageToken,
+          operation,
+          pending.recentPages,
+        );
       return fetchMailBatch(
         currentCredentials,
         mailboxResult.value,
         {
           historyId: nextSyncToken,
+          traversal: pending?.traversal ?? "required",
+          ...(pending?.nextPageToken
+            ? {
+                nextPageToken: pending.nextPageToken,
+                recentPages: pending.recentPages,
+                deltaChecked: true as const,
+              }
+            : {}),
+          ...(delta ? { delta } : {}),
+          arrivals: [...arrivals],
           remainingThreadIds: [...threadIds],
           reset: false,
           version: 1,

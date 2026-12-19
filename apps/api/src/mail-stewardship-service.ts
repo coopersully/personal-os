@@ -39,11 +39,12 @@ import type {
   UpdateMailObligationInput,
 } from "@personal-os/domain";
 import { mailDispositionKindSchema, mailStatusSchema } from "@personal-os/domain";
-import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError } from "./errors.js";
 import { assessMail, type MailAssessment, type MailAssessmentSnapshot } from "./mail-assessment.js";
+import { obligationAnsweredSql } from "./mail-follow-up.js";
 import { MAIL_PLAYBOOK } from "./mail-playbook.js";
 import {
   afterExactCursor,
@@ -442,8 +443,12 @@ export function createMailStewardshipService({ db, now }: Options) {
             ),
           );
         const obligations = await tx
-          .select()
+          .select({
+            ...getTableColumns(mailObligations),
+            participantReplied: obligationAnsweredSql(),
+          })
           .from(mailObligations)
+          .innerJoin(mailThreads, eq(mailThreads.id, mailObligations.threadId))
           .where(
             and(eq(mailObligations.userId, userId), inArray(mailObligations.threadId, threadIds)),
           );
@@ -614,6 +619,7 @@ export function createMailStewardshipService({ db, now }: Options) {
               obligations: threadObligations.map((obligation) => ({
                 id: obligation.id,
                 kind: obligation.kind,
+                ...(obligation.participantReplied ? { participantReplied: true } : {}),
                 sourceThreadRevision: obligation.sourceThreadRevision.toISOString(),
                 state: obligation.state,
                 version: obligation.version,

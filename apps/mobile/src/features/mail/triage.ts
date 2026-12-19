@@ -463,8 +463,14 @@ export function useMailTriage() {
       {
         onLeave,
         onSnooze,
+        onReplyLater,
         scope,
-      }: { onLeave?: () => void; onSnooze?: () => void; scope: MailScope },
+      }: {
+        onLeave?: () => void;
+        onSnooze?: () => void;
+        onReplyLater?: () => void;
+        scope: MailScope;
+      },
     ): RowAction[] {
       // A conversation with a change in flight takes no second one.
       const disabled = changes.has(thread.id) || pending;
@@ -508,7 +514,18 @@ export function useMailTriage() {
               },
             ]
           : []),
-        ...(scope.kind === "snoozed"
+        ...(onReplyLater
+          ? [
+              {
+                id: "replyLater",
+                label: "Reply later",
+                icon: "clock" as const,
+                disabled,
+                onPress: onReplyLater,
+              },
+            ]
+          : []),
+        ...(scope.kind === "snoozed" || (scope.kind === "mailbox" && scope.filter === "snoozed")
           ? [
               {
                 id: "unsnooze",

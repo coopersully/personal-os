@@ -2536,7 +2536,10 @@ it("lets setup continue while the look runs and offers Try again when every mail
     await screen.findByText("Look in Mail for accounts you haven’t linked?");
     expect(h.error).toHaveBeenCalledTimes(1);
     expect(h.error).toHaveBeenCalledWith(
-      "Couldn’t look in Mail. Check the connection in Settings and try again.",
+      "Mail verification unavailable",
+      expect.objectContaining({
+        description: expect.stringContaining("Reconnecting does not add verification support"),
+      }),
     );
     press("Try again");
     await screen.findByText("Starting on Gmail (me@gmail.com)…");
@@ -3911,9 +3914,15 @@ it("names a mailbox that couldn't be read right now", async () => {
   mount();
   await checkMail();
   await screen.findByText("No more accounts found in the mail we checked.");
-  expect(h.error).toHaveBeenCalledWith("Couldn’t look in Gmail right now.");
+  expect(h.error).toHaveBeenCalledWith(
+    "Mail check incomplete",
+    expect.objectContaining({
+      description: expect.stringContaining("Mail access or sender verification may be unavailable"),
+    }),
+  );
+  expect(screen.queryByText("Mail check incomplete")).toBeNull();
   // The mailbox that wasn't read is named, and can be looked in again.
-  screen.getByText(/· Not checked/);
+  screen.getByText(/· Verification or Mail access unavailable/);
   expect(button("Check Mail again")).toBeTruthy();
 });
 

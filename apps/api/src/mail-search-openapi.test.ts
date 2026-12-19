@@ -4,6 +4,24 @@ describe("private Mail search operations", () => {
   const { paths } = createOpenApiDocument("https://api.example.test");
   const lists = ["/v1/mail/thread-summaries", "/v1/mail/threads"] as const;
 
+  it("keeps saved Mail views private to interactive sessions and revision-checked edits", () => {
+    const operations = paths["/v1/mail/managed/views"];
+    expect(operations.get["x-required-scopes"]).toEqual(["mail:read"]);
+    expect(operations.patch["x-required-scopes"]).toEqual(["mail:read", "mail:write"]);
+    for (const operation of Object.values(operations)) {
+      expect(operation.security).toEqual([{ cookieAuth: [] }, { sessionAuth: [] }]);
+      expect(operation.responses[200].headers["Cache-Control"].schema.const).toBe("no-store");
+      expect(
+        operation.responses[200].content["application/json"].schema.properties?.views,
+      ).toMatchObject({ maxItems: 12 });
+    }
+    expect(operations.patch.requestBody.content["application/json"].schema.anyOf).toMatchObject([
+      { required: ["expectedRevision", "view"] },
+      { required: ["expectedRevision", "removeId"] },
+    ]);
+    expect(operations.patch.responses[409]).toBeDefined();
+  });
+
   it.each([...lists, "/v1/workspaces/mail/search"] as const)(
     "publishes a protected, uncached JSON read for %s",
     (path) => {

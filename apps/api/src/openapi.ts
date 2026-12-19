@@ -13,6 +13,7 @@ import {
   calendarAgentEventSchema,
   calendarConflictResultSchema,
   calendarHostScopes,
+  changeMailViewSchema,
   closeOutTaskSchema,
   confirmFinanceOpeningStatementInputSchema,
   coordinatorChannelsSchema,
@@ -67,6 +68,7 @@ import {
   ritualActionInputSchema,
   ritualDefinitionInputSchema,
   ritualResponseInputSchema,
+  savedMailViewsSchema,
   sendManagedMailDecisionSchema,
   specialistPromptSchema,
   specialistResultSchema,
@@ -167,6 +169,20 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       },
     },
   });
+  const savedViewsRead = {
+    security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+    "x-required-scopes": ["mail:read"],
+    responses: {
+      200: {
+        description: "Private saved views for the signed-in owner",
+        headers: { "Cache-Control": { schema: { type: "string", const: "no-store" } } },
+        content: {
+          "application/json": { schema: z.toJSONSchema(savedMailViewsSchema, { io: "input" }) },
+        },
+      },
+      403: { description: "Requires an interactive owner with Mail access" },
+    },
+  };
   const privateMailRead = (description: string, schema: Record<string, unknown>) => ({
     security,
     "x-required-scopes": ["mail:read"],
@@ -2135,6 +2151,24 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           200,
           false,
         ),
+      },
+      "/v1/mail/managed/views": {
+        get: savedViewsRead,
+        patch: {
+          ...savedViewsRead,
+          "x-required-scopes": ["mail:read", "mail:write"],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": { schema: z.toJSONSchema(changeMailViewSchema, { io: "input" }) },
+            },
+          },
+          responses: {
+            ...savedViewsRead.responses,
+            400: { description: "Invalid view or inbox selection" },
+            409: { description: "Saved views changed. Reload before editing." },
+          },
+        },
       },
       "/v1/mail/managed/profile": {
         patch: workspaceOperation(

@@ -746,6 +746,69 @@ it("shows no ritual card when nothing is due", async () => {
   expect(screen.queryByText(/check-in/)).toBeNull();
 });
 
+it.each(["owner", "other"])(
+  "keeps last-card Undo scoped to the answering account after an empty refresh (%s)",
+  async (owner) => {
+    const proposal = item(9, {
+      kind: "decision",
+      action: "yes_no",
+      urgency: "decision",
+      title: "Dentist",
+      path: "/reviews",
+      decisionRevision: "1",
+    });
+    const reopened = { ...proposal, decisionRevision: "3" };
+    const pending = Promise.withResolvers<{
+      outcome: "applied";
+      title: string;
+      undo: () => Promise<"undone">;
+    }>();
+    const decide = vi
+      .fn()
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValue({ outcome: "unconfirmed" });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    clients.push(client);
+    const display = (needsYou: TodayGlanceItem[], account = "owner") => {
+      h.data = { ...data(glance({ needsYou, agentConnected: true })), owner: account, decide };
+      return (
+        <QueryClientProvider client={client}>
+          <TodayHome />
+        </QueryClientProvider>
+      );
+    };
+    const view = render(display([proposal]));
+    const undo = vi.fn(async () => {
+      view.rerender(display([reopened]));
+      return "undone" as const;
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Yes: Dentist" }));
+    // The answer waits for the glance reread, which can remove the last card first.
+    view.rerender(display([]));
+    expect(screen.queryByText("Decide")).toBeNull();
+    expect(screen.queryByText("Dentist")).toBeNull();
+    await act(async () => pending.resolve({ outcome: "applied", title: "Schedule updated", undo }));
+    expect(h.toast.success).toHaveBeenCalledWith("Schedule updated", {
+      id: "toast-1",
+      duration: 10_000,
+      action: { label: "Undo", onClick: expect.any(Function) },
+    });
+    expect(screen.queryByText(/Schedule updated|Undo/)).toBeNull();
+    const { action } = h.toast.success.mock.lastCall?.[1] as { action: { onClick: () => void } };
+    if (owner === "other") view.rerender(display([proposal], owner));
+    await act(async () => action.onClick());
+    if (owner === "other") {
+      expect(undo).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Yes: Dentist" })).toBeEnabled();
+      return;
+    }
+    expect(undo).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "No: Dentist" }));
+    expect(decide).toHaveBeenLastCalledWith(reopened, "decline");
+    await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
+  },
+);
+
 it("keeps the reopened proposal visible when the previous revision settles late", async () => {
   const proposal = item(9, {
     kind: "decision",

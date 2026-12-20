@@ -204,6 +204,7 @@ export type OverflowChip = {
 export function placeTimelineEvents(
   layouts: DayEventLayout[],
   columnWidth: number,
+  focusedEventId?: string | null,
 ): { placed: PlacedEvent[]; chips: OverflowChip[] } {
   const placed: PlacedEvent[] = [];
   const chips: OverflowChip[] = [];
@@ -223,7 +224,21 @@ export function placeTimelineEvents(
       const shown = Math.max(1, Math.floor(area / minLaneWidth));
       const step = area / shown;
       const hidden: CalendarEvent[] = [];
-      for (const layout of group) {
+      const preferred = group.find((layout) => layout.event.id === focusedEventId)?.column;
+      for (const original of group) {
+        // Reserve a visible lane for the keyboard target as overlaps change optimistically.
+        const layout =
+          preferred !== undefined && preferred >= shown
+            ? {
+                ...original,
+                column:
+                  original.column === preferred
+                    ? 0
+                    : original.column === 0
+                      ? preferred
+                      : original.column,
+              }
+            : original;
         if (layout.column >= shown) {
           hidden.push(layout.event);
           continue;

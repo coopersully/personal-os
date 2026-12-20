@@ -43,6 +43,7 @@ const h = vi.hoisted(() => ({
   events: [] as unknown[],
   calendars: [] as unknown[] | undefined,
   pending: false,
+  readError: false,
   resizeError: vi.fn(),
   move: vi.fn(),
   push: vi.fn(),
@@ -104,6 +105,7 @@ vi.mock("./data", () => ({
     return {
       data: h.pending ? undefined : h.events,
       isPending: h.pending,
+      isError: h.readError,
       isPlaceholderData: false,
       dataUpdatedAt: 1,
       refetch: h.refetch,
@@ -140,6 +142,7 @@ if (!("PointerEvent" in window)) Object.assign(window, { PointerEvent: TestPoint
 
 beforeEach(() => {
   h.pending = false;
+  h.readError = false;
   h.autoFollowToday = true;
   h.timeZone = "America/Chicago";
   h.ready = true;
@@ -909,4 +912,82 @@ it("keeps continuation-day focus by requiring duration changes from the start-da
   expect(h.move).not.toHaveBeenCalled();
   expect(document.activeElement).toBe(continuation);
   expect(continuation.getAttribute("aria-keyshortcuts")).not.toContain("Alt+Shift");
+});
+
+it.each([true, false])(
+  "retains focused resized event when three-way overlap exceeds lanes and settles %s",
+  async (ok) => {
+    const deferred = Promise.withResolvers<{ ok: boolean; reason?: string }>();
+    h.move.mockReturnValue(deferred.promise);
+    h.events = [
+      event(meeting, { title: "Long" }),
+      event(standup, {
+        title: "Middle",
+        startsAt: "2026-11-17T15:15:00.000Z",
+        endsAt: "2026-11-17T15:30:00.000Z",
+      }),
+      event(readOnly, {
+        title: "Late",
+        startsAt: "2026-11-17T15:30:00.000Z",
+        endsAt: "2026-11-17T16:00:00.000Z",
+      }),
+    ];
+    grid("Week", "view=week&date=2026-11-17");
+    const middle = screen.getByLabelText(/^Middle,/);
+    await act(async () => {
+      middle.focus();
+    });
+    await act(async () =>
+      fireEvent.keyDown(middle, { key: "ArrowDown", altKey: true, shiftKey: true }),
+    );
+    expect(screen.getByLabelText(/^Middle,/)).toBe(middle);
+    expect(document.activeElement).toBe(middle);
+    expect(screen.getByRole("button", { name: /2 more/ })).toBeVisible();
+    await act(async () => {
+      deferred.resolve(ok ? { ok: true } : { ok: false, reason: "rejected" });
+    });
+    expect(screen.getByLabelText(/^Middle,/)).toBe(middle);
+    expect(document.activeElement).toBe(middle);
+    expect(h.move).toHaveBeenCalledOnce();
+  },
+);
+it("ignores a second resize before replacing the first pending preview", async () => {
+  const deferred = Promise.withResolvers<{ ok: true }>();
+  h.move.mockReturnValue(deferred.promise);
+  const view = grid("Week", "view=week&date=2026-11-17");
+  const target = screen.getByLabelText(/^Planning,/);
+  await act(async () => {
+    target.focus();
+    fireEvent.keyDown(target, { key: "ArrowDown", altKey: true, shiftKey: true });
+  });
+  expect(target.getAttribute("aria-label")).toContain("10:15 AM");
+  await act(async () =>
+    fireEvent.keyDown(target, { key: "ArrowDown", altKey: true, shiftKey: true }),
+  );
+  expect(h.move).toHaveBeenCalledOnce();
+  expect(target.getAttribute("aria-label")).toContain("10:15 AM");
+  await act(async () => {
+    deferred.resolve({ ok: true });
+  });
+  h.readError = true;
+  h.refetch.mockRejectedValue(new Error("reread offline"));
+  const route = parseCalendarDestination(
+    "/calendar",
+    new URLSearchParams("view=week&date=2026-11-17"),
+  );
+  if (route?.status !== "valid") throw new Error("Invalid fixture");
+  view.rerender(
+    <CalendarEventNavigation.Provider value={open}>
+      <BrowserCalendarGrid
+        view="Week"
+        destination={route.destination}
+        includeWeekends
+        navigate={navigate}
+      />
+    </CalendarEventNavigation.Provider>,
+  );
+  await expect(h.refetch()).rejects.toThrow("reread offline");
+  // A failed reread retains the same older source snapshot and its confirmed preview.
+  expect(target.getAttribute("aria-label")).toContain("10:15 AM");
+  expect(document.activeElement).toBe(target);
 });

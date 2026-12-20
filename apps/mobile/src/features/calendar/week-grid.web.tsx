@@ -115,6 +115,7 @@ export function WeekGrid({
   const [preview, setPreview] = useState<Drag | null>(null);
   // The drawn width of one day column; lanes narrower than minLaneWidth are capped.
   const [columnWidth, setColumnWidth] = useState(96);
+  const [focusedEventId, setFocusedEventId] = useState<string | null>(null);
   const [openChip, setOpenChip] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -472,6 +473,7 @@ export function WeekGrid({
             const { placed, chips } = placeTimelineEvents(
               perDay[dayIndex]?.timed ?? [],
               columnWidth,
+              focusedEventId,
             );
             const isToday = dayIndex === todayIndex;
             const dropping = preview?.target?.dayIndex === dayIndex ? preview : null;
@@ -606,6 +608,7 @@ export function WeekGrid({
                             }
                             openEvent(event);
                           }}
+                          onFocus={() => setFocusedEventId(event.id)}
                           onKeyDown={(e) => keyMove(event, day, e)}
                           onPointerDown={(e) => startDrag(event, day, startMinute, e)}
                           onPointerMove={continueDrag}

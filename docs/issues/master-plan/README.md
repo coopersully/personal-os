@@ -242,6 +242,10 @@ six suites. The recurring bill repair in `8a1120a05` preserves identity across b
 Finance verified 30 PostgreSQL cases for `ab96983ac`, including the
 [currency checks](../../../apps/api/src/finance/recurring-catchup-currency.integration.test.ts)
 that require a consistent original currency before advancing a series across multiple postings.
+On `b8c1f1234`, a same-name merchant with another ID or a charge one cent outside
+the bill’s tolerance could supply unrelated currency evidence. All 34 selected PostgreSQL
+checks passed after requiring matching merchant identity and amount within tolerance.
+Both mismatches preserve the bill and its open alert on replay. A matching USD posting still advances it.
 
 **Shared contracts.** Calendar keyboard edits from `7c3c4d994` accompany the Calendar
 privacy work. Today’s `b2c63d4aa` revision fields and Mail’s private search both survive

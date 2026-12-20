@@ -36,18 +36,21 @@ describe.sequential("recurring catchup currency evidence", () => {
     "USD",
     "bound_CAD",
     "unbound_USD",
+    "unbound_USD_other_merchant",
+    "unbound_USD_wrong_amount",
     "unbound_CAD_history",
     "normalized_unknown",
     "blocked_cancelled",
   ])(
     "requires compatible currency for two-cycle %s catchup before changing a bill or clearing its alert",
     async (scenario) => {
+      const unboundUsd = scenario?.startsWith("unbound_USD");
       const currencyCode =
         scenario === "bound_CAD" ||
         scenario === "unbound_CAD_history" ||
         scenario === "blocked_cancelled"
           ? "CAD"
-          : scenario === "unbound_USD"
+          : unboundUsd
             ? "USD"
             : scenario === "normalized_unknown"
               ? null
@@ -90,6 +93,21 @@ describe.sequential("recurring catchup currency evidence", () => {
             .returning()
         )[0],
       );
+      const otherMerchant =
+        scenario === "unbound_USD_other_merchant"
+          ? required(
+              (
+                await database.db
+                  .insert(financeMerchants)
+                  .values({
+                    userId: owner.id,
+                    displayName: "Gym Club",
+                    normalizedName: "gym club downtown",
+                  })
+                  .returning()
+              )[0],
+            )
+          : null;
       const alias = required(
         (
           await database.db
@@ -104,9 +122,7 @@ describe.sequential("recurring catchup currency evidence", () => {
               cadence: "monthly",
               source: "inferred",
               sourceCurrencyCode:
-                scenario === "unbound_USD" ||
-                scenario === "unbound_CAD_history" ||
-                scenario === "blocked_cancelled"
+                unboundUsd || scenario === "unbound_CAD_history" || scenario === "blocked_cancelled"
                   ? null
                   : "USD",
               status: "active",
@@ -135,11 +151,11 @@ describe.sequential("recurring catchup currency evidence", () => {
           (transactionDate, index) => ({
             userId: owner.id,
             accountId: account.id,
-            merchantId: merchant.id,
+            merchantId: index === 2 && otherMerchant ? otherMerchant.id : merchant.id,
             merchant: "Gym Club",
             direction: "expense" as const,
             providerDirection: "expense" as const,
-            amount: 5000,
+            amount: index === 2 && scenario === "unbound_USD_wrong_amount" ? 5401 : 5000,
             currencyCode:
               index < 3 && (scenario === "unbound_CAD_history" || scenario === "blocked_cancelled")
                 ? null
@@ -187,7 +203,7 @@ describe.sequential("recurring catchup currency evidence", () => {
             await database.db.select().from(financeAlerts).where(eq(financeAlerts.id, missing.id))
           )[0],
         );
-        if (currencyCode === "USD") {
+        if (scenario === "USD" || scenario === "unbound_USD") {
           expect(current).toMatchObject({
             id: alias.id,
             status: "active",

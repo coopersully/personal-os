@@ -4322,14 +4322,26 @@ export function createFinanceService({
               return false;
             const backfill = rows.filter((item) => item.transactionDate > lastObservedDate);
             if (backfill.length <= 1) return false;
-            const observed = rows.filter((item) => item.transactionDate === lastObservedDate);
-            const observedCurrencies = new Set(observed.map((item) => item.currencyCode));
-            const originalCurrency =
-              row.sourceCurrencyCode ??
-              (observedCurrencies.size === 1 ? observed[0]?.currencyCode : null);
-            return (
-              !originalCurrency || backfill.some((item) => item.currencyCode !== originalCurrency)
-            );
+            let originalCurrency = row.sourceCurrencyCode;
+            if (!originalCurrency) {
+              // The account and normalized label can include another merchant's
+              // charges. Only use unambiguous evidence from the original bill.
+              const observed = rows.filter((item) => item.transactionDate === lastObservedDate);
+              const currency = observed[0]?.currencyCode;
+              if (
+                !currency ||
+                !row.merchantId ||
+                observed.some(
+                  (item) =>
+                    item.merchantId !== row.merchantId ||
+                    Math.abs(item.amount - row.expectedAmount) > row.amountTolerance ||
+                    item.currencyCode !== currency,
+                )
+              )
+                return true;
+              originalCurrency = currency;
+            }
+            return backfill.some((item) => item.currencyCode !== originalCurrency);
           })
           .map((row) => row.id),
       );

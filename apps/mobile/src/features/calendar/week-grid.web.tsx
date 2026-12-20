@@ -402,23 +402,48 @@ export function WeekGrid({
               </ul>
             ))}
           </div>
-          <div aria-hidden="true" style={{ position: "relative", height: 24 * rowHeight }}>
-            {hours.map((hour) =>
-              hour === 0 ? null : (
-                <span
-                  key={hour}
-                  style={{
-                    position: "absolute",
-                    top: hour * rowHeight - 7,
-                    right: 8,
-                    color: t.secondary,
-                    fontSize: 11,
-                  }}
-                >
-                  {formatHour(hour)}
-                </span>
-              ),
-            )}
+          <div
+            data-testid="calendar-home-time-rail"
+            aria-hidden="true"
+            style={{
+              position: comparisonZone ? "sticky" : "relative",
+              left: comparisonZone ? 0 : undefined,
+              zIndex: comparisonZone ? 2 : undefined,
+              backgroundColor: t.canvas,
+              height: 24 * rowHeight,
+            }}
+          >
+            {comparisonZone
+              ? hours.flatMap((hour) =>
+                  [0, 30].map((half) => (
+                    <span
+                      key={`${hour}/${half}`}
+                      style={{
+                        position: "absolute",
+                        top: (hour + half / 60) * rowHeight,
+                        right: 8,
+                        color: t.secondary,
+                        fontSize: 11,
+                      }}
+                    >{`${String(hour).padStart(2, "0")}:${String(half).padStart(2, "0")}`}</span>
+                  )),
+                )
+              : hours.map((hour) =>
+                  hour === 0 ? null : (
+                    <span
+                      key={hour}
+                      style={{
+                        position: "absolute",
+                        top: hour * rowHeight - 7,
+                        right: 8,
+                        color: t.secondary,
+                        fontSize: 11,
+                      }}
+                    >
+                      {formatHour(hour)}
+                    </span>
+                  ),
+                )}
           </div>
           {days.map((day, dayIndex) => {
             const { placed, chips } = placeTimelineEvents(

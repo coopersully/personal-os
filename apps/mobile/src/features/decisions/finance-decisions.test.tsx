@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef, type PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { ManagerConversation } from "../manager/conversation";
+import { resetManagerDraft } from "../manager/conversation-draft";
 import {
   answerFinanceDecisionReply,
   type FinanceDecisionReply,
@@ -24,6 +26,7 @@ vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
   return {
     ...native,
+    AppState: { currentState: "active", addEventListener: () => ({ remove: () => {} }) },
     View: ({ children, onLayout }: PropsWithChildren<{ onLayout?: (event: unknown) => void }>) => (
       <div>
         {children}
@@ -100,6 +103,14 @@ vi.mock("../finances/ui", () => ({ ReadState: ({ children }: PropsWithChildren) 
 const h = vi.hoisted(() => ({
   listScheduleProposals: vi.fn().mockResolvedValue([]),
   epoch: 0,
+  postManagerMessage: vi.fn(),
+  getManagerConversation: vi.fn().mockResolvedValue({
+    ready: true,
+    messages: [],
+    thinking: false,
+    queued: false,
+    before: null,
+  }),
   updateManagedMailDecision: vi.fn(),
   sendManagedMailDecision: vi.fn(),
   listMailDrafts: vi.fn().mockResolvedValue([]),
@@ -127,8 +138,23 @@ vi.mock("../mail/send-storage", () => ({
   setItemAsync: vi.fn(async (key: string, value: string) => localStorage.setItem(key, value)),
   deleteItemAsync: vi.fn(async (key: string) => localStorage.removeItem(key)),
 }));
-vi.mock("expo-router", () => ({ router: { push: vi.fn() } }));
-vi.mock("../auth/context", () => ({ useAuth: () => ({ session: { epoch: () => h.epoch } }) }));
+vi.mock("expo-router", async () => {
+  const { useEffect } = await import("react");
+  return {
+    router: { push: vi.fn() },
+    useFocusEffect: (callback: () => () => void) => useEffect(callback, [callback]),
+  };
+});
+vi.mock("expo-crypto", () => ({ randomUUID: () => "request-id" }));
+vi.mock("react-native-reanimated", () => ({ useReducedMotion: () => true }));
+vi.mock("../../components/dashboard-ui", async (load) => ({
+  ...(await load<typeof import("../../components/dashboard-ui")>()),
+  Collapsible: ({ children }: PropsWithChildren) => children,
+}));
+vi.mock("../auth/context", () => {
+  const session = { epoch: () => h.epoch, api: () => h };
+  return { useAuth: () => ({ session, state: { user: { id: "demo" } } }) };
+});
 vi.mock("../mail/reader", () => ({ MailReader: () => null }));
 vi.mock("../mail/data", () => ({
   managedMailKey: (owner: string) => ["mail", owner, "managed"],
@@ -238,6 +264,68 @@ const financeRow = {
   resolution: { type: "clarify", clarification: "Shared purchase" },
 };
 const btn = (name: string | RegExp) => screen.getByRole("button", { name });
+it.each(["failed", "confirmed"])(
+  "reports a %s Finance receipt after opening the focused conversation mid-reply",
+  async (result) => {
+    resetManagerDraft();
+    const receipt = Promise.withResolvers<unknown>();
+    h.getFinanceInbox.mockResolvedValue({ data: [financeRow] });
+    h.getFinanceCategories.mockResolvedValue([{ id: categoryId, name: "Groceries" }]);
+    h.answerFinanceReview.mockResolvedValue(undefined);
+    h.getFinanceReviewHistoryItem.mockReturnValueOnce(receipt.promise);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const tree = (embedded: boolean) => (
+      <QueryClientProvider client={client}>
+        <ManagerConversation embedded={embedded} />
+      </QueryClientProvider>
+    );
+    const input = () => screen.getByRole("textbox", { name: "Reply to your agent" });
+    const view = render(tree(true));
+    await screen.findByText("Use Groceries?");
+    fireEvent.change(input(), { target: { value: "yes" } });
+    fireEvent.click(btn("Send message"));
+    await waitFor(() => expect(h.getFinanceReviewHistoryItem).toHaveBeenCalledWith("pending"));
+    view.rerender(tree(false));
+    await waitFor(() => expect(h.getFinanceInbox).toHaveBeenCalledTimes(2));
+    expect(input()).toBeDisabled();
+    expect(h.postManagerMessage).not.toHaveBeenCalled();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    await act(async () => {
+      if (result === "failed") receipt.reject(Error("offline"));
+      else {
+        h.getFinanceInbox.mockResolvedValue({ data: [] });
+        receipt.resolve({
+          id: financeRow.id,
+          status: "resolved",
+          revision: "2",
+          resolution: { ...financeRow.proposedResolution, answer: "Use Groceries" },
+        });
+      }
+    });
+    await waitFor(() => expect(input()).toBeEnabled());
+    expect(h.answerFinanceReview).toHaveBeenCalledOnce();
+    if (result === "failed") {
+      expect(h.error).toHaveBeenCalledExactlyOnceWith(
+        "Couldn’t confirm this decision. You can retry.",
+        { id: "toast" },
+      );
+      expect(h.postManagerMessage).not.toHaveBeenCalled();
+      expect(input()).toHaveValue("yes");
+    } else {
+      expect(h.success).toHaveBeenCalledWith("Category accepted", { id: "toast" });
+      expect(h.postManagerMessage).toHaveBeenCalledExactlyOnceWith({
+        id: "request-id",
+        text: "Decision: Use Groceries? · Market [finances:pending:1]\n\nyes",
+        recordOnly: true,
+      });
+      expect(input()).toHaveValue("");
+      await waitFor(() => expect(screen.queryByText("Use Groceries?")).toBeNull());
+    }
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["decisions", "demo"] });
+    expect(screen.queryByText(/Couldn’t confirm|Category accepted|Message sent/)).toBeNull();
+  },
+);
+
 it.each(["receipt", "refresh", "unchanged"])(
   "binds an applied Finance card to its session through %s",
   async (phase) => {

@@ -1104,6 +1104,102 @@ describe.sequential("workspace decision routes", () => {
     );
   });
 
+  it("rechecks Calendar occupancy after acceptance waits for the proposal lock", async () => {
+    const { db } = database;
+    const local = await db.query.calendars.findFirst({
+      where: and(
+        eq(calendars.userId, owner),
+        eq(calendars.provider, "local"),
+        eq(calendars.isWritable, true),
+      ),
+    });
+    if (!local) throw Error("Missing local calendar");
+    const event = {
+      userId: owner,
+      calendarId: local.id,
+      provider: "local" as const,
+      title: "Draft",
+      timezone: "UTC",
+      startsAt: new Date("2026-12-07T14:00:00Z"),
+      endsAt: new Date("2026-12-07T15:00:00Z"),
+      updatedAt: initialClock,
+    };
+    const [source, other] = await db
+      .insert(calendarEvents)
+      .values([
+        event,
+        {
+          ...event,
+          title: "Unrelated appointment",
+          startsAt: new Date("2026-12-07T18:00:00Z"),
+          endsAt: new Date("2026-12-07T19:00:00Z"),
+        },
+      ])
+      .returning();
+    if (!source || !other) throw Error("Missing event");
+    const root = "/v1/decisions/schedule/calendar";
+    const input = {
+      id: crypto.randomUUID(),
+      workspace: "calendar",
+      sourceId: source.id,
+      expectedSourceRevision: source.updatedAt.toISOString(),
+      scheduledAt: "2026-12-07T16:00:00Z",
+      reason: "Move the draft.",
+    };
+    const answer = (id: string) =>
+      post(`${root}/${id}/answer`, { choice: "accept", expectedRevision: "1" });
+    const audits = () => db.$count(auditEvents, eq(auditEvents.entityId, source.id));
+    expect((await post(root, input)).status).toBe(200);
+    const before = await audits();
+    const { result } = await db.transaction(async (tx) => {
+      await tx
+        .select()
+        .from(workspaceScheduleProposals)
+        .where(eq(workspaceScheduleProposals.id, input.id))
+        .for("update");
+      const result = answer(input.id);
+      await vi.waitFor(
+        async () => {
+          await tx.execute(sql`select pg_stat_clear_snapshot()`);
+          const waiting = await tx.execute(sql`select 1 from pg_stat_activity
+            where pg_backend_pid() = any(pg_blocking_pids(pid))
+            and query ilike '%workspace_schedule_proposals%'`);
+          expect(waiting.rows).toHaveLength(1);
+        },
+        { timeout: 5000 },
+      );
+      await calendar.updateEvent(
+        other.id,
+        {
+          startsAt: input.scheduledAt,
+          endsAt: "2026-12-07T17:00:00Z",
+          expectedUpdatedAt: other.updatedAt.toISOString(),
+          expectedBlockUpdatedAtById: {},
+        },
+        { principal, requestId: "concurrent-appointment" },
+      );
+      return { result };
+    });
+    expect((await result).status).toBe(409);
+    expect(
+      await db.query.calendarEvents.findFirst({ where: eq(calendarEvents.id, source.id) }),
+    ).toEqual(source);
+    expect(await audits()).toBe(before);
+    expect((await calendar.getEvent(other.id, owner)).startsAt).toBe(
+      new Date(input.scheduledAt).toISOString(),
+    );
+    expect(await (await app.request(`${root}/${input.id}`)).json()).toMatchObject({
+      status: "stale",
+    });
+    const retry = { ...input, id: crypto.randomUUID(), scheduledAt: "2026-12-07T20:00:00Z" };
+    expect((await post(root, retry)).status).toBe(200);
+    expect((await answer(retry.id)).status).toBe(200);
+    expect((await calendar.getEvent(source.id, owner)).startsAt).toBe(
+      new Date(retry.scheduledAt).toISOString(),
+    );
+    expect(await audits()).toBe(before + 1);
+  });
+
   it.each(["edit", "cancel", "clash"] as const)(
     "rechecks Calendar decline after the proposal lock wait (%s)",
     async (change) => {

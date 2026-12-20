@@ -479,6 +479,19 @@ export async function guardRepair(
   if (!proposal.repair) await slotRevision(tx, userId, proposal, now());
 }
 
+// The source is already at the proposed time in this transaction. Exclude it
+// from occupancy as at preview, without comparing its original clash or revision.
+export async function guardRepairDestination(
+  tx: Tx,
+  userId: string,
+  proposal: StoredProposal,
+  now: Date,
+) {
+  const revision = await slotRevision(tx, userId, proposal, now);
+  if (proposal.repair && revision !== proposal.repair.availabilityRevision)
+    throw new AppError("conflict", "Check calendar availability again.");
+}
+
 // Coordinator posts carry just the local event. Derive its overlapping events here instead
 // of letting callers choose which occupied records count at acceptance.
 export async function bindCalendarProposal(

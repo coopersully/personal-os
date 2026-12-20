@@ -26,6 +26,7 @@ import {
   fixedRepairReason,
   generation,
   guardRepair,
+  guardRepairDestination,
   lockRepairSource,
   nextGeneration,
   RepairSourceBusy,
@@ -435,6 +436,9 @@ export function registerScheduleProposals(
         .where(pending)
         .for("update");
       if (!locked) throw new AppError("conflict", "This decision was already handled.");
+      // An unrelated appointment can move into the slot while we wait for this lock.
+      if (w === "calendar" && choice === "accept")
+        await guardRepairDestination(tx, principal.userId, stored, now());
       if (w === "calendar" && choice === "decline") {
         // The proposal lock may have waited past a cancellation or a changed clash.
         // Never wait on a source while holding the proposal: editors lock in reverse.

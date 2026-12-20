@@ -277,6 +277,26 @@ an empty refresh or lost agent connection. The initial 18 suites passed 375 test
 All 167 tests in the nine affected suites passed after these repairs. TypeScript
 diagnostics were clean on all 39 changed files. Biome reported no errors.
 
+**Schedule retries and access changes.** The original duplicate acceptance returned
+409 on `5c38cb736`. In `5aa7f7458`, a repeated answer returns its immediate matching
+receipt without a second write. Reopened, opposite and older answers still fail.
+All seven [authenticated races](../../../apps/api/src/routes/schedule-authority.integration.test.ts)
+failed before `439225cb6` and passed afterward. Settlement and Undo verify the same
+session and account grant revision after the proposal wait, including an intervening
+downgrade and restore. A revoked request cannot mark the choice stale or read a
+duplicate receipt. Calendar `680ffd795` and `5c173b655` recheck occupancy after
+that access check for both current and legacy proposals. Shared scheduling stays off.
+
+Mobile `d974c06f6` keeps Finance replies and retries in their original sign-in.
+[Switch tests](04-communication.md#m3--one-decision-inbox) are documented in `bb79cfa92`.
+The 14 combined suites passed 332 cases on `5c5d8d4e5`. Two additional tests in
+`3412dd43e` reproduced missing Finance feedback when opening the conversation
+while a receipt was pending. The fix in `7cf3b6cfa` also changed dismissal for
+closed queues. `20a827c8c` limits the new behavior to typed Finance replies.
+All five mobile suites passed 194 cases on `e296e1039` using test doubles. The
+12 changed TypeScript files had zero diagnostics and no Biome errors. The two
+existing warnings concern non-null assertions in the Finance card tests.
+
 **Today queue access.** On `184ee6805`, an agent without a live coordinator grant
 received two decisions beyond the five visible needs. The [queue guard](../../../apps/api/src/today-glance-service.ts)
 and coverage field from `16543a56c` limit that agent’s count to five and mark the review

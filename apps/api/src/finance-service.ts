@@ -4287,6 +4287,12 @@ export function createFinanceService({
               Math.abs(row.amount - bill.expectedAmount) <= bill.amountTolerance),
         );
     for (const rows of expensesByMerchant.values()) {
+      // Do not average known amounts from different currencies. Preserve the
+      // established single-posting legacy path when its currency is unspecified.
+      const currencies = new Set(
+        rows.flatMap((row) => (row.currencyCode ? [row.currencyCode] : [])),
+      );
+      if (currencies.size > 1) continue;
       const merchant = normalizedMerchant(rows.at(-1)?.merchant ?? "");
       if (!merchant) continue;
       const cadence = cadenceFromDates(rows.map((row) => row.transactionDate));
@@ -4338,6 +4344,13 @@ export function createFinanceService({
           (normalizedMerchant(row.merchant) === merchant ||
             Boolean(lastRow?.merchantId && row.merchantId === lastRow.merchantId)),
       );
+      if (
+        directLiveMatches.some(
+          (row) =>
+            row.sourceCurrencyCode && currencies.size && !currencies.has(row.sourceCurrencyCode),
+        )
+      )
+        continue;
       const directOwner = directLiveMatches.some(
         (row) => row.source === "user" && row.status === "active",
       );
@@ -4363,6 +4376,7 @@ export function createFinanceService({
               : nextExpectedDate;
             return (
               item.merchantId === row.merchantId &&
+              item.currencyCode !== null &&
               item.currencyCode === lastRow?.currencyCode &&
               Math.abs(item.amount - row.expectedAmount) <= row.amountTolerance &&
               Math.abs(Date.parse(item.transactionDate) - Date.parse(expected)) <= 3 * 86400000
@@ -4439,6 +4453,22 @@ export function createFinanceService({
             a.id.localeCompare(b.id),
         );
       if (!matches.length && directLiveMatches.some((row) => row.status === "paused")) continue;
+      if (
+        !matches.length &&
+        directLiveMatches.some((row) => {
+          const { lastObservedDate } = row;
+          if (
+            row.source !== "inferred" ||
+            row.status !== "active" ||
+            !lastObservedDate ||
+            dateCompatible(row)
+          )
+            return false;
+          const backfill = rows.filter((item) => item.transactionDate > lastObservedDate);
+          return backfill.length > 1 && backfill.some((item) => item.currencyCode === null);
+        })
+      )
+        continue;
       const everyday =
         lastRow !== undefined &&
         !isSubscription(lastRow) &&

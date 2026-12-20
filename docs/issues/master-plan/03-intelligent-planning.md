@@ -30,6 +30,15 @@ iPhone widget `CalendarToday.swift` and `CalendarTodayTests.swift` passed Swift 
 checking with the iOS Simulator 27.1 SDK targeting arm64 iOS 17. The check did not
 build the widget, boot a simulator or execute the Swift tests.
 
+The combined review source `18e9defb8` includes the privacy fix and selection
+regressions `bb103f63`. It matches all eight changed files from the parallel mobile
+review branch `daf238bf5`. Selection refresh `29db9670c`, uncertain local creation
+`5d271cf76`, comparison labels `5403be537` and the pinned home clock `daf238bf5` were
+replayed as `d65e7cad1`, `571a97896`, `f879005eb` and `18e9defb8` respectively.
+The parallel run at `5403be537` passed **214/214** across six suites in 17.95 seconds.
+The later grid and combined Next checks below cover the subsequent changes. Counts
+overlap. Biome passed on the ten changed source and test files.
+
 The candidate excludes the Stage B invitation, reservation and repair changes
 and requires no staged Tasks or Today code. All three published branches remain
 unchanged. Recheck ancestry against the next main update before publication.
@@ -108,6 +117,8 @@ provider verification remain open.
 - [ ] Exercise search, saved calendar sets, agenda and day/week/month navigation, keyboard move/resize, pointer drag and copy across writable calendars. Preview destination effects and keep selection on error.
   - Partial mobile delivery: Calendar picker previews a complete set and applies one versioned request through the selection API (`4601d0b4a`, lock-order repair `c60097e09`). A lost acknowledgment reads current selections without retrying the write; the preview remains and recovery explains that the outcome is unconfirmed. Owner/epoch and mounted guards suppress stale completion, and reconciled selections invalidate Calendar views.
   - Device saved sets use preset labels and opaque calendar IDs only, scoped by owner. A serialized read-modify-write preserves unread and concurrent sets; unreadable preferences refuse replacement. Existing workspace Calendar search supplies authorized result navigation. Focused `calendar-set-data`, `calendar-set-store` and mounted `screens` suites passed **30/30** (6.25s), covering atomic repeated presses, owner change during cancellation, lost response, early concurrent saves, invalid preferences, real search dispatch, authorized result navigation, set reuse after closing and deferred success/lost acknowledgment after Close attempts. Apply disables dismissal and search until reconciliation completes. Search hides settings and reserves a separate overlay region. Changed-file Biome and diff checks passed. Cross-device sets, richer search acceptance, keyboard move/resize and provider copy remain open.
+  - The confirmed selection now scopes Today and event-list reads. At `18e9defb8` the mounted Next suite passed **68/68** in 3.51 seconds. With two calendars shown, hiding one removed its title, location, later event, Join and Directions and the earlier free-time claim during both failed and offline replacement reads. Retry and reconnect showed the new answer. This probe changed the shared Settings cache and did not contact a provider.
+  - Local create recovery now compares visibility, busy status, type, reminders, location and notes before matching an uncertain result to a draft. A mismatch preserves the unresolved draft.
 - [ ] Reconcile source revisions, cancellations, mirror updates, changed permissions and external moves. Prove one visible event, no mirror loops and no duplicate provider write after a timeout. Preserve the original when a destination copy fails.
 
 ## P3 · Invitations and booking
@@ -279,7 +290,7 @@ labels include the actual local date and offset, including cross-midnight dates,
 times and both occurrences of repeated half-hours. Enabled new-event hour labels include both dates;
 removing comparison restores their original labels exactly.
 
-- Companion stripes reserve 100 pixels beside each timed day column and event lanes retain a
+- Companion stripes reserve 150 pixels beside each timed day column and event lanes retain a
   96-pixel minimum. Existing horizontal scrolling handles a narrow viewport, while controls wrap
   and provide 44-pixel targets. The stripe does not sit over the day section or its drag targets.
   Clock readings are memoized by days, home zone and comparison zone. Existing ResizeObserver
@@ -297,13 +308,17 @@ removing comparison restores their original labels exactly.
   their reserved half-row. Home event positions and drag calculations scale together. Disabling
   restores original spacing and labels. Toggle handlers capture the scrolled home minute before
   DOM shrink can clamp scrollTop, then layout restores that minute. Changing the displayed week
-  still uses its normal opening rule. The final two suites passed **44/44** (7.05s) with the same
+  still uses its normal opening rule. The two suites at `5f60e2193` passed **44/44** (7.05s) with the same
   priority and worker limits, including pure and mounted Lord Howe probes, unchanged default
   behavior and a scrolled enable/remove round trip. Four-file Biome and diff checks passed.
-- Limits: this is a session-only browser Week presentation. Native Day/Agenda, arbitrary named
-  zones, persisted comparisons and complete P6 journeys remain open. Real narrow-browser layout,
-  pointer hit testing at device scale, assistive-technology and frozen-candidate verification
-  have not been run. Existing editor comparison and its earlier evidence remain separate.
+- At `daf238bf5` the grid suite passed **39/39** in 5.95 seconds. Four Chromium checks
+  with the actual Week grid and fixture inputs covered Lord Howe gaps and repeated times at
+  390 × 844 and 1280 × 844. The home clock stayed pinned at the left edge after 130 pixels
+  of horizontal scrolling. Compact labels retain the home time beside the comparison date.
+- This remains a session-only browser Week presentation. Native Day/Agenda, arbitrary named
+  zones, persisted comparisons and complete P6 journeys remain open. The component checks
+  did not verify a deployed browser session, physical device, assistive technology or the
+  full candidate. Existing editor comparison and its earlier evidence remain separate.
 
 ## P7 · Negotiate and attend
 

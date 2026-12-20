@@ -87,7 +87,9 @@ or access codes. The mounted Next suite passed 54/54. The two attendance changes
 the desktop correction were the only source differences after the server run. The final
 source checkpoint `f986ebf9b` matched all 45 source, test and reference files at their pins.
 
-A full combined build, real-device checks and live provider acceptance remain open.
+Hosted publication waits for the portfolio owner to schedule the update. Final review,
+full candidate verification, required CI, resolved review threads and protected merge
+checks remain separate gates. Real-device and live provider acceptance remain open.
 The time check is advisory. A fresh occupancy check at booking and verified incoming
 Mail evidence are still needed. These branches do not start automations or send invitations.
 
@@ -332,8 +334,9 @@ removing comparison restores their original labels exactly.
   390 × 844 and 1280 × 844. The home clock stayed pinned at the left edge after 130 pixels
   of horizontal scrolling. Compact labels retain the home time beside the comparison date.
   Two further Chromium fixture checks at those widths exercised same-day and cross-day
-  pointer moves after scrolling, rejected drops on the comparison stripe and verified
-  overlapping events stayed in separate lanes.
+  mouse drags after horizontal scrolling, rejected drops on the comparison stripe and
+  verified that overlapping events stayed in two separate lanes. Native gestures remain
+  unverified.
 - This remains a session-only browser Week presentation. Native Day/Agenda, arbitrary named
   zones, persisted comparisons and complete P6 journeys remain open. The component checks
   did not verify a deployed browser session, physical device, assistive technology or the

@@ -273,41 +273,95 @@ export function useEventOccurrence(event: CalendarEvent | undefined) {
  * Calendar's today answer: the next commitment, the rest of today, this week's deadlines and
  * free time, computed by the API from every shown calendar with repeating events expanded.
  */
+function useDisplaySelectionRevision() {
+  const calendars = useCalendars();
+  return {
+    selection:
+      calendars.data
+        ?.map(({ id, isSelected }) => `${id}:${isSelected}`)
+        .sort()
+        .join("|") ?? "unknown",
+    sources: calendars,
+  };
+}
+
 export function useCalendarToday(enabled = true) {
+  const { selection, sources } = useDisplaySelectionRevision();
   const { api, epoch, owner } = useCalendarScope();
-  return useQuery({
-    queryKey: ["calendar", owner, epoch, "today"],
+  const read = useQuery({
+    queryKey: ["calendar", owner, epoch, "today", selection],
     queryFn: () => api.getCalendarToday(),
-    enabled: !!owner && enabled,
+    enabled: !!owner && enabled && selection !== "unknown",
     // The next commitment moves as the day does.
     refetchInterval: 5 * 60_000,
   });
+  return {
+    ...read,
+    data: sources.isError ? undefined : read.data,
+    isPending: read.isPending && !sources.isError,
+    isError: read.isError || sources.isError,
+    refetch: async (...args: Parameters<typeof read.refetch>) => {
+      if (sources.isError) {
+        const restored = await sources.refetch();
+        if (restored.isError) return read;
+      }
+      return read.refetch(...args);
+    },
+  };
 }
 
-/** The current time, advanced every half minute while mounted. */
+/** Tick on wall-clock boundaries so Next rolls over at midnight, including after suspension. */
 export function useNow(intervalMs = 30_000) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), intervalMs);
-    return () => clearInterval(timer);
-  }, [intervalMs]);
+    const tick = () => setNow(new Date());
+    const nextTick = now.getTime() + intervalMs - (now.getTime() % intervalMs);
+    const timer = setTimeout(tick, Math.max(0, nextTick - Date.now()));
+    return () => clearTimeout(timer);
+  }, [intervalMs, now]);
+  useEffect(() => {
+    const listener = AppState.addEventListener("change", (state) => {
+      if (state === "active") setNow(new Date());
+    });
+    return () => listener.remove();
+  }, []);
   return now;
 }
 
 /** One bounded read of `days` local days; the server returns only shown calendars. */
 export function useCalendarEvents(from: LocalDate | null, days: number, enabled = true) {
+  const { selection, sources } = useDisplaySelectionRevision();
   const { api, epoch, owner, timeZone } = useCalendarScope();
   const range = from && timeZone ? calendarRange(from, days, timeZone) : null;
-  return useQuery({
-    queryKey: ["calendar", owner, epoch, "events", range?.from, range?.to],
+  const read = useQuery({
+    queryKey: ["calendar", owner, epoch, "events", range?.from, range?.to, selection],
     queryFn: () => {
       if (!range) throw new Error("Your account timezone is unavailable.");
       return api.listEvents(range);
     },
-    enabled: !!owner && !!range && enabled,
+    enabled: !!owner && !!range && enabled && selection !== "unknown",
     // Moving to another week or view keeps the last events on screen until the new ones arrive.
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, query) =>
+      query &&
+      query.queryKey[1] === owner &&
+      query.queryKey[2] === epoch &&
+      query.queryKey.at(-1) === selection
+        ? previous
+        : undefined,
   });
+  return {
+    ...read,
+    data: sources.isError ? undefined : read.data,
+    isPending: read.isPending && !sources.isError,
+    isError: read.isError || sources.isError,
+    refetch: async (...args: Parameters<typeof read.refetch>) => {
+      if (sources.isError) {
+        const restored = await sources.refetch();
+        if (restored.isError) return read;
+      }
+      return read.refetch(...args);
+    },
+  };
 }
 
 function timeZoneOf(user: { planningTimezone?: string | null } | null | undefined) {
@@ -682,6 +736,16 @@ export function useEventWrites() {
       run(
         createCopy,
         async (api) => {
+          const calendars = await api.listCalendars().catch(() => {
+            throw new NothingSent(unreadable);
+          });
+          if (
+            !calendars.some(
+              (calendar) =>
+                calendar.id === input.calendarId && calendar.isSelected && calendar.isWritable,
+            )
+          )
+            throw new NothingSent(unreadable);
           const day = 86_400_000;
           const existing = await api
             .listEvents({
@@ -693,7 +757,23 @@ export function useEventWrites() {
             .catch(() => {
               throw new NothingSent(unreadable);
             });
-          return existing.find(isSame) ?? api.createEvent(input);
+          const candidates = existing.filter(
+            (event) =>
+              isSame(event) ||
+              (event.calendarId === input.calendarId &&
+                event.title.trim() === input.title.trim() &&
+                event.allDay === (input.allDay ?? false) &&
+                Date.parse(event.startsAt) === Date.parse(input.startsAt) &&
+                Date.parse(event.endsAt) === Date.parse(input.endsAt)),
+          );
+          if (candidates.length) {
+            if (candidates.length === 1 && isSame(candidates[0] as CalendarEvent))
+              return candidates[0] as CalendarEvent;
+            throw new NothingSent(
+              "Couldn’t identify the earlier event safely. Your draft is still here. Review the calendar before trying again.",
+            );
+          }
+          return api.createEvent(input);
         },
         keep,
       ),

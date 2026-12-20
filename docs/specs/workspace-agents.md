@@ -189,15 +189,24 @@ hourly pack with `load_workspace_instructions` and answers the Calendar channel 
 `process_workspace_chat { workspace: "calendar" }`. Its label is "Calendar agent" and it speaks as
 `calendar`.
 
-- **Events from Mail.** `add_calendar_event_from_mail` adds one event for one Mail message that
-  shows an agreed or given time (ticket, booking, registration or explicit acceptance; `other` is
-  refused). The server checks the message is the person's, the agent's registration is live, and
-  the person's Calendar setup hasn't turned automatic events off or left out that evidence kind.
-  The event never carries attendees, conferencing or recurrence. `calendar_agent_events`
-  (migration 0230) records the source message, evidence and registration, keeps one event per
-  message, and holds Undo (`undo_calendar_agent_event`, `POST /v1/calendar/agent/events/:id/undo`).
-  An exact match already on the calendar is reported, not duplicated. Each added event is posted
-  in the Calendar channel.
+- **Events from Mail.** `add_calendar_event_from_mail` adds one private event per Mail message.
+  The registered agent supplies the agreed time and evidence kind (ticket, booking, registration
+  or explicit acceptance). Ask in the Calendar channel if the time or source is unclear. The server
+  checks the live grant, owned message, enabled Mail account and active Calendar setup at dispatch.
+  Setup must allow automatic additions for that evidence kind and name a writable local calendar
+  as the default. The event omits notes, attendees, conferencing and recurrence. It sends no
+  invitations and writes to no connected provider.
+  The event, Calendar channel post and `calendar_agent_events` receipt (migration 0230) commit
+  together. The receipt links the message, evidence, registration and Undo
+  (`undo_calendar_agent_event`, `POST /v1/calendar/agent/events/:id/undo`). A retry returns the
+  receipt. A second message matching the destination, title, start and end returns the existing event.
+  After a rename, reschedule, move, deletion or Undo, a retry of that second message returns a
+  conflict without revealing the first receipt.
+  Undo requires the original private local revision and no linked blocks. For an edited event,
+  published block or older receipt committed separately from its event, review the event in
+  Calendar. A separate receipt cannot prove the original event revision.
+  This action relies on the agent’s assessment. It does not verify organizer identity, booking
+  revisions or the time against attachments.
 - **Clashes.** `surface_calendar_conflict` asks about one clash between events, tasks, reminders
   and Mail messages once (keyed by the set of items) as a Calendar channel post linking them. With
   `move`, for an event the person owns on a nohmi calendar with no attendees, it is also a Calendar

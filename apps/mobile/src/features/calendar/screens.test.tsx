@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { ApiClientError } from "@personal-os/api-client";
+import { parseCalendarDestination } from "@personal-os/client-features/navigation";
 import type { Calendar, CalendarEvent } from "@personal-os/domain";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import CalendarRoute from "../../app/(workspaces)/calendar";
 import CalendarEventRoute from "../../app/calendar-event";
+import { BrowserCalendarGrid } from "./grid.web";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -24,6 +26,8 @@ const h = vi.hoisted(() => ({
   push: vi.fn(),
   navigate: vi.fn(),
   openURL: vi.fn(),
+  replaceTab: vi.fn(),
+  closeTab: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),
   loading: vi.fn(),
@@ -34,6 +38,8 @@ const h = vi.hoisted(() => ({
     getEvent: vi.fn(),
     getWorkspaceSettings: vi.fn(),
     setCalendarSelected: vi.fn(),
+    applyCalendarSelection: vi.fn(),
+    searchWorkspace: vi.fn(),
   },
 }));
 vi.mock("react-native", async () => ({
@@ -164,6 +170,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-11-13T15:00:00.000Z"));
   vi.clearAllMocks();
+  localStorage.clear();
   h.timezone = zone;
   h.params = {};
   h.api.listEvents.mockReset().mockResolvedValue([standup, review, lunch, overnight, holiday]);
@@ -173,10 +180,21 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ workspace: "calendar", preferences: { weekStartsOn: "sunday" } });
   h.api.setCalendarSelected.mockReset();
+  h.api.applyCalendarSelection.mockReset();
+  h.api.searchWorkspace.mockReset().mockResolvedValue({ items: [], nextOffset: null });
   h.openURL.mockReset().mockResolvedValue(undefined);
+  h.replaceTab.mockReset();
+  h.closeTab.mockReset();
+  vi.spyOn(window, "open").mockReturnValue({
+    opener: null,
+    location: { replace: h.replaceTab },
+    close: h.closeTab,
+  } as unknown as Window);
 });
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
+  onlineManager.setOnline(true);
   vi.useRealTimers();
 });
 
@@ -348,7 +366,11 @@ it("lists a bounded agenda from the chosen day, grouped by day", async () => {
 });
 
 it("saves which calendars are shown and re-reads events", async () => {
-  h.api.setCalendarSelected.mockResolvedValue({ ...holidays, isSelected: true });
+  h.api.applyCalendarSelection.mockResolvedValue([
+    work,
+    personal,
+    { ...holidays, isSelected: true },
+  ]);
   mount(<CalendarRoute />);
   await screen.findByText("2 of 3 calendars shown");
   press("Choose calendars");
@@ -358,7 +380,7 @@ it("saves which calendars are shown and re-reads events", async () => {
     sheet.getByRole("checkbox", { name: "Show Holidays, work@example.test, Read only" }),
   ).not.toBeChecked();
   // Shared chrome: a sheet that only confirms keeps Done trailing, and its rows share one group.
-  const done = sheet.getByRole("button", { name: "Done" });
+  const done = sheet.getByRole("button", { name: "Close" });
   expect(sheet.getByTestId("sheet-header-trailing").contains(done)).toBe(true);
   expect(sheet.getByTestId("sheet-header-leading").contains(done)).toBe(false);
   expect(
@@ -378,27 +400,33 @@ it("saves which calendars are shown and re-reads events", async () => {
       sheet.getByRole("checkbox", { name: "Show Holidays, work@example.test, Read only" }),
     ).toBeChecked(),
   );
-  expect(h.api.setCalendarSelected).toHaveBeenCalledWith("holidays", true);
+  expect(h.api.applyCalendarSelection).not.toHaveBeenCalled();
+  fireEvent.click(sheet.getByRole("button", { name: "Apply calendar preview" }));
+  await waitFor(() => expect(h.api.applyCalendarSelection).toHaveBeenCalledOnce());
   await waitFor(() => expect(h.api.listEvents).toHaveBeenCalledTimes(2));
   expect(screen.queryByText(/calendars shown/)).toBeNull();
-  expect(h.success).not.toHaveBeenCalled();
+  expect(h.success).toHaveBeenCalledWith("Calendars applied", expect.anything());
   expect(h.error).not.toHaveBeenCalled();
 
-  fireEvent.click(sheet.getByRole("button", { name: "Done" }));
+  fireEvent.click(sheet.getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 it("reports a failed calendar choice through Sonner and keeps the saved choice", async () => {
-  h.api.setCalendarSelected.mockRejectedValue(new Error("offline"));
+  h.api.applyCalendarSelection.mockRejectedValue(new Error("lost response"));
   mount(<CalendarRoute />);
   await screen.findByText("2 of 3 calendars shown");
   press("Choose calendars");
   fireEvent.click(screen.getByRole("checkbox", { name: "Show Work, work@example.test" }));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Apply calendar preview" })).not.toBeDisabled(),
+  );
+  press("Apply calendar preview");
   await waitFor(() => expect(h.error).toHaveBeenCalledTimes(1));
-  expect(h.error.mock.calls[0]?.[0]).toMatch(/Couldn’t confirm the result/);
-  expect(screen.getByRole("checkbox", { name: "Show Work, work@example.test" })).toBeChecked();
+  expect(h.error.mock.calls[0]?.[0]).toBe("Couldn’t confirm calendar selection.");
+  expect(screen.getByRole("checkbox", { name: "Show Work, work@example.test" })).not.toBeChecked();
   expect(screen.queryByText(/Couldn’t confirm/)).toBeNull();
-  expect(h.api.listEvents).toHaveBeenCalledTimes(1);
+  expect(h.api.listEvents).toHaveBeenCalledTimes(2);
 });
 
 it("explains hidden, missing and unavailable calendars instead of an empty day", async () => {
@@ -419,7 +447,7 @@ it("explains hidden, missing and unavailable calendars instead of an empty day",
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValue([work]);
   const failed = mount(<CalendarRoute />);
-  await screen.findByRole("heading", { name: "All day" });
+  await screen.findByRole("button", { name: /Retry/ });
   press("Choose calendars");
   const sheet = within(screen.getByRole("dialog"));
   fireEvent.click(await sheet.findByRole("button", { name: "Retry loading" }));
@@ -430,7 +458,7 @@ it("explains hidden, missing and unavailable calendars instead of an empty day",
 
   h.api.listCalendars.mockReturnValue(new Promise(() => {}));
   mount(<CalendarRoute />);
-  await screen.findByRole("heading", { name: "All day" });
+  await screen.findByRole("progressbar");
   press("Choose calendars");
   expect(within(screen.getByRole("dialog")).getByRole("progressbar")).toBeVisible();
 });
@@ -512,7 +540,9 @@ it("shows read-only event details with time zone, source, freshness, place and c
   expect(screen.queryByRole("button", { name: /edit|delete|save/i })).toBeNull();
 
   press(/Join video call/);
-  expect(h.openURL).toHaveBeenCalledWith("https://meet.example.test/standup");
+  await waitFor(() =>
+    expect(h.replaceTab).toHaveBeenCalledWith("https://meet.example.test/standup"),
+  );
   h.openURL.mockRejectedValueOnce(new Error("no handler"));
   press(/Open link/);
   await waitFor(() => expect(h.error).toHaveBeenCalledWith("Couldn’t open this link."));
@@ -594,3 +624,191 @@ it("opens from the list's copy, and recovers from a missing or failed event", as
   expect(screen.queryByText("Retry loading")).toBeNull();
   expect(h.api.getEvent).toHaveBeenCalledTimes(1);
 });
+
+it("keeps hybrid event detail available when directions cannot open", async () => {
+  h.params = { id: "Standup" };
+  h.api.getEvent.mockResolvedValue({
+    ...standup,
+    conferenceUrl: "https://meet.example.test/standup",
+    location: "Room 4",
+  });
+  vi.mocked(window.open).mockReturnValueOnce(null);
+  mount(<CalendarEventRoute />);
+  await screen.findByRole("button", { name: /Directions/ });
+  expect(screen.getByRole("button", { name: /Join video call/ })).toBeVisible();
+  press(/Directions/);
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Allow popups to open this link.", expect.anything()),
+  );
+  expect(screen.queryByText("Couldn’t open directions.")).toBeNull();
+  expect(screen.getByRole("heading", { name: "Standup" })).toBeVisible();
+});
+
+it("retains location and meeting metadata offline while suppressing handoffs", async () => {
+  h.params = { id: "Standup" };
+  h.api.getEvent.mockResolvedValue({
+    ...standup,
+    location: "Room 4",
+    conferenceUrl: "https://meet.example.test/standup",
+  });
+  mount(<CalendarEventRoute />);
+  await screen.findByRole("button", { name: /Directions/ });
+  act(() => onlineManager.setOnline(false));
+  expect(screen.queryByRole("button", { name: /Directions|Join video call/ })).toBeNull();
+  expect(screen.getByText("Room 4")).toBeVisible();
+  expect(screen.getByText("https://meet.example.test/standup")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Standup" })).toBeVisible();
+});
+
+it("searches Calendar through the existing authorized workspace search", async () => {
+  mount(<CalendarRoute />);
+  await screen.findByText("2 of 3 calendars shown");
+  press("Choose calendars");
+  fireEvent.change(screen.getByLabelText("Search events"), { target: { value: "dentist" } });
+  await waitFor(() =>
+    expect(h.api.searchWorkspace).toHaveBeenCalledWith(
+      "calendar",
+      expect.objectContaining({ q: "dentist", kind: "content" }),
+      expect.anything(),
+    ),
+  );
+});
+it("retains an owner-bound preset calendar set after closing and reopening", async () => {
+  mount(<CalendarRoute />);
+  await screen.findByText("2 of 3 calendars shown");
+  press("Choose calendars");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Show Work, work@example.test" }));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Save preview as set" })).not.toBeDisabled(),
+  );
+  press("Save preview as set");
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Calendar set saved", expect.anything()),
+  );
+  press("Close");
+  press("Choose calendars");
+  fireEvent.click(await screen.findByRole("button", { name: "Preview Everyday" }));
+  expect(screen.getByRole("checkbox", { name: "Show Work, work@example.test" })).not.toBeChecked();
+  expect(h.api.applyCalendarSelection).not.toHaveBeenCalled();
+});
+
+it.each(["success", "lost acknowledgment"])(
+  "keeps the picker mounted through %s despite Close and search attempts",
+  async (outcome) => {
+    const pending = Promise.withResolvers<Calendar[]>();
+    h.api.applyCalendarSelection.mockReturnValue(pending.promise);
+    mount(<CalendarRoute />);
+    await screen.findByText("2 of 3 calendars shown");
+    press("Choose calendars");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Show Work, work@example.test" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Apply calendar preview" })).not.toBeDisabled(),
+    );
+    press("Apply calendar preview");
+    expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
+    press("Close");
+    fireEvent.change(screen.getByLabelText("Search events"), { target: { value: "dentist" } });
+    expect(screen.getByRole("dialog")).toBeVisible();
+    expect(h.api.searchWorkspace).not.toHaveBeenCalled();
+    const confirmed = [work, personal, holidays].map((row) => ({
+      ...row,
+      isSelected: row.id !== "work",
+    }));
+    h.api.listCalendars.mockResolvedValue(confirmed);
+    await act(async () => {
+      if (outcome === "success") pending.resolve(confirmed);
+      else pending.reject(new Error("lost response"));
+    });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Close" })).not.toBeDisabled());
+    expect(client.getQueryData(["settings", "owner-a", 1, "calendar-sources"])).toEqual(confirmed);
+    if (outcome === "success")
+      expect(h.success).toHaveBeenCalledWith("Calendars applied", expect.anything());
+    else
+      expect(h.error).toHaveBeenCalledWith(
+        "Couldn’t confirm calendar selection.",
+        expect.anything(),
+      );
+    press("Close");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  },
+);
+it("shows search without settings beneath its overlay and opens the authorized event", async () => {
+  h.api.searchWorkspace.mockResolvedValue({
+    items: [
+      {
+        id: "dentist-1",
+        kind: "Event",
+        title: "Dentist visit",
+        preview: "London",
+        href: "/calendar?event=dentist-1",
+        state: null,
+      },
+    ],
+    nextOffset: null,
+  });
+  mount(<CalendarRoute />);
+  await screen.findByText("2 of 3 calendars shown");
+  press("Choose calendars");
+  fireEvent.change(screen.getByLabelText("Search events"), { target: { value: "dentist" } });
+  expect(screen.queryByRole("button", { name: "Apply calendar preview" })).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: /Dentist visit/ }));
+  expect(h.push).toHaveBeenCalledWith({ pathname: "/calendar-event", params: { id: "dentist-1" } });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it.each(["Day", "Agenda", "Week"])(
+  "recovers %s after lost Apply and failed source reconciliation without a repeat write",
+  async (view) => {
+    if (view === "Week") {
+      const parsed = parseCalendarDestination(
+        "/calendar",
+        new URLSearchParams("view=week&date=2026-11-13"),
+      );
+      if (parsed?.status !== "valid") throw new Error("Bad fixture route");
+      mount(
+        <BrowserCalendarGrid
+          view="Week"
+          destination={parsed.destination}
+          includeWeekends
+          navigate={vi.fn()}
+        />,
+      );
+    } else {
+      mount(<CalendarRoute />);
+      if (view === "Agenda") press("Agenda");
+    }
+    await screen.findByRole("button", { name: /^Standup/ });
+    press("Choose calendars");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Show Work, work@example.test" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Apply calendar preview" })).not.toBeDisabled(),
+    );
+    h.api.applyCalendarSelection.mockRejectedValue(new Error("lost acknowledgment"));
+    h.api.listCalendars.mockRejectedValue(new Error("source offline"));
+    press("Apply calendar preview");
+    await waitFor(() =>
+      expect(h.error).toHaveBeenCalledWith(
+        "Couldn’t confirm calendar selection.",
+        expect.anything(),
+      ),
+    );
+    press("Close");
+    expect(screen.queryByRole("button", { name: /^Standup/ })).toBeNull();
+    expect(screen.queryByText("Room 4")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Join|Directions/ })).toBeNull();
+    const retry = await screen.findByRole("button", { name: "Retry loading" });
+    h.api.listEvents.mockClear();
+    fireEvent.click(retry);
+    await waitFor(() => expect(h.api.listCalendars).toHaveBeenCalled());
+    expect(h.api.listEvents).not.toHaveBeenCalled();
+    expect(screen.queryByText(/No free time|Nothing scheduled/)).toBeNull();
+    h.api.listCalendars.mockResolvedValue([{ ...work, isSelected: false }, personal, holidays]);
+    h.api.listEvents.mockResolvedValue([
+      { ...standup, id: "personal-check", calendarId: "personal", title: "Personal check" },
+    ]);
+    fireEvent.click(await screen.findByRole("button", { name: "Retry loading" }));
+    await screen.findByRole("button", { name: /^Personal check/ });
+    expect(screen.queryByRole("button", { name: /^Standup/ })).toBeNull();
+    expect(h.api.applyCalendarSelection).toHaveBeenCalledOnce();
+  },
+);

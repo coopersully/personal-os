@@ -134,7 +134,7 @@ struct CalendarHomeView: View {
           CalendarHeadline(event: current, next: false, now: entry.date, titleLines: medium ? 1 : 2)
         } else {
           Text("calendar").font(.caption.weight(.semibold)).foregroundStyle(calendarAccent)
-          Text("nothing left today").font(.callout).foregroundStyle(.secondary)
+          Text(today.noNextLabel).font(.callout).foregroundStyle(.secondary)
         }
         if medium {
           ForEach(Array(m.rows.prefix(m.flag == nil ? 3 : 2))) { row in
@@ -196,7 +196,7 @@ struct CalendarInlineView: View {
       } else if let running = m.current {
         Text("\(running.title) until \(time(running.end))").privacySensitive()
       } else {
-        Text("nothing left today")
+        Text(today.noNextLabel)
       }
     } else {
       Text(message(entry.state) ?? "")
@@ -213,10 +213,13 @@ struct CalendarRectangularView: View {
         let m = today.at(entry.date)
         if let event = m.next ?? m.current {
           Text(event.title).font(.headline).lineLimit(1).privacySensitive().widgetAccentable()
-          Text(m.next == nil ? "now · until \(time(event.end))" : "\(time(event.start)) – \(time(event.end))")
-            .font(.caption).lineLimit(1)
+          Text(
+            m.next == nil
+              ? "now · until \(time(event.end))" : "\(time(event.start)) – \(time(event.end))"
+          )
+          .font(.caption).lineLimit(1)
         } else {
-          Text("nothing left today").font(.headline).widgetAccentable()
+          Text(today.noNextLabel).font(.headline).widgetAccentable()
         }
         if stale {
           Text("may be outdated").font(.caption).foregroundStyle(.secondary).lineLimit(1)

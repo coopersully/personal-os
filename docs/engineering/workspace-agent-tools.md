@@ -184,7 +184,7 @@ Activate the exact saved rule version and current bounded preview. Preserve the 
 
 ## add_calendar_event_from_mail
 
-Calendar agent only. Add one event because the exact Mail message shows a time that was agreed or given (ticket, booking, registration or explicit acceptance). Never pick or guess a time. Pass the host from your instructions. The event carries no attendees, invitations or conferencing, so nothing reaches other people. One event per message; repeating the same call is safe. Every added event has Undo.
+Calendar agent only. Pass the host from your instructions. Use the exact Mail message showing an agreed or given time for a ticket, booking, registration or explicit acceptance. Never guess a time. If the source or time is unclear, ask in the Calendar channel. Calendar setup must enable this evidence kind and automatic additions to the writable local default calendar. Adds one private event per message with Undo. Omits notes, attendees, conferencing and recurrence. Sends no invitations or other messages to anyone else. Retry with the same message. After a rename, reschedule, move, deletion or Undo, a matching forward returns a conflict.
 
 - Domain: calendar; stage: commit; policy: approved_rule.
 - Grants (all): calendar:read, calendar:write, mail:read.
@@ -7009,7 +7009,7 @@ Read Calendar readiness, source health, outstanding work and recovery. Requires 
 
 ## get_calendar_today
 
-Read what is next, the rest of today and what later this week affects today, as Calendar shows them: the next commitment on the person's own calendars with minutes until it starts, events in progress, today's remaining events in time order, all-day events, open Tasks due and own all-day events from tomorrow through the end of the account's week, today's free blocks with their length, and today's checks: each meal window and whether it has room, the longest stretch with no break when it overloads the day, and open Tasks due today against the rest of today's free time. The checks only point things out and change nothing. Free time counts every shown calendar the person owns and expands repeating events; read-only calendars that belong to other people do not reduce it. Requires calendar:read; deadlines from Tasks also need tasks:read.
+Read what is next, the rest of today and what later this week affects today, as Calendar shows them: the next commitment on the person's own calendars with minutes until it starts, events in progress, today's remaining events in time order, all-day events, open Tasks due and own all-day events from tomorrow through the end of the account's week, today's free blocks with their length, and today's checks: each meal window and whether it has room, the longest stretch with no break when it overloads the day, and open Tasks due today against the rest of today's free time. The checks only point things out and change nothing. Free time includes busy periods on hidden primary or writable calendars and counts overlaps once. Other people's read-only calendars do not reduce it. Offer free blocks and interpret capacity checks only when freeTime.coverage.complete is true. Missing or incomplete coverage leaves availability unknown, even when no free blocks are listed. Requires calendar:read; deadlines from Tasks also need tasks:read.
 
 - Domain: calendar; stage: inspect; policy: read_only.
 - Grants (all): calendar:read.
@@ -22611,7 +22611,7 @@ Remove one linked destination block without deleting the source event.
 
 ## undo_calendar_agent_event
 
-Take an event the Calendar agent added off the calendar. Use when the person says no to it. Repeating it is safe; restore_event brings the event back.
+Remove the unchanged private local event the Calendar agent added when the person says no to it. Repeating Undo is safe. If the event changed, has linked blocks or its original revision cannot be verified, leave it in place and ask the person to review it in Calendar.
 
 - Domain: calendar; stage: recover; policy: approve_each.
 - Grants (all): calendar:write.

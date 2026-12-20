@@ -6,7 +6,114 @@
 
 **Assume integrated.** Keep existing free-time and day checks, private busy mirrors, shared glance, coordinator ranking, local Sunday proposals, reversible decisions and Calendar additions from agreed Mail times. An event extracted from an invitation does not send an RSVP.
 
+### Calendar foundation candidate · Stage A · local review
+
+The local delivery candidate retains all three original draft heads below. The first
+combined checkpoint `eb44483b0` built on the merged plan `6455c5361`. Checkpoint
+`de9d8a892` incorporated the local `origin/main` snapshot `e13cae99f`. Follow-up
+`217ffbb18` added selection and search, quick entry, device templates and supported
+local event fields. The tested candidate `fc0748f29` adds the web comparison rail.
+Between `217ffbb18` and `fc0748f29`, only the rail helper, week grid, their tests
+and this checklist changed. The other files matched byte for byte.
+
+All **114 tests across ten suites** passed together at `fc0748f29` in 27.44 seconds
+with one Vitest worker. These covered the Calendar service, selection and service
+branches on local PostgreSQL, Calendar routes, availability, Today projection,
+Today service, recurrence and the selection and time-check clients. The mounted
+editor, picker and comparison results below come from separate focused runs.
+This check used local fixtures and did not exercise live providers, real devices,
+a full build or hosted verification.
+
+The review fix at `2ece70919` withholds Directions for ambiguous arrival instructions.
+The two mounted Calendar suites passed **90/90** in 7.10 seconds. The unchanged shared
+iPhone widget `CalendarToday.swift` and `CalendarTodayTests.swift` passed Swift type
+checking with the iOS Simulator 27.1 SDK targeting arm64 iOS 17. The check did not
+build the widget, boot a simulator or execute the Swift tests.
+
+The combined review source `18e9defb8` includes the privacy fix and selection
+regressions `bb103f63`. It matches all eight changed files from the parallel mobile
+review branch `daf238bf5`. Selection refresh `29db9670c`, uncertain local creation
+`5d271cf76`, comparison labels `5403be537` and the pinned home clock `daf238bf5` were
+replayed as `d65e7cad1`, `571a97896`, `f879005eb` and `18e9defb8` respectively.
+The parallel run at `5403be537` passed **214/214** across six suites in 17.95 seconds.
+The later grid and combined Next checks below cover the subsequent changes. Counts
+overlap. Biome passed on the ten changed source and test files.
+
+The local review source `754a1e21c` incorporates main `fb96bd5de` with no overlapping
+paths. Since `fc5500ee0`, Calendar changed only the TypeScript annotation and comment
+for the native link result in `89b3da121`. The mounted Next and screen suites passed
+**106/106** on both sources, most recently in 8.04 seconds on the updated base. The
+candidate excludes the Stage B invitation, reservation and repair changes and needs
+no staged Tasks or Today code.
+
+- TypeScript 5.9.3 found zero syntax or semantic diagnostics across the 56 changed TS
+  and TSX files, checked project by project without emitting files. Biome 2.6.11 passed
+  with six warnings already present on main, one date comparison and five test assertions.
+  Swift 6.4 parsed all seven changed Swift files. Rustfmt 1.9 passed its edition 2021
+  check for the desktop coordinator. The Git tree listing for these 64 files has SHA-256
+  `6dcf9ae8b4808d20d2e6c534172074e7799c2be5c4f1a5e96c194065ac5dc24f`.
+- The unchanged shared iPhone widget and test files also passed standalone iOS 27
+  simulator execution via `simctl spawn --standalone` with null bootstrap and no device
+  boot. Fixtures exercised decoding, cache handling and speech answers. Despite a Clang
+  sysroot warning, `vtool` confirmed IOSSIMULATOR, minimum iOS 17 and SDK 27.0.
+  App, widget host, UI and accessibility execution remain open.
+
+| Source | Integration evidence |
+| --- | --- |
+| P1 · [PR #654 — Protect hidden calendar time](https://github.com/coopersully/personal-os/pull/654) | `bcdbdf0b5` supplies occupancy and Next. P7 extends the mounted Next view and the editor time check extends the Today service. |
+| P2 · [PR #684 — Keep Calendar additions from Mail private](https://github.com/coopersully/personal-os/pull/684) | `a647e2136` supplies the local Mail action, guarded Undo and tests. The generated tool dictionary matches the earlier P1 and P2 combination `d634b1fee`. |
+| P6 · [PR #655 — Keep Calendar drafts accurate](https://github.com/coopersully/personal-os/pull/655) | `d6ee301c1` plus the isolated correction `8c47cca1f` at `3e25235b5`. All six editor files matched integrated editor `f3a6d4be9` before the availability work. |
+| P7 · Attendance | `7c619b897` supplies Join and Directions. All five files matched at `8b15bf333`. The final privacy fix updates the handoff and its mounted test. |
+| P6 · Editor availability | `d85484126` through `ae9c21221` added time checks. `32ff5881e` bounded API inputs, `9b1db9bd9` restored source reads, `58dd1c506` fixed duplicate feedback and `4d7b928c9` stabilized the test harness. The final editor pin is `6c253c3f7`. |
+
+Checkpoint `2d1edcf24` combined the corrected editor, attendance, occupancy and private Mail.
+At `8b15bf333`, all 34 files from the integrated editor branch matched `6c253c3f7`, and all five
+private Mail files matched `a647e2136`, excluding the shared dictionary and this plan.
+Only the screen test in the six-file isolated editor correction changed for the new time check.
+
+At `ec6ccbabaf`, the visibility correction `e3bc9f596` reduced mirrors without a shown source
+to busy time. All 76 cases across the six Calendar API suites passed, including recurrence,
+availability, Today, the calendar route and service, and private Mail additions.
+Desktop correction `fc0d3e4ef` brought the source checkpoint to `35cc0d533` and changed
+only four desktop files. Mac CalendarNowTests passed 10/10 under the Swift interpreter
+with XCTest. Swift parsing and Rust formatting passed. Rust execution, native builds
+and desktop snapshots remain unverified.
+
+The dense timeline correction `e8fb32819` preserved both expiry boundaries and the
+planning-zone midnight when 80 event boundaries competed for 60 entries. All 11 Mac
+CalendarNowTests passed under the Swift interpreter. The four desktop files match that pin.
+At `ced932e18`, the Directions handoff withheld locations containing lockbox instructions
+or access codes. The mounted Next suite passed 54/54. The two attendance changes and
+the desktop correction were the only source differences after the server run. The final
+source checkpoint `f986ebf9b` matched all 45 source, test and reference files at their pins.
+
+Hosted publication waits for the portfolio owner to schedule the update. Final review,
+full candidate verification, required CI, resolved review threads and protected merge
+checks remain separate gates. Real-device and live provider acceptance remain open.
+The time check is advisory. A fresh occupancy check at booking and verified incoming
+Mail evidence are still needed. These branches do not start automations or send invitations.
+
 ## P1 · Explain the remaining day
+
+**Calendar occupancy and Next · Calendar owner · December 18 · partial.** At `bb7d45f75`,
+the owner-scoped reader combines visible and hidden busy intervals and returns revisioned
+windows only with complete coverage. Calendar Today filters hidden mirror and duplicate IDs.
+Next keeps same-day event details but temporarily hides capacity during background refresh,
+after failure and through offline recovery. At planning-zone midnight, yesterday’s answer
+gives way to a retry. iPhone widgets, Siri and the `get_calendar_today` help and generated
+dictionary distinguish unknown availability from a full day.
+
+The hidden-hour regression fell from 420 reported free minutes to the expected 360. Focused
+runs passed 13 PostgreSQL availability cases and 72 tests across Calendar Today, Next logic
+and workspace operations. The local mounted run could not load `expo-router`. An intact
+checkout of `bb7d45f75` passed all 19 mounted Next cases, including a deferred reconnect and
+day rollover. The standalone Swift decoder, cache and speech checks and strict Swift format
+lint passed. Full candidate checks, Xcode, device accessibility, Mac snapshots and live
+provider verification remain open.
+
+- [ ] **Calendar follow-up** Recheck the occupancy revision and coverage when committing a
+  reservation. Verify unresolved series recovery, protected time and the remaining day
+  calculation below.
 
 - [ ] Separate display selection from authorized occupancy. Hide a busy event, mirror it and leave a recurring exception unresolved. Count known time once without exposing titles. Return coverage gaps and block booking across unknown intervals.
 - [ ] Build an overfull day. Protect hard commitments, then actual deadlines, explicit priorities and flexible work. Explain the smallest remaining tradeoff. Recompute quietly on a meaningful change and verify a repeated sync creates no new interruption.
@@ -18,10 +125,18 @@
 ## P2 · Protect time
 
 - [ ] For Mail additions validate the enabled preference, grant and private destination at dispatch. Keep Mail evidence out of provider notes. Reconcile by booking and organizer revision across forwards, concurrent retries and timeouts after acceptance. Expect one private event and one Undo, zero writes on invalid setup.
+  - [Calendar agent integration](../../../integration/workspace-agent/calendar-agent.integration.test.ts) passed 4/4 on migrated PostgreSQL at `ca6f9403d`. The granted action checks setup and rolls back a failed channel post. Concurrent messages with the same destination, title and times create one private local event without notes. Retries respect edits, moves, deletion and Undo. Undo preserves edits, linked blocks and unverifiable legacy events. Google mutation spies recorded zero calls.
+  - Automatic intake still needs M1/M8 and P3/P8 to verify the booking, organizer, occurrence, revision and time against the source. An agent-supplied evidence kind and an exact event match cannot reconcile changed forwards or provider timeouts.
 - [ ] Verify [I6–I8](05-personal-intelligence.md#i6--trace-every-action) across original calendar files, series exceptions, changed invitations, cancellations and local holds. Seed a missing occurrence and a duplicated busy mirror. Confirm an audit finds both and that the owner can trace the original zone, invitation revision, actor and provider response without leaking private event details through shared exports.
 - [ ] **Calendar** consume C5 requests using one source link for each reservation. Offer local time by default. Show destination and privacy before publishing a busy block. Hide private details on other calendars unless deliberately shared.
 - [ ] Extend event editing across supported providers for attendees, time zone, visibility, focus or out-of-office type, recurrence exceptions, attachments, conferencing, travel and reminders. Disable unsupported combinations with a reason.
+  - Partial mobile editing: nohmi-local events expose busy/free, visibility, standard/focus/out-of-office labels and reminder offsets. Updates send changed supported fields only, retaining guests, recurrence, conferencing and timing when untouched. Connected options are disabled with a capability reason. A new draft changed to a connected calendar must explicitly reset incompatible private/free/type options or return to local before saving. Invalid reminder text stays editable and blocks writes through Sonner. Focused draft, reminder helper and mounted editor suites passed **89/89** (5.82s). Native/device delivery and connected advanced metadata, attendees, recurrence exceptions, attachments and conferencing editing remain open.
 - [ ] Exercise search, saved calendar sets, agenda and day/week/month navigation, keyboard move/resize, pointer drag and copy across writable calendars. Preview destination effects and keep selection on error.
+  - Partial mobile delivery: Calendar picker previews a complete set and applies one versioned request through the selection API (`4601d0b4a`, lock-order repair `c60097e09`). A lost acknowledgment reads current selections without retrying the write; the preview remains and recovery explains that the outcome is unconfirmed. Owner/epoch and mounted guards suppress stale completion, and reconciled selections invalidate Calendar views.
+  - Device saved sets use preset labels and opaque calendar IDs only, scoped by owner. A serialized read-modify-write preserves unread and concurrent sets; unreadable preferences refuse replacement. Existing workspace Calendar search supplies authorized result navigation. Focused `calendar-set-data`, `calendar-set-store` and mounted `screens` suites passed **30/30** (6.25s), covering atomic repeated presses, owner change during cancellation, lost response, early concurrent saves, invalid preferences, real search dispatch, authorized result navigation, set reuse after closing and deferred success/lost acknowledgment after Close attempts. Apply disables dismissal and search until reconciliation completes. Search hides settings and reserves a separate overlay region. Changed-file Biome and diff checks passed. Cross-device sets, richer search acceptance, keyboard move/resize and provider copy remain open.
+  - The confirmed selection now scopes Today and event-list reads. At `18e9defb8` the mounted Next suite passed **68/68** in 3.51 seconds. With two calendars shown, hiding one removed its title, location, later event, Join and Directions and the earlier free-time claim during both failed and offline replacement reads. Retry and reconnect showed the new answer. This probe changed the shared Settings cache and did not contact a provider.
+  - Source recovery `885d5a25f` and the Next regression `9c1a9c7d` cover a lost Apply response followed by a failed calendar read. Close exposes Retry on Next, Day, Agenda and Week. If the source read fails again, no stale display returns. A successful retry loads the current selection without repeating Apply. The focused hook and screen suites passed **33/33** before the combined run.
+  - Local create recovery now compares visibility, busy status, type, reminders, location and notes before matching an uncertain result to a draft. A mismatch preserves the unresolved draft.
 - [ ] Reconcile source revisions, cancellations, mirror updates, changed permissions and external moves. Prove one visible event, no mirror loops and no duplicate provider write after a timeout. Preserve the original when a destination copy fails.
 
 ## P3 · Invitations and booking
@@ -59,6 +174,174 @@
 - [ ] Pin a named second zone beside the time rail and show both dates at selection, including on narrow screens and in the accessible label. Offer a temporary display zone with a clear return to home. Changing display must never rewrite an instant or shift an all-day birthday.
 - [ ] Preserve the series’ local wall time and originating zone. Flag a skipped hour and offer both instants for a repeated hour. Recheck availability when the zone or calendar set changes. Test a hidden busy calendar and two regions changing daylight saving on different weeks.
 
+### P6 delivery evidence · DST draft editing
+
+**Status: partial. Owner: Calendar editor implementation owner.** Existing timed/series drafts
+use their stored originating IANA zone; new timed drafts use the account planning zone. This
+bounded editor correction does not complete the P6 outcome boxes above.
+
+- Timed drafts reject skipped minutes without silently changing entered input. Repeated minutes
+  offer both instants with distinct accessible offset labels, preserve existing second occurrences
+  and maintain whole-minute duration through incomplete input, correction and occurrence switches.
+  Explicit end edits take precedence. Metadata-only saves omit timing fields.
+- Local all-day conversion uses account-zone boundaries for serialization, preview and readback,
+  retaining the timed source zone for toggle back. Existing all-day calendar dates remain intact.
+  Return navigation uses the account zone. Timed create-retry matching compares instants even
+  when a provider returns a different zone or date.
+- The zone footnote uses the resolved interval, with a neutral IANA zone for unresolved input or
+  a clock-change interval. Candidate resolution has a bounded 128-entry cache. Calendar-owned
+  time-only controls use UTC so today's native DST transition cannot normalize another date's
+  valid clock; selected-date/source-zone validation remains authoritative. Shared picker code
+  is unchanged.
+- Historical initial evidence: **67 tests in two files** passed at
+  `d02308474127a4c32fd236ff0c44143cf4c5cf29`, followed by **69 tests** at published `d6ee301c`.
+  These earlier account-zone editor candidates did not prove faithful iOS clock display or
+  originating-zone editing; their clearance was withdrawn for the identified picker gap.
+- Historical integration evidence: **138 tests across five Calendar suites** passed in 106.21
+  seconds at `8cd187f1`, including source-zone cross-client editing, local all-day conversion,
+  and the actual iOS picker implementation under a simulated transition-day clock. The isolated
+  correction at `8c47cca1f` contains only editor changes on top of `d6ee301c`, with no P1/P7
+  commits or merge history.
+- Current isolated evidence: `nice -n 15 pnpm exec vitest run
+  apps/mobile/src/features/calendar/event-draft.test.ts
+  apps/mobile/src/features/calendar/event-screens.test.tsx
+  apps/mobile/src/features/calendar/calendar-time-picker.test.tsx --maxWorkers=1` passed **77 tests
+  across three suites** in 41.60 seconds at `8c47cca1fe7c1a92174e6b8ac956ded37cef5c57`.
+  The runtime and test files were verified unchanged from that commit; only this evidence record
+  changed during verification. This supersedes reliance on the historical/integrated receipts for
+  the isolated correction. Real device and full acceptance limits below still apply.
+- Remaining for the earlier DST correction: second-zone rails, global display-zone switching
+  and live verification of zone and hidden calendar changes. The editor
+  cannot move existing events to another calendar and does not repair bad/missing provider-zone
+  provenance, unsupported recurrence rules or provider exceptions. Provider recurrence expansion,
+  native device appearance, narrow-screen and real assistive-technology behavior, live multi-client
+  operation and complete frozen-candidate verification remain unverified. The Calendar outcome
+  lead owns integration and final acceptance; wider P6 boxes remain open.
+
+- Owner editor availability follow-through: `GET /v1/calendars/time-check` requires the account
+  owner and Calendar read scope, bounds spans to 31 days and responds `Cache-Control: no-store`.
+  It reuses P1 authorized occupancy independently of display selection and returns only
+  `busy`, `free` or `unknown`, with no event, source or hidden-calendar detail. Self exclusion is
+  admitted only after owner-scoped event lookup and rejects a mirror as the editing target;
+  P1 excludes that owned event and its owned mirrors. No writes or booking authority are added.
+- Editor UX is coarse-only: a known overlap, no busy time found in the latest check, or an
+  unconfirmed check. Title-bearing conflict navigation remains in the separate event detail
+  section. This avoids mixing the old shown-event cache with authoritative occupancy or revealing
+  a calendar the person just hid. Requests are cancellable and keyed by owner/session epoch,
+  span, edited-event revision, selected source state and zone. A result has a 30-second lifetime,
+  reevaluated every second while mounted; refresh, known offline state, failure and changed
+  inputs withhold the prior result. Native online state is not a reachability proof: an unseen
+  disconnect may leave the last successful check visible until expiry. Copy reports a latest
+  check, not a guarantee that a future booking will succeed.
+- Explicit retry first confirms sources, then checks occupancy. Failed source recovery, a changed
+  owner/span/selection or an unconfirmed response cannot announce success. Feedback uses one
+  Sonner lifecycle with a 15-second deadline and neutral completion wording. Routine/periodic
+  occupancy read failures are scoped to this UI and do not duplicate global action notices.
+  Source retry holds feedback on the exact owner/session source Query and releases ownership in
+  `finally`; immediate press locking and disabled controls prevent repeated retry toasts. A real
+  source-query failure under the production query client yields one failure toast, with subsequent
+  unscoped failure proving feedback ownership was released.
+- Availability evidence: four focused mobile/client suites passed **84 tests** in 50.88 seconds
+  at `58dd1c50`, including the production query client's feedback policy, source recovery,
+  changed selection and existing editor/block screens. A hook-order-only test-harness correction
+  at `4d7b928c` subsequently passed all **5 hook tests** in 5.86 seconds; runtime bytes were unchanged. The two API suites passed **13 tests**
+  in 4.05 seconds in the API owner's isolated dependency view at `32ff5881`; all four API source
+  and test files remain byte-identical here. Runs used `nice -n 19`, `--maxWorkers=1`,
+  `--testTimeout=60000` and `--hookTimeout=180000`. No complete type/build/runtime verification
+  or live provider acceptance is claimed. Wider P1/P6 outcomes remain open.
+
+### P6 delivery evidence · Editable quick entry and device templates
+
+Clean A follow-up branch is based on `de9d8a892`. It replays the standalone P6 delivery
+`d4717df1`, versioned selection API `4601d0b4a` plus `c60097e09`, picker/search `244f35445`
+and local fields `043362ac` without unrelated branch ancestry. Runtime and focused-test blobs
+match combined checkpoint `2736875f5`; no new integrated test run is claimed. Earlier focused
+receipts are reused below. Full frozen-candidate and device verification remain open.
+
+**Status: partial. Owner: Calendar mobile editor.** New-event phone forms accept a bounded
+weekday/time-range grammar, optional place, London/New York/Tokyo names and explicit valid IANA
+paths. A recognized place/clock ambiguity requires Place, Clock or Both before applying a preview.
+The selected calendar-day context is retained. Preview updates editable fields only; saving remains
+an explicit action using the existing DST validation and advisory occupancy controls.
+
+- Compare clocks shows both complete local dates/times and elapsed duration in the editor, without
+  rewriting instants or all-day dates. This is not a second time rail or a global display switch.
+- One reusable safe template per account is stored on this device using the existing Expo secure
+  storage/browser preference pattern: opaque destination ID, duration and numeric reminder offsets
+  only. No title, location, notes, guest, invitation or meeting credential is copied. Reminders are
+  available only for local calendars because connected providers do not write them faithfully.
+  Reads cannot supersede a newer save; invalid offsets and failed storage leave the draft intact.
+- Applying a template uses the selected source-zone instant, including the second repeated hour.
+  Invalid/all-day drafts cannot announce application. A destination losing write permission leaves
+  the same form and draft mounted for correction; no automatic event or provider write occurs.
+- Evidence: **88 tests in four focused suites** passed in 7.51 seconds at `e657255a` using
+  `nice -n 19`, `--maxWorkers=1`, `--testTimeout=60000`, `--hookTimeout=180000` (quick-entry,
+  safe-template-store, event-screens and event-draft). Mounted tests cover the requested London
+  phrase, editable preview, safe reuse after remount, invalid offsets, destination loss and stale
+  read/save races; pure tests cover owner isolation, storage failure, selected-date context and DST.
+- Save follow-through: per-owner writes are serialized across editor instances, reads wait for
+  pending writes and repeated save commands are disabled immediately. A slower earlier write
+  cannot replace a newer template. Store/editor focused recheck passed **51 tests in two suites**
+  in 5.91 seconds at `48f5bada` with the same worker/priority limits; earlier four-suite receipt
+  remains the broader parser/editor evidence.
+- Independent follow-through: weekday resolution checks candidate instants before advancing a
+  week, preserving a future second occurrence on the current DST Sunday. Applied template offsets
+  synchronize with the editable field and can be cleared after switching to a connected calendar.
+  Unwritable destinations cannot replace the previous template. Unpreviewed text/offset edits
+  activate discard protection without enabling event Save. Four focused P6 suites passed
+  **92 tests** in 6.75 seconds at `52bdb446` with the same priority/worker limits; this branch's
+  P6 runtime/test files are identical to those exercised on the local P2 descendant.
+- Remaining: broad natural-language/overnight parsing, on-grid preview, arbitrary zone search,
+  second-zone rails, cross-device/server templates, recurrence/provider reminder support and real
+  native storage/device/assistive-technology verification. Full frozen-candidate verification and
+  independent final acceptance remain pending; wider P6 checkboxes stay open.
+
+### P6 delivery evidence · Read-only comparison rail
+
+**Status: partial. Owner: Calendar browser grid.** Isolated comparison branch starts at
+`217ffbb18`; initial runtime and focused tests were committed at `1ede499305c208836aa39ab125aca6b8004f8f2d`.
+The half-hour and scroll-anchor correction is `5f60e219359e9c1357d40dcfd003c06da88f0d8c`.
+The browser Week timed grid can add one named London, New York or Tokyo companion and remove it.
+Home-zone slots, event times and ordering, create/move semantics and all-day dates remain authoritative.
+Each day resolves both selectable half-hours independently instead of sharing a weekly offset. Comparison
+labels include the actual local date and offset, including cross-midnight dates, skipped home
+times and both occurrences of repeated half-hours. Enabled new-event hour labels include both dates;
+removing comparison restores their original labels exactly.
+
+- Companion stripes reserve 150 pixels beside each timed day column and event lanes retain a
+  96-pixel minimum. Existing horizontal scrolling handles a narrow viewport, while controls wrap
+  and provide 44-pixel targets. The stripe does not sit over the day section or its drag targets.
+  Clock readings are memoized by days, home zone and comparison zone. Existing ResizeObserver
+  measurement observes the event section and only updates the measured lane width.
+- The initial comparison helper and mounted browser-grid suites passed **39/39** (6.48s) with
+  `nice -n 19`, `--maxWorkers=1`, `--testTimeout=60000`, `--hookTimeout=180000`.
+  Tests cover different New York/London transition weeks, gap/fold labels, cross-midnight slot
+  labels, add/change/remove, unchanged all-day and timed event labels, and reserved stripe/lane
+  geometry. Existing drag, keyboard and create tests remain green. Four-file Biome and diff checks
+  passed. No API, global preference, event mutation or provider call was added.
+- Partial-transition follow-through: Lord Howe October 4, 2026 marks 02:00 skipped and
+  02:30 valid. April 5 resolves 01:00 once and 01:30 twice. Each enabled half-hour has its own
+  accessible create target and exact comparison label. Comparison mode doubles hour spacing to
+  96 pixels so both half-hour targets retain 48-pixel hit areas and repeated readings stay within
+  their reserved half-row. Home event positions and drag calculations scale together. Disabling
+  restores original spacing and labels. Toggle handlers capture the scrolled home minute before
+  DOM shrink can clamp scrollTop, then layout restores that minute. Changing the displayed week
+  still uses its normal opening rule. The two suites at `5f60e2193` passed **44/44** (7.05s) with the same
+  priority and worker limits, including pure and mounted Lord Howe probes, unchanged default
+  behavior and a scrolled enable/remove round trip. Four-file Biome and diff checks passed.
+- At `daf238bf5` the grid suite passed **39/39** in 5.95 seconds. Four Chromium checks
+  with the actual Week grid and fixture inputs covered Lord Howe gaps and repeated times at
+  390 × 844 and 1280 × 844. The home clock stayed pinned at the left edge after 130 pixels
+  of horizontal scrolling. Compact labels retain the home time beside the comparison date.
+  Two further Chromium fixture checks at those widths exercised same-day and cross-day
+  mouse drags after horizontal scrolling, rejected drops on the comparison stripe and
+  verified that overlapping events stayed in two separate lanes. Native gestures remain
+  unverified.
+- This remains a session-only browser Week presentation. Native Day/Agenda, arbitrary named
+  zones, persisted comparisons and complete P6 journeys remain open. The component checks
+  did not verify a deployed browser session, physical device, assistive technology or the
+  full candidate. Existing editor comparison and its earlier evidence remain separate.
+
 ## P7 · Negotiate and attend
 
 - [ ] From a conflicting invitation offer the nearest viable time, then alternatives. Compare both local dates, guest availability where authorized, private buffers and unknown coverage. Never reveal a hidden event title or treat an inaccessible guest calendar as free.
@@ -66,6 +349,50 @@
 - [ ] Open a validated meeting link or directions from the next event in one action. Keep the original event accessible if the handoff fails. For hybrid events show both choices. Attach personal prep notes and linked tasks privately to the right occurrence and exclude them from guest updates and busy mirrors.
 - [ ] For an in-person event show travel mode, origin, estimate age and proposed leave time. Support a manual buffer without location access. Recompute after a move, count the interval once in P1 and retire a stale departure cue through M2.
 - [ ] Test a declined proposal, removed guest access, changed conference link, duplicate invitation and unavailable route. Never auto-send an alternative, start recording or infer attendance from opening a link.
+
+### P7 delivery evidence · Attendance handoffs
+
+**Status: partial. Owner: Calendar attendance implementation owner.** The bounded mobile slice
+adds direct Join and Directions actions to Next and detail, including both choices for a hybrid
+event. It follows the existing HTTPS/no-credentials join policy and encoded Google Maps destination
+pattern. Cancelled events and unsupported link schemes cannot offer attendance actions. A handoff
+updates one Sonner toast, reports only device acceptance and leaves the source event available on
+failure. No provider write, guest response or attendance inference is introduced.
+
+Handoffs re-read the event and source calendars, require exact event/link identity and known healthy
+source metadata (remote sources synchronized within six hours), and fail closed on unavailable
+health. This bounds cached use but does not prove a provider has no newer unsynchronized update.
+Browser handoffs reserve an empty tab during the click, detect blocked popups and close the tab
+on failed verification; feedback confirms only a navigation request. At `bfcccdaa9`, Directions requires the
+entire location to match a supported street or labelled room, including any unit and
+postal ending. It never clips notes into a guessed address. Mounted private bookings
+containing a passphrase or spare-key directions produced no tab, navigation or native
+URL call. Supported addresses and independent HTTPS joins remained available. Venue
+names and unfamiliar address formats may lose the shortcut. The event text stays
+readable and the format check cannot establish the truth of a supplied address.
+
+At `2ece70919`, the mounted Next and Calendar screens suites passed **90/90** with
+mocked browser and native handoffs. Private reservations containing “use 4832 to
+enter”, unlabeled numbers and alternate arrival instructions opened no tab, requested
+no navigation and called no native URL handler. Ordinary street, room, US and UK
+postal examples kept their full destinations. A separate HTTPS meeting link remained
+available even when Directions was suppressed.
+
+Focused verification: `nice -n 15 pnpm exec vitest run
+apps/mobile/src/features/calendar/today-view.test.tsx
+apps/mobile/src/features/calendar/screens.test.tsx --maxWorkers=1` passed **61 tests in two suites**
+in 25.00 seconds at `a3b862d261c1be9ee082593b81740e083c8c1ce4`. This includes the final P1 cache
+and reconnect guards, hybrid choices, removed links, guest-decline separation, source health,
+fresh identity verification, popup refusal, failed handoff, offline metadata and map disclosure
+filtering, including separated access codes and door/gate/entry codes. The earlier failing mounted run exposed online-state leakage between cases; explicit
+online and query-cache cleanup resolved it without changing P1's runtime guards.
+Real OS/browser handoff, native layout,
+assistive technology and route availability remain unverified. Counterproposals, private prep,
+travel estimates and the wider P7 acceptance journey remain open; the outcome lead owns integration
+and final acceptance. The event contract does not identify the current person's attendee response;
+a guest's decline cannot establish that the owner declined. Owner-declined filtering remains a
+contract dependency. Offline metadata stays readable while actions are suppressed, including while
+a paused read reconnects. All P7 outcome boxes above remain open.
 
 ## P8 · Calendar upkeep
 

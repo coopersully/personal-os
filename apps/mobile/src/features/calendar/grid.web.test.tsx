@@ -32,6 +32,7 @@ const event = (id: string, change: Partial<CalendarEvent>) =>
     status: "confirmed",
     recurrence: [],
     attendees: [],
+    sourceCalendarIds: [work],
     blocks: [],
     blockSourceEventId: null,
     updatedAt: "2026-11-12T10:00:00.000Z",
@@ -42,6 +43,8 @@ const h = vi.hoisted(() => ({
   events: [] as unknown[],
   calendars: [] as unknown[] | undefined,
   pending: false,
+  readError: false,
+  resizeError: vi.fn(),
   move: vi.fn(),
   push: vi.fn(),
   refetch: vi.fn(),
@@ -52,6 +55,11 @@ const h = vi.hoisted(() => ({
   ready: true,
 }));
 
+vi.mock("../../components/action-toast", () => ({
+  actionToast: (title: string) => ({
+    error: (description: string) => h.resizeError(title, description),
+  }),
+}));
 vi.mock("expo-router", () => ({ router: { push: h.push } }));
 vi.mock("../../theme", () => ({
   useTheme: () => ({
@@ -97,12 +105,13 @@ vi.mock("./data", () => ({
     return {
       data: h.pending ? undefined : h.events,
       isPending: h.pending,
+      isError: h.readError,
       isPlaceholderData: false,
       dataUpdatedAt: 1,
       refetch: h.refetch,
     };
   },
-  useEventWrites: () => ({ move: h.move }),
+  useEventWrites: () => ({ move: h.move, isBusy: () => false }),
 }));
 
 const open = vi.fn();
@@ -133,6 +142,7 @@ if (!("PointerEvent" in window)) Object.assign(window, { PointerEvent: TestPoint
 
 beforeEach(() => {
   h.pending = false;
+  h.readError = false;
   h.autoFollowToday = true;
   h.timeZone = "America/Chicago";
   h.ready = true;
@@ -849,4 +859,135 @@ it("preserves the scrolled home hour when comparison spacing changes", () => {
   scroller.scrollTop = 1440;
   fireEvent.click(screen.getByRole("button", { name: "Remove comparison" }));
   expect(scroller.scrollTop).toBe(720);
+});
+
+it("resizes only with explicit duration keys and preserves focus with comparison enabled", async () => {
+  grid("Week", "view=week&date=2026-11-17");
+  fireEvent.click(screen.getByRole("button", { name: "Add comparison zone" }));
+  const event = screen.getByLabelText(/^Planning,/);
+  event.focus();
+  await act(async () =>
+    fireEvent.keyDown(event, { key: "ArrowDown", altKey: true, shiftKey: true }),
+  );
+  expect(h.move).toHaveBeenCalledWith(
+    expect.objectContaining({ id: meeting }),
+    { startsAt: "2026-11-17T15:00:00.000Z", endsAt: "2026-11-17T16:15:00.000Z" },
+    expect.any(Function),
+  );
+  expect(document.activeElement).toBe(event);
+  const count = h.move.mock.calls.length;
+  fireEvent.keyDown(event, { key: "ArrowRight", altKey: true, shiftKey: true });
+  fireEvent.keyDown(event, { key: "ArrowUp", shiftKey: true });
+  fireEvent.keyDown(event, { key: "ArrowDown", altKey: true, shiftKey: true, repeat: true });
+  expect(h.move).toHaveBeenCalledTimes(count);
+  expect(event.getAttribute("aria-keyshortcuts")).toContain("Alt+Shift+ArrowDown");
+});
+it("refuses duration keys on recurring and read-only events with Sonner only", () => {
+  grid("Week", "view=week&date=2026-11-17");
+  for (const name of [/^Standup,/, /^Shared review,/])
+    fireEvent.keyDown(screen.getByLabelText(name), {
+      key: "ArrowDown",
+      altKey: true,
+      shiftKey: true,
+    });
+  expect(h.move).not.toHaveBeenCalled();
+  expect(h.resizeError).toHaveBeenCalledWith("Resize in the editor.", expect.any(String));
+  expect(screen.queryByText("Resize in the editor.")).toBeNull();
+});
+
+it("keeps continuation-day focus by requiring duration changes from the start-day segment", () => {
+  h.events = [
+    event(meeting, {
+      title: "Midnight",
+      startsAt: "2026-11-18T05:45:00.000Z",
+      endsAt: "2026-11-18T06:15:00.000Z",
+    }),
+  ];
+  grid("Week", "view=week&date=2026-11-17");
+  const continuation = within(
+    screen.getByRole("region", { name: "Wednesday, November 18 timeline" }),
+  ).getByLabelText(/^Midnight,/);
+  continuation.focus();
+  fireEvent.keyDown(continuation, { key: "ArrowUp", altKey: true, shiftKey: true });
+  expect(h.move).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(continuation);
+  expect(continuation.getAttribute("aria-keyshortcuts")).not.toContain("Alt+Shift");
+});
+
+it.each([true, false])(
+  "retains focused resized event when three-way overlap exceeds lanes and settles %s",
+  async (ok) => {
+    const deferred = Promise.withResolvers<{ ok: boolean; reason?: string }>();
+    h.move.mockReturnValue(deferred.promise);
+    h.events = [
+      event(meeting, { title: "Long" }),
+      event(standup, {
+        title: "Middle",
+        startsAt: "2026-11-17T15:15:00.000Z",
+        endsAt: "2026-11-17T15:30:00.000Z",
+      }),
+      event(readOnly, {
+        title: "Late",
+        startsAt: "2026-11-17T15:30:00.000Z",
+        endsAt: "2026-11-17T16:00:00.000Z",
+      }),
+    ];
+    grid("Week", "view=week&date=2026-11-17");
+    const middle = screen.getByLabelText(/^Middle,/);
+    await act(async () => {
+      middle.focus();
+    });
+    await act(async () =>
+      fireEvent.keyDown(middle, { key: "ArrowDown", altKey: true, shiftKey: true }),
+    );
+    expect(screen.getByLabelText(/^Middle,/)).toBe(middle);
+    expect(document.activeElement).toBe(middle);
+    expect(screen.getByRole("button", { name: /2 more/ })).toBeVisible();
+    await act(async () => {
+      deferred.resolve(ok ? { ok: true } : { ok: false, reason: "rejected" });
+    });
+    expect(screen.getByLabelText(/^Middle,/)).toBe(middle);
+    expect(document.activeElement).toBe(middle);
+    expect(h.move).toHaveBeenCalledOnce();
+  },
+);
+it("ignores a second resize before replacing the first pending preview", async () => {
+  const deferred = Promise.withResolvers<{ ok: true }>();
+  h.move.mockReturnValue(deferred.promise);
+  const view = grid("Week", "view=week&date=2026-11-17");
+  const target = screen.getByLabelText(/^Planning,/);
+  await act(async () => {
+    target.focus();
+    fireEvent.keyDown(target, { key: "ArrowDown", altKey: true, shiftKey: true });
+  });
+  expect(target.getAttribute("aria-label")).toContain("10:15 AM");
+  await act(async () =>
+    fireEvent.keyDown(target, { key: "ArrowDown", altKey: true, shiftKey: true }),
+  );
+  expect(h.move).toHaveBeenCalledOnce();
+  expect(target.getAttribute("aria-label")).toContain("10:15 AM");
+  await act(async () => {
+    deferred.resolve({ ok: true });
+  });
+  h.readError = true;
+  h.refetch.mockRejectedValue(new Error("reread offline"));
+  const route = parseCalendarDestination(
+    "/calendar",
+    new URLSearchParams("view=week&date=2026-11-17"),
+  );
+  if (route?.status !== "valid") throw new Error("Invalid fixture");
+  view.rerender(
+    <CalendarEventNavigation.Provider value={open}>
+      <BrowserCalendarGrid
+        view="Week"
+        destination={route.destination}
+        includeWeekends
+        navigate={navigate}
+      />
+    </CalendarEventNavigation.Provider>,
+  );
+  await expect(h.refetch()).rejects.toThrow("reread offline");
+  // A failed reread retains the same older source snapshot and its confirmed preview.
+  expect(target.getAttribute("aria-label")).toContain("10:15 AM");
+  expect(document.activeElement).toBe(target);
 });

@@ -34,6 +34,7 @@ const h = vi.hoisted(() => ({
   dismiss: vi.fn(),
   api: {
     listEvents: vi.fn(),
+    updateEvent: vi.fn(),
     listCalendars: vi.fn(),
     getEvent: vi.fn(),
     getWorkspaceSettings: vi.fn(),
@@ -173,6 +174,7 @@ beforeEach(() => {
   localStorage.clear();
   h.timezone = zone;
   h.params = {};
+  h.api.updateEvent.mockReset();
   h.api.listEvents.mockReset().mockResolvedValue([standup, review, lunch, overnight, holiday]);
   h.api.listCalendars.mockReset().mockResolvedValue([work, personal, holidays]);
   h.api.getEvent.mockReset().mockResolvedValue(standup);
@@ -812,3 +814,82 @@ it.each(["Day", "Agenda", "Week"])(
     expect(h.api.applyCalendarSelection).toHaveBeenCalledOnce();
   },
 );
+
+it("keeps restored duration after deferred real Undo rejects rereads and blocks another shortcut", async () => {
+  const original = {
+    ...standup,
+    id: "standalone-local",
+    title: "Local appointment",
+    calendarId: "personal",
+    provider: "local",
+    startsAt: "2026-11-13T14:00:00.000Z",
+    endsAt: "2026-11-13T15:00:00.000Z",
+    blocks: [],
+    attendees: [],
+    sourceCalendarIds: ["personal"],
+    updatedAt: "2026-11-12T10:00:00.000Z",
+  };
+  h.api.listEvents.mockResolvedValue([original]);
+  const parsed = parseCalendarDestination(
+    "/calendar",
+    new URLSearchParams("view=week&date=2026-11-13"),
+  );
+  if (parsed?.status !== "valid") throw new Error("Fixture route");
+  mount(
+    <BrowserCalendarGrid
+      view="Week"
+      destination={parsed.destination}
+      includeWeekends
+      navigate={vi.fn()}
+    />,
+  );
+  const target = await screen.findByRole("button", { name: /^Local appointment,/ });
+  const resized = {
+    ...original,
+    endsAt: "2026-11-13T15:15:00.000Z",
+    updatedAt: "2026-11-13T15:00:00.000Z",
+  };
+  h.api.updateEvent.mockResolvedValueOnce(resized);
+  h.api.listEvents.mockResolvedValue([resized]);
+  await act(async () => {
+    target.focus();
+    fireEvent.keyDown(target, { key: "ArrowDown", altKey: true, shiftKey: true });
+  });
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Duration changed", expect.anything()),
+  );
+  await waitFor(() => expect(h.api.listEvents).toHaveBeenCalledTimes(2));
+  const undo = h.success.mock.calls.find(([title]) => title === "Duration changed")?.[1].action
+    .onClick;
+  const pending = Promise.withResolvers<typeof original>();
+  h.api.updateEvent.mockReturnValueOnce(pending.promise);
+  h.api.listEvents.mockRejectedValue(new Error("actual reread offline"));
+  await act(async () => {
+    undo();
+  });
+  expect(h.api.updateEvent).toHaveBeenCalledTimes(2);
+  await act(async () =>
+    fireEvent.keyDown(target, { key: "ArrowDown", altKey: true, shiftKey: true }),
+  );
+  expect(h.api.updateEvent).toHaveBeenCalledTimes(2);
+  expect(target.getAttribute("aria-label")).toContain("10:15 AM");
+  await act(async () => {
+    pending.resolve({ ...original, updatedAt: "2026-11-13T16:00:00.000Z" });
+  });
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Duration restored", expect.anything()),
+  );
+  await waitFor(() => expect(h.api.listEvents).toHaveBeenCalledTimes(3));
+  await waitFor(() =>
+    expect(
+      client
+        .getQueryCache()
+        .findAll({ queryKey: ["calendar", "owner-a", 1, "events"] })
+        .some((query) => query.state.status === "error"),
+    ).toBe(true),
+  );
+  expect(target.getAttribute("aria-label")).toContain("9:00 AM – 10:00 AM");
+  expect(target.getAttribute("aria-label")).not.toContain("10:15 AM");
+  expect(document.activeElement).toBe(target);
+  expect(h.api.updateEvent).toHaveBeenCalledTimes(2);
+});

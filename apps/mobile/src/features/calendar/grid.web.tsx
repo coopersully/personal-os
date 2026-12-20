@@ -3,7 +3,7 @@ import type { CalendarDestination } from "@personal-os/client-features/navigatio
 import type { CalendarEvent, LocalDate } from "@personal-os/domain";
 import { localDateToIso, sameLocalDate } from "@personal-os/domain";
 import { router } from "expo-router";
-import { type CSSProperties, type KeyboardEvent, useMemo, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, useMemo, useRef, useState } from "react";
 import { Icon } from "../../components/icons";
 import { useTheme, workspaceColor } from "../../theme";
 import {
@@ -79,6 +79,7 @@ export function BrowserCalendarGrid({
   const calendars = useCalendars();
   const writes = useEventWrites();
   const [pending, setPending] = useState<PendingMove | null>(null);
+  const writeInFlight = useRef(false);
   const [choosing, setChoosing] = useState(false);
   const calendarsById: CalendarsById = useMemo(
     () => new Map((calendars.data ?? []).map((calendar) => [calendar.id, calendar])),
@@ -117,8 +118,14 @@ export function BrowserCalendarGrid({
       },
     });
   const move = async (event: CalendarEvent, times: Pick<CalendarEvent, "startsAt" | "endsAt">) => {
-    if (!canMoveOnGrid(event, calendarsById.get(event.calendarId))) return;
+    if (
+      writeInFlight.current ||
+      writes.isBusy() ||
+      !canMoveOnGrid(event, calendarsById.get(event.calendarId))
+    )
+      return;
     if (times.startsAt === event.startsAt && times.endsAt === event.endsAt) return;
+    writeInFlight.current = true;
     setPending({ id: event.id, ...times });
     // A confirmed Undo draws the event back at its first time until the calendar is read
     // again, even when that read fails; an Undo that may or may not have landed draws what
@@ -138,12 +145,20 @@ export function BrowserCalendarGrid({
               ? current
               : null,
       );
-    const result = await writes.move(event, times, undone);
-    // A refused or unconfirmed move goes back to what the calendar has; a confirmed one stays
-    // at its new time until the calendar is read again.
-    setPending((current) =>
-      current?.id !== event.id ? current : result.ok ? { ...current, settledAt: Date.now() } : null,
-    );
+    try {
+      const result = await writes.move(event, times, undone);
+      // A refused or unconfirmed move goes back to what the calendar has; a confirmed one stays
+      // at its new time until the calendar is read again.
+      setPending((current) =>
+        current?.id !== event.id
+          ? current
+          : result.ok
+            ? { ...current, settledAt: Date.now() }
+            : null,
+      );
+    } finally {
+      writeInFlight.current = false;
+    }
   };
   const drawn = withPendingMove(events.data ?? [], pending, events.dataUpdatedAt);
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {

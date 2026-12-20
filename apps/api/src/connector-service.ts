@@ -2727,9 +2727,8 @@ export function createConnectorService({
         "The connector synchronization claim was superseded before Mail projection.",
       );
     }
-    const rules = ruleThreads.length
-      ? await executableMailRules(account, principal, requestId)
-      : [];
+    // Revoke invalid approvals even on quiet syncs. Only eligible deliveries can match a rule.
+    const rules = await executableMailRules(account, principal, requestId);
     await db.transaction(async (transaction) => {
       await requireConnectorSyncClaim(transaction, account, syncClaim, "durable Mail rule handoff");
       for (const { profileVersion, resolved, rule } of rules) {

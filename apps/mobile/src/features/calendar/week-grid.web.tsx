@@ -101,7 +101,7 @@ export function WeekGrid({
     () => (comparisonZone ? days.map((day) => comparisonRail(day, timeZone, comparisonZone)) : []),
     [days, timeZone, comparisonZone],
   );
-  const comparisonWidth = comparisonZone ? 100 : 0;
+  const comparisonWidth = comparisonZone ? 150 : 0;
   // Two separately named half-hour targets retain a 48px hit area while comparison is shown.
   const rowHeight = comparisonZone ? hourHeight * 2 : hourHeight;
   const openEvent = useContext(CalendarEventNavigation);
@@ -455,19 +455,20 @@ export function WeekGrid({
                             left: 4,
                             right: 4,
                             height: rowHeight / 2,
-                            fontSize: 9,
-                            lineHeight: "11px",
+                            fontSize: 12,
+                            lineHeight: "14px",
                             whiteSpace: "nowrap",
                           }}
                         >
+                          <div>{`Home ${String(row.hour).padStart(2, "0")}:${String(half.minute).padStart(2, "0")}`}</div>
                           {half.readings.length ? (
                             half.readings.map((reading, index) => (
                               <div key={`${reading.date}/${reading.clock}`}>
-                                {`${String(half.minute).padStart(2, "0")}${half.readings.length > 1 ? (index === 0 ? "¹" : "²") : ""} ${reading.date.slice(5)} ${reading.clock.replace(/ GMT$/, "Z").replace(" GMT", "")}`}
+                                {`${half.readings.length > 1 ? (index === 0 ? "First " : "Second ") : ""}${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(reading.date.slice(5, 7)) - 1]} ${Number(reading.date.slice(8))} · ${reading.clock.slice(0, 5)}`}
                               </div>
                             ))
                           ) : (
-                            <span>{`${String(half.minute).padStart(2, "0")}: skipped`}</span>
+                            <div>Skipped home time</div>
                           )}
                         </div>
                       )),

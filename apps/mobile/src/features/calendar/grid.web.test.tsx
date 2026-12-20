@@ -769,9 +769,9 @@ it("adds a named removable companion rail without changing home slots or events"
       name: /^New event Sunday, March 15 at 11 PM\. 2026-03-15 23:00 America\/New_York\. 2026-03-16 12:00 GMT\+9 Asia\/Tokyo$/,
     }),
   ).toBeVisible();
-  expect(rail.style.width).toBe("100px");
+  expect(rail.style.width).toBe("150px");
   expect(screen.getByRole("region", { name: "Sunday, March 15 timeline" }).style.marginLeft).toBe(
-    "100px",
+    "150px",
   );
   expect(
     screen.getByText("Home zone: America/New_York. Event times stay in the home zone."),

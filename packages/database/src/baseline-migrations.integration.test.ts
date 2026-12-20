@@ -397,6 +397,8 @@ describe.sequential("schema baseline migration", () => {
             verified_phone: null,
             encrypted_verified_phone: null,
             verified_phone_fingerprint: null,
+            workspace_grants: ["calendar", "tasks", "mail", "finances"],
+            entitlement_revision: 1,
           })),
         );
       } finally {

@@ -248,12 +248,13 @@ an explicit action using the existing DST validation and advisory occupancy cont
 ### P6 delivery evidence · Read-only comparison rail
 
 **Status: partial. Owner: Calendar browser grid.** Isolated comparison branch starts at
-`217ffbb18`; runtime and focused tests are committed at `1ede499305c208836aa39ab125aca6b8004f8f2d`.
+`217ffbb18`; initial runtime and focused tests were committed at `1ede499305c208836aa39ab125aca6b8004f8f2d`.
+The half-hour and scroll-anchor correction is `5f60e219359e9c1357d40dcfd003c06da88f0d8c`.
 The browser Week timed grid can add one named London, New York or Tokyo companion and remove it.
-Home-zone slots, event positions, create/move semantics and all-day dates remain authoritative.
-Each day resolves its own real home-hour instants instead of sharing a weekly offset. Comparison
+Home-zone slots, event times and ordering, create/move semantics and all-day dates remain authoritative.
+Each day resolves both selectable half-hours independently instead of sharing a weekly offset. Comparison
 labels include the actual local date and offset, including cross-midnight dates, skipped home
-hours and both occurrences of repeated hours. Enabled new-event hour labels include both dates;
+times and both occurrences of repeated half-hours. Enabled new-event hour labels include both dates;
 removing comparison restores their original labels exactly.
 
 - Companion stripes reserve 100 pixels beside each timed day column and event lanes retain a
@@ -261,12 +262,22 @@ removing comparison restores their original labels exactly.
   and provide 44-pixel targets. The stripe does not sit over the day section or its drag targets.
   Clock readings are memoized by days, home zone and comparison zone. Existing ResizeObserver
   measurement observes the event section and only updates the measured lane width.
-- The comparison helper and mounted browser-grid suites passed **39/39** (6.48s) with
+- The initial comparison helper and mounted browser-grid suites passed **39/39** (6.48s) with
   `nice -n 19`, `--maxWorkers=1`, `--testTimeout=60000`, `--hookTimeout=180000`.
   Tests cover different New York/London transition weeks, gap/fold labels, cross-midnight slot
   labels, add/change/remove, unchanged all-day and timed event labels, and reserved stripe/lane
   geometry. Existing drag, keyboard and create tests remain green. Four-file Biome and diff checks
   passed. No API, global preference, event mutation or provider call was added.
+- Partial-transition follow-through: Lord Howe October 4, 2026 marks 02:00 skipped and
+  02:30 valid. April 5 resolves 01:00 once and 01:30 twice. Each enabled half-hour has its own
+  accessible create target and exact comparison label. Comparison mode doubles hour spacing to
+  96 pixels so both half-hour targets retain 48-pixel hit areas and repeated readings stay within
+  their reserved half-row. Home event positions and drag calculations scale together. Disabling
+  restores original spacing and labels. Toggle handlers capture the scrolled home minute before
+  DOM shrink can clamp scrollTop, then layout restores that minute. Changing the displayed week
+  still uses its normal opening rule. The final two suites passed **44/44** (7.05s) with the same
+  priority and worker limits, including pure and mounted Lord Howe probes, unchanged default
+  behavior and a scrolled enable/remove round trip. Four-file Biome and diff checks passed.
 - Limits: this is a session-only browser Week presentation. Native Day/Agenda, arbitrary named
   zones, persisted comparisons and complete P6 journeys remain open. Real narrow-browser layout,
   pointer hit testing at device scale, assistive-technology and frozen-candidate verification

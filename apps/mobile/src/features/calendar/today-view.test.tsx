@@ -867,31 +867,38 @@ it("withholds actions for unknown source health", async () => {
   expect(screen.queryByRole("button", { name: /Join video call|Directions/ })).toBeNull();
 });
 
-it.each(["12 Main St, lockbox code 4829", "Room 4, pass code 890"])(
-  "keeps private local booking instructions out of outbound actions: %s",
-  async (location) => {
-    h.api.listCalendars.mockResolvedValue([
-      calendarRecord("work", "Personal", { provider: "local" }),
-    ]);
-    const next = {
-      occurrence: occurrence(
-        "Private reservation",
-        "2026-12-09T15:30:00.000Z",
-        "2026-12-09T16:00:00.000Z",
-        { provider: "local", location, conferenceUrl: null, visibility: "private" },
-      ),
-      startsInMinutes: 30,
-      joinUrl: null,
-    };
-    h.api.getCalendarToday.mockResolvedValue(answer({ next }));
-    mount(<CalendarRoute />);
-    expect(await screen.findByRole("button", { name: /Private reservation/ })).toBeVisible();
-    expect(screen.queryByRole("button", { name: /Directions|Join video call/ })).toBeNull();
-    expect(window.open).not.toHaveBeenCalled();
-    expect(h.replaceTab).not.toHaveBeenCalled();
-    expect(h.openURL).not.toHaveBeenCalled();
-  },
-);
+it.each([
+  "12 Main St, lockbox code 4829",
+  "Room 4, pass code 890",
+  "12 Main St, use 4832 to enter",
+  "12 Main St — punch in 4832#",
+  "12 Main St, buzz 7B and ask for Alex",
+  "12 Main St, 4832",
+  "12 Main St, ４８３２ then the green button",
+  "12 Main St, let yourself in with the spare key",
+  "12 Main St, side entrance 48-32",
+])("keeps private local booking instructions out of outbound actions: %s", async (location) => {
+  h.api.listCalendars.mockResolvedValue([
+    calendarRecord("work", "Personal", { provider: "local" }),
+  ]);
+  const next = {
+    occurrence: occurrence(
+      "Private reservation",
+      "2026-12-09T15:30:00.000Z",
+      "2026-12-09T16:00:00.000Z",
+      { provider: "local", location, conferenceUrl: null, visibility: "private" },
+    ),
+    startsInMinutes: 30,
+    joinUrl: null,
+  };
+  h.api.getCalendarToday.mockResolvedValue(answer({ next }));
+  mount(<CalendarRoute />);
+  expect(await screen.findByRole("button", { name: /Private reservation/ })).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Directions|Join video call/ })).toBeNull();
+  expect(window.open).not.toHaveBeenCalled();
+  expect(h.replaceTab).not.toHaveBeenCalled();
+  expect(h.openURL).not.toHaveBeenCalled();
+});
 
 it("preserves a valid hybrid address including Pine Street", () => {
   expect(
@@ -906,4 +913,33 @@ it("preserves a valid hybrid address including Pine Street", () => {
     directions:
       "https://www.google.com/maps/dir/?api=1&destination=Room%204%2C%2012%20Pine%20Street",
   });
+});
+
+it.each([
+  "12 Main St",
+  "4832 Pine Street, Apt 4B, Boston, MA 02108",
+  "123 5th Ave, New York, NY 10001",
+  "221B Baker Street, London NW1 6XE",
+])("passes complete unambiguous addresses to Directions: %s", (location) => {
+  const links = attendanceLinks({
+    location,
+    conferenceUrl: null,
+    status: "confirmed",
+    conferenceStatus: null,
+  });
+  expect(links.directions).toBe(
+    `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(location)}`,
+  );
+});
+
+it("keeps a separate meeting link available when Directions would disclose instructions", () => {
+  const conferenceUrl = "https://meet.example.test/room";
+  expect(
+    attendanceLinks({
+      location: "12 Main St, use 4832 to enter",
+      conferenceUrl,
+      status: "confirmed",
+      conferenceStatus: null,
+    }),
+  ).toEqual({ join: conferenceUrl, directions: null });
 });

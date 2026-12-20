@@ -22,6 +22,37 @@ function meetingLink(raw: string | null | undefined): string | null {
   }
 }
 
+// A location can include private Mail instructions. Check the complete field, never extract
+// a guessed address. Only the unmodified location can be sent to Maps.
+function isMapDestination(location: string): boolean {
+  const text = location.normalize("NFKC").replace(/([a-z])([A-Z])/g, "$1 $2");
+  // Reject URLs, credentials, multiline notes and common instructions even without a number.
+  if (/(?:\/\/|www\.|\b[a-z][a-z\d+.-]*:|[\r\n\u2028\u2029]|\p{Cf})/iu.test(text)) return false;
+  if (
+    /(?:\b(?:code|access|pin|password|pwd|token|meeting\s*id|pass[\s_-]*(?:code|word)|lock[\s_-]*box|key[\s_-]*(?:box|pad)|door|gate|entry|instructions?)(?![a-z])|(?:access|door|gate|entry|lockbox|pass)[\s_-]*(?:code|pin|word)|(?:code|pin)\d)/i.test(
+      text,
+    ) ||
+    /\b(?:use|enter|dial|press|buzz|buzzer|ring|unlock|punch|type|intercom|call|text|knock|ask|key|keys|check[\s-]?in|get in|let yourself in)(?![a-z])/i.test(
+      text,
+    )
+  )
+    return false;
+
+  // Reject unexplained numbers, including a bare credential after an otherwise valid street.
+  // These substitutions are for classification only, never for building the destination.
+  const unclassified = text
+    .replace(/^(?:room\s+\d+[a-z]?,\s*)?\d+[a-z]?(?:-\d+)?\s+(?=\p{L}|\d+(?:st|nd|rd|th)\b)/iu, " ")
+    .replace(/\b\d+(?:st|nd|rd|th)\b/gi, " ")
+    .replace(
+      /\b(?:room|apt|apartment|suite|unit|floor|level|building|terminal|route|highway)\.?\s*#?\d+[a-z]?\b/gi,
+      " ",
+    )
+    .replace(/\b[A-Z]{2}\s+\d{5}(?:-\d{4})?\b/g, " ")
+    .replace(/\b(?:NSW|QLD|VIC|WA|SA|TAS|ACT|NT)\s+\d{4}\b/gi, " ")
+    .replace(/\b(?:[A-Z]{1,2}\d[\dA-Z]?\s+\d[A-Z]{2}|[A-Z]\d[A-Z]\s+\d[A-Z]\d)\b/gi, " ");
+  return !/\p{N}/u.test(unclassified);
+}
+
 export function attendanceLinks(
   event: Pick<CalendarEvent, "conferenceUrl" | "location" | "status" | "conferenceStatus">,
 ) {
@@ -33,27 +64,13 @@ export function attendanceLinks(
         : event.conferenceUrl,
     ) ?? meetingLink(event.location);
   const location = event.location?.trim();
-  // Locations may retain private Mail access instructions. Prefer no shortcut over disclosing
-  // ambiguous code/credential text to a maps provider; normal address text stays readable.
-  const instructions = location?.replace(/([a-z])([A-Z])/g, "$1 $2");
-  const hasAccessInstructions =
-    !!instructions &&
-    /(?:\b(?:code|access|pin|password|pwd|pass[\s_-]*(?:code|word)|lock[\s_-]*box|key[\s_-]*(?:box|pad)|door|gate|entry|instructions?)(?![a-z])|(?:access|door|gate|entry|lockbox|pass)[\s_-]*(?:code|pin|word)|(?:code|pin)\d)/i.test(
-      instructions,
-    );
-  // A URL, including an unsupported scheme, is never treated as a street address.
-  const physical =
-    location &&
-    !hasAccessInstructions &&
-    !/(?:\/\/|www\.|\b[a-z][a-z\d+.-]*:|\b(?:pwd|password|token|passcode|meeting\s*id|access(?:[_ -]?code)?|(?:door|gate|entry)[_ -]?(?:code|pin)|instructions?|dial|pin)\b|[\r\n])/i.test(
-      location,
-    );
   return {
     join,
     // Use the existing Calendar web directions destination encoding, without location access.
-    directions: physical
-      ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(location)}`
-      : null,
+    directions:
+      location && isMapDestination(location)
+        ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(location)}`
+        : null,
   };
 }
 

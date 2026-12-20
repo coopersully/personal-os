@@ -43,7 +43,11 @@ describe.sequential("PostgreSQL reply approval and delivery rehearsal", () => {
     await container?.stop();
   });
 
-  async function transaction<R, C, T>(
+  async function transaction<
+    R extends ReplyApprovalRecord | MailDeliveryRecord,
+    C extends ReplyEnvelopeInput | MailDeliveryCurrent,
+    T,
+  >(
     kind: string,
     owner: string,
     id: string,
@@ -74,10 +78,19 @@ describe.sequential("PostgreSQL reply approval and delivery rehearsal", () => {
           [kind, owner, id, JSON.stringify(next.record)],
         );
       if (kind === "approval" && row && next.record) {
-        const approved = next.record as ReplyApprovalRecord;
-        const before = row.record as ReplyApprovalRecord;
+        if (
+          !("consumed" in next.record) ||
+          !("consumed" in row.record) ||
+          !("ownerId" in next.record) ||
+          typeof next.record.ownerId !== "string"
+        )
+          throw new Error("Invalid approval record kind");
+        const approved = next.record;
+        const before = row.record;
         if (!before.consumed && approved.consumed && approved.confirmation) {
-          const input = liveCurrent as ReplyEnvelopeInput;
+          if (!liveCurrent || !("mode" in liveCurrent))
+            throw new Error("Invalid approval input kind");
+          const input = liveCurrent;
           const snapshot = approved.confirmation.snapshot;
           const delivery: MailDeliveryRecord = {
             confirmation: approved.confirmation,

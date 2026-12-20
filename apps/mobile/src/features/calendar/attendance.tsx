@@ -22,35 +22,47 @@ function meetingLink(raw: string | null | undefined): string | null {
   }
 }
 
-// A location can include private Mail instructions. Check the complete field, never extract
-// a guessed address. Only the unmodified location can be sent to Maps.
+// Locations can include private Mail notes. Recognize a complete destination, never extract
+// a guessed address. Unrecognized formats stay visible in Calendar without a Maps shortcut.
+const unit =
+  /^(?:room|apt|apartment|suite|unit|floor|level|building|terminal)\.? +#?[a-z]?\d{1,5}[a-z]?$/i;
+const street =
+  /^(?:\d{1,6}[a-z]?(?:-\d+)? +)?(?:(?:\p{L}[\p{L}.’'-]*|\d{1,3}(?:st|nd|rd|th)) +){1,5}(?:st|street|ave|avenue|rd|road|ln|lane|dr|drive|blvd|boulevard|way|ct|court|pl|place|sq|square|pkwy|parkway|hwy|highway|terrace|crescent|circle|parade)\.?(?: +[nsew]{1,2})?$/iu;
+
 function isMapDestination(location: string): boolean {
-  const text = location.normalize("NFKC").replace(/([a-z])([A-Z])/g, "$1 $2");
-  // Reject URLs, credentials, multiline notes and common instructions even without a number.
-  if (/(?:\/\/|www\.|\b[a-z][a-z\d+.-]*:|[\r\n\u2028\u2029]|\p{Cf})/iu.test(text)) return false;
+  if (location.length > 240) return false;
+  const text = location.normalize("NFKC");
   if (
-    /(?:\b(?:code|access|pin|password|pwd|token|meeting\s*id|pass[\s_-]*(?:code|word)|lock[\s_-]*box|key[\s_-]*(?:box|pad)|door|gate|entry|instructions?)(?![a-z])|(?:access|door|gate|entry|lockbox|pass)[\s_-]*(?:code|pin|word)|(?:code|pin)\d)/i.test(
-      text,
-    ) ||
-    /\b(?:use|enter|dial|press|buzz|buzzer|ring|unlock|punch|type|intercom|call|text|knock|ask|key|keys|check[\s-]?in|get in|let yourself in)(?![a-z])/i.test(
-      text,
+    /[\r\n\u2028\u2029]|\p{Cf}/u.test(text) ||
+    /\b(?:code|access|pin|password|pwd|token|passphrase|passcode|lockbox|keypad|door|gate|entry|instructions?|use|enter|dial|press|buzz|unlock|punch|intercom|call|knock|spare)\b/i.test(
+      text.replace(/([a-z])([A-Z])/g, "$1 $2"),
     )
   )
     return false;
 
-  // Reject unexplained numbers, including a bare credential after an otherwise valid street.
-  // These substitutions are for classification only, never for building the destination.
-  const unclassified = text
-    .replace(/^(?:room\s+\d+[a-z]?,\s*)?\d+[a-z]?(?:-\d+)?\s+(?=\p{L}|\d+(?:st|nd|rd|th)\b)/iu, " ")
-    .replace(/\b\d+(?:st|nd|rd|th)\b/gi, " ")
-    .replace(
-      /\b(?:room|apt|apartment|suite|unit|floor|level|building|terminal|route|highway)\.?\s*#?\d+[a-z]?\b/gi,
-      " ",
+  const parts = text.split(/,| +& +/).map((part) => part.trim());
+  // A room can be the entire destination, or precede the street in a hybrid event.
+  if (unit.test(parts[0] ?? "")) {
+    if (parts.length === 1) return true;
+    parts.shift();
+  }
+  if (!street.test(parts.shift() ?? "")) return false;
+  if (unit.test(parts[0] ?? "")) parts.shift();
+  if (parts.length === 0) return true;
+
+  // A free-text suffix is not a city. Require a region or postal ending as well.
+  const postal = parts.pop() ?? "";
+  if (
+    parts.length > 1 ||
+    (parts.length && !/^\p{Lu}[\p{L}.’'-]*(?: +\p{Lu}[\p{L}.’'-]*){0,3}$/u.test(parts[0] ?? ""))
+  )
+    return false;
+  return (
+    /^[A-Z]{2} +(?:\d{5}(?:-\d{4})?|[A-Z]\d[A-Z] +\d[A-Z]\d)$/.test(postal) ||
+    /^(?:\p{Lu}[\p{L}.’'-]* +){0,4}(?:[A-Z]{1,2}\d[\dA-Z]? +\d[A-Z]{2}|(?:NSW|QLD|VIC|WA|SA|TAS|ACT|NT) +\d{4})$/u.test(
+      postal,
     )
-    .replace(/\b[A-Z]{2}\s+\d{5}(?:-\d{4})?\b/g, " ")
-    .replace(/\b(?:NSW|QLD|VIC|WA|SA|TAS|ACT|NT)\s+\d{4}\b/gi, " ")
-    .replace(/\b(?:[A-Z]{1,2}\d[\dA-Z]?\s+\d[A-Z]{2}|[A-Z]\d[A-Z]\s+\d[A-Z]\d)\b/gi, " ");
-  return !/\p{N}/u.test(unclassified);
+  );
 }
 
 export function attendanceLinks(

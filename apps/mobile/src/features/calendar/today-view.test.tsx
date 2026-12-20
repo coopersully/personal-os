@@ -929,6 +929,13 @@ it("withholds actions for unknown source health", async () => {
 it.each([
   "12 Main St, lockbox code 4829",
   "Room 4, pass code 890",
+  "12 Main St, passphrase is Bluebird",
+  "12 Main St, spare under the doormat",
+  "12 Main St, Bluebird",
+  "12 Main St, behind the planter",
+  "12 Main St, Apt 4, see concierge",
+  "12 Main St, Boston, MA 02108, bring the red envelope",
+  "12 Main St (ask for Morgan)",
   "12 Main St, use 4832 to enter",
   "12 Main St — punch in 4832#",
   "12 Main St, buzz 7B and ask for Alex",
@@ -978,6 +985,9 @@ it.each([
   "12 Main St",
   "4832 Pine Street, Apt 4B, Boston, MA 02108",
   "123 5th Ave, New York, NY 10001",
+  "8 King Street, Sydney NSW 2000",
+  "Room 4 & Main Street",
+  "Room 4",
   "221B Baker Street, London NW1 6XE",
 ])("passes complete unambiguous addresses to Directions: %s", (location) => {
   const links = attendanceLinks({

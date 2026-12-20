@@ -551,7 +551,7 @@ function DecisionCard({
       scope.current = undefined;
     };
   }, [owner]);
-  async function run(side: "accept" | "decline") {
+  async function run(side: "accept" | "decline", financeReply = false) {
     if (
       !owner ||
       scope.current !== owner ||
@@ -570,11 +570,12 @@ function DecisionCard({
           : card.workspace === "mail"
             ? await applyMailDecision(api, card.rule, preview.data, side)
             : await applyScheduleDecision(api, card, side);
-      // Navigation can unmount this card while its receipt is pending. Feedback
-      // and the shared queue refresh still belong to the original sign-in.
-      if (!currentSession()) {
+      // A typed Finance reply follows the Manager draft across navigation.
+      // Other closed cards still dismiss their own feedback.
+      const signedIn = currentSession();
+      if (!signedIn || (!financeReply && scope.current !== owner)) {
         dismissToast(id);
-        return "unconfirmed" as const;
+        return signedIn ? outcome : ("unconfirmed" as const);
       }
       if (outcome === "applied")
         actionToast(
@@ -620,7 +621,7 @@ function DecisionCard({
     ...("schedule" in card
       ? { verb: card.workspace === "calendar" ? ("move" as const) : ("schedule" as const) }
       : {}),
-    run,
+    run: (side: "accept" | "decline") => run(side, card.workspace === "finances"),
   }));
   const restore = () => Animated.spring(drag, { toValue: 0, useNativeDriver: false }).start();
   const pan = PanResponder.create({

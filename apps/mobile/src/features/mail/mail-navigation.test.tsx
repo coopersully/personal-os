@@ -23,7 +23,10 @@ const nav = vi.hoisted(() => ({
   path: "/mail",
   empty: false,
   thirdAccount: false,
+  workGone: false,
+  sameAddress: false,
   navigate: vi.fn(),
+  setParams: vi.fn(),
   replace: vi.fn(),
 }));
 vi.mock("react-native", async () => {
@@ -39,6 +42,7 @@ vi.mock("expo-router", () => ({
       <>
         <output aria-label="Page clearance">{useContext(WorkspaceClearance)}</output>
         {controls?.heading}
+        <output aria-label="Inbox IDs">{controls?.accountIds?.join(",") ?? "all"}</output>
         {controls?.compose}
         <output aria-label="Sender photos">
           {JSON.stringify(Array.from(controls?.photos ?? []))}
@@ -100,9 +104,20 @@ vi.mock("./data", () => ({
               { role: "inbox", unreadCount: unread.count },
               { role: "archive", unreadCount: 80 },
             ],
+            provider: "imap",
             email: "personal@example.test",
           },
-          { accountId: "b", label: "Cooper", mailboxes: [], email: "work@example.test" },
+          ...(nav.workGone
+            ? []
+            : [
+                {
+                  accountId: "b",
+                  label: "Cooper",
+                  mailboxes: [],
+                  provider: "google",
+                  email: nav.sameAddress ? "personal@example.test" : "work@example.test",
+                },
+              ]),
           ...(nav.thirdAccount ? [{ accountId: "c", label: "School", mailboxes: [] }] : []),
         ],
   }),
@@ -125,9 +140,12 @@ afterEach(() => {
   nav.path = "/mail";
   nav.empty = false;
   nav.thirdAccount = false;
+  nav.workGone = false;
+  nav.sameAddress = false;
   resources.connectors = [];
   resources.workspace = undefined;
   nav.navigate.mockClear();
+  nav.setParams.mockClear();
   nav.replace.mockClear();
 });
 it("starts with every inbox checked, updates the dock title and composes from the selected account", async () => {
@@ -241,11 +259,41 @@ it("binds swipe preferences and usable account photos to the inbox", () => {
   expect(screen.getByRole("checkbox", { name: "work@example.test" })).toBeChecked();
 });
 
+it("distinguishes inbox choices with the same label and address by provider", () => {
+  nav.sameAddress = true;
+  render(<MailNavigation />);
+  fireEvent.click(screen.getByRole("checkbox", { name: "personal@example.test · Gmail" }));
+  expect(screen.getByRole("checkbox", { name: "personal@example.test · IMAP" })).toBeChecked();
+  expect(screen.getByLabelText("Inbox IDs")).toHaveTextContent(/^a$/);
+});
+
+it("keeps the chosen inbox ID through account sync, removal and reconnection", () => {
+  const view = render(<MailNavigation />);
+  fireEvent.click(screen.getByRole("checkbox", { name: "personal@example.test" }));
+  expect(screen.getByLabelText("Inbox IDs")).toHaveTextContent(/^b$/);
+  nav.thirdAccount = true;
+  view.rerender(<MailNavigation />);
+  expect(screen.getByRole("checkbox", { name: "School" })).not.toBeChecked();
+  expect(screen.getByLabelText("Inbox IDs")).toHaveTextContent(/^b$/);
+  nav.workGone = true;
+  view.rerender(<MailNavigation />);
+  expect(screen.getByText("inbox unavailable")).toBeVisible();
+  expect(screen.getByRole("tab", { name: "New message" })).toBeDisabled();
+  expect(screen.getByLabelText("Inbox IDs")).toBeEmptyDOMElement();
+  nav.workGone = false;
+  view.rerender(<MailNavigation />);
+  expect(screen.getByLabelText("Inbox IDs")).toHaveTextContent(/^b$/);
+  expect(screen.getByRole("checkbox", { name: "work@example.test" })).toBeChecked();
+  fireEvent.click(screen.getByRole("checkbox", { name: "All inboxes" }));
+  expect(screen.getByLabelText("Inbox IDs")).toHaveTextContent("all");
+});
+
 it("names a single inbox and counts a partial selection across three accounts", () => {
   nav.thirdAccount = true;
   render(<MailNavigation />);
   const school = screen.getByRole("checkbox", { name: "School" });
   fireEvent.click(school);
+  expect(nav.setParams).toHaveBeenCalledWith({ mailSearch: "" });
   expect(screen.getByText("2 inboxes")).toBeVisible();
   expect(screen.getByText("across")).toBeVisible();
   fireEvent.click(screen.getByRole("checkbox", { name: "All inboxes" }));

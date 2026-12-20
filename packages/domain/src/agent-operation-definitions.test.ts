@@ -532,3 +532,45 @@ it.each(["register_workspace_agent", "load_workspace_instructions"] as const)(
     );
   },
 );
+
+it.each(["cautious", "eager"] as const)(
+  "keeps batch Mail screening behind records and exact selection in %s",
+  (mode) => {
+    const definition = agentOperationDefinitions.screen_mail_senders;
+    expect(agentOperationConnectionSelected(definition, new Set(["mail:read"]))).toBe(
+      agentOperationConnectionSelected(
+        agentOperationDefinitions.screen_mail_sender,
+        new Set(["mail:read"]),
+      ),
+    );
+    expect(agentOperationConnectionSelected(definition, new Set(["mail:write"]))).toBe(true);
+    const action = {
+      ownerId: "owner",
+      operation: "screen_mail_senders",
+      requiredCapabilities: definition.capabilities,
+      workspace: definition.workspace,
+      risk: definition.risk,
+    };
+    const selected = { ...connection, selectedWorkspaces: ["mail"] as const };
+    const batch = resolveAgentPermission({ ...policy, mode }, selected, action);
+    expect(batch).toEqual(
+      resolveAgentPermission({ ...policy, mode }, selected, {
+        ...action,
+        operation: "screen_mail_sender",
+      }),
+    );
+    expect(batch).toMatchObject({ allowed: true, confirmationRequired: false });
+    expect(
+      resolveAgentPermission(
+        { ...policy, mode, capabilities: { ...policy.capabilities, records: false } },
+        selected,
+        action,
+      ),
+    ).toMatchObject({
+      allowed: false,
+      reason: "missing_capability",
+      missingCapabilities: ["records"],
+    });
+    expect(resolveAgentPermission({ ...policy, mode }, connection, action).allowed).toBe(false);
+  },
+);

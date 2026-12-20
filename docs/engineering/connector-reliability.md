@@ -142,9 +142,10 @@ unsupported or malformed reports fall back to a controlled full reconciliation. 
 are opaque, bounded, and committed inside the same fenced projection transaction as their changes.
 Gmail's [current quota contract](https://developers.google.com/workspace/gmail/api/reference/quota)
 charges 120 units for each full-thread read against a 6,000-unit per-user-per-project minute.
-Bootstrap still discovers the latest 100 conversations; bootstrap and incremental bursts fetch at
-most 25 full threads per pass. A bounded, versioned opaque cursor retains the captured history
-fence, remaining thread IDs, and a 65-second not-before time. The terminal batch retains that
+Bootstrap lists up to 100 conversations at a time, including spam and trash, and retains the
+next page token. Bootstrap and incremental bursts fetch at most 25 full threads per pass.
+A bounded, versioned opaque cursor retains the history fence, remaining IDs, recent page hashes
+for cycle detection, confirmed arrivals and a 65-second not-before time. The terminal batch retains that
 cooldown too, so manual or push requests cannot immediately start another expensive batch.
 Expired raw Gmail history IDs still trigger a bounded bootstrap. Malformed internal continuations
 fail closed rather than becoming provider history IDs.
@@ -159,11 +160,39 @@ Each projected batch and continuation then commit together under that same fence
 health remains `syncing`, retains its previous success timestamp, and schedules
 the next ordinary five-minute pass; it emits progress rather than completion. A cooldown-only pass
 performs no provider reads and does not reconcile mailbox membership. Partial bootstrap never
-clears previously imported conversations. The captured history fence advances only after its
-entire queue is imported; the next incremental read catches changes arriving during those batches.
+clears previously imported conversations. After draining a listing page, Gmail checks history before starting the next one. A live burst
+keeps the older page token until every queued live ID commits. A message first cached by a
+historical read can still be announced by its later messagesAdded record, subject to the durable
+outbox deduplication key. Every Gmail history refresh carries explicit eligible additions, including
+an empty list for a label-only change. Project the full conversation and reconcile existing
+Calendar evidence. Only eligible additions create deliveries, desktop activity or new intakes.
+Rules require an eligible addition matching the latest message used for the rule. Initial
+listings and IMAP retain their existing insertion behavior. A legacy history fence triggers a one-time traversal without replaying
+the original window as fresh mail. An expired listing page restarts only the
+listing. The retained history fence must be checked even if the new listing fits in one page.
 Mock tests establish these bounds and recovery semantics. Other consumers of the same user's
 Google project quota can still cause a real rate-limit failure; deployed continuation and freshness
 must be checked separately before claiming production recovery.
+
+IMAP and iCloud inspect each selectable folder under its own lock. A pass fetches at most 25
+messages per folder, counting down from a fixed sequence bound. New arrivals append within a
+UIDVALIDITY epoch. Expunges can cause overlap, so projection upserts by folder, epoch and UID.
+New arrivals get a separate checkpoint while older pages remain pending. If expunges shift a
+new UID into a historical page, only the next live read may insert it. A durable refresh marker
+keeps coverage partial until that read, including when UIDNEXT is missing. Changed UIDVALIDITY
+restarts only that folder. A missing source or short page fails the pass without advancing the
+checkpoint. A legacy CONDSTORE fingerprint cannot suppress the first historical traversal.
+
+Historical pages project searchable threads, messages and attachment locators in the same
+transaction as the checkpoint. They reconcile existing Calendar evidence when attachments
+change or disappear. Only a complete conversation can establish a missing source message.
+Historical reads never create an intake, trigger rules, enqueue deliveries or raise desktop
+alerts. Mail setup distinguishes unknown, partial, stale and traversed history per
+account. Traversed means the listing was exhausted. It does not prove original bytes, deletions,
+independent counts or completeness of a live mailbox. The capability matrix reflects stored
+grants, installed adapter methods and folder roles. Local drafts and snooze need no provider
+operation. Live throttling, changes during paging and provider-specific folder behavior require
+separate non-destructive verification.
 
 Gmail and Calendar watches renew durably before expiry. iCloud IMAP IDLE sessions are bounded
 change signals only; they never replace the authoritative five-minute reconciliation.
@@ -171,6 +200,146 @@ Plaid transaction webhooks and Finance app opens are change signals of the same 
 webhook or a stale app open only makes an Item due, and the fenced claimed sync remains the only
 writer. The six-hour Plaid poll stays authoritative; see "Plaid transaction webhooks and sync on
 open" in [`external-boundary-reliability.md`](external-boundary-reliability.md).
+
+## Mail checkpoint rollback
+
+**Before merge**, the Mail team and release owner must verify source compatibility and
+rehearse checkpoint recovery. The [Mac controller](../../deploy/mac-mini/continuous.md)
+can deploy a verified main ancestor. Complete these source checks before that point.
+Normal deployment continues through the existing controller.
+
+1. Inventory deployed API, web and MCP image IDs, proposed source revisions, the schema,
+   migration ledger, Mail profile writers, manual and scheduled sync, push and IDLE triggers,
+   active claims, outbox producers and drainers, and Finance discovery, scan and consumer
+   versions.
+   Count checkpoints by provider, format and partial or terminal state, pending leases and
+   queued event versions. Keep account data, cursors and credentials out of reports.
+2. Pin a forward recovery source on the supported API baseline retaining the readers
+   below, current schema compatibility, rule approval checks, saved-view preservation and
+   [Finance provenance checks](#mail-authentication-and-finance-discovery). The
+   [API](../../apps/api/src/app.ts) starts background work. Replacing a standalone sync
+   worker cannot isolate older code. Keep compatible web, API, MCP and consumer versions
+   together. Run the [offline rehearsal](#offline-reader-rehearsal) and check that the
+   candidate and pinned source agree on progress and evidence. Leave financial alerts off.
+
+**Normal deployment.** Before new checkpoint writes, the [controller transaction
+and maintenance procedure](../../deploy/mac-mini/continuous.md#transaction-maintenance-and-recovery)
+(lines 136–165) quiesces ingress and application writers, checks database connections
+and creates a local age-encrypted backup. All old readers must drain in this transition.
+There is no automatic downgrade after new writes. A blocked switch requires attended
+recovery. Preserve the backup, operation lock, activation and previous/next configuration
+receipts.
+
+**Attended recovery only.** Before starting a replacement against live state, verify the
+exact image IDs and build provenance against the admitted reader source and current schema.
+Exercise the deployed and recovery API artifacts on isolated database copies with synthetic
+providers and outbound effects blocked. Feed partial and terminal checkpoints to recovery,
+then resume the current version from recovery output. Require retained progress, one live
+delivery, zero historical deliveries, no unverified Finance actions and unchanged durable
+IDs. Verify backup readability privately and recheck image IDs before restarting. Block
+recovery on drift, lost progress, unexpected resets, duplicate effects or changed
+authentication. Preserve the failing inputs and latest consistent database state, including
+projection, checkpoints, leases, delivery receipts and outbox together. Reconcile in-flight
+effects before restarting with the admitted compatible build. Verify continuation, health,
+queue counts and one new arrival before restoring ingress. Do not clear cursors, strip
+fields or rewind the database to retry. If restoration is necessary, restore to an isolated
+copy and reconcile post-backup writes and provider receipts before any attended cutover.
+The [retained prior images](../../deploy/mac-mini/continuous.md#docker-disk-headroom)
+(lines 190 onward) can be incompatible even with unchanged tables. In particular,
+`e13cae99f` rejects the new Gmail fields under the same v1 prefix and treats IMAP v2 as
+absent. Never manually start that API against upgraded checkpoints.
+
+### Offline reader rehearsal
+
+The first offline replay at `eb52fd3c4` included the empty-sync approval repair and
+preserved the connector readers from `933a8dfdf`. These are historical results only.
+A squash can remove both revisions from main. The allowlist below covers the integrated
+readers, projection, rule validation, profile preservation and Finance gates directly.
+
+**Before merge**, use a clean checkout of the integrated candidate and export its full
+commit as `RELEASE_SHA`. Insert `--source-only` immediately before `<<'NODE'` in the first
+line below. This local fixture mode checks Git objects only. It cannot admit an image.
+
+**Before attended recovery**, run the block unchanged in a full clone with the verified
+project remote. Use the reviewed allowlist from main. Obtain the following exports from
+the trusted private release record for the proposed replacement. Cross-check them with the
+[clean archive build](../../deploy/mac-mini/build.mjs) and controller transaction before
+running the check. The controller removes its temporary build manifest, so retain the
+revision and immutable image ID from the recorded release configuration.
+
+- `RELEASE_SHA` is the exact 40-character merged main revision that produced the API image.
+  Do not substitute the current tip, a branch head or a pre-squash commit.
+- `API_IMAGE_ID` is the matching `images.api` SHA-256 image ID from that record. Never
+  derive the expected ID from a mutable tag or the image under test.
+- `RELEASE_CONFIG` points to the proposed private configuration with its dedicated
+  Colima socket. The revision, image ID and inspected revision label must all agree.
+
+```sh
+node --input-type=module - <<'NODE'
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+
+const { RELEASE_SHA: sha, API_IMAGE_ID: image, RELEASE_CONFIG: config } = process.env;
+const args = process.argv.slice(2);
+const local = args.length === 1 && args[0] === "--source-only";
+assert.ok(local || args.length === 0, "Unexpected arguments");
+const run = (cmd, ...args) => execFileSync(cmd, args, { encoding: "utf8" }).trim();
+const git = (...args) => run("git", "--no-replace-objects", ...args);
+assert.match(sha, /^[0-9a-f]{40}$/);
+if (!local) {
+  git("fetch", "--no-tags", "origin", "refs/heads/main:refs/remotes/origin/main");
+  git("merge-base", "--is-ancestor", sha, "refs/remotes/origin/main");
+}
+assert.equal(git("rev-parse", "--verify", sha + "^{commit}"), sha);
+const allowed = {
+  "packages/connectors/src/google.ts": "1d3cf691c0736de2411310494f744d553548e05f",
+  "packages/connectors/src/icloud.ts": "2dfc99e8063aed27f54ce83b10927c17fc36eb24",
+  "packages/connectors/src/imap.ts": "acb93dc3e8b61f1e0422dd7fab14867a67405988",
+  "apps/api/src/connector-service.ts": "0e17cd57ab96211dc0512e20d1053b91582768b2",
+  "apps/api/src/mail-service.ts": "dc8fd6351b5cfabbdb712b30d2492ac9d305c991",
+  "apps/api/src/mail-managed-service.ts": "b65eb39fe171c836308bf047fd1dc8023a957d92",
+  "apps/api/src/mail-ingest-outbox.ts": "9773ef813f4513b85baa17d53d4ee0b93d5d5118",
+  "packages/domain/src/mail-ingest.ts": "8b7214454cdd83a5ba59e71ee5652685c82929bf",
+  "packages/domain/src/finance/mail-accounts.ts": "93d8f110c2e993fc11c0f82e85c2ee2f4eecbdfc",
+  "apps/api/src/finance/mail-accounts-service.ts": "d487bace1038f1a4ab9519e9aa30e946eaf9cb31",
+};
+for (const [path, blob] of Object.entries(allowed)) {
+  assert.equal(git("ls-tree", sha, "--", path), "100644 blob " + blob + "\t" + path, path);
+}
+if (local) {
+  console.log("Source fixtures only. Image provenance unchecked.", sha);
+} else {
+  assert.match(image, /^sha256:[0-9a-f]{64}$/);
+  const release = JSON.parse(readFileSync(config, "utf8"));
+  assert.equal(release.revision, sha);
+  assert.equal(release.images.api, image);
+  assert.match(release.dockerHost, /^unix:\/\//);
+  const result = run("docker", "--host", release.dockerHost, "image", "inspect", image,
+    "--format", '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}');
+  assert.equal(result, image + " " + sha);
+  console.log("Source and API image identity match. Isolated replay still required.", sha, image);
+}
+NODE
+```
+
+Missing evidence, drift or a nonzero exit blocks recovery. Review any changed readers,
+dependencies, lockfile, schema and migration ledger before refreshing this allowlist.
+Never copy hashes from an unreviewed replacement to make it pass. The check establishes
+identity only. Complete the isolated recovery rehearsal above before starting live work.
+
+Run the [checkpoint fixtures](../../packages/connectors/src/mail-checkpoint-rollback.test.ts)
+from the clean source under review. They compare actual writer bytes with fixed samples
+and start fresh matching readers. PostgreSQL checks cover historical suppression, legacy
+event downgrade and queued discovery separately.
+
+```sh
+pnpm exec vitest run packages/connectors/src/mail-checkpoint-rollback.test.ts --maxWorkers=1
+pnpm exec vitest run apps/api/src/mail-ingest-outbox.integration.test.ts \
+  apps/api/src/finance/mail-accounts-service.integration.test.ts \
+  -t 'integrates historical suppression|keeps old queued discovery|replays a historical unproven' \
+  --maxWorkers=1 --testTimeout=30000 --hookTimeout=240000
+```
 
 ## Provider transport inventory
 
@@ -318,3 +487,18 @@ usage. Those require separate Codex and Claude release trials under the Finance 
 contract. `FINANCE_SMS_ENABLED` defaults to false; enabling it is a production configuration change.
 
 Ordered Finance reconciliation failures retain only fixed stage identifiers and validated failed-operation counts in operational diagnostics. Later phases still run; provider exception text, credentials and message content are excluded.
+
+
+## Mail authentication and Finance discovery
+
+Mail origin verification consumes `MailAuthenticationEvidence` only from an established receiving-provider trust boundary. A recognizable authserv-id, header order or a raw header returned by a provider API is insufficient provenance. Current Gmail, iCloud and generic IMAP connectors do not establish that boundary and must omit the evidence field. Keep financial alert activation disabled until a connector-specific attestation path has independent provider-equivalent evidence. Readable Mail and ordinary correspondence remain available.
+
+Attested evidence may contain legitimate split iCloud stamps. Conflicting verdicts, duplicate DMARC `header.from` claims and malformed verdict tokens fail closed. The bounded scanner ignores quoted reasons and nested comments, honors escapes and rejects unbalanced trusted syntax; a later passing stamp cannot repair malformed evidence. Finance discovery skips unverified bank candidates, continues later pages and other accounts, and records affected coverage as unavailable. A successful scan of another account does not certify the unavailable account.
+
+Ingest version 2 uses this contract. The domain wire decoder accepts legacy version 1 payloads while downgrading their authentication to unknown for every consumer, preserving message IDs and deduplication. Deploy all producer/drainer readers before enabling consumers: old strict readers cannot consume version 2. No configured financial consumer or production-equivalent provider verification is introduced here. Before rollback, disable financial consumers and retain queued records. Retain this release’s Finance discovery list/answer/scan provenance gates in the rollback build, or disable all three discovery entry points and its queued scan worker before serving an older build. Disabling ingest consumers alone is insufficient: older discovery code can list or answer legacy finds and can trust raw headers during queued scans. Never recover capability by trusting raw headers.
+
+Finance find keys prefixed `attested:v2:` identify revalidated evidence. Legacy unanswered finds are hidden and cannot be answered until equivalent attested evidence replaces the source fields in place, even at the same received timestamp. Historical decisions suppress duplicate suggestions without relabeling their old evidence. Undo may clear that decision but leaves an unverified source hidden until fresh verification. The scan's `found` count remains a historical run aggregate; it does not prove current attestation or count currently actionable suggestions. No database migration or deletion is required.
+
+Local parser, replay and PostgreSQL tests establish these application guarantees using explicitly attested fixtures. They do not establish real provider authentication provenance or opt-in alert delivery. Those remain activation gates under M8 in the [communication checklist](../issues/master-plan/04-communication.md#m8--mail-upkeep).
+
+Authentication evidence is rejected before scanning when it exceeds 64 results or 131,072 aggregate characters, even if a passing stamp follows. Setup only advises reconnection for an explicit reconnect recovery state; generic unavailable may mean Mail access or unsupported sender verification and is reported through Sonner without diagnosing credentials. Current connectors still lack trustworthy provider metadata attestation; provisional financial alerts remain disabled pending that evidence and independent provider verification.

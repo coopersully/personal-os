@@ -199,12 +199,12 @@ describe.sequential("managed Mail edge cases", () => {
     expect(waiting.messages.map((m) => m.messageId)).toContain(msg?.id);
     expect(waiting.read).toBe(false);
 
-    // A newer incoming message ends the wait before any host reassesses it.
+    // An unverified response alone cannot close a wait.
     await laterMessage(thread.id);
     const after = required(
       (await service.managed.state(who.userId)).lists.find((l) => l.kind === "waiting"),
     );
-    expect(after.messages.map((m) => m.messageId)).not.toContain(msg?.id);
+    expect(after.messages.map((m) => m.messageId)).toContain(msg?.id);
   });
 
   it("replays a confirmed send by body and refuses a different body for the same version", async () => {

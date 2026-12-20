@@ -1,6 +1,10 @@
 import { readdir, readFile } from "node:fs/promises";
 import * as domain from "@personal-os/domain";
-import { canDiscoverTool } from "../../apps/mcp/src/tool-catalog.js";
+import { canDiscoverTool, personalOsToolCatalog } from "../../apps/mcp/src/tool-catalog.js";
+import {
+  type AgentOperationDefinition,
+  agentOperationDefinitions,
+} from "../../packages/domain/src/agent-operation-definitions.js";
 import { runtimeScenarios, workspaceApiExceptions } from "./operation-cases.js";
 import { discoverToolDictionary, renderToolDictionary } from "./tool-dictionary.js";
 
@@ -24,6 +28,7 @@ it("exposes domain input fields instead of silently narrowing workspace mutation
     get_finance_host_prompt_history: domain.automationHostPromptPageInputSchema,
     issue_finance_host_prompt: domain.automationHostPromptIssueInputSchema,
     list_mail: domain.mailListQuerySchema,
+    change_mail_view: domain.changeMailViewSchema,
     list_reminders: domain.reminderListQuerySchema,
     list_tasks: domain.taskListQuerySchema,
     list_task_workspace: domain.taskWorkspaceQuerySchema,
@@ -382,4 +387,39 @@ it("keeps complete Mail navigation counts available only with Mail read authorit
   expect(canDiscoverTool(entry.definition, new Set(["tasks:read"]), false)).toBe(false);
   expect(entry.tool.inputSchema.properties).toHaveProperty("accountIds");
   expect(entry.tool.inputSchema.properties).not.toHaveProperty("userId");
+});
+it("aligns the entire Mail catalog with registry definitions including aliases", () => {
+  const definitions: Readonly<Record<string, AgentOperationDefinition>> = agentOperationDefinitions;
+  const mail = Object.entries(personalOsToolCatalog).filter(
+    ([, definition]) => definition.domain === "mail",
+  );
+  expect(mail.length).toBeGreaterThan(60);
+  const missing = mail.filter(([name]) => !definitions[name]).map(([name]) => name);
+  expect(missing).toEqual([]);
+  for (const [name, catalog] of mail) {
+    const definition = definitions[name];
+    expect(definition, name).toBeDefined();
+    expect(definition?.readOnly, name).toBe(catalog.readOnly);
+    expect(definition?.legacyScopes, name).toEqual(catalog.requiredScopes);
+    expect(definition?.scopeMatch, name).toBe(catalog.scopeMatch);
+  }
+  for (const name of ["list_mail_obligations", "list_mail_questions", "list_waiting_mail_senders"])
+    expect(definitions[name], name).toEqual(agentOperationDefinitions.list_screened_mail_senders);
+  expect(definitions.screen_mail_senders).toEqual(agentOperationDefinitions.screen_mail_sender);
+});
+
+it("keeps the completed Mail inventory behind exact legacy grants", () => {
+  for (const name of [
+    "list_mail_obligations",
+    "list_mail_questions",
+    "list_waiting_mail_senders",
+  ] as const) {
+    const entry = personalOsToolCatalog[name];
+    expect(canDiscoverTool(entry, new Set(["mail:read"]), true)).toBe(true);
+    expect(canDiscoverTool(entry, new Set(["mail:write"]), false)).toBe(false);
+  }
+  const batch = personalOsToolCatalog.screen_mail_senders;
+  expect(canDiscoverTool(batch, new Set(["mail:write"]), false)).toBe(true);
+  expect(canDiscoverTool(batch, new Set(["mail:read"]), false)).toBe(false);
+  expect(canDiscoverTool(batch, new Set(["mail:write"]), true)).toBe(false);
 });

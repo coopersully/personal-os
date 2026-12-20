@@ -29,6 +29,7 @@ import {
   MAX_MAIL_SOURCE_BYTES,
   redactedProjectionOverflowPartId,
 } from "./mail-attachments.js";
+import { DISABLED_EXTENDED_MAIL_MIME, mailDeliveryMime } from "./mail-delivery-mime.js";
 import { type MailHostLookup, resolveMailServerEndpoint } from "./mail-server.js";
 import type {
   ICloudConnector,
@@ -44,7 +45,11 @@ import type {
   RemoteEventChange,
   RemoteMailbox,
 } from "./types.js";
-import { extractConferenceUrl, throwIfProviderOperationCancelled } from "./types.js";
+import {
+  extractConferenceUrl,
+  MailSendPreAcceptanceError,
+  throwIfProviderOperationCancelled,
+} from "./types.js";
 
 type DavClient = Awaited<ReturnType<typeof createDAVClient>>;
 type ImapClient = Pick<
@@ -778,7 +783,8 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
     /* v8 ignore start -- IMAP projection edge variants are covered by live provider compatibility tests */
     async syncMail(credentials, syncToken, operation) {
       const previousMailboxes = parseMailboxCursor(syncToken);
-      const nextMailboxes: Record<string, string> = {};
+      const nextMailboxes = new Map<string, MailboxProgress>();
+      let pending = false;
       throwIfProviderOperationCancelled(operation);
       const client = await imapClient(credentials);
       let connected = false;
@@ -831,7 +837,21 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
               totalCount: total,
               unreadCount: mailbox.status?.unseen ?? 0,
             });
-            if (total === 0) continue;
+            if (total === 0) {
+              // Keep the epoch even when the folder is empty. Its first delivery
+              // belongs to live sync, including a burst larger than one window.
+              nextMailboxes.set(mailbox.path, {
+                epoch: mailboxRevision,
+                fingerprint: null,
+                high: 0,
+                through: 0,
+                nextEnd: null,
+                backfillEnd: null,
+                uidNext: selectedMailbox.uidNext ?? 1,
+                total: 0,
+              });
+              continue;
+            }
             // CONDSTORE's HIGHESTMODSEQ moves on every flag change, so an equal fingerprint
             // proves nothing in this mailbox changed. Without it, refetch the recent window.
             // LIST and SELECT can straddle a mailbox rebuild; mod-sequences from another
@@ -840,12 +860,42 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
             const fingerprint = sameEpoch
               ? mailboxFingerprint(mailbox.status, mailboxRevision, total)
               : null;
-            if (fingerprint) {
-              nextMailboxes[mailbox.path] = fingerprint;
-              if (previousMailboxes?.[mailbox.path] === fingerprint) continue;
+            const prior = previousMailboxes?.get(mailbox.path);
+            const progress = prior?.epoch === mailboxRevision ? prior : undefined;
+            if (
+              fingerprint &&
+              progress?.fingerprint === fingerprint &&
+              !progress.nextEnd &&
+              !progress.refreshHead &&
+              !progress.backfillEnd
+            ) {
+              nextMailboxes.set(mailbox.path, progress);
+              continue;
             }
-            const start = Math.max(1, total - 24);
-            for await (const message of client.fetch(`${start}:*`, {
+
+            // Within a UIDVALIDITY epoch, arrivals only append. Expunges can shift an
+            // older message to a lower sequence number, never above our upper bound.
+            // Overlap is harmless because the projection upserts by mailbox, epoch and UID.
+            const uidNext =
+              selectedMailbox.uidNext ?? (sameEpoch ? mailbox.status?.uidNext : undefined);
+            const headChanged =
+              progress &&
+              (progress.refreshHead ||
+                total > progress.total ||
+                (uidNext && uidNext > progress.uidNext));
+            // Refresh arrivals before resuming older pages, even on a busy folder with
+            // more than one window of new messages. The two checkpoints never replace each other.
+            const historical = Boolean(
+              progress?.backfillEnd &&
+                !progress.nextEnd &&
+                (!headChanged || progress.resumeBackfill),
+            );
+            const upper = historical ? progress?.backfillEnd : progress?.nextEnd;
+            const end = Math.min(total, upper ?? total);
+            const start = Math.max(1, end - 24);
+            const uids = new Set<number>();
+            let refreshHead = false;
+            for await (const message of client.fetch(`${start}:${end}`, {
               envelope: true,
               flags: true,
               internalDate: true,
@@ -856,6 +906,21 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
             })) {
               throwIfProviderOperationCancelled(operation);
               if (!message.source) continue;
+              uids.add(message.uid);
+              // An expunge can shift a fresh UID into this historical sequence
+              // range. Count it for page integrity but let the live pass insert
+              // it and emit delivery effects, even if SELECT omitted UIDNEXT.
+              if (historical && progress && message.uid > progress.through) {
+                refreshHead = true;
+                continue;
+              }
+              if (
+                progress &&
+                (progress.nextEnd || progress.backfillEnd) &&
+                !historical &&
+                message.uid <= progress.through
+              )
+                continue;
               const sourceOverflow =
                 (message.size ?? message.source.length) > MAX_MAIL_SOURCE_BYTES ||
                 message.source.length > MAX_MAIL_SOURCE_BYTES;
@@ -874,6 +939,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
                 message.internalDate,
               );
               threads.push({
+                ...(historical || (syncToken && !progress) ? { historical: true as const } : {}),
                 bodyText,
                 from: parsed
                   ? mailAddress(parsed.from?.value[0])
@@ -946,6 +1012,43 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
                 unread: !(message.flags?.has("\\Seen") ?? false),
               });
             }
+            if (uids.size !== end - start + 1) {
+              throw new ConnectorError({
+                category: "invalid_response",
+                code: `${brand.codePrefix}_mailbox_page_incomplete`,
+                disposition: "retry",
+                message: `${brand.label} did not return a complete mailbox page.`,
+                status: 502,
+              });
+            }
+            const refresh = !historical && !progress?.nextEnd;
+            const high = refresh ? Math.max(...uids, progress?.high ?? 0) : (progress?.high ?? 0);
+            const through = progress?.through ?? 0;
+            const more = start > 1 && Math.min(...uids) > through;
+            const nextEnd = progress && !historical && more ? start - 1 : null;
+            const backfillEnd =
+              historical || !progress ? (start > 1 ? start - 1 : null) : progress.backfillEnd;
+            const head = refresh ? fingerprint : (progress?.fingerprint ?? null);
+            pending ||= Boolean(
+              refreshHead ||
+                nextEnd ||
+                backfillEnd ||
+                head !== fingerprint ||
+                (!refresh && headChanged),
+            );
+            nextMailboxes.set(mailbox.path, {
+              epoch: mailboxRevision,
+              fingerprint: head,
+              through: nextEnd ? through : high,
+              high,
+              nextEnd,
+              backfillEnd,
+              // Under constant traffic give history a turn once a live burst drains.
+              resumeBackfill: Boolean(backfillEnd && progress && !historical && !nextEnd),
+              ...(refreshHead ? { refreshHead: true as const } : {}),
+              uidNext: refresh ? (uidNext ?? high + 1) : (progress?.uidNext ?? high + 1),
+              total: refresh ? total : (progress?.total ?? total),
+            });
           } finally {
             lock.release();
           }
@@ -953,11 +1056,9 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
         return {
           deletedThreadIds: [],
           mailboxes,
-          nextSyncToken:
-            Object.keys(nextMailboxes).length > 0
-              ? JSON.stringify({ mailboxes: nextMailboxes, version: MAILBOX_CURSOR_VERSION })
-              : null,
-          reset: previousMailboxes === null,
+          nextSyncToken: JSON.stringify({ mailboxes: [...nextMailboxes], version: 2 }),
+          ...(pending ? { continuation: { notBefore: new Date().toISOString() } } : {}),
+          reset: previousMailboxes === null && !pending,
           threads,
         };
       } catch (error) {
@@ -974,6 +1075,15 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
     /* v8 ignore stop */
     /* v8 ignore start -- SMTP formatting variants are covered by connector contract tests */
     async sendMail(credentials, input) {
+      let message: SendMailOptions;
+      try {
+        message = mailDeliveryMime(
+          { ...input, from: credentials.email },
+          DISABLED_EXTENDED_MAIL_MIME,
+        );
+      } catch (error) {
+        throw new MailSendPreAcceptanceError("Mail composition failed before SMTP access.", error);
+      }
       let smtpCredentials: ICloudCredentials;
       try {
         smtpCredentials = await pinned(credentials);
@@ -985,25 +1095,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
         ((value: ICloudCredentials) => createICloudSmtpTransport(value))
       )(smtpCredentials);
       try {
-        await transport.sendMail({
-          ...(input.cc.length
-            ? {
-                cc: input.cc.map((address) => ({
-                  address: address.address,
-                  ...(address.name ? { name: address.name } : {}),
-                })),
-              }
-            : {}),
-          from: credentials.email,
-          ...(input.inReplyTo ? { inReplyTo: input.inReplyTo } : {}),
-          ...(input.references?.length ? { references: input.references } : {}),
-          subject: input.subject,
-          text: input.body,
-          to: input.to.map((address) => ({
-            address: address.address,
-            ...(address.name ? { name: address.name } : {}),
-          })),
-        });
+        await transport.sendMail(message);
       } catch (error) {
         throw mailError(error);
       } finally {
@@ -1511,7 +1603,23 @@ export function rawHeaderValues(
     );
 }
 
-const MAILBOX_CURSOR_VERSION = 1;
+const mailboxProgress = z.object({
+  epoch: z.string().min(1),
+  fingerprint: z.string().nullable(),
+  high: z.int().nonnegative(),
+  through: z.int().nonnegative(),
+  nextEnd: z.int().positive().nullable(),
+  backfillEnd: z.int().positive().nullable(),
+  total: z.int().nonnegative(),
+  resumeBackfill: z.boolean().optional(),
+  refreshHead: z.literal(true).optional(),
+  uidNext: z.int().nonnegative(),
+});
+type MailboxProgress = z.infer<typeof mailboxProgress>;
+const mailboxCursor = z.object({
+  version: z.literal(2),
+  mailboxes: z.array(z.tuple([z.string(), mailboxProgress])),
+});
 
 /** A mailbox's unchanged-since fingerprint, or null when the server cannot prove it unchanged. */
 export function mailboxFingerprint(
@@ -1541,24 +1649,61 @@ export function mailboxFingerprint(
   ].join(":");
 }
 
-export function parseMailboxCursor(token: string | null): Record<string, string> | null {
+/** Legacy fingerprints only covered recent messages and must not suppress backfill. */
+export function parseMailboxCursor(token: string | null): Map<string, MailboxProgress> | null {
   if (!token) return null;
   try {
-    const parsed: unknown = JSON.parse(token);
-    if (
-      typeof parsed !== "object" ||
-      parsed === null ||
-      (parsed as { version?: unknown }).version !== MAILBOX_CURSOR_VERSION
-    )
-      return null;
-    const mailboxes = (parsed as { mailboxes?: unknown }).mailboxes;
-    if (typeof mailboxes !== "object" || mailboxes === null) return null;
-    return Object.fromEntries(
-      Object.entries(mailboxes).filter(
-        (entry): entry is [string, string] => typeof entry[1] === "string",
-      ),
-    );
+    const input: unknown = JSON.parse(token);
+    const cursor = mailboxCursor.safeParse(input);
+    if (cursor.success) return new Map(cursor.data.mailboxes);
+    const legacy = z
+      .object({
+        version: z.literal(1),
+        mailboxes: z.record(z.string(), z.string()),
+      })
+      .safeParse(input);
+    if (!legacy.success) return null;
+    const upgraded = new Map<string, MailboxProgress>();
+    for (const [path, value] of Object.entries(legacy.data.mailboxes)) {
+      // UIDVALIDITY and UIDNEXT identify the live boundary even though a v1
+      // fingerprint attests only to a recent window. Never trust its coverage.
+      const match = /^([1-9]\d{0,9}):([1-9]\d{0,9}):(\d{1,10}):(\d{1,10}):[1-9]\d{0,19}$/u.exec(
+        value,
+      );
+      if (!match?.[1]) continue;
+      const uidNext = Number(match[2]);
+      const count = Number(match[3]);
+      if (
+        Number(match[1]) > 0xffffffff ||
+        uidNext > 0xffffffff ||
+        count >= uidNext ||
+        Number(match[4]) > count
+      )
+        continue;
+      upgraded.set(path, {
+        epoch: match[1],
+        uidNext,
+        through: uidNext - 1,
+        high: uidNext - 1,
+        // Force one head read, even when SELECT did not report UIDNEXT.
+        total: 0,
+        fingerprint: null,
+        nextEnd: null,
+        backfillEnd: count || null,
+      });
+    }
+    return upgraded.size ? upgraded : null;
   } catch {
     return null;
   }
+}
+
+export function imapTraversal(token: string | null): "unknown" | "partial" | "traversed" {
+  const progress = parseMailboxCursor(token);
+  if (!progress) return "unknown";
+  return [...progress.values()].some(
+    (folder) => folder.backfillEnd || folder.nextEnd || folder.refreshHead,
+  )
+    ? "partial"
+    : "traversed";
 }

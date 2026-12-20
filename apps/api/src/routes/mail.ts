@@ -46,8 +46,15 @@ export function registerMailRoutes({ app, db, mail, mutationContext }: MailRoute
   app.use("/v1/mailboxes", requireScope("mail:read"));
   const mailReadAccess = requireScope("mail:read");
   const mailFeatureAccess = requireFeatureAccess("mail");
+  // The two list POSTs carry sensitive search terms in JSON. They share the
+  // read-only handlers and authorization of the legacy GET routes.
+  const readPosts = new Set([
+    "/v1/mail/rules/preview",
+    "/v1/mail/thread-summaries",
+    "/v1/mail/threads",
+  ]);
   app.use("/v1/mail/*", (context, next) =>
-    context.req.method === "POST" && context.req.path === "/v1/mail/rules/preview"
+    context.req.method === "POST" && readPosts.has(context.req.path)
       ? mailReadAccess(context, next)
       : mailFeatureAccess(context, next),
   );
@@ -189,32 +196,26 @@ export function registerMailRoutes({ app, db, mail, mutationContext }: MailRoute
       ),
     }),
   );
-  app.get("/v1/mail/thread-summaries", requireScope("mail:read"), async (context) => {
-    context.header("Cache-Control", "no-store");
-    const { beforeId, beforeReceivedAt, ...query } = mailSummaryQuerySchema.parse(
-      context.req.query(),
-    );
-    const threads = await mail.listThreads(context.get("principal").userId, query, {
-      beforeId,
-      beforeReceivedAt,
-    });
-    // Parsing strips body text, recipients and the provider thread identifier from each row.
-    return context.json({
-      threads: threads.map((thread) => mailThreadSummarySchema.parse(thread)),
-    });
-  });
-  // Full pages continue after the last row's (receivedAt, id), as summaries do.
-  app.get("/v1/mail/threads", async (context) => {
-    const { beforeId, beforeReceivedAt, ...query } = mailSummaryQuerySchema.parse(
-      context.req.query(),
-    );
-    return context.json({
-      threads: await mail.listThreads(context.get("principal").userId, query, {
+  for (const path of ["/v1/mail/thread-summaries", "/v1/mail/threads"] as const) {
+    app.on(["GET", "POST"], path, mailReadAccess, async (context) => {
+      context.header("Cache-Control", "no-store");
+      const { beforeId, beforeReceivedAt, ...query } =
+        context.req.method === "POST"
+          ? await parseBody(context, mailSummaryQuerySchema)
+          : mailSummaryQuerySchema.parse(context.req.query());
+      const threads = await mail.listThreads(context.get("principal").userId, query, {
         beforeId,
         beforeReceivedAt,
-      }),
+      });
+      // Only the full route can include body text, recipients and provider IDs.
+      return context.json({
+        threads:
+          path === "/v1/mail/thread-summaries"
+            ? threads.map((thread) => mailThreadSummarySchema.parse(thread))
+            : threads,
+      });
     });
-  });
+  }
   app.get(
     "/v1/mail/messages/:id/attachments/:attachmentId",
     requireScope("mail:read"),

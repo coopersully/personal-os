@@ -4287,6 +4287,12 @@ export function createFinanceService({
               Math.abs(row.amount - bill.expectedAmount) <= bill.amountTolerance),
         );
     for (const rows of expensesByMerchant.values()) {
+      // Do not average known amounts from different currencies. Preserve the
+      // established single-posting legacy path when its currency is unspecified.
+      const currencies = new Set(
+        rows.flatMap((row) => (row.currencyCode ? [row.currencyCode] : [])),
+      );
+      if (currencies.size > 1) continue;
       const merchant = normalizedMerchant(rows.at(-1)?.merchant ?? "");
       if (!merchant) continue;
       const cadence = cadenceFromDates(rows.map((row) => row.transactionDate));
@@ -4295,6 +4301,38 @@ export function createFinanceService({
       // A retained inferred alias can keep its key when a withdrawn peer owns the
       // canonical key. Recover only one compatible, previously observed alias when
       // provider identity disappears; ambiguous/conflicting peers stay untouched.
+      // Currency continuity belongs to the existing series, before either its
+      // stored name or an alias can select it for multi-posting advancement.
+      const blockedCurrencies = new Set(
+        knownObligations
+          .filter((row) => {
+            const { lastObservedDate } = row;
+            if (
+              row.accountId !== lastRow?.accountId ||
+              row.source !== "inferred" ||
+              row.status !== "active" ||
+              row.cadence !== cadence.cadence ||
+              !lastObservedDate ||
+              !(
+                normalizedMerchant(row.merchant) === merchant ||
+                normalizedMerchant(row.displayName) === merchant ||
+                (lastRow?.merchantId && row.merchantId === lastRow.merchantId)
+              )
+            )
+              return false;
+            const backfill = rows.filter((item) => item.transactionDate > lastObservedDate);
+            if (backfill.length <= 1) return false;
+            const observed = rows.filter((item) => item.transactionDate === lastObservedDate);
+            const observedCurrencies = new Set(observed.map((item) => item.currencyCode));
+            const originalCurrency =
+              row.sourceCurrencyCode ??
+              (observedCurrencies.size === 1 ? observed[0]?.currencyCode : null);
+            return (
+              !originalCurrency || backfill.some((item) => item.currencyCode !== originalCurrency)
+            );
+          })
+          .map((row) => row.id),
+      );
       const withdrawnKey = knownObligations.find(
         (row) =>
           row.accountId === lastRow?.accountId &&
@@ -4307,6 +4345,7 @@ export function createFinanceService({
         withdrawnKey && lastRow
           ? knownObligations.filter(
               (row) =>
+                !blockedCurrencies.has(row.id) &&
                 row.id !== withdrawnKey.id &&
                 row.accountId === lastRow.accountId &&
                 row.source === "inferred" &&
@@ -4333,11 +4372,19 @@ export function createFinanceService({
         );
       const directLiveMatches = knownObligations.filter(
         (row) =>
+          !blockedCurrencies.has(row.id) &&
           row.accountId === lastRow?.accountId &&
           row.status !== "cancelled" &&
           (normalizedMerchant(row.merchant) === merchant ||
             Boolean(lastRow?.merchantId && row.merchantId === lastRow.merchantId)),
       );
+      if (
+        directLiveMatches.some(
+          (row) =>
+            row.sourceCurrencyCode && currencies.size && !currencies.has(row.sourceCurrencyCode),
+        )
+      )
+        continue;
       const directOwner = directLiveMatches.some(
         (row) => row.source === "user" && row.status === "active",
       );
@@ -4363,6 +4410,7 @@ export function createFinanceService({
               : nextExpectedDate;
             return (
               item.merchantId === row.merchantId &&
+              item.currencyCode !== null &&
               item.currencyCode === lastRow?.currencyCode &&
               Math.abs(item.amount - row.expectedAmount) <= row.amountTolerance &&
               Math.abs(Date.parse(item.transactionDate) - Date.parse(expected)) <= 3 * 86400000
@@ -4414,6 +4462,7 @@ export function createFinanceService({
       const matches = knownObligations
         .filter(
           (row) =>
+            !blockedCurrencies.has(row.id) &&
             row.accountId === lastRow?.accountId &&
             (row.id === retainedAlias?.id ||
               normalizedMerchant(row.merchant) === merchant ||
@@ -4439,6 +4488,7 @@ export function createFinanceService({
             a.id.localeCompare(b.id),
         );
       if (!matches.length && directLiveMatches.some((row) => row.status === "paused")) continue;
+      if (blockedCurrencies.size && !matches.some((row) => row.status !== "cancelled")) continue;
       const everyday =
         lastRow !== undefined &&
         !isSubscription(lastRow) &&

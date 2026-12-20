@@ -746,9 +746,14 @@ it("shows no ritual card when nothing is due", async () => {
   expect(screen.queryByText(/check-in/)).toBeNull();
 });
 
-it.each(["owner", "other"])(
-  "keeps last-card Undo scoped to the answering account after an empty refresh (%s)",
-  async (owner) => {
+it.each([
+  { owner: "owner", agentConnected: true },
+  { owner: "other", agentConnected: true },
+  { owner: "owner", agentConnected: false },
+  { owner: "other", agentConnected: false },
+])(
+  "keeps last-card Undo scoped to the answering account after refresh ($owner, connected $agentConnected)",
+  async ({ owner, agentConnected }) => {
     const proposal = item(9, {
       kind: "decision",
       action: "yes_no",
@@ -769,8 +774,8 @@ it.each(["owner", "other"])(
       .mockResolvedValue({ outcome: "unconfirmed" });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     clients.push(client);
-    const display = (needsYou: TodayGlanceItem[], account = "owner") => {
-      h.data = { ...data(glance({ needsYou, agentConnected: true })), owner: account, decide };
+    const display = (needsYou: TodayGlanceItem[], account = "owner", connected = true) => {
+      h.data = { ...data(glance({ needsYou, agentConnected: connected })), owner: account, decide };
       return (
         <QueryClientProvider client={client}>
           <TodayHome />
@@ -784,9 +789,11 @@ it.each(["owner", "other"])(
     });
     fireEvent.click(screen.getByRole("button", { name: "Yes: Dentist" }));
     // The answer waits for the glance reread, which can remove the last card first.
-    view.rerender(display([]));
+    // An unreadable agent directory must hide even a proposal still present in the response.
+    view.rerender(display(agentConnected ? [] : [proposal], "owner", agentConnected));
     expect(screen.queryByText("Decide")).toBeNull();
     expect(screen.queryByText("Dentist")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Yes: Dentist" })).toBeNull();
     await act(async () => pending.resolve({ outcome: "applied", title: "Schedule updated", undo }));
     expect(h.toast.success).toHaveBeenCalledWith("Schedule updated", {
       id: "toast-1",

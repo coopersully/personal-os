@@ -48,23 +48,13 @@ struct CalendarProvider: TimelineProvider {
       state = .unavailable
     }
     let hide = CalendarWidgetSettings.hideLockScreenTitles
-    var dates = [now]
-    if case .ready(let today, _) = state {
-      var calendar = Calendar(identifier: .gregorian)
-      calendar.timeZone = TimeZone(identifier: today.timeZone) ?? .current
-      let midnight =
-        calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))
-        ?? now.addingTimeInterval(86400)
-      dates += today.boundaries(after: now).filter { $0 < midnight }
-      if let start = today.at(now).next?.start {
-        let minutes = min(60, Int(start.timeIntervalSince(now) / 60))
-        dates += (1...max(1, minutes)).map { now.addingTimeInterval(Double($0) * 60) }
-          .filter { $0 < start }
-      }
-      dates.append(midnight)
+    guard case .ready(let today, let stale) = state else {
+      return [CalendarEntry(date: now, state: state, hideLockScreenTitles: hide)]
     }
-    return Array(Set(dates)).sorted().prefix(120).map {
-      CalendarEntry(date: $0, state: state, hideLockScreenTitles: hide)
+    return today.widgetDates(from: now).map { date in
+      CalendarEntry(
+        date: date, state: .ready(today, stale: stale || today.isStale(at: date)),
+        hideLockScreenTitles: hide)
     }
   }
 }
@@ -134,7 +124,7 @@ struct CalendarHomeView: View {
           CalendarHeadline(event: current, next: false, now: entry.date, titleLines: medium ? 1 : 2)
         } else {
           Text("calendar").font(.caption.weight(.semibold)).foregroundStyle(calendarAccent)
-          Text(today.noNextLabel).font(.callout).foregroundStyle(.secondary)
+          Text(m.noNextLabel).font(.callout).foregroundStyle(.secondary)
         }
         if medium {
           ForEach(Array(m.rows.prefix(m.flag == nil ? 3 : 2))) { row in
@@ -196,7 +186,7 @@ struct CalendarInlineView: View {
       } else if let running = m.current {
         Text("\(running.title) until \(time(running.end))").privacySensitive()
       } else {
-        Text(today.noNextLabel)
+        Text(m.noNextLabel)
       }
     } else {
       Text(message(entry.state) ?? "")
@@ -219,7 +209,7 @@ struct CalendarRectangularView: View {
           )
           .font(.caption).lineLimit(1)
         } else {
-          Text(today.noNextLabel).font(.headline).widgetAccentable()
+          Text(m.noNextLabel).font(.headline).widgetAccentable()
         }
         if stale {
           Text("may be outdated").font(.caption).foregroundStyle(.secondary).lineLimit(1)

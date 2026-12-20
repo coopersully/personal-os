@@ -61,7 +61,7 @@ struct CalendarSnippet: View {
           Text(time(next.start)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
         }
       } else if !showFree && m.now.isEmpty {
-        Text(today.noNextLabel).foregroundStyle(.secondary)
+        Text(m.noNextLabel).foregroundStyle(.secondary)
       }
       if showFree {
         Text(CalendarSpoken.whenFree(today, now: now)).foregroundStyle(.secondary)

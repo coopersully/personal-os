@@ -57,6 +57,10 @@ struct CalendarNow: Codable, Equatable {
     var next: Event?
     var rows: [Row]
     var flag: Flag?
+    var hasCompleteAvailability: Bool
+    var noNextLabel: String {
+      hasCompleteAvailability ? "no upcoming commitments shown" : "availability unconfirmed"
+    }
     var nothingLeft: Bool { now.isEmpty && next == nil }
     /// The running event a headline or Siri names: the person's own, never someone else's.
     var current: Event? { now.last { $0.canBeNext } }
@@ -66,9 +70,6 @@ struct CalendarNow: Codable, Equatable {
         if case .free(let until, let minutes) = $0 { return (until, minutes) }
         return nil
       }
-    }
-    static func == (a: Moment, b: Moment) -> Bool {
-      a.now == b.now && a.next == b.next && a.rows == b.rows && a.flag == b.flag
     }
   }
   var generatedAt: String
@@ -83,14 +84,24 @@ struct CalendarNow: Codable, Equatable {
   var nothingLeft: Bool
   // Older responses and widget caches have no coverage.
   var coverage: Coverage? = nil
-  var hasCompleteAvailability: Bool { coverage?.complete == true }
-  var noNextLabel: String {
-    hasCompleteAvailability ? "no upcoming commitments shown" : "availability unconfirmed"
+
+  /// A delayed refresh can leave the same answer on screen past either cutoff.
+  func isStale(at instant: Date) -> Bool {
+    guard let checked = parseDate(generatedAt), TimeZone(identifier: timeZone) != nil else {
+      return true
+    }
+    return instant.timeIntervalSince(checked) >= 900
+      || CalendarTodayLoader.localDate(timeZone, now: checked) != date
+      || CalendarTodayLoader.localDate(timeZone, now: instant) != date
+  }
+
+  func hasCompleteAvailability(at instant: Date) -> Bool {
+    coverage?.complete == true && !isStale(at: instant)
   }
 
   /// Siri includes the gap before the next event, unlike the widget's timeline rows.
   func remainingFree(at now: Date) -> [(start: Date, end: Date)] {
-    guard hasCompleteAvailability else { return [] }
+    guard hasCompleteAvailability(at: now) else { return [] }
     return freeBlocks.compactMap { block in
       guard let start = block.start, let end = block.end, end > now else { return nil }
       return (max(start, now), end)
@@ -106,7 +117,31 @@ struct CalendarNow: Codable, Equatable {
     return Array(Set(dates.compactMap { $0 }.filter { $0 > now })).sorted()
   }
 
+  /// Reserve expiry and planning midnight even if countdowns and events fill the timeline.
+  func widgetDates(from now: Date) -> [Date] {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: timeZone) ?? .current
+    let midnight = calendar.dateInterval(of: .day, for: now)?.end ?? now.addingTimeInterval(86400)
+    var dates: Set<Date> = [now, midnight]
+    if let expiry = parseDate(generatedAt)?.addingTimeInterval(900), expiry > now, expiry < midnight
+    {
+      dates.insert(expiry)
+    }
+    var candidates = boundaries(after: now)
+    if let start = at(now).next?.start {
+      let minutes = min(60, Int(start.timeIntervalSince(now) / 60))
+      candidates += (1...max(1, minutes)).map { now.addingTimeInterval(Double($0) * 60) }
+        .filter { $0 < start }
+    }
+    for boundary in candidates.sorted() {
+      guard dates.count < 120, boundary < midnight else { break }
+      dates.insert(boundary)
+    }
+    return dates.sorted()
+  }
+
   func at(_ date: Date) -> Moment {
+    let confirmed = hasCompleteAvailability(at: date)
     var seen = Set<String>()
     let events = (happeningNow + (next.map { [$0] } ?? []) + later).filter {
       seen.insert($0.id).inserted
@@ -123,7 +158,7 @@ struct CalendarNow: Codable, Equatable {
     var rows: [(Date, Row)] = upcoming.filter { $0.id != first?.id }.compactMap { e in
       e.start.map { ($0, .event(e)) }
     }
-    for block in freeBlocks where hasCompleteAvailability {
+    for block in freeBlocks where confirmed {
       guard let start = block.start, let end = block.end, end > date, start >= after else {
         continue
       }
@@ -137,7 +172,7 @@ struct CalendarNow: Codable, Equatable {
     }
     return Moment(
       now: now, next: first, rows: rows.sorted { $0.0 < $1.0 }.map(\.1),
-      flag: hasCompleteAvailability ? flag : nil)
+      flag: confirmed ? flag : nil, hasCompleteAvailability: confirmed)
   }
 
   /// Every title replaced by "Busy", for Lock Screen widgets when titles are hidden.
@@ -390,7 +425,7 @@ enum CalendarSpoken {
       if let current = m.current, let end = current.end {
         return "\(current.title) until \(time(end))."
       }
-      return today.hasCompleteAvailability
+      return m.hasCompleteAvailability
         ? "No upcoming commitments on shown calendars."
         : "No upcoming commitments shown. Free time is unconfirmed."
     }
@@ -401,7 +436,7 @@ enum CalendarSpoken {
   }
 
   static func whenFree(_ today: CalendarNow, now: Date) -> String {
-    guard today.hasCompleteAvailability else { return "Free time is unconfirmed." }
+    guard today.hasCompleteAvailability(at: now) else { return "Free time is unconfirmed." }
     let blocks = today.remainingFree(at: now)
     guard !blocks.isEmpty else { return "No free blocks left in today’s work hours." }
     let parts = blocks.prefix(3).map { block -> String in

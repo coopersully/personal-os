@@ -794,9 +794,12 @@ it.each(["owner", "other"])(
       action: { label: "Undo", onClick: expect.any(Function) },
     });
     expect(screen.queryByText(/Schedule updated|Undo/)).toBeNull();
-    const { action } = h.toast.success.mock.lastCall?.[1] as { action: { onClick: () => void } };
+    const toast = h.toast.success.mock.lastCall?.[1] as
+      | { action: { onClick: () => void } }
+      | undefined;
+    if (!toast) throw new Error("Expected a decision toast");
     if (owner === "other") view.rerender(display([proposal], owner));
-    await act(async () => action.onClick());
+    await act(async () => toast.action.onClick());
     if (owner === "other") {
       expect(undo).not.toHaveBeenCalled();
       expect(screen.getByRole("button", { name: "Yes: Dentist" })).toBeEnabled();

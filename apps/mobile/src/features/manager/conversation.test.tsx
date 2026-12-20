@@ -26,6 +26,9 @@ vi.mock("@tanstack/react-query", async () => {
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
 const h = vi.hoisted(() => ({
+  owner: "owner",
+  epoch: 1,
+  otherPost: vi.fn(),
   history: vi.fn(),
   post: vi.fn(),
   weekly: vi.fn(),
@@ -138,20 +141,24 @@ vi.mock("./draft-input", async (loadOriginal) => {
       Platform.OS === "web" ? <web.DraftInput {...props} /> : <native.DraftInput {...props} />,
   };
 });
-vi.mock("../auth/context", () => ({
-  useOptionalAuth: () => null,
-  useAuth: () => ({
-    state: { user: { id: "owner", planningTimezone: "America/New_York" } },
-    session: {
-      api: () => ({
-        getManagerConversation: h.history,
-        postManagerMessage: h.post,
-        getWeeklyReview: h.weekly,
-        acceptWeeklyFollowUp: h.accept,
-      }),
-    },
-  }),
-}));
+vi.mock("../auth/context", () => {
+  const session = {
+    epoch: () => h.epoch,
+    api: () => ({
+      getManagerConversation: h.history,
+      postManagerMessage: h.owner === "owner" ? h.post : h.otherPost,
+      getWeeklyReview: h.weekly,
+      acceptWeeklyFollowUp: h.accept,
+    }),
+  };
+  return {
+    useOptionalAuth: () => null,
+    useAuth: () => ({
+      state: { user: { id: h.owner, planningTimezone: "America/New_York" } },
+      session,
+    }),
+  };
+});
 vi.mock("../decisions/finance-decisions", async () => {
   const { useLayoutEffect } = await import("react");
   const { answerFinanceDecisionReply } = await import("@personal-os/api-client/decisions");
@@ -197,6 +204,8 @@ async function ready() {
 }
 beforeEach(() => {
   vi.resetAllMocks();
+  h.owner = "owner";
+  h.epoch = 1;
   h.loading.mockReturnValue("progress");
   h.history.mockResolvedValue(page);
   h.weekly.mockResolvedValue(week);
@@ -328,6 +337,125 @@ it("lets the user unlink and relink a decision and retries a failed post without
   await waitFor(() => expect(input().value).toBe(""));
   expect(h.post).toHaveBeenLastCalledWith(payload);
   expect(h.run.mock.calls).toEqual([["accept"]]);
+});
+
+const financeProposal = {
+  key: "finances:review@1",
+  label: "Use Subscriptions?",
+  color: "green",
+  count: 1,
+};
+it.each(["switch", "reauthenticate", "unchanged"])(
+  "binds the Finance reply to the original session through decision refresh (%s)",
+  async (mode) => {
+    h.decision = financeProposal;
+    let finishRefresh!: () => void;
+    const refresh = new Promise<void>((resolve) => {
+      finishRefresh = resolve;
+    });
+    h.run.mockImplementationOnce(async () => {
+      await refresh;
+      return "applied";
+    });
+    const view = mount();
+    await screen.findByText("Use Subscriptions?");
+    type("yes");
+    submit();
+    expect(h.run).toHaveBeenCalledWith("accept");
+    h.decision = null;
+    if (mode !== "unchanged") {
+      h.epoch++;
+      h.owner = "other";
+      if (mode === "reauthenticate") {
+        h.epoch++;
+        h.owner = "owner";
+      }
+    }
+    if (mode !== "reauthenticate") view.show(true);
+    await act(async () => {
+      finishRefresh();
+    });
+    expect(h.otherPost).not.toHaveBeenCalled();
+    if (mode === "unchanged") {
+      expect(h.post.mock.calls).toEqual([
+        [
+          {
+            id: "request-id",
+            text: "Decision: Use Subscriptions? [finances:review@1]\n\nyes",
+            recordOnly: true,
+          },
+        ],
+      ]);
+      expect(h.success).toHaveBeenCalledWith("Message sent", { id: "progress" });
+    } else {
+      expect(h.post).not.toHaveBeenCalled();
+      expect(h.loading).not.toHaveBeenCalled();
+      expect(h.success).not.toHaveBeenCalled();
+      expect(h.error).not.toHaveBeenCalled();
+    }
+    await ready();
+    expect(input().value).toBe("");
+  },
+);
+
+it.each(["confirmed", "failed"])(
+  "discards a late %s Finance message receipt after sign-in",
+  async (outcome) => {
+    h.decision = financeProposal;
+    let complete!: () => void;
+    h.post.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          complete = () => (outcome === "confirmed" ? resolve() : reject(Error("offline")));
+        }),
+    );
+    const view = mount();
+    await screen.findByText("Use Subscriptions?");
+    type("yes");
+    submit();
+    await waitFor(() => expect(h.post).toHaveBeenCalledTimes(1));
+    h.epoch++;
+    h.owner = "other";
+    h.decision = null;
+    view.show(true);
+    await ready();
+    expect(h.dismiss).toHaveBeenCalledWith("progress");
+    type("New draft");
+    const reads = h.history.mock.calls.length;
+    await act(async () => {
+      complete();
+    });
+    expect(input().value).toBe("New draft");
+    expect(h.history).toHaveBeenCalledTimes(reads);
+    expect(h.success).not.toHaveBeenCalled();
+    expect(h.error).not.toHaveBeenCalled();
+    submit();
+    await waitFor(() =>
+      expect(h.otherPost.mock.calls).toEqual([[{ id: "request-id", text: "New draft" }]]),
+    );
+    expect(h.run).toHaveBeenCalledTimes(1);
+  },
+);
+it("drops a saved Finance retry if the same owner signs in again", async () => {
+  h.decision = financeProposal;
+  h.post.mockRejectedValueOnce(Error("offline"));
+  const view = mount();
+  await screen.findByText("Use Subscriptions?");
+  type("yes");
+  submit();
+  await waitFor(() => expect(h.error).toHaveBeenCalledTimes(1));
+  expect(input().value).toBe("yes");
+  h.epoch++;
+  h.decision = null;
+  view.show(true);
+  await ready();
+  expect(input().value).toBe("");
+  type("New question");
+  submit();
+  await waitFor(() =>
+    expect(h.post).toHaveBeenLastCalledWith({ id: "request-id", text: "New question" }),
+  );
+  expect(h.run).toHaveBeenCalledTimes(1);
 });
 
 it("guards a changed decision until the author explicitly unlinks the draft", async () => {

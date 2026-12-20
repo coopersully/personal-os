@@ -115,6 +115,7 @@ const h = vi.hoisted(() => ({
   answerScheduleProposal: vi.fn(),
   getScheduleProposal: vi.fn(),
   spring: vi.fn(),
+  dismiss: vi.fn(),
   getFinanceCategories: vi.fn(),
   answerFinanceReview: vi.fn(),
   getFinanceReviewHistoryItem: vi.fn(),
@@ -134,14 +135,19 @@ vi.mock("../mail/data", () => ({
   useMail: () => ({ api: h, owner: "demo", timeZone: "UTC" }),
   useMailThreadRead: () => vi.fn(),
 }));
-vi.mock("../finances/data", () => ({ useFinance: () => ({ api: h, owner: "demo" }) }));
+vi.mock("../finances/data", () => ({
+  useFinance: () => {
+    const epoch = h.epoch;
+    return { api: h, owner: "demo", currentSession: () => h.epoch === epoch };
+  },
+}));
 vi.mock("sonner-native", () => ({
   toast: {
     loading: () => "toast",
     success: h.success,
     error: h.error,
     info: vi.fn(),
-    dismiss: vi.fn(),
+    dismiss: h.dismiss,
   },
 }));
 afterEach(() => {
@@ -232,6 +238,66 @@ const financeRow = {
   resolution: { type: "clarify", clarification: "Shared purchase" },
 };
 const btn = (name: string | RegExp) => screen.getByRole("button", { name });
+it.each(["receipt", "refresh", "unchanged"])(
+  "binds an applied Finance card to its session through %s",
+  async (phase) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const ref = createRef<FinanceDecisionReply>();
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    h.getFinanceInbox.mockResolvedValueOnce({ data: [financeRow] }).mockResolvedValue({ data: [] });
+    // Let the inbox drop the answered card before the other invalidations finish.
+    const invalidate = client.invalidateQueries.bind(client);
+    vi.spyOn(client, "invalidateQueries").mockImplementation(async (filters, options) => {
+      await invalidate(filters, options);
+      if (filters?.queryKey?.[0] === "finances") await hold;
+    });
+    h.getFinanceCategories.mockResolvedValue([{ id: categoryId, name: "Groceries" }]);
+    h.answerFinanceReview.mockResolvedValue(undefined);
+    h.getFinanceReviewHistoryItem.mockImplementation(async () => {
+      if (phase === "receipt") await hold;
+      return {
+        id: financeRow.id,
+        status: "resolved",
+        revision: "2",
+        resolution: { ...financeRow.proposedResolution, answer: "Use Groceries" },
+      };
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <FinanceDecisions workspace="finances" replyRef={ref} />
+      </QueryClientProvider>,
+    );
+    await screen.findByText("Use Groceries?");
+    const captured = ref.current;
+    let response!: ReturnType<typeof answerFinanceDecisionReply>;
+    await act(async () => {
+      response = answerFinanceDecisionReply("yes", captured, ref.current);
+    });
+    expect(h.getFinanceReviewHistoryItem).toHaveBeenCalledWith("pending");
+    if (phase !== "receipt") await waitFor(() => expect(ref.current).toBeNull());
+    if (phase !== "unchanged") h.epoch++;
+    await act(async () => {
+      release();
+      expect(await response).toBe(phase === "unchanged" ? "applied" : "unconfirmed");
+    });
+    if (phase === "unchanged") {
+      await waitFor(() => expect(ref.current).toBeNull());
+      expect(h.success).toHaveBeenCalledWith("Category accepted", { id: "toast" });
+    } else {
+      expect(h.dismiss).toHaveBeenCalledWith("toast");
+      expect(await captured?.run("accept")).toBe("unconfirmed");
+      if (phase === "receipt") {
+        expect(h.success).not.toHaveBeenCalled();
+        expect(h.getFinanceInbox).toHaveBeenCalledTimes(1);
+      }
+    }
+    expect(h.answerFinanceReview).toHaveBeenCalledTimes(1);
+  },
+);
+
 it("keeps the editor open on a stale note, then saves the verified note and an alternative category", async () => {
   h.getFinanceInbox.mockResolvedValue({ data: [financeRow] });
   h.getFinanceCategories.mockResolvedValue([

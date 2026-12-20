@@ -2329,13 +2329,16 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
     "distinct_series",
     "stale_merge",
     "sole_price",
+    "sole_catchup",
     "paused_other",
     "paused_other_date",
   ] as const)("preserves recurring intent for %s", async (scenario) => {
     const f = await seedLedger(`Recurring ${scenario}`);
     let latest: Awaited<ReturnType<typeof f.create>> | undefined;
-    for (const day of ["2026-03-05", "2026-04-05", "2026-05-05", "2026-06-05"])
-      latest = await f.create("Gym Club", 50, day, "Subscriptions");
+    const catchup = scenario === "sole_catchup";
+    const days = ["2026-03-05", "2026-04-05", "2026-05-05"];
+    if (!catchup) days.push("2026-06-05");
+    for (const day of days) latest = await f.create("Gym Club", 50, day, "Subscriptions");
     if (!latest) throw new Error("Missing charge");
     const [posting] = await database.db
       .select()
@@ -2358,8 +2361,8 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       displayName: "Gym Club",
       expectedAmount: 5000,
       kind: "subscription" as const,
-      nextExpectedDate: "2026-07-05",
-      lastObservedDate: "2026-06-05",
+      nextExpectedDate: catchup ? "2026-06-05" : "2026-07-05",
+      lastObservedDate: catchup ? "2026-05-05" : "2026-06-05",
       source: "inferred" as const,
     };
     const [canonical] = await database.db
@@ -2399,21 +2402,24 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
             eq(financeTransactions.merchant, "Gym Club"),
           ),
         );
-    if (scenario === "sole_price" || scenario.startsWith("paused_other")) {
-      if (scenario === "sole_price")
+    if (catchup || scenario === "sole_price" || scenario.startsWith("paused_other")) {
+      if (catchup || scenario === "sole_price")
         await database.db
           .delete(financeRecurringObligations)
           .where(eq(financeRecurringObligations.id, canonical.id));
-      await database.db.insert(financeTransactions).values({
-        ...posting,
-        id: crypto.randomUUID(),
-        contextualRevision: 1n,
-        reimbursementRelationshipRevision: 1n,
-        reimbursementRelationshipState: [],
-        amount: 5500,
-        transactionDate: "2026-07-05",
-        providerTransactionId: null,
-      });
+      const backfill = catchup ? ["2026-06-05", "2026-07-05"] : ["2026-07-05"];
+      await database.db.insert(financeTransactions).values(
+        backfill.map((transactionDate) => ({
+          ...posting,
+          id: crypto.randomUUID(),
+          contextualRevision: 1n,
+          reimbursementRelationshipRevision: 1n,
+          reimbursementRelationshipState: [],
+          amount: catchup ? 5000 : 5500,
+          transactionDate,
+          providerTransactionId: null,
+        })),
+      );
     }
     if (scenario === "owner_alert") {
       await database.db.insert(financeRecurringObligations).values({
@@ -2528,7 +2534,33 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
         merchantId: null,
         lastObservedDate: "2026-07-05",
       });
-    else if (scenario === "sole_price") {
+    else if (catchup) {
+      const bills = () =>
+        database.db
+          .select()
+          .from(financeRecurringObligations)
+          .where(eq(financeRecurringObligations.userId, f.ownerId));
+      const refreshed = await bills();
+      expect.soft(refreshed).toMatchObject([
+        {
+          id: alias.id,
+          status: "active",
+          expectedAmount: 5000,
+          lastObservedDate: "2026-07-05",
+          nextExpectedDate: "2026-08-05",
+        },
+      ]);
+      await f.service.refreshCashflowForUser(f.ownerId, { type: "all_outstanding" });
+      expect(await bills()).toEqual(refreshed);
+      expect(
+        await database.db
+          .select()
+          .from(financeAlerts)
+          .where(
+            and(eq(financeAlerts.userId, f.ownerId), eq(financeAlerts.type, "recurring_missing")),
+          ),
+      ).toEqual([]);
+    } else if (scenario === "sole_price") {
       expect(after).toMatchObject({
         id: alias.id,
         status: "active",

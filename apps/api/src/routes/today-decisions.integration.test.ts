@@ -24,6 +24,7 @@ import { createTodayGlanceWiring } from "../today-glance-wiring.js";
 import type { AppEnv } from "../types.js";
 import { registerDecisionDeferrals } from "./decision-deferrals.js";
 import { registerScheduleProposals } from "./schedule-proposals.js";
+import { scheduleSessionFixture } from "./schedule-session.fixture.js";
 import { registerTodayGlance } from "./today-glance.js";
 
 it("keeps Today and Reviews on the reopened choice through a phone replay and grant loss", async () => {
@@ -63,8 +64,9 @@ it("keeps Today and Reviews on the reopened choice through a phone replay and gr
       "calendar:write",
     ]);
     const app = new Hono<AppEnv>();
+    const withSession = scheduleSessionFixture(db);
     app.use("*", async (c, next) => {
-      c.set("principal", { userId, actorId: userId, actorType: "user", scopes });
+      c.set("principal", await withSession({ userId, actorId: userId, actorType: "user", scopes }));
       c.set("requestId", crypto.randomUUID());
       await next();
     });

@@ -39,6 +39,7 @@ import { createTaskService } from "../task-service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { registerDecisionDeferrals } from "./decision-deferrals.js";
 import { listPendingScheduleProposals, registerScheduleProposals } from "./schedule-proposals.js";
+import { scheduleSessionFixture } from "./schedule-session.fixture.js";
 
 describe.sequential("workspace decision routes", () => {
   let container: StartedPostgreSqlContainer;
@@ -76,8 +77,9 @@ describe.sequential("workspace decision routes", () => {
       ]),
     };
     app = new Hono<AppEnv>();
+    const withSession = scheduleSessionFixture(database.db);
     app.use("*", async (c, next) => {
-      c.set("principal", principal);
+      c.set("principal", await withSession(principal));
       c.set("requestId", "decision-routes");
       await next();
     });

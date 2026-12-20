@@ -6,7 +6,9 @@ import {
   projectMembers,
   workspaceScheduleProposals as proposals,
   reminders,
+  sessions,
   taskProjects,
+  users,
   workspaceChatMessages,
 } from "@personal-os/database";
 import {
@@ -23,6 +25,12 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { Hono } from "hono";
 import { z } from "zod";
 import {
+  type AuthenticatedPrincipal,
+  accountEntitlementFields,
+  accountEntitlements,
+  unrestricted,
+} from "../account-entitlements.js";
+import {
   bindCalendarProposal,
   fixedRepairReason,
   generation,
@@ -38,7 +46,7 @@ import type { createCalendarService } from "../calendar-service.js";
 import { AppError } from "../errors.js";
 import type { createTaskService } from "../task-service.js";
 import { projectIsShared } from "../task-sharing-access.js";
-import type { AppEnv } from "../types.js";
+import type { AppEnv, Principal } from "../types.js";
 import { parseBody, parseOptionalBody, requireHuman, requireScope } from "./support.js";
 
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -48,6 +56,47 @@ type Dependencies = {
   tasks: Pick<ReturnType<typeof createTaskService>, "get" | "update">;
   now: () => Date;
 };
+// An answer is an interactive action. Recheck the dispatch revision after
+// any proposal wait, then hold both grants through commit. Never queue behind
+// a writer that may already hold the account and need the source or decision.
+async function requireScheduleAuthority(
+  tx: Tx,
+  principal: Principal & Partial<Pick<AuthenticatedPrincipal, "entitlements">>,
+  now: () => Date,
+) {
+  const { userId, actorId, sessionId, entitlements } = principal;
+  const denied = () => new AppError("forbidden", "This session or workspace access changed.");
+  if (
+    principal.actorType !== "user" ||
+    actorId !== userId ||
+    !sessionId ||
+    !entitlements ||
+    entitlements.userId !== userId
+  )
+    throw denied();
+  try {
+    const [record] = await tx
+      .select({ account: accountEntitlementFields, expiresAt: sessions.expiresAt })
+      .from(users)
+      .innerJoin(sessions, eq(sessions.userId, users.id))
+      .where(and(eq(users.id, userId), eq(sessions.id, sessionId)))
+      .for("share", { noWait: true });
+    if (!record || record.expiresAt <= now()) throw denied();
+    const current = accountEntitlements(record.account);
+    if (current.revision !== entitlements.revision || !unrestricted(current.workspaces))
+      throw denied();
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.cause instanceof Error &&
+      "code" in error.cause &&
+      error.cause.code === "55P03"
+    )
+      throw denied();
+    throw error;
+  }
+}
+
 const workspaces = z.enum(["calendar", "tasks"]);
 // Pre-versioned callers can only act on the original choice and its first Undo.
 // Validate every supplied revision with the same strict schema as Today.
@@ -405,8 +454,10 @@ export function registerScheduleProposals(
       status = choice === "accept" ? "accepted" : "declined";
     // Only the immediate successor can acknowledge this command after a lost response.
     // Undo advances the revision again, even if the person later makes the same choice.
-    if (row.status === status && generation(stored) === nextDecisionRevision(expected, expected))
+    if (row.status === status && generation(stored) === nextDecisionRevision(expected, expected)) {
+      await db.transaction((tx) => requireScheduleAuthority(tx, principal, now));
       return c.json(row);
+    }
     if (expected !== generation(stored)) throw new AppError("conflict", "This decision changed.");
     if (row.status !== "pending")
       throw new AppError("conflict", "This decision was already handled.");
@@ -439,6 +490,7 @@ export function registerScheduleProposals(
         .where(pending)
         .for("update");
       if (!locked) throw new AppError("conflict", "This decision was already handled.");
+      await requireScheduleAuthority(tx, principal, now);
       if (w === "calendar" && choice === "decline") {
         // The proposal lock may have waited past a cancellation or a changed clash.
         // Never wait on a source while holding the proposal: editors lock in reverse.
@@ -507,18 +559,22 @@ export function registerScheduleProposals(
       } catch (error) {
         if (
           error instanceof AppError &&
-          ["conflict", "not_found", "invalid_request", "forbidden"].includes(error.code)
+          ["conflict", "not_found", "invalid_request"].includes(error.code)
         )
-          await db
-            .update(proposals)
-            .set({ status: "stale", answeredAt: now(), proposal: nextGeneration(stored) })
-            .where(
-              and(
-                scope(principal.userId, w, id),
-                eq(proposals.status, "pending"),
-                sameGeneration(stored),
-              ),
-            );
+          await db.transaction(async (tx) => {
+            await tx
+              .update(proposals)
+              .set({ status: "stale", answeredAt: now(), proposal: nextGeneration(stored) })
+              .where(
+                and(
+                  scope(principal.userId, w, id),
+                  eq(proposals.status, "pending"),
+                  sameGeneration(stored),
+                ),
+              );
+            // This fallback is a separate write and can itself wait on the proposal.
+            await requireScheduleAuthority(tx, principal, now);
+          });
         throw error;
       }
     return c.json(await latest(principal.userId, w, id));
@@ -548,7 +604,11 @@ export function registerScheduleProposals(
       generation(record.proposal) !== "2"
     )
       throw new AppError("conflict", "This decision changed.");
-    if (record.status === "pending") return c.json(await latest(principal.userId, w, id));
+    if (record.status === "pending") {
+      const receipt = await latest(principal.userId, w, id);
+      await db.transaction((tx) => requireScheduleAuthority(tx, principal, now));
+      return c.json(receipt);
+    }
     if (record.status !== "accepted" && record.status !== "declined")
       throw new AppError("conflict", "This decision can no longer be undone.");
     const assertUndoOpen = () => {
@@ -582,6 +642,7 @@ export function registerScheduleProposals(
           ),
         )
         .returning({ id: proposals.id });
+      await requireScheduleAuthority(tx, principal, now);
       // A lock wait can exhaust the remaining Undo window. Throw inside the same
       // transaction to roll back the reopen, source restore and any audit writes.
       assertUndoOpen();

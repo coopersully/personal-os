@@ -356,14 +356,12 @@ it.each([
       });
     mocks.answerScheduleProposal.mockReset().mockResolvedValue({});
     if (status === "denied") mocks.answerScheduleProposal.mockRejectedValueOnce({ status: 403 });
-    mocks.getScheduleProposal
-      .mockReset()
-      .mockResolvedValue({
-        id: proposal.recordId,
-        workspace: proposal.workspace,
-        status,
-        decisionRevision: status === "pending" ? "7" : "8",
-      });
+    mocks.getScheduleProposal.mockReset().mockResolvedValue({
+      id: proposal.recordId,
+      workspace: proposal.workspace,
+      status,
+      decisionRevision: status === "pending" ? "7" : "8",
+    });
     const user = renderChat();
     await user.click(await screen.findByRole("button", { name: /Tasks.*1 decision/ }));
     await user.click(screen.getByRole("button", { name: button }));

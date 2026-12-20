@@ -41,7 +41,8 @@ export const nextGeneration = (p: StoredProposal): StoredProposal => {
   const current = generation(p);
   const next = /^[1-9]\d{0,18}$/.test(current) ? String(BigInt(current) + 1n) : null;
   if (!next || next.length > 19) throw new AppError("conflict", "This decision changed.");
-  return { ...p, decisionRevision: next };
+  const { undoOfRevision: _previousUndo, ...proposal } = p;
+  return { ...proposal, decisionRevision: next };
 };
 
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -318,6 +319,12 @@ async function readClashSnapshot(db: Database | Tx, userId: string, clash: Calen
   );
   return {
     key: digest([records, items, messages]),
+    // Legacy channel posts have no snapshot. A later source revision is
+    // positive evidence that the person may need a new question.
+    changedSince: (at: Date) =>
+      events.some((event) => event.revision > at) ||
+      items.some((item) => item.revision > at) ||
+      messages.some((message) => message.revision > at || message.threadRevision > at),
     sourceRevision: (id: string) => events.find((event) => event.id === id)?.revision.toISOString(),
     assertOverlap(id: string) {
       const source = events.find((event) => event.id === id);

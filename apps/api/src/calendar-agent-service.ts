@@ -17,7 +17,7 @@ import {
   type SurfaceCalendarConflictInput,
   surfaceCalendarConflictSchema,
 } from "@personal-os/domain";
-import { and, desc, eq, inArray, isNull, like, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
 import {
   CALENDAR_AGENT_INSTRUCTION_VERSION,
   calendarAgentBootstrap,
@@ -335,7 +335,13 @@ export function createCalendarAgentService({
       principal: Principal,
       raw: SurfaceCalendarConflictInput,
     ): Promise<CalendarConflictResult> {
-      const input = surfaceCalendarConflictSchema.parse(raw);
+      const parsed = surfaceCalendarConflictSchema.parse(raw);
+      const input = {
+        ...parsed,
+        id: parsed.id.toLowerCase(),
+        clash: parsed.clash.map((item) => ({ ...item, id: item.id.toLowerCase() })),
+        move: parsed.move && { ...parsed.move, eventId: parsed.move.eventId.toLowerCase() },
+      };
       const userId = principal.userId;
       // Check the source outside the host lock: it reads the event through the Calendar service.
       const proposal = input.move
@@ -364,6 +370,7 @@ export function createCalendarAgentService({
             id: workspaceChatMessages.id,
             recordRefs: workspaceChatMessages.recordRefs,
             key: workspaceChatMessages.idempotencyKey,
+            createdAt: workspaceChatMessages.createdAt,
           })
           .from(workspaceChatMessages)
           .where(
@@ -371,16 +378,41 @@ export function createCalendarAgentService({
               eq(workspaceChatMessages.userId, userId),
               eq(workspaceChatMessages.workspace, "calendar"),
               eq(workspaceChatMessages.authorKind, "agent"),
-              like(workspaceChatMessages.idempotencyKey, `${prefix}%`),
+              or(
+                like(workspaceChatMessages.idempotencyKey, `${prefix}%`),
+                // Old digests hashed the original UUID spelling. Compare the
+                // complete set of owner-scoped clash refs, ignoring the move.
+                and(
+                  sql`${workspaceChatMessages.idempotencyKey} ~ '^calendar-conflict:[a-f0-9]{64}$'`,
+                  sql`lower(${workspaceChatMessages.recordRefs}::text)::jsonb @> ${JSON.stringify(input.clash)}::jsonb`,
+                  sql`jsonb_array_length(${workspaceChatMessages.recordRefs}) = ${input.clash.length}::int +
+                    case when ${workspaceChatMessages.recordRefs} @> '[{"kind":"schedule_proposal"}]'::jsonb then 1 else 0 end`,
+                ),
+              ),
             ),
           )
-          .orderBy(desc(workspaceChatMessages.idempotencyKey))
+          .orderBy(
+            desc(sql`case when ${workspaceChatMessages.idempotencyKey} like ${`${prefix}%`}
+              then ${workspaceChatMessages.idempotencyKey} else '' end`),
+            desc(workspaceChatMessages.createdAt),
+          )
           .limit(1);
+        const legacy = asked && !asked.key?.startsWith(prefix);
         // The sequence orders channel posts independently of host start time and retries.
-        const sequence = Number(asked?.key?.slice(prefix.length).split(":")[0] ?? "0") + 1;
+        const sequence = legacy
+          ? 1
+          : Number(asked?.key?.slice(prefix.length).split(":")[0] ?? "0") + 1;
         const clashKey = `${prefix}${String(sequence).padStart(12, "0")}:${snapshot.key}`;
         if (asked) {
-          const previousId = asked.recordRefs.find((ref) => ref.kind === "schedule_proposal")?.id;
+          const previousId = asked.recordRefs
+            .find((ref) => ref.kind === "schedule_proposal")
+            ?.id.toLowerCase();
+          if (legacy && (previousId === input.id || !snapshot.changedSince(asked.createdAt))) {
+            // An old move lacks binding evidence. A retry can acknowledge its
+            // message but cannot restore that decision or reuse its ID.
+            await hosts.bind(tx, principal, input.host);
+            return { outcome: "already_asked", messageId: asked.id, proposalId: null };
+          }
           const [prior] = previousId
             ? await tx
                 .select()
@@ -401,7 +433,8 @@ export function createCalendarAgentService({
             : asked.key?.endsWith(snapshot.key);
           if (
             (sameClash && (!proposal || !prior || prior.status === "declined")) ||
-            (prior?.status === "pending" &&
+            (stored?.repair &&
+              prior?.status === "pending" &&
               !(await fixedRepairReason(tx, userId, prior.sourceId)) &&
               (await repairCurrent(tx, userId, prior.proposal, hosts.now())))
           ) {

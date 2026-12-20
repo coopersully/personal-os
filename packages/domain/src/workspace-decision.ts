@@ -63,6 +63,8 @@ export type ScheduleProposalInput = z.infer<typeof scheduleProposalSchema>;
 export type ScheduleProposal = ScheduleProposalInput & {
   /** Absent in legacy proposal JSON. Required on versioned writes, independent of the source. */
   decisionRevision?: string;
+  /** Receipt for the answered revision restored by Undo, independent of slot eligibility. */
+  undoOfRevision?: string;
   title: string;
   previousAt: string | null;
   endsAt: string | null;

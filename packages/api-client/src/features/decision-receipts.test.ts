@@ -35,6 +35,28 @@ it("checks the authoritative schedule receipt after a lost or contradictory answ
   api.getScheduleProposal.mockRejectedValueOnce(Error("Offline"));
   expect(await applyScheduleDecision(api, card, "decline")).toBe("unconfirmed");
 });
+it("requires the exact Undo receipt when a reopened choice is no longer eligible", async () => {
+  const card = { workspace: "calendar" as const, id: "event", revision: "1" };
+  const api = {
+    undoScheduleProposal: vi.fn().mockRejectedValue(Error("Lost response")),
+    getScheduleProposal: vi.fn(),
+  };
+  for (const [decisionRevision, undoOfRevision, expected] of [
+    ["3", undefined, "changed"],
+    ["3", "1", "changed"],
+    ["5", "2", "changed"],
+    ["3", "2", "undone"],
+  ] as const) {
+    api.getScheduleProposal.mockResolvedValueOnce({
+      ...card,
+      decisionRevision,
+      undoOfRevision,
+      status: "stale",
+    });
+    expect(await undoScheduleDecision(api, card)).toBe(expected);
+  }
+});
+
 it("never retries a phone answer or Undo against the latest decision revision", async () => {
   const phone = { id: "schedule", workspace: "tasks" as const, revision: "1" };
   const api = {

@@ -183,7 +183,12 @@ export async function undoScheduleDecision(
     const fresh = await api.getScheduleProposal(card.workspace, card.id);
     if (!sameScheduleChoice(card, fresh)) return "changed";
     if (fresh.decisionRevision !== undefined || !versions.legacy) {
-      if (fresh.decisionRevision === reopened && fresh.status === "pending") return "undone";
+      if (
+        fresh.decisionRevision === reopened &&
+        (fresh.status === "pending" ||
+          (fresh.status === "stale" && fresh.undoOfRevision === versions.answered))
+      )
+        return "undone";
       if (fresh.decisionRevision !== versions.answered || fresh.status === "pending")
         return "changed";
     } else if (fresh.status === "pending") return "undone";

@@ -1062,6 +1062,125 @@ describe.sequential("workspace decision routes", () => {
     expect((await calendar.getEvent(row.sourceId, owner)).startsAt).toBe(moved.startsAt);
   });
 
+  it("confirms an expired slot's exact Undo after response loss without showing it again", async () => {
+    const { path, input, task } = await privateProjectChoice();
+    clock = new Date(Date.parse(input.scheduledAt) - 5_000);
+    expect((await post(`${path}/answer`, { choice: "accept", expectedRevision: "1" })).status).toBe(
+      200,
+    );
+    expect((await tasks.get(task.id, owner)).scheduledAt).toBe(input.scheduledAt);
+    clock = new Date(clock.getTime() + 6_000);
+    const requests: string[] = [];
+    const client = createApiClient({
+      baseUrl: "https://local.test",
+      fetch: async (endpoint, init) => {
+        const request = new Request(endpoint, init);
+        requests.push(request.method);
+        const response = await app.request(request);
+        if (request.method === "POST") throw Error("Lost Undo response");
+        return response;
+      },
+    });
+    const outcome = await undoScheduleDecision(client, {
+      workspace: "tasks",
+      id: input.id,
+      revision: "1",
+    });
+    expect(requests).toEqual(["POST", "GET"]);
+    expect((await tasks.get(task.id, owner)).scheduledAt).toBe(task.scheduledAt);
+    expect(await listed("tasks")).not.toContain(input.id);
+    expect(await client.getScheduleProposal("tasks", input.id)).toMatchObject({
+      status: "stale",
+      decisionRevision: "3",
+      undoOfRevision: "2",
+    });
+    expect(outcome).toBe("undone");
+    await database.db
+      .update(workspaceScheduleProposals)
+      .set({ status: "stale", answeredAt: clock })
+      .where(eq(workspaceScheduleProposals.id, input.id));
+    expect(await client.getScheduleProposal("tasks", input.id)).not.toHaveProperty(
+      "undoOfRevision",
+    );
+  });
+
+  it.each(["edit", "cancel", "clash"] as const)(
+    "rechecks Calendar decline after the proposal lock wait (%s)",
+    async (change) => {
+      const { db } = database;
+      const [local] = await db
+        .select()
+        .from(calendars)
+        .where(
+          and(
+            eq(calendars.userId, owner),
+            eq(calendars.provider, "local"),
+            eq(calendars.isWritable, true),
+          ),
+        );
+      if (!local) throw Error("Missing local calendar");
+      const event = {
+        userId: owner,
+        calendarId: local.id,
+        provider: "local" as const,
+        title: "Draft",
+        timezone: "UTC",
+        startsAt: new Date("2026-12-05T14:00:00Z"),
+        endsAt: new Date("2026-12-05T15:00:00Z"),
+        updatedAt: initialClock,
+      };
+      const [source, clash] = await db
+        .insert(calendarEvents)
+        .values([event, { ...event, title: "Clash" }])
+        .returning();
+      if (!source || !clash) throw Error("Missing event");
+      const root = "/v1/decisions/schedule/calendar";
+      const id = crypto.randomUUID();
+      const input = {
+        id,
+        workspace: "calendar",
+        sourceId: source.id,
+        expectedSourceRevision: source.updatedAt.toISOString(),
+        scheduledAt: "2026-12-05T16:00:00Z",
+        reason: "Avoid clash.",
+      };
+      expect((await post(root, input)).status).toBe(200);
+      const scope = eq(workspaceScheduleProposals.id, id);
+      const saved = () => db.select().from(workspaceScheduleProposals).where(scope);
+      const before = await saved();
+      const { result } = await db.transaction(async (tx) => {
+        await tx.select().from(workspaceScheduleProposals).where(scope).for("update");
+        const result = post(`${root}/${id}/answer`, { choice: "decline", expectedRevision: "1" });
+        await vi.waitFor(
+          async () => {
+            await tx.execute(sql`select pg_stat_clear_snapshot()`);
+            const waiting = await tx.execute(sql`select 1 from pg_stat_activity
+            where pg_backend_pid() = any(pg_blocking_pids(pid))
+            and query ilike '%workspace_schedule_proposals%'`);
+            expect(waiting.rows).toHaveLength(1);
+          },
+          { timeout: 5000 },
+        );
+        await tx.execute(sql`set local lock_timeout = '1s'`);
+        await tx
+          .update(calendarEvents)
+          .set(
+            change === "edit"
+              ? {
+                  updatedAt: new Date(initialClock.getTime() + 1000),
+                  title: "Changed",
+                }
+              : { status: "cancelled" },
+          )
+          .where(eq(calendarEvents.id, change === "clash" ? clash.id : source.id));
+        return { result };
+      });
+      expect((await result).status).toBe(409);
+      expect(await saved()).toEqual(before);
+      expect(await listed("calendar")).not.toContain(id);
+    },
+  );
+
   async function waitPastWindow(id: string, start: () => ReturnType<typeof post>) {
     const { result } = await database.db.transaction(async (tx) => {
       await tx

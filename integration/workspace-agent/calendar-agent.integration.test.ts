@@ -1165,6 +1165,79 @@ describe("Calendar agent", () => {
     return { agent, host, human, draft, ask, report, pending, defer, stale };
   }
 
+  it.each(["question", "move"] as const)(
+    "preserves a legacy Calendar conflict %s across mixed-case retries",
+    async (kind) => {
+      const { agent, human, draft, report, pending, stale } = await repairJourney(
+        `calendar-legacy-${kind}`,
+        kind === "move" ? "2026-10-26" : "2026-10-25",
+      );
+      const fixed = await human.createEvent({
+        title: "Fixed",
+        calendarId: draft.calendarId,
+        timezone: "UTC",
+        visibility: "private",
+        startsAt: draft.startsAt,
+        endsAt: draft.endsAt,
+      });
+      const original = report(fixed.id);
+      const input = kind === "move" ? original : { ...original, move: undefined };
+      type Result = { messageId: string; proposalId: string | null; outcome: string };
+      const ask = (args: typeof input) => agent.call<Result>("surface_calendar_conflict", args);
+      const posted = await ask(input);
+      const mixed = input.clash.map(({ id }, index) => ({
+        kind: "calendar_event" as const,
+        id: index === 0 ? id.toUpperCase() : id,
+      }));
+      const digest = createHash("sha256")
+        .update(JSON.stringify(mixed.map((item) => `${item.kind}:${item.id}`).sort()))
+        .digest("hex");
+      const key = `calendar-conflict:${digest}`;
+      const refs = [
+        ...mixed,
+        ...(posted.proposalId
+          ? [{ kind: "schedule_proposal" as const, id: posted.proposalId.toUpperCase() }]
+          : []),
+      ];
+      await f.db
+        .update(workspaceChatMessages)
+        .set({ idempotencyKey: key, recordRefs: refs })
+        .where(eq(workspaceChatMessages.id, posted.messageId));
+      if (posted.proposalId) {
+        await f.db
+          .update(workspaceScheduleProposals)
+          .set({
+            proposal: sql`${workspaceScheduleProposals.proposal} - 'repair' - 'decisionRevision'`,
+          })
+          .where(eq(workspaceScheduleProposals.id, posted.proposalId));
+        await stale(posted.proposalId);
+      }
+      const before = await human.getCalendarChat();
+      const expected = { messageId: posted.messageId, proposalId: null, outcome: "already_asked" };
+      expect(await ask(input)).toEqual(expected);
+      expect(
+        await ask({ ...input, id: crypto.randomUUID(), clash: [...input.clash].reverse() }),
+      ).toEqual(expected);
+      expect(await human.getCalendarChat()).toEqual(before);
+      expect(await pending()).toEqual([]);
+      await f.db
+        .update(calendarEvents)
+        .set({ updatedAt: sql`clock_timestamp() + interval '1 second'` })
+        .where(eq(calendarEvents.id, fixed.id));
+      const next = report(fixed.id);
+      const replacement = await ask({
+        ...next,
+        id: next.id.toUpperCase(),
+        clash: mixed,
+        move: { ...next.move, eventId: draft.id.toUpperCase() },
+      });
+      expect(replacement).toMatchObject({ outcome: "asked", proposalId: next.id });
+      expect(await ask(next)).toEqual({ ...replacement, outcome: "already_asked" });
+      expect(await pending()).toMatchObject([{ id: next.id }]);
+      await human.answerScheduleProposal("calendar", next.id, "decline", "1");
+    },
+  );
+
   it("retires a disconnected or cancelled provider occurrence and offers one corrected repair", async () => {
     const { agent, human, draft, ask, report, pending, defer, stale } = await repairJourney(
       "calendar-occurrence",

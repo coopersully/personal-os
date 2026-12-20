@@ -63,6 +63,7 @@ const presented = (r: typeof proposals.$inferSelect): ScheduleProposal => {
   const {
     repair: _repair,
     acceptedSourceRevision: _acceptedSourceRevision,
+    undoOfRevision: _undoOfRevision,
     ...visible
   } = r.proposal as StoredProposal;
   visible.id = visible.id.toLowerCase();
@@ -160,7 +161,8 @@ const sourceCurrent = (w: "tasks" | "calendar") =>
         SELECT 1 FROM ${workspaceChatMessages} m
         WHERE m.user_id=${proposals}.user_id AND m.workspace='calendar'
           AND m.idempotency_key LIKE 'calendar-conflict:%'
-          AND m.record_refs @> jsonb_build_array(jsonb_build_object('kind','schedule_proposal','id',${proposals}.id))))
+          AND EXISTS (SELECT 1 FROM jsonb_array_elements(m.record_refs) ref
+            WHERE ref->>'kind' = 'schedule_proposal' AND lower(ref->>'id') = ${proposals}.id::text)))
       AND c.deleted_at IS NULL AND e.deleted_at IS NULL AND e.provider='local' AND c.provider='local' AND c.is_writable
       AND e.raw->'nohmiTaskHold' IS NULL
       AND NOT EXISTS (SELECT 1 FROM ${calendarAgentEvents} a
@@ -287,7 +289,7 @@ export function registerScheduleProposals(
       eq(proposals.workspace, workspace),
       eq(proposals.id, id),
       visibleChoice(workspace),
-      workspace === "tasks" && check === "current" ? sourceCurrent(workspace) : undefined,
+      check === "current" ? sourceCurrent(workspace) : undefined,
     );
   const readRecord = async (userId: string, w: "tasks" | "calendar", id: string) => {
     const [record] = await db
@@ -297,6 +299,8 @@ export function registerScheduleProposals(
     if (!record) throw new AppError("not_found", "Decision unavailable.");
     return {
       ...record.row,
+      undoOfRevision:
+        record.row.status === "pending" ? record.row.proposal.undoOfRevision : undefined,
       // A stale Task may have moved out of another planner's Project.
       ...(w === "tasks" && !record.sourceCurrent
         ? { proposal: { ...record.row.proposal, previousAt: null, timezone: "UTC" } }
@@ -309,7 +313,12 @@ export function registerScheduleProposals(
     };
   };
   const latest = async (userId: string, w: "tasks" | "calendar", id: string) => {
-    return presented(await readRecord(userId, w, id));
+    const record = await readRecord(userId, w, id);
+    const result = presented(record);
+    // A real inverse can commit after its slot elapsed. Keep the receipt
+    // separate from the stale presentation and out of the pending queue.
+    if (record.undoOfRevision) result.undoOfRevision = record.undoOfRevision;
+    return result;
   };
   const prepare = scheduleProposalPreparer({ db, calendar, tasks });
   app.use(root + "/*", async (c, next) => {
@@ -426,6 +435,36 @@ export function registerScheduleProposals(
         .where(pending)
         .for("update");
       if (!locked) throw new AppError("conflict", "This decision was already handled.");
+      if (w === "calendar" && choice === "decline") {
+        // The proposal lock may have waited past a cancellation or a changed clash.
+        // Never wait on a source while holding the proposal: editors lock in reverse.
+        try {
+          const [source] = await tx
+            .select({ id: calendarEvents.id })
+            .from(calendarEvents)
+            .innerJoin(calendars, eq(calendars.id, calendarEvents.calendarId))
+            .where(
+              and(
+                eq(calendarEvents.userId, principal.userId),
+                eq(calendars.userId, principal.userId),
+                eq(calendarEvents.id, row.sourceId),
+              ),
+            )
+            .for("share", { noWait: true });
+          if (!source || !(await repairCurrent(tx, principal.userId, stored, now())))
+            throw new AppError("conflict", "This decision changed.");
+        } catch (error) {
+          if (
+            error instanceof RepairSourceBusy ||
+            (error instanceof Error &&
+              error.cause instanceof Error &&
+              "code" in error.cause &&
+              error.cause.code === "55P03")
+          )
+            throw new AppError("conflict", "This decision changed.");
+          throw error;
+        }
+      }
       const result = await tx
         .update(proposals)
         .set({ status, answeredAt: now(), proposal })
@@ -527,6 +566,7 @@ export function registerScheduleProposals(
           answeredAt: null,
           proposal: {
             ...reopened,
+            undoOfRevision: generation(record.proposal),
             ...(expectedSourceRevision ? { expectedSourceRevision } : {}),
           },
         })

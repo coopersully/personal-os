@@ -92,14 +92,12 @@ it("rejects old schedule answers and Undo across authenticated sessions and acco
           decisionRevision: String(version),
         };
         expect.soft(await result.json()).toMatchObject({ id: proposal.id, ...expected });
-        expect
-          .soft(await state())
-          .toEqual({
-            ...expected,
-            taskRevision: version,
-            scheduledAt:
-              action === "answer" ? proposal.proposal.scheduledAt : proposal.proposal.previousAt,
-          });
+        expect.soft(await state()).toEqual({
+          ...expected,
+          taskRevision: version,
+          scheduledAt:
+            action === "answer" ? proposal.proposal.scheduledAt : proposal.proposal.previousAt,
+        });
       };
       await transition(phone, "answer", "1");
       const accepted = await state();

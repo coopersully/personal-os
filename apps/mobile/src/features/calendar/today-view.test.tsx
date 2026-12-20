@@ -35,6 +35,7 @@ const h = vi.hoisted(() => ({
     getEvent: vi.fn(),
     getWorkspaceSettings: vi.fn(),
     setCalendarSelected: vi.fn(),
+    applyCalendarSelection: vi.fn(),
     getCalendarToday: vi.fn(),
   },
 }));
@@ -598,6 +599,45 @@ it.each(["failed", "paused"])(
     expect(screen.queryByText(/Private appointment|12 Pine Street|Design review/)).toBeNull();
   },
 );
+
+it("recovers Next from an unconfirmed Apply without exposing the old answer or writing twice", async () => {
+  h.api.applyCalendarSelection.mockRejectedValueOnce(new Error("response lost"));
+  mount(<CalendarRoute />);
+  expect(await screen.findByText("Weekly 1:1")).toBeVisible();
+  expect(screen.getByText("5 hr free")).toBeVisible();
+  press("Choose calendars");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Show Work, work@example.test" }));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Apply calendar preview" })).not.toBeDisabled(),
+  );
+  h.api.listCalendars.mockRejectedValue(new Error("sources unavailable"));
+  h.api.getCalendarToday.mockClear();
+  press("Apply calendar preview");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t confirm calendar selection.", expect.anything()),
+  );
+  expect(screen.queryByText(/Couldn’t confirm/)).toBeNull();
+  press("Close");
+  expect(await screen.findByRole("button", { name: /Retry loading/ })).toBeVisible();
+  expect(screen.queryByText(/Weekly 1:1|Design review|Free ·|5 hr free/)).toBeNull();
+
+  // A failed read cannot authorize the old display or retry the selection mutation.
+  const reads = h.api.listCalendars.mock.calls.length;
+  press(/Retry loading/);
+  await waitFor(() => {
+    expect(h.api.listCalendars.mock.calls.length).toBeGreaterThan(reads);
+    expect(client.isFetching({ queryKey: ["settings", "owner-a", 1, "calendar-sources"] })).toBe(0);
+  });
+  expect(h.api.getCalendarToday).not.toHaveBeenCalled();
+  expect(screen.queryByText(/Weekly 1:1|Design review|Free ·|5 hr free/)).toBeNull();
+
+  h.api.listCalendars.mockResolvedValue([{ ...work, isSelected: false }, sam]);
+  h.api.getCalendarToday.mockResolvedValue(answer({ next: null, later: [] }));
+  press(/Retry loading/);
+  expect(await screen.findByText("No upcoming commitments on shown calendars.")).toBeVisible();
+  expect(screen.queryByText(/Weekly 1:1|Design review/)).toBeNull();
+  expect(h.api.applyCalendarSelection).toHaveBeenCalledTimes(1);
+});
 
 it("keeps cached windows hidden until the reconnect request returns new coverage", async () => {
   vi.useRealTimers();

@@ -30,11 +30,28 @@ describe.sequential("recurring catchup currency evidence", () => {
     await database?.close();
     await container?.stop();
   });
-  it.each(["CAD", null, "USD", "bound_CAD", "unbound_USD"])(
+  it.each([
+    "CAD",
+    null,
+    "USD",
+    "bound_CAD",
+    "unbound_USD",
+    "unbound_CAD_history",
+    "normalized_unknown",
+    "blocked_cancelled",
+  ])(
     "requires compatible currency for two-cycle %s catchup before changing a bill or clearing its alert",
     async (scenario) => {
       const currencyCode =
-        scenario === "bound_CAD" ? "CAD" : scenario === "unbound_USD" ? "USD" : scenario;
+        scenario === "bound_CAD" ||
+        scenario === "unbound_CAD_history" ||
+        scenario === "blocked_cancelled"
+          ? "CAD"
+          : scenario === "unbound_USD"
+            ? "USD"
+            : scenario === "normalized_unknown"
+              ? null
+              : scenario;
       const owner = required(
         (
           await database.db
@@ -81,12 +98,17 @@ describe.sequential("recurring catchup currency evidence", () => {
               userId: owner.id,
               accountId: account.id,
               merchantId: merchant.id,
-              merchant: "gym club membership",
+              merchant: scenario === "normalized_unknown" ? "gym club" : "gym club membership",
               displayName: "Gym Club",
               kind: "subscription",
               cadence: "monthly",
               source: "inferred",
-              sourceCurrencyCode: scenario === "unbound_USD" ? null : "USD",
+              sourceCurrencyCode:
+                scenario === "unbound_USD" ||
+                scenario === "unbound_CAD_history" ||
+                scenario === "blocked_cancelled"
+                  ? null
+                  : "USD",
               status: "active",
               expectedAmount: 5000,
               amountTolerance: 400,
@@ -97,6 +119,17 @@ describe.sequential("recurring catchup currency evidence", () => {
             .returning()
         )[0],
       );
+      const cancelled =
+        scenario === "blocked_cancelled"
+          ? required(
+              (
+                await database.db
+                  .insert(financeRecurringObligations)
+                  .values({ ...alias, id: randomUUID(), merchant: "gym club", status: "cancelled" })
+                  .returning()
+              )[0],
+            )
+          : null;
       await database.db.insert(financeTransactions).values(
         ["2026-03-05", "2026-04-05", "2026-05-05", "2026-06-05", "2026-07-05"].map(
           (transactionDate, index) => ({
@@ -107,7 +140,12 @@ describe.sequential("recurring catchup currency evidence", () => {
             direction: "expense" as const,
             providerDirection: "expense" as const,
             amount: 5000,
-            currencyCode: scenario !== "bound_CAD" && index < 3 ? "USD" : currencyCode,
+            currencyCode:
+              index < 3 && (scenario === "unbound_CAD_history" || scenario === "blocked_cancelled")
+                ? null
+                : scenario !== "bound_CAD" && index < 3
+                  ? "USD"
+                  : currencyCode,
             transactionDate,
             category: "Subscriptions",
             categorySource: "user" as const,
@@ -141,8 +179,9 @@ describe.sequential("recurring catchup currency evidence", () => {
           .select()
           .from(financeRecurringObligations)
           .where(eq(financeRecurringObligations.userId, owner.id));
-        expect(bills).toHaveLength(1);
-        const current = required(bills[0]);
+        expect(bills).toHaveLength(cancelled ? 2 : 1);
+        const current = required(bills.find((row) => row.id === alias.id));
+        if (cancelled) expect(bills.find((row) => row.id === cancelled.id)).toEqual(cancelled);
         const alert = required(
           (
             await database.db.select().from(financeAlerts).where(eq(financeAlerts.id, missing.id))
@@ -163,6 +202,38 @@ describe.sequential("recurring catchup currency evidence", () => {
           expect(alert).toMatchObject({ status: "open", resolvedAt: null });
         }
         prior = current;
+      }
+      if (scenario === "unbound_CAD_history" || scenario === "normalized_unknown") {
+        await database.db
+          .update(financeTransactions)
+          .set({ currencyCode: "USD" })
+          .where(eq(financeTransactions.userId, owner.id));
+        await finance.refreshCashflowForUser(owner.id, { type: "all_outstanding" });
+        const repaired = await database.db
+          .select()
+          .from(financeRecurringObligations)
+          .where(eq(financeRecurringObligations.userId, owner.id));
+        expect(repaired).toMatchObject([
+          {
+            id: alias.id,
+            revision: alias.revision + 1,
+            lastObservedDate: "2026-07-05",
+            nextExpectedDate: "2026-08-05",
+            status: "active",
+          },
+        ]);
+        expect(
+          (
+            await database.db.select().from(financeAlerts).where(eq(financeAlerts.id, missing.id))
+          )[0],
+        ).toMatchObject({ status: "resolved" });
+        await finance.refreshCashflowForUser(owner.id, { type: "all_outstanding" });
+        expect(
+          await database.db
+            .select()
+            .from(financeRecurringObligations)
+            .where(eq(financeRecurringObligations.userId, owner.id)),
+        ).toEqual(repaired);
       }
     },
   );

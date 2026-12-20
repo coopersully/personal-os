@@ -960,8 +960,8 @@ export function useEventWrites() {
           ? "Only part of this duration change reached your calendars. Open the event to review it."
           : "Only part of this move reached your calendars. Open the event to see what each calendar has.",
         conflict: resizing
-          ? "This event changed elsewhere, so its duration wasn’t changed. The latest is shown now."
-          : "This event changed elsewhere, so it wasn’t moved. The latest is shown now.",
+          ? "This event changed elsewhere, so its duration wasn’t changed."
+          : "This event changed elsewhere, so it wasn’t moved.",
       });
       return run(
         copy(

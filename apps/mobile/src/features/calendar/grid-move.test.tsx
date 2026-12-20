@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { ApiClientError } from "@personal-os/api-client";
 import type { CalendarEvent } from "@personal-os/domain";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render } from "@testing-library/react";
+import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useEventWrites } from "./data";
 
@@ -53,6 +53,7 @@ const planning = {
 } as unknown as CalendarEvent;
 const moved = { startsAt: "2026-11-18T15:00:00.000Z", endsAt: "2026-11-18T16:00:00.000Z" };
 
+let cache: QueryClient;
 let writes: ReturnType<typeof useEventWrites>;
 function Probe() {
   writes = useEventWrites();
@@ -63,8 +64,9 @@ beforeEach(() => {
     mock.mockReset();
   h.loading.mockReset().mockReturnValue("toast-1");
   h.api.listEvents.mockResolvedValue([]);
+  cache = new QueryClient();
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={cache}>
       <Probe />
     </QueryClientProvider>,
   );
@@ -110,21 +112,63 @@ it("moves on the dragged revision and moves back from the toast's Undo", async (
   expect(h.success).toHaveBeenLastCalledWith("Event moved back", { id: "toast-2" });
 });
 
-it("reports a move refused by a newer change without overwriting it or offering Undo", async () => {
-  h.api.updateEvent.mockRejectedValueOnce(
-    new ApiClientError({ code: "conflict", message: "changed", status: 409 }),
-  );
-  let result: Awaited<ReturnType<typeof writes.move>> | undefined;
-  await act(async () => {
-    result = await writes.move(planning, moved);
-  });
-  expect(result).toEqual({ ok: false, reason: "conflict" });
-  expect(h.error).toHaveBeenCalledWith(
-    "This event changed elsewhere, so it wasn’t moved. The latest is shown now.",
-    { id: "toast-1" },
-  );
-  expect(h.success).not.toHaveBeenCalled();
-});
+it.each(["move", "resize", "undo move", "undo resize"])(
+  "reports a refused %s once even when the background read fails",
+  async (action) => {
+    const resizing = action.endsWith("resize");
+    const times = resizing
+      ? { startsAt: planning.startsAt, endsAt: "2026-11-17T16:15:00.000Z" }
+      : moved;
+    const undone = vi.fn();
+    let undo: (() => void) | undefined;
+    if (action.startsWith("undo")) {
+      h.api.updateEvent.mockResolvedValueOnce({
+        ...planning,
+        ...times,
+        updatedAt: "2026-11-17T12:00:00.000Z",
+      });
+      await act(async () => {
+        await writes.move(planning, times, undone);
+      });
+      undo = h.success.mock.calls[0]?.[1].action.onClick;
+      expect(undo).toBeTypeOf("function");
+      h.success.mockClear();
+      h.loading.mockClear().mockReturnValueOnce("toast-2");
+    }
+    const offline = new Error("Offline during refresh");
+    h.api.listEvents.mockRejectedValueOnce(offline);
+    const observer = new QueryObserver(cache, {
+      queryKey: ["calendar", "owner-a", 1, "events"],
+      initialData: [planning],
+      queryFn: () => h.api.listEvents(),
+      staleTime: Infinity,
+      retry: false,
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    try {
+      h.api.updateEvent.mockRejectedValueOnce(
+        new ApiClientError({ code: "conflict", message: "changed", status: 409 }),
+      );
+      await act(async () => {
+        if (undo) undo();
+        else expect(await writes.move(planning, times)).toEqual({ ok: false, reason: "conflict" });
+      });
+      await vi.waitFor(() => expect(observer.getCurrentResult().error).toBe(offline));
+      if (undo) expect(undone).toHaveBeenCalledWith({ ok: false, reason: "conflict" });
+      expect(h.api.listEvents).toHaveBeenCalledTimes(1);
+      expect(h.loading).toHaveBeenCalledTimes(1);
+      expect(h.error).toHaveBeenCalledTimes(1);
+      const message = resizing
+        ? "This event changed elsewhere, so its duration wasn’t changed."
+        : "This event changed elsewhere, so it wasn’t moved.";
+      expect(h.error).toHaveBeenCalledWith(message, { id: undo ? "toast-2" : "toast-1" });
+      expect(h.success).not.toHaveBeenCalled();
+      expect(screen.queryByText(message)).toBeNull();
+    } finally {
+      unsubscribe();
+    }
+  },
+);
 
 it("does not claim an unconfirmed move happened", async () => {
   h.api.updateEvent.mockRejectedValueOnce(new TypeError("Network request failed"));

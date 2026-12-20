@@ -255,6 +255,52 @@ describe.sequential("workspace decision routes", () => {
     return { root, path: `${root}/${key}`, project, task, input, context, member, share, sharing };
   }
 
+  it("binds mixed-case Task proposal UUIDs through retry, Later and answer without accepting mismatched pointers", async () => {
+    const { root, input } = await privateProjectChoice();
+    const lower = { ...input, id: crypto.randomUUID() };
+    const upper = { ...lower, id: lower.id.toUpperCase(), sourceId: lower.sourceId.toUpperCase() };
+    const path = `${root}/${upper.id}`;
+    const created = await post(root, upper);
+    expect(created.status).toBe(200);
+    expect(await created.json()).toMatchObject(lower);
+    const saved = () =>
+      database.db
+        .select()
+        .from(workspaceScheduleProposals)
+        .where(eq(workspaceScheduleProposals.id, lower.id));
+    const [row] = await saved();
+    if (!row) throw new Error("Missing Task choice");
+    expect(row.proposal).toMatchObject(lower);
+    const replace = (patch: { id: string; sourceId: string }) =>
+      database.db
+        .update(workspaceScheduleProposals)
+        .set({ proposal: { ...row.proposal, ...patch } })
+        .where(eq(workspaceScheduleProposals.id, lower.id));
+    const deferred = "/v1/decisions/deferred";
+    const { date } = (await (await app.request(deferred)).json()) as { date: string };
+    const later = () =>
+      post(deferred, { workspace: "tasks", id: upper.id, revision: "1", date }, "PUT");
+    for (const patch of [
+      { ...upper, id: crypto.randomUUID() },
+      { ...upper, sourceId: crypto.randomUUID() },
+    ]) {
+      await replace(patch);
+      expect((await app.request(path)).status).toBe(404);
+      expect(await listed("tasks")).not.toContain(lower.id);
+      expect((await later()).status).toBe(409);
+    }
+    // Older writes preserved the caller's original casing in the JSON snapshot.
+    await replace(upper);
+    expect((await post(root, lower)).status).toBe(200);
+    expect(await listed("tasks")).toContain(lower.id);
+    expect((await later()).status).toBe(200);
+    expect(await (await app.request(deferred)).json()).toMatchObject({
+      deferred: expect.arrayContaining([{ id: lower.id, workspace: "tasks", revision: "1" }]),
+    });
+    expect((await post(`${path}/answer`, { choice: "accept" })).status).toBe(200);
+    expect(await saved()).toMatchObject([{ id: lower.id, status: "accepted" }]);
+  });
+
   it("withdraws shared choices from Today, detail, replay, Later, publishing and settlement", async () => {
     const { root, path, project, task, input, context, member, share, sharing } =
       await privateProjectChoice();

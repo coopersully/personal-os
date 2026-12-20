@@ -35,6 +35,8 @@ const workspaces = z.enum(["calendar", "tasks"]);
 const choices = z.object({ choice: z.enum(["accept", "decline"]) });
 const presented = (r: typeof proposals.$inferSelect): ScheduleProposal => ({
   ...r.proposal,
+  id: r.proposal.id.toLowerCase(),
+  sourceId: r.proposal.sourceId.toLowerCase(),
   status: r.status,
 });
 // Until shared decisions can bind the assignee at both presentation and
@@ -44,9 +46,9 @@ const visibleChoice = (workspace: "tasks" | "calendar") =>
     ? sql<boolean>`EXISTS (
     SELECT 1 FROM ${reminders} r
     WHERE r.id = ${proposals}.source_id AND r.user_id = ${proposals}.user_id
-    AND r.id::text = ${proposals}.proposal->>'sourceId'
+    AND r.id::text = lower(${proposals}.proposal->>'sourceId')
     AND ${proposals}.proposal->>'workspace' = 'tasks'
-    AND ${proposals}.proposal->>'id' = ${proposals}.id::text
+    AND lower(${proposals}.proposal->>'id') = ${proposals}.id::text
     AND r.kind = 'task' AND r.deleted_at IS NULL
     AND COALESCE(r.assignee_user_id, r.user_id) = r.user_id
     AND NOT EXISTS (SELECT 1 FROM ${projectMembers} m
@@ -250,7 +252,9 @@ export function registerScheduleProposals(
     const p = c.get("principal");
     if (!p.scopes.has(`${w}:read`))
       throw new AppError("forbidden", "Workspace read access required.");
-    const input = await parseBody(c, scheduleProposalSchema);
+    // PostgreSQL canonicalizes UUID columns, while historical JSON preserves case.
+    const body = await parseBody(c, scheduleProposalSchema);
+    const input = { ...body, id: body.id.toLowerCase(), sourceId: body.sourceId.toLowerCase() };
     if (input.workspace !== w)
       throw new AppError("invalid_request", "Proposal workspace mismatch.");
     const [existing] = await db

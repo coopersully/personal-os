@@ -72,8 +72,10 @@ async function lockScheduleChoice(
   if (
     !locked ||
     locked.sourceId !== sourceId ||
-    locked.proposal.sourceId !== sourceId ||
-    locked.proposal.id !== id ||
+    typeof locked.proposal.sourceId !== "string" ||
+    locked.proposal.sourceId.toLowerCase() !== sourceId ||
+    typeof locked.proposal.id !== "string" ||
+    locked.proposal.id.toLowerCase() !== id ||
     locked.proposal.workspace !== workspace
   )
     throw new AppError("conflict", "The decision changed.");
@@ -117,7 +119,8 @@ export function registerDecisionDeferrals(app: Hono<AppEnv>, db: Database, now: 
   });
   app.put("/v1/decisions/deferred", requireHuman, async (c) => {
     const userId = c.get("principal").userId;
-    const input = await parseBody(c, deferWorkspaceDecisionSchema);
+    const body = await parseBody(c, deferWorkspaceDecisionSchema);
+    const input = { ...body, id: body.id.toLowerCase() };
     if (!c.get("principal").scopes.has(`${input.workspace}:read`))
       throw new AppError("forbidden", "Workspace read access required.");
     const date = await localDate(userId);

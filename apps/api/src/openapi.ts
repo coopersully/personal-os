@@ -172,17 +172,18 @@ export function createOpenApiDocument(apiBaseUrl: string) {
     },
   });
   const savedViewsRead = {
-    security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+    security,
     "x-required-scopes": ["mail:read"],
     responses: {
       200: {
-        description: "Private saved views for the signed-in owner",
+        description:
+          "Owner-scoped saved views and revision. Agents receive only views with all inboxes available.",
         headers: { "Cache-Control": { schema: { type: "string", const: "no-store" } } },
         content: {
           "application/json": { schema: z.toJSONSchema(savedMailViewsSchema, { io: "input" }) },
         },
       },
-      403: { description: "Requires an interactive owner with Mail access" },
+      403: { description: "Requires the listed Mail scopes" },
     },
   };
   const privateMailRead = (description: string, schema: Record<string, unknown>) => ({
@@ -2183,6 +2184,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: {
             ...savedViewsRead.responses,
             400: { description: "Invalid view or inbox selection" },
+            404: { description: "Saved view unavailable" },
             409: { description: "Saved views changed. Reload before editing." },
           },
         },

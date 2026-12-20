@@ -406,6 +406,12 @@ export const runtimeScenarios = [
     purpose: "Persisted draft CRUD and revision readback",
   },
   {
+    id: "mail-views",
+    file: "mail-views.integration.test.ts",
+    purpose:
+      "Scoped saved search CRUD, unavailable inboxes, actor audit and rollback under both bypass settings",
+  },
+  {
     id: "mail-send",
     file: "mail-send.integration.test.ts",
     purpose:

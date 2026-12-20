@@ -181,21 +181,26 @@ describe.sequential("managed Mail", () => {
       query: "from:private@example.test intent:receipt",
     };
     const change = { expectedRevision: 0, view };
-    expect(await managed.views(owner.userId)).toEqual({ revision: 0, views: [] });
-    await expect(managed.updateViews(other.userId, change)).rejects.toMatchObject({
+    expect(await managed.views(owner)).toEqual({ revision: 0, views: [] });
+    await expect(
+      managed.updateViews({ principal: other, requestId: randomUUID() }, change),
+    ).rejects.toMatchObject({
       code: "invalid_request",
     });
-    const saved = await managed.updateViews(owner.userId, change);
+    const saved = await managed.updateViews({ principal: owner, requestId: randomUUID() }, change);
     expect(saved).toEqual({ revision: 1, views: [view] });
     const profile = await managed.updateProfile(owner.userId, { interrupt: "daily" });
     expect(profile.setupComplete).toBe(false);
     expect(JSON.stringify(profile)).not.toContain("private@example.test");
     expect(JSON.stringify(await managed.state(owner.userId))).not.toContain("private@example.test");
-    expect(await managed.views(owner.userId)).toEqual(saved);
-    expect(await managed.views(other.userId)).toEqual({ revision: 0, views: [] });
+    expect(await managed.views(owner)).toEqual(saved);
+    expect(await managed.views(other)).toEqual({ revision: 0, views: [] });
     const concurrent = await Promise.allSettled(
       ["Invoices", "Bills"].map((name) =>
-        managed.updateViews(owner.userId, { expectedRevision: 1, view: { ...view, name } }),
+        managed.updateViews(
+          { principal: owner, requestId: randomUUID() },
+          { expectedRevision: 1, view: { ...view, name } },
+        ),
       ),
     );
     expect(concurrent.filter((r) => r.status === "fulfilled")).toHaveLength(1);
@@ -206,7 +211,10 @@ describe.sequential("managed Mail", () => {
       }),
     );
     await expect(
-      managed.updateViews(owner.userId, { expectedRevision: 2, removeId: view.id }),
+      managed.updateViews(
+        { principal: owner, requestId: randomUUID() },
+        { expectedRevision: 2, removeId: view.id },
+      ),
     ).resolves.toEqual({ revision: 3, views: [] });
     await managed.updateProfile(owner.userId, { interrupt: "when_it_cant_wait" });
   });

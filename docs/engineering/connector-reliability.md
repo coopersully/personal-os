@@ -222,6 +222,22 @@ Normal deployment continues through the existing controller.
    together. Run the [offline rehearsal](#offline-reader-rehearsal) and check that the
    candidate and pinned source agree on progress and evidence. Leave financial alerts off.
 
+**Release-owner hold only.** The preserved database inventory may wait until after
+merge only if the release owner confirms that all production writers are stopped
+and the controller is explicitly disabled. Before merge, record deployed image IDs,
+installed and proposed versions for every reader and writer above, both schemas and
+migration histories, and actual counts for every category in step 1 from populated
+isolated fixtures under both histories. Complete the offline tests and pin the
+compatible recovery source in step 2. Mark the deployed ledger and counts **unknown**
+until verified. Never infer zero from stopped services or fixture results.
+
+Before re-enabling the controller, deploying, recovering or allowing new writes,
+the release owner must obtain the actual redacted inventory of the preserved state,
+including the applied ledger and all step 1 counts, reconcile it with the reviewed
+versions and sign off on compatibility. This hold authorizes no operations or live
+service starts. All deployment and recovery controls still apply. Ordinary live
+deployments require the actual inventory before merge.
+
 **Normal deployment.** Before new checkpoint writes, the [controller transaction
 and maintenance procedure](../../deploy/mac-mini/continuous.md#transaction-maintenance-and-recovery)
 (lines 136–165) quiesces ingress and application writers, checks database connections

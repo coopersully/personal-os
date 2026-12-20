@@ -15,6 +15,7 @@ import { useMacCompose } from "../shell/mac-window";
 import { canRestoreMailView, inboxName } from "./account-identity";
 import {
   browserMailScope,
+  browserMailSearchScope,
   type MailFolder,
   type MailLocationChange,
   mailLocationWith,
@@ -70,7 +71,7 @@ function Workspace({ destination }: { destination: MailDestination }) {
   const t = useTheme();
   const navigate = useRendererNavigate();
   const { api, owner, epoch } = useMail();
-  const searchScope = JSON.stringify([[...destination.accounts].sort(), destination.mailbox]);
+  const searchScope = browserMailSearchScope(destination);
   const privateSearch = usePrivateMailSearch(owner, epoch, searchScope);
   const query = privateSearch.read(destination.q ?? "");
   const accounts = useMailAccounts();
@@ -285,7 +286,7 @@ function Workspace({ destination }: { destination: MailDestination }) {
   if (query === undefined)
     return (
       <View style={{ padding: spacing.page }}>
-        <Text style={{ color: t.ink }}>Search expired. Enter your search again.</Text>
+        <Text style={{ color: t.ink }}>Search expired. Clear it to search again.</Text>
         <button
           type="button"
           onClick={() => go({ q: null, thread: null, compose: null }, { replace: true })}

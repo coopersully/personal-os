@@ -408,7 +408,7 @@ export function MailThreadList({
         setLater(false);
         setSnoozing(null);
         if (snoozing === "selection") perform("snooze", until);
-        else triage.snooze(snoozing, until, () => setOpen(null));
+        else triage.snooze(snoozing, until, () => setOpen(null), later ? "replyLater" : "snooze");
       }}
     />
   );

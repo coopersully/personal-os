@@ -23,7 +23,9 @@ import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import InboxRoute from "../../app/(workspaces)/mail/index";
 import MailboxesRoute from "../../app/(workspaces)/mail/mailboxes";
+import { WorkspaceHeader } from "../../components/workspace-header";
 import { InboxReview } from "../decisions/inbox-review";
+import { BrowserMailWorkspace } from "./browser-workspace.web";
 import { forgetUnconfirmedSends } from "./drafts";
 import { InboxControls } from "./inbox-controls";
 import { InboxStatus } from "./inbox-status";
@@ -44,6 +46,7 @@ vi.mock("@tanstack/react-query", async () => {
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
 const h = vi.hoisted(() => ({
+  href: "/mail",
   owner: "owner" as string | undefined,
   /** The device's record of unsettled sends cannot be read. */
   marksFail: false,
@@ -143,7 +146,25 @@ vi.mock("expo-secure-store", () => ({
   setItemAsync: async () => {},
   deleteItemAsync: async () => {},
 }));
+// Vitest resolves the native default. Exercise the Expo web binding here.
+vi.mock("./header-search", () => import("./header-search.web"));
+vi.mock("expo-image", () => ({ Image: () => null }));
+vi.mock("expo-haptics", () => ({ selectionAsync: vi.fn() }));
+vi.mock("../../navigation/workspace-motion", () => ({
+  workspaceOrder: ["mail"],
+  useWorkspaceMotion: () => null,
+}));
+vi.mock("../../components/workspace-picker", () => ({ WorkspacePicker: () => null }));
+vi.mock("../search/data", () => ({ searchWorkspaces: ["mail"] }));
+vi.mock("../search/results", () => ({ WorkspaceSearchResults: () => null }));
+vi.mock("@personal-os/web/renderer", () => ({
+  useRendererLocation: () => new URL(h.href, "https://example.test"),
+  useRendererNavigate: () => (href: string, options?: { replace?: boolean }) =>
+    options?.replace ? h.replace(href) : h.push(href),
+}));
 vi.mock("expo-router", () => ({
+  usePathname: () => "/mail",
+  useUnstableGlobalHref: () => h.href,
   Stack: { Screen: () => null },
   router: { canGoBack: () => false, setParams: h.setParams, push: h.push, replace: h.replace },
   useLocalSearchParams: () => h.params,
@@ -164,6 +185,7 @@ vi.mock("../auth/context", () => ({
     session: {
       epoch: () => h.epoch,
       api: () => ({
+        getWorkspaceSettings: async () => ({ workspace: "mail", preferences: {} }),
         getSavedMailViews: h.views,
         changeMailView: h.saveView,
         listMailThreadSummaries: h.summaries,
@@ -428,6 +450,129 @@ const savedView = {
 };
 const clickButton = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 
+function renderMailBrowser() {
+  const shell = () =>
+    wrap(
+      <>
+        <WorkspaceHeader />
+        <BrowserMailWorkspace />
+      </>,
+    );
+  const view = render(shell());
+  return (href: string) => {
+    h.href = href;
+    view.rerender(shell());
+  };
+}
+
+it("binds the browser Mail header to scoped private results across typing, Back, expiry and account changes", async () => {
+  const account = sources[0]?.accountId ?? "";
+  h.href = `/mail?account=${account}&view=starred`;
+  h.accounts.mockResolvedValue({ accounts: sources });
+  h.summaries.mockImplementation(async ({ query }) =>
+    query ? [summary("one", { accountId: account, subject: "Scoped result", starred: true })] : [],
+  );
+  const visit = renderMailBrowser();
+  const input = () => screen.getByLabelText("Search mail");
+  await screen.findByRole("button", { name: "Search filters" });
+  const type = (value: string) => {
+    fireEvent.change(input(), { target: { value } });
+    expect(h.setParams).not.toHaveBeenCalled();
+    const href = h.replace.mock.calls.at(-1)?.[0];
+    expect(href).toMatch(/^\/mail\?/);
+    const url = new URL(href, "https://example.test");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      account,
+      view: "starred",
+      q: expect.stringMatching(/^~mail-search-/u),
+    });
+    visit(href);
+    expect(input()).toHaveValue(value);
+    return href;
+  };
+  const first = type("from:private");
+  const next = type("from:private filename:invoice.pdf");
+  expect(next).not.toBe(first);
+  expect(await screen.findByText("Scoped result")).toBeVisible();
+  await waitFor(() =>
+    expect(h.summaries).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        query: "from:private filename:invoice.pdf",
+        accountIds: [account],
+        starred: true,
+      }),
+    ),
+  );
+  expect(JSON.stringify(h.replace.mock.calls)).not.toMatch(/private|invoice|filename/);
+  visit(first);
+  expect(input()).toHaveValue("from:private");
+  await waitFor(() =>
+    expect(h.summaries).toHaveBeenLastCalledWith(
+      expect.objectContaining({ query: "from:private", accountIds: [account] }),
+    ),
+  );
+  const reads = h.summaries.mock.calls.length;
+  visit(next.replace(String(account), String(inboxIds[1])));
+  expect(input()).toHaveValue("");
+  expect(screen.getByText(/Search expired/)).toBeVisible();
+  expect(screen.queryByText("Scoped result")).toBeNull();
+  expect(h.summaries).toHaveBeenCalledTimes(reads);
+  visit(next);
+  expect(input()).toHaveValue("from:private filename:invoice.pdf");
+  const restored = h.summaries.mock.calls.length;
+  h.epoch++;
+  visit(next);
+  expect(input()).toHaveValue("");
+  expect(screen.getByText(/Search expired/)).toBeVisible();
+  expect(input()).toBeDisabled();
+  expect(h.summaries).toHaveBeenCalledTimes(restored);
+  clickButton("Clear search");
+  expect(h.replace).toHaveBeenLastCalledWith(`/mail?account=${account}&view=starred`);
+});
+
+it("keeps a saved browser Mail view pinned when editing in the header and returning from a thread", async () => {
+  h.href = "/mail";
+  h.accounts.mockResolvedValue({ accounts: sources });
+  const account = sources[0]?.accountId ?? "";
+  const thread = summary("f1000000-0000-4000-8000-0000000000e1", {
+    accountId: account,
+    mailboxIds: [],
+  });
+  h.views.mockResolvedValue({ revision: 1, views: [{ ...savedView, accountIds: [account] }] });
+  h.summaries.mockImplementation(async ({ query }) => (query ? [thread] : []));
+  h.getThread.mockResolvedValueOnce(thread);
+  const visit = renderMailBrowser();
+  fireEvent.click(await screen.findByRole("button", { name: "Search filters" }));
+  clickButton("Saved views");
+  fireEvent.click(await screen.findByRole("button", { name: "Open Invoices" }));
+  visit(h.push.mock.calls.at(-1)?.[0]);
+  const field = () => screen.getByLabelText("Search mail");
+  expect(field()).toHaveValue(savedView.query);
+  const query = "filename:private-invoice.pdf";
+  fireEvent.change(field(), { target: { value: query } });
+  const list = h.replace.mock.calls.at(-1)?.[0];
+  visit(list);
+  await waitFor(() =>
+    expect(h.summaries).toHaveBeenLastCalledWith(
+      expect.objectContaining({ query, accountIds: [account] }),
+    ),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: /^Maya Chen\. Board packet/ }));
+  const opened = h.push.mock.calls.at(-1)?.[0];
+  expect(opened).toContain(`thread=${thread.id}`);
+  expect(JSON.stringify([h.push.mock.calls, h.replace.mock.calls])).not.toMatch(
+    /private-invoice|billing|receipt/,
+  );
+  visit(opened);
+  await waitFor(() => expect(h.getThread).toHaveBeenCalledWith(thread.id));
+  expect(field()).toHaveValue(query);
+  visit(list);
+  expect(field()).toHaveValue(query);
+  expect(await screen.findByText("Board packet")).toBeVisible();
+  expect(h.summaries).toHaveBeenLastCalledWith(
+    expect.objectContaining({ query, accountIds: [account] }),
+  );
+});
 it("shows per-account capabilities without claiming unknown or stale provider access", async () => {
   h.accounts.mockResolvedValue({
     accounts: [sources[0], { ...sources[1], health: { state: "reconnect" } }],
@@ -3817,6 +3962,36 @@ it("opens Reply later from the row and leaves the ordinary snooze available", as
   expect(screen.getByRole("heading", { name: "Snooze" })).toBeVisible();
 });
 
+it("keeps Reply later feedback on Retry and clears it on an owner switch", async () => {
+  h.snooze.mockRejectedValueOnce(rejection(429)).mockResolvedValueOnce(undefined);
+  render(wrap(<InboxRoute />));
+  await screen.findByRole("button", unreadRow);
+  choose("Actions for Board packet", "Reply later");
+  const sheet = await screen.findByRole("dialog");
+  fireEvent.click(within(sheet).getByRole("button", { name: /Tomorrow morning/ }));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith(
+      "Couldn’t set reply reminder",
+      expect.objectContaining({
+        id: "toast-1",
+        action: expect.objectContaining({ label: "Retry" }),
+      }),
+    ),
+  );
+  expect(screen.queryByText(/reply reminder/i)).toBeNull();
+  await act(async () => undoOf(h.toast.error.mock.calls)?.onClick());
+  expect(h.snooze).toHaveBeenCalledTimes(2);
+  expect(h.toast.loading).toHaveBeenLastCalledWith("Setting reply reminder…");
+  expect(h.toast.success).toHaveBeenCalledWith(
+    "Reply reminder set",
+    expect.objectContaining({ duration: 10000 }),
+  );
+  h.epoch++;
+  undoOf(h.toast.success.mock.calls)?.onClick();
+  expect(h.unsnooze).not.toHaveBeenCalled();
+  expect(screen.queryByText(/reply reminder/i)).toBeNull();
+});
+
 it("uses Reply later only for the open browser thread and submits one hold after choosing a time", async () => {
   const open = vi.fn();
   const browser = {
@@ -3856,9 +4031,24 @@ it("uses Reply later only for the open browser thread and submits one hold after
   await act(async () => done());
   expect(h.snooze).toHaveBeenCalledTimes(1);
   expect(h.toast.success).toHaveBeenCalledWith(
-    expect.stringMatching(/^Snoozed/),
-    expect.objectContaining({ duration: 10000 }),
+    "Reply reminder set",
+    expect.objectContaining({
+      duration: 10000,
+      id: "toast-1",
+      description: snoozeTime(new Date(h.snooze.mock.calls[0][1]), new Date(), h.zone),
+    }),
   );
+  expect(h.toast.loading).toHaveBeenCalledExactlyOnceWith("Setting reply reminder…");
+  expect(screen.queryByText(/reply reminder/i)).toBeNull();
+  const undo = undoOf(h.toast.success.mock.calls);
+  await act(async () => {
+    undo?.onClick();
+    undo?.onClick();
+  });
+  expect(h.unsnooze).toHaveBeenCalledExactlyOnceWith("two");
+  expect(h.toast.loading).toHaveBeenLastCalledWith("Removing reply reminder…");
+  expect(h.toast.success).toHaveBeenLastCalledWith("Reply reminder removed", { id: "toast-1" });
+  expect(screen.queryByText(/reply reminder/i)).toBeNull();
 });
 
 it("moves the browser reader with j, k and Escape only while nothing else owns the keys", async () => {

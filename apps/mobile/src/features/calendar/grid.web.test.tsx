@@ -758,8 +758,12 @@ it("adds a named removable companion rail without changing home slots or events"
   const comparedSlots = screen
     .getAllByRole("button", { name: /^New event / })
     .map((node) => node.getAttribute("aria-label"));
-  expect(comparedSlots).toHaveLength(slots.length);
-  expect(comparedSlots.every((label, index) => label?.startsWith(`${slots[index]}. `))).toBe(true);
+  expect(comparedSlots).toHaveLength(slots.length * 2);
+  expect(
+    comparedSlots
+      .filter((_, index) => index % 2 === 0)
+      .every((label, index) => label?.startsWith(`${slots[index]}. `)),
+  ).toBe(true);
   expect(
     screen.getByRole("button", {
       name: /^New event Sunday, March 15 at 11 PM\. 2026-03-15 23:00 America\/New_York\. 2026-03-16 12:00 GMT\+9 Asia\/Tokyo$/,
@@ -785,7 +789,7 @@ it("adds a named removable companion rail without changing home slots or events"
 it.each([
   [
     "2026-03-08",
-    "2026-03-08 02:00 America/New_York. Skipped hour in home zone. No corresponding comparison instant.",
+    "2026-03-08 02:00 America/New_York. Skipped home time. No corresponding comparison instant.",
   ],
   [
     "2026-11-01",
@@ -809,4 +813,40 @@ it("keeps all-day ownership and timed event labels intact when comparing zones",
     screen.getAllByTestId("calendar-timeline-event").map((node) => node.getAttribute("aria-label")),
   ).toEqual(timedLabels);
   expect(h.move).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["2026-10-04", 2, 1],
+  ["2026-04-05", 1, 2],
+])("exposes each valid Lord Howe half-hour on %s", (date, hour, count) => {
+  h.timeZone = "Australia/Lord_Howe";
+  grid("Week", `view=week&date=${date}`);
+  fireEvent.click(screen.getByRole("button", { name: "Add comparison zone" }));
+  const half = screen.getByRole("button", {
+    name: new RegExp(
+      `^New event .* at ${hour}:30 AM\\. ${date} 0${hour}:30 Australia/Lord_Howe\\.`,
+    ),
+  });
+  expect(half.getAttribute("aria-label")).not.toContain("Skipped");
+  expect(half.getAttribute("aria-label")?.includes("Second occurrence")).toBe(count === 2);
+  fireEvent.click(half);
+  expect(h.push).toHaveBeenCalledWith({
+    pathname: "/calendar-event-edit",
+    params: { day: date, time: `0${hour}:30` },
+  });
+});
+
+it("preserves the scrolled home hour when comparison spacing changes", () => {
+  const view = grid("Week", "view=week&date=2026-11-17");
+  const scroller = view.container.querySelector<HTMLElement>("[data-workspace-scroll]");
+  if (!scroller) throw new Error("Missing timed scroller");
+  scroller.scrollTop = 600;
+  fireEvent.click(screen.getByRole("button", { name: "Add comparison zone" }));
+  expect(scroller.scrollTop).toBe(1200);
+  expect(
+    screen.getByRole("button", { name: /^New event Sunday, November 15 at 1:30 AM/ }).style.height,
+  ).toBe("48px");
+  scroller.scrollTop = 1440;
+  fireEvent.click(screen.getByRole("button", { name: "Remove comparison" }));
+  expect(scroller.scrollTop).toBe(720);
 });

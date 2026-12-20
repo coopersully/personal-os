@@ -6,6 +6,7 @@ import {
   type PointerEvent,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -101,6 +102,8 @@ export function WeekGrid({
     [days, timeZone, comparisonZone],
   );
   const comparisonWidth = comparisonZone ? 100 : 0;
+  // Two separately named half-hour targets retain a 48px hit area while comparison is shown.
+  const rowHeight = comparisonZone ? hourHeight * 2 : hourHeight;
   const openEvent = useContext(CalendarEventNavigation);
   const scroller = useRef<HTMLDivElement>(null);
   const columns = useRef<(HTMLElement | null)[]>([]);
@@ -135,12 +138,23 @@ export function WeekGrid({
   // Opens on the current time when this week has today and following is on, else at 8 AM. Only
   // when the week changes: the clock ticking never scrolls the page under the reader.
   const openingMinute = useRef(0);
+  const scrollDay = useRef<string | null>(null);
+  const scrollMinute = useRef<number | null>(null);
+  const changeComparison = (zone: string | null) => {
+    // Capture before shrinking the DOM, where the browser could clamp scrollTop.
+    if (!!zone !== !!comparisonZone && scroller.current)
+      scrollMinute.current = (scroller.current.scrollTop / rowHeight) * 60;
+    setComparisonZone(zone);
+  };
   openingMinute.current = todayIndex >= 0 && follow ? Math.max(0, nowMinute - 90) : 8 * 60;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const container = scroller.current;
     if (!container || !firstDay) return;
-    container.scrollTop = (openingMinute.current / 60) * hourHeight;
-  }, [firstDay]);
+    const minute = scrollDay.current !== firstDay ? openingMinute.current : scrollMinute.current;
+    if (minute !== null) container.scrollTop = (minute / 60) * rowHeight;
+    scrollDay.current = firstDay;
+    scrollMinute.current = null;
+  }, [firstDay, rowHeight]);
   const perDay = useMemo(
     () => days.map((day) => dayEvents(events, day, timeZone)),
     [days, events, timeZone],
@@ -158,7 +172,7 @@ export function WeekGrid({
     const top = column.getBoundingClientRect().top;
     return {
       dayIndex,
-      minute: calendarDropMinute(clientY - top - (grab / 60) * hourHeight, hourHeight),
+      minute: calendarDropMinute(clientY - top - (grab / 60) * rowHeight, rowHeight),
     };
   };
   const startDrag = (
@@ -170,7 +184,7 @@ export function WeekGrid({
     if (e.button !== 0 || !canMoveOnGrid(event, calendars.get(event.calendarId))) return;
     const column = e.currentTarget.parentElement;
     const top = column?.getBoundingClientRect().top ?? 0;
-    const pointerMinute = ((e.clientY - top) / hourHeight) * 60;
+    const pointerMinute = ((e.clientY - top) / rowHeight) * 60;
     e.currentTarget.setPointerCapture?.(e.pointerId);
     dragging.current = {
       event,
@@ -255,7 +269,7 @@ export function WeekGrid({
                 aria-label="Comparison rail zone"
                 value={comparisonZone}
                 style={{ minHeight: 44, maxWidth: "100%", font: "inherit" }}
-                onChange={(event) => setComparisonZone(event.target.value)}
+                onChange={(event) => changeComparison(event.target.value)}
               >
                 {comparisonZones.map((zone) => (
                   <option
@@ -268,7 +282,7 @@ export function WeekGrid({
             <button
               type="button"
               style={{ ...reset, minHeight: 44, color: t.tint, padding: "0 8px" }}
-              onClick={() => setComparisonZone(null)}
+              onClick={() => changeComparison(null)}
             >
               Remove comparison
             </button>
@@ -278,7 +292,7 @@ export function WeekGrid({
             type="button"
             style={{ ...reset, minHeight: 44, color: t.tint }}
             onClick={() =>
-              setComparisonZone(timeZone === "Europe/London" ? "America/New_York" : "Europe/London")
+              changeComparison(timeZone === "Europe/London" ? "America/New_York" : "Europe/London")
             }
           >
             Add comparison zone
@@ -388,14 +402,14 @@ export function WeekGrid({
               </ul>
             ))}
           </div>
-          <div aria-hidden="true" style={{ position: "relative", height: 24 * hourHeight }}>
+          <div aria-hidden="true" style={{ position: "relative", height: 24 * rowHeight }}>
             {hours.map((hour) =>
               hour === 0 ? null : (
                 <span
                   key={hour}
                   style={{
                     position: "absolute",
-                    top: hour * hourHeight - 7,
+                    top: hour * rowHeight - 7,
                     right: 8,
                     color: t.secondary,
                     fontSize: 11,
@@ -423,39 +437,41 @@ export function WeekGrid({
                       left: 0,
                       top: 0,
                       width: comparisonWidth,
-                      height: 24 * hourHeight,
+                      height: 24 * rowHeight,
                       borderLeft: `1px solid ${t.line}`,
                       color: t.secondary,
                     }}
                   >
-                    {comparisons[dayIndex]?.map((row) => (
-                      <div
-                        key={row.hour}
-                        role="note"
-                        aria-label={row.label}
-                        style={{
-                          position: "absolute",
-                          top: row.hour * hourHeight,
-                          left: 4,
-                          right: 4,
-                          fontSize: 10,
-                          lineHeight: "11px",
-                          overflowWrap: "anywhere",
-                        }}
-                      >
-                        {row.readings.length ? (
-                          row.readings.map((reading, index) => (
-                            <div key={`${reading.date}/${reading.clock}`}>
-                              <span>{reading.date}</span>
-                              <br />
-                              <span>{`${row.readings.length > 1 ? `${index + 1}: ` : ""}${reading.clock}`}</span>
-                            </div>
-                          ))
-                        ) : (
-                          <span>Skipped home hour</span>
-                        )}
-                      </div>
-                    ))}
+                    {comparisons[dayIndex]?.flatMap((row) =>
+                      row.halves.map((half) => (
+                        <div
+                          key={`${row.hour}/${half.minute}`}
+                          role="note"
+                          aria-label={half.label}
+                          title={half.label}
+                          style={{
+                            position: "absolute",
+                            top: (row.hour + half.minute / 60) * rowHeight,
+                            left: 4,
+                            right: 4,
+                            height: rowHeight / 2,
+                            fontSize: 9,
+                            lineHeight: "11px",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {half.readings.length ? (
+                            half.readings.map((reading, index) => (
+                              <div key={`${reading.date}/${reading.clock}`}>
+                                {`${String(half.minute).padStart(2, "0")}${half.readings.length > 1 ? (index === 0 ? "¹" : "²") : ""} ${reading.date.slice(5)} ${reading.clock.replace(/ GMT$/, "Z").replace(" GMT", "")}`}
+                              </div>
+                            ))
+                          ) : (
+                            <span>{`${String(half.minute).padStart(2, "0")}: skipped`}</span>
+                          )}
+                        </div>
+                      )),
+                    )}
                   </aside>
                 )}
                 <section
@@ -467,38 +483,44 @@ export function WeekGrid({
                   style={{
                     marginLeft: comparisonWidth,
                     position: "relative",
-                    height: 24 * hourHeight,
+                    height: 24 * rowHeight,
                     borderLeft: `1px solid ${t.line}`,
-                    backgroundImage: `repeating-linear-gradient(to bottom, transparent 0, transparent ${hourHeight - 1}px, ${t.line} ${hourHeight - 1}px, ${t.line} ${hourHeight}px)`,
+                    backgroundImage: `repeating-linear-gradient(to bottom, transparent 0, transparent ${rowHeight - 1}px, ${t.line} ${rowHeight - 1}px, ${t.line} ${rowHeight}px)`,
                   }}
                 >
-                  {hours.map((hour) => (
-                    <button
-                      key={hour}
-                      type="button"
-                      aria-label={`New event ${formatDay(day)} at ${formatHour(hour)}${comparisonZone ? `. ${comparisons[dayIndex]?.[hour]?.label ?? ""}` : ""}`}
-                      onClick={(e) => {
-                        const half = e.nativeEvent.offsetY >= hourHeight / 2 ? 30 : 0;
-                        create(day, hour * 60 + half);
-                      }}
-                      style={{
-                        ...reset,
-                        position: "absolute",
-                        left: 0,
-                        right: 0,
-                        top: hour * hourHeight,
-                        height: hourHeight,
-                        cursor: "cell",
-                      }}
-                    />
-                  ))}
+                  {hours.flatMap((hour) =>
+                    (comparisonZone ? [0, 30] : [0]).map((half) => (
+                      <button
+                        key={`${hour}/${half}`}
+                        type="button"
+                        aria-label={`New event ${formatDay(day)} at ${half ? formatClock(hour * 60 + half) : formatHour(hour)}${comparisonZone ? `. ${comparisons[dayIndex]?.[hour]?.halves[half ? 1 : 0]?.label ?? ""}` : ""}`}
+                        onClick={(e) =>
+                          create(
+                            day,
+                            hour * 60 +
+                              (comparisonZone
+                                ? half
+                                : e.nativeEvent.offsetY >= rowHeight / 2
+                                  ? 30
+                                  : 0),
+                          )
+                        }
+                        style={{
+                          ...reset,
+                          position: "absolute",
+                          left: 0,
+                          right: 0,
+                          top: (hour + half / 60) * rowHeight,
+                          height: comparisonZone ? rowHeight / 2 : rowHeight,
+                          cursor: "cell",
+                        }}
+                      />
+                    )),
+                  )}
                   {placed.map(
                     ({ event, startMinute, endMinute, column, columns: across, left, width }) => {
                       const color = eventColor(event, calendars);
-                      const height = Math.max(
-                        20,
-                        ((endMinute - startMinute) / 60) * hourHeight - 2,
-                      );
+                      const height = Math.max(20, ((endMinute - startMinute) / 60) * rowHeight - 2);
                       const time = eventTimeLabel(event, day, timeZone);
                       const movable = canMoveOnGrid(event, calendars.get(event.calendarId));
                       const lifted = preview?.event.id === event.id;
@@ -540,7 +562,7 @@ export function WeekGrid({
                             position: "absolute",
                             // A later lane is drawn over the one it overlaps.
                             zIndex: 1 + column,
-                            top: (startMinute / 60) * hourHeight,
+                            top: (startMinute / 60) * rowHeight,
                             left: left + 1,
                             width: Math.max(0, width - 3),
                             height,
@@ -588,7 +610,7 @@ export function WeekGrid({
                             ...reset,
                             position: "absolute",
                             zIndex: 3,
-                            top: (chip.startMinute / 60) * hourHeight,
+                            top: (chip.startMinute / 60) * rowHeight,
                             left: chip.left + 1,
                             width: Math.max(0, chip.width - 2),
                             height: 20,
@@ -614,7 +636,7 @@ export function WeekGrid({
                             style={{
                               position: "absolute",
                               zIndex: 5,
-                              top: (chip.startMinute / 60) * hourHeight + 22,
+                              top: (chip.startMinute / 60) * rowHeight + 22,
                               // Opens toward the middle of the week so it stays clear of the time axis.
                               ...(dayIndex < days.length / 2 ? { left: 0 } : { right: 0 }),
                               width: Math.max(columnWidth, 260),
@@ -653,13 +675,13 @@ export function WeekGrid({
                         zIndex: 2,
                         left: 2,
                         right: 2,
-                        top: (dropping.target.minute / 60) * hourHeight,
+                        top: (dropping.target.minute / 60) * rowHeight,
                         height: Math.max(
                           20,
                           ((new Date(dropping.event.endsAt).getTime() -
                             new Date(dropping.event.startsAt).getTime()) /
                             3_600_000) *
-                            hourHeight,
+                            rowHeight,
                         ),
                         borderRadius: 6,
                         border: `2px dashed ${t.tint}`,
@@ -676,7 +698,7 @@ export function WeekGrid({
                         zIndex: 2,
                         left: 0,
                         right: 0,
-                        top: (nowMinute / 60) * hourHeight,
+                        top: (nowMinute / 60) * rowHeight,
                         height: 2,
                         backgroundColor: t.tint,
                         pointerEvents: "none",

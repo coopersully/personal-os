@@ -12,6 +12,7 @@ import {
   View,
 } from "react-native";
 import { useAuth } from "../features/auth/context";
+import { useBrowserMailSearch } from "../features/mail/header-search";
 import { usePrivateMailSearch } from "../features/mail/private-search";
 import { searchWorkspaces } from "../features/search/data";
 import { WorkspaceSearchResults } from "../features/search/results";
@@ -70,7 +71,15 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
   const isSettings = path === "/settings" || path.startsWith("/settings/");
   // Mail lists resolve the same session-bound reference and search on the server.
   const isMail = !isSettings && current.id === "mail";
-  const privateSearch = usePrivateMailSearch(isMail ? auth.user?.id : undefined, session.epoch?.());
+  const browserMail = useBrowserMailSearch();
+  const epoch = session.epoch?.();
+  const privateSearch = usePrivateMailSearch(
+    isMail ? auth.user?.id : undefined,
+    epoch,
+    browserMail?.scope,
+  );
+  const mailRoute = browserMail?.route ?? mailSearch;
+  const mailText = isMail ? privateSearch.read(mailRoute) : "";
   const [open, setOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [hovered, setHovered] = useState<string | null>(null);
@@ -235,11 +244,12 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
             </Pressable>
           </View>
           <TextInput
+            editable={!isMail || !browserMail || mailText !== undefined}
             value={
               isFinanceAccounts
                 ? accountSearch
                 : isMail
-                  ? (privateSearch.read(mailSearch) ?? "")
+                  ? (mailText ?? "")
                   : current.id === "tasks"
                     ? taskSearch.search
                     : query
@@ -247,11 +257,16 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
             onChangeText={(value) => {
               close();
               if (isFinanceAccounts) router.setParams({ accountSearch: value });
-              else if (isMail)
-                router.setParams({
-                  mailSearch: privateSearch.save(value, privateSearch.accounts(mailSearch)),
-                });
-              else if (current.id === "tasks") taskSearch.setSearch(value);
+              else if (isMail) {
+                const save = () => privateSearch.save(value, privateSearch.accounts(mailRoute));
+                if (!browserMail) router.setParams({ mailSearch: save() });
+                else
+                  browserMail.change(() => {
+                    if (session.epoch?.() !== epoch || privateSearch.read(mailRoute) === undefined)
+                      return undefined;
+                    return save();
+                  });
+              } else if (current.id === "tasks") taskSearch.setSearch(value);
               else setQuery(value);
             }}
             onFocus={() => close()}

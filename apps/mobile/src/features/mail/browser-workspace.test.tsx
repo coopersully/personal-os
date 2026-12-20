@@ -246,7 +246,7 @@ describe("addresses", () => {
     );
     view.unmount();
     show(url.search);
-    expect(screen.getByText("Search expired. Enter your search again.")).toBeTruthy();
+    expect(screen.getByText("Search expired. Clear it to search again.")).toBeTruthy();
   });
 
   it("pins the saved Mail view to one inbox and refuses its stale route after removal", () => {
@@ -276,7 +276,7 @@ describe("addresses", () => {
     expect(h.navigate).toHaveBeenLastCalledWith("/mail", undefined);
     h.search = `${route.search.replace(work, home)}&thread=${thread}&compose=reply`;
     view.rerender(<BrowserMailWorkspace />);
-    expect(screen.getByText("Search expired. Enter your search again.")).toBeTruthy();
+    expect(screen.getByText("Search expired. Clear it to search again.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     expect(h.navigate).toHaveBeenLastCalledWith(`/mail?account=${home}`, { replace: true });
     h.search = route.search;
@@ -380,13 +380,31 @@ describe("addresses", () => {
   it("lists drafts for several accounts and composes from a floating action", () => {
     show(`?account=${work}&account=${home}&view=drafts`);
     expect(screen.getByText(`drafts for ${work},${home}`)).toBeInTheDocument();
-    // Both of two accounts is every inbox.
-    expect(screen.getByRole("group", { name: "all inboxes" })).toBeInTheDocument();
+    // An explicit pair stays pinned even when it covers every current inbox.
+    expect(screen.getByRole("group", { name: "2 inboxes" })).toBeInTheDocument();
+    for (const name of ["Home", "Work"])
+      expect(screen.getByRole("button", { name })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "All inboxes" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
     fireEvent.click(screen.getByRole("button", { name: "New message" }));
     expect(h.navigate).toHaveBeenLastCalledWith(
       `/mail?account=${work}&account=${home}&view=drafts&compose=new`,
       undefined,
     );
+    fireEvent.click(screen.getByRole("button", { name: "All inboxes" }));
+    expect(h.navigate).toHaveBeenLastCalledWith("/mail?view=drafts", undefined);
+    cleanup();
+    show("?view=drafts");
+    expect(screen.getByRole("group", { name: "all inboxes" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "All inboxes" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByText("drafts for every account")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "New message" }));
+    expect(h.navigate).toHaveBeenLastCalledWith("/mail?view=drafts&compose=new", undefined);
     cleanup();
     show(`?account=${work}&view=drafts&compose=new`);
     expect(screen.getByText("composer")).toBeInTheDocument();

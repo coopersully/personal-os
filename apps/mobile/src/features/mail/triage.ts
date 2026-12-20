@@ -25,6 +25,7 @@ export type BulkAction = "read" | "unread" | "archive" | "snooze" | "unsnooze";
 
 /** One conversation and the change asked of it. */
 type Step = { thread: MailThreadSummary; change: MailChange };
+type ReminderMode = "snooze" | "replyLater";
 
 const copy = {
   star: {
@@ -271,23 +272,47 @@ export function useMailTriage() {
     until ? ` until ${snoozeTime(new Date(until), new Date(), timeZone)}` : "";
 
   /** `undoable` is false for a change that is itself an Undo, which offers no further one. */
-  async function send(action: Action, step: Step, undoable = true) {
+  async function send(action: Action, step: Step, undoable = true, mode?: ReminderMode) {
     if (!owner || busy.current.has(step.thread.id)) return;
     const current = asked();
-    const id = actionToast(copy[action].loading).loading();
+    const reminder = mode === "replyLater";
+    const removing = action === "unsnooze";
+    const id = actionToast(
+      reminder
+        ? removing
+          ? "Removing reply reminder…"
+          : "Setting reply reminder…"
+        : copy[action].loading,
+    ).loading();
     const result = await write(action, step, current);
     if (result.state === "skipped" || !current()) return void dismissToast(id);
     if (result.state === "failed") {
       const limited =
         mailWriteRejected(result.error) && (result.error as ApiClientError).status === 429;
-      actionToast(failure(action, result.error)).error({
+      const title = !reminder
+        ? failure(action, result.error)
+        : !mailWriteRejected(result.error)
+          ? "Reply reminder unconfirmed"
+          : removing
+            ? "Couldn’t remove reply reminder"
+            : "Couldn’t set reply reminder";
+      actionToast(title).error({
         id,
+        ...(reminder
+          ? {
+              description: !mailWriteRejected(result.error)
+                ? "Check the conversation after Mail refreshes before trying again."
+                : (result.error as ApiClientError).status === 404
+                  ? "This conversation is no longer available."
+                  : "The reminder didn’t change. Review the conversation and try again.",
+            }
+          : {}),
         ...(limited
           ? {
               action: {
                 label: "Retry",
                 onClick: () => {
-                  if (current()) void send(action, step, undoable);
+                  if (current()) void send(action, step, undoable, mode);
                 },
               },
             }
@@ -301,18 +326,29 @@ export function useMailTriage() {
     const back = undo?.steps[0];
     let undone = false;
     actionToast(
-      action === "snooze" ? `Snoozed${snoozedUntil(step.change.snoozedUntil)}` : copy[action].done,
+      reminder
+        ? removing
+          ? "Reply reminder removed"
+          : "Reply reminder set"
+        : action === "snooze"
+          ? `Snoozed${snoozedUntil(step.change.snoozedUntil)}`
+          : copy[action].done,
     ).success(
       undo && back
         ? {
             id,
             duration: 10_000,
+            ...(reminder && step.change.snoozedUntil
+              ? {
+                  description: snoozeTime(new Date(step.change.snoozedUntil), new Date(), timeZone),
+                }
+              : {}),
             action: {
               label: "Undo",
               onClick: () => {
                 if (undone || !current()) return;
                 undone = true;
-                void send(undo.action, back, false);
+                void send(undo.action, back, false, mode);
               },
             },
           }
@@ -432,9 +468,14 @@ export function useMailTriage() {
     allows: (action: Exclude<BulkAction, "snooze">, thread: MailThreadSummary) =>
       !!step(action, thread),
     /** Snoozes one conversation until `until`; `onLeave` runs as it leaves the list. */
-    snooze(thread: MailThreadSummary, until: Date, onLeave?: () => void) {
+    snooze(
+      thread: MailThreadSummary,
+      until: Date,
+      onLeave?: () => void,
+      mode: ReminderMode = "snooze",
+    ) {
       onLeave?.();
-      void send("snooze", { thread, change: { snoozedUntil: until.toISOString() } });
+      void send("snooze", { thread, change: { snoozedUntil: until.toISOString() } }, true, mode);
     },
     /**
      * Applies an action to the selected conversations it would change. `settled` receives the

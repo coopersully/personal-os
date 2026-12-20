@@ -18,6 +18,10 @@ export type MailBrowserLocation = {
   canonical: boolean;
 };
 
+export function browserMailSearchScope(destination: MailDestination) {
+  return JSON.stringify([[...destination.accounts].sort(), destination.mailbox]);
+}
+
 export function readMailLocation(search: string): MailBrowserLocation | null {
   const params = new URLSearchParams(search);
   const parsed = parseMailDestination("/mail", params);

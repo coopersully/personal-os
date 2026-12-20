@@ -1,6 +1,6 @@
 import { calendarDropMinute, calendarSnapMinutes } from "@personal-os/client-features/calendar";
 import type { CalendarEvent, LocalDate } from "@personal-os/domain";
-import { localDateToIso, sameLocalDate } from "@personal-os/domain";
+import { localDateAt, localDateToIso, sameLocalDate } from "@personal-os/domain";
 import {
   type KeyboardEvent,
   type PointerEvent,
@@ -11,12 +11,15 @@ import {
   useRef,
   useState,
 } from "react";
+import { actionToast } from "../../components/action-toast";
 import { comparisonRail, comparisonZones } from "./comparison-rail";
 import {
   canMoveOnGrid,
+  canResizeOnGrid,
   gridDayLabel,
   localDaysBetween,
   placeTimelineEvents,
+  resizedEventTimes,
   shiftedEventTimes,
 } from "./grid-logic";
 import { type GridTheme, reset } from "./grid-style.web";
@@ -230,8 +233,28 @@ export function WeekGrid({
       ),
     );
   };
-  const keyMove = (event: CalendarEvent, e: KeyboardEvent) => {
+  const keyMove = (event: CalendarEvent, day: LocalDate, e: KeyboardEvent) => {
     if (!e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.shiftKey) {
+      if (!["ArrowUp", "ArrowDown"].includes(e.key)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const times = !sameLocalDate(day, localDateAt(new Date(event.startsAt), timeZone))
+        ? null
+        : resizedEventTimes(
+            event,
+            calendars.get(event.calendarId),
+            timeZone,
+            e.key === "ArrowDown" ? calendarSnapMinutes : -calendarSnapMinutes,
+          );
+      if (e.repeat) return;
+      if (times) move(event, times);
+      else
+        actionToast("Resize in the editor.").error(
+          "Use a writable, nonrepeating nohmi event with a duration from 15 minutes to 24 hours. Clock transitions need explicit review.",
+        );
+      return;
+    }
     const shift = {
       ArrowUp: [0, -calendarSnapMinutes],
       ArrowDown: [0, calendarSnapMinutes],
@@ -549,6 +572,9 @@ export function WeekGrid({
                       const height = Math.max(20, ((endMinute - startMinute) / 60) * rowHeight - 2);
                       const time = eventTimeLabel(event, day, timeZone);
                       const movable = canMoveOnGrid(event, calendars.get(event.calendarId));
+                      const resizable =
+                        canResizeOnGrid(event, calendars.get(event.calendarId)) &&
+                        sameLocalDate(day, localDateAt(new Date(event.startsAt), timeZone));
                       const lifted = preview?.event.id === event.id;
                       return (
                         <button
@@ -565,11 +591,13 @@ export function WeekGrid({
                             .join(", ")}
                           aria-keyshortcuts={
                             movable
-                              ? "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"
+                              ? `Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight${resizable ? " Alt+Shift+ArrowUp Alt+Shift+ArrowDown" : ""}`
                               : undefined
                           }
                           title={
-                            movable ? "Drag, or use Alt and the arrow keys, to move" : undefined
+                            movable
+                              ? `Drag, or use Alt and the arrow keys, to move.${resizable ? " Alt+Shift+Up/Down shortens/extends duration by 15 minutes. Repeats, connected calendars and clock transitions require the editor." : " Change duration in the editor."}`
+                              : undefined
                           }
                           onClick={() => {
                             if (suppressClick.current) {
@@ -578,7 +606,7 @@ export function WeekGrid({
                             }
                             openEvent(event);
                           }}
-                          onKeyDown={(e) => keyMove(event, e)}
+                          onKeyDown={(e) => keyMove(event, day, e)}
                           onPointerDown={(e) => startDrag(event, day, startMinute, e)}
                           onPointerMove={continueDrag}
                           onPointerUp={(e) => endDrag(e)}

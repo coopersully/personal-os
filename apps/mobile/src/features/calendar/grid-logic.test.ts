@@ -7,6 +7,7 @@ import {
   minLaneWidth,
   overflowChipWidth,
   placeTimelineEvents,
+  resizedEventTimes,
   shiftedEventTimes,
   withPendingMove,
 } from "./grid-logic";
@@ -122,4 +123,41 @@ it("moves an event from 11 PM Monday to 1 AM Tuesday from its real start, across
   });
   expect(localDaysBetween(d(2026, 11, 30), d(2026, 12, 2))).toBe(2);
   expect(localDaysBetween(d(2026, 11, 17), d(2026, 11, 16))).toBe(-1);
+});
+
+it("bounds duration resize and refuses clock-gap or repeated ends", () => {
+  const calendar = { isWritable: true } as import("@personal-os/domain").Calendar;
+  const base = {
+    id: "local",
+    blocks: [],
+    attendees: [],
+    sourceCalendarIds: ["local"],
+    provider: "local",
+    calendarId: "local",
+    status: "confirmed",
+    recurrence: [],
+    updatedAt: "2026-01-01T00:00:00Z",
+    allDay: false,
+    blockSourceEventId: null,
+    startsAt: "2026-03-08T06:00:00Z",
+    endsAt: "2026-03-08T06:45:00Z",
+  } as unknown as CalendarEvent;
+  expect(resizedEventTimes(base, calendar, "America/New_York", 15)).toBeNull();
+  expect(
+    resizedEventTimes(
+      { ...base, startsAt: "2026-11-01T04:00:00Z", endsAt: "2026-11-01T04:45:00Z" },
+      calendar,
+      "America/New_York",
+      15,
+    ),
+  ).toBeNull();
+  expect(resizedEventTimes({ ...base, provider: "google" }, calendar, "UTC", 15)).toBeNull();
+  expect(resizedEventTimes({ ...base, endsAt: base.startsAt }, calendar, "UTC", -15)).toBeNull();
+  expect(
+    resizedEventTimes({ ...base, endsAt: "2026-03-09T06:00:00Z" }, calendar, "UTC", 15),
+  ).toBeNull();
+  expect(resizedEventTimes(base, calendar, "Europe/London", 15)).toEqual({
+    startsAt: base.startsAt,
+    endsAt: "2026-03-08T07:00:00.000Z",
+  });
 });

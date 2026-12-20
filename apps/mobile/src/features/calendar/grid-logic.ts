@@ -1,7 +1,7 @@
 import { calendarMovedTimes } from "@personal-os/client-features/calendar";
 import type { Calendar, CalendarEvent, LocalDate } from "@personal-os/domain";
 import { addLocalDays, localDateAt } from "@personal-os/domain";
-import { canChangeEvent } from "./event-draft";
+import { canChangeEvent, wallTimeChoices } from "./event-draft";
 import { type DayEventLayout, dayEvents, localMinuteAt } from "./logic";
 
 /*
@@ -45,6 +45,73 @@ export function gridDayLabel(day: LocalDate) {
  */
 export function canMoveOnGrid(event: CalendarEvent, calendar: Calendar | undefined) {
   return !event.allDay && !event.recurrence.length && canChangeEvent(event, calendar);
+}
+
+/** No known outbound or mirrored effects; absent relationship metadata fails closed. */
+export function isStandaloneResizeEvent(event: CalendarEvent) {
+  return (
+    event.provider === "local" &&
+    !event.allDay &&
+    Array.isArray(event.recurrence) &&
+    event.recurrence.length === 0 &&
+    event.status !== "cancelled" &&
+    !!event.updatedAt &&
+    Array.isArray(event.blocks) &&
+    event.blocks.length === 0 &&
+    Array.isArray(event.attendees) &&
+    event.attendees.length === 0 &&
+    Array.isArray(event.sourceCalendarIds) &&
+    event.sourceCalendarIds.length === 1 &&
+    event.sourceCalendarIds[0] === event.calendarId &&
+    !event.blockSourceEventId
+  );
+}
+
+/** Bounded duration editing is local-only; connected/recurring instances stay in the editor. */
+export function canResizeOnGrid(event: CalendarEvent, calendar: Calendar | undefined) {
+  return (
+    canMoveOnGrid(event, calendar) &&
+    isStandaloneResizeEvent(event) &&
+    event.status !== "cancelled" &&
+    !!event.updatedAt
+  );
+}
+
+/** Change elapsed duration without moving the start or silently crossing a clock transition. */
+export function resizedEventTimes(
+  event: CalendarEvent,
+  calendar: Calendar | undefined,
+  zone: string,
+  delta: number,
+) {
+  if (!canResizeOnGrid(event, calendar) || ![-15, 15].includes(delta)) return null;
+  const start = Date.parse(event.startsAt),
+    oldEnd = Date.parse(event.endsAt),
+    end = oldEnd + delta * 60000;
+  if (
+    ![start, oldEnd, end].every(Number.isFinite) ||
+    end - start < 15 * 60000 ||
+    end - start > 24 * 3600000
+  )
+    return null;
+  const wall = (instant: number) => {
+    const date = localDateAt(new Date(instant), zone);
+    const minute = localMinuteAt(new Date(instant), zone);
+    return { date, minute, stamp: Date.UTC(date.year, date.month - 1, date.day) + minute * 60000 };
+  };
+  const before = wall(oldEnd),
+    after = wall(end);
+  const time = clockParam(after.minute);
+  if (
+    after.stamp - before.stamp !== delta * 60000 ||
+    wallTimeChoices(
+      `${after.date.year}-${String(after.date.month).padStart(2, "0")}-${String(after.date.day).padStart(2, "0")}`,
+      time,
+      zone,
+    ).length !== 1
+  )
+    return null;
+  return { startsAt: event.startsAt, endsAt: new Date(end).toISOString() };
 }
 
 /** Whole calendar days from one local date to another. */

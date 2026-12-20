@@ -32,6 +32,7 @@ const event = (id: string, change: Partial<CalendarEvent>) =>
     status: "confirmed",
     recurrence: [],
     attendees: [],
+    sourceCalendarIds: [work],
     blocks: [],
     blockSourceEventId: null,
     updatedAt: "2026-11-12T10:00:00.000Z",
@@ -42,6 +43,7 @@ const h = vi.hoisted(() => ({
   events: [] as unknown[],
   calendars: [] as unknown[] | undefined,
   pending: false,
+  resizeError: vi.fn(),
   move: vi.fn(),
   push: vi.fn(),
   refetch: vi.fn(),
@@ -52,6 +54,11 @@ const h = vi.hoisted(() => ({
   ready: true,
 }));
 
+vi.mock("../../components/action-toast", () => ({
+  actionToast: (title: string) => ({
+    error: (description: string) => h.resizeError(title, description),
+  }),
+}));
 vi.mock("expo-router", () => ({ router: { push: h.push } }));
 vi.mock("../../theme", () => ({
   useTheme: () => ({
@@ -849,4 +856,57 @@ it("preserves the scrolled home hour when comparison spacing changes", () => {
   scroller.scrollTop = 1440;
   fireEvent.click(screen.getByRole("button", { name: "Remove comparison" }));
   expect(scroller.scrollTop).toBe(720);
+});
+
+it("resizes only with explicit duration keys and preserves focus with comparison enabled", async () => {
+  grid("Week", "view=week&date=2026-11-17");
+  fireEvent.click(screen.getByRole("button", { name: "Add comparison zone" }));
+  const event = screen.getByLabelText(/^Planning,/);
+  event.focus();
+  await act(async () =>
+    fireEvent.keyDown(event, { key: "ArrowDown", altKey: true, shiftKey: true }),
+  );
+  expect(h.move).toHaveBeenCalledWith(
+    expect.objectContaining({ id: meeting }),
+    { startsAt: "2026-11-17T15:00:00.000Z", endsAt: "2026-11-17T16:15:00.000Z" },
+    expect.any(Function),
+  );
+  expect(document.activeElement).toBe(event);
+  const count = h.move.mock.calls.length;
+  fireEvent.keyDown(event, { key: "ArrowRight", altKey: true, shiftKey: true });
+  fireEvent.keyDown(event, { key: "ArrowUp", shiftKey: true });
+  fireEvent.keyDown(event, { key: "ArrowDown", altKey: true, shiftKey: true, repeat: true });
+  expect(h.move).toHaveBeenCalledTimes(count);
+  expect(event.getAttribute("aria-keyshortcuts")).toContain("Alt+Shift+ArrowDown");
+});
+it("refuses duration keys on recurring and read-only events with Sonner only", () => {
+  grid("Week", "view=week&date=2026-11-17");
+  for (const name of [/^Standup,/, /^Shared review,/])
+    fireEvent.keyDown(screen.getByLabelText(name), {
+      key: "ArrowDown",
+      altKey: true,
+      shiftKey: true,
+    });
+  expect(h.move).not.toHaveBeenCalled();
+  expect(h.resizeError).toHaveBeenCalledWith("Resize in the editor.", expect.any(String));
+  expect(screen.queryByText("Resize in the editor.")).toBeNull();
+});
+
+it("keeps continuation-day focus by requiring duration changes from the start-day segment", () => {
+  h.events = [
+    event(meeting, {
+      title: "Midnight",
+      startsAt: "2026-11-18T05:45:00.000Z",
+      endsAt: "2026-11-18T06:15:00.000Z",
+    }),
+  ];
+  grid("Week", "view=week&date=2026-11-17");
+  const continuation = within(
+    screen.getByRole("region", { name: "Wednesday, November 18 timeline" }),
+  ).getByLabelText(/^Midnight,/);
+  continuation.focus();
+  fireEvent.keyDown(continuation, { key: "ArrowUp", altKey: true, shiftKey: true });
+  expect(h.move).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(continuation);
+  expect(continuation.getAttribute("aria-keyshortcuts")).not.toContain("Alt+Shift");
 });

@@ -36,6 +36,7 @@ import {
   looksLikeOccurrence,
 } from "./event-blocks";
 import { canRestoreFaithfully, eventRevision } from "./event-draft";
+import { isStandaloneResizeEvent } from "./grid-logic";
 import { calendarRange, type WeekStart } from "./logic";
 
 export function useCalendarScope() {
@@ -560,12 +561,14 @@ export function useEventWrites() {
     settle: (value: T, captured: Scope) => string,
     {
       undo,
+      canUndo,
       retry,
       // Undo stays inside the session that made the change it reverses.
       captured = scope,
       action,
     }: {
       undo?: (value: T, captured: Scope) => Promise<unknown>;
+      canUndo?: (value: T) => boolean;
       /** Offered on the error toast after a plain refusal; never after a conflict, a missing
        * record or an unconfirmed result. */
       retry?: (captured: Scope) => Promise<unknown>;
@@ -593,17 +596,18 @@ export function useEventWrites() {
       let used = false;
       actionToast(copy.done).success({
         id,
-        ...(undo && {
-          duration: 10_000,
-          action: {
-            label: "Undo",
-            onClick: () => {
-              if (used) return;
-              used = true;
-              void whenIdle(() => undo(value, captured));
+        ...(undo &&
+          (!canUndo || canUndo(value)) && {
+            duration: 10_000,
+            action: {
+              label: "Undo",
+              onClick: () => {
+                if (used) return;
+                used = true;
+                void whenIdle(() => undo(value, captured));
+              },
             },
-          },
-        }),
+          }),
       });
       return { ok: true, value };
     } catch (error) {
@@ -943,25 +947,43 @@ export function useEventWrites() {
       times: Pick<CalendarEvent, "startsAt" | "endsAt">,
       onUndone?: (result: EventWriteResult<CalendarEvent>) => void,
     ) => {
+      const resizing = times.startsAt === event.startsAt && times.endsAt !== event.endsAt;
       const copy = (pending: string, done: string) => ({
         pending,
         done,
-        unconfirmed:
-          "Couldn’t confirm the event moved. Check your calendar before moving it again.",
+        unconfirmed: resizing
+          ? "Couldn’t confirm the duration changed. Check the event before resizing it again."
+          : "Couldn’t confirm the event moved. Check your calendar before moving it again.",
         landed: occurrenceNotice({ kind: "landed", error: null }),
-        partial:
-          "Only part of this move reached your calendars. Open the event to see what each calendar has.",
-        conflict: "This event changed elsewhere, so it wasn’t moved. The latest is shown now.",
+        partial: resizing
+          ? "Only part of this duration change reached your calendars. Open the event to review it."
+          : "Only part of this move reached your calendars. Open the event to see what each calendar has.",
+        conflict: resizing
+          ? "This event changed elsewhere, so its duration wasn’t changed. The latest is shown now."
+          : "This event changed elsewhere, so it wasn’t moved. The latest is shown now.",
       });
       return run(
-        copy("Moving event…", "Event moved"),
-        (api) => api.updateEvent(event.id, { ...times, ...eventRevision(event) }),
+        copy(
+          resizing ? "Changing duration…" : "Moving event…",
+          resizing ? "Duration changed" : "Event moved",
+        ),
+        (api) => {
+          if (resizing && !isStandaloneResizeEvent(event))
+            throw new NothingSent(
+              "Resize in the editor. Linked calendars and guests need explicit review.",
+            );
+          return api.updateEvent(event.id, { ...times, ...eventRevision(event) });
+        },
         keepAndReread,
         {
           action: "update",
+          ...(resizing && { canUndo: isStandaloneResizeEvent }),
           undo: async (moved, captured) => {
             const result = await run(
-              copy("Moving event back…", "Event moved back"),
+              copy(
+                resizing ? "Restoring duration…" : "Moving event back…",
+                resizing ? "Duration restored" : "Event moved back",
+              ),
               (api) =>
                 api.updateEvent(moved.id, {
                   startsAt: event.startsAt,

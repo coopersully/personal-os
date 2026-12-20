@@ -38,6 +38,8 @@ vi.mock("sonner-native", () => ({
 
 const planning = {
   id: "planning",
+  attendees: [],
+  sourceCalendarIds: ["work"],
   title: "Planning",
   startsAt: "2026-11-17T15:00:00.000Z",
   endsAt: "2026-11-17T16:00:00.000Z",
@@ -191,3 +193,73 @@ it("tells the caller how the move's Undo settled", async () => {
   });
   await vi.waitFor(() => expect(undone).toHaveBeenCalledWith({ ok: true, value: planning }));
 });
+
+it("confirms duration changes and faithful Undo using their own revisions", async () => {
+  const resized = { startsAt: planning.startsAt, endsAt: "2026-11-17T16:15:00.000Z" };
+  h.api.updateEvent.mockResolvedValueOnce({
+    ...planning,
+    ...resized,
+    updatedAt: "2026-11-17T12:00:00.000Z",
+  });
+  await act(async () => {
+    await writes.move(planning, resized);
+  });
+  expect(h.loading).toHaveBeenCalledWith("Changing duration…");
+  expect(h.api.updateEvent).toHaveBeenCalledWith(planning.id, {
+    ...resized,
+    expectedUpdatedAt: planning.updatedAt,
+    expectedBlockUpdatedAtById: {},
+  });
+  expect(h.success).toHaveBeenCalledWith(
+    "Duration changed",
+    expect.objectContaining({ action: expect.objectContaining({ label: "Undo" }) }),
+  );
+  h.api.updateEvent.mockResolvedValueOnce(planning);
+  await act(async () => {
+    h.success.mock.calls[0]?.[1].action.onClick();
+  });
+  expect(h.api.updateEvent).toHaveBeenLastCalledWith(planning.id, {
+    startsAt: planning.startsAt,
+    endsAt: planning.endsAt,
+    expectedUpdatedAt: "2026-11-17T12:00:00.000Z",
+    expectedBlockUpdatedAtById: {},
+  });
+  expect(h.success).toHaveBeenLastCalledWith("Duration restored", expect.anything());
+});
+
+it.each([
+  { blocks: [{ calendarId: "provider" }] },
+  { attendees: [{ email: "guest@example.test" }] },
+  { sourceCalendarIds: ["work", "other"] },
+  { blocks: undefined },
+])("refuses linked or unknown resize metadata without a write", async (change) => {
+  await act(async () => {
+    await writes.move({ ...planning, ...change } as CalendarEvent, {
+      startsAt: planning.startsAt,
+      endsAt: "2026-11-17T16:15:00.000Z",
+    });
+  });
+  expect(h.api.updateEvent).not.toHaveBeenCalled();
+  expect(h.success).not.toHaveBeenCalled();
+  expect(h.error).toHaveBeenCalledWith(
+    "Resize in the editor. Linked calendars and guests need explicit review.",
+    expect.anything(),
+  );
+});
+
+it.each([
+  { blocks: [{ calendarId: "new-mirror" }] },
+  { attendees: [{ email: "guest@example.test" }] },
+  { sourceCalendarIds: undefined },
+])(
+  "withholds duration Undo when confirmed result adds or omits relationship authority",
+  async (change) => {
+    const resized = { startsAt: planning.startsAt, endsAt: "2026-11-17T16:15:00.000Z" };
+    h.api.updateEvent.mockResolvedValue({ ...planning, ...resized, ...change });
+    await act(async () => {
+      await writes.move(planning, resized);
+    });
+    expect(h.success).toHaveBeenCalledWith("Duration changed", { id: "toast-1" });
+    expect(h.success.mock.calls[0]?.[1]).not.toHaveProperty("action");
+  },
+);

@@ -59,6 +59,14 @@
 
 [Routing and examples](../../product/workspace-stewardship.md#one-inbox-across-four-workspaces) · Integrate M8, C9, D6, P8 and F12.
 
+**Schedule revision contract.** The [shared types](../../../packages/domain/src/workspace-decision.ts)
+and [Today snapshots](../../../packages/domain/src/today-glance.ts) accept an optional
+decision revision. The [client](../../../packages/api-client/src/client.ts) forwards
+an explicit revision on answer or Undo and preserves legacy requests when it is absent.
+This contract alone cannot prevent a replay. Calendar must check the revision when it
+commits the change. After Tasks supplies current assignment and membership checks,
+pair the Calendar routes with Today’s deferrals and callers before enabling shared choices.
+
 - [ ] Advance the decision revision on every transition, including Undo. Require the expected revision for answers and deferrals. Accept on iPhone, undo on Mac and replay the offline answer. The reopened choice survives without a second move.
 - [ ] Route a reversible proposal, a missing fact, a repair and a direct task through Needs you. Only the proposal increments the decision count. At day 14 retire an unanswered Question with the visible assumption or “unknown”. Reopen on correction or material evidence. Verify expiry never approves, posts, sends or unblocks dependent work.
 - [ ] Classify each outcome as handled, waiting, needs a choice, requires an explicit workflow or belongs in a report. Bind one stable owner and choice ID to the evidence. A shared message can yield distinct outcomes, never duplicate cards for the same choice.

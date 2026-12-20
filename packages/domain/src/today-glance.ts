@@ -20,6 +20,7 @@
 import { z } from "zod";
 import { idSchema, isoDateTimeSchema } from "./common.js";
 import { addLocalDays, type LocalDate, localDateAt } from "./time.js";
+import { decisionRevisionSchema } from "./workspace-decision.js";
 
 export const TODAY_GLANCE_VERSION = 1;
 /** Most rows "needs you" shows, across all workspaces. */
@@ -77,6 +78,8 @@ export const todayGlanceItemSchema = z.object({
   path: z.string().startsWith("/"),
   /** What a glance surface may do without opening the app. */
   action: z.enum(["complete", "yes_no", "open"]),
+  /** Absent on legacy snapshots. Never infer the current revision from a cached row. */
+  decisionRevision: decisionRevisionSchema.optional(),
   /** An agent's one-line reason. Always null until an agent is connected. */
   reason: z.string().nullable(),
 });

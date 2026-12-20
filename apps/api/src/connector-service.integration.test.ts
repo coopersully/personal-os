@@ -35,10 +35,15 @@ import {
   oauthStates,
   users,
 } from "@personal-os/database";
-import { MAIL_RULE_EXECUTION_LIMIT_PER_RUN, type MailRuleAction } from "@personal-os/domain";
+import {
+  addCalendarEventFromMailSchema,
+  MAIL_RULE_EXECUTION_LIMIT_PER_RUN,
+  type MailRuleAction,
+} from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { createAssistantService } from "./assistant-service.js";
+import { requireCalendarMailSetup } from "./calendar-agent-mail.js";
 import { createCalendarService } from "./calendar-service.js";
 import { createConnectorService, MailProviderRejectedError } from "./connector-service.js";
 import { AppError } from "./errors.js";
@@ -1739,25 +1744,26 @@ describe.sequential("connector service", () => {
     },
   );
 
-  it("delivers one IMAP arrival after expunges move it into a historical page and sync restarts", async () => {
+  async function imapRepair(name: string, length: number, mailSyncToken: string | null) {
     let clock = timestamp;
-    const email = "expunge@icloud.com";
+    const email = `${name}@icloud.com`;
     const [account] = await database.db
       .insert(calendarAccounts)
       .values({
         userId,
         provider: "icloud",
-        providerAccountId: "expunge-arrival",
+        providerAccountId: name,
         email,
-        label: "Expunge replay",
+        label: name,
         calendarEnabled: false,
         mailEnabled: true,
         encryptedCredentials: encryptJson({ email, appSpecificPassword: "private" }, encryptionKey),
-        mailSyncToken: JSON.stringify({ version: 1, mailboxes: { INBOX: "100:27:26:0:1" } }),
+        mailSyncToken,
       })
       .returning();
     if (!account) throw new Error("Missing IMAP replay fixture");
-    const uids = Array.from({ length: 27 }, (_, i) => i + 1);
+    const uids = Array.from({ length }, (_, i) => i + 1);
+    const flags = new Map<number, Set<string>>();
     const ranges: string[] = [];
     const sync = async () => {
       const uidNext = (uids.at(-1) ?? 0) + 1;
@@ -1787,6 +1793,7 @@ describe.sequential("connector service", () => {
           for (const uid of uids.slice(Number(start) - 1, Number(end)))
             yield {
               uid,
+              flags: flags.get(uid),
               source: Buffer.from(
                 `From: sender@example.com\r\nSubject: Invoice ${uid}\r\n\r\nBody`,
               ),
@@ -1812,6 +1819,44 @@ describe.sequential("connector service", () => {
       )
         .map((row) => row.key)
         .sort();
+    return { account, flags, uids, ranges, sync, deliveries };
+  }
+
+  it("keeps IMAP flag changes during a live refresh with history pending", async () => {
+    const { account, flags, uids, ranges, sync, deliveries } = await imapRepair(
+      "refresh-flags",
+      26,
+      null,
+    );
+    const read = async () =>
+      database.db
+        .select({ unread: mailThreads.unread, starred: mailThreads.starred })
+        .from(mailThreads)
+        .where(
+          and(
+            eq(mailThreads.accountId, account.id),
+            eq(mailThreads.remoteThreadId, "INBOX:100:26"),
+          ),
+        );
+    await sync();
+    expect(await read()).toEqual([{ unread: true, starred: false }]);
+    const original = await deliveries();
+    flags.set(26, new Set(["\\Seen", "\\Flagged"]));
+    uids.push(27);
+    await sync();
+    await sync();
+    await sync();
+    expect(ranges).toEqual(["2:26", "3:27", "1:1"]);
+    expect(await deliveries()).toEqual([...original, "remote:INBOX:100:27"].sort());
+    expect(await read()).toEqual([{ unread: false, starred: true }]);
+  });
+
+  it("delivers one IMAP arrival after expunges move it into a historical page and sync restarts", async () => {
+    const { uids, ranges, sync, deliveries } = await imapRepair(
+      "expunge-arrival",
+      27,
+      JSON.stringify({ version: 1, mailboxes: { INBOX: "100:27:26:0:1" } }),
+    );
     await sync();
     expect(await deliveries()).toEqual(["remote:INBOX:100:27"]);
     uids.splice(0, 2);
@@ -10142,6 +10187,16 @@ describe.sequential("connector service", () => {
     await expect(failingService.startGoogleAuthorization(userId)).rejects.toBe(unexpected);
   });
   it("keeps Mail syncing when Calendar fails and reports capability-specific health", async () => {
+    const [person] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Calendar from Mail",
+        email: "scoped-mail@example.com",
+        passwordHash: "unused",
+      })
+      .returning();
+    if (!person) throw new Error("Missing owner");
+    const userId = person.id;
     const [account] = await database.db
       .insert(calendarAccounts)
       .values({
@@ -10182,6 +10237,93 @@ describe.sequential("connector service", () => {
       mail: { health: { state: "ready" }, lastSyncedAt: timestamp.toISOString() },
     });
     expect(JSON.stringify(listed)).not.toContain("private-provider-canary");
+    expect(stored?.syncStatus).toBe("error");
+    const capabilities = stored?.syncCapabilities;
+    if (!capabilities?.calendar || !capabilities.mail) throw new Error("Missing scoped health");
+    const [local] = await database.db
+      .insert(calendarAccounts)
+      .values({ userId, provider: "local", label: "Local" })
+      .returning();
+    if (!local) throw new Error("Missing local account");
+    const [destination] = await database.db
+      .insert(calendars)
+      .values({ userId, provider: "local", accountId: local.id, name: "Private", timezone: "UTC" })
+      .returning();
+    if (!destination) throw new Error("Missing local destination");
+    await database.db.insert(domainProfiles).values({
+      userId,
+      domain: "calendar",
+      objective: "Track bookings",
+      summary: "Private calendar",
+      instructions: [],
+      status: "active",
+      preferences: {
+        automaticEventCreation: true,
+        automaticEventEvidence: ["booking"],
+        defaultCalendarId: destination.id,
+        defaultTimezone: "UTC",
+        busyBlockPrivacy: "busy",
+        afterBufferMinutes: 0,
+        beforeBufferMinutes: 0,
+      },
+      sourceContexts: [
+        { sourceId: destination.id, sourceLabel: "Private", purpose: "Bookings", notes: null },
+      ],
+    });
+    const content = {
+      bodyText: "Dinner at 7pm UTC",
+      from: { address: "bookings@example.com", name: null },
+      receivedAt: timestamp,
+    };
+    const [thread] = await database.db
+      .insert(mailThreads)
+      .values({
+        ...content,
+        userId,
+        provider: "google",
+        accountId: account.id,
+        remoteThreadId: "dinner",
+        subject: "Dinner",
+        snippet: "Dinner",
+      })
+      .returning();
+    if (!thread) throw new Error("Missing thread");
+    const [message] = await database.db
+      .insert(mailMessages)
+      .values({ ...content, threadId: thread.id, remoteMessageId: "booked" })
+      .returning();
+    if (!message) throw new Error("Missing message");
+    const input = addCalendarEventFromMailSchema.parse({
+      host: { scheduleId: person.id, expectedVersion: 1 },
+      mailMessageId: message.id,
+      evidence: { kind: "booking", summary: content.bodyText },
+      event: {
+        calendarId: destination.id,
+        title: "Dinner",
+        startsAt: "2026-07-14T19:00:00Z",
+        endsAt: "2026-07-14T20:00:00Z",
+        timezone: "UTC",
+      },
+    });
+    const check = () =>
+      database.db.transaction((tx) => requireCalendarMailSetup(tx, userId, input));
+    const source = eq(calendarAccounts.id, account.id);
+    await expect(check()).resolves.toEqual({ id: message.id, threadId: thread.id });
+    await database.db
+      .update(calendarAccounts)
+      .set({
+        syncStatus: "idle",
+        syncCapabilities: { mail: capabilities.calendar, calendar: capabilities.mail },
+      })
+      .where(source);
+    await expect(check()).rejects.toMatchObject({ code: "not_found" });
+    await database.db
+      .update(calendarAccounts)
+      .set({ syncCapabilities: null, syncStatus: "error" })
+      .where(source);
+    await expect(check()).rejects.toMatchObject({ code: "not_found" });
+    await database.db.update(calendarAccounts).set({ syncStatus: "idle" }).where(source);
+    await expect(check()).resolves.toEqual({ id: message.id, threadId: thread.id });
   });
 
   it.each([false, true])(

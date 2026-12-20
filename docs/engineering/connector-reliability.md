@@ -294,7 +294,7 @@ if (!local) {
 assert.equal(git("rev-parse", "--verify", sha + "^{commit}"), sha);
 const allowed = {
   "packages/connectors/src/google.ts": "1d3cf691c0736de2411310494f744d553548e05f",
-  "packages/connectors/src/icloud.ts": "2dfc99e8063aed27f54ce83b10927c17fc36eb24",
+  "packages/connectors/src/icloud.ts": "e8585feeb848de8a591c16a7d389eacfd1c37ccc",
   "packages/connectors/src/imap.ts": "acb93dc3e8b61f1e0422dd7fab14867a67405988",
   "apps/api/src/connector-service.ts": "0e17cd57ab96211dc0512e20d1053b91582768b2",
   "apps/api/src/mail-service.ts": "dc8fd6351b5cfabbdb712b30d2492ac9d305c991",

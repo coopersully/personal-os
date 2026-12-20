@@ -914,13 +914,9 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
                 refreshHead = true;
                 continue;
               }
-              if (
-                progress &&
-                (progress.nextEnd || progress.backfillEnd) &&
-                !historical &&
-                message.uid <= progress.through
-              )
-                continue;
+              // The new fingerprint also covers flags on overlapping UIDs.
+              // Project those changes without treating old mail as a delivery.
+              const observed = progress && message.uid <= progress.through;
               const sourceOverflow =
                 (message.size ?? message.source.length) > MAX_MAIL_SOURCE_BYTES ||
                 message.source.length > MAX_MAIL_SOURCE_BYTES;
@@ -939,7 +935,9 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
                 message.internalDate,
               );
               threads.push({
-                ...(historical || (syncToken && !progress) ? { historical: true as const } : {}),
+                ...(historical || observed || (syncToken && !progress)
+                  ? { historical: true as const }
+                  : {}),
                 bodyText,
                 from: parsed
                   ? mailAddress(parsed.from?.value[0])

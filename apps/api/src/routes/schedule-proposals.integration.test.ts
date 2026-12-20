@@ -3,19 +3,27 @@ import {
   createDatabaseClient,
   financeReviewCases,
   migrateDatabase,
+  taskLists,
+  taskProjects,
+  users,
   workspaceScheduleProposals,
 } from "@personal-os/database";
-import type { AccessScope, ScheduleProposal } from "@personal-os/domain";
+import {
+  type AccessScope,
+  createTaskInputSchema,
+  type ScheduleProposal,
+} from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { createCalendarService } from "../calendar-service.js";
 import { errorResponse } from "../errors.js";
 import { loadQaFixtures, qaFixtureAccounts } from "../qa-fixtures.js";
+import { createSharingService } from "../sharing-service.js";
 import { createTaskService } from "../task-service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { registerDecisionDeferrals } from "./decision-deferrals.js";
-import { registerScheduleProposals } from "./schedule-proposals.js";
+import { listPendingScheduleProposals, registerScheduleProposals } from "./schedule-proposals.js";
 
 describe.sequential("workspace decision routes", () => {
   let container: StartedPostgreSqlContainer;
@@ -191,6 +199,193 @@ describe.sequential("workspace decision routes", () => {
     ((await (await app.request(`/v1/decisions/schedule/${w}`)).json()) as ScheduleProposal[]).map(
       (row) => row.id,
     );
+
+  async function privateProjectChoice() {
+    const db = database.db;
+    const key = crypto.randomUUID();
+    const [guest] = await db
+      .insert(users)
+      .values({
+        displayName: "Guest",
+        email: `guest-${key}@example.com`,
+        passwordHash: "unused",
+      })
+      .returning({ id: users.id });
+    const [list] = await db
+      .insert(taskLists)
+      .values({ userId: owner, name: key, normalizedName: key })
+      .returning();
+    if (!guest || !list) throw new Error("Missing owner setup");
+    const [project] = await db
+      .insert(taskProjects)
+      .values({
+        userId: owner,
+        listId: list.id,
+        name: key,
+        normalizedName: key,
+      })
+      .returning();
+    if (!project) throw new Error("Missing Project");
+    const context = { principal, requestId: key };
+    const member = { ...context, principal: { ...principal, actorId: guest.id, userId: guest.id } };
+    const sharing = createSharingService({ db, now: () => new Date() });
+    const task = await tasks.create(
+      createTaskInputSchema.parse({
+        title: "Prepare itinerary",
+        projectId: project.id,
+        scheduledAt: "2026-11-26T09:00:00.000Z",
+        timezone: "Pacific/Auckland",
+      }),
+      context,
+    );
+    const input = {
+      id: key,
+      workspace: "tasks" as const,
+      sourceId: task.id,
+      expectedSourceRevision: String(task.revision),
+      scheduledAt: "2026-11-26T16:00:00.000Z",
+      reason: "Review the itinerary.",
+    };
+    const root = "/v1/decisions/schedule/tasks";
+    expect((await post(root, input)).status).toBe(200);
+    const share = async () => {
+      const invite = await sharing.createInviteLink(project.id, context);
+      await sharing.acceptInvite({ token: invite.token }, member);
+    };
+    return { root, path: `${root}/${key}`, project, task, input, context, member, share, sharing };
+  }
+
+  it("withdraws shared choices from Today, detail, replay, Later, publishing and settlement", async () => {
+    const { root, path, project, task, input, context, member, share, sharing } =
+      await privateProjectChoice();
+    const deferred = "/v1/decisions/deferred";
+    const { date } = (await (await app.request(deferred)).json()) as { date: string };
+    const later = () =>
+      post(deferred, { workspace: "tasks", id: input.id, date, revision: "1" }, "PUT");
+    expect((await later()).status).toBe(200);
+    await share();
+    expect(await listed("tasks")).not.toContain(input.id);
+    expect(await (await app.request(deferred)).text()).not.toContain(input.id);
+    await sharing.assignTask(task.id, { assigneeUserId: member.principal.userId }, context);
+    const assigned = await tasks.get(task.id, owner);
+    // Simulate a legacy producer that had a matching source revision and recorded private timing.
+    const legacy = { ...input, expectedSourceRevision: String(assigned.revision) };
+    await database.db
+      .update(workspaceScheduleProposals)
+      .set({
+        proposal: {
+          ...legacy,
+          title: task.title,
+          previousAt: task.scheduledAt,
+          timezone: "Pacific/Auckland",
+          endsAt: null,
+          status: "pending",
+        },
+      })
+      .where(eq(workspaceScheduleProposals.id, input.id));
+    for (const actor of [context, member]) {
+      principal = actor.principal;
+      try {
+        expect(
+          await listPendingScheduleProposals(database.db, principal.userId, "tasks"),
+        ).not.toContainEqual(expect.objectContaining({ id: input.id }));
+        const fresh = { ...legacy, id: crypto.randomUUID() };
+        for (const response of [
+          await app.request(path),
+          await post(root, legacy),
+          await post(root, fresh),
+          await later(),
+          await post(`${path}/answer`, { choice: "accept" }),
+          await post(`${path}/answer`, { choice: "decline" }),
+          await post(`${path}/undo`, {}),
+        ]) {
+          expect([404, 409]).toContain(response.status);
+          expect(await response.text()).not.toMatch(/Auckland|itinerary|09:00:00/);
+        }
+        expect(
+          await database.db.query.workspaceScheduleProposals.findFirst({
+            where: eq(workspaceScheduleProposals.id, fresh.id),
+          }),
+        ).toBeUndefined();
+      } finally {
+        principal = context.principal;
+      }
+    }
+    expect(await tasks.get(task.id, owner)).toEqual(assigned);
+    await sharing.removeMember(project.id, member.principal.userId, context);
+    expect((await app.request(path)).status).toBe(404);
+    const privateAgain = await tasks.get(task.id, owner);
+    const fresh = {
+      ...input,
+      id: crypto.randomUUID(),
+      expectedSourceRevision: String(privateAgain.revision),
+    };
+    expect((await post(root, fresh)).status).toBe(200);
+    expect(await listed("tasks")).toContain(fresh.id);
+    const move = {
+      expectedRevision: privateAgain.revision,
+      destinationListId: project.listId,
+      destinationProjectId: null,
+    };
+    const { previewToken } = await tasks.previewMove(task.id, move, context);
+    await tasks.move(task.id, { ...move, previewToken }, context);
+    const detail = await app.request(path);
+    expect(await detail.text()).not.toMatch(/Auckland|09:00:00/);
+  });
+
+  it.each(["answer", "undo"] as const)(
+    "rolls back a Task %s raced by a new Project member",
+    async (action) => {
+      const { path, task, input, share } = await privateProjectChoice();
+      const accept = () => post(`${path}/answer`, { choice: "accept" });
+      if (action === "undo") expect((await accept()).status).toBe(200);
+      const before = await tasks.get(task.id, owner);
+      const update = tasks.update.bind(tasks);
+      vi.spyOn(tasks, "update").mockImplementationOnce(async (...args) => {
+        await share();
+        return update(...args);
+      });
+      const result = await (action === "undo" ? post(`${path}/undo`, {}) : accept());
+      expect([404, 409]).toContain(result.status);
+      expect(await tasks.get(task.id, owner)).toEqual(before);
+      expect((await app.request(path)).status).toBe(404);
+      expect(
+        await database.db.query.workspaceScheduleProposals.findFirst({
+          where: eq(workspaceScheduleProposals.id, input.id),
+        }),
+      ).toMatchObject({
+        status: action === "undo" ? "accepted" : "pending",
+      });
+    },
+  );
+
+  it("keeps a reopened choice when an earlier acceptance loses the Task race", async () => {
+    const { path, input } = await privateProjectChoice();
+    const accept = () => post(`${path}/answer`, { choice: "accept" });
+    const update = tasks.update.bind(tasks);
+    vi.spyOn(tasks, "update").mockImplementationOnce(async (...args) => {
+      expect((await accept()).status).toBe(200);
+      expect((await post(`${path}/undo`, {})).status).toBe(200);
+      return update(...args);
+    });
+    expect((await accept()).status).toBe(409);
+    expect(await (await app.request(path)).json()).toMatchObject({
+      status: "pending",
+      expectedSourceRevision: String(Number(input.expectedSourceRevision) + 2),
+    });
+  });
+
+  it("rejects Task Undo after an intervening edit that kept the accepted time", async () => {
+    const { path, task, context } = await privateProjectChoice();
+    expect((await post(`${path}/answer`, { choice: "accept" })).status).toBe(200);
+    const edited = await tasks.update(
+      task.id,
+      { title: "Edited after answer", expectedRevision: task.revision + 1 },
+      context,
+    );
+    expect((await post(`${path}/undo`, {})).status).toBe(409);
+    expect(await tasks.get(task.id, owner)).toEqual(edited);
+  });
 
   it("undoes a declined proposal by reopening it, once, inside the undo window", async () => {
     const { input } = await freshTaskProposal();

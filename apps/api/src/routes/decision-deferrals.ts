@@ -5,7 +5,6 @@ import {
   financeReviewCases,
   mailRules,
   workspaceScheduleProposals as proposals,
-  reminders,
   users,
   workspaceDecisionDeferrals,
 } from "@personal-os/database";
@@ -14,7 +13,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import type { Hono } from "hono";
 import { AppError } from "../errors.js";
 import type { AppEnv } from "../types.js";
-import { listPendingScheduleProposals } from "./schedule-proposals.js";
+import { listPendingScheduleProposals, lockPersonalScheduleTask } from "./schedule-proposals.js";
 import { parseBody, requireHuman } from "./support.js";
 
 // Only the owner can tell whether a pending proposal still applies to its source.
@@ -46,12 +45,7 @@ async function lockScheduleChoice(
   if (!candidate) throw new AppError("not_found", "Decision unavailable.");
   const { sourceId } = candidate;
   if (workspace === "tasks") {
-    const [task] = await tx
-      .select({ id: reminders.id })
-      .from(reminders)
-      .where(and(eq(reminders.userId, userId), eq(reminders.id, sourceId)))
-      .for("share");
-    if (!task) throw new AppError("conflict", "The decision changed.");
+    await lockPersonalScheduleTask(tx, userId, sourceId);
   } else {
     const eventScope = and(eq(calendarEvents.userId, userId), eq(calendarEvents.id, sourceId));
     // deleteLocalCalendar takes the calendar first. Lock only that row in

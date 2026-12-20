@@ -85,6 +85,16 @@ Other surfaces and caches, live membership changes, bulk move, defer, tag and Un
 
 ## C5 · Reservation contract
 
+**Shared scheduling remains off.** The [decision routes](../../../apps/api/src/routes/schedule-proposals.ts)
+withhold a Project’s choices while it has active members and exclude choices created before
+the last recorded departure. A fresh personal choice can follow that departure. When a
+Task moves, a stale response omits the old reservation and uses UTC. Task Undo now requires
+the exact revision produced by acceptance and reopens the proposal in the same transaction.
+The [route tests](../../../apps/api/src/routes/schedule-proposals.integration.test.ts)
+reproduced four failures on `28b45075d`. All 15 tests across schedule proposals, deferrals
+and workspace decisions passed after the change, including a late failure racing Undo.
+Shared choices still need paired Calendar and Today revision checks and assignee authorization.
+
 **Tasks · December 18.** Before the rebase onto `6455c5361`, a third member’s exact-time
 query exposed the assignee’s slot. After the fix, 42 API and [MCP](../../../integration/workspace-agent/tasks.integration.test.ts)
 tests passed. The expanded [sharing suite](../../../apps/api/src/sharing-service.integration.test.ts)

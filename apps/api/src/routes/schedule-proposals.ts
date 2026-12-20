@@ -2,8 +2,10 @@ import {
   calendarEvents,
   calendars,
   type Database,
+  projectMembers,
   workspaceScheduleProposals as proposals,
   reminders,
+  taskProjects,
 } from "@personal-os/database";
 import {
   DECISION_UNDO_WINDOW_MS,
@@ -12,12 +14,13 @@ import {
   type ScheduleProposalInput,
   scheduleProposalSchema,
 } from "@personal-os/domain";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { createCalendarService } from "../calendar-service.js";
 import { AppError } from "../errors.js";
 import type { createTaskService } from "../task-service.js";
+import { projectIsShared } from "../task-sharing-access.js";
 import type { AppEnv } from "../types.js";
 import { parseBody, requireHuman, requireScope } from "./support.js";
 
@@ -34,13 +37,77 @@ const presented = (r: typeof proposals.$inferSelect): ScheduleProposal => ({
   ...r.proposal,
   status: r.status,
 });
+// Until shared decisions can bind the assignee at both presentation and
+// settlement, hide choices that predate the last departure as well as active shares.
+const visibleChoice = (workspace: "tasks" | "calendar") =>
+  workspace === "tasks"
+    ? sql<boolean>`EXISTS (
+    SELECT 1 FROM ${reminders} r
+    WHERE r.id = ${proposals}.source_id AND r.user_id = ${proposals}.user_id
+    AND r.id::text = ${proposals}.proposal->>'sourceId'
+    AND ${proposals}.proposal->>'workspace' = 'tasks'
+    AND ${proposals}.proposal->>'id' = ${proposals}.id::text
+    AND r.kind = 'task' AND r.deleted_at IS NULL
+    AND COALESCE(r.assignee_user_id, r.user_id) = r.user_id
+    AND NOT EXISTS (SELECT 1 FROM ${projectMembers} m
+      WHERE m.project_id = r.task_project_id
+      AND (m.state='active' OR m.left_at >= ${proposals}.created_at)))`
+    : undefined;
+
+// Joining a Project locks it for update. Lock that parent before the Task,
+// then recheck placement and membership before taking any proposal lock.
+export async function lockPersonalScheduleTask(tx: Tx, userId: string, sourceId: string) {
+  const scope = and(
+    eq(reminders.id, sourceId),
+    eq(reminders.userId, userId),
+    eq(reminders.kind, "task"),
+    isNull(reminders.deletedAt),
+  );
+  const [observed] = await tx
+    .select({ projectId: reminders.taskProjectId })
+    .from(reminders)
+    .where(scope);
+  if (!observed) throw new AppError("not_found", "Decision unavailable.");
+  const { projectId } = observed;
+  if (projectId) {
+    const [project] = await tx
+      .select({ id: taskProjects.id })
+      .from(taskProjects)
+      .where(
+        and(
+          eq(taskProjects.id, projectId),
+          eq(taskProjects.userId, userId),
+          isNull(taskProjects.deletedAt),
+        ),
+      )
+      .for("share");
+    if (!project || (await projectIsShared(tx, projectId)))
+      throw new AppError("not_found", "Decision unavailable.");
+  }
+  const [task] = await tx
+    .select({
+      projectId: reminders.taskProjectId,
+      assignee: reminders.assigneeUserId,
+      revision: reminders.taskRevision,
+      lifecycle: reminders.taskLifecycle,
+    })
+    .from(reminders)
+    .where(scope)
+    .for("share");
+  if (!task || task.projectId !== projectId || (task.assignee ?? userId) !== userId)
+    throw new AppError("not_found", "Decision unavailable.");
+  if (task.lifecycle !== "open" || !task.revision)
+    throw new AppError("conflict", "The decision changed.");
+  return String(task.revision);
+}
+
 // Read the current source generation in the same snapshot as the pending queue.
 const sourceCurrent = (w: "tasks" | "calendar") =>
   w === "tasks"
     ? sql<boolean>`EXISTS (
     SELECT 1 FROM ${reminders} r WHERE r.id=${proposals}.source_id AND r.user_id=${proposals}.user_id
     AND r.kind='task' AND r.deleted_at IS NULL AND r.task_lifecycle='open'
-    AND r.task_revision::text = ${proposals}.proposal->>'expectedSourceRevision')`
+    AND (r.task_revision - CASE WHEN ${proposals}.status='accepted' THEN 1 ELSE 0 END)::text = ${proposals}.proposal->>'expectedSourceRevision')`
     : sql<boolean>`EXISTS (SELECT 1 FROM ${calendarEvents} e JOIN ${calendars} c ON c.id=e.calendar_id AND c.user_id=e.user_id
       WHERE e.id=${proposals}.source_id AND e.user_id=${proposals}.user_id
       AND e.deleted_at IS NULL AND e.provider='local' AND c.provider='local' AND c.is_writable
@@ -63,6 +130,7 @@ export async function listPendingScheduleProposals(
         eq(proposals.userId, userId),
         eq(proposals.workspace, workspace),
         eq(proposals.status, "pending"),
+        visibleChoice(workspace),
         sourceCurrent(workspace),
       ),
     )
@@ -82,6 +150,11 @@ export function scheduleProposalPreparer({
   async function prepare(userId: string, input: ScheduleProposalInput): Promise<ScheduleProposal> {
     if (input.workspace === "tasks") {
       const task = await tasks.get(input.sourceId, userId);
+      if (
+        (task.assigneeUserId ?? userId) !== userId ||
+        (task.projectId && (await projectIsShared(db, task.projectId)))
+      )
+        throw new AppError("not_found", "Decision unavailable.");
       if (
         String(task.revision) !== input.expectedSourceRevision ||
         task.lifecycle !== "open" ||
@@ -136,7 +209,12 @@ export function registerScheduleProposals(
 ) {
   const root = "/v1/decisions/schedule/:workspace";
   const scope = (userId: string, workspace: "tasks" | "calendar", id: string) =>
-    and(eq(proposals.userId, userId), eq(proposals.workspace, workspace), eq(proposals.id, id));
+    and(
+      eq(proposals.userId, userId),
+      eq(proposals.workspace, workspace),
+      eq(proposals.id, id),
+      visibleChoice(workspace),
+    );
   const latest = async (userId: string, w: "tasks" | "calendar", id: string) => {
     const [record] = await db
       .select({ row: proposals, sourceCurrent: sourceCurrent(w) })
@@ -145,6 +223,10 @@ export function registerScheduleProposals(
     if (!record) throw new AppError("not_found", "Decision unavailable.");
     return presented({
       ...record.row,
+      // A stale Task may have moved out of another planner's Project.
+      ...(w === "tasks" && !record.sourceCurrent
+        ? { proposal: { ...record.row.proposal, previousAt: null, timezone: "UTC" } }
+        : {}),
       status:
         record.row.status === "pending" && !record.sourceCurrent ? "stale" : record.row.status,
     });
@@ -171,21 +253,35 @@ export function registerScheduleProposals(
     const input = await parseBody(c, scheduleProposalSchema);
     if (input.workspace !== w)
       throw new AppError("invalid_request", "Proposal workspace mismatch.");
-    const existing = await db.query.workspaceScheduleProposals.findFirst({
-      where: scope(p.userId, w, input.id),
-    });
+    const [existing] = await db
+      .select({ id: proposals.id })
+      .from(proposals)
+      .where(
+        and(eq(proposals.userId, p.userId), eq(proposals.workspace, w), eq(proposals.id, input.id)),
+      );
     if (!existing) {
       const proposal = await prepare(p.userId, input);
-      await db
-        .insert(proposals)
-        .values({
-          userId: p.userId,
-          id: input.id,
-          sourceId: input.sourceId,
-          workspace: w,
-          proposal,
-        })
-        .onConflictDoNothing();
+      const save = (reader: Database) =>
+        reader
+          .insert(proposals)
+          .values({
+            userId: p.userId,
+            id: input.id,
+            sourceId: input.sourceId,
+            workspace: w,
+            proposal,
+          })
+          .onConflictDoNothing();
+      if (w === "tasks") {
+        await db.transaction(async (tx) => {
+          if (
+            (await lockPersonalScheduleTask(tx, p.userId, input.sourceId)) !==
+            input.expectedSourceRevision
+          )
+            throw new AppError("conflict", "This task changed.");
+          await save(tx);
+        });
+      } else await save(db);
     }
     const saved = await latest(p.userId, w, input.id);
     if (
@@ -217,11 +313,27 @@ export function registerScheduleProposals(
     if (row.status === status) return c.json(row);
     if (row.status !== "pending")
       throw new AppError("conflict", "This decision was already handled.");
+    // Undo can reopen this ID at a different source revision while an older
+    // acceptance is failing. Never stale or settle that newer question.
+    const pending = and(
+      scope(principal.userId, w, id),
+      eq(proposals.status, "pending"),
+      w === "tasks"
+        ? sql`${proposals.proposal}->>'expectedSourceRevision' = ${row.expectedSourceRevision}`
+        : undefined,
+    );
     async function settle(tx: Tx) {
+      if (
+        w === "tasks" &&
+        choice === "decline" &&
+        (await lockPersonalScheduleTask(tx, principal.userId, row.sourceId)) !==
+          row.expectedSourceRevision
+      )
+        throw new AppError("conflict", "The decision changed.");
       const result = await tx
         .update(proposals)
         .set({ status, answeredAt: now() })
-        .where(and(scope(principal.userId, w, id), eq(proposals.status, "pending")))
+        .where(pending)
         .returning({ id: proposals.id });
       if (!result.length) throw new AppError("conflict", "This decision was already handled.");
     }
@@ -254,10 +366,7 @@ export function registerScheduleProposals(
           error instanceof AppError &&
           ["conflict", "not_found", "invalid_request", "forbidden"].includes(error.code)
         )
-          await db
-            .update(proposals)
-            .set({ status: "stale", answeredAt: now() })
-            .where(and(scope(principal.userId, w, id), eq(proposals.status, "pending")));
+          await db.update(proposals).set({ status: "stale", answeredAt: now() }).where(pending);
         throw error;
       }
     return c.json(await latest(principal.userId, w, id));
@@ -302,12 +411,15 @@ export function registerScheduleProposals(
     const changed = () => new AppError("conflict", "This changed since you answered.");
     if (answered === "declined") {
       // A decline wrote nothing else; reopen only while the question still applies.
-      const [current] = await db
-        .select({ current: sourceCurrent(w) })
-        .from(proposals)
-        .where(scope(principal.userId, w, id));
-      if (!current?.current) throw changed();
-      if (!(await reopen(db)).length) throw changed();
+      await db.transaction(async (tx) => {
+        if (w === "tasks") await lockPersonalScheduleTask(tx, principal.userId, record.sourceId);
+        const [current] = await tx
+          .select({ current: sourceCurrent(w) })
+          .from(proposals)
+          .where(scope(principal.userId, w, id))
+          .for("update");
+        if (!current?.current || !(await reopen(tx)).length) throw changed();
+      });
       return c.json(await latest(principal.userId, w, id));
     }
     const context = { principal, requestId: c.get("requestId") };
@@ -315,45 +427,47 @@ export function registerScheduleProposals(
     async function settle(tx: Tx) {
       if (!(await reopen(tx)).length) throw changed();
     }
-    let restored: string;
     if (w === "tasks") {
       const task = await tasks.get(row.sourceId, principal.userId);
       if (
         task.deletedAt ||
+        String(task.revision - 1) !== row.expectedSourceRevision ||
         task.lifecycle !== "open" ||
         !sameInstant(task.scheduledAt, row.scheduledAt)
       )
         throw changed();
-      const saved = await tasks.update(
+      await tasks.update(
         row.sourceId,
         { scheduledAt: row.previousAt, expectedRevision: task.revision },
         context,
-        settle,
-      );
-      restored = String(saved.revision);
-    } else {
-      const event = await calendar.getEvent(row.sourceId, principal.userId);
-      if (
-        event.status === "cancelled" ||
-        !sameInstant(event.startsAt, row.scheduledAt) ||
-        (row.endsAt && !sameInstant(event.endsAt, row.endsAt)) ||
-        !row.previousAt
-      )
-        throw changed();
-      const duration = Date.parse(event.endsAt) - Date.parse(event.startsAt);
-      const saved = await calendar.updateEvent(
-        row.sourceId,
-        {
-          startsAt: row.previousAt,
-          endsAt: new Date(Date.parse(row.previousAt) + duration).toISOString(),
-          expectedUpdatedAt: event.updatedAt,
-          expectedBlockUpdatedAtById: {},
+        async (tx) => {
+          const restored = await lockPersonalScheduleTask(tx, principal.userId, row.sourceId);
+          if (!(await reopen(tx, restored)).length) throw changed();
         },
-        context,
-        settle,
       );
-      restored = saved.updatedAt;
+      return c.json(await latest(principal.userId, w, id));
     }
+    const event = await calendar.getEvent(row.sourceId, principal.userId);
+    if (
+      event.status === "cancelled" ||
+      !sameInstant(event.startsAt, row.scheduledAt) ||
+      (row.endsAt && !sameInstant(event.endsAt, row.endsAt)) ||
+      !row.previousAt
+    )
+      throw changed();
+    const duration = Date.parse(event.endsAt) - Date.parse(event.startsAt);
+    const saved = await calendar.updateEvent(
+      row.sourceId,
+      {
+        startsAt: row.previousAt,
+        endsAt: new Date(Date.parse(row.previousAt) + duration).toISOString(),
+        expectedUpdatedAt: event.updatedAt,
+        expectedBlockUpdatedAtById: {},
+      },
+      context,
+      settle,
+    );
+    const restored = saved.updatedAt;
     // The question is reopened against the restored source, so it can be answered again.
     await db
       .update(proposals)

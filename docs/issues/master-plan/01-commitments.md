@@ -8,6 +8,29 @@
 
 ## C1 · Capture and import
 
+**Tasks and commitments · December 18 · In progress.** The create retry key alone reused one Task across two source accounts on `c193d15b4`. The [import service](../../../apps/api/src/task-import-service.ts) now preserves Task and occurrence IDs across reordered retries. All 10 PostgreSQL fixture tests passed on `6a027dbb7` (identical code after rebase at `0dce630c1`), including local conflicts and revoked access. Reproduce with `node_modules/.bin/vitest run --maxWorkers=1 apps/api/src/task-import-service.integration.test.ts`.
+
+**Group B · source heads.** The original import pull request will carry these changes.
+
+| Source | Head | Remaining work |
+| --- | --- | --- |
+| C1 · [PR #662 — Resume Apple Reminders imports by account](https://github.com/coopersully/personal-os/pull/662) | `d3c5722c6` | Coordinate the migration, enforce account grants and connect the iPhone bridge. |
+| C7 · [PR #678 — Keep suggested work days separate from deadlines in task capture](https://github.com/coopersully/personal-os/pull/678) | `ad717c59b` | Add client review controls, authorized List selection and work-day storage. |
+| C3 · [PR #689 — Rehearse task and Reminder alert reconciliation across devices](https://github.com/coopersully/personal-os/pull/689) | `18c90c8f8` | Authorize source reads, persist occurrence mappings and verify device delivery. |
+| C4 · [PR #690 — Track focus intervals without completing tasks](https://github.com/coopersully/personal-os/pull/690) | `587c8fe46` | Connect client controls and device storage, confirm estimate updates and verify accessibility. |
+
+**Local verification.** All 38 tests passed in one run (10 focus, 15 capture, 12 occurrence and one [C1/C3/C4 PostgreSQL probe](../../../integration/workspace-agent/task-import-occurrences.integration.test.ts)). Focused TypeScript and Biome checks passed on those four test files and their four modules.
+
+```sh
+node_modules/.bin/vitest run --maxWorkers=1 integration/workspace-agent/task-import-occurrences.integration.test.ts packages/client-features/src/tasks/focus.test.ts packages/client-features/src/tasks/capture.test.ts packages/domain/src/task-occurrences.test.ts
+```
+
+The same source key in two accounts produced distinct Task and occurrence IDs. After interruption, the focus session rejected a different Task and a switched account. The original owner resumed it. Expiry left the Task open with its revision and deadline unchanged. After a separate deadline edit, the probe reread both stored bindings, confirmed they matched the originals and passed the fresh rows to C3. Only the edited Task’s alert needed replacement.
+
+The Task service checked the recipient and denied another user’s read. The fixture supplied source grants, device eligibility and pending iPhone alerts. Focus restoration used a serialized snapshot. Device persistence and native delivery remain unverified.
+
+**Before enabling imports**, Tasks must replace the fixture with a coordinated Drizzle migration after Finance facts, F8 and F3. Connect F8/I1 access checks and I6 receipts, then wire the API and iPhone bridge with account and source versions. Disable and drain the old onboarding copier before switching. Repeat the interruption and replay checks on device.
+
 - [ ] Persist source version, canonical task ID and per-run outcome beyond the create retry window. Interrupt and resume with identical titles across accounts and a conflicting local edit. The Apple copy imports open work only. Add recurrence explicitly afterward and keep existing Reminders working until parity.
 - [ ] Test “call Lee next Friday” in two time zones. Save before resolving ambiguity and let the person remove an interpretation. Change the source after initial copy. Verify no background mirroring and show the difference only on deliberate re-import.
 - [ ] **Tasks** extend quick capture on phone, desktop and keyboard. Accept a plain title immediately. Underline parsed dates, list, duration and recurrence for correction before saving. For “call Sam Friday” show the actual local date and allow removing the interpretation.
@@ -44,6 +67,8 @@ Other surfaces and caches, live membership changes, bulk move, defer, tag and Un
 
 ## C3 · Recurrence and reminders
 
+**Tasks and commitments · December 18 · In progress.** The [read-only rehearsal](../../../packages/domain/src/task-occurrences.ts) preserves C1 occurrence IDs across moves, completion and reopening. It leaves unverified Reminders and ambiguous alerts untouched. After Reminder access is revoked, the rehearsal withholds a replacement for the linked Task and keeps unrelated Tasks eligible. It defers late and quiet-hour prompts to the Mac planner. All 12 cases passed at `3c3a99468` with `node_modules/.bin/vitest run --maxWorkers=1 packages/domain/src/task-occurrences.test.ts`, including [iPhone](../../../apps/mobile/src/features/notifications/plan.test.ts) and [Mac](../../../apps/desktop/macos/Tests/PersonalOsNativeTests/NativeTests.swift) identifier fixtures, revoked scopes and replay. Focused TypeScript and Biome checks passed. Live source authorization, persisted mappings, recurrence, rollback and device delivery checks remain open. No client reads or alerts changed.
+
 - [ ] **Tasks** define stable series, occurrence and exception identities. Support calendar-based and completion-relative rules, local dates, time zones and skipped dates. Preview the next three occurrences before saving.
 - [ ] Let a person edit one occurrence or the series. Default to “just this one” because series edits affect future work. Keep completed history, explicit skips and detached exceptions. Prove two completions create only one successor.
 - [ ] Model a reminder as a time on a task. Share delivery mechanics with optional D2 check-in cues without manufacturing a task for a habit. Preserve standalone Reminder reads, links, scopes and IDs until migration acceptance. Map each current reminder to one proposed target or an explicit unresolved decision.
@@ -56,6 +81,7 @@ Other surfaces and caches, live membership changes, bulk move, defer, tag and Un
 - [ ] **Tasks** offer a quiet “start focus” action for the selected task. Use its estimate if known, allow an open session or work and break intervals, and preserve a manual start without a recommendation.
 - [ ] Capture pause, interruption, break and actual duration independently of completion. Restore after sleep and restart, reject duplicate session closes and ask before updating a future estimate.
 - [ ] Verify keyboard start and stop, reduced motion, hidden previews, an expired timer and return after a second device completes the task. A timer ending never marks the work done.
+  - All 10 fake-clock cases in `packages/client-features/src/tasks/focus.test.ts` passed, including expired intervals, scoped restore, duplicate stops and both orders of local stop and remote completion. Biome and targeted TypeScript passed. Client exports, device persistence, estimate confirmation and UI acceptance remain open.
 
 ## C5 · Reservation contract
 
@@ -174,6 +200,10 @@ integration tests, five dependency tests and seven membership races passed toget
 ## C7 · Capture and plan a day
 
 [Tasks comparisons](standalone.md#tasks) · Extend C1–C3 without adding a fifth view.
+
+**Tasks and commitments · December 18 · In progress.** The [capture helper](../../../packages/client-features/src/tasks/capture.ts) preserves the original title and offers removable English hints for dates, duration, list and recurrence. A bare weekday suggests today or later. “Next Friday” suggests the first Friday strictly after the local day. Only “due” or “by” suggests a deadline. The Tasks module rejects stale edits, field changes and invalid corrections without resolving the hint.
+
+At `2e4a2c748`, `node_modules/.bin/vitest run --maxWorkers=1 packages/client-features/src/tasks/capture.test.ts` passed all 15 cases through the Tasks module, including Los Angeles and Tokyo at the same instant. Duration matching uses one to four digits and a complete unit. The tests cover five minutes through 24 hours and preserve the title and later date hint after 10,000 digits. Focused TypeScript and Biome checks passed for the helper, tests and Tasks index. Client wiring, review controls, authorized list selection and separate work-day storage remain open.
 
 - [ ] Accept a shared link or selection on iPhone and offer Mac Quick Entry over the current app. Show title and removable source preview, default to the private Inbox and restore the previous app on save or cancel. Keep title-only capture available when link access fails.
 - [ ] Deduplicate a replayed share, retain an offline draft for its owner and strip sensitive preview text before a shared move. Require separate permission to open a source. Test a signed-out share, account switch and deleted message.

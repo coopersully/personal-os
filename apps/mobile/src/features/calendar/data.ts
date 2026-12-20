@@ -273,15 +273,37 @@ export function useEventOccurrence(event: CalendarEvent | undefined) {
  * Calendar's today answer: the next commitment, the rest of today, this week's deadlines and
  * free time, computed by the API from every shown calendar with repeating events expanded.
  */
+function useDisplaySelectionRevision() {
+  const calendars = useCalendars();
+  return {
+    selection:
+      calendars.data
+        ?.map(({ id, isSelected }) => `${id}:${isSelected}`)
+        .sort()
+        .join("|") ?? "unknown",
+    sources: calendars,
+  };
+}
+
 export function useCalendarToday(enabled = true) {
+  const { selection, sources } = useDisplaySelectionRevision();
   const { api, epoch, owner } = useCalendarScope();
-  return useQuery({
-    queryKey: ["calendar", owner, epoch, "today"],
+  const read = useQuery({
+    queryKey: ["calendar", owner, epoch, "today", selection],
     queryFn: () => api.getCalendarToday(),
-    enabled: !!owner && enabled,
+    enabled: !!owner && enabled && selection !== "unknown",
     // The next commitment moves as the day does.
     refetchInterval: 5 * 60_000,
   });
+  return {
+    ...read,
+    isPending: read.isPending && !sources.isError,
+    isError: read.isError || sources.isError,
+    refetch: async (...args: Parameters<typeof read.refetch>) => {
+      if (sources.isError) await sources.refetch();
+      return read.refetch(...args);
+    },
+  };
 }
 
 /** Tick on wall-clock boundaries so Next rolls over at midnight, including after suspension. */
@@ -304,18 +326,34 @@ export function useNow(intervalMs = 30_000) {
 
 /** One bounded read of `days` local days; the server returns only shown calendars. */
 export function useCalendarEvents(from: LocalDate | null, days: number, enabled = true) {
+  const { selection, sources } = useDisplaySelectionRevision();
   const { api, epoch, owner, timeZone } = useCalendarScope();
   const range = from && timeZone ? calendarRange(from, days, timeZone) : null;
-  return useQuery({
-    queryKey: ["calendar", owner, epoch, "events", range?.from, range?.to],
+  const read = useQuery({
+    queryKey: ["calendar", owner, epoch, "events", range?.from, range?.to, selection],
     queryFn: () => {
       if (!range) throw new Error("Your account timezone is unavailable.");
       return api.listEvents(range);
     },
-    enabled: !!owner && !!range && enabled,
+    enabled: !!owner && !!range && enabled && selection !== "unknown",
     // Moving to another week or view keeps the last events on screen until the new ones arrive.
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, query) =>
+      query &&
+      query.queryKey[1] === owner &&
+      query.queryKey[2] === epoch &&
+      query.queryKey.at(-1) === selection
+        ? previous
+        : undefined,
   });
+  return {
+    ...read,
+    isPending: read.isPending && !sources.isError,
+    isError: read.isError || sources.isError,
+    refetch: async (...args: Parameters<typeof read.refetch>) => {
+      if (sources.isError) await sources.refetch();
+      return read.refetch(...args);
+    },
+  };
 }
 
 function timeZoneOf(user: { planningTimezone?: string | null } | null | undefined) {

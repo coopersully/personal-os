@@ -121,3 +121,42 @@ it("suppresses old-owner completion even across asynchronous cache cancellation"
   expect(read.client.getQueryData(["settings", "owner-a", 1, "calendar-sources"])).toEqual(records);
   read.client.clear();
 });
+
+it.each(["apply", "reload", "lost acknowledgment"])(
+  "retires owner display details on %s while preserving draft and occupancy",
+  async (mode) => {
+    const read = mount();
+    const prefix = ["calendar", "owner-a", 1];
+    const secret = {
+      id: "private",
+      calendarId: "a",
+      title: "Secret",
+      location: "Private address",
+      conferenceUrl: "https://private.example.test",
+    };
+    read.client.setQueryData([...prefix, "events", "day"], [secret]);
+    read.client.setQueryData([...prefix, "events", "week"], [secret]);
+    read.client.setQueryData([...prefix, "today"], {
+      nextEvent: secret,
+      freeTime: { complete: false },
+    });
+    read.client.setQueryData([...prefix, "event", "private"], secret);
+    read.client.setQueryData([...prefix, "time-check"], { status: "busy" });
+    read.client.setQueryData(["calendar", "other", 1, "events"], [secret]);
+    const latest = records.map((row) => ({ ...row, isSelected: row.id === "b" }));
+    h.apply.mockResolvedValue(latest);
+    h.list.mockResolvedValue(latest);
+    if (mode === "lost acknowledgment") h.apply.mockRejectedValue(new Error("lost"));
+    await act(async () => {
+      if (mode === "reload") await read.result.current.reload();
+      else await read.result.current.apply(records, ["b"]);
+    });
+    expect(read.client.getQueryData([...prefix, "events", "day"])).toBeUndefined();
+    expect(read.client.getQueryData([...prefix, "events", "week"])).toBeUndefined();
+    expect(read.client.getQueryData([...prefix, "today"])).toBeUndefined();
+    expect(read.client.getQueryData([...prefix, "event", "private"])).toEqual(secret);
+    expect(read.client.getQueryData([...prefix, "time-check"])).toEqual({ status: "busy" });
+    expect(read.client.getQueryData(["calendar", "other", 1, "events"])).toEqual([secret]);
+    read.client.clear();
+  },
+);

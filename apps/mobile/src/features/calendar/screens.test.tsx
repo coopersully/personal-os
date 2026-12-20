@@ -445,7 +445,7 @@ it("explains hidden, missing and unavailable calendars instead of an empty day",
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValue([work]);
   const failed = mount(<CalendarRoute />);
-  await screen.findByRole("heading", { name: "All day" });
+  await screen.findByRole("button", { name: /Retry/ });
   press("Choose calendars");
   const sheet = within(screen.getByRole("dialog"));
   fireEvent.click(await sheet.findByRole("button", { name: "Retry loading" }));
@@ -456,7 +456,7 @@ it("explains hidden, missing and unavailable calendars instead of an empty day",
 
   h.api.listCalendars.mockReturnValue(new Promise(() => {}));
   mount(<CalendarRoute />);
-  await screen.findByRole("heading", { name: "All day" });
+  await screen.findByRole("progressbar");
   press("Choose calendars");
   expect(within(screen.getByRole("dialog")).getByRole("progressbar")).toBeVisible();
 });

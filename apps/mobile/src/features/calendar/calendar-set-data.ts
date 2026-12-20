@@ -28,6 +28,28 @@ export function useCalendarSetApply() {
     };
   }, []);
   const [pending, setPending] = useState(false);
+  const retireDisplay = async () => {
+    const display = {
+      predicate: (query: { queryKey: readonly unknown[] }) =>
+        query.queryKey[0] === "calendar" &&
+        query.queryKey[1] === owner &&
+        query.queryKey[2] === epoch &&
+        (query.queryKey[3] === "events" || query.queryKey[3] === "today"),
+    };
+    await cache.cancelQueries(display);
+    if (!active.current || currentScope.current !== scope) return;
+    // Reset display authority. Selection-keyed observers refuse superseded placeholders. Details
+    // and editor drafts use singular event keys and remain intact. Occupancy is separate.
+    for (const query of cache
+      .getQueryCache()
+      .findAll({ queryKey: ["calendar", owner, epoch, "events"] }))
+      query.reset();
+    for (const query of cache
+      .getQueryCache()
+      .findAll({ queryKey: ["calendar", owner, epoch, "today"] }))
+      query.reset();
+  };
+
   return {
     pending,
     isPending: () => busy.current,
@@ -48,8 +70,13 @@ export function useCalendarSetApply() {
           dismissToast(id);
           return null;
         }
+        await retireDisplay();
+        if (!current()) {
+          dismissToast(id);
+          return null;
+        }
         cache.setQueryData<Calendar[]>(key, calendars);
-        await cache.invalidateQueries({ queryKey: ["calendar", owner, epoch] });
+        void cache.invalidateQueries({ queryKey: ["calendar", owner, epoch] }).catch(() => {});
         if (!current()) {
           dismissToast(id);
           return null;
@@ -90,8 +117,13 @@ export function useCalendarSetApply() {
           dismissToast(id);
           return false;
         }
+        await retireDisplay();
+        if (!current()) {
+          dismissToast(id);
+          return false;
+        }
         cache.setQueryData<Calendar[]>(key, calendars);
-        await cache.invalidateQueries({ queryKey: ["calendar", owner, epoch] });
+        void cache.invalidateQueries({ queryKey: ["calendar", owner, epoch] }).catch(() => {});
         if (!current()) {
           dismissToast(id);
           return false;
@@ -103,13 +135,25 @@ export function useCalendarSetApply() {
           dismissToast(id);
           return false;
         }
+        await retireDisplay();
+        if (!current()) {
+          dismissToast(id);
+          return false;
+        }
         try {
           const latest = await api.listCalendars();
           if (current()) {
             await cache.cancelQueries({ queryKey: key, exact: true });
             if (current()) {
+              await retireDisplay();
+              if (!current()) {
+                dismissToast(id);
+                return false;
+              }
               cache.setQueryData<Calendar[]>(key, latest);
-              await cache.invalidateQueries({ queryKey: ["calendar", owner, epoch] });
+              void cache
+                .invalidateQueries({ queryKey: ["calendar", owner, epoch] })
+                .catch(() => {});
             }
           }
         } catch {

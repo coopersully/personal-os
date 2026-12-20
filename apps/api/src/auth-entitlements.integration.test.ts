@@ -12,9 +12,11 @@ import {
   users,
   waitlistEntries,
 } from "@personal-os/database";
+import * as databaseSchema from "@personal-os/database/schema";
 import { textingAgentScopes, userSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { getAccountEntitlements } from "./account-entitlements.js";
 import { createApp, type PersonalOsApp } from "./app.js";
 import { createAuthService } from "./auth-service.js";
@@ -33,6 +35,8 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
   const account = { displayName: "Tester", password: "FixtureOnly123!", planningTimezone: "UTC" };
   const key = Buffer.alloc(32, 1).toString("base64");
 
+  const startVerification = vi.fn(async () => ({ sid: "VEexample", status: "pending" }));
+  const checkVerification = vi.fn(async () => "approved" as const);
   const handler = vi.fn(() => new Response("private"));
   const request = (authorization: string, path: string, method = "GET", body?: unknown) =>
     app.request(path, {
@@ -55,7 +59,19 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       X_REDIRECT_URI: "http://localhost:8787/v1/x-bookmarks/callback",
       OWNER_EMAILS: "owner@example.com",
     });
-    app = createApp({ config, db: database.db, now, log: () => {} });
+    app = createApp({
+      config,
+      db: database.db,
+      now,
+      log: () => {},
+      twilio: {
+        startVerification,
+        checkVerification,
+        sendMessage: vi.fn(),
+        getMessageOccurredAt: vi.fn(),
+        validateWebhook: vi.fn(),
+      },
+    });
     app.get("/v1/finances/authority-probe", handler);
     auth = createAuthService({
       db: database.db,
@@ -228,6 +244,50 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       .where(eq(invitations.id, invitation.id));
     return { ...account, email, inviteCode: invitation.code };
   }
+
+  it.each([false, true])(
+    "rejects malformed invitation grants before disclosure or verification and again at redemption, waitlist=%s",
+    async (waitlist) => {
+      const input = await invite(`invalid-grant-${waitlist}@example.com`, waitlist);
+      const { inviteCode, email } = input;
+      const phone = "+12025550191";
+      const start = () => request("", "/v1/auth/invitations/phone", "POST", { inviteCode, phone });
+      expect(await auth.invitationDetails(inviteCode)).toMatchObject({ valid: true });
+      // A valid challenge may already have been issued before the invitation changed.
+      const challenge = waitlist ? (await (await start()).json()).challenge : undefined;
+      if (waitlist) expect(challenge).toEqual(expect.any(String));
+      startVerification.mockClear();
+      checkVerification.mockClear();
+      await database.pool.query(
+        "UPDATE invitations SET workspace_grants=$1::jsonb WHERE code_hash=$2",
+        [
+          JSON.stringify(waitlist ? ["unknown-grant"] : ["finances", "finances"]),
+          hashToken(inviteCode),
+        ],
+      );
+      const validation = await request("", "/v1/auth/invitations/validate", "POST", { inviteCode });
+      expect(validation.status).toBe(200);
+      expect(await validation.json()).toEqual({ valid: false });
+      expect((await start()).status).toBe(403);
+      const registration = await request("", "/v1/auth/register", "POST", {
+        ...input,
+        ...(waitlist ? { phoneChallenge: challenge, phoneCode: "123456" } : {}),
+      });
+      expect(registration.status).toBe(403);
+      expect(await registration.text()).not.toContain(email);
+      expect(startVerification).not.toHaveBeenCalled();
+      expect(checkVerification).not.toHaveBeenCalled();
+      await expect(
+        auth.register(input, metadata, waitlist ? { phone, key } : undefined),
+      ).rejects.toMatchObject({ code: "forbidden" });
+      expect(
+        await database.db.query.users.findFirst({ where: eq(users.email, email) }),
+      ).toBeUndefined();
+      expect(
+        await database.db.query.invitations.findFirst({ where: eq(invitations.email, email) }),
+      ).toMatchObject({ redeemedAt: null, redeemedByUserId: null });
+    },
+  );
 
   it("keeps issuance closed and fails closed when waitlist proof disappears", async () => {
     await expect(
@@ -432,12 +492,40 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
     expect(await getAccountEntitlements(database.db, crypto.randomUUID())).toBeNull();
   });
 
+  async function inventorySnapshot<T>(read: (db: DatabaseClient["db"]) => Promise<T>) {
+    const statements: string[] = [];
+    const db = drizzle(database.pool, {
+      schema: databaseSchema,
+      logger: {
+        logQuery(sql) {
+          statements.push(sql);
+        },
+      },
+    });
+    const result = await read(db);
+    // Separate SELECTs can pair the pre-revocation credential with post-downgrade grants.
+    expect(statements).toHaveLength(1);
+    expect(statements[0]).toContain('"workspace_grants"');
+    expect(statements[0]).not.toMatch(/token_hash|password_hash|encrypted_verified_phone/);
+    expect(JSON.stringify(result)).not.toMatch(
+      /tokenHash|passwordHash|workspaceGrants|entitlementRevision/,
+    );
+    return result;
+  }
+
   it("never describes an expired or revoked personal token as usable after downgrade", async () => {
     const { userId, session, agent } = await credentials("inactive@example.com");
     await database.db
       .update(users)
       .set({ workspaceGrants: ["finances"] })
       .where(eq(users.id, userId));
+    const list = () =>
+      inventorySnapshot((db) =>
+        createAuthService({ db, now, sessionTtlDays: 7 }).listAccessTokens(userId),
+      );
+    expect(await list()).toMatchObject([
+      { id: agent.id, limitedAccess: { available: "finance_upkeep_read" } },
+    ]);
     await database.db
       .update(accessTokens)
       .set({ expiresAt: now() })
@@ -452,11 +540,13 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       },
     ];
     expect(await inventory()).toMatchObject(inactive);
+    expect(await list()).toMatchObject(inactive);
     await database.db
       .update(accessTokens)
       .set({ expiresAt: null, revokedAt: now() })
       .where(eq(accessTokens.id, agent.id));
     expect(await inventory()).toMatchObject(inactive);
+    expect(await list()).toMatchObject(inactive);
   });
 
   async function credentials(email: string) {
@@ -661,6 +751,13 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       const path = "/v1/oauth/clients";
       const id = texting ? `texting:${clientId}` : clientId;
       const target = `${path}/${encodeURIComponent(id)}`;
+      expect(
+        await inventorySnapshot((db) =>
+          createOAuthService({ db, now, resource }).listAuthorizedClients(userId),
+        ),
+      ).toMatchObject([
+        { id: clientId, scopes: [], limitedAccess: { grantedScopes: scopes, available: "none" } },
+      ]);
       expect((await (await request(session, path)).json()).clients).toEqual([
         expect.objectContaining({
           id,

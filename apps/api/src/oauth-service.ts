@@ -6,11 +6,13 @@ import {
   oauthAuthorizationCodes,
   oauthClients,
   oauthRefreshTokens,
+  users,
 } from "@personal-os/database";
 import type { AccessScope } from "@personal-os/domain";
 import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import {
-  getAccountEntitlements,
+  accountEntitlementFields,
+  accountEntitlements,
   listedCredentialPermissions,
   requireCredentialIssuance,
 } from "./account-entitlements.js";
@@ -159,10 +161,30 @@ export function createOAuthService(options: {
     getAuthorizationClient,
     async listAuthorizedClients(userId: string) {
       const records = await db
-        .select({ client: oauthClients, refresh: oauthRefreshTokens, token: accessTokens })
+        .select({
+          client: {
+            id: oauthClients.id,
+            name: oauthClients.name,
+            redirectUris: oauthClients.redirectUris,
+          },
+          refresh: {
+            expiresAt: oauthRefreshTokens.expiresAt,
+            replacedAt: oauthRefreshTokens.replacedAt,
+          },
+          token: { lastUsedAt: accessTokens.lastUsedAt, scopes: accessTokens.scopes },
+          account: accountEntitlementFields,
+        })
         .from(oauthRefreshTokens)
-        .innerJoin(accessTokens, eq(oauthRefreshTokens.accessTokenId, accessTokens.id))
+        .innerJoin(
+          accessTokens,
+          and(
+            eq(oauthRefreshTokens.accessTokenId, accessTokens.id),
+            eq(oauthRefreshTokens.userId, accessTokens.userId),
+            eq(oauthRefreshTokens.clientId, accessTokens.clientId),
+          ),
+        )
         .innerJoin(oauthClients, eq(accessTokens.clientId, oauthClients.id))
+        .innerJoin(users, eq(users.id, accessTokens.userId))
         .where(
           and(
             eq(oauthRefreshTokens.userId, userId),
@@ -204,8 +226,8 @@ export function createOAuthService(options: {
           scopes: token.scopes,
         });
       }
-      if (!clients.size) return [];
-      const grants = await getAccountEntitlements(db, userId);
+      if (!activeRecords[0]) return [];
+      const grants = accountEntitlements(activeRecords[0].account);
       return [...clients.values()].map((client) => ({
         ...client,
         ...listedCredentialPermissions(grants, client.scopes, "oauth"),

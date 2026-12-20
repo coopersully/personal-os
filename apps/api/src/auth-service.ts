@@ -27,9 +27,9 @@ import { accountEntitlementsSchema } from "@personal-os/domain";
 import { and, desc, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
 import {
   type AuthenticatedPrincipal,
+  accountEntitlementFields,
   accountEntitlements,
   entitledPrincipal,
-  getAccountEntitlements,
   listedCredentialPermissions,
   requireCredentialIssuance,
   unrestricted,
@@ -123,6 +123,21 @@ export type AccessTokenSummary = CredentialPermissions & {
 };
 
 export type CreatedAccessToken = AccessTokenSummary & { token: string };
+
+const accessTokenSummaryFields = {
+  createdAt: accessTokens.createdAt,
+  expiresAt: accessTokens.expiresAt,
+  id: accessTokens.id,
+  lastUsedAt: accessTokens.lastUsedAt,
+  name: accessTokens.name,
+  revokedAt: accessTokens.revokedAt,
+  scopes: accessTokens.scopes,
+};
+
+function invitationGrants(value: unknown) {
+  const result = accountEntitlementsSchema.shape.workspaces.safeParse(value);
+  return result.success ? result.data : null;
+}
 
 type AuthServiceOptions = {
   db: Database;
@@ -232,11 +247,7 @@ export function createAuthService(options: AuthServiceOptions) {
       const [credential] = await db
         .select({
           token: accessTokens,
-          user: {
-            id: users.id,
-            workspaceGrants: users.workspaceGrants,
-            entitlementRevision: users.entitlementRevision,
-          },
+          user: accountEntitlementFields,
         })
         .from(accessTokens)
         .innerJoin(users, eq(users.id, accessTokens.userId))
@@ -571,14 +582,18 @@ export function createAuthService(options: AuthServiceOptions) {
 
     async listAccessTokens(userId: string): Promise<AccessTokenSummary[]> {
       const records = await db
-        .select()
+        .select({
+          token: { ...accessTokenSummaryFields, audience: accessTokens.audience },
+          account: accountEntitlementFields,
+        })
         .from(accessTokens)
+        .innerJoin(users, eq(users.id, accessTokens.userId))
         .where(and(eq(accessTokens.userId, userId), isNull(accessTokens.clientId)))
         .orderBy(desc(accessTokens.createdAt));
-      if (!records.length) return [];
-      const grants = await getAccountEntitlements(db, userId);
+      if (!records[0]) return [];
+      const grants = accountEntitlements(records[0].account);
       const current = now();
-      return records.map((record) => {
+      return records.map(({ token: record }) => {
         const active =
           record.audience === null &&
           record.revokedAt === null &&
@@ -639,7 +654,7 @@ export function createAuthService(options: AuthServiceOptions) {
     async invitationDetails(inviteCode: string) {
       const [record] = await db
         .select({
-          id: invitations.id,
+          workspaceGrants: invitations.workspaceGrants,
           email: waitlistEntries.email,
           firstName: waitlistEntries.firstName,
           lastName: waitlistEntries.lastName,
@@ -664,9 +679,10 @@ export function createAuthService(options: AuthServiceOptions) {
           ),
         )
         .limit(1);
+      if (!record || !invitationGrants(record.workspaceGrants)) return { valid: false };
       return {
-        valid: Boolean(record),
-        ...(record?.email
+        valid: true,
+        ...(record.email
           ? {
               waitlist: {
                 email: record.email,
@@ -722,7 +738,9 @@ export function createAuthService(options: AuthServiceOptions) {
               )
               .limit(1)
               .for("update");
-            if (!invitation) {
+            // Recheck the locked row even if preflight and phone verification succeeded.
+            const storedGrants = invitation && invitationGrants(invitation.workspaceGrants);
+            if (!invitation || !storedGrants) {
               throw new AppError(
                 "forbidden",
                 "This invitation is invalid, expired, or assigned to another email.",
@@ -740,12 +758,7 @@ export function createAuthService(options: AuthServiceOptions) {
               waitlistRedemption = true;
             }
             invitationId = invitation.id;
-            const parsed = accountEntitlementsSchema.shape.workspaces.safeParse(
-              invitation.workspaceGrants,
-            );
-            if (!parsed.success)
-              throw new AppError("forbidden", "This invitation has invalid workspace access.");
-            grants = parsed.data;
+            grants = storedGrants;
           }
           const createdUser = requireDatabaseRecord(
             (
@@ -858,7 +871,9 @@ export function createAuthService(options: AuthServiceOptions) {
   };
 }
 
-function serializeAccessToken(record: typeof accessTokens.$inferSelect): AccessTokenSummary {
+function serializeAccessToken(
+  record: Pick<typeof accessTokens.$inferSelect, keyof typeof accessTokenSummaryFields>,
+): AccessTokenSummary {
   return {
     createdAt: record.createdAt.toISOString(),
     expiresAt: record.expiresAt?.toISOString() ?? null,

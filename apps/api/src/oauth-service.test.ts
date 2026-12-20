@@ -18,12 +18,15 @@ describe("OAuth authorized clients", () => {
   it("orders never-used clients by the refresh grant expiry", async () => {
     const db = {
       select: () => ({
-        from: () => ({
-          where: () => ({ limit: async () => [owner] }),
+        from() {
+          return this;
+        },
+        innerJoin: () => ({
           innerJoin: () => ({
             innerJoin: () => ({
               where: async () => [
                 {
+                  account: owner,
                   client: { id: "older", name: "Older grant", redirectUris: [] },
                   refresh: {
                     expiresAt: new Date("2026-08-20T12:00:00.000Z"),
@@ -32,6 +35,7 @@ describe("OAuth authorized clients", () => {
                   token: { lastUsedAt: null, scopes: ["mail:read"] },
                 },
                 {
+                  account: owner,
                   client: { id: "newer", name: "Newer grant", redirectUris: [] },
                   refresh: {
                     expiresAt: new Date("2026-08-22T12:00:00.000Z"),
@@ -78,12 +82,15 @@ describe("OAuth authorized clients", () => {
     };
     const db = {
       select: () => ({
-        from: () => ({
-          where: () => ({ limit: async () => [owner] }),
+        from() {
+          return this;
+        },
+        innerJoin: () => ({
           innerJoin: () => ({
             innerJoin: () => ({
               where: async () => [
                 {
+                  account: owner,
                   client,
                   refresh: {
                     expiresAt: new Date("2026-08-21T12:00:00.000Z"),
@@ -96,6 +103,7 @@ describe("OAuth authorized clients", () => {
                   },
                 },
                 {
+                  account: owner,
                   client: refreshOnlyClient,
                   refresh: {
                     expiresAt: new Date("2026-08-20T12:00:00.000Z"),
@@ -108,6 +116,7 @@ describe("OAuth authorized clients", () => {
                   },
                 },
                 {
+                  account: owner,
                   client: refreshOnlyClient,
                   refresh: {
                     expiresAt: new Date("2026-08-23T12:00:00.000Z"),
@@ -120,6 +129,7 @@ describe("OAuth authorized clients", () => {
                   },
                 },
                 {
+                  account: owner,
                   client,
                   refresh: {
                     expiresAt: new Date("2026-08-22T12:00:00.000Z"),
@@ -132,6 +142,7 @@ describe("OAuth authorized clients", () => {
                   },
                 },
                 {
+                  account: owner,
                   client,
                   refresh: {
                     expiresAt: new Date("2026-07-21T11:00:00.000Z"),

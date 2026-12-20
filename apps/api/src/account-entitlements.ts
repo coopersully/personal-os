@@ -27,15 +27,14 @@ export function accountEntitlements(row: AuthorityRow): AccountEntitlements {
   return result.data;
 }
 
+export const accountEntitlementFields = {
+  id: users.id,
+  workspaceGrants: users.workspaceGrants,
+  entitlementRevision: users.entitlementRevision,
+};
+
 function accountProjection(db: Pick<Database, "select">, userId: string) {
-  return db
-    .select({
-      id: users.id,
-      workspaceGrants: users.workspaceGrants,
-      entitlementRevision: users.entitlementRevision,
-    })
-    .from(users)
-    .where(eq(users.id, userId));
+  return db.select(accountEntitlementFields).from(users).where(eq(users.id, userId));
 }
 
 /** Re-read at dispatch. A deleted account has no authority; never reuse a cached grant. */

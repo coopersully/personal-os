@@ -107,7 +107,14 @@ active tokens and expired tokens. In a 320 px Chromium fixture with the Vite sty
 two-line limit hid the final permission in all three rows. After wrapping, each final permission
 and revoke control fit. This check covered the component only.
 
-Keep restricted invitations disabled. I1 must recheck
+The review follow-up passed 34 focused checks. PostgreSQL returned each personal token or
+OAuth inventory with its account grants in one statement per audience. Malformed invitations
+disclosed no waitlist details and triggered no new verification or confirmation in the HTTP
+tests. Redemption checked the locked invitation again.
+
+Keep restricted invitations, direct grant expansion and live downgrades of connected accounts
+disabled. First review grant provisioning and let owners identify their own connections and
+confirm a safe disconnect. I1 must recheck
 [account grants and revision](../../../apps/api/src/account-entitlements.ts) at dispatch.
 Browser, device, background delivery, MCP and export acceptance remain open.
 

@@ -59,6 +59,16 @@
 
 [Routing and examples](../../product/workspace-stewardship.md#one-inbox-across-four-workspaces) · Integrate M8, C9, D6, P8 and F12.
 
+**Mobile Finance replies · local verification.** On `5c38cb736`, switching accounts
+while a decision refreshed sent the first account’s reply through the second
+account’s test client. Returning to the first account before refresh finished
+also posted the old reply. At `d974c06f6`, the [conversation](../../../apps/mobile/src/features/manager/conversation.test.tsx)
+keeps the original client and drops late results and retries on a new sign-in.
+The [Finance card](../../../apps/mobile/src/features/decisions/finance-decisions.test.tsx)
+still confirms the answer when a normal refresh removes the card. The manager,
+draft, Finance card and two session suites passed 141/141 with test doubles
+and one Vitest worker. No installed device or live account was exercised.
+
 **Merge prerequisite · enforce the active schedule contract.** Workspace
 `5d9a1147b` exposes the revision contract on the active
 `/v1/decisions/schedule` routes but ignores supplied revisions on answer and Undo.

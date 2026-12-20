@@ -251,33 +251,89 @@ absent. Never manually start that API against upgraded checkpoints.
 
 ### Offline reader rehearsal
 
-Source pin `eb52fd3c4fd9e31c094a777fdab3d519020c00f9` includes the empty-sync approval
-repair. It preserves the reader blobs from `933a8dfdfe1a1d75d3a532d1bb8c85e10679e913`.
-Verify source identity before replay. On drift, independently exercise both readers and
-review the difference before updating the pin. Neither source revision authorizes a release.
+The first offline replay at `eb52fd3c4` included the empty-sync approval repair and
+preserved the connector readers from `933a8dfdf`. These are historical results only.
+A squash can remove both revisions from main. The allowlist below covers the integrated
+readers, projection, rule validation, profile preservation and Finance gates directly.
 
-| Source at the pin | Git blob |
-| --- | --- |
-| `packages/connectors/src/google.ts` | `1d3cf691c0736de2411310494f744d553548e05f` |
-| `packages/connectors/src/icloud.ts` | `2dfc99e8063aed27f54ce83b10927c17fc36eb24` |
-| `packages/connectors/src/imap.ts` | `acb93dc3e8b61f1e0422dd7fab14867a67405988` |
-| `apps/api/src/connector-service.ts` | `0e17cd57ab96211dc0512e20d1053b91582768b2` |
-| `apps/api/src/mail-ingest-outbox.ts` | `9773ef813f4513b85baa17d53d4ee0b93d5d5118` |
-| `packages/domain/src/mail-ingest.ts` | `8b7214454cdd83a5ba59e71ee5652685c82929bf` |
-| `packages/domain/src/finance/mail-accounts.ts` | `93d8f110c2e993fc11c0f82e85c2ee2f4eecbdfc` |
-| `apps/api/src/finance/mail-accounts-service.ts` | `d487bace1038f1a4ab9519e9aa30e946eaf9cb31` |
+**Before merge**, use a clean checkout of the integrated candidate and export its full
+commit as `RELEASE_SHA`. Insert `--source-only` immediately before `<<'NODE'` in the first
+line below. This local fixture mode checks Git objects only. It cannot admit an image.
 
-From a clean candidate with the source pin available, require a zero exit from each command.
-The [checkpoint fixtures](../../packages/connectors/src/mail-checkpoint-rollback.test.ts)
-compare actual writer bytes with fixed samples and start fresh matching readers. PostgreSQL
-checks cover historical suppression, legacy event downgrade and queued discovery separately.
+**Before attended recovery**, run the block unchanged in a full clone with the verified
+project remote. Use the reviewed allowlist from main. Obtain the following exports from
+the trusted private release record for the proposed replacement. Cross-check them with the
+[clean archive build](../../deploy/mac-mini/build.mjs) and controller transaction before
+running the check. The controller removes its temporary build manifest, so retain the
+revision and immutable image ID from the recorded release configuration.
+
+- `RELEASE_SHA` is the exact 40-character merged main revision that produced the API image.
+  Do not substitute the current tip, a branch head or a pre-squash commit.
+- `API_IMAGE_ID` is the matching `images.api` SHA-256 image ID from that record. Never
+  derive the expected ID from a mutable tag or the image under test.
+- `RELEASE_CONFIG` points to the proposed private configuration with its dedicated
+  Colima socket. The revision, image ID and inspected revision label must all agree.
 
 ```sh
-git diff --exit-code --no-ext-diff --no-textconv eb52fd3c4fd9e31c094a777fdab3d519020c00f9 -- \
-  packages/connectors/src apps/api/src/connector-service.ts apps/api/src/mail-ingest-outbox.ts \
-  apps/api/src/finance/mail-accounts-service.ts packages/domain/src/mail-ingest.ts \
-  packages/domain/src/finance/mail-accounts.ts packages/database pnpm-lock.yaml \
-  ':(exclude)packages/connectors/src/*.test.ts'
+node --input-type=module - <<'NODE'
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+
+const { RELEASE_SHA: sha, API_IMAGE_ID: image, RELEASE_CONFIG: config } = process.env;
+const args = process.argv.slice(2);
+const local = args.length === 1 && args[0] === "--source-only";
+assert.ok(local || args.length === 0, "Unexpected arguments");
+const run = (cmd, ...args) => execFileSync(cmd, args, { encoding: "utf8" }).trim();
+const git = (...args) => run("git", "--no-replace-objects", ...args);
+assert.match(sha, /^[0-9a-f]{40}$/);
+if (!local) {
+  git("fetch", "--no-tags", "origin", "refs/heads/main:refs/remotes/origin/main");
+  git("merge-base", "--is-ancestor", sha, "refs/remotes/origin/main");
+}
+assert.equal(git("rev-parse", "--verify", sha + "^{commit}"), sha);
+const allowed = {
+  "packages/connectors/src/google.ts": "1d3cf691c0736de2411310494f744d553548e05f",
+  "packages/connectors/src/icloud.ts": "2dfc99e8063aed27f54ce83b10927c17fc36eb24",
+  "packages/connectors/src/imap.ts": "acb93dc3e8b61f1e0422dd7fab14867a67405988",
+  "apps/api/src/connector-service.ts": "0e17cd57ab96211dc0512e20d1053b91582768b2",
+  "apps/api/src/mail-service.ts": "dc8fd6351b5cfabbdb712b30d2492ac9d305c991",
+  "apps/api/src/mail-managed-service.ts": "b65eb39fe171c836308bf047fd1dc8023a957d92",
+  "apps/api/src/mail-ingest-outbox.ts": "9773ef813f4513b85baa17d53d4ee0b93d5d5118",
+  "packages/domain/src/mail-ingest.ts": "8b7214454cdd83a5ba59e71ee5652685c82929bf",
+  "packages/domain/src/finance/mail-accounts.ts": "93d8f110c2e993fc11c0f82e85c2ee2f4eecbdfc",
+  "apps/api/src/finance/mail-accounts-service.ts": "d487bace1038f1a4ab9519e9aa30e946eaf9cb31",
+};
+for (const [path, blob] of Object.entries(allowed)) {
+  assert.equal(git("ls-tree", sha, "--", path), "100644 blob " + blob + "\t" + path, path);
+}
+if (local) {
+  console.log("Source fixtures only. Image provenance unchecked.", sha);
+} else {
+  assert.match(image, /^sha256:[0-9a-f]{64}$/);
+  const release = JSON.parse(readFileSync(config, "utf8"));
+  assert.equal(release.revision, sha);
+  assert.equal(release.images.api, image);
+  assert.match(release.dockerHost, /^unix:\/\//);
+  const result = run("docker", "--host", release.dockerHost, "image", "inspect", image,
+    "--format", '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}');
+  assert.equal(result, image + " " + sha);
+  console.log("Source and API image identity match. Isolated replay still required.", sha, image);
+}
+NODE
+```
+
+Missing evidence, drift or a nonzero exit blocks recovery. Review any changed readers,
+dependencies, lockfile, schema and migration ledger before refreshing this allowlist.
+Never copy hashes from an unreviewed replacement to make it pass. The check establishes
+identity only. Complete the isolated recovery rehearsal above before starting live work.
+
+Run the [checkpoint fixtures](../../packages/connectors/src/mail-checkpoint-rollback.test.ts)
+from the clean source under review. They compare actual writer bytes with fixed samples
+and start fresh matching readers. PostgreSQL checks cover historical suppression, legacy
+event downgrade and queued discovery separately.
+
+```sh
 pnpm exec vitest run packages/connectors/src/mail-checkpoint-rollback.test.ts --maxWorkers=1
 pnpm exec vitest run apps/api/src/mail-ingest-outbox.integration.test.ts \
   apps/api/src/finance/mail-accounts-service.integration.test.ts \

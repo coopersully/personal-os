@@ -237,12 +237,16 @@ function Decisions({ glance, data }: { glance: TodayGlance; data: Data }) {
       offered.current.clear();
     };
   }, [decisions, glance.agentConnected]);
-  if (!glance.agentConnected || !decisions.length) return null;
+  if (!glance.agentConnected) return null;
+  // The final answer can refresh to an empty queue before its Undo toast is ready.
+  // Keep the stack mounted for this account without leaving an empty section.
   return (
-    <View style={{ gap: spacing.xs }}>
-      <Text accessibilityRole="header" style={{ color: t.secondary, fontSize: 13 }}>
-        {decisions.length > 1 ? `Decide · 1 of ${decisions.length}` : "Decide"}
-      </Text>
+    <View style={decisions.length ? { gap: spacing.xs } : { display: "none" }}>
+      {decisions.length > 0 && (
+        <Text accessibilityRole="header" style={{ color: t.secondary, fontSize: 13 }}>
+          {decisions.length > 1 ? `Decide · 1 of ${decisions.length}` : "Decide"}
+        </Text>
+      )}
       <DecisionStack
         decisions={decisions}
         decide={async (card, side) => {
@@ -527,7 +531,7 @@ export default function TodayHome() {
                   onStep={setupFlow.onStep}
                 />
               )}
-              <Decisions glance={glance} data={data} />
+              <Decisions key={data.owner} glance={glance} data={data} />
               {setupFlow.askOrder && <AgentOrderQuestion onAnswer={setupFlow.answerOrder} />}
               <NeedsYou glance={glance} data={data} />
               <BriefingBoard

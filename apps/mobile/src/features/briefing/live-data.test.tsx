@@ -565,6 +565,21 @@ it("undoes an answered agent decision through the proposal's undo and rereads", 
   await expect(act(() => result.undo?.() as Promise<unknown>)).resolves.toBe("failed");
 });
 
+it("refuses a saved decision Undo before making a request after an account switch", async () => {
+  const view = mount();
+  await screen.findByText("Loaded");
+  const result = await act(() => hook.decide(decision, "accept"));
+  if (result.outcome !== "applied" || !result.undo) throw new Error("Expected an Undo");
+  h.owner = "other";
+  view.rerender(
+    <QueryClientProvider client={view.client}>
+      <Consumer />
+    </QueryClientProvider>,
+  );
+  await expect(result.undo()).resolves.toBe("refused");
+  expect(h.api.undoScheduleProposal).not.toHaveBeenCalled();
+});
+
 it("keeps a decision answered in one account out of the next account", async () => {
   let answer: (() => void) | undefined;
   h.api.answerScheduleProposal.mockImplementation(

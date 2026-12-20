@@ -394,11 +394,13 @@ export function useTodayData() {
           client.invalidateQueries({ queryKey: ["tasks"] }),
         ]);
       await settle();
+      if (scope.current !== started) return { outcome: "abandoned" };
       if (outcome !== "applied") return { outcome };
       return {
         outcome,
         title: side === "accept" ? "Schedule updated" : "Proposal declined",
         undo: async () => {
+          if (scope.current !== started) return "refused";
           const undone = await undoScheduleDecision(api, card);
           if (scope.current === started) await settle();
           return undone;

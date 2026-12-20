@@ -111,7 +111,7 @@ vi.mock("./data", () => ({
       refetch: h.refetch,
     };
   },
-  useEventWrites: () => ({ move: h.move }),
+  useEventWrites: () => ({ move: h.move, isBusy: () => false }),
 }));
 
 const open = vi.fn();

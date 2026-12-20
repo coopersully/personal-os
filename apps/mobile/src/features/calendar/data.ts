@@ -730,6 +730,7 @@ export function useEventWrites() {
   };
   return {
     pending,
+    isBusy: () => busy.current,
     create: (input: CreateEventInput) => run(createCopy, (api) => api.createEvent(input), keep),
     /**
      * A second attempt after an unconfirmed create. The calendar is read first: if the event is

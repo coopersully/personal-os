@@ -118,7 +118,12 @@ export function BrowserCalendarGrid({
       },
     });
   const move = async (event: CalendarEvent, times: Pick<CalendarEvent, "startsAt" | "endsAt">) => {
-    if (writeInFlight.current || !canMoveOnGrid(event, calendarsById.get(event.calendarId))) return;
+    if (
+      writeInFlight.current ||
+      writes.isBusy() ||
+      !canMoveOnGrid(event, calendarsById.get(event.calendarId))
+    )
+      return;
     if (times.startsAt === event.startsAt && times.endsAt === event.endsAt) return;
     writeInFlight.current = true;
     setPending({ id: event.id, ...times });

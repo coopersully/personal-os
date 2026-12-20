@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { idSchema } from "./common.js";
+import { idSchema, isoDateTimeSchema } from "./common.js";
 
 // Decimal strings preserve the revision across JS, PostgreSQL and native clients.
 export const decisionRevisionSchema = z.string().regex(/^[1-9]\d{0,18}$/);
@@ -26,6 +26,24 @@ export const workspaceDecisionRefSchema = z.object({
   revision: decisionRevisionSchema,
 });
 export type WorkspaceDecisionRef = z.infer<typeof workspaceDecisionRefSchema>;
+/**
+ * Owner-authorized summary. The choice id stays stable across revisions and channels.
+ * Several choices can refer to one work item. Only reversible proposals count as decisions.
+ * Evidence and dependencies are references, never authority to read or mutate a record.
+ */
+export const workspaceDecisionProjectionSchema = workspaceDecisionRefSchema.extend({
+  accountId: idSchema,
+  workId: z.string().min(1),
+  kind: z.enum(["proposal", "question", "repair", "direct"]),
+  outcome: z.enum(["open", "pending", "resolved", "failed", "superseded"]),
+  evidence: z.array(z.string().min(1)),
+  deadline: z.union([z.iso.date(), isoDateTimeSchema]).nullable(),
+  dependencies: z.array(z.string().min(1)),
+  route: z.string().regex(/^\/(?![/\\])[^\\\s]*$/),
+  coverage: z.enum(["covered", "stale", "failed", "no_access", "not_connected"]),
+});
+export type WorkspaceDecisionProjection = z.infer<typeof workspaceDecisionProjectionSchema>;
+
 export const deferWorkspaceDecisionSchema = workspaceDecisionRefSchema.extend({
   date: z.iso.date(),
 });

@@ -67,6 +67,26 @@ This contract alone cannot prevent a replay. Calendar must check the revision wh
 commits the change. After Tasks supplies current assignment and membership checks,
 pair the Calendar routes with Today’s deferrals and callers before enabling shared choices.
 
+**December 18 · Today owns decision types and day-based deferrals.** The client initially
+hid a reopened Calendar choice at revision 3 behind a revision 1 deferral.
+The [queue regression](../../../packages/api-client/src/features/workspace-decisions.test.ts)
+now passes. Three [domain tests](../../../packages/domain/src/workspace-decision.test.ts)
+passed, including an offline answer after Undo. The
+[PostgreSQL test](../../../apps/api/src/routes/decision-deferrals.integration.test.ts)
+passed with simulated answers and Undo for Tasks and Calendar. It rejects an old deferral
+and excludes choices after a source edit or loss of read access. Concurrent task edits,
+event cancellations and calendar write access changes also passed. In each case the
+deferral waited for the editor to commit, returned a conflict and left the saved row
+unchanged. The editor could still lock the proposal after locking the source. In a
+separate deletion race, the transaction holding the calendar acquired the event lock
+without waiting. The deferral waited for deletion, returned a conflict and preserved
+the earlier deferral. The same test blocks a PUT across New York midnight or a
+switch to UTC and checks for a 409 response with the next day’s deferral intact.
+
+**Still open.** Calendar owns atomic revision checks and advancement in the schedule
+proposal routes. Connect the clients to those routes and run the iPhone and Mac replay
+below against a real answer and Undo. The fixture does not exercise a provider move.
+
 - [ ] Advance the decision revision on every transition, including Undo. Require the expected revision for answers and deferrals. Accept on iPhone, undo on Mac and replay the offline answer. The reopened choice survives without a second move.
 - [ ] Route a reversible proposal, a missing fact, a repair and a direct task through Needs you. Only the proposal increments the decision count. At day 14 retire an unanswered Question with the visible assumption or “unknown”. Reopen on correction or material evidence. Verify expiry never approves, posts, sends or unblocks dependent work.
 - [ ] Classify each outcome as handled, waiting, needs a choice, requires an explicit workflow or belongs in a report. Bind one stable owner and choice ID to the evidence. A shared message can yield distinct outcomes, never duplicate cards for the same choice.
@@ -312,6 +332,44 @@ Mail service owner. The seven [upkeep checks](../../../apps/api/src/mail-upkeep.
 ## M10 · Answer one question and leave
 
 [Card and session behavior](../../design/pages/decision-inbox.md#one-card-at-a-time) · Reuse the [shared card](../../../apps/mobile/src/features/decisions/decision-stack.tsx), [deferral API](../../../apps/api/src/routes/decision-deferrals.ts) and [existing inverses](../pr-undo-decision-stack.md).
+
+**Implementation owner — Today and decisions (Expo).** The [managed reply card](../../design/pages/mail.md)
+saves a private reply through Mail’s versioned edit. Sending requires a separate review.
+The shared stack keeps the current card through reordering. Finance notes stay with one
+account, proposal revision and transaction revision.
+
+**Focused checks.** From the repository root, reproduce the passing component checks with
+`pnpm exec vitest run --maxWorkers=1 --testTimeout=20000 apps/mobile/src/features/decisions/{decision-stack,finance-stack,finance-decisions}.test.tsx`.
+The three files passed 50 tests. After adding send-failure cases,
+`pnpm exec vitest run --maxWorkers=1 --testTimeout=20000 apps/mobile/src/features/decisions/finance-decisions.test.tsx`
+passed 35 tests. Fixtures cover Jo’s swipe without sending, Undo, stale confirmation,
+uncertain delivery, delayed gestures and editor isolation.
+
+After review,
+`pnpm exec vitest run --maxWorkers=1 --testTimeout=20000 apps/mobile/src/features/decisions/{decision-stack,finance-decisions}.test.tsx`
+passed 55 tests. These cover a rejected refresh after a confirmed write, recovery through
+Mail after a lost send response, button-only dismissal and resolution, workspace fills in
+both themes and a changed amount during a swipe. Tests simulate reconciliation in Mail.
+
+Rerunning the single-file command above passed 50 tests after adding interrupted-send
+recovery. A stalled refresh leaves confirmed writes intact. **Check again** only reads
+Mail. **Cancel send and review** retires an unclaimed attempt with an unchanged,
+versioned edit. Coverage includes a crash before dispatch, a session change, a failed
+device cleanup after refusal, a concurrent claim and a stale or unchanged revision.
+
+The same single-file command passed 55 tests after six checks reproduced a frozen
+card on a failed or stalled refresh. The next action now works after save, Undo or
+cancellation. A confirmed send stays blocked. Late responses leave removed and
+superseded cards alone, and Undo preserves new edits for review.
+
+**Prepared replies in the core candidate.** The [shared decision list](../../../packages/api-client/src/features/workspace-decisions.ts)
+excludes a complete private reply. [Mobile Mail](../../../apps/mobile/src/features/decisions/finance-decisions.tsx)
+keeps it available for explicit review with its deadline. A link to a particular revision
+cannot fall through to another question. Undo of the private save can restore the proposal.
+
+**Still open.** Verify Today’s direct work projection, seven needs, five decisions and the
+unchanged deadline together. Device accessibility, live provider recovery and release
+acceptance remain unverified.
 
 - [ ] Remove direct send from reply-card gestures. Swipe Yes on Jo’s suggestion and verify one reversible private draft, zero sends, seven remaining needs, five decisions and the same deadline. Require separate confirmation of the exact draft to send.
 - [ ] Use the workspace color for Yes plus explicit outcome labels. Verify Undo of both answers, restore the same choice and keep direct send, RSVP and repair outside swipe actions. Saving Jo’s draft leaves seven needs and five decisions.

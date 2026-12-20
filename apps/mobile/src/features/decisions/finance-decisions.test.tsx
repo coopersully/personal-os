@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { updateManagedMailDecisionSchema } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef, type PropsWithChildren } from "react";
@@ -98,8 +99,10 @@ vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../finances/ui", () => ({ ReadState: ({ children }: PropsWithChildren) => children }));
 const h = vi.hoisted(() => ({
   listScheduleProposals: vi.fn().mockResolvedValue([]),
+  epoch: 0,
   updateManagedMailDecision: vi.fn(),
   sendManagedMailDecision: vi.fn(),
+  listMailDrafts: vi.fn().mockResolvedValue([]),
   getManagedMailState: vi.fn().mockResolvedValue({ decisions: [] }),
   listMailRules: vi.fn().mockResolvedValue([]),
   listDecisionDeferrals: vi.fn().mockResolvedValue({ date: "2026-11-25", deferred: [] }),
@@ -118,7 +121,13 @@ const h = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
 }));
+vi.mock("../mail/send-storage", () => ({
+  getItemAsync: async (key: string) => localStorage.getItem(key),
+  setItemAsync: vi.fn(async (key: string, value: string) => localStorage.setItem(key, value)),
+  deleteItemAsync: vi.fn(async (key: string) => localStorage.removeItem(key)),
+}));
 vi.mock("expo-router", () => ({ router: { push: vi.fn() } }));
+vi.mock("../auth/context", () => ({ useAuth: () => ({ session: { epoch: () => h.epoch } }) }));
 vi.mock("../mail/reader", () => ({ MailReader: () => null }));
 vi.mock("../mail/data", () => ({
   managedMailKey: (owner: string) => ["mail", owner, "managed"],
@@ -137,6 +146,8 @@ vi.mock("sonner-native", () => ({
 }));
 afterEach(() => {
   cleanup();
+  localStorage.clear();
+  h.listMailDrafts.mockReset().mockResolvedValue([]);
   vi.clearAllMocks();
 });
 it("keeps a failed chat decision visible everywhere, retries the same command, then clears all three surfaces", async () => {
@@ -399,6 +410,7 @@ it("requires the reviewed Mail preview and an active profile before enabling a r
 const repairDecision = {
   threadId: "thread",
   sourceMessageId: "message",
+  sourceThreadRevision: "2026-12-18T07:00:00.000Z",
   version: 1,
   state: "open",
   title: "Schedule the repair",
@@ -416,20 +428,650 @@ const repairDecision = {
     },
   ],
 };
+const jo = {
+  ...repairDecision,
+  recipients: ["jo@example.test"],
+  deadlineAt: "2026-12-18T09:00:00.000Z",
+  candidates: [{ id: "lease", label: "Accept", segments: [{ kind: "text", value: "I agree." }] }],
+};
+function mockDraftWrites(decision: typeof repairDecision = jo) {
+  h.listMailRules.mockResolvedValue([]);
+  h.getManagedMailState.mockResolvedValue({ decisions: [decision] });
+  h.updateManagedMailDecision.mockImplementation(async (_id, patch) => {
+    updateManagedMailDecisionSchema.parse(patch);
+    const saved = { ...decision, version: patch.expectedVersion + 1, candidates: patch.candidates };
+    h.getManagedMailState.mockResolvedValue({ decisions: [saved] });
+    return saved;
+  });
+}
+it("swipes Jo's prefilled suggestion into a private, reversible reply without sending", async () => {
+  mockDraftWrites();
+  mountWorkspace("mail");
+  await screen.findByText(jo.title);
+  fireEvent.click(btn("Swipe right"));
+  expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Draft saved", {
+      id: "toast",
+      duration: 10_000,
+      action: { label: "Undo", onClick: expect.any(Function) },
+    }),
+  );
+  expect(h.updateManagedMailDecision).toHaveBeenCalledTimes(1);
+  expect(h.updateManagedMailDecision).toHaveBeenCalledWith("thread", {
+    action: "edit",
+    expectedVersion: 1,
+    candidates: [
+      expect.objectContaining({
+        id: "write_my_own",
+        segments: [expect.objectContaining({ value: "I agree." })],
+      }),
+      ...jo.candidates,
+    ],
+  });
+  expect(screen.queryByText("Draft saved")).toBeNull();
+  expect(await screen.findByText("Review reply")).toBeVisible();
+  expect(screen.getByText("To jo@example.test")).toBeVisible();
+  expect(screen.getByText("I agree.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Swipe right" })).toBeNull();
+  const undo = h.success.mock.calls[0]?.[1].action.onClick;
+  await act(async () => {
+    undo();
+    undo();
+  });
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Undo", expect.objectContaining({ id: "toast" })),
+  );
+  expect(h.updateManagedMailDecision).toHaveBeenCalledTimes(2);
+  expect(h.updateManagedMailDecision).toHaveBeenLastCalledWith("thread", {
+    action: "edit",
+    expectedVersion: 2,
+    candidates: jo.candidates,
+  });
+  expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
+  expect(await screen.findByRole("radio", { name: "Accept" })).toBeChecked();
+});
+
+it("reopens a prepared reply without writing twice and lets the person edit it before sending", async () => {
+  mockDraftWrites();
+  const { unmount } = mountWorkspace("mail");
+  await screen.findByText(jo.title);
+  fireEvent.click(btn("Save draft"));
+  await screen.findByText("Review reply");
+  unmount();
+  mountMail({ bounded: true });
+  expect(await screen.findByLabelText("Your reply")).toHaveValue("I agree.");
+  expect(screen.queryByRole("button", { name: "Swipe right" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Swipe left" })).toBeNull();
+  fireEvent.click(btn("Review reply"));
+  fireEvent.click(await screen.findByRole("button", { name: "Edit reply" }));
+  fireEvent.change(screen.getByLabelText("Your reply"), { target: { value: "I have questions." } });
+  h.updateManagedMailDecision.mockRejectedValueOnce(new Error("offline"));
+  fireEvent.click(btn("Save draft"));
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "Couldn’t confirm draft",
+      expect.objectContaining({ id: "toast" }),
+    ),
+  );
+  expect(screen.queryByText("Couldn’t confirm draft")).toBeNull();
+  expect(screen.getByLabelText("Your reply")).toHaveValue("I have questions.");
+  expect(h.updateManagedMailDecision).toHaveBeenCalledTimes(2);
+  expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["draft", "fails"],
+  ["undo", "fails"],
+  ["send", "fails"],
+  ["draft", "hangs"],
+  ["undo", "hangs"],
+  ["send", "hangs"],
+] as const)("preserves the confirmed %s result when refresh %s", async (action, refresh) => {
+  mockDraftWrites();
+  const { client } = mountWorkspace("mail");
+  await screen.findByText(jo.title);
+  const fail = () => {
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    if (refresh === "hangs") invalidate.mockReturnValue(new Promise(() => {}));
+    else invalidate.mockRejectedValue(Error("offline"));
+  };
+  if (action === "draft") fail();
+  fireEvent.click(btn("Save draft"));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith(
+      "Draft saved",
+      expect.objectContaining({ action: expect.anything() }),
+    ),
+  );
+  if (action !== "draft") {
+    await screen.findByText("Review reply");
+    fail();
+    if (action === "undo") {
+      await act(async () => h.success.mock.calls[0]?.[1].action.onClick());
+      await waitFor(() =>
+        expect(h.success).toHaveBeenCalledWith(
+          "Undo",
+          expect.objectContaining({ description: "Change undone." }),
+        ),
+      );
+    } else {
+      h.sendManagedMailDecision.mockResolvedValueOnce({
+        ...markedReply,
+        version: 3,
+        state: "resolved",
+      });
+      fireEvent.click(btn("Send"));
+      await waitFor(() => expect(h.success).toHaveBeenCalledWith("Reply sent", { id: "toast" }));
+      expect(h.sendManagedMailDecision).toHaveBeenCalledTimes(1);
+    }
+  }
+  expect(h.error).not.toHaveBeenCalled();
+  if (action === "draft") {
+    expect(await screen.findByRole("button", { name: "Send" })).toBeEnabled();
+    fireEvent.click(btn("Edit reply"));
+    expect(btn("Review reply")).toBeEnabled();
+  } else if (action === "undo") {
+    const save = await screen.findByRole("button", { name: "Save draft" });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    expect(await screen.findByRole("button", { name: "Send" })).toBeEnabled();
+    expect(h.updateManagedMailDecision).toHaveBeenLastCalledWith(
+      "thread",
+      expect.objectContaining({ expectedVersion: 3 }),
+    );
+  } else {
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Review reply" })).toBeNull();
+  }
+});
+
+it("keeps text written after saving when Undo restores an older set of options", async () => {
+  mockDraftWrites();
+  const { client } = mountWorkspace("mail");
+  await screen.findByText(jo.title);
+  vi.spyOn(client, "invalidateQueries").mockRejectedValue(Error("offline"));
+  fireEvent.click(btn("Save draft"));
+  fireEvent.click(await screen.findByRole("button", { name: "Edit reply" }));
+  fireEvent.change(screen.getByLabelText("Your reply"), { target: { value: "Keep this change." } });
+  await act(async () => h.success.mock.calls[0]?.[1].action.onClick());
+  await screen.findByRole("button", { name: "Use my reply with updated conversation" });
+  expect(screen.getByLabelText("Your reply")).toHaveValue("Keep this change.");
+  expect(btn("Save draft")).toBeDisabled();
+  expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
+});
+
+it("refuses an unrelated private save receipt before offering confirmation", async () => {
+  mockDraftWrites();
+  h.updateManagedMailDecision.mockResolvedValueOnce({
+    ...markedReply,
+    version: 2,
+    recipients: ["other@example.test"],
+  });
+  mountWorkspace("mail");
+  await screen.findByText(jo.title);
+  fireEvent.click(btn("Save draft"));
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "Couldn’t confirm draft",
+      expect.objectContaining({ id: "toast" }),
+    ),
+  );
+  expect(screen.queryByText("Couldn’t confirm draft")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+  expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
+});
+
+it("stops before dispatch when another device supersedes the reviewed revision during pickup", async () => {
+  mockDraftWrites();
+  const { client } = mountWorkspace("mail");
+  await screen.findByText(jo.title);
+  fireEvent.click(btn("Save draft"));
+  const send = await screen.findByRole("button", { name: "Send" });
+  h.listMailDrafts.mockImplementationOnce(async () => {
+    const newer = { decisions: [{ ...markedReply, version: 3 }] };
+    h.getManagedMailState.mockResolvedValue(newer);
+    client.setQueryData(["mail", "demo", "managed"], newer);
+    return [];
+  });
+  fireEvent.click(send);
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Mail changed", expect.objectContaining({ id: "toast" })),
+  );
+  expect(screen.queryByText("Mail changed")).toBeNull();
+  expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
+  expect(localStorage.length).toBe(0);
+});
+
+it.each([
+  { state: "open" },
+  { version: 5 },
+  { threadId: "other" },
+  { sourceMessageId: "other" },
+  { recipients: ["other@example.test"] },
+  { candidates: jo.candidates },
+])("never claims a mismatched send receipt or replays a picked-up reply (%j)", async (changed) => {
+  mockDraftWrites();
+  h.sendManagedMailDecision.mockImplementationOnce(async () => {
+    h.listMailDrafts.mockResolvedValue([
+      {
+        managedDecision: true,
+        threadId: "thread",
+        sendStatus: "sending",
+        reconciliationState: "in_progress",
+      },
+    ]);
+    return { ...markedReply, version: 3, state: "resolved", ...changed };
+  });
+  mountWorkspace("mail");
+  await screen.findByText(jo.title);
+  fireEvent.click(btn("Save draft"));
+  fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "Delivery is unconfirmed",
+      expect.objectContaining({ id: "toast" }),
+    ),
+  );
+  expect(screen.queryByText("Delivery is unconfirmed")).toBeNull();
+  expect(h.success).not.toHaveBeenCalledWith("Reply sent", expect.anything());
+  fireEvent.click(btn("Check again"));
+  await waitFor(() => expect(btn("Check again")).toBeEnabled());
+  expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Cancel send and review" })).toBeNull();
+  expect(h.sendManagedMailDecision).toHaveBeenCalledTimes(1);
+});
+
+it("hands a timed-out send to Mail recovery and only permits a new review after reconciliation", async () => {
+  const { router } = await import("expo-router");
+  mockDraftWrites();
+  const draft = {
+    id: "draft-id",
+    threadId: "thread",
+    managedDecision: true,
+    sendStatus: "reconcile",
+    reconciliationState: "none",
+    to: [{ address: "jo@example.test" }],
+    cc: [],
+    body: "I agree.",
+  };
+  h.sendManagedMailDecision.mockImplementationOnce(async () => {
+    h.listMailDrafts.mockResolvedValue([draft]);
+    throw Error("lost response");
+  });
+  const { unmount } = mountWorkspace("mail");
+  await screen.findByText(jo.title);
+  fireEvent.click(btn("Save draft"));
+  fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+  const open = await screen.findByRole("button", { name: "Check Sent Mail and Drafts" });
+  await waitFor(() => expect(open).toBeEnabled());
+  fireEvent.click(open);
+  expect(router.push).toHaveBeenCalledWith("/mail/mailboxes");
+  expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+  expect(JSON.stringify(localStorage)).not.toContain("I agree.");
+  unmount();
+  mountWorkspace("mail");
+  fireEvent.click(await screen.findByRole("button", { name: "Review reply" }));
+  await screen.findByRole("button", { name: "Check again" });
+  expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+  h.listMailDrafts.mockResolvedValue([{ ...draft, sendStatus: "draft" }]);
+  fireEvent.click(btn("Check again"));
+  fireEvent.click(await screen.findByRole("button", { name: "Review reply" }));
+  await screen.findByRole("button", { name: "Send" });
+  expect(h.sendManagedMailDecision).toHaveBeenCalledTimes(1);
+});
+
+it("keeps missing evidence locked after remount and never replays Send on a failed read", async () => {
+  mockDraftWrites();
+  h.sendManagedMailDecision.mockRejectedValueOnce(Error("timeout"));
+  const { unmount } = mountWorkspace("mail");
+  await screen.findByText(jo.title);
+  fireEvent.click(btn("Save draft"));
+  fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+  await waitFor(() => expect(h.error).toHaveBeenCalled());
+  unmount();
+  mountWorkspace("mail");
+  fireEvent.click(await screen.findByRole("button", { name: "Review reply" }));
+  await screen.findByRole("button", { name: "Check again" });
+  h.listMailDrafts.mockRejectedValueOnce(Error("offline"));
+  fireEvent.click(btn("Check again"));
+  await waitFor(() => expect(btn("Check again")).toBeEnabled());
+  expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+  expect(h.sendManagedMailDecision).toHaveBeenCalledTimes(1);
+});
+
+const markedReply = {
+  ...jo,
+  candidates: [
+    {
+      id: "write_my_own",
+      label: "Write my own",
+      segments: [{ kind: "freeform", value: "I agree.", label: "Your reply" }],
+    },
+    ...jo.candidates,
+  ],
+};
+it("converts a focused Mail proposal to direct review without a second swipe and preserves its deadline", async () => {
+  mockDraftWrites();
+  const onDecision = vi.fn();
+  mountMail({ requestedMailReply: { thread: "thread", revision: "1" }, onDecision });
+  await screen.findByText(jo.title);
+  expect(screen.getByText(/Reply by Dec 18.*9:00 AM/)).toBeVisible();
+  fireEvent.click(btn("Swipe right"));
+  expect(await screen.findByRole("button", { name: "Send" })).toBeEnabled();
+  expect(screen.getByText(/Reply by Dec 18.*9:00 AM/)).toBeVisible();
+  expect(onDecision).toHaveBeenLastCalledWith(null);
+  fireEvent.click(btn("Edit reply"));
+  expect(screen.queryByRole("button", { name: "Swipe right" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Next decision" })).toBeNull();
+  expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
+});
+
+it("offers saved replies in Mail outside the choice count even when their options reorder", async () => {
+  h.listMailRules.mockResolvedValue([]);
+  h.getManagedMailState.mockResolvedValue({
+    decisions: [
+      { ...markedReply, candidates: [...markedReply.candidates].reverse(), title: "Lease for Jo" },
+      { ...jo, threadId: "second", title: "Confirm pickup" },
+    ],
+  });
+  const onDecision = vi.fn();
+  mountMail({ onDecision, bounded: true });
+  fireEvent.click(await screen.findByRole("button", { name: "Review reply · Lease for Jo" }));
+  expect(screen.getByLabelText("Your reply")).toHaveValue("I agree.");
+  expect(screen.queryByRole("button", { name: "Swipe right" })).toBeNull();
+  expect(onDecision).toHaveBeenLastCalledWith(null);
+  fireEvent.click(btn("Back to decisions"));
+  expect(screen.getByText("Confirm pickup")).toBeVisible();
+  expect(onDecision).toHaveBeenLastCalledWith(expect.objectContaining({ count: 1 }));
+});
+
+it.each(["superseded", "closed", "revoked", "missing"] as const)(
+  "never substitutes another decision when a Mail target becomes %s",
+  async (state) => {
+    const { ApiClientError } = await import("@personal-os/api-client");
+    const other = { ...jo, threadId: "other", title: "Unrelated question" };
+    h.listMailRules.mockResolvedValue([]);
+    h.getManagedMailState.mockResolvedValue({ decisions: [other, markedReply] });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <WorkspaceDecisions
+          workspace="mail"
+          requestedMailReply={{ thread: "thread", revision: "1" }}
+        />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("button", { name: "Review reply" });
+    if (state === "revoked")
+      h.getManagedMailState.mockRejectedValueOnce(
+        new ApiClientError({ code: "forbidden", status: 403, message: "denied" }),
+      );
+    else
+      h.getManagedMailState.mockResolvedValue({
+        decisions: [
+          other,
+          ...(state === "missing"
+            ? []
+            : [
+                {
+                  ...markedReply,
+                  version: state === "superseded" ? 2 : 1,
+                  state: state === "closed" ? "resolved" : "open",
+                },
+              ]),
+        ],
+      });
+    await act(() => client.invalidateQueries({ queryKey: ["mail", "demo", "managed"] }));
+    expect(await screen.findByText("This reply is no longer available.")).toBeVisible();
+    expect(screen.queryByText("Unrelated question")).toBeNull();
+    expect(screen.queryByText(jo.title)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
+  },
+);
+
+async function openInterruptedSend(refresh?: "fails" | "hangs") {
+  const { replyDelivery } = await import("./managed-reply-delivery");
+  mockDraftWrites(markedReply);
+  await replyDelivery("demo", jo.threadId, jo.version).mark();
+  const { client } = mountWorkspace("mail");
+  if (refresh === "fails")
+    vi.spyOn(client, "invalidateQueries").mockRejectedValue(Error("offline"));
+  if (refresh === "hangs")
+    vi.spyOn(client, "invalidateQueries").mockReturnValue(new Promise(() => {}));
+  fireEvent.click(await screen.findByRole("button", { name: "Review reply" }));
+  return screen.findByRole("button", { name: "Cancel send and review" });
+}
+
+it("retires a pre-dispatch crash by advancing the exact saved revision before allowing review", async () => {
+  const cancel = await openInterruptedSend();
+  fireEvent.click(btn("Check again"));
+  await waitFor(() => expect(cancel).toBeEnabled());
+  expect(h.updateManagedMailDecision).not.toHaveBeenCalled();
+  expect(localStorage.length).toBe(1);
+  fireEvent.click(cancel);
+  fireEvent.click(cancel);
+  await screen.findByRole("button", { name: "Send" });
+  expect(h.updateManagedMailDecision.mock.calls).toEqual([
+    [
+      "thread",
+      {
+        action: "edit",
+        expectedVersion: 1,
+        candidates: markedReply.candidates,
+      },
+    ],
+  ]);
+  expect(localStorage.length).toBe(0);
+  expect(h.success).toHaveBeenCalledWith(
+    "Send cancelled",
+    expect.objectContaining({ id: "toast" }),
+  );
+  expect(screen.queryByText("Send cancelled")).toBeNull();
+  expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
+});
+
+it.each(["fails", "hangs"] as const)(
+  "can review the new revision after cancellation when refresh %s",
+  async (refresh) => {
+    const cancel = await openInterruptedSend(refresh);
+    fireEvent.click(cancel);
+    await waitFor(() => expect(h.success).toHaveBeenCalled());
+    expect(await screen.findByRole("button", { name: "Send" })).toBeEnabled();
+    expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
+    fireEvent.click(btn("Edit reply"));
+    expect(screen.getByLabelText("Your reply")).toHaveValue("I agree.");
+    expect(btn("Review reply")).toBeEnabled();
+  },
+);
+
+it.each(["removed", "superseded"] as const)(
+  "never restores a %s Mail decision from a late save",
+  async (state) => {
+    mockDraftWrites();
+    const { client } = mountWorkspace("mail");
+    await screen.findByText(jo.title);
+    vi.spyOn(client, "invalidateQueries").mockRejectedValue(Error("offline"));
+    let finish = () => {};
+    h.updateManagedMailDecision.mockImplementationOnce(
+      async () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ ...markedReply, version: 2 });
+        }),
+    );
+    fireEvent.click(btn("Save draft"));
+    const key = ["mail", "demo", "managed"];
+    const next = {
+      decisions:
+        state === "removed" ? [] : [{ ...jo, version: 3, recipients: ["new@example.test"] }],
+    };
+    client.setQueryData(key, next);
+    await waitFor(() => expect(screen.queryByText("To jo@example.test")).toBeNull());
+    await act(async () => finish());
+    expect(client.getQueryData(key)).toEqual(next);
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+  },
+);
+
+it.each(["stale", "unchanged", "admitted", "edited"] as const)(
+  "keeps the send guard when Mail reports %s during cancellation",
+  async (condition) => {
+    const cancel = await openInterruptedSend();
+    if (condition === "admitted" || condition === "edited") {
+      h.listMailDrafts.mockResolvedValue([
+        {
+          threadId: "thread",
+          managedDecision: true,
+          sendStatus: condition === "admitted" ? "sending" : "draft",
+          reconciliationState: "none",
+          body: "Changed",
+        },
+      ]);
+    } else if (condition === "stale") {
+      const { ApiClientError } = await import("@personal-os/api-client");
+      h.updateManagedMailDecision.mockRejectedValueOnce(
+        new ApiClientError({ code: "conflict", status: 409, message: "Mail changed" }),
+      );
+    } else h.updateManagedMailDecision.mockResolvedValueOnce(markedReply);
+    fireEvent.click(cancel);
+    await waitFor(() =>
+      expect(h.error).toHaveBeenCalledWith(
+        "Couldn’t confirm cancellation",
+        expect.objectContaining({ id: "toast" }),
+      ),
+    );
+    expect(screen.queryByText("Couldn’t confirm cancellation")).toBeNull();
+    expect(h.updateManagedMailDecision).toHaveBeenCalledTimes(
+      condition === "admitted" || condition === "edited" ? 0 : 1,
+    );
+    expect(localStorage.length).toBe(1);
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
+  },
+);
+
+it("recovers a confirmed refusal when deleting its device marker fails", async () => {
+  const { ApiClientError } = await import("@personal-os/api-client");
+  const storage = await import("../mail/send-storage");
+  mockDraftWrites();
+  mountWorkspace("mail");
+  await screen.findByText(jo.title);
+  fireEvent.click(btn("Save draft"));
+  h.sendManagedMailDecision.mockImplementationOnce(async () => {
+    h.listMailDrafts.mockResolvedValue([
+      {
+        threadId: "thread",
+        managedDecision: true,
+        sendStatus: "draft",
+        reconciliationState: "none",
+        to: [{ address: "jo@example.test" }],
+        cc: [],
+        body: "I agree.",
+      },
+    ]);
+    throw new ApiClientError({
+      status: 503,
+      code: "service_unavailable",
+      details: { retrySafe: true },
+      message: "Refused",
+    });
+  });
+  vi.mocked(storage.deleteItemAsync).mockRejectedValueOnce(Error("offline"));
+  fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+  const cancel = await screen.findByRole("button", { name: "Cancel send and review" });
+  await waitFor(() => expect(cancel).toBeEnabled());
+  fireEvent.click(cancel);
+  await screen.findByRole("button", { name: "Send" });
+  expect(localStorage.length).toBe(0);
+  expect(h.sendManagedMailDecision).toHaveBeenCalledTimes(1);
+});
+
+it("clears an unused send marker on session loss before dispatch", async () => {
+  const storage = await import("../mail/send-storage");
+  mockDraftWrites();
+  mountWorkspace("mail");
+  await screen.findByText(jo.title);
+  fireEvent.click(btn("Save draft"));
+  vi.mocked(storage.setItemAsync).mockImplementationOnce(async (key, value) => {
+    localStorage.setItem(key, value);
+    h.epoch++;
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+  await waitFor(() => expect(storage.deleteItemAsync).toHaveBeenCalled());
+  expect(localStorage.length).toBe(0);
+  expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
+});
+
+it("refuses stale Undo and withdraws send confirmation when another device changes the draft", async () => {
+  const { ApiClientError } = await import("@personal-os/api-client");
+  mockDraftWrites();
+  const { client } = mountWorkspace("mail");
+  await screen.findByText(jo.title);
+  fireEvent.click(btn("Save draft"));
+  await screen.findByText("Review reply");
+  h.getManagedMailState.mockResolvedValue({
+    decisions: [{ ...jo, version: 3, recipients: ["new@example.test"] }],
+  });
+  await act(() => client.invalidateQueries({ queryKey: ["mail", "demo", "managed"] }));
+  await screen.findByText("To new@example.test");
+  expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+  h.updateManagedMailDecision.mockRejectedValueOnce(
+    new ApiClientError({ code: "conflict", status: 409, message: "Changed" }),
+  );
+  await act(async () => h.success.mock.calls[0]?.[1].action.onClick());
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "Undo",
+      expect.objectContaining({
+        id: "toast",
+        description: expect.stringContaining("changed again"),
+      }),
+    ),
+  );
+  expect(h.updateManagedMailDecision).toHaveBeenLastCalledWith("thread", {
+    action: "edit",
+    expectedVersion: 2,
+    candidates: jo.candidates,
+  });
+  expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
+});
+
+it("keeps a draft Undo bound to the same authenticated session after leaving the review", async () => {
+  mockDraftWrites();
+  const { unmount } = mountWorkspace("mail");
+  await screen.findByText(jo.title);
+  fireEvent.click(btn("Save draft"));
+  await screen.findByText("Review reply");
+  unmount();
+  h.epoch++;
+  h.success.mock.calls[0]?.[1].action.onClick();
+  expect(h.updateManagedMailDecision).toHaveBeenCalledTimes(1);
+});
+
 it("prepares a complete reply in the card and sends the exact saved revision", async () => {
   h.listMailRules.mockResolvedValue([]);
   const decision = repairDecision;
   h.getManagedMailState.mockResolvedValue({
     decisions: [decision, { ...decision, threadId: "second", title: "Confirm pickup" }],
   });
-  h.updateManagedMailDecision.mockResolvedValue({ ...decision, version: 2 });
+  h.updateManagedMailDecision.mockImplementation(async (_id, patch) => {
+    const saved = { ...decision, version: 2, candidates: patch.candidates };
+    h.getManagedMailState.mockResolvedValue({ decisions: [saved] });
+    return saved;
+  });
   h.sendManagedMailDecision.mockImplementation(async () => {
     h.getManagedMailState.mockResolvedValue({ decisions: [] });
-    return { ...decision, state: "resolved" };
+    return {
+      ...decision,
+      state: "resolved",
+      version: 3,
+      candidates: h.updateManagedMailDecision.mock.calls[0]?.[1].candidates,
+    };
   });
   mountWorkspace("mail");
   await screen.findByText("Schedule the repair");
-  expect(btn("Send")).toBeDisabled();
+  expect(btn("Save draft")).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Availability"), { target: { value: "Friday morning." } });
   const offered = screen.getByRole("radio", { name: "Offer a time" });
   const custom = screen.getByRole("radio", { name: "Write my own" });
@@ -437,11 +1079,11 @@ it("prepares a complete reply in the card and sends the exact saved revision", a
   fireEvent.click(custom);
   expect(custom).toBeChecked();
   expect(offered).not.toBeChecked();
-  expect(btn("Send")).toBeDisabled();
+  expect(btn("Save draft")).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Your reply"), {
     target: { value: "Can we do Saturday instead?" },
   });
-  expect(btn("Send")).toBeEnabled();
+  expect(btn("Save draft")).toBeEnabled();
   fireEvent.click(offered);
   expect(screen.getByLabelText("Availability")).toHaveValue("Friday morning.");
   fireEvent.click(custom);
@@ -455,9 +1097,19 @@ it("prepares a complete reply in the card and sends the exact saved revision", a
   fireEvent.click(btn("Previous decision"));
   expect(screen.getByLabelText("Availability")).toHaveValue("Friday morning.");
   fireEvent.click(btn("Swipe right"));
+  expect(h.error).toHaveBeenCalledWith("Another draft is open", expect.anything());
+  expect(h.updateManagedMailDecision).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("radio", { name: "Write my own" }));
+  expect(screen.getByLabelText("Your reply")).toHaveValue("Can we do Saturday instead?");
+  fireEvent.change(screen.getByLabelText("Your reply"), { target: { value: "" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Offer a time" }));
+  fireEvent.click(btn("Swipe right"));
+  await screen.findByText("Review reply");
+  expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
+  fireEvent.click(btn("Send"));
   await waitFor(() =>
     expect(h.sendManagedMailDecision).toHaveBeenCalledWith("thread", {
-      candidateId: "time",
+      candidateId: "write_my_own",
       expectedVersion: 2,
       body: "I can do Friday morning.",
     }),
@@ -501,9 +1153,13 @@ it.each([
   await screen.findByText(repairDecision.title);
   fireEvent.click(btn("Short swipe"));
   expect(h.spring).toHaveBeenCalled();
-  fireEvent.click(btn("Configure left swipe"));
+  fireEvent.click(btn("Configure left action"));
   fireEvent.click(screen.getAllByRole("button", { name: option }).at(-1)!);
   expect(h.updateManagedMailDecision).not.toHaveBeenCalled();
+  if (action !== "snooze") {
+    fireEvent.click(btn("Swipe left"));
+    expect(h.updateManagedMailDecision).not.toHaveBeenCalled();
+  }
   fireEvent.click(btn(label));
   await waitFor(() =>
     expect(h.updateManagedMailDecision).toHaveBeenCalledWith("thread", {
@@ -520,7 +1176,7 @@ it("answers “Not this kind” in one tap and says where to change it, with no 
   h.updateManagedMailDecision.mockResolvedValue(repairDecision);
   mountWorkspace("mail");
   await screen.findByText(repairDecision.title);
-  fireEvent.click(btn("Configure left swipe"));
+  fireEvent.click(btn("Configure left action"));
   fireEvent.click(screen.getAllByRole("button", { name: "Not this kind" }).at(-1)!);
   await waitFor(() =>
     expect(h.updateManagedMailDecision).toHaveBeenCalledWith("thread", {
@@ -545,7 +1201,7 @@ it("never offers “Not this kind” for an important decision", async () => {
   });
   mountWorkspace("mail");
   await screen.findByText(repairDecision.title);
-  fireEvent.click(btn("Configure left swipe"));
+  fireEvent.click(btn("Configure left action"));
   expect(screen.getAllByRole("button", { name: "Dismiss permanently" }).length).toBeGreaterThan(0);
   expect(screen.queryByRole("button", { name: "Not this kind" })).toBeNull();
 });
@@ -558,7 +1214,7 @@ it("validates custom snooze days, keeps the card on failure and retries its revi
     .mockResolvedValue(repairDecision);
   mountWorkspace("mail");
   await screen.findByText(repairDecision.title);
-  fireEvent.click(btn("Configure left swipe"));
+  fireEvent.click(btn("Configure left action"));
   fireEvent.click(btn("Choose days…"));
   const days = screen.getByLabelText("Days (1–365)");
   fireEvent.change(days, { target: { value: "366" } });
@@ -582,8 +1238,12 @@ it("validates custom snooze days, keeps the card on failure and retries its revi
 it("saves edited reply text without sending and reports unconfirmed delivery separately", async () => {
   h.listMailRules.mockResolvedValue([]);
   h.getManagedMailState.mockResolvedValue({ decisions: [repairDecision] });
-  h.updateManagedMailDecision.mockImplementationOnce(async (_id, patch) => {
-    const updated = { ...repairDecision, version: 2, candidates: patch.candidates };
+  h.updateManagedMailDecision.mockImplementation(async (_id, patch) => {
+    const updated = {
+      ...repairDecision,
+      version: patch.expectedVersion + 1,
+      candidates: patch.candidates,
+    };
     h.getManagedMailState.mockResolvedValue({ decisions: [updated] });
     return updated;
   });
@@ -595,21 +1255,66 @@ it("saves edited reply text without sending and reports unconfirmed delivery sep
   fireEvent.change(screen.getByLabelText("Reply text"), { target: { value: "I am free " } });
   fireEvent.change(screen.getByLabelText("Availability"), { target: { value: "Wednesday." } });
   fireEvent.click(btn("Reply options"));
+  fireEvent.click(btn("Save edits"));
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Edits saved", { id: "toast" }));
   fireEvent.click(btn("Save draft"));
-  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Draft saved", { id: "toast" }));
+  await screen.findByText("Review reply");
   expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
   fireEvent.click(btn("Send"));
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(expect.stringContaining("Delivery is unconfirmed"), {
+    expect(h.error).toHaveBeenCalledWith("Delivery is unconfirmed", {
       id: "toast",
+      description: "Check Sent Mail before retrying.",
     }),
   );
+  expect(screen.queryByText("Delivery is unconfirmed")).toBeNull();
   expect(h.sendManagedMailDecision).toHaveBeenCalledWith("thread", {
-    expectedVersion: 2,
-    candidateId: "time",
+    expectedVersion: 3,
+    candidateId: "write_my_own",
     body: "I am free Wednesday.",
   });
 });
+
+it.each([
+  ["conflict", 409, undefined, "Mail changed", "Check Sent Mail before retrying."],
+  ["invalid_request", 400, undefined, "Reply not sent", "Check the recipients and reply fields."],
+  ["forbidden", 403, undefined, "Reply not sent", "Check your Mail access."],
+  [
+    "service_unavailable",
+    503,
+    { retrySafe: true, partialEffect: false },
+    "Reply not sent",
+    "Your mail provider declined the reply.",
+  ],
+  [
+    "service_unavailable",
+    503,
+    { partialEffect: true },
+    "Delivery is unconfirmed",
+    "Check Sent Mail before retrying.",
+  ],
+] as const)(
+  "refreshes and closes confirmation after %s (%j, %j)",
+  async (code, status, details, title, description) => {
+    const { ApiClientError } = await import("@personal-os/api-client");
+    mockDraftWrites();
+    h.sendManagedMailDecision.mockRejectedValueOnce(
+      new ApiClientError({ code, status, details, message: "Private server details" }),
+    );
+    mountWorkspace("mail");
+    await screen.findByText(jo.title);
+    fireEvent.click(btn("Save draft"));
+    await screen.findByText("Review reply");
+    const reads = h.getManagedMailState.mock.calls.length;
+    fireEvent.click(btn("Send"));
+    await waitFor(() => expect(h.error).toHaveBeenCalledWith(title, { id: "toast", description }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Send" })).toBeNull());
+    expect(h.getManagedMailState.mock.calls.length).toBeGreaterThan(reads);
+    expect(h.sendManagedMailDecision).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(title)).toBeNull();
+    expect(screen.queryByText(description)).toBeNull();
+  },
+);
 
 it("keeps an edited reply for explicit review when the agent publishes a newer decision", async () => {
   h.listMailRules.mockResolvedValue([]);
@@ -622,7 +1327,7 @@ it("keeps an edited reply for explicit review when the agent publishes a newer d
   const recover = await screen.findByRole("button", {
     name: "Use my reply with updated conversation",
   });
-  expect(btn("Send")).toBeDisabled();
+  expect(btn("Save draft")).toBeDisabled();
   fireEvent.click(recover);
   expect(screen.getByRole("radio", { name: "Write my own" })).toBeChecked();
   expect(screen.getByText("No recipient")).toBeVisible();
@@ -852,7 +1557,7 @@ it("labels unnamed reply fields by kind and lets a date be written instead", asy
   // The date is now typed like any other free answer.
   expect(screen.getAllByLabelText("Your reply")).toHaveLength(2);
   expect(screen.getAllByText("Time").length).toBeGreaterThan(0);
-  expect(btn("Send")).toBeDisabled();
+  expect(btn("Save draft")).toBeDisabled();
 });
 
 it("starts a decision without suggested replies on the person's own reply", async () => {
@@ -874,7 +1579,7 @@ it("shows the server's words when “Not this kind” is refused", async () => {
   h.updateManagedMailDecision.mockRejectedValueOnce(new Error("This sender is always asked."));
   mountMail();
   await screen.findByText(repairDecision.title);
-  fireEvent.click(btn("Configure left swipe"));
+  fireEvent.click(btn("Configure left action"));
   fireEvent.click(screen.getAllByRole("button", { name: "Not this kind" }).at(-1) as HTMLElement);
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("This sender is always asked.", { id: "toast" }),
@@ -888,14 +1593,26 @@ it("sends a reply once however often Send is pressed", async () => {
     ...repairDecision,
     candidates: [{ id: "yes", label: "Yes", segments: [{ kind: "text", value: "Yes, works." }] }],
   };
-  h.getManagedMailState.mockResolvedValue({ decisions: [ready] });
+  mockDraftWrites(ready);
   let deliver: (value: unknown) => void = () => {};
   h.sendManagedMailDecision.mockReturnValueOnce(new Promise((done) => (deliver = done)));
   mountMail();
   await screen.findByText(repairDecision.title);
-  fireEvent.click(btn("Send"));
+  fireEvent.click(btn("Save draft"));
   fireEvent.click(btn("Swipe right"));
-  await act(async () => deliver({ ...ready, state: "resolved" }));
+  await screen.findByText("Review reply");
+  expect(h.updateManagedMailDecision).toHaveBeenCalledTimes(1);
+  fireEvent.click(btn("Send"));
+  fireEvent.click(btn("Send"));
+  await waitFor(() => expect(h.sendManagedMailDecision).toHaveBeenCalledTimes(1));
+  await act(async () =>
+    deliver({
+      ...ready,
+      state: "resolved",
+      version: 3,
+      candidates: h.updateManagedMailDecision.mock.calls[0]?.[1].candidates,
+    }),
+  );
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Reply sent", { id: "toast" }));
   expect(h.sendManagedMailDecision).toHaveBeenCalledTimes(1);
 });

@@ -163,6 +163,8 @@ provider verification remain open.
 
 ## P5 · Daily charts and payday decisions
 
+**Today and decisions · mobile edit links.** The [ritual editor](../../../apps/mobile/src/features/rituals/settings.tsx) keeps the legacy Morning default when the link omits the kind. [Route cases](../../../apps/mobile/src/features/rituals/rituals-mounted.test.tsx) cover Morning, Evening and the overview fallback for Sunday, payday, empty, repeated and malformed kinds. Settings migration, saved responses and old-device alerts remain separate work.
+
 - [ ] Keep only morning and evening charts as rituals. Edit them in Tasks and show them in Today. Retain history and export, migrate existing settings and suppress retired triggers and alerts on old devices.
 
 - [ ] Extend Ask, Show and Decide with Tasks and Calendar sources. Render the native decision inside the ritual when supported. Respect the same version, Undo and permission rules. Save progress on interruption and leave optional steps skippable.
@@ -412,8 +414,9 @@ a paused read reconnects. All P7 outcome boxes above remain open.
 
 ## P9 · Prioritize the full day
 
-[Priority rules](../../design/pages/decision-inbox.md#which-item-comes-first) · The [glance service](../../../apps/api/src/today-glance-service.ts) currently takes five before applying the coordinator’s order. Use the owner services for coverage and urgency facts. Apply the proposed order before the cut.
+[Priority rules](../../design/pages/decision-inbox.md#which-item-comes-first) · **Today and decisions** owns selection in the [glance service](../../../apps/api/src/today-glance-service.ts). The first slice orders all rows returned by the existing workspace reads and validates the coordinator’s five-row ranking. The [service tests](../../../apps/api/src/today-glance-service.test.ts) exercise the preview, complete schedule decision list and checklist together. Mail still limits its own results. Full priority bands and reliable totals need P1 availability, M3 revisions, M9 grouping and owner coverage beyond the current reads. P10 owns navigation and Undo.
 
+- [x] Select from all returned needs before clipping the preview and checklist. [Commit `02c37f707`](https://github.com/coopersully/personal-os/commit/02c37f707da131bbd13657adb802d65a5ce0d78a) passed 38/38 focused service tests with `node_modules/.bin/vitest run apps/api/src/today-glance-service.test.ts --maxWorkers=1`.
 - [ ] Exercise a sixth, urgent Mail item, no agent, a ranking timeout and duplicate ranked IDs. Keep all authorized decisions reachable. Exclude the full need set from the checklist before either limit, including linked reservation-only rows. In the worked morning reconcile seven needs, six decisions, five summaries and two checklist entries through reranking and Undo. Withhold exact totals for incomplete sources.
 - [ ] Use the owner’s earlier stale signal or the shared freshness limits of Mail 2 hours, Calendar 6 and Finances 24. Test just before and after the boundary on Today, widgets and the morning briefing. A stale source cannot support “you’re clear”. Verify a repair counts as a need only.
 - [ ] Define a dated candidate set per authorized caller with stable need and decision IDs, latest source revisions, current outcome, blocked dependencies, confirmed times, estimates and coverage. Combine M3 decisions with direct tasks and Mail actions. Collapse a task, reminder and decision only where the same action resolves them.

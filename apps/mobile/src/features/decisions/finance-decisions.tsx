@@ -8,7 +8,11 @@ import {
   readFinanceDecisions,
   type WorkspaceDecision,
 } from "@personal-os/api-client/decisions";
-import type { ManagedMailDecision, WorkspaceDecisionRef } from "@personal-os/domain";
+import {
+  isPreparedManagedReply,
+  type ManagedMailDecision,
+  type WorkspaceDecisionRef,
+} from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { Animated, PanResponder, Pressable, ScrollView, Text, View } from "react-native";
@@ -36,6 +40,7 @@ export {
 
 type Decision = WorkspaceDecision;
 export type DecisionContext = { key: string; label: string; color: string; count: number };
+type ReplyTarget = { thread: string; revision?: string | undefined };
 type Props = {
   onEmptyChange?: (empty: boolean) => void;
   onDecision?: (value: DecisionContext | null) => void;
@@ -44,6 +49,7 @@ type Props = {
   replyRef?: Ref<FinanceDecisionReply>;
   list?: boolean;
   preferredMailThread?: string | undefined;
+  requestedMailReply?: ReplyTarget;
   /** A Mail rule a review link named: shown and focused even when deferred until tomorrow. */
   requestedMailRule?: string | undefined;
   workspace?: WorkspaceDecisionRef["workspace"] | undefined;
@@ -81,6 +87,7 @@ export function WorkspaceDecisions(props: Props) {
 function DecisionQueue({
   replyRef,
   preferredMailThread,
+  requestedMailReply,
   requestedMailRule,
   bounded = false,
   list = false,
@@ -104,7 +111,11 @@ function DecisionQueue({
     queryKey: ["decisions", owner, "finances"],
     queryFn: () => readFinanceDecisions(api),
   });
-  const { mail, managed, deferrals } = useMailQueue({ api, owner }, show("mail"));
+  const { mail, managed, deferrals } = useMailQueue(
+    { api, owner },
+    show("mail"),
+    !!requestedMailReply,
+  );
   const [legacyHost, setLegacyHost] = useState(false);
   const missingRoute =
     managed.error instanceof ApiClientError &&
@@ -162,6 +173,7 @@ function DecisionQueue({
   const [drafts] = useState(() => new Map<string, ReplyConfiguration>());
   const [replyPending, setReplyPending] = useState(false);
   const mailDeck = workspace === "mail" && !list;
+  const [localReply, setLocalReply] = useState<ReplyTarget>();
   const [selected, setSelected] = useState("");
   useEffect(() => {
     const preferred = requestedMailRule ?? preferredMailThread;
@@ -193,8 +205,15 @@ function DecisionQueue({
       client.invalidateQueries({ queryKey: ["tasks"] }),
     ]);
   }
+  // A focused link waits for its own authorized read. A cached card must not
+  // substitute for a failed read or an absent, closed or superseded target.
+  const replies =
+    show("mail") && managed.isSuccess && (!requestedMailReply || managed.isFetchedAfterMount)
+      ? managed.data.decisions.filter((row) => row.state === "open")
+      : [];
+  const prepared = replies.filter(isPreparedManagedReply);
   const rows: Decision[] = composeWorkspaceDecisions({
-    managed: show("mail") ? managed.data?.decisions : undefined,
+    managed: replies,
     finance: show("finances") ? finance.data : undefined,
     rules: show("mail") ? mail.data : undefined,
     calendar: show("calendar") ? calendar.data : undefined,
@@ -208,9 +227,32 @@ function DecisionQueue({
     0,
     rows.findIndex((row) => row.id === selected),
   );
-  const top = rows[index],
-    next = rows.length > 1 ? rows[(index + 1) % rows.length] : undefined;
-  const key = top && refId(top);
+  const target = localReply ?? requestedMailReply;
+  const focused = target
+    ? replies.find(
+        (row) =>
+          row.threadId === target.thread &&
+          (!target.revision || String(row.version) === target.revision),
+      )
+    : mailDeck && !rows.length && prepared.length === 1
+      ? prepared[0]
+      : undefined;
+  const direct = focused && isPreparedManagedReply(focused);
+  const top: Decision | undefined = focused
+    ? {
+        workspace: "mail",
+        id: focused.threadId,
+        revision: String(focused.version),
+        managed: focused,
+      }
+    : requestedMailReply
+      ? undefined
+      : rows[index];
+  const next =
+    !focused && !requestedMailReply && rows.length > 1
+      ? rows[(index + 1) % rows.length]
+      : undefined;
+  const key = top && !direct ? refId(top) : undefined;
   const label =
     top &&
     [
@@ -229,6 +271,8 @@ function DecisionQueue({
     return () => onDecision?.(null);
   }, [onDecision, key, label, color, rows.length]);
   const empty =
+    !top &&
+    !(mailDeck && prepared.length) &&
     !rows.length &&
     deferrals.isSuccess &&
     (!show("finances") || sourceSettled(finance)) &&
@@ -282,6 +326,11 @@ function DecisionQueue({
         <Icon name="chevron" size={16} color={t.secondary} />
       </Pressable>
     );
+  }
+  if (requestedMailReply && !focused) {
+    if (managed.isPending || !managed.isFetchedAfterMount)
+      return <MailLoading kind="decision" label="Loading reply" />;
+    return <Text style={{ color: t.secondary }}>This reply is no longer available.</Text>;
   }
   if (empty && bounded && mailDeck) {
     if (unavailable) return <InboxReview />;
@@ -344,6 +393,13 @@ function DecisionQueue({
               {"managed" in card ? (
                 <MailReplyCard
                   decision={card.managed}
+                  onEdited={(updated) => {
+                    setLocalReply(
+                      requestedMailReply || isPreparedManagedReply(updated)
+                        ? { thread: updated.threadId, revision: String(updated.version) }
+                        : undefined,
+                    );
+                  }}
                   refresh={refresh}
                   replyRef={replyRef}
                   configurations={drafts}
@@ -384,7 +440,34 @@ function DecisionQueue({
             </View>
           ))}
         </CardArea>
-        {!list && top && (mailDeck || "managed" in top) && (
+        {mailDeck &&
+          !requestedMailReply &&
+          prepared
+            .filter((row) => row.threadId !== focused?.threadId)
+            .map((row) => (
+              <Pressable
+                key={row.threadId}
+                accessibilityRole="button"
+                disabled={replyPending}
+                onPress={() =>
+                  setLocalReply({ thread: row.threadId, revision: String(row.version) })
+                }
+                style={{ minHeight: 44, justifyContent: "center" }}
+              >
+                <Text style={{ color: t.ink }}>Review reply · {row.title}</Text>
+              </Pressable>
+            ))}
+        {direct && !requestedMailReply && rows.length > 0 && (
+          <Pressable
+            accessibilityRole="button"
+            disabled={replyPending}
+            onPress={() => setLocalReply(undefined)}
+            style={{ minHeight: 44, justifyContent: "center" }}
+          >
+            <Text style={{ color: t.ink }}>Back to decisions</Text>
+          </Pressable>
+        )}
+        {!list && !focused && top && (mailDeck || "managed" in top) && (
           <View
             style={{
               flexDirection: "row",

@@ -210,8 +210,10 @@ function RitualHome() {
   );
 }
 export function RitualEditorScreen() {
-  const { kind } = useLocalSearchParams<{ kind?: string }>();
-  return <RitualTemplateEditor kind={kind === "evening" ? "evening" : "morning"} />;
+  // Only the legacy link without a kind defaults to Morning.
+  const { kind = "morning" } = useLocalSearchParams<{ kind?: string | string[] }>();
+  if (kind !== "morning" && kind !== "evening") return <RitualsSettingsScreen />;
+  return <RitualTemplateEditor kind={kind} />;
 }
 /** One ritual's editor; the browser's canonical Settings page names the kind itself. */
 export function RitualTemplateEditor({ kind }: { kind: RitualTemplateKind }) {

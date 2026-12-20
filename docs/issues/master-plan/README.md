@@ -199,3 +199,76 @@ Use the stable heading as the task identity. Tick a box only with a linked chang
 - [ ] **Messaging lead** interrupts a multi-workspace request after one success, restores service and resumes only unresolved work. One receipt per effect and one coherent reply.
 - [ ] **Release lead** verifies 100% action attribution against independent evidence and complete exports against each workspace inventory. Run each audit with seeded mistakes and missing evidence. Block acceptance for an unexplained omission, unauthorized disclosure or incorrect all-clear.
 - [ ] **Release lead** reconciles every row above to evidence, including the non-agent path, and documents any optional deferral and its user-visible limitation. A missing required journey or safety check blocks completion. Run F8 before any claim of master product completion.
+
+#### Workspace integration sources
+
+The local candidate `73b9fa966` includes main `063943ffd` with workspace entitlements.
+These are the original heads, grouped by the source that brought them into this candidate.
+Git ancestry covers 21 heads. The last two Finance rows use the file comparisons below.
+
+| Workspace | Original change | Original head | Integrated through |
+| --- | --- | --- | --- |
+| Tasks | [PR #661 — Task access and completion](https://github.com/coopersully/personal-os/pull/661) | `b778d0059` | `348a7f336` |
+| Tasks | [PR #659 — Weekly eligibility](https://github.com/coopersully/personal-os/pull/659) | `b1b035f0c` | `348a7f336` |
+| Tasks | [PR #676 — Prerequisite evaluation](https://github.com/coopersully/personal-os/pull/676) | `4b1efb322` | `348a7f336` |
+| Tasks | [PR #677 — Evidence of completion](https://github.com/coopersully/personal-os/pull/677) | `9e20c045b` | `348a7f336` |
+| Tasks | [PR #680 — Recheck invitations](https://github.com/coopersully/personal-os/pull/680) | `d9c301747` | `348a7f336` |
+| Tasks | [PR #688 — Batch recovery privacy](https://github.com/coopersully/personal-os/pull/688) | `26a1f4722` | `348a7f336` |
+| Tasks | [PR #662 — Reminders import](https://github.com/coopersully/personal-os/pull/662) | `d3c5722c6` | `af43535bb` |
+| Tasks | [PR #678 — Work days and deadlines](https://github.com/coopersully/personal-os/pull/678) | `ad717c59b` | `af43535bb` |
+| Tasks | [PR #689 — Alert reconciliation](https://github.com/coopersully/personal-os/pull/689) | `18c90c8f8` | `af43535bb` |
+| Tasks | [PR #690 — Focus intervals](https://github.com/coopersully/personal-os/pull/690) | `587c8fe46` | `af43535bb` |
+| Calendar | [PR #654 — Calendar Next privacy](https://github.com/coopersully/personal-os/pull/654) | `bcdbdf0b5` | `0bf022866` |
+| Calendar | [PR #655 — Calendar clock changes](https://github.com/coopersully/personal-os/pull/655) | `d6ee301c1` | `0bf022866` |
+| Calendar | [PR #684 — Private Mail additions](https://github.com/coopersully/personal-os/pull/684) | `a647e2136` | `0bf022866` |
+| Today | [PR #664 — Confirm mobile replies](https://github.com/coopersully/personal-os/pull/664) | `7a93136a2` | `0b8a3fea9` |
+| Today | [PR #665 — Reopened schedule choices](https://github.com/coopersully/personal-os/pull/665) | `c6cfb1325` | `0b8a3fea9` |
+| Today | [PR #675 — Prioritize Today](https://github.com/coopersully/personal-os/pull/675) | `59caa051e` | `0b8a3fea9` |
+| Today | [PR #683 — Retired ritual links](https://github.com/coopersully/personal-os/pull/683) | `e0a3265f2` | `0b8a3fea9` |
+| Mail | [PR #667 — Historical sync](https://github.com/coopersully/personal-os/pull/667) | `1925eaedf` | `165b24f3e` |
+| Mail | [PR #668 — Verified evidence and delivery](https://github.com/coopersully/personal-os/pull/668) | `933a8dfdf` | `165b24f3e` |
+| Mail | [PR #672 — Confirmed pickup](https://github.com/coopersully/personal-os/pull/672) | `2340ad9d7` | `165b24f3e` |
+| Finance | [PR #686 — Stable recurring bills](https://github.com/coopersully/personal-os/pull/686) | `7647d3746` | `42bbf9b6d` |
+| Finance | [PR #653 — Finance channel archive parity](https://github.com/coopersully/personal-os/pull/653) | `94eff44f3` | `fd5f334c3` |
+| Finance | [PR #679 — Finance responder attribution](https://github.com/coopersully/personal-os/pull/679) | `23c87c7aa` | `fd5f334c3` |
+
+**Finance provenance.** Nine files match `fd5f334c3` exactly. The tenth, the [F4 record](06-product-completion.md),
+also includes the F8 evidence from main.
+Six files match the original heads byte for byte, including the archive parity query
+and test, the retirement checklist, the outbox test and both responder modules.
+The conversation suite keeps attribution tests and adds the exact PostgreSQL timestamp
+and tie checks from `d6092c8af`. Cutover and instruction history match that same pin. The owner verified 120 tests across
+six suites. The recurring bill repair in `8a1120a05` preserves identity across backfill.
+
+**Shared contracts.** Calendar keyboard edits from `7c3c4d994` accompany the Calendar
+privacy work. Today’s `b2c63d4aa` revision fields and Mail’s private search both survive
+in the API client. `ca8be5b65` keeps the invalid route cases and the versioned-write
+test from `8b4cbe2e1`. The [operation inventory](../../../integration/workspace-agent/operation-cases.test.ts)
+failed on two missing Calendar boundaries. All 17 cases passed after `9983c7dbf`
+kept selection and editor time checks owner-only. No MCP tools were added.
+
+**Decision privacy.** `9ff4a1e27` and `73b9fa966` gate [shared Task choices](01-commitments.md#c5--reservation-contract).
+The 14 schedule route tests and two related suites passed. An uppercase UUID and its
+lowercase retry share one record, including Later and answer. Mismatched pointers stay
+unavailable. Shared scheduling awaits paired revision enforcement and assignee checks.
+Import, occurrence and focus fixtures do not establish device delivery.
+
+**Focused verification.** Shared client, domain, Mail search and Calendar grid checks
+passed 125 cases. After the entitlements merge, the shared client, serialization and
+Texting suites passed 44 cases. `09cca7e5b` waits for the unique Sonner error to become
+visible without changing the timeout. Four failed refresh probes reproduced unsupported
+Calendar success copy before `72ebc0345`. The three grid suites then passed 69 cases.
+
+**Native inputs.** The eight changed native blobs match `1abf119a3`, including iPhone
+freshness and planning midnight. Swift 6.4 parsed all seven Swift files. Xcode
+`swift-format lint --strict` passed the four iPhone files. The three Mac files retain
+the same 11 diagnostics on identical lines as `063943ffd`. Rustfmt 1.9.0 passed
+`--edition 2021 --check` on `coordinator.rs`. The SHA-256 of the ordered
+`git ls-tree` entries for those eight paths is
+`ac2d273d068dbc2a5fc6ebaa0a3a42e03a9ad6f6bfde18481af0687f0033628d`.
+
+**Mail recovery.** `1154967bd` includes scoped Calendar access and the IMAP reader fix.
+The [source-only check](../../engineering/connector-reliability.md) matched all ten
+reader and service blobs. Three offline checkpoint cases and three selected PostgreSQL
+cases passed on `dca0f8daf`. Image identity, provider behavior and attended recovery
+remain unverified. These focused results leave the integrated acceptance gates open.

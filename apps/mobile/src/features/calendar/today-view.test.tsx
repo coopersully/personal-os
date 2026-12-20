@@ -540,6 +540,65 @@ it.each(["failed", "paused"])("withholds cached capacity after a %s refresh", as
   expect(await screen.findByText("Free · 2 hr")).toBeVisible();
 });
 
+it.each(["failed", "paused"])(
+  "retires hidden details and capacity when Today for the remaining calendar is %s",
+  async (state) => {
+    const location = "12 Pine Street";
+    h.api.getCalendarToday.mockResolvedValue(
+      answer({
+        next: {
+          occurrence: occurrence(
+            "Private appointment",
+            "2026-12-09T15:30:00.000Z",
+            "2026-12-09T16:00:00.000Z",
+            { location, conferenceUrl: "https://meet.example.test/private" },
+          ),
+          startsInMinutes: 30,
+          joinUrl: null,
+        },
+      }),
+    );
+    mount(<CalendarRoute />);
+    expect(await screen.findByRole("button", { name: /Directions/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /Join video call/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /Private appointment/ })).toHaveTextContent(location);
+    expect(screen.getByText("5 hr free")).toBeVisible();
+
+    // Simulate a confirmed Settings change while Next remains mounted.
+    const selection = [{ ...work, isSelected: false }, sam];
+    h.api.listCalendars.mockResolvedValue(selection);
+    if (state === "failed") h.api.getCalendarToday.mockRejectedValueOnce(new Error("offline"));
+    else act(() => onlineManager.setOnline(false));
+    act(() => {
+      client.setQueryData(["settings", "owner-a", 1, "calendar-sources"], selection);
+    });
+    if (state === "failed") {
+      expect(await screen.findByRole("button", { name: /Retry loading/ })).toBeVisible();
+    } else {
+      await waitFor(() =>
+        expect(
+          client.getQueryCache().find({
+            queryKey: ["calendar", "owner-a", 1, "today"],
+            type: "active",
+            exact: false,
+          })?.state.fetchStatus,
+        ).toBe("paused"),
+      );
+    }
+    expect(screen.queryByText(/Private appointment|12 Pine Street|Design review/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Join video call|Directions/ })).toBeNull();
+    expect(screen.queryByText(/Free ·|5 hr free|No free time left/)).toBeNull();
+    expect(window.open).not.toHaveBeenCalled();
+    expect(h.openURL).not.toHaveBeenCalled();
+
+    h.api.getCalendarToday.mockResolvedValue(answer({ next: null, later: [] }));
+    if (state === "failed") press(/Retry loading/);
+    else act(() => onlineManager.setOnline(true));
+    expect(await screen.findByText("No upcoming commitments on shown calendars.")).toBeVisible();
+    expect(screen.queryByText(/Private appointment|12 Pine Street|Design review/)).toBeNull();
+  },
+);
+
 it("keeps cached windows hidden until the reconnect request returns new coverage", async () => {
   vi.useRealTimers();
   vi.useFakeTimers({ now: new Date(answer().generatedAt) });

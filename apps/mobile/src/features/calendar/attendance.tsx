@@ -144,7 +144,8 @@ async function handoff(
       tab.location.replace(url);
       actionToast("Link requested").success({ id, description: "Check the opened browser tab." });
     } else {
-      const accepted = await Linking.openURL(url);
+      // React Native types this as void, but a native bridge can resolve an explicit refusal.
+      const accepted: unknown = await Linking.openURL(url);
       if (accepted === false) throw new Error("Handoff refused");
       actionToast("Link handed off").success({
         id,

@@ -8,9 +8,25 @@
 
 ### Calendar foundation candidate · Stage A · local review
 
-The branch starts from the merged plan at `6455c53610169656fdc60e0a1ec168e3981278f4`
-on the local `origin/main` reference. It retains the original branch histories. The
-published pull requests and their source branches have not changed.
+The local delivery candidate retains all three original draft heads below. The first
+combined checkpoint `eb44483b0` built on the merged plan `6455c5361`. Checkpoint
+`de9d8a892` incorporated the local `origin/main` snapshot `e13cae99f`. Follow-up
+`217ffbb18` added selection and search, quick entry, device templates and supported
+local event fields. The tested candidate `fc0748f29` adds the web comparison rail.
+Only the rail helper, week grid, their tests and this checklist changed after the
+follow-up. The other files match it byte for byte.
+
+All **114 tests across ten suites** passed together at `fc0748f29` in 27.44 seconds
+with one Vitest worker. These covered the Calendar service, selection and service
+branches on local PostgreSQL, Calendar routes, availability, Today projection,
+Today service, recurrence and the selection and time-check clients. The mounted
+editor, picker and comparison results below come from separate focused runs.
+This check used local fixtures and did not exercise live providers, real devices,
+a full build or hosted verification.
+
+The candidate excludes the Stage B invitation, reservation and repair changes
+and requires no staged Tasks or Today code. All three published branches remain
+unchanged. Recheck ancestry against the next main update before publication.
 
 | Source | Integration evidence |
 | --- | --- |

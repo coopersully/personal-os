@@ -508,7 +508,7 @@ function DecisionCard({
   replyRef: Ref<FinanceDecisionReply> | undefined;
   refresh: () => Promise<void>;
 }) {
-  const { api, owner } = useFinance(),
+  const { api, owner, currentSession } = useFinance(),
     t = useTheme(),
     color = workspaceColor(t, card.workspace);
   const rule = card.workspace === "mail" ? card.rule : undefined;
@@ -552,7 +552,14 @@ function DecisionCard({
     };
   }, [owner]);
   async function run(side: "accept" | "decline") {
-    if (!owner || busy.current || (side === "accept" && !canAccept)) return "unconfirmed" as const;
+    if (
+      !owner ||
+      scope.current !== owner ||
+      !currentSession() ||
+      busy.current ||
+      (side === "accept" && !canAccept)
+    )
+      return "unconfirmed" as const;
     busy.current = true;
     setPending(true);
     const id = actionToast("Saving decision…").loading();
@@ -563,9 +570,9 @@ function DecisionCard({
           : card.workspace === "mail"
             ? await applyMailDecision(api, card.rule, preview.data, side)
             : await applyScheduleDecision(api, card, side);
-      if (scope.current !== owner) {
+      if (!currentSession() || scope.current !== owner) {
         dismissToast(id);
-        return outcome;
+        return currentSession() ? outcome : ("unconfirmed" as const);
       }
       if (outcome === "applied")
         actionToast(
@@ -586,6 +593,12 @@ function DecisionCard({
         actionToast("The decision changed. Check the latest proposal.").info({ id });
       else actionToast("Couldn’t confirm this decision. You can retry.").error({ id });
       await refresh();
+      // A successful refresh normally unmounts the card. Only a session change
+      // invalidates the original reply at this point.
+      if (!currentSession()) {
+        dismissToast(id);
+        return "unconfirmed" as const;
+      }
       return outcome;
     } finally {
       drag.setValue(0);

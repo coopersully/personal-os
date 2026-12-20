@@ -1,9 +1,24 @@
+import { createApiClient } from "@personal-os/api-client";
 import { expect, type Page, test } from "@playwright/test";
-import { renderer } from "./renderer.js";
+import { qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
+import { apiPort, renderer } from "./renderer.js";
 import { setSettingTime } from "./settings-controls.js";
 import { fixtureWeather } from "./weather-fixtures.js";
 
 import { revealWorkspaceOptions } from "./workspace-header-controls.js";
+
+// Issue a fresh manual code for each browser and retry, outside the registering session.
+async function manualInvitation(email: string) {
+  const owner = qaFixtureAccounts.find((account) => account.key === "qa-onboarding-ready");
+  if (!owner) throw new Error("Missing invitation owner fixture.");
+  const client = createApiClient({ baseUrl: `http://127.0.0.1:${apiPort}` });
+  await client.login({ email: owner.email, password: owner.password });
+  try {
+    return (await client.createInvitation({ email, expiresInDays: 1 })).code;
+  } finally {
+    await client.logout();
+  }
+}
 
 async function selectCalendarView(page: Page, view: string) {
   const picker = page.getByRole("button", { name: /^Calendar view:/ });
@@ -499,7 +514,7 @@ test("a person and an agent share one reminder and calendar surface", async ({
   await page.goto("/login");
   await expect(page.getByRole("heading", { name: "Login" })).toBeVisible();
   await page.getByRole("button", { name: "Have an invite? Create an account" }).click();
-  await page.getByLabel("Invite code").fill("E2E12345");
+  await page.getByLabel("Invite code").fill(await manualInvitation(email));
   await page.getByLabel("Name").fill("E2E Person");
   await expect(page.getByText("Invitation accepted.")).toBeVisible();
   await page.getByLabel("Email").fill(email);
@@ -991,7 +1006,7 @@ test("feedback keeps corrections in context and action failures in toasts", asyn
   await page.goto("/login");
   await page.getByRole("button", { name: "Have an invite? Create an account" }).click();
   await page.getByLabel("Name").fill("Feedback Person");
-  await page.getByLabel("Invite code").fill("E2E12345");
+  await page.getByLabel("Invite code").fill(await manualInvitation(email));
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill("LocalTestOnly123!");
   await page.getByLabel("Confirm password").fill("LocalTestOnly123!");

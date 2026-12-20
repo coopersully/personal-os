@@ -358,6 +358,13 @@
       "when": 1797645030157,
       "tag": "0240_native_push_charges",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1797722967414,
+      "tag": "0241_account_entitlements",
+      "breakpoints": true
     }
   ]
 }

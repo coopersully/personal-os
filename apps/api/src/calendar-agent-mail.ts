@@ -33,7 +33,12 @@ export async function requireCalendarMailSetup(
     sql`select pg_advisory_xact_lock(hashtextextended(${`mail-calendar:${userId}:${input.mailMessageId.toLowerCase()}`}, 0))`,
   );
   const [message] = await tx
-    .select({ id: mailMessages.id, threadId: mailMessages.threadId })
+    .select({
+      id: mailMessages.id,
+      threadId: mailMessages.threadId,
+      capabilities: calendarAccounts.syncCapabilities,
+      status: calendarAccounts.syncStatus,
+    })
     .from(mailMessages)
     .innerJoin(mailThreads, eq(mailThreads.id, mailMessages.threadId))
     .innerJoin(calendarAccounts, eq(calendarAccounts.id, mailThreads.accountId))
@@ -45,11 +50,19 @@ export async function requireCalendarMailSetup(
         eq(calendarAccounts.userId, userId),
         eq(calendarAccounts.provider, mailThreads.provider),
         eq(calendarAccounts.mailEnabled, true),
-        ne(calendarAccounts.syncStatus, "error"),
       ),
     )
     .for("share");
-  if (!message) throw new AppError("not_found", "That Mail message wasn’t found.");
+  // Calendar can fail independently on the same account. Only legacy
+  // accounts without a Mail observation need the aggregate status.
+  const mail = message?.capabilities?.mail;
+  if (
+    !message ||
+    (mail
+      ? mail.errorCode !== null || !["ready", "syncing"].includes(mail.health.state)
+      : message.status === "error")
+  )
+    throw new AppError("not_found", "That Mail message wasn’t found.");
 
   // Calendar source removal locks the destination before invalidating the profile.
   const destination = await privateDestination(tx, userId, input.event.calendarId);
@@ -90,7 +103,7 @@ export async function requireCalendarMailSetup(
       "forbidden",
       "Calendar is set not to add events from this kind of message. Ask in the Calendar channel instead.",
     );
-  return message;
+  return { id: message.id, threadId: message.threadId };
 }
 
 async function privateDestination(tx: Tx, userId: string, calendarId: string) {

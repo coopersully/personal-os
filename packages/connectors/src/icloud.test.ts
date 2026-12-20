@@ -1987,9 +1987,10 @@ describe("iCloud incremental Mail sync", () => {
     base.state.uidNext = 53;
     const fresh = await sync(first.nextSyncToken);
     const last = await sync(fresh.nextSyncToken);
-    const arrivals = [...fresh.threads, ...last.threads];
-    expect(arrivals).toHaveLength(26);
-    expect(arrivals.every((thread) => !thread.historical)).toBe(true);
+    const arrivals = [...fresh.threads, ...last.threads].filter((thread) => !thread.historical);
+    expect(arrivals.map((thread) => thread.remoteThreadId).sort()).toEqual(
+      Array.from({ length: 26 }, (_, i) => `INBOX:100:${27 + i}`).sort(),
+    );
     expect(last.continuation).toBeDefined();
     imap.mailbox.exists = 53;
     base.state.uidNext = 54;
@@ -2027,8 +2028,10 @@ describe("iCloud incremental Mail sync", () => {
     const token = JSON.stringify({ version: 1, mailboxes: { INBOX: "100:27:26:0:1" } });
     expect(imapTraversal(token)).toBe("partial");
     const first = await sync(token);
-    expect(first.threads.map((thread) => thread.remoteThreadId)).toEqual(["INBOX:100:27"]);
-    expect(first.threads[0]?.historical).toBeUndefined();
+    expect(
+      first.threads.filter((thread) => !thread.historical).map((thread) => thread.remoteThreadId),
+    ).toEqual(["INBOX:100:27"]);
+    expect(first.threads.filter((thread) => thread.historical)).toHaveLength(24);
     const second = await sync(first.nextSyncToken);
     const third = await sync(second.nextSyncToken);
     const history = [...second.threads, ...third.threads];
@@ -2077,7 +2080,7 @@ describe("iCloud incremental Mail sync", () => {
 
     state.modseq = 51n;
     const flagged = await value.syncMail(credentials, unchanged.nextSyncToken);
-    expect(flagged.threads).toHaveLength(1);
+    expect(flagged.threads).toMatchObject([{ historical: true, remoteThreadId: "INBOX:100:7" }]);
     expect(imap.fetch).toHaveBeenCalledTimes(2);
   });
 

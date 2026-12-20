@@ -2588,6 +2588,10 @@ it.each(["reconnect", "unavailable"] as const)(
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Check Mail again" })).toBeNull();
     expectNoInlineResult();
+    const backs = h.back.mock.calls.length;
+    press("Finish later");
+    expect(h.back).toHaveBeenCalledTimes(backs + 1);
+    expect(screen.queryByText("Draft")).toBeNull();
     press("Skip");
     await screen.findByText("Draft");
   },
@@ -2648,6 +2652,10 @@ it("answers and undoes retained verified finds after a failed Mail scan without 
   expect(h.error).toHaveBeenCalledTimes(1);
   screen.getByText("Gmail (me@gmail.com) · Reconnect in Settings");
   expectNoInlineResult();
+  const backs = h.back.mock.calls.length;
+  press("Finish later");
+  expect(h.back).toHaveBeenCalledTimes(backs + 1);
+  expect(screen.queryByText("Draft")).toBeNull();
   press("Done");
   await screen.findByText("Draft");
 });

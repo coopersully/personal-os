@@ -322,10 +322,8 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
             ? "Done"
             : "Continue"
       }
-      secondary={retryable ? advance : scan.state === "failed" ? undefined : common.secondary}
-      secondaryLabel={
-        retryable ? "Skip" : scan.state === "failed" ? undefined : common.secondaryLabel
-      }
+      secondary={retryable ? advance : common.secondary}
+      secondaryLabel={retryable ? "Skip" : common.secondaryLabel}
       disabled={common.disabled || scan.state === "looking" || link.pending}
     >
       {scan.state === "looking" || (progress && finds.length === 0) ? (

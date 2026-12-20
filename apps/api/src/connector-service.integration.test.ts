@@ -5014,6 +5014,14 @@ describe.sequential("connector service", () => {
     await expect(service.syncAccount(userId, account.id)).resolves.toMatchObject({ changed: 0 });
     expect(updateMailThread).not.toHaveBeenCalled();
 
+    // Pausing must happen on this empty cycle, before reactivation can mask the policy change.
+    await expect(
+      database.db
+        .select({ enabled: mailRules.enabled, policy: mailRules.policy })
+        .from(mailRules)
+        .where(and(eq(mailRules.userId, userId), eq(mailRules.name, "Inactive profile"))),
+    ).resolves.toEqual([{ enabled: false, policy: "preview" }]);
+
     await database.db
       .update(domainProfiles)
       .set({

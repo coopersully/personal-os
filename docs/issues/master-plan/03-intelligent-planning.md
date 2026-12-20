@@ -13,8 +13,8 @@ combined checkpoint `eb44483b0` built on the merged plan `6455c5361`. Checkpoint
 `de9d8a892` incorporated the local `origin/main` snapshot `e13cae99f`. Follow-up
 `217ffbb18` added selection and search, quick entry, device templates and supported
 local event fields. The tested candidate `fc0748f29` adds the web comparison rail.
-Only the rail helper, week grid, their tests and this checklist changed after the
-follow-up. The other files match it byte for byte.
+Between `217ffbb18` and `fc0748f29`, only the rail helper, week grid, their tests
+and this checklist changed. The other files matched byte for byte.
 
 All **114 tests across ten suites** passed together at `fc0748f29` in 27.44 seconds
 with one Vitest worker. These covered the Calendar service, selection and service
@@ -23,6 +23,12 @@ Today service, recurrence and the selection and time-check clients. The mounted
 editor, picker and comparison results below come from separate focused runs.
 This check used local fixtures and did not exercise live providers, real devices,
 a full build or hosted verification.
+
+The review fix at `2ece70919` withholds Directions for ambiguous arrival instructions.
+The two mounted Calendar suites passed **90/90** in 7.10 seconds. The unchanged shared
+iPhone widget `CalendarToday.swift` and `CalendarTodayTests.swift` passed Swift type
+checking with the iOS Simulator 27.1 SDK targeting arm64 iOS 17. The check did not
+build the widget, boot a simulator or execute the Swift tests.
 
 The candidate excludes the Stage B invitation, reservation and repair changes
 and requires no staged Tasks or Today code. All three published branches remain
@@ -320,8 +326,18 @@ Handoffs re-read the event and source calendars, require exact event/link identi
 source metadata (remote sources synchronized within six hours), and fail closed on unavailable
 health. This bounds cached use but does not prove a provider has no newer unsynchronized update.
 Browser handoffs reserve an empty tab during the click, detect blocked popups and close the tab
-on failed verification; feedback confirms only a navigation request. Credential-bearing and
-multiline access instructions are never map destinations.
+on failed verification; feedback confirms only a navigation request. Directions checks the full location for
+credential labels, instructional phrases, multiline notes and unexplained numbers.
+It suppresses the shortcut when it cannot classify the destination and never extracts
+an address fragment. Unusual address formats can lose the shortcut. Unstructured
+location text still needs review because unfamiliar phrases may evade these checks.
+
+At `2ece70919`, the mounted Next and Calendar screens suites passed **90/90** with
+mocked browser and native handoffs. Private reservations containing “use 4832 to
+enter”, unlabeled numbers and alternate arrival instructions opened no tab, requested
+no navigation and called no native URL handler. Ordinary street, room, US and UK
+postal examples kept their full destinations. A separate HTTPS meeting link remained
+available even when Directions was suppressed.
 
 Focused verification: `nice -n 15 pnpm exec vitest run
 apps/mobile/src/features/calendar/today-view.test.tsx

@@ -4341,12 +4341,41 @@ export function createFinanceService({
       const directOwner = directLiveMatches.some(
         (row) => row.source === "user" && row.status === "active",
       );
+      // A backfill can span several cycles. Keep a unique merchant alias only when
+      // new charges cover the expected date and every following cycle.
+      const coversBackfill = (row: (typeof knownObligations)[number]) => {
+        const { lastObservedDate, nextExpectedDate } = row;
+        if (
+          !lastObservedDate ||
+          !nextExpectedDate ||
+          !cadence.regular ||
+          row.source !== "inferred" ||
+          row.status !== "active"
+        )
+          return false;
+        const charges = rows.filter((item) => item.transactionDate > lastObservedDate);
+        return (
+          charges.length > 1 &&
+          charges.every((item, index) => {
+            const prior = charges[index - 1];
+            const expected = prior
+              ? dateAfter(prior.transactionDate, cadence.average)
+              : nextExpectedDate;
+            return (
+              item.merchantId === row.merchantId &&
+              item.currencyCode === lastRow?.currencyCode &&
+              Math.abs(item.amount - row.expectedAmount) <= row.amountTolerance &&
+              Math.abs(Date.parse(item.transactionDate) - Date.parse(expected)) <= 3 * 86400000
+            );
+          })
+        );
+      };
       const hasDirectMerchantMatch = Boolean(
         directLiveMatches.length === 1 &&
           directLiveMatches[0]?.merchantId &&
           directLiveMatches[0].merchantId === lastRow?.merchantId &&
           directLiveMatches[0].cadence === cadence.cadence &&
-          dateCompatible(directLiveMatches[0]) &&
+          (dateCompatible(directLiveMatches[0]) || coversBackfill(directLiveMatches[0])) &&
           (potentialAliasPeers.length === 0 ||
             (potentialAliasPeers.length === 1 &&
               potentialAliasPeers[0]?.id === directLiveMatches[0].id)) &&

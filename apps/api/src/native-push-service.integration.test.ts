@@ -12,6 +12,7 @@ import {
   mailWorkspaceSettings,
   managedMailStatuses,
   migrateDatabase,
+  nativePushCharges,
   nativePushDeliveries,
   nativePushDevices,
   nativePushEvents,
@@ -630,6 +631,93 @@ describe.sequential("private native Finance delivery", () => {
     clock = new Date(clock.getTime() + 3_600_000);
     await burst(1);
     expect(transport).toHaveBeenCalledTimes(NATIVE_PUSH_DAILY_LIMIT);
+  });
+
+  it("shares the last hourly push across overlapping workers on different sessions", async () => {
+    const principal = await owner();
+    const { userId } = principal;
+    await service().register(principal, deviceInput());
+    const sessionId = randomUUID();
+    await database.db.insert(sessions).values({
+      id: sessionId,
+      userId,
+      tokenHash: randomUUID(),
+      expiresAt: new Date(clock.getTime() + 86_400_000),
+    });
+    await service().register(
+      { ...principal, sessionId },
+      {
+        ...deviceInput(randomUUID(), "cd".repeat(32)),
+        financeEnabled: false,
+        mailEnabled: true,
+      },
+    );
+    await database.db.insert(nativePushCharges).values(
+      Array.from({ length: NATIVE_PUSH_HOURLY_LIMIT - 1 }, () => ({
+        eventId: randomUUID(),
+        userId,
+        chargedAt: clock,
+      })),
+    );
+    await event(principal);
+    clock = new Date(clock.getTime() + 1_000);
+    await database.db.insert(mailWorkspaceSettings).values({ userId, notifySummary: true });
+    await database.db
+      .insert(managedMailStatuses)
+      .values({ userId, writtenAt: clock, message: "summary" });
+    await database.db.transaction((tx) =>
+      enqueueNativePushEvent(tx, {
+        userId,
+        sourceId: userId,
+        sourceType: "mail_summary",
+        kind: "activity",
+        sourceRevision: clock.toISOString(),
+        createdAt: clock,
+      }),
+    );
+
+    const other = await owner();
+    await service().register(other, deviceInput(randomUUID(), "ef".repeat(32)));
+    await event(other);
+    // The first charge is still uncommitted when another worker claims the other device.
+    let concurrentCalls = 0;
+    transport.mockImplementationOnce(async () => {
+      await service().dispatch();
+      concurrentCalls = transport.mock.calls.length;
+      return "accepted" as const;
+    });
+    await service().dispatch();
+    expect(concurrentCalls).toBe(2);
+    expect(transport.mock.calls.map(([call]) => call.payload.kind)).toEqual(["finance", "finance"]);
+    expect(await database.db.select().from(nativePushDeliveries)).toContainEqual(
+      expect.objectContaining({ state: "pending", attempts: 0, outcomeCode: "push_budget_busy" }),
+    );
+    clock = new Date(clock.getTime() + 60_000);
+    await service().dispatch();
+    const charges = await database.db.select().from(nativePushCharges);
+    expect(charges.filter((row) => row.userId === userId)).toHaveLength(NATIVE_PUSH_HOURLY_LIMIT);
+    expect(charges.filter((row) => row.userId === other.userId)).toHaveLength(1);
+    expect(await database.db.select().from(nativePushDeliveries)).toContainEqual(
+      expect.objectContaining({ state: "suppressed", outcomeCode: "push_budget_exhausted" }),
+    );
+    clock = new Date(clock.getTime() + 3_600_000);
+    await service().dispatch();
+    expect(transport).toHaveBeenCalledTimes(2);
+  });
+
+  it("charges one push once when the same event reaches two devices", async () => {
+    const principal = await owner();
+    await service().register(principal, deviceInput());
+    await service().register(principal, deviceInput(randomUUID(), "cd".repeat(32)));
+    const source = await event(principal);
+    await service().dispatch();
+    expect(transport.mock.calls.map(([call]) => call.payload.eventId)).toEqual([
+      source.id,
+      source.id,
+    ]);
+    expect(await database.db.select().from(nativePushCharges)).toMatchObject([
+      { eventId: source.id },
+    ]);
   });
 
   it("keeps the push ceiling across logout and re-enrollment", async () => {

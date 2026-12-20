@@ -203,39 +203,41 @@ open" in [`external-boundary-reliability.md`](external-boundary-reliability.md).
 
 ## Mail checkpoint rollback
 
-**Before merge, Mail and the release owner must hold automatic rollout.** The
-[Mac controller](../../deploy/mac-mini/continuous.md) can deploy a verified main ancestor.
-Record the attended maintenance hold with the existing controller procedure before merge
-and confirm no switch is in flight. Do not clear the hold until the exact images pass
-admission. Keep this change blocked if the hold or a compatible recovery build is unavailable.
+**Before merge**, the Mail team and release owner must verify source compatibility and
+rehearse checkpoint recovery. The [Mac controller](../../deploy/mac-mini/continuous.md)
+can deploy a verified main ancestor. Complete these source checks before that point.
+Normal deployment continues through the existing controller.
 
-1. Inventory deployed and proposed API, web and MCP image IDs, schema and migration ledger,
-   Mail profile writers, manual and scheduled sync, push and IDLE triggers, active claims,
-   outbox producers and drainers, and Finance discovery, scan and consumer versions.
+1. Inventory deployed API, web and MCP image IDs, proposed source revisions, the schema,
+   migration ledger, Mail profile writers, manual and scheduled sync, push and IDLE triggers,
+   active claims, outbox producers and drainers, and Finance discovery, scan and consumer
+   versions.
    Count checkpoints by provider, format and partial or terminal state, pending leases and
    queued event versions. Keep account data, cursors and credentials out of reports.
-2. Prepare a forward recovery build on the supported API baseline retaining the readers
+2. Pin a forward recovery source on the supported API baseline retaining the readers
    below, current schema compatibility, rule approval checks, saved-view preservation and
    [Finance provenance checks](#mail-authentication-and-finance-discovery). The
    [API](../../apps/api/src/app.ts) starts background work. Replacing a standalone sync
    worker cannot isolate older code. Keep compatible web, API, MCP and consumer versions
-   together. Leave financial alert activation off.
-3. Before any new checkpoint writes, follow the [controller transaction and maintenance
-   procedure](../../deploy/mac-mini/continuous.md#transaction-maintenance-and-recovery)
-   (lines 136–165). Quiesce ingress and all application writers, drain old readers, verify
-   database connections and account for abandoned claims before resuming. Preserve the
-   local age-encrypted backup, operation lock, activation and previous/next configuration
-   receipts. A blocked switch requires attended recovery. There is no automatic downgrade.
-4. Before deployment, record immutable candidate and recovery image IDs, build provenance,
-   schema compatibility and replay results. Exercise **both exact API artifacts** against
-   isolated database copies with synthetic providers and outbound effects blocked. Feed
-   candidate-produced partial and terminal checkpoints to recovery, then resume the candidate
-   from recovery output. Require retained progress, one live delivery, zero historical
-   deliveries, no unverified Finance actions and unchanged durable IDs. Verify restored
-   backup readability privately. Recheck the admitted image IDs at the switch and abort on
-   drift. This is an attended gate outside the controller's automatic checks.
+   together. Run the [offline rehearsal](#offline-reader-rehearsal) and check that the
+   candidate and pinned source agree on progress and evidence. Leave financial alerts off.
 
-**Recovery.** Stop on lost progress, unexpected resets, duplicate effects or changed
+**Normal deployment.** Before new checkpoint writes, the [controller transaction
+and maintenance procedure](../../deploy/mac-mini/continuous.md#transaction-maintenance-and-recovery)
+(lines 136–165) quiesces ingress and application writers, checks database connections
+and creates a local age-encrypted backup. All old readers must drain in this transition.
+There is no automatic downgrade after new writes. A blocked switch requires attended
+recovery. Preserve the backup, operation lock, activation and previous/next configuration
+receipts.
+
+**Attended recovery only.** Before starting a replacement against live state, verify the
+exact image IDs and build provenance against the admitted reader source and current schema.
+Exercise the deployed and recovery API artifacts on isolated database copies with synthetic
+providers and outbound effects blocked. Feed partial and terminal checkpoints to recovery,
+then resume the current version from recovery output. Require retained progress, one live
+delivery, zero historical deliveries, no unverified Finance actions and unchanged durable
+IDs. Verify backup readability privately and recheck image IDs before restarting. Block
+recovery on drift, lost progress, unexpected resets, duplicate effects or changed
 authentication. Preserve the failing inputs and latest consistent database state, including
 projection, checkpoints, leases, delivery receipts and outbox together. Reconcile in-flight
 effects before restarting with the admitted compatible build. Verify continuation, health,

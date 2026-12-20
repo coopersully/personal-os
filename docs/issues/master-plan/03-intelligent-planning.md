@@ -39,9 +39,24 @@ The parallel run at `5403be537` passed **214/214** across six suites in 17.95 se
 The later grid and combined Next checks below cover the subsequent changes. Counts
 overlap. Biome passed on the ten changed source and test files.
 
-The candidate excludes the Stage B invitation, reservation and repair changes
-and requires no staged Tasks or Today code. All three published branches remain
-unchanged. Recheck ancestry against the next main update before publication.
+The local review source `754a1e21c` incorporates main `fb96bd5de` with no overlapping
+paths. Since `fc5500ee0`, Calendar changed only the TypeScript annotation and comment
+for the native link result in `89b3da121`. The mounted Next and screen suites passed
+**106/106** on both sources, most recently in 8.04 seconds on the updated base. The
+candidate excludes the Stage B invitation, reservation and repair changes and needs
+no staged Tasks or Today code.
+
+- TypeScript 5.9.3 found zero syntax or semantic diagnostics across the 56 changed TS
+  and TSX files, checked project by project without emitting files. Biome 2.6.11 passed
+  with six warnings already present on main, one date comparison and five test assertions.
+  Swift 6.4 parsed all seven changed Swift files. Rustfmt 1.9 passed its edition 2021
+  check for the desktop coordinator. The Git tree listing for these 64 files has SHA-256
+  `6dcf9ae8b4808d20d2e6c534172074e7799c2be5c4f1a5e96c194065ac5dc24f`.
+- The unchanged shared iPhone widget and test files also passed standalone iOS 27
+  simulator execution via `simctl spawn --standalone` with null bootstrap and no device
+  boot. Fixtures exercised decoding, cache handling and speech answers. Despite a Clang
+  sysroot warning, `vtool` confirmed IOSSIMULATOR, minimum iOS 17 and SDK 27.0.
+  App, widget host, UI and accessibility execution remain open.
 
 | Source | Integration evidence |
 | --- | --- |
@@ -118,6 +133,7 @@ provider verification remain open.
   - Partial mobile delivery: Calendar picker previews a complete set and applies one versioned request through the selection API (`4601d0b4a`, lock-order repair `c60097e09`). A lost acknowledgment reads current selections without retrying the write; the preview remains and recovery explains that the outcome is unconfirmed. Owner/epoch and mounted guards suppress stale completion, and reconciled selections invalidate Calendar views.
   - Device saved sets use preset labels and opaque calendar IDs only, scoped by owner. A serialized read-modify-write preserves unread and concurrent sets; unreadable preferences refuse replacement. Existing workspace Calendar search supplies authorized result navigation. Focused `calendar-set-data`, `calendar-set-store` and mounted `screens` suites passed **30/30** (6.25s), covering atomic repeated presses, owner change during cancellation, lost response, early concurrent saves, invalid preferences, real search dispatch, authorized result navigation, set reuse after closing and deferred success/lost acknowledgment after Close attempts. Apply disables dismissal and search until reconciliation completes. Search hides settings and reserves a separate overlay region. Changed-file Biome and diff checks passed. Cross-device sets, richer search acceptance, keyboard move/resize and provider copy remain open.
   - The confirmed selection now scopes Today and event-list reads. At `18e9defb8` the mounted Next suite passed **68/68** in 3.51 seconds. With two calendars shown, hiding one removed its title, location, later event, Join and Directions and the earlier free-time claim during both failed and offline replacement reads. Retry and reconnect showed the new answer. This probe changed the shared Settings cache and did not contact a provider.
+  - Source recovery `885d5a25f` and the Next regression `9c1a9c7d` cover a lost Apply response followed by a failed calendar read. Close exposes Retry on Next, Day, Agenda and Week. If the source read fails again, no stale display returns. A successful retry loads the current selection without repeating Apply. The focused hook and screen suites passed **33/33** before the combined run.
   - Local create recovery now compares visibility, busy status, type, reminders, location and notes before matching an uncertain result to a draft. A mismatch preserves the unresolved draft.
 - [ ] Reconcile source revisions, cancellations, mirror updates, changed permissions and external moves. Prove one visible event, no mirror loops and no duplicate provider write after a timeout. Preserve the original when a destination copy fails.
 
@@ -315,6 +331,9 @@ removing comparison restores their original labels exactly.
   with the actual Week grid and fixture inputs covered Lord Howe gaps and repeated times at
   390 × 844 and 1280 × 844. The home clock stayed pinned at the left edge after 130 pixels
   of horizontal scrolling. Compact labels retain the home time beside the comparison date.
+  Two further Chromium fixture checks at those widths exercised same-day and cross-day
+  pointer moves after scrolling, rejected drops on the comparison stripe and verified
+  overlapping events stayed in separate lanes.
 - This remains a session-only browser Week presentation. Native Day/Agenda, arbitrary named
   zones, persisted comparisons and complete P6 journeys remain open. The component checks
   did not verify a deployed browser session, physical device, assistive technology or the
@@ -341,11 +360,13 @@ Handoffs re-read the event and source calendars, require exact event/link identi
 source metadata (remote sources synchronized within six hours), and fail closed on unavailable
 health. This bounds cached use but does not prove a provider has no newer unsynchronized update.
 Browser handoffs reserve an empty tab during the click, detect blocked popups and close the tab
-on failed verification; feedback confirms only a navigation request. Directions checks the full location for
-credential labels, instructional phrases, multiline notes and unexplained numbers.
-It suppresses the shortcut when it cannot classify the destination and never extracts
-an address fragment. Unusual address formats can lose the shortcut. Unstructured
-location text still needs review because unfamiliar phrases may evade these checks.
+on failed verification; feedback confirms only a navigation request. At `bfcccdaa9`, Directions requires the
+entire location to match a supported street or labelled room, including any unit and
+postal ending. It never clips notes into a guessed address. Mounted private bookings
+containing a passphrase or spare-key directions produced no tab, navigation or native
+URL call. Supported addresses and independent HTTPS joins remained available. Venue
+names and unfamiliar address formats may lose the shortcut. The event text stays
+readable and the format check cannot establish the truth of a supplied address.
 
 At `2ece70919`, the mounted Next and Calendar screens suites passed **90/90** with
 mocked browser and native handoffs. Private reservations containing “use 4832 to

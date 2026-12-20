@@ -115,7 +115,9 @@ export const todayGlanceMoneySchema = z.object({
 export type TodayGlanceMoney = z.infer<typeof todayGlanceMoneySchema>;
 
 /**
- * - `needs_you`: covered sources found items. `count` is the full total, not the capped list.
+ * - `needs_you`: covered sources found items. `count` covers the caller's authorized scope.
+ *   Agents with preview-only access count just those visible rows and receive incomplete
+ *   review coverage. People and live coordinators retain the uncapped source count.
  * - `clear`: every connected source is covered and found nothing. Unconnected sources and sources
  *   the caller cannot read are listed in `sources` and are not part of the claim.
  * - `stale`: some connected source is stale or failed, so nohmi cannot say clear. Show
@@ -159,6 +161,8 @@ export type TodayGlanceVerdict = z.infer<typeof todayGlanceVerdictSchema>;
 export const todayGlanceSchema = z.object({
   version: z.literal(TODAY_GLANCE_VERSION),
   verdict: todayGlanceVerdictSchema,
+  /** Assisted reviews can be incomplete even with healthy sources. Never identify a hidden source. */
+  reviewCoverage: z.literal("incomplete").optional(),
   /** All current yes/no rows, including decisions below the glance limit. */
   decisions: z.array(todayGlanceItemSchema).optional(),
   needsYou: z.array(todayGlanceItemSchema).max(TODAY_GLANCE_NEEDS_YOU_LIMIT),

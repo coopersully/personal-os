@@ -300,6 +300,8 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
         ? await read("agent", () => coordinator(principal, current, timeZone))
         : null;
     const ranking = coordination?.ok ? coordination.value : null;
+    // Only a person can retain the full workspace queue without a live coordinator grant.
+    const canReadQueue = principal.actorType === "user" || ranking !== null;
     const { needsYou, decisions } = selection.present(ranking);
     // Exclude linked reservation-only tasks as well as needs beyond the fifth row.
     const excluded = new Set([...linkedTasks, ...selection.ordered.map((item) => item.id)]);
@@ -314,7 +316,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
         : [];
     return todayGlanceSchema.parse({
       agentConnected,
-      ...(decisions ? { decisions } : {}),
+      ...(canReadQueue && decisions ? { decisions } : {}),
       checklist,
       generatedAt,
       handledCount,
@@ -323,7 +325,11 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
       nextEvent,
       sources,
       timeZone,
-      verdict: todayGlanceVerdict(sources, selection.ordered.length + uncountedItems),
+      verdict: todayGlanceVerdict(
+        sources,
+        canReadQueue ? selection.ordered.length + uncountedItems : needsYou.length,
+      ),
+      ...(!canReadQueue ? { reviewCoverage: "incomplete" } : {}),
       version: TODAY_GLANCE_VERSION,
     });
   }

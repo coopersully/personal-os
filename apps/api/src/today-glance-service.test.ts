@@ -613,6 +613,54 @@ describe("createTodayGlanceService", () => {
     expect(duplicate.decisions).toEqual(fixed.decisions);
   });
 
+  it("limits a connected agent to five of seven needs without a live coordinator grant", async () => {
+    const shared = {
+      agentConnected: async () => true,
+      listTasks: async () =>
+        Array.from({ length: 5 }, (_, i) => task(i + 1, "2026-12-07T14:00:00.000Z")),
+      listScheduleDecisions: async (_user: string, workspace: "tasks" | "calendar") => [
+        proposal(workspace === "tasks" ? 40 : 42, workspace),
+      ],
+    };
+    const human = await glance({ ...shared, coordinator: async () => null });
+    expect(human.verdict.count).toBe(7);
+    expect(human.decisions?.map((item) => item.recordId)).toEqual([uuid(40), uuid(42)]);
+    expect(human.reviewCoverage).toBeUndefined();
+
+    const agent = principal(allScopes, "agent");
+    // The wiring returns an empty ranking for a live grant with no saved order.
+    const coordinator = await glance({ ...shared, coordinator: async () => ({ rows: [] }) }, agent);
+    expect(coordinator.decisions).toEqual(human.decisions);
+    expect(coordinator.verdict.count).toBe(7);
+    expect(coordinator.reviewCoverage).toBeUndefined();
+
+    for (const authorization of [
+      {},
+      { coordinator: async () => null },
+      {
+        coordinator: async () => {
+          throw new Error("Grant unavailable");
+        },
+      },
+    ]) {
+      const limited = await glance({ ...shared, ...authorization }, agent);
+      expect(limited.decisions).toBeUndefined();
+      expect(limited.verdict.count).toBe(5);
+      expect(limited.reviewCoverage).toBe("incomplete");
+      expect(limited.needsYou).toEqual(human.needsYou);
+      expect(JSON.stringify(limited)).not.toContain(uuid(40));
+      expect(JSON.stringify(limited)).not.toContain(uuid(42));
+    }
+    const scoped = await glance(
+      { ...shared, coordinator: async () => null },
+      principal(["today:read", "tasks:read", "reminders:read"], "agent"),
+    );
+    expect(coverage(scoped).calendar).toBe("no_access");
+    expect(scoped.decisions).toBeUndefined();
+    expect(scoped.verdict.count).toBe(5);
+    expect(scoped.reviewCoverage).toBe("incomplete");
+  });
+
   it("rejects a partial ranking, invalid reason or swap across live cutoffs", async () => {
     const shared = {
       agentConnected: async () => true,

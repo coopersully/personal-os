@@ -202,7 +202,7 @@ Use the stable heading as the task identity. Tick a box only with a linked chang
 
 #### Workspace integration sources
 
-The local candidate `73b9fa966` includes main `063943ffd` with workspace entitlements.
+The initial integration `73b9fa966` includes main `063943ffd` with workspace entitlements.
 These are the original heads, grouped by the source that brought them into this candidate.
 Git ancestry covers 21 heads. The last two Finance rows use the file comparisons below.
 
@@ -252,6 +252,14 @@ The 14 schedule route tests and two related suites passed. An uppercase UUID and
 lowercase retry share one record, including Later and answer. Mismatched pointers stay
 unavailable. Shared scheduling awaits paired revision enforcement and assignee checks.
 Import, occurrence and focus fixtures do not establish device delivery.
+
+**Today queue access.** On `184ee6805`, an agent without a live coordinator grant
+received two decisions beyond the five visible needs. The [queue guard](../../../apps/api/src/today-glance-service.ts)
+and coverage field from `16543a56c` limit that agent’s count to five and mark the review
+incomplete. The [seven-item regression](../../../apps/api/src/today-glance-service.test.ts)
+keeps all seven in the count for the person and a live coordinator. The service and
+domain suites passed 62 tests, and 12 wiring and integration checks passed, including
+coordinator revocation. Shared scheduling remains off.
 
 **Focused verification.** Shared client, domain, Mail search and Calendar grid checks
 passed 125 cases. After the entitlements merge, the shared client, serialization and

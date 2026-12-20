@@ -662,6 +662,22 @@ describe.sequential("mail service", () => {
   });
 
   it("sends one exact saved draft revision and rejects stale or duplicate confirmation", async () => {
+    // This case must not rely on the mailbox-list test having seeded its parent.
+    await database.db
+      .insert(mailMessages)
+      .values({
+        threadId,
+        remoteMessageId: "message-1",
+        messageId: "<message-1@example.com>",
+        references: ["<root@example.com>"],
+        replyTo: [{ address: "replies@example.com", name: "Ada replies" }],
+        from: { address: "ada@example.com", name: "Ada" },
+        to: [],
+        cc: [],
+        bodyText: "Message body",
+        receivedAt: new Date("2026-07-15T13:00:00.000Z"),
+      })
+      .onConflictDoNothing();
     gateway.send.mockClear();
     const created = await service.createDraft(userId, {
       accountId: enabledAccountId,

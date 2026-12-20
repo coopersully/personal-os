@@ -311,6 +311,7 @@ describe.sequential("Mail follow-up and correction", () => {
     );
     current = at(6);
     const followUp = required(await service.managed.getDecision(owner.userId, thread.id));
+    if (!followUp) throw new Error("Missing follow-up decision");
     expect(followUp.title).toBe("Follow up");
     await receive(
       thread.id,

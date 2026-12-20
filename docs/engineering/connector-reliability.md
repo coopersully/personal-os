@@ -201,6 +201,88 @@ webhook or a stale app open only makes an Item due, and the fenced claimed sync 
 writer. The six-hour Plaid poll stays authoritative; see "Plaid transaction webhooks and sync on
 open" in [`external-boundary-reliability.md`](external-boundary-reliability.md).
 
+## Mail checkpoint rollback
+
+**Before merge, Mail and the release owner must hold automatic rollout.** The
+[Mac controller](../../deploy/mac-mini/continuous.md) can deploy a verified main ancestor.
+Record the attended maintenance hold with the existing controller procedure before merge
+and confirm no switch is in flight. Do not clear the hold until the exact images pass
+admission. Keep this change blocked if the hold or a compatible recovery build is unavailable.
+
+1. Inventory deployed and proposed API, web and MCP image IDs, schema and migration ledger,
+   Mail profile writers, manual and scheduled sync, push and IDLE triggers, active claims,
+   outbox producers and drainers, and Finance discovery, scan and consumer versions.
+   Count checkpoints by provider, format and partial or terminal state, pending leases and
+   queued event versions. Keep account data, cursors and credentials out of reports.
+2. Prepare a forward recovery build on the supported API baseline retaining the readers
+   below, current schema compatibility, rule approval checks, saved-view preservation and
+   [Finance provenance checks](#mail-authentication-and-finance-discovery). The
+   [API](../../apps/api/src/app.ts) starts background work. Replacing a standalone sync
+   worker cannot isolate older code. Keep compatible web, API, MCP and consumer versions
+   together. Leave financial alert activation off.
+3. Before any new checkpoint writes, follow the [controller transaction and maintenance
+   procedure](../../deploy/mac-mini/continuous.md#transaction-maintenance-and-recovery)
+   (lines 136–165). Quiesce ingress and all application writers, drain old readers, verify
+   database connections and account for abandoned claims before resuming. Preserve the
+   local age-encrypted backup, operation lock, activation and previous/next configuration
+   receipts. A blocked switch requires attended recovery. There is no automatic downgrade.
+4. Before deployment, record immutable candidate and recovery image IDs, build provenance,
+   schema compatibility and replay results. Exercise **both exact API artifacts** against
+   isolated database copies with synthetic providers and outbound effects blocked. Feed
+   candidate-produced partial and terminal checkpoints to recovery, then resume the candidate
+   from recovery output. Require retained progress, one live delivery, zero historical
+   deliveries, no unverified Finance actions and unchanged durable IDs. Verify restored
+   backup readability privately. Recheck the admitted image IDs at the switch and abort on
+   drift. This is an attended gate outside the controller's automatic checks.
+
+**Recovery.** Stop on lost progress, unexpected resets, duplicate effects or changed
+authentication. Preserve the failing inputs and latest consistent database state, including
+projection, checkpoints, leases, delivery receipts and outbox together. Reconcile in-flight
+effects before restarting with the admitted compatible build. Verify continuation, health,
+queue counts and one new arrival before restoring ingress. Do not clear cursors, strip
+fields or rewind the database to retry. If restoration is necessary, restore to an isolated
+copy and reconcile post-backup writes and provider receipts before any attended cutover.
+The [retained prior images](../../deploy/mac-mini/continuous.md#docker-disk-headroom)
+(lines 190 onward) can be incompatible even with unchanged tables. In particular,
+`e13cae99f` rejects the new Gmail fields under the same v1 prefix and treats IMAP v2 as
+absent. Never manually start that API against upgraded checkpoints.
+
+### Offline reader rehearsal
+
+Source pin `eb52fd3c4fd9e31c094a777fdab3d519020c00f9` includes the empty-sync approval
+repair. It preserves the reader blobs from `933a8dfdfe1a1d75d3a532d1bb8c85e10679e913`.
+Verify source identity before replay. On drift, independently exercise both readers and
+review the difference before updating the pin. Neither source revision authorizes a release.
+
+| Source at the pin | Git blob |
+| --- | --- |
+| `packages/connectors/src/google.ts` | `1d3cf691c0736de2411310494f744d553548e05f` |
+| `packages/connectors/src/icloud.ts` | `2dfc99e8063aed27f54ce83b10927c17fc36eb24` |
+| `packages/connectors/src/imap.ts` | `acb93dc3e8b61f1e0422dd7fab14867a67405988` |
+| `apps/api/src/connector-service.ts` | `0e17cd57ab96211dc0512e20d1053b91582768b2` |
+| `apps/api/src/mail-ingest-outbox.ts` | `9773ef813f4513b85baa17d53d4ee0b93d5d5118` |
+| `packages/domain/src/mail-ingest.ts` | `8b7214454cdd83a5ba59e71ee5652685c82929bf` |
+| `packages/domain/src/finance/mail-accounts.ts` | `93d8f110c2e993fc11c0f82e85c2ee2f4eecbdfc` |
+| `apps/api/src/finance/mail-accounts-service.ts` | `d487bace1038f1a4ab9519e9aa30e946eaf9cb31` |
+
+From a clean candidate with the source pin available, require a zero exit from each command.
+The [checkpoint fixtures](../../packages/connectors/src/mail-checkpoint-rollback.test.ts)
+compare actual writer bytes with fixed samples and start fresh matching readers. PostgreSQL
+checks cover historical suppression, legacy event downgrade and queued discovery separately.
+
+```sh
+git diff --exit-code --no-ext-diff --no-textconv eb52fd3c4fd9e31c094a777fdab3d519020c00f9 -- \
+  packages/connectors/src apps/api/src/connector-service.ts apps/api/src/mail-ingest-outbox.ts \
+  apps/api/src/finance/mail-accounts-service.ts packages/domain/src/mail-ingest.ts \
+  packages/domain/src/finance/mail-accounts.ts packages/database pnpm-lock.yaml \
+  ':(exclude)packages/connectors/src/*.test.ts'
+pnpm exec vitest run packages/connectors/src/mail-checkpoint-rollback.test.ts --maxWorkers=1
+pnpm exec vitest run apps/api/src/mail-ingest-outbox.integration.test.ts \
+  apps/api/src/finance/mail-accounts-service.integration.test.ts \
+  -t 'integrates historical suppression|keeps old queued discovery|replays a historical unproven' \
+  --maxWorkers=1 --testTimeout=30000 --hookTimeout=240000
+```
+
 ## Provider transport inventory
 
 | Capability | Host or class | Protocol | Production egress |

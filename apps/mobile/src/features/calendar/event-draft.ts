@@ -322,6 +322,15 @@ export function matchesDraft(event: CalendarEvent, draft: EventDraft, timeZone: 
     found.calendarId === draft.calendarId &&
     found.title.trim() === draft.title.trim() &&
     found.allDay === draft.allDay &&
+    (event.provider !== "local" ||
+      ((event.visibility ?? "default") === (draft.visibility ?? "default") &&
+        (event.transparency ?? "busy") === (draft.transparency ?? "busy") &&
+        (event.eventType ?? "default") === (draft.eventType ?? "default") &&
+        JSON.stringify(
+          (event.reminders ?? []).map(({ minutes }) => minutes).sort((a, b) => a - b),
+        ) === JSON.stringify([...(draft.reminderMinutes ?? [])].sort((a, b) => a - b)) &&
+        (event.location ?? "").trim() === draft.location.trim() &&
+        (event.notes ?? "").trim() === draft.notes.trim())) &&
     (draft.allDay
       ? found.startDate === draft.startDate && found.endDate === draft.endDate
       : draftSpan(draft, event.provider, timeZone)?.startsAt === event.startsAt &&

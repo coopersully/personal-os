@@ -728,6 +728,16 @@ export function useEventWrites() {
       run(
         createCopy,
         async (api) => {
+          const calendars = await api.listCalendars().catch(() => {
+            throw new NothingSent(unreadable);
+          });
+          if (
+            !calendars.some(
+              (calendar) =>
+                calendar.id === input.calendarId && calendar.isSelected && calendar.isWritable,
+            )
+          )
+            throw new NothingSent(unreadable);
           const day = 86_400_000;
           const existing = await api
             .listEvents({
@@ -739,7 +749,23 @@ export function useEventWrites() {
             .catch(() => {
               throw new NothingSent(unreadable);
             });
-          return existing.find(isSame) ?? api.createEvent(input);
+          const candidates = existing.filter(
+            (event) =>
+              isSame(event) ||
+              (event.calendarId === input.calendarId &&
+                event.title.trim() === input.title.trim() &&
+                event.allDay === (input.allDay ?? false) &&
+                Date.parse(event.startsAt) === Date.parse(input.startsAt) &&
+                Date.parse(event.endsAt) === Date.parse(input.endsAt)),
+          );
+          if (candidates.length) {
+            if (candidates.length === 1 && isSame(candidates[0] as CalendarEvent))
+              return candidates[0] as CalendarEvent;
+            throw new NothingSent(
+              "Couldn’t identify the earlier event safely. Your draft is still here. Review the calendar before trying again.",
+            );
+          }
+          return api.createEvent(input);
         },
         keep,
       ),

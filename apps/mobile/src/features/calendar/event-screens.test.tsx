@@ -439,6 +439,7 @@ it("sends no second create when the calendar already has the event or cannot be 
     {
       ...standup,
       id: "landed-1",
+      location: null,
       title: "Dentist appointment",
       calendarId: "personal",
       provider: "local",
@@ -1435,3 +1436,46 @@ it("requires explicit reset after private local options lose their destination",
   await waitFor(() => expect(h.api.createEvent).toHaveBeenCalled());
   expect(h.api.createEvent.mock.calls[0]?.[0]).not.toHaveProperty("visibility");
 });
+
+it.each(["private metadata", "duplicate", "hidden destination"])(
+  "keeps uncertain draft when recovery finds %s",
+  async (kind) => {
+    h.api.createEvent.mockRejectedValue(offline());
+    await openNewEvent();
+    type("Event title", "Uncertain appointment");
+    press("Create event");
+    await screen.findByRole("button", { name: "Check calendar and create again" });
+    const input = h.api.createEvent.mock.calls[0]?.[0];
+    const existing = {
+      ...standup,
+      ...input,
+      id: "candidate",
+      provider: "local",
+      visibility: "default",
+      transparency: "busy",
+      eventType: "default",
+      reminders: [],
+    };
+    h.api.listEvents.mockResolvedValue(
+      kind === "duplicate"
+        ? [existing, { ...existing, id: "duplicate" }]
+        : [
+            {
+              ...existing,
+              visibility: "public",
+              transparency: "free",
+              reminders: [{ minutes: 10 }],
+            },
+          ],
+    );
+    if (kind === "hidden destination")
+      h.api.listCalendars.mockResolvedValue([{ ...personal, isSelected: false }, work]);
+    h.error.mockClear();
+    press("Check calendar and create again");
+    await waitFor(() => expect(h.error).toHaveBeenCalled());
+    expect(h.api.createEvent).toHaveBeenCalledOnce();
+    expect(h.back).not.toHaveBeenCalled();
+    expect(h.success).not.toHaveBeenCalled();
+    expect(field("Event title").value).toBe("Uncertain appointment");
+  },
+);

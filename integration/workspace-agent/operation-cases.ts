@@ -2,6 +2,16 @@
  * A missing ordinary operation must get an adapter; it cannot be waived by the inventory test.
  */
 export const workspaceApiExceptions = {
+  applyCalendarSelection: {
+    kind: "owner_interaction",
+    reason:
+      "Only the signed-in owner with Calendar read and write access can replace the complete selection after reviewing the current set.",
+  },
+  checkCalendarTime: {
+    kind: "owner_interaction",
+    reason:
+      "The Calendar editor checks a private interval for the signed-in owner with Calendar read access. It can exclude the owner's event.",
+  },
   mailChatTurn: {
     kind: "equivalent",
     tool: "process_mail_chat",

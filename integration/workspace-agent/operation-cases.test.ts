@@ -150,6 +150,10 @@ it("accounts for every typed workspace operation with an adapter or named semant
     }
   }
   expect(missing).toEqual([]);
+  for (const method of ["applyCalendarSelection", "checkCalendarTime"] as const) {
+    expect(workspaceApiExceptions[method].kind).toBe("owner_interaction");
+    expect(methods.has(method), method).toBe(false);
+  }
   const discovered = new Set((await discoverToolDictionary()).map(({ tool }) => tool.name));
   for (const entry of Object.values(workspaceApiExceptions))
     if ("tool" in entry) expect(discovered.has(entry.tool), entry.tool).toBe(true);

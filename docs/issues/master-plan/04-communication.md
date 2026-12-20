@@ -59,13 +59,57 @@
 
 [Routing and examples](../../product/workspace-stewardship.md#one-inbox-across-four-workspaces) · Integrate M8, C9, D6, P8 and F12.
 
+**Merge prerequisite · enforce the active schedule contract.** Workspace
+`5d9a1147b` exposes the revision contract on the active
+`/v1/decisions/schedule` routes but ignores supplied revisions on answer and Undo.
+Apply `8af1c8f12` before merging. It carries the reviewed `16543a56c` changes
+and keeps the broader agent queue and count checks from `5301527fe`. This
+supersedes the earlier compact intake.
+
+The [session regression](../../../apps/api/src/routes/schedule-session-replay.integration.test.ts)
+used the real app, authenticated HTTP requests with explicit revisions and two
+independent PostgreSQL tasks. On unpatched `5d9a1147b` and Clients `d8a9be111`
+(tree `ab6aab4d8`), a revision 1 answer after Undo returned 200 and scheduled
+the task again at Task revision 4. A revision 2 Undo after a second acceptance
+returned 200 and cleared the time at Task revision 5. The old callers omitted
+revisions. This reproduction exercises the server through direct requests.
+
+Both replays returned 409 after the patch and left the stored time, Task
+revision, decision status and revision unchanged. The regression and Today
+service passed 42/42 on `8af1c8f12`. Applying that source to `d8a9be111` produced
+`638555402` (tree `39ee89df6`) and retained the Clients coordinator wiring
+and shortcut tests. The regression and Today wiring passed 8/8 there.
+Switching to the other full-access account returned 404 for both writes and
+left the first account’s task unchanged. The accounts had **different proposal
+IDs**. This check does not cover a same-ID collision or a delayed UI handler.
+
+**Personal schedules only.** The original reviewed source on `73b9fa966` carries
+`0849e791b..f347242b9` with Tasks’ policy from `9ff4a1e27`. Despite the
+inherited subject of `066b4c07d`, three paths required reconciliation.
+The [schedule route](../../../apps/api/src/routes/schedule-proposals.ts) and
+[its tests](../../../apps/api/src/routes/schedule-proposals.integration.test.ts)
+combine Calendar revisions with private Project visibility, removal history,
+redaction of stale timing and the single-revision Task inverse. The
+[deferral route](../../../apps/api/src/routes/decision-deferrals.ts) uses
+`lockPersonalScheduleTask` before locking a proposal and checks expiry after
+the write. Shared Project scheduling stays off, even for active assignees,
+until Tasks binds the assignee at presentation and settlement.
+
+**Earlier receipt evidence.** Two client regressions first reported a successful answer
+as stale when a cached UUID used uppercase letters. With the fix, 70/70 cases
+passed at `16543a56c` across the schedule, two-client and deferral PostgreSQL
+suites and client receipts. They cover mixed-case IDs before and after Undo,
+mismatched pointers, shared Project denial and a deferral blocked by a new
+member. Scoped TypeScript diagnostics passed on 11 files. The same two Swift
+files as `76c83718f` passed six focused tests and the simulator extension type
+check. Installed devices and provider actions remain unverified.
+
 **Schedule revision contract.** The [shared types](../../../packages/domain/src/workspace-decision.ts)
 and [Today snapshots](../../../packages/domain/src/today-glance.ts) accept an optional
 decision revision. The [client](../../../packages/api-client/src/client.ts) forwards
-an explicit revision on answer or Undo and preserves legacy requests when it is absent.
-This contract alone cannot prevent a replay. Calendar must check the revision when it
-commits the change. After Tasks supplies current assignment and membership checks,
-pair the Calendar routes with Today’s deferrals and callers before enabling shared choices.
+the captured revision. Calendar checks the revision when committing the change.
+Legacy cards can answer only the first revision. The API and widget compare
+equivalent UUID spellings while retaining workspace and revision checks.
 
 **December 18 · Today owns decision types and day-based deferrals.** The client initially
 hid a reopened Calendar choice at revision 3 behind a revision 1 deferral.
@@ -83,9 +127,53 @@ without waiting. The deferral waited for deletion, returned a conflict and prese
 the earlier deferral. The same test blocks a PUT across New York midnight or a
 switch to UTC and checks for a 409 response with the next day’s deferral intact.
 
-**Still open.** Calendar owns atomic revision checks and advancement in the schedule
-proposal routes. Connect the clients to those routes and run the iPhone and Mac replay
-below against a real answer and Undo. The fixture does not exercise a provider move.
+**Earlier compact intake · provenance only.** Shared base `0849e791b` contains the
+additive revision contract `b2c63d4aa` and core `0b8a3fea9`, including original
+heads `7a93136a2`, `c6cfb1325`, `59caa051e` and `e0a3265f2`. Keep its prepared
+Mail exclusion and Today selection. **Hold publication of this base alone.**
+It exposes the full decision queue and verdict count to preview-only agents
+after coordinator denial. Its schedule answer and Undo lack strict replay checks.
+
+The original compact range `0849e791b..240099dae` used Calendar's `0c3f98edf`
+via `ede68ae7a`, including the week reader and its two direct suites. It took
+the strict client and receipt changes in `6b2ad88ff` from `55c66cbf7` through
+`11df297b0` (source `902c45fbb`). The expiry, planning day, revision and
+restricted-queue checks in `e5a63e64f` and `5416669c0` came from `22986f5f2`
+and `3b1524a41` (source `3b27d4ebd`). The earlier assignee allowance has
+been removed.
+
+**Focused evidence.** Seven core files passed 77 checks during reconciliation
+at `e763c2552`. The remaining changes were paragraph order and a test title.
+An in-memory client probe on the exact `0849e791b` tree mapped a legacy proposal
+to revision 1 and hid it for its matching deferral. The old caller sent only
+the choice and an empty Undo body. Accepted and pending receipts yielded
+`applied` and `undone`. A 404 on both write and receipt yielded `unconfirmed`
+and `failed` without retry. The additive transport forwards explicit revisions.
+
+The local pairing `7430ec01c` passed 110 cases across seven files, including
+[assignee and expiry races](../../../apps/api/src/routes/decision-deferrals.integration.test.ts)
+and the [two-client replay](../../../apps/api/src/routes/today-decisions.integration.test.ts).
+A restricted agent received five visible needs, incomplete coverage and no full
+queue. A signed-in person retained seven needs. Strict diagnostics passed on nine
+changed API, client and domain files. The eight edited Expo files passed strict
+diagnostics and four Expo suites passed 146 cases at `11df297b0`.
+All 35 compact source and test files match the corresponding files at
+`7430ec01c`. At `240099dae` the two week suites passed 18 cases and the
+Calendar agent integration passed nine with the pinned MCP server package.
+
+Web Reviews passed 48/48 navigation and demo-decision cases at `240099dae`.
+The entitlement rehearsal `a466c404a` combined shared `28b45075d` with
+`de55fe21e`. It blocked all 12 restricted requests and let all 12 full-owner
+requests reach the stub.
+
+**Widget and Expo evidence.** The original compact candidate extended
+`240099dae` through `de55fe21e` with the widget and Expo fixes in `2c00461d5`.
+Both bind answers to the displayed revision. A late widget receipt requests a
+refresh without replacing a newer cached choice. The Today, live-data and widget
+contract suites passed 66/66. The iOS 17 simulator extension sources passed a
+Swift type check. No native build or device run was performed.
+Installed iPhone and Mac replay, provider movement and full release verification
+remain open.
 
 - [ ] Advance the decision revision on every transition, including Undo. Require the expected revision for answers and deferrals. Accept on iPhone, undo on Mac and replay the offline answer. The reopened choice survives without a second move.
 - [ ] Route a reversible proposal, a missing fact, a repair and a direct task through Needs you. Only the proposal increments the decision count. At day 14 retire an unanswered Question with the visible assumption or “unknown”. Reopen on correction or material evidence. Verify expiry never approves, posts, sends or unblocks dependent work.

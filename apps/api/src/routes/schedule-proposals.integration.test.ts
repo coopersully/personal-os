@@ -810,6 +810,55 @@ describe.sequential("workspace decision routes", () => {
     await expect((await app.request(path)).json()).resolves.toMatchObject({ status: "declined" });
   });
 
+  it.each(["accept", "decline"] as const)(
+    "returns only the immediate %s receipt without writing twice",
+    async (choice) => {
+      const { path, task, input } = await privateProjectChoice();
+      const { db } = database;
+      const answer = (expectedRevision?: string) =>
+        post(`${path}/answer`, { choice, expectedRevision });
+      const state = async () => ({
+        task: await tasks.get(task.id, owner),
+        proposal: await db
+          .select()
+          .from(workspaceScheduleProposals)
+          .where(eq(workspaceScheduleProposals.id, input.id)),
+        audits: await db.$count(auditEvents, eq(auditEvents.entityId, task.id)),
+      });
+      const first = await answer("1");
+      expect(first.status).toBe(200);
+      const receipt = await first.json();
+      expect(receipt).toMatchObject({ decisionRevision: "2" });
+      const original = await state();
+      for (const revision of ["1", undefined]) {
+        const replay = await answer(revision);
+        expect(replay.status).toBe(200);
+        expect(await replay.json()).toEqual(receipt);
+      }
+      expect((await answer("2")).status).toBe(409);
+      expect(
+        (
+          await post(`${path}/answer`, {
+            choice: choice === "accept" ? "decline" : "accept",
+            expectedRevision: "1",
+          })
+        ).status,
+      ).toBe(409);
+      expect(await state()).toEqual(original);
+      expect((await post(`${path}/undo`, { expectedRevision: "2" })).status).toBe(200);
+      const reopened = await state();
+      expect((await answer("1")).status).toBe(409);
+      expect((await answer()).status).toBe(409);
+      expect(await state()).toEqual(reopened);
+      expect((await answer("3")).status).toBe(200);
+      const latest = await state();
+      expect((await answer("1")).status).toBe(409);
+      expect((await answer()).status).toBe(409);
+      expect((await answer("3")).status).toBe(200);
+      expect(await state()).toEqual(latest);
+    },
+  );
+
   it("refuses an old revision after another device answers and undoes the decision", async () => {
     const { input } = await freshTaskProposal();
     const path = `/v1/decisions/schedule/tasks/${input.id}`;

@@ -12,6 +12,7 @@ import {
 import {
   DECISION_UNDO_WINDOW_MS,
   idSchema,
+  nextDecisionRevision,
   type ScheduleProposal,
   type ScheduleProposalInput,
   scheduleDecisionAnswerSchema,
@@ -399,11 +400,14 @@ export function registerScheduleProposals(
     const { choice, expectedRevision } = await parseBody(c, choices);
     const record = await readRecord(principal.userId, w, id);
     const stored = record.proposal as StoredProposal;
-    if ((expectedRevision ?? "1") !== generation(stored))
-      throw new AppError("conflict", "This decision changed.");
+    const expected = expectedRevision ?? "1";
     const row = presented(record),
       status = choice === "accept" ? "accepted" : "declined";
-    if (row.status === status) return c.json(row);
+    // Only the immediate successor can acknowledge this command after a lost response.
+    // Undo advances the revision again, even if the person later makes the same choice.
+    if (row.status === status && generation(stored) === nextDecisionRevision(expected, expected))
+      return c.json(row);
+    if (expected !== generation(stored)) throw new AppError("conflict", "This decision changed.");
     if (row.status !== "pending")
       throw new AppError("conflict", "This decision was already handled.");
     async function settle(tx: Tx) {

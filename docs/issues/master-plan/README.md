@@ -267,6 +267,12 @@ Texting suites passed 44 cases. `09cca7e5b` waits for the unique Sonner error to
 visible without changing the timeout. Four failed refresh probes reproduced unsupported
 Calendar success copy before `72ebc0345`. The three grid suites then passed 69 cases.
 
+**Mail service setup.** Hosted job `156032687058` received HTTP 502 from Docker Hub
+before PostgreSQL started. On `5301527fe`, all 26 cases in the unchanged
+[Mail service suite](../../../apps/api/src/mail-service.integration.test.ts) passed
+locally with `--maxWorkers=1` and cached `postgres:17.5-alpine`. Hosted image retrieval
+remains unverified.
+
 **Native inputs.** The eight changed native blobs match `1abf119a3`, including iPhone
 freshness and planning midnight. Swift 6.4 parsed all seven Swift files. Xcode
 `swift-format lint --strict` passed the four iPhone files. The three Mac files retain

@@ -207,7 +207,7 @@ function NeedsYou({ glance, data }: { glance: TodayGlance; data: Data }) {
  */
 function Decisions({ glance, data }: { glance: TodayGlance; data: Data }) {
   const t = useTheme();
-  const decisions = glance.needsYou
+  const decisions = (glance.agentConnected ? glance.needsYou : [])
     .filter(
       (item) =>
         item.action === "yes_no" &&
@@ -232,14 +232,13 @@ function Decisions({ glance, data }: { glance: TodayGlance; data: Data }) {
   // A gesture may finish after a refresh has removed or reopened this choice.
   const offered = useRef<Set<string>>(new Set());
   useLayoutEffect(() => {
-    if (glance.agentConnected) offered.current = new Set(decisions.map((card) => card.key));
+    offered.current = new Set(decisions.map((card) => card.key));
     return () => {
       offered.current.clear();
     };
-  }, [decisions, glance.agentConnected]);
-  if (!glance.agentConnected) return null;
-  // The final answer can refresh to an empty queue before its Undo toast is ready.
-  // Keep the stack mounted for this account without leaving an empty section.
+  }, [decisions]);
+  // A refresh can empty the queue or lose agent access while a human answer settles.
+  // Hide all offers but keep the same account's Undo alive.
   return (
     <View style={decisions.length ? { gap: spacing.xs } : { display: "none" }}>
       {decisions.length > 0 && (

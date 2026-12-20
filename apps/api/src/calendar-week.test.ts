@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { calendarWeekCandidates } from "./calendar-week.js";
+import { calendarWeekCandidates, type WeekReaders as Readers } from "./calendar-week.js";
 
 type Request = Parameters<typeof calendarWeekCandidates>[0];
-type Readers = Parameters<typeof calendarWeekCandidates>[1];
 type Capacity = NonNullable<Awaited<ReturnType<Readers["capacity"]>>>;
 type Picks = NonNullable<Awaited<ReturnType<Readers["currentPicks"]>>>;
 

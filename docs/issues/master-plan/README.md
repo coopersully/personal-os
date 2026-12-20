@@ -257,8 +257,25 @@ kept selection and editor time checks owner-only. No MCP tools were added.
 **Decision privacy.** `9ff4a1e27` and `73b9fa966` gate [shared Task choices](01-commitments.md#c5--reservation-contract).
 The 14 schedule route tests and two related suites passed. An uppercase UUID and its
 lowercase retry share one record, including Later and answer. Mismatched pointers stay
-unavailable. Shared scheduling awaits paired revision enforcement and assignee checks.
-Import, occurrence and focus fixtures do not establish device delivery.
+unavailable. Shared Project scheduling stays off until Tasks checks the assignee at
+presentation and settlement. Import, occurrence and focus fixtures do not establish device delivery.
+
+**Personal schedule revisions.** [Today’s replay evidence](04-communication.md#m3--one-decision-inbox)
+in `e7b4959f7` documents the two stale writes on `5d9a1147b`. The paired owner change
+`8af1c8f12` carries `16543a56c` and the authenticated session test, retaining the
+five-item preview for agents without coordinator access. After Undo, an old answer
+returns 409. After another acceptance, the old Undo returns 409. Both leave the
+Task’s time and revision unchanged. The weekly preview has no registered production caller.
+
+In `6a05646b5`, Calendar rechecks a decline after waiting for the proposal lock.
+Legacy questions keep their original channel post, including mixed-case UUIDs.
+A legacy move without evidence stays out of the queue. A later source edit permits
+a fresh proposal. If an accepted slot expires before Undo, the client can confirm
+the exact inverse after a lost response without offering the expired slot again.
+Expo `2633289a7` preserves the last card’s Undo for the answering account through
+an empty refresh or lost agent connection. The initial 18 suites passed 375 tests.
+All 167 tests in the nine affected suites passed after these repairs. TypeScript
+diagnostics were clean on all 39 changed files. Biome reported no errors.
 
 **Today queue access.** On `184ee6805`, an agent without a live coordinator grant
 received two decisions beyond the five visible needs. The [queue guard](../../../apps/api/src/today-glance-service.ts)
@@ -280,13 +297,16 @@ before PostgreSQL started. On `5301527fe`, all 26 cases in the unchanged
 locally with `--maxWorkers=1` and cached `postgres:17.5-alpine`. Hosted image retrieval
 remains unverified.
 
-**Native inputs.** The eight changed native blobs match `1abf119a3`, including iPhone
+**Native inputs.** The original eight native blobs match `1abf119a3`, including iPhone
 freshness and planning midnight. Swift 6.4 parsed all seven Swift files. Xcode
 `swift-format lint --strict` passed the four iPhone files. The three Mac files retain
 the same 11 diagnostics on identical lines as `063943ffd`. Rustfmt 1.9.0 passed
 `--edition 2021 --check` on `coordinator.rs`. The SHA-256 of the ordered
 `git ls-tree` entries for those eight paths is
 `ac2d273d068dbc2a5fc6ebaa0a3a42e03a9ad6f6bfde18481af0687f0033628d`.
+Swift 6.4 parsed all four additional Today files. They match `76c83718f` byte for
+byte, preserving the [Mac tests and widget type check](04-communication.md#m3--one-decision-inbox).
+Installed-device replay remains open.
 
 **Mail recovery.** `1154967bd` includes scoped Calendar access and the IMAP reader fix.
 The [source-only check](../../engineering/connector-reliability.md) matched all ten

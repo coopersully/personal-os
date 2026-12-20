@@ -1183,7 +1183,8 @@ describe("Calendar agent", () => {
       const original = report(fixed.id);
       const input = kind === "move" ? original : { ...original, move: undefined };
       type Result = { messageId: string; proposalId: string | null; outcome: string };
-      const ask = (args: typeof input) => agent.call<Result>("surface_calendar_conflict", args);
+      const ask = (args: Omit<typeof input, "id"> & { id: string }) =>
+        agent.call<Result>("surface_calendar_conflict", args);
       const posted = await ask(input);
       const mixed = input.clash.map(({ id }, index) => ({
         kind: "calendar_event" as const,

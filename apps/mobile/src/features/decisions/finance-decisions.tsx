@@ -570,9 +570,11 @@ function DecisionCard({
           : card.workspace === "mail"
             ? await applyMailDecision(api, card.rule, preview.data, side)
             : await applyScheduleDecision(api, card, side);
-      if (!currentSession() || scope.current !== owner) {
+      // Navigation can unmount this card while its receipt is pending. Feedback
+      // and the shared queue refresh still belong to the original sign-in.
+      if (!currentSession()) {
         dismissToast(id);
-        return currentSession() ? outcome : ("unconfirmed" as const);
+        return "unconfirmed" as const;
       }
       if (outcome === "applied")
         actionToast(

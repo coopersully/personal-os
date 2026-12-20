@@ -836,6 +836,20 @@ export function createNativePushService(options: {
           // quiet hours or a run of source churn can never turn into a burst. The morning
           // briefing is once a day by construction and stays outside the ceiling.
           if (!isToday(row.event.sourceType)) {
+            // Session and device locks do not cover another installation of this account.
+            // Serialize the count and charge until commit. Never wait while holding those
+            // locks or spend a provider attempt on contention. Next pass rechecks eligibility.
+            const budget = await tx.execute<{ acquired: boolean }>(
+              sql`SELECT pg_try_advisory_xact_lock(hashtextextended(${`push-budget:${row.event.userId}`}, 0)) AS acquired`,
+            );
+            if (budget.rows[0]?.acquired !== true) {
+              await tx
+                .update(nativePushDeliveries)
+                .set({ attempts: claimed.attempts - 1 })
+                .where(eq(nativePushDeliveries.id, claimed.id));
+              await finish("pending", "push_budget_busy");
+              return;
+            }
             const sent = await recentPushCounts(tx, row.event.userId, claimed.eventId, now());
             if (pushBudgetExceeded(sent)) {
               await finish("suppressed", "push_budget_exhausted");

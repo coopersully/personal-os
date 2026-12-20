@@ -13,6 +13,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
+import { PanResponder } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Platform } from "../../../test/native";
 import TodayHome from "../../app/(workspaces)/index";
@@ -743,6 +744,47 @@ it("shows no ritual card when nothing is due", async () => {
   await waitFor(() => expect(h.api.getCurrentRitual).toHaveBeenCalled());
   expect(screen.queryByRole("group", { name: "Morning" })).toBeNull();
   expect(screen.queryByText(/check-in/)).toBeNull();
+});
+
+it("keeps the reopened proposal visible when the previous revision settles late", async () => {
+  const proposal = item(9, {
+    kind: "decision",
+    workspace: "calendar",
+    action: "yes_no",
+    urgency: "decision",
+    title: "Dentist",
+    path: "/reviews",
+    decisionRevision: "1",
+  });
+  const reopened = { ...proposal, decisionRevision: "3" };
+  const pending = Promise.withResolvers<{ outcome: "applied"; title: string }>();
+  const decide = vi
+    .fn()
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValue({ outcome: "unconfirmed" });
+  const display = (row: TodayGlanceItem) => {
+    h.data = { ...data(glance({ needsYou: [row], agentConnected: true })), decide };
+    return <TodayHome />;
+  };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  clients.push(client);
+  const gestures = vi.spyOn(PanResponder, "create");
+  const view = render(display(proposal), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  const release = gestures.mock.calls.at(-1)?.[0].onPanResponderRelease;
+  gestures.mockRestore();
+  if (!release) throw Error("Missing schedule swipe");
+  fireEvent.click(screen.getByRole("button", { name: "Yes: Dentist" }));
+  view.rerender(display(reopened));
+  await act(async () => pending.resolve({ outcome: "applied", title: "Schedule updated" }));
+  await act(async () => release({} as never, { dx: 120, dy: 0 } as never));
+  expect(decide).toHaveBeenCalledExactlyOnceWith(proposal, "accept");
+  expect(screen.getByRole("button", { name: "No: Dentist" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "No: Dentist" }));
+  expect(decide).toHaveBeenLastCalledWith(reopened, "decline");
 });
 
 it("counts a stack of decisions and shows only the top one's own words", () => {

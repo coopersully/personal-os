@@ -156,7 +156,7 @@ struct TodayHome: View {
         if family == .systemSmall {
           small(glance)
         } else {
-          medium(glance)
+          medium(glance, stale: stale)
         }
         Spacer(minLength: 0)
         footer(glance, stale: stale)
@@ -177,10 +177,12 @@ struct TodayHome: View {
     }
   }
 
-  @ViewBuilder private func medium(_ glance: TodayGlance) -> some View {
+  @ViewBuilder private func medium(_ glance: TodayGlance, stale: Bool) -> some View {
+    let canAnswer = !stale && entry.generation != nil && glance.isCurrent(at: Date())
     ForEach(TodayGlanceText.rows(glance).prefix(3)) { item in
       TodayRow(
         item: item, generation: entry.generation ?? "",
+        decision: canAnswer ? glance.scheduleDecision(for: item) : nil,
         showTitlesWhenLocked: entry.showTitlesWhenLocked)
     }
   }
@@ -204,6 +206,7 @@ struct TodayHome: View {
 struct TodayRow: View {
   let item: TodayGlanceItem
   let generation: String
+  let decision: TodayScheduleDecision?
   let showTitlesWhenLocked: Bool
   var body: some View {
     HStack(alignment: .center, spacing: 6) {
@@ -228,17 +231,15 @@ struct TodayRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
       }
-      if item.action == "yes_no" {
+      if let decision {
         Button(
           intent: AnswerTodayDecisionIntent(
-            generation: generation, workspace: item.workspace, recordId: item.recordId, accept: true
-          )
+            generation: generation, decision: decision, accept: true)
         ) { Text("Yes").font(.caption2.weight(.semibold)) }
         .buttonStyle(.bordered).tint(todayAccent)
         Button(
           intent: AnswerTodayDecisionIntent(
-            generation: generation, workspace: item.workspace, recordId: item.recordId,
-            accept: false)
+            generation: generation, decision: decision, accept: false)
         ) { Text("No").font(.caption2.weight(.semibold)) }
         .buttonStyle(.bordered)
       }

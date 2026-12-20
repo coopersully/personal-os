@@ -287,7 +287,8 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
             actionToast("The decision changed. Check the latest proposal.").info();
             return;
           }
-          if (result === "unconfirmed") return;
+          // The decision card owns the error toast. A rejected answer is never a chat message.
+          if (result === "unconfirmed" || result === "denied") return;
           message.applied = result === "applied";
         }
       }

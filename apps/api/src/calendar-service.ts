@@ -2053,6 +2053,7 @@ export function createCalendarService({
       input: UpdateEventInput,
       context: MutationContext,
       confirmDecision?: (tx: DatabaseTransaction) => Promise<void>,
+      guardDecision?: (tx: DatabaseTransaction) => Promise<void>,
     ): Promise<CalendarEvent> {
       requireAgentMutationRevisions(context, input, [
         "expectedBlockUpdatedAtById",
@@ -2163,6 +2164,7 @@ export function createCalendarService({
       }
       const after = await ledger.commit(() =>
         db.transaction(async (transaction) => {
+          await guardDecision?.(transaction);
           await requireCurrentRevision(transaction, before, false);
           await requireCurrentBlockSet(transaction, before, blocks, false);
           const updatedAt = now();

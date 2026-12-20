@@ -5,9 +5,6 @@ import {
   calendarAgentEvents,
   calendarEvents,
   type Database,
-  mailMessages,
-  mailThreads,
-  reminders,
   workspaceChatMessages,
   workspaceScheduleProposals,
 } from "@personal-os/database";
@@ -20,7 +17,7 @@ import {
   type SurfaceCalendarConflictInput,
   surfaceCalendarConflictSchema,
 } from "@personal-os/domain";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, like, sql } from "drizzle-orm";
 import {
   CALENDAR_AGENT_INSTRUCTION_VERSION,
   calendarAgentBootstrap,
@@ -32,6 +29,14 @@ import {
   requireCalendarMailSetup,
   undoPrivateMailEvent,
 } from "./calendar-agent-mail.js";
+import {
+  bindRepair,
+  clashSnapshot,
+  fixedRepairReason,
+  nextGeneration,
+  repairCurrent,
+  type StoredProposal,
+} from "./calendar-repair.js";
 import type { createCalendarService } from "./calendar-service.js";
 import { AppError } from "./errors.js";
 import type { Principal } from "./types.js";
@@ -332,9 +337,6 @@ export function createCalendarAgentService({
     ): Promise<CalendarConflictResult> {
       const input = surfaceCalendarConflictSchema.parse(raw);
       const userId = principal.userId;
-      const clashKey = `calendar-conflict:${fingerprint(
-        input.clash.map((item) => `${item.kind}:${item.id}`).sort(),
-      )}`;
       // Check the source outside the host lock: it reads the event through the Calendar service.
       const proposal = input.move
         ? await prepareProposal(userId, {
@@ -347,32 +349,95 @@ export function createCalendarAgentService({
           })
         : null;
       return hosts.asHost(principal, input.host, async (tx) => {
+        // Lock the logical conflict, not a proposed slot or a mutable source timestamp.
+        const identity = fingerprint(input.clash.map((item) => `${item.kind}:${item.id}`).sort());
+        const prefix = `calendar-conflict:${identity}:`;
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${prefix}, 0))`);
+        const snapshot = await clashSnapshot(tx, userId, input.clash);
+        if (proposal) {
+          snapshot.assertOverlap(proposal.sourceId);
+          if (snapshot.sourceRevision(proposal.sourceId) !== proposal.expectedSourceRevision)
+            throw new AppError("conflict", "This event changed.");
+        }
         const [asked] = await tx
-          .select({ id: workspaceChatMessages.id })
+          .select({
+            id: workspaceChatMessages.id,
+            recordRefs: workspaceChatMessages.recordRefs,
+            key: workspaceChatMessages.idempotencyKey,
+          })
           .from(workspaceChatMessages)
           .where(
             and(
               eq(workspaceChatMessages.userId, userId),
               eq(workspaceChatMessages.workspace, "calendar"),
               eq(workspaceChatMessages.authorKind, "agent"),
-              eq(workspaceChatMessages.idempotencyKey, clashKey),
+              like(workspaceChatMessages.idempotencyKey, `${prefix}%`),
             ),
-          );
+          )
+          .orderBy(desc(workspaceChatMessages.idempotencyKey))
+          .limit(1);
+        // The sequence orders channel posts independently of host start time and retries.
+        const sequence = Number(asked?.key?.slice(prefix.length).split(":")[0] ?? "0") + 1;
+        const clashKey = `${prefix}${String(sequence).padStart(12, "0")}:${snapshot.key}`;
         if (asked) {
-          const [earlier] = await tx
-            .select({ id: workspaceScheduleProposals.id })
-            .from(workspaceScheduleProposals)
-            .where(
-              and(
-                eq(workspaceScheduleProposals.userId, userId),
-                eq(workspaceScheduleProposals.workspace, "calendar"),
-                eq(workspaceScheduleProposals.id, input.id),
-              ),
-            );
-          return { outcome: "already_asked", messageId: asked.id, proposalId: earlier?.id ?? null };
+          const previousId = asked.recordRefs.find((ref) => ref.kind === "schedule_proposal")?.id;
+          const [prior] = previousId
+            ? await tx
+                .select()
+                .from(workspaceScheduleProposals)
+                .where(
+                  and(
+                    eq(workspaceScheduleProposals.userId, userId),
+                    eq(workspaceScheduleProposals.workspace, "calendar"),
+                    eq(workspaceScheduleProposals.id, previousId),
+                  ),
+                )
+                .for("update")
+            : [];
+          const stored = prior?.proposal as StoredProposal | undefined;
+          const sameClash = stored?.repair
+            ? snapshot.sourceRevision(stored.sourceId) === stored.expectedSourceRevision &&
+              snapshot.revisionFor(stored.sourceId) === stored.repair.clashRevision
+            : asked.key?.endsWith(snapshot.key);
+          if (
+            (sameClash && (!proposal || !prior || prior.status === "declined")) ||
+            (prior?.status === "pending" &&
+              !(await fixedRepairReason(tx, userId, prior.sourceId)) &&
+              (await repairCurrent(tx, userId, prior.proposal, hosts.now())))
+          ) {
+            await hosts.bind(tx, principal, input.host);
+            return {
+              outcome: "already_asked",
+              messageId: asked.id,
+              proposalId: previousId ?? null,
+            };
+          }
+          // Retire the invalid choice together with its replacement. Freeing the old
+          // destination later cannot resurrect a second, competing proposal.
+          if (prior?.status === "pending")
+            await tx
+              .update(workspaceScheduleProposals)
+              .set({
+                status: "stale",
+                answeredAt: hosts.now(),
+                proposal: nextGeneration(prior.proposal),
+              })
+              .where(
+                and(
+                  eq(workspaceScheduleProposals.userId, userId),
+                  eq(workspaceScheduleProposals.id, prior.id),
+                ),
+              );
         }
-        await requireOwnedClash(tx, userId, input.clash);
         if (proposal) {
+          const bound = await bindRepair(
+            tx,
+            userId,
+            proposal,
+            input.clash,
+            snapshot.revisionFor(proposal.sourceId),
+            hosts.now(),
+          );
           const inserted = await tx
             .insert(workspaceScheduleProposals)
             .values({
@@ -380,7 +445,7 @@ export function createCalendarAgentService({
               id: input.id,
               sourceId: proposal.sourceId,
               workspace: "calendar",
-              proposal,
+              proposal: bound,
             })
             .onConflictDoNothing()
             .returning({ id: workspaceScheduleProposals.id });
@@ -398,51 +463,11 @@ export function createCalendarAgentService({
             ...(proposal ? [{ kind: "schedule_proposal", id: proposal.id }] : []),
           ],
         });
+        // The lock and channel insert can both wait past expiry. A final grant
+        // check rolls back the old card's retirement, replacement and post together.
+        await hosts.bind(tx, principal, input.host);
         return { outcome: "asked", messageId: id, proposalId: proposal?.id ?? null };
       });
     },
   };
-}
-
-/** Every clashing item must be the person's own. Content is never copied into the channel. */
-async function requireOwnedClash(tx: Tx, userId: string, clash: { kind: string; id: string }[]) {
-  const ids = (kind: string) => clash.filter((item) => item.kind === kind).map((item) => item.id);
-  const counts = await Promise.all([
-    ids("calendar_event").length
-      ? tx
-          .select({ id: calendarEvents.id })
-          .from(calendarEvents)
-          .where(
-            and(
-              eq(calendarEvents.userId, userId),
-              inArray(calendarEvents.id, ids("calendar_event")),
-              isNull(calendarEvents.deletedAt),
-            ),
-          )
-      : [],
-    ...(["task", "reminder"] as const).map((kind) =>
-      ids(kind).length
-        ? tx
-            .select({ id: reminders.id })
-            .from(reminders)
-            .where(
-              and(
-                eq(reminders.userId, userId),
-                eq(reminders.kind, kind),
-                inArray(reminders.id, ids(kind)),
-                isNull(reminders.deletedAt),
-              ),
-            )
-        : [],
-    ),
-    ids("mail_message").length
-      ? tx
-          .select({ id: mailMessages.id })
-          .from(mailMessages)
-          .innerJoin(mailThreads, eq(mailThreads.id, mailMessages.threadId))
-          .where(and(eq(mailThreads.userId, userId), inArray(mailMessages.id, ids("mail_message"))))
-      : [],
-  ]);
-  if (counts.reduce((total, rows) => total + rows.length, 0) !== clash.length)
-    throw new AppError("not_found", "One of the clashing items wasn’t found.");
 }

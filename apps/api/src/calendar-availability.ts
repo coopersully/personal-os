@@ -80,6 +80,14 @@ export async function readCalendarAvailability(
   db: Pick<Database, "select">,
   input: AvailabilityRequest,
 ): Promise<CalendarAvailability> {
+  return (await readCalendarAvailabilitySnapshot(db, input)).availability;
+}
+
+// Private settlement metadata. Keep sync timing out of public results and revision hashes.
+export async function readCalendarAvailabilitySnapshot(
+  db: Pick<Database, "select">,
+  input: AvailabilityRequest,
+): Promise<{ availability: CalendarAvailability; freshThrough: number }> {
   const { userId, from, to, now, excludeEventId } = input;
   if (!(from < to) || !Number.isFinite(now.getTime()))
     throw new AppError("invalid_request", "Choose a valid availability range.");
@@ -206,6 +214,7 @@ export async function readCalendarAvailability(
   if (!zone) throw new AppError("not_found", "Account not found.");
   const gaps = new Set<Coverage["reasons"][number]>();
   const sources = new Set<string>();
+  let freshThrough = Number.POSITIVE_INFINITY;
   const timed: Interval[] = [];
   const allDay: Interval[] = [];
   const span = { from: from.getTime(), to: to.getTime() };
@@ -225,13 +234,16 @@ export async function readCalendarAvailability(
         const scoped = account.capabilities?.calendar;
         const recovery = scoped ? scoped.health.recovery : account.recovery;
         const synced = source.lastSyncedAt ?? (scoped ? scoped.lastSyncedAt : account.lastSyncedAt);
-        const age = synced ? now.getTime() - new Date(synced).getTime() : Number.NaN;
+        const syncedAt = synced ? new Date(synced).getTime() : Number.NaN;
+        const maxAge = CALENDAR_PLAYBOOK.sourceFreshnessMinutes * 60_000;
+        const age = now.getTime() - syncedAt;
+        freshThrough = Math.min(freshThrough, syncedAt + maxAge);
         if (recovery === "reconnect" || recovery === "operator") gaps.add("disconnected");
         else if (
           account.status === "syncing" ||
           (scoped ? scoped.errorCode : account.status === "error") ||
           recovery ||
-          !(age >= 0 && age <= CALENDAR_PLAYBOOK.sourceFreshnessMinutes * 60_000)
+          !(age >= 0 && age <= maxAge)
         )
           gaps.add("stale");
       }
@@ -293,11 +305,14 @@ export async function readCalendarAvailability(
     )
     .digest("hex");
   return {
-    revision,
-    zone,
-    conflicts,
-    timedConflicts,
-    coverage,
-    windows: coverage.complete ? complement(input, conflicts) : [],
+    freshThrough,
+    availability: {
+      revision,
+      zone,
+      conflicts,
+      timedConflicts,
+      coverage,
+      windows: coverage.complete ? complement(input, conflicts) : [],
+    },
   };
 }

@@ -375,6 +375,19 @@ it("pauses background queries and fetches again after activation", async () => {
   await waitFor(() => expect(h.history).toHaveBeenCalledTimes(2));
 });
 
+it("keeps a denied decision reply private and editable instead of forwarding it to chat", async () => {
+  h.decision = proposal;
+  mount();
+  await screen.findByText("Move to 3:30?");
+  h.run.mockResolvedValueOnce("denied");
+  type("yes");
+  submit();
+  await waitFor(() => expect(h.run).toHaveBeenCalledWith("accept"));
+  await waitFor(() => expect(input().disabled).toBe(false));
+  expect(h.post).not.toHaveBeenCalled();
+  expect(input().value).toBe("yes");
+});
+
 it("keeps a reply editable if the decision could not be applied or its reference exceeds the SMS limit", async () => {
   h.decision = proposal;
   mount();

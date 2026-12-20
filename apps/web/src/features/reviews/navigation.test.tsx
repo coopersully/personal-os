@@ -329,7 +329,9 @@ it.each([
 it.each([
   ["No", "decline", "declined"],
   ["Yes", "accept", "pending"],
-])("verifies a %s schedule answer before clearing it", async (button, side, status) => {
+  ["Yes", "accept", "denied"],
+])("verifies a %s schedule answer (%s, %s) before clearing it", async (button, side, status) => {
+  const info = vi.spyOn(toast, "info").mockReturnValue("feedback");
   const error = vi.spyOn(toast, "error").mockReturnValue("feedback");
   try {
     mocks.listAgentAccessWorkItems.mockResolvedValue(emptyPage);
@@ -338,6 +340,7 @@ it.each([
       workspace: "tasks",
       recordId: "p",
       id: "proposal:p",
+      decisionRevision: "7",
       title: "Move task",
       context: "Friday",
       action: "yes_no",
@@ -349,17 +352,39 @@ it.each([
       })
       .mockResolvedValueOnce({
         agentConnected: true,
-        needsYou: status === "pending" ? [proposal] : [],
+        needsYou: status === "declined" ? [] : [proposal],
       });
     mocks.answerScheduleProposal.mockReset().mockResolvedValue({});
-    mocks.getScheduleProposal.mockReset().mockResolvedValue({ status });
+    if (status === "denied") mocks.answerScheduleProposal.mockRejectedValueOnce({ status: 403 });
+    mocks.getScheduleProposal
+      .mockReset()
+      .mockResolvedValue({
+        id: proposal.recordId,
+        workspace: proposal.workspace,
+        status,
+        decisionRevision: status === "pending" ? "7" : "8",
+      });
     const user = renderChat();
     await user.click(await screen.findByRole("button", { name: /Tasks.*1 decision/ }));
     await user.click(screen.getByRole("button", { name: button }));
     await waitFor(() =>
+      expect(mocks.answerScheduleProposal).toHaveBeenCalledExactlyOnceWith("tasks", "p", side, "7"),
+    );
+    if (status === "denied") {
+      await waitFor(() =>
+        expect(info).toHaveBeenCalledExactlyOnceWith(
+          "Check your signed-in account and workspace permissions to answer this decision.",
+          { id: expect.any(String) },
+        ),
+      );
+      expect(mocks.getScheduleProposal).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
+      expect(screen.queryByText(/workspace permissions/)).toBeNull();
+      return;
+    }
+    await waitFor(() =>
       expect(mocks.getScheduleProposal).toHaveBeenCalledExactlyOnceWith("tasks", "p"),
     );
-    expect(mocks.answerScheduleProposal).toHaveBeenCalledExactlyOnceWith("tasks", "p", side);
     if (status === "pending") {
       await waitFor(() => expect(error).toHaveBeenCalledOnce());
       expect(await screen.findByText("Move task")).toBeVisible();
@@ -369,6 +394,7 @@ it.each([
       expect(error).not.toHaveBeenCalled();
     }
   } finally {
+    info.mockRestore();
     error.mockRestore();
   }
 });

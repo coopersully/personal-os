@@ -1,4 +1,4 @@
-import type { FinanceReviewCase } from "@personal-os/domain";
+import type { FinanceReviewCase, ScheduleProposal } from "@personal-os/domain";
 import { expect, it, vi } from "vitest";
 import {
   answerFinanceDecisionReply,
@@ -7,6 +7,7 @@ import {
   applyTransactionReview,
   readFinanceDecisions,
   transactionReviewChoice,
+  undoScheduleDecision,
 } from "./finance-decision.js";
 
 it("checks the authoritative schedule receipt after a lost or contradictory answer", async () => {
@@ -22,13 +23,179 @@ it("checks the authoritative schedule receipt after a lost or contradictory answ
     ["decline", "accepted", "stale"],
     ["accept", "stale", "stale"],
   ] as const) {
-    api.getScheduleProposal.mockResolvedValueOnce({ status });
+    api.getScheduleProposal.mockResolvedValueOnce({ ...card, status });
     expect(await applyScheduleDecision(api, card, choice)).toBe(expected);
-    expect(api.answerScheduleProposal).toHaveBeenLastCalledWith("calendar", "schedule", choice);
+    expect(api.answerScheduleProposal).toHaveBeenLastCalledWith(
+      "calendar",
+      "schedule",
+      choice,
+      "1",
+    );
   }
   api.getScheduleProposal.mockRejectedValueOnce(Error("Offline"));
   expect(await applyScheduleDecision(api, card, "decline")).toBe("unconfirmed");
 });
+it("never retries a phone answer or Undo against the latest decision revision", async () => {
+  const phone = { id: "schedule", workspace: "tasks" as const, revision: "1" };
+  const api = {
+    answerScheduleProposal: vi.fn().mockRejectedValue(Error("Lost response")),
+    undoScheduleProposal: vi.fn().mockRejectedValue(Error("Lost response")),
+    getScheduleProposal: vi.fn(),
+  };
+  api.getScheduleProposal.mockResolvedValueOnce({
+    id: phone.id,
+    workspace: phone.workspace,
+    status: "accepted",
+    decisionRevision: "2",
+  });
+  expect(await applyScheduleDecision(api, phone, "accept")).toBe("applied");
+  api.getScheduleProposal.mockResolvedValue({
+    id: phone.id,
+    workspace: phone.workspace,
+    status: "pending",
+    decisionRevision: "3",
+  });
+  expect(await undoScheduleDecision(api, phone)).toBe("undone");
+  expect(await applyScheduleDecision(api, phone, "accept")).toBe("stale");
+  expect(api.answerScheduleProposal.mock.calls).toEqual([
+    ["tasks", "schedule", "accept", "1"],
+    ["tasks", "schedule", "accept", "1"],
+  ]);
+  api.getScheduleProposal.mockResolvedValue({
+    id: phone.id,
+    workspace: phone.workspace,
+    status: "accepted",
+    decisionRevision: "4",
+  });
+  expect(await applyScheduleDecision(api, phone, "accept")).toBe("stale");
+  expect(await undoScheduleDecision(api, phone)).toBe("changed");
+  expect(api.undoScheduleProposal.mock.calls).toEqual([
+    ["tasks", "schedule", "2"],
+    ["tasks", "schedule", "2"],
+  ]);
+  expect(await applyScheduleDecision(api, { ...phone, revision: "3" }, "accept")).toBe("applied");
+  expect(api.answerScheduleProposal).toHaveBeenLastCalledWith("tasks", "schedule", "accept", "3");
+  api.getScheduleProposal.mockResolvedValue({
+    id: phone.id,
+    workspace: phone.workspace,
+    status: "accepted",
+  });
+  expect(await applyScheduleDecision(api, phone, "accept")).toBe("stale");
+  api.getScheduleProposal.mockResolvedValue({
+    id: phone.id,
+    workspace: phone.workspace,
+    status: "pending",
+  });
+  expect(await undoScheduleDecision(api, phone)).toBe("changed");
+});
+
+it.each(["tasks", "calendar"] as const)(
+  "recognizes canonical %s UUIDs for legacy and reopened cards without changing the revision",
+  async (workspace) => {
+    const id = "3415c4ff-34c0-46b5-b7b6-f9d83d4aa234";
+    const api = {
+      answerScheduleProposal: vi.fn().mockRejectedValue(Error("Lost response")),
+      undoScheduleProposal: vi.fn().mockRejectedValue(Error("Lost response")),
+      getScheduleProposal: vi.fn(),
+    };
+    for (const revision of [undefined, "3"] as const) {
+      const card = { id: id.toUpperCase(), workspace, revision };
+      const expected = revision ?? "1";
+      const answered = revision ? "4" : "2";
+      api.getScheduleProposal
+        .mockResolvedValueOnce({ workspace, id, status: "accepted", decisionRevision: answered })
+        .mockResolvedValueOnce({
+          workspace,
+          id,
+          status: "pending",
+          decisionRevision: revision ? "5" : "3",
+        });
+      expect(await applyScheduleDecision(api, card, "accept")).toBe("applied");
+      expect(await undoScheduleDecision(api, card)).toBe("undone");
+      expect(api.answerScheduleProposal).toHaveBeenLastCalledWith(
+        workspace,
+        card.id,
+        "accept",
+        expected,
+      );
+      expect(api.undoScheduleProposal).toHaveBeenLastCalledWith(workspace, card.id, answered);
+    }
+  },
+);
+
+it.each([
+  { id: "other", workspace: "tasks" },
+  { id: "SCHEDULE", workspace: "tasks" },
+  { id: "schedule", workspace: "calendar" },
+] as const)(
+  "rejects a different proposal after a lost response or before a write: %j",
+  async (other) => {
+    const card = { id: "schedule", workspace: "tasks" as const, revision: "1" };
+    const api = {
+      answerScheduleProposal: vi.fn().mockRejectedValue(Error("Lost response")),
+      undoScheduleProposal: vi.fn().mockRejectedValue(Error("Lost response")),
+      getScheduleProposal: vi
+        .fn()
+        .mockResolvedValueOnce({ ...other, status: "accepted", decisionRevision: "2" })
+        .mockResolvedValueOnce({ ...other, status: "pending", decisionRevision: "3" }),
+    };
+    expect.soft(await applyScheduleDecision(api, card, "accept")).toBe("stale");
+    expect.soft(await undoScheduleDecision(api, card)).toBe("changed");
+
+    const schedule: ScheduleProposal = {
+      ...other,
+      decisionRevision: "1",
+      status: "pending",
+      sourceId: "source",
+      expectedSourceRevision: "1",
+      scheduledAt: "2026-12-19T15:00:00Z",
+      reason: "Free after lunch",
+      title: "Plan the afternoon",
+      timezone: "UTC",
+      previousAt: null,
+      endsAt: null,
+    };
+    expect(await applyScheduleDecision(api, { ...card, schedule }, "accept")).toBe("stale");
+    expect(await undoScheduleDecision(api, { ...card, schedule })).toBe("changed");
+    expect(api.answerScheduleProposal).toHaveBeenCalledOnce();
+    expect(api.undoScheduleProposal).toHaveBeenCalledOnce();
+    expect(api.getScheduleProposal).toHaveBeenCalledTimes(2);
+  },
+);
+
+it("does not treat a conflicting write as a lost response or invoke a malformed action", async () => {
+  const api = {
+    answerScheduleProposal: vi.fn().mockRejectedValue({ status: 409 }),
+    undoScheduleProposal: vi.fn(),
+    getScheduleProposal: vi.fn().mockResolvedValue({
+      id: "id",
+      workspace: "calendar",
+      status: "accepted",
+      decisionRevision: "2",
+    }),
+  };
+  const card = { id: "id", workspace: "calendar" as const, revision: "1" };
+  for (const status of [401, 403, 409]) {
+    api.answerScheduleProposal.mockRejectedValueOnce({ status });
+    api.undoScheduleProposal.mockRejectedValueOnce({ status });
+    expect(await applyScheduleDecision(api, card, "accept")).toBe(
+      status === 409 ? "stale" : "denied",
+    );
+    expect(await undoScheduleDecision(api, card)).toBe("refused");
+  }
+  expect(await applyScheduleDecision(api, { ...card, revision: "0" }, "accept")).toBe("stale");
+  expect(await undoScheduleDecision(api, { ...card, revision: "0" })).toBe("changed");
+  expect(await undoScheduleDecision(api, { ...card, revision: "9999999999999999998" })).toBe(
+    "changed",
+  );
+  expect(api.answerScheduleProposal).toHaveBeenCalledTimes(3);
+  expect(api.undoScheduleProposal).toHaveBeenCalledTimes(3);
+  expect(api.getScheduleProposal).not.toHaveBeenCalled();
+  api.answerScheduleProposal.mockRejectedValueOnce(Error("Connection lost"));
+  api.getScheduleProposal.mockRejectedValueOnce({ status: 403 });
+  expect(await applyScheduleDecision(api, card, "accept")).toBe("denied");
+});
+
 it("accepts only an unambiguous reply to the captured scheduling proposal", async () => {
   const current = { id: "v1", verb: "move" as const, run: vi.fn().mockResolvedValue("applied") };
   for (const [words, side] of [

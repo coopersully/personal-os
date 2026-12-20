@@ -5,7 +5,10 @@ import {
   type FinanceReviewResolution,
   financeReviewResolutionSchema,
   financeReviewUndoUntil,
+  idSchema,
+  nextDecisionRevision,
   normalizeReplyCommand,
+  type ScheduleProposal,
 } from "@personal-os/domain";
 import type { PersonalOsApiClient } from "../client.js";
 
@@ -50,6 +53,7 @@ export async function readFinanceDecisions(api: Reader): Promise<FinanceDecision
 
 type Side = "accept" | "decline";
 export type DecisionOutcome = "applied" | "stale" | "unconfirmed";
+export type ScheduleDecisionOutcome = DecisionOutcome | "denied";
 /** After a dropped response, history can still prove the exact choice against the owned review. */
 export async function applyFinanceDecision(
   api: Writer,
@@ -113,22 +117,78 @@ export async function undoFinanceDecision(
   }
 }
 
+type ScheduleCard = {
+  workspace: "tasks" | "calendar";
+  id: string;
+  revision?: string | undefined;
+  schedule?: ScheduleProposal;
+};
+
+function sameScheduleChoice(card: ScheduleCard, proposal: ScheduleProposal) {
+  if (proposal.workspace !== card.workspace) return false;
+  if (proposal.id === card.id) return true;
+  // Older cached cards may retain the UUID casing supplied before storage.
+  return (
+    idSchema.safeParse(card.id).success &&
+    idSchema.safeParse(proposal.id).success &&
+    proposal.id.toLowerCase() === card.id.toLowerCase()
+  );
+}
+
+// Both writes are bound to the card the person actually saw. A re-read confirms the
+// exact transition, but must never retarget an old command to the current revision.
+function scheduleVersions(card: ScheduleCard) {
+  if (card.schedule && !sameScheduleChoice(card, card.schedule)) return null;
+  const displayed = card.schedule ? card.schedule.decisionRevision : card.revision;
+  const expected = card.revision ?? "1";
+  const answered = nextDecisionRevision(displayed ?? "1", expected);
+  return answered ? { expected, answered, legacy: displayed === undefined } : null;
+}
+
+function scheduleAccessDenied(error: unknown) {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error &&
+    (error.status === 401 || error.status === 403)
+  );
+}
+
+function rejectedScheduleWrite(error: unknown) {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error &&
+    typeof error.status === "number" &&
+    error.status >= 400 &&
+    error.status < 500
+  );
+}
+
 /** Undoes a recent schedule answer, reading the proposal back after a lost response. */
 export async function undoScheduleDecision(
   api: Pick<PersonalOsApiClient, "undoScheduleProposal" | "getScheduleProposal">,
-  card: { workspace: "tasks" | "calendar"; id: string },
+  card: ScheduleCard,
 ): Promise<DecisionUndoOutcome> {
-  let refused = false;
+  const versions = scheduleVersions(card);
+  if (!versions) return "changed";
+  const reopened = nextDecisionRevision(versions.answered, versions.answered);
+  if (!reopened) return "changed";
   try {
-    await api.undoScheduleProposal(card.workspace, card.id);
+    await api.undoScheduleProposal(card.workspace, card.id, versions.answered);
   } catch (error) {
-    refused = typeof error === "object" && error !== null && "status" in error;
+    if (rejectedScheduleWrite(error)) return "refused";
   }
   try {
     const fresh = await api.getScheduleProposal(card.workspace, card.id);
-    if (fresh.status === "pending") return "undone";
+    if (!sameScheduleChoice(card, fresh)) return "changed";
+    if (fresh.decisionRevision !== undefined || !versions.legacy) {
+      if (fresh.decisionRevision === reopened && fresh.status === "pending") return "undone";
+      if (fresh.decisionRevision !== versions.answered || fresh.status === "pending")
+        return "changed";
+    } else if (fresh.status === "pending") return "undone";
     if (fresh.status === "stale") return "changed";
-    return refused ? "refused" : "failed";
+    return "failed";
   } catch {
     return "failed";
   }
@@ -193,7 +253,7 @@ async function recordFinanceChoiceWithHistory(
 export type FinanceDecisionReply = {
   id: string;
   verb?: "move" | "schedule";
-  run: (side: Side) => Promise<DecisionOutcome>;
+  run: (side: Side) => Promise<ScheduleDecisionOutcome>;
 };
 export async function answerFinanceDecisionReply(
   text: string,
@@ -236,23 +296,32 @@ export {
 } from "./workspace-decisions.js";
 export async function applyScheduleDecision(
   api: Pick<PersonalOsApiClient, "answerScheduleProposal" | "getScheduleProposal">,
-  card: { workspace: "tasks" | "calendar"; id: string },
+  card: ScheduleCard,
   side: Side,
-): Promise<DecisionOutcome> {
+): Promise<ScheduleDecisionOutcome> {
+  const versions = scheduleVersions(card);
+  if (!versions) return "stale";
   try {
-    await api.answerScheduleProposal(card.workspace, card.id, side);
-  } catch {
-    /* Read the durable outcome after a lost response. */
+    await api.answerScheduleProposal(card.workspace, card.id, side, versions.expected);
+  } catch (error) {
+    if (scheduleAccessDenied(error)) return "denied";
+    if (rejectedScheduleWrite(error)) return "stale";
+    // A lost response can still be reconciled against the original card.
   }
   try {
     const fresh = await api.getScheduleProposal(card.workspace, card.id);
+    if (!sameScheduleChoice(card, fresh)) return "stale";
+    if (fresh.decisionRevision !== undefined || !versions.legacy) {
+      const required = fresh.status === "pending" ? versions.expected : versions.answered;
+      if (fresh.decisionRevision !== required) return "stale";
+    }
     return fresh.status === (side === "accept" ? "accepted" : "declined")
       ? "applied"
       : fresh.status === "pending"
         ? "unconfirmed"
         : "stale";
-  } catch {
-    return "unconfirmed";
+  } catch (error) {
+    return scheduleAccessDenied(error) ? "denied" : "unconfirmed";
   }
 }
 

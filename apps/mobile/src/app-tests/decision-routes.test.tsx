@@ -206,7 +206,7 @@ it("targets a specific Mail thread with or without a revision", () => {
   expect(screen.getByText(`mail stack exact ${thread}@4`)).toBeVisible();
 });
 
-it.each([
+it.each<Record<string, string | string[]>>([
   { thread: "" },
   { thread: "malformed" },
   { thread: [thread, thread] },

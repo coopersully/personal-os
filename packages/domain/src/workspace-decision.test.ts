@@ -19,7 +19,7 @@ it("rejects an offline answer after Undo even when the source and choice IDs are
   expect(nextDecisionRevision("3", "3")).toBe("4");
 });
 
-it("requires a positive, exact revision for every write and preserves decimal precision", () => {
+it("requires a positive, exact revision for versioned writes and preserves decimal precision", () => {
   for (const revision of [
     undefined,
     null,

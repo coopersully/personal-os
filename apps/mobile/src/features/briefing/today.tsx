@@ -248,6 +248,7 @@ function Decisions({ glance, data }: { glance: TodayGlance; data: Data }) {
         </Text>
       )}
       <DecisionStack
+        key={data.owner}
         decisions={decisions}
         decide={async (card, side) => {
           if (!offered.current.has(card.key)) return { outcome: "abandoned" };
@@ -531,7 +532,7 @@ export default function TodayHome() {
                   onStep={setupFlow.onStep}
                 />
               )}
-              <Decisions key={data.owner} glance={glance} data={data} />
+              <Decisions glance={glance} data={data} />
               {setupFlow.askOrder && <AgentOrderQuestion onAnswer={setupFlow.answerOrder} />}
               <NeedsYou glance={glance} data={data} />
               <BriefingBoard

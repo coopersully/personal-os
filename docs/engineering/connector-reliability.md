@@ -231,12 +231,15 @@ isolated fixtures under both histories. Complete the offline tests and pin the
 compatible recovery source in step 2. Mark the deployed ledger and counts **unknown**
 until verified. Never infer zero from stopped services or fixture results.
 
-Before re-enabling the controller, deploying, recovering or allowing new writes,
-the release owner must obtain the actual redacted inventory of the preserved state,
-including the applied ledger and all step 1 counts, reconcile it with the reviewed
-versions and sign off on compatibility. This hold authorizes no operations or live
-service starts. All deployment and recovery controls still apply. Ordinary live
-deployments require the actual inventory before merge.
+Before re-enabling the controller, restarting services, deploying, recovering or
+allowing new writes, the release owner must obtain the actual redacted inventory
+of the preserved state, including the applied ledger and all step 1 counts,
+reconcile it with the reviewed versions and sign off on compatibility. This hold
+authorizes no operations. Restoring production also requires the
+[notification flood guardrails](../issues/notification-flood-guardrails.md) to
+merge and Cooper to explicitly agree to the restart. All deployment and recovery
+controls still apply. Ordinary live deployments require the actual inventory
+before merge.
 
 **Normal deployment.** Before new checkpoint writes, the [controller transaction
 and maintenance procedure](../../deploy/mac-mini/continuous.md#transaction-maintenance-and-recovery)

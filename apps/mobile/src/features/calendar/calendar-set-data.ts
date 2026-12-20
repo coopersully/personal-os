@@ -157,7 +157,19 @@ export function useCalendarSetApply() {
             }
           }
         } catch {
-          /* An uncertain write is not retried. Reload remains the recovery action. */
+          // The old source snapshot cannot authorize display after a write with a lost
+          // acknowledgement. Keep its inventory for recovery, but expose a retryable error.
+          if (current())
+            cache
+              .getQueryCache()
+              .find({ queryKey: key, exact: true })
+              ?.setState({
+                status: "error",
+                error: new Error(
+                  "Calendar selection is unconfirmed. Reload calendars before viewing events.",
+                ),
+                isInvalidated: true,
+              });
         }
         if (current())
           actionToast("Couldn’t confirm calendar selection.").error({

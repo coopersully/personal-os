@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { ApiClientError } from "@personal-os/api-client";
+import { parseCalendarDestination } from "@personal-os/client-features/navigation";
 import type { Calendar, CalendarEvent } from "@personal-os/domain";
 import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -7,6 +8,7 @@ import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import CalendarRoute from "../../app/(workspaces)/calendar";
 import CalendarEventRoute from "../../app/calendar-event";
+import { BrowserCalendarGrid } from "./grid.web";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -753,3 +755,60 @@ it("shows search without settings beneath its overlay and opens the authorized e
   expect(h.push).toHaveBeenCalledWith({ pathname: "/calendar-event", params: { id: "dentist-1" } });
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+it.each(["Day", "Agenda", "Week"])(
+  "recovers %s after lost Apply and failed source reconciliation without a repeat write",
+  async (view) => {
+    if (view === "Week") {
+      const parsed = parseCalendarDestination(
+        "/calendar",
+        new URLSearchParams("view=week&date=2026-11-13"),
+      );
+      if (parsed?.status !== "valid") throw new Error("Bad fixture route");
+      mount(
+        <BrowserCalendarGrid
+          view="Week"
+          destination={parsed.destination}
+          includeWeekends
+          navigate={vi.fn()}
+        />,
+      );
+    } else {
+      mount(<CalendarRoute />);
+      if (view === "Agenda") press("Agenda");
+    }
+    await screen.findByRole("button", { name: /^Standup/ });
+    press("Choose calendars");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Show Work, work@example.test" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Apply calendar preview" })).not.toBeDisabled(),
+    );
+    h.api.applyCalendarSelection.mockRejectedValue(new Error("lost acknowledgment"));
+    h.api.listCalendars.mockRejectedValue(new Error("source offline"));
+    press("Apply calendar preview");
+    await waitFor(() =>
+      expect(h.error).toHaveBeenCalledWith(
+        "Couldn’t confirm calendar selection.",
+        expect.anything(),
+      ),
+    );
+    press("Close");
+    expect(screen.queryByRole("button", { name: /^Standup/ })).toBeNull();
+    expect(screen.queryByText("Room 4")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Join|Directions/ })).toBeNull();
+    const retry = await screen.findByRole("button", { name: "Retry loading" });
+    h.api.listEvents.mockClear();
+    fireEvent.click(retry);
+    await waitFor(() => expect(h.api.listCalendars).toHaveBeenCalled());
+    expect(h.api.listEvents).not.toHaveBeenCalled();
+    expect(screen.queryByText(/No free time|Nothing scheduled/)).toBeNull();
+    h.api.listCalendars.mockResolvedValue([{ ...work, isSelected: false }, personal, holidays]);
+    h.api.listEvents.mockResolvedValue([
+      { ...standup, id: "personal-check", calendarId: "personal", title: "Personal check" },
+    ]);
+    fireEvent.click(await screen.findByRole("button", { name: "Retry loading" }));
+    await screen.findByRole("button", { name: /^Personal check/ });
+    expect(screen.queryByRole("button", { name: /^Standup/ })).toBeNull();
+    expect(h.api.applyCalendarSelection).toHaveBeenCalledOnce();
+  },
+);

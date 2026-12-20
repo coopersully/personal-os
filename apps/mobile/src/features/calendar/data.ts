@@ -297,10 +297,14 @@ export function useCalendarToday(enabled = true) {
   });
   return {
     ...read,
+    data: sources.isError ? undefined : read.data,
     isPending: read.isPending && !sources.isError,
     isError: read.isError || sources.isError,
     refetch: async (...args: Parameters<typeof read.refetch>) => {
-      if (sources.isError) await sources.refetch();
+      if (sources.isError) {
+        const restored = await sources.refetch();
+        if (restored.isError) return read;
+      }
       return read.refetch(...args);
     },
   };
@@ -347,10 +351,14 @@ export function useCalendarEvents(from: LocalDate | null, days: number, enabled 
   });
   return {
     ...read,
+    data: sources.isError ? undefined : read.data,
     isPending: read.isPending && !sources.isError,
     isError: read.isError || sources.isError,
     refetch: async (...args: Parameters<typeof read.refetch>) => {
-      if (sources.isError) await sources.refetch();
+      if (sources.isError) {
+        const restored = await sources.refetch();
+        if (restored.isError) return read;
+      }
       return read.refetch(...args);
     },
   };

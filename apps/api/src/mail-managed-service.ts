@@ -46,7 +46,11 @@ import {
 import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { AppError } from "./errors.js";
-import { type ConfirmedHumanReply, managedResponseSql } from "./mail-follow-up.js";
+import {
+  type ConfirmedHumanReply,
+  managedResponseRevisionSql,
+  managedResponseSql,
+} from "./mail-follow-up.js";
 import { syncManagedMailNotice } from "./mail-managed-notices.js";
 import { enqueueNativePushEvent } from "./native-push-service.js";
 import type { Principal } from "./types.js";
@@ -396,38 +400,46 @@ export function createManagedMailService(
       return run(tx, profile);
     });
   }
-  async function settleSend(tx: Tx, row: Stored) {
-    const card = await save(tx, row, {
+  function sentCard(card: ManagedMailDecision, sentAt: Date | null): ManagedMailDecision {
+    // Recovery may happen after the deadline. Only a follow-up already due
+    // when this draft was sent consumes the original wait.
+    const alreadyDue =
+      card.category === "follow_up" &&
+      card.expectedReplyAt &&
+      sentAt &&
+      Date.parse(card.expectedReplyAt) <= sentAt.getTime();
+    return {
+      ...card,
       state: "resolved",
       snoozedUntil: null,
-      ...(row.card.category === "follow_up" &&
-      row.card.expectedReplyAt &&
-      Date.parse(row.card.expectedReplyAt) <= now().getTime()
-        ? { expectedReplyAt: null }
-        : {}),
-    });
-    if (row.draftId) {
-      const [sent] = await tx
-        .select({ at: mailDrafts.sentAt })
-        .from(mailDrafts)
-        .where(
-          and(
-            eq(mailDrafts.id, row.draftId),
-            eq(mailDrafts.userId, row.userId),
-            eq(mailDrafts.sendStatus, "sent"),
-          ),
-        );
-      if (card.expectedReplyAt && !sent?.at) stale();
-      if (sent?.at)
-        await enqueueNativePushEvent(tx, {
-          userId: row.userId,
-          sourceId: row.threadId,
-          sourceType: "mail_reply",
-          kind: "activity",
-          sourceRevision: row.draftId,
-          createdAt: sent.at,
-        });
-    }
+      expectedReplyAt: alreadyDue ? null : card.expectedReplyAt,
+      version: card.version + 1,
+    };
+  }
+  async function settleSend(tx: Tx, row: Stored) {
+    if (!row.draftId) stale();
+    const [sent] = await tx
+      .select({ at: mailDrafts.sentAt })
+      .from(mailDrafts)
+      .where(
+        and(
+          eq(mailDrafts.id, row.draftId),
+          eq(mailDrafts.userId, row.userId),
+          eq(mailDrafts.threadId, row.threadId),
+          eq(mailDrafts.sendStatus, "sent"),
+        ),
+      );
+    if (!sent || (row.card.expectedReplyAt && !sent.at)) stale();
+    const card = await save(tx, row, sentCard(row.card, sent.at));
+    if (sent.at)
+      await enqueueNativePushEvent(tx, {
+        userId: row.userId,
+        sourceId: row.threadId,
+        sourceType: "mail_reply",
+        kind: "activity",
+        sourceRevision: row.draftId,
+        createdAt: sent.at,
+      });
     if (card.expectedReplyAt) {
       const [waiting] = await tx
         .select()
@@ -499,7 +511,9 @@ export function createManagedMailService(
     return tx
       .select({
         record: managedMailDecisions,
-        response: sql<boolean>`case when ${managedMailDecisions.card}->>'expectedReplyAt' is not null then ${managedResponseSql()} else false end`,
+        response: sql<
+          string | null
+        >`case when ${managedMailDecisions.card}->>'expectedReplyAt' is not null then ${managedResponseRevisionSql()} end`,
         laterUntil: mailSnoozes.until,
         sendStatus: mailDrafts.sendStatus,
         sentAt: mailDrafts.sentAt,
@@ -543,9 +557,8 @@ export function createManagedMailService(
     laterUntil,
   }: DecisionRead): ManagedMailDecision {
     let card = record.card;
+    if (sendStatus === "sent" && card.state !== "resolved") card = sentCard(card, sentAt);
     if (laterUntil && laterUntil > now()) return card;
-    if (sendStatus === "sent" && card.state !== "resolved")
-      return { ...card, state: "resolved", snoozedUntil: null };
     if (
       card.state === "snoozed" &&
       card.snoozedUntil &&
@@ -581,8 +594,15 @@ export function createManagedMailService(
       };
     }
     if (response && card.category === "follow_up" && card.state === "open") {
+      // The response can change without a decision write. Use the existing
+      // integer API with a read-only token outside the SQL receipt range.
+      const revision = createHash("sha256")
+        .update(JSON.stringify([card.threadId, card.version, card.sourceMessageId, response]))
+        .digest()
+        .readUIntBE(0, 6);
       return {
         ...card,
+        version: 2 ** 48 + revision,
         title: "Check the response",
         summary: "A message arrived. Check whether it answers your request.",
         evidence: "Mail cannot verify whether the response was automatic.",
@@ -592,20 +612,47 @@ export function createManagedMailService(
     return card;
   }
 
-  async function decisionForAction(tx: Tx, userId: string, id: string, expectedVersion: number) {
-    const row = (await decision(tx, userId, id)) ?? missing();
-    if (row.card.version !== expectedVersion) return row;
-    if (
-      row.card.state !== "snoozed" &&
-      !(row.card.state === "resolved" && row.card.expectedReplyAt)
-    )
-      return row;
-    const [latest] = await readDecisions(tx, userId, id);
+  async function currentProjection(tx: Tx, row: Stored) {
+    // A new message takes a foreign-key lock on the conversation. Hold that
+    // insertion boundary and its existing revisions until this action commits.
+    if (row.card.expectedReplyAt) {
+      await tx
+        .select({ id: mailThreads.id })
+        .from(mailThreads)
+        .where(and(eq(mailThreads.id, row.threadId), eq(mailThreads.userId, row.userId)))
+        .for("update");
+      await tx
+        .select({ id: mailMessages.id })
+        .from(mailMessages)
+        .where(eq(mailMessages.threadId, row.threadId))
+        .for("share");
+    }
+    const [latest] = await readDecisions(tx, row.userId, row.threadId);
     if (!latest) missing();
-    const card = projected(latest);
-    if (card.state !== "open") return row;
+    return { latest, projection: projected(latest) };
+  }
+
+  async function decisionForAction(
+    tx: Tx,
+    userId: string,
+    id: string,
+    expectedVersion: number,
+    sending = false,
+  ) {
+    let row = (await decision(tx, userId, id)) ?? missing();
+    // Confirmed send retries are bound to the original receipt and body, even
+    // after the decision has moved on. A review token is never a send version.
+    if (sending && expectedVersion > 2147483647) stale();
+    if (sending && (row.sendVersion === expectedVersion || expectedVersion < row.card.version))
+      return row;
+    const { latest, projection } = await currentProjection(tx, row);
+    if (projection.version !== expectedVersion) stale();
+    if (latest.sendStatus === "sent" && row.card.state !== "resolved")
+      row = { ...row, card: await settleSend(tx, row) };
+    if (projection.state !== "open" || row.card.state === "open") return row;
+    // Persist only the durable counter, never the transient review token.
     const changes = {
-      card,
+      card: { ...projection, version: row.card.version },
       ...(row.card.state === "resolved"
         ? { draftId: null, draftRevision: null, sendVersion: null }
         : {}),
@@ -814,14 +861,16 @@ export function createManagedMailService(
       return owned(
         userId,
         async (tx) => {
-          const row = await decision(tx, userId, id);
+          let row = await decision(tx, userId, id);
+          if (!row?.card.expectedReplyAt) return false;
+          const { latest, projection } = await currentProjection(tx, row);
           if (
-            !row ||
-            row.card.version !== expectedVersion ||
-            !row.card.expectedReplyAt ||
+            projection.version !== expectedVersion ||
+            !projection.expectedReplyAt ||
             !(
-              (row.card.state === "resolved" && row.draftId) ||
-              (row.card.category === "follow_up" && ["open", "snoozed"].includes(row.card.state))
+              (projection.state === "resolved" && row.draftId) ||
+              (projection.category === "follow_up" &&
+                ["open", "snoozed"].includes(projection.state))
             )
           )
             return false;
@@ -832,6 +881,8 @@ export function createManagedMailService(
               and(eq(managedMailDecisions.threadId, id), eq(managedMailDecisions.userId, userId)),
             );
           if (!match?.confirmed) return false;
+          if (latest.sendStatus === "sent" && row.card.state !== "resolved")
+            row = { ...row, card: await settleSend(tx, row) };
           await save(tx, row, { state: "resolved", expectedReplyAt: null, snoozedUntil: null });
           return true;
         },
@@ -1148,7 +1199,7 @@ export function createManagedMailService(
       return owned(
         userId,
         async (tx) => {
-          const row = await decision(tx, userId, threadId);
+          let row = await decision(tx, userId, threadId);
           const { expectedVersion, reviseCandidates, ...data } = input;
           const obligationKey = data.obligationKey ?? data.category;
           const newEvidence =
@@ -1168,7 +1219,12 @@ export function createManagedMailService(
               );
             if (past || (row.card.state === "dismissed" && !newEvidence)) return row.card;
           }
-          if ((row?.card.version ?? 0) !== expectedVersion) stale();
+          if (row?.card.expectedReplyAt || row?.draftId) {
+            const current = await currentProjection(tx, row);
+            if (current.projection.version !== expectedVersion) stale();
+            if (current.latest.sendStatus === "sent" && row.card.state !== "resolved")
+              row = { ...row, card: await settleSend(tx, row) };
+          } else if ((row?.card.version ?? 0) !== expectedVersion) stale();
           const latest = await source(tx, userId, threadId);
           if (
             latest.thread.updatedAt.toISOString() !== data.sourceThreadRevision ||
@@ -1209,7 +1265,7 @@ export function createManagedMailService(
             candidates,
             threadId,
             recipients: latest.to.map((a) => a.address),
-            version: expectedVersion + 1,
+            version: (row?.card.version ?? 0) + 1,
             state:
               !row || wake || row.card.state === "dismissed" || row.card.state === "resolved"
                 ? "open"
@@ -1241,7 +1297,6 @@ export function createManagedMailService(
     change(userId: string, id: string, input: z.infer<typeof updateManagedMailDecisionSchema>) {
       return owned(userId, async (tx) => {
         const row = await decisionForAction(tx, userId, id, input.expectedVersion);
-        if (row.card.version !== input.expectedVersion) stale();
         if (
           input.action === "resolve" &&
           row.card.state === "resolved" &&
@@ -1360,7 +1415,7 @@ export function createManagedMailService(
       sendDraft: (input: { draftId: string; confirmedUpdatedAt: string }) => Promise<void>,
     ) {
       const prepared = await owned(userId, async (tx) => {
-        const row = await decisionForAction(tx, userId, id, input.expectedVersion);
+        const row = await decisionForAction(tx, userId, id, input.expectedVersion, true);
         const [receipt] = await tx
           .select({ draft: mailDrafts })
           .from(managedMailSendReceipts)

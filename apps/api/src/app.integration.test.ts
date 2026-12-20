@@ -4289,6 +4289,30 @@ describe.sequential("Personal OS API", () => {
       }
     });
 
+    it.each([
+      ["omitted", {}, "Europe/Paris"],
+      ["cleared", { timezone: null }, null],
+      ["replaced", { timezone: "America/New_York" }, "America/New_York"],
+    ] as const)(
+      "personal double clear keeps the timezone contract when %s",
+      async (_, patch, timezone) => {
+        const task = await createTask("Clear personal timing", {
+          dueAt: "2026-07-16T14:00:00.000Z",
+          scheduledAt: "2026-07-15T14:00:00.000Z",
+          timezone: "Europe/Paris",
+        });
+        const path = `/v1/tasks/${task.id}`;
+        const response = await taskRequest(path, {
+          method: "PATCH",
+          body: { dueAt: null, scheduledAt: null, ...patch },
+        });
+        const expected = { id: task.id, projectId: null, dueAt: null, scheduledAt: null, timezone };
+        expect(response.status).toBe(200);
+        expect((await payload(response)).task).toMatchObject(expected);
+        expect((await payload(await taskRequest(path))).task).toMatchObject(expected);
+      },
+    );
+
     it("tasks preserve safe placement and explicit optional-field updates", async () => {
       const missingId = "99999999-9999-4999-8999-999999999999";
       const list = await createTaskList("Task Placement Safety");

@@ -224,18 +224,40 @@ hourly pack with `load_workspace_instructions` and answers the Tasks channel thr
   message as a yes/no card; nothing is added until the person says yes. The message must be the
   person's, one card per message, a retry is the same card. A yes adds the task with where it came
   from in its notes.
-- **Close-out on evidence (decision 1).** `close_out_task` completes an open task by itself when
-  a record shows it is done: the person's Mail message, a Calendar event that has ended, or a
-  reminder they completed. The task's revision must match. The close-out is posted in the Tasks
-  channel linking the task and the evidence, and has Undo (reopen). The same task and evidence is
-  recorded once, and a task the person reopened after a close-out is never closed again by the
-  agent. It never deletes.
+- **Close-out on evidence (decision 1).** The agent should call `close_out_task` only for a
+  direct Mail confirmation or completed reminder for the exact action. Ask if unsure. The
+  service checks the open task's revision and ownership, and requires assignment to the owner
+  in an actively shared Project. It checks record ownership and age, and reminder completion.
+  Matching the action, occurrence and remaining steps still requires agent judgment. An elapsed
+  Calendar event cannot close a task. Historical receipts still support replay and Undo.
+  Each close-out posts once in the Tasks channel with links to the task and evidence and Undo
+  (reopen). The agent never deletes a task. A reversed agent close-out or a recorded manual
+  reopen prevents another close-out, even with fresh evidence. The service checks only whether
+  a human `task.reopened` event exists for this owned, eligible task, including reopens by a
+  shared Project member. It reads no audit snapshots. A manual reopen without an agent receipt
+  can be detected only while its audit event survives. Deleting the actor’s account removes
+  their audit entries.
 - **Stale tasks.** `ask_about_stale_task` asks once per task revision, as a card and a channel
   post, either "Drop it?" (a yes cancels it) or "Move it to <date>?" (a yes moves the due date).
   No keeps it. A card whose task changed shows as expired and an answer to it writes nothing.
 - **Sunday plan (decision 6).** `plan_week_tasks` records up to 15 picks for a week and posts
   them in the Tasks channel; `list_week_task_picks` (Tasks read, so Calendar can call it) returns
-  them with each open task's due date, time and estimate.
+  the eligible picks in order with reasons, priority, deadlines and nullable estimates. Keep the
+  latest-week read for older clients. The coordinator requests an explicit Monday in the person's
+  planning zone. An unknown estimate stays unknown. Omit closed, reserved, unavailable and
+  blocked tasks. Include shared work only for its current assignee with active access. Keep
+  shared titles and links out of the persistent personal channel. A declined slot suppresses
+  that task revision for the slot's week in the assignee's planning zone.
+- **Reservation handoff.** The existing weekly item supplies `pickId` and `pickRevision`. Each
+  pick carries `taskId`, `taskRevision` and `readinessRevision`. Until the prerequisite reader is
+  connected, a null readiness revision permits manual review only. Before writing a hold, Calendar
+  must recheck authority and lock the List, Project and task in Tasks order. In that transaction
+  call `checkWeekPick` with the intended week and the selected preview. It locks the weekly item
+  and task, then locks existing proposals for the task and planner in ID order before rechecking
+  declines. New proposal creation must take the same task lock first. Calendar still needs to
+  integrate that lock and the hold check before enabling automatic reservations. The prerequisite
+  reader must lock the selected dependency set in reserve mode. A mismatch stops only that hold.
+  Calendar owns availability, the hold and its confirmation.
 - **Answers and Undo.** The person answers cards in the app (`POST
   /v1/tasks/agent/items/:id/answer`) or through `answer_tasks_agent_item`; the Tasks agent's own
   grant is refused. An answer is undone only by whoever gave it within `DECISION_UNDO_WINDOW_MS`,

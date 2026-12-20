@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
+  auditEvents,
   calendarAccounts,
   type Database,
   mailboxes,
@@ -33,18 +34,21 @@ import type {
 } from "@personal-os/domain";
 import {
   type ChangeMailView,
+  featureAccessPolicies,
   MAIL_VIEW_LIMIT,
   type ManagedMailCalibrationCandidate,
   managedMailMuteKey,
   managedMailProfileSchema,
   managedReplyText,
   normalizeManagedMailProfile,
+  type SavedMailView,
   type SavedMailViews,
   savedMailViewsSchema,
   wouldFlagByRule,
 } from "@personal-os/domain";
 import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 import type { z } from "zod";
+import { auditValues } from "./audit.js";
 import { AppError } from "./errors.js";
 import {
   type ConfirmedHumanReply,
@@ -738,61 +742,139 @@ export function createManagedMailService(
   async function one(tx: Tx, userId: string, id: string) {
     return (await materialize(tx, userId, [await getList(tx, userId, id)]))[0] ?? missing();
   }
-  // This private sibling never enters the normalized profile returned to agents.
-  // Read it separately so opening the view picker does not activate upkeep.
-  async function views(
-    userId: string,
-    executor: Pick<Database, "select"> = db,
-  ): Promise<SavedMailViews> {
-    const [row] = await executor
+  // Keep saved filters out of the general managed profile and its upkeep paths.
+  async function storedViews(tx: Tx, userId: string): Promise<SavedMailViews> {
+    const [row] = await tx
       .select({ saved: sql<unknown>`${managedMailProfiles.profile}->'savedViews'` })
       .from(managedMailProfiles)
       .where(eq(managedMailProfiles.userId, userId));
     return row?.saved == null ? { revision: 0, views: [] } : savedMailViewsSchema.parse(row.saved);
   }
-  return {
-    views,
-    updateViews(userId: string, input: ChangeMailView) {
-      return owned(userId, async (tx) => {
-        // owned() locks this profile, including simultaneous first saves.
-        const snapshot = await views(userId, tx);
-        if (snapshot.revision !== input.expectedRevision)
-          throw new AppError("conflict", "Your saved views changed. Reload and try again.");
-        const id = "view" in input ? input.view.id : input.removeId;
-        const remaining = snapshot.views.filter((view) => view.id !== id);
-        if ("view" in input) {
-          const view = input.view;
-          if (
-            remaining.length >= MAIL_VIEW_LIMIT ||
-            remaining.some((row) => row.name.toLowerCase() === view.name.toLowerCase())
-          )
-            throw new AppError("invalid_request", "Use a different name or remove a saved view.");
-          const accounts = await tx
-            .select({ id: calendarAccounts.id })
-            .from(calendarAccounts)
-            .where(
-              and(
-                eq(calendarAccounts.userId, userId),
-                eq(calendarAccounts.mailEnabled, true),
-                inArray(calendarAccounts.id, view.accountIds),
-              ),
-            );
-          if (accounts.length !== view.accountIds.length)
-            throw new AppError("invalid_request", "Choose your connected Mail accounts.");
-          remaining.push(view);
-        } else if (remaining.length === snapshot.views.length) missing();
-        const saved = savedMailViewsSchema.parse({
-          revision: snapshot.revision + 1,
-          views: remaining,
-        });
-        await tx
-          .update(managedMailProfiles)
-          .set({
-            profile: sql`jsonb_set(${managedMailProfiles.profile},'{savedViews}',${JSON.stringify(saved)}::jsonb)`,
+
+  // Check both the old and proposed inbox sets. A partial view could silently
+  // widen a search or disclose private terms from an unavailable inbox.
+  async function viewAccess(tx: Tx, principal: Principal, candidates: SavedMailView[]) {
+    const ids = [...new Set(candidates.flatMap((view) => view.accountIds))];
+    const accounts = ids.length
+      ? await tx
+          .select({
+            id: calendarAccounts.id,
+            capabilities: calendarAccounts.syncCapabilities,
+            recovery: calendarAccounts.syncRecovery,
           })
-          .where(eq(managedMailProfiles.userId, userId));
-        return saved;
+          .from(calendarAccounts)
+          .where(
+            and(
+              eq(calendarAccounts.userId, principal.userId),
+              eq(calendarAccounts.mailEnabled, true),
+              inArray(calendarAccounts.id, ids),
+            ),
+          )
+          .orderBy(asc(calendarAccounts.id))
+          .for("share")
+      : [];
+    const enabled = new Set(
+      accounts
+        .filter(
+          ({ capabilities, recovery }) =>
+            principal.actorType === "user" ||
+            (capabilities?.mail
+              ? capabilities.mail.health.state !== "reconnect"
+              : recovery !== "reconnect"),
+        )
+        .map(({ id }) => id),
+    );
+    const available = (view: SavedMailView) => view.accountIds.every((id) => enabled.has(id));
+    // The owner can still remove a disconnected view from the app.
+    const visible = (view: SavedMailView) => principal.actorType === "user" || available(view);
+    return { available, visible };
+  }
+  return {
+    views(principal: Principal) {
+      return db.transaction(async (tx) => {
+        const snapshot = await storedViews(tx, principal.userId);
+        if (principal.actorType === "user") return snapshot;
+        const { visible } = await viewAccess(tx, principal, snapshot.views);
+        return { revision: snapshot.revision, views: snapshot.views.filter(visible) };
       });
+    },
+    updateViews(context: { principal: Principal; requestId: string }, input: ChangeMailView) {
+      const { principal } = context;
+      const { userId } = principal;
+      return owned(
+        userId,
+        async (tx) => {
+          // owned() locks this profile, including simultaneous first saves.
+          const snapshot = await storedViews(tx, userId);
+          if (snapshot.revision !== input.expectedRevision)
+            throw new AppError("conflict", "Your saved views changed. Reload and try again.");
+          const view = "view" in input ? input.view : undefined;
+          const id = "view" in input ? input.view.id : input.removeId;
+          const { available, visible } = await viewAccess(
+            tx,
+            principal,
+            view ? [...snapshot.views, view] : snapshot.views,
+          );
+          const prior = snapshot.views.find((item) => item.id === id && visible(item));
+          // Names are unique across the entire profile. Accepting a guessed
+          // name only when it is unused would disclose hidden view names.
+          if (view && prior?.name !== view.name && !snapshot.views.every(visible))
+            throw new AppError(
+              "invalid_request",
+              "Resolve unavailable inboxes in Mail before creating or renaming views.",
+            );
+          // JSON preserves UUID spelling. Never introduce another spelling of
+          // an existing ID or merge existing case variants by accident.
+          if (
+            view &&
+            snapshot.views.some(
+              (item) => item.id !== id && item.id.toLowerCase() === id.toLowerCase(),
+            )
+          )
+            missing();
+          const remaining = snapshot.views.filter((item) => item !== prior);
+          if (view) {
+            if (!available(view))
+              throw new AppError("invalid_request", "Choose your connected Mail accounts.");
+            if (
+              remaining.length >= MAIL_VIEW_LIMIT ||
+              remaining.some((row) => row.name.toLowerCase() === view.name.toLowerCase())
+            )
+              throw new AppError("invalid_request", "Use a different name or remove a saved view.");
+            remaining.push(view);
+          } else if (!prior) missing();
+          const saved = savedMailViewsSchema.parse({
+            revision: snapshot.revision + 1,
+            views: remaining,
+          });
+          await tx
+            .update(managedMailProfiles)
+            .set({
+              profile: sql`jsonb_set(${managedMailProfiles.profile},'{savedViews}',${JSON.stringify(saved)}::jsonb)`,
+            })
+            .where(eq(managedMailProfiles.userId, userId));
+          await tx.insert(auditEvents).values(
+            auditValues({
+              ...context,
+              action: view
+                ? prior
+                  ? "mail.view_updated"
+                  : "mail.view_created"
+                : "mail.view_removed",
+              entityType: "mail_view",
+              entityId: id,
+              before: { revision: snapshot.revision, present: !!prior },
+              after: {
+                revision: saved.revision,
+                present: !!view,
+                policy: featureAccessPolicies.mail.mutationPolicy,
+              },
+            }),
+          );
+          return { revision: saved.revision, views: saved.views.filter(visible) };
+        },
+        principal,
+      );
     },
     async statusHistory(userId: string, before?: string) {
       const rows = await statusPage(db, userId, 21, before);

@@ -24,6 +24,7 @@ it("exposes domain input fields instead of silently narrowing workspace mutation
     get_finance_host_prompt_history: domain.automationHostPromptPageInputSchema,
     issue_finance_host_prompt: domain.automationHostPromptIssueInputSchema,
     list_mail: domain.mailListQuerySchema,
+    change_mail_view: domain.changeMailViewSchema,
     list_reminders: domain.reminderListQuerySchema,
     list_tasks: domain.taskListQuerySchema,
     list_task_workspace: domain.taskWorkspaceQuerySchema,

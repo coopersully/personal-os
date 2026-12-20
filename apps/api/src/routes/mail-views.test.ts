@@ -30,12 +30,16 @@ function setup(actorType: Principal["actorType"], scopes: Principal["scopes"]) {
 }
 
 describe("private saved Mail views", () => {
-  it("restricts even fully scoped agent reads and edits", async () => {
+  it("binds scoped agent reads and edits to the authenticated principal", async () => {
     const { app, managed, patch } = setup("agent", new Set(["mail:read", "mail:write"]));
-    expect((await app.request(path)).status).toBe(403);
-    expect((await patch()).status).toBe(403);
-    expect(managed.views).not.toHaveBeenCalled();
-    expect(managed.updateViews).not.toHaveBeenCalled();
+    expect((await app.request(path)).status).toBe(200);
+    expect((await patch()).status).toBe(200);
+    const principal = expect.objectContaining({ userId: id, actorType: "agent", actorId: id });
+    expect(managed.views).toHaveBeenCalledExactlyOnceWith(principal);
+    expect(managed.updateViews).toHaveBeenCalledExactlyOnceWith(
+      { principal, requestId: "test" },
+      input,
+    );
   });
   it("requires both scopes for a change and read for the list", async () => {
     const writeOnly = setup("user", new Set(["mail:write"]));
@@ -59,7 +63,10 @@ describe("private saved Mail views", () => {
     expect(managed.updateViews).not.toHaveBeenCalled();
     const result = await patch();
     expect(result.headers.get("Cache-Control")).toBe("no-store");
-    expect(managed.updateViews).toHaveBeenCalledExactlyOnceWith(id, input);
+    expect(managed.updateViews).toHaveBeenCalledExactlyOnceWith(
+      { principal: expect.objectContaining({ userId: id, actorType: "user" }), requestId: "test" },
+      input,
+    );
     expect(await result.json()).toEqual({ revision: 1, views: [view] });
   });
 });

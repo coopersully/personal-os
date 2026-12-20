@@ -28,22 +28,16 @@ export function registerManagedMailRoutes(
   const principal = (c: Context<AppEnv>) => c.get("principal");
   const id = (c: Context<AppEnv>) => idSchema.parse(c.req.param("id"));
   app.get(`${path}/state`, async (c) => c.json(await service.state(principal(c).userId)));
-  app.get(`${path}/views`, requireHuman, requireScope("mail:read"), async (c) => {
+  app.get(`${path}/views`, requireScope("mail:read"), async (c) => {
     c.header("Cache-Control", "no-store");
-    return c.json(await service.views(principal(c).userId));
+    return c.json(await service.views(principal(c)));
   });
-  app.patch(
-    `${path}/views`,
-    requireHuman,
-    requireScope("mail:read"),
-    requireScope("mail:write"),
-    async (c) => {
-      c.header("Cache-Control", "no-store");
-      return c.json(
-        await service.updateViews(principal(c).userId, await parseBody(c, changeMailViewSchema)),
-      );
-    },
-  );
+  app.patch(`${path}/views`, requireScope("mail:read"), requireScope("mail:write"), async (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json(
+      await service.updateViews(mutationContext(c), await parseBody(c, changeMailViewSchema)),
+    );
+  });
   app.get(`${path}/calibration`, requireHuman, async (c) =>
     c.json({ candidates: await service.calibration(principal(c).userId) }),
   );

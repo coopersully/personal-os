@@ -108,6 +108,8 @@ export type TodayGlanceServiceOptions = {
   listScheduleDecisions: (
     userId: string,
     workspace: "tasks" | "calendar",
+    at: Date,
+    zone: string,
   ) => Promise<ScheduleProposal[]>;
   /** Whether the person has at least one task or reminder (open, done or archived). */
   hasCommitmentRecords: (userId: string) => Promise<boolean>;
@@ -269,7 +271,9 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     else if (agentConnected) {
       const decisions = await Promise.all(
         decisionWorkspaces.map((workspace) =>
-          read(workspace, () => options.listScheduleDecisions(userId, workspace)),
+          read(workspace, () =>
+            options.listScheduleDecisions(userId, workspace, current, timeZone),
+          ),
         ),
       );
       decisions.forEach((result, index) => {
@@ -655,6 +659,10 @@ function decisionItem(proposal: ScheduleProposal, timeZone: string): TodayGlance
   const verb = proposal.workspace === "calendar" ? "Move" : "Schedule";
   return {
     action: "yes_no",
+    // Preserve legacy reads so clients distinguish an unversioned receipt from a stale one.
+    ...(proposal.decisionRevision === undefined
+      ? {}
+      : { decisionRevision: proposal.decisionRevision }),
     at: proposal.scheduledAt,
     context: `${verb} to ${dateTimeLabel(proposal.scheduledAt, timeZone)}?`,
     id: `decision:${proposal.workspace}:${proposal.id}`,

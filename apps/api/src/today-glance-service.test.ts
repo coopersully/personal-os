@@ -611,6 +611,39 @@ describe("createTodayGlanceService", () => {
     });
     expect(duplicate.needsYou).toEqual(fixed.needsYou);
     expect(duplicate.decisions).toEqual(fixed.decisions);
+
+    const limited = await glance(
+      { ...shared, coordinator: async () => null },
+      principal(["today:read", "tasks:read", "reminders:read"], "agent"),
+    );
+    expect(limited.decisions).toBeUndefined();
+    expect(limited.verdict.count).toBe(5);
+    expect(limited.reviewCoverage).toBe("incomplete");
+    expect(fixed.verdict.count).toBe(7);
+    expect(limited.needsYou).toEqual(fixed.needsYou);
+    expect(coverage(limited).calendar).toBe("no_access");
+    expect(JSON.stringify(limited)).not.toContain(uuid(42));
+  });
+
+  it("leaves a legacy schedule read unversioned in the preview and full stack", async () => {
+    const result = await glance({
+      agentConnected: async () => true,
+      listScheduleDecisions: async (_, workspace) =>
+        workspace === "tasks" ? [proposal(40, "tasks")] : [],
+    });
+    expect(result.needsYou).toHaveLength(1);
+    expect(result.needsYou[0]).not.toHaveProperty("decisionRevision");
+    expect(result.decisions).toEqual(result.needsYou);
+  });
+
+  it("carries the revision of the reopened proposal through the preview and full stack", async () => {
+    const reopened = { ...proposal(40, "tasks"), decisionRevision: "3" };
+    const result = await glance({
+      agentConnected: async () => true,
+      listScheduleDecisions: async (_, workspace) => (workspace === "tasks" ? [reopened] : []),
+    });
+    expect(result.needsYou[0]).toMatchObject({ recordId: reopened.id, decisionRevision: "3" });
+    expect(result.decisions).toEqual(result.needsYou);
   });
 
   it("limits a connected agent to five of seven needs without a live coordinator grant", async () => {
@@ -811,7 +844,12 @@ describe("createTodayGlanceService", () => {
     await createTodayGlanceService(
       options({ agentConnected: async () => true, listScheduleDecisions }),
     ).glance(principal(["today:read", "tasks:read", "calendar:read"]), zone, "request-1");
-    expect(listScheduleDecisions).toHaveBeenCalledExactlyOnceWith(uuid(901), "calendar");
+    expect(listScheduleDecisions).toHaveBeenCalledExactlyOnceWith(
+      uuid(901),
+      "calendar",
+      current,
+      zone,
+    );
   });
 
   it("treats an agent caller as a connected agent without reading the agent directory", async () => {

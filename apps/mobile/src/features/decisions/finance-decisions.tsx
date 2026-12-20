@@ -577,6 +577,11 @@ function DecisionCard({
                 ? "Schedule updated"
                 : "Category accepted",
         ).success({ id });
+      else if (outcome === "denied")
+        actionToast("Decision access required").error({
+          id,
+          description: "Check your signed-in account and workspace permissions.",
+        });
       else if (outcome === "stale")
         actionToast("The decision changed. Check the latest proposal.").info({ id });
       else actionToast("Couldn’t confirm this decision. You can retry.").error({ id });

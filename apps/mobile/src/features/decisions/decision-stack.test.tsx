@@ -261,6 +261,20 @@ it("returns the card with one Sonner error when the answer fails or isn't confir
   expect(screen.queryByText(inlineResults)).toBeNull();
 });
 
+it("explains missing access once without offering a blind retry", async () => {
+  const decide = vi.fn<() => Promise<DecisionResult>>().mockResolvedValue({ outcome: "denied" });
+  render(<DecisionStack decisions={[card(1)]} decide={decide} />);
+  fireEvent.click(button("Yes: Use Groceries 1?"));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledExactlyOnceWith("Decision access required", {
+      id: "toast-1",
+      description: "Check your signed-in account and workspace permissions.",
+    }),
+  );
+  expect(h.toast.success).not.toHaveBeenCalled();
+  expect(screen.queryByText(/Decision access required|workspace permissions/)).toBeNull();
+});
+
 it("reports a changed decision as info and drops the toast when the account changed", async () => {
   const decide = vi
     .fn<() => Promise<DecisionResult>>()

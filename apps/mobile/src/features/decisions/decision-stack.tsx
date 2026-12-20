@@ -43,7 +43,7 @@ export type DecisionResult =
       title: string;
       undo?: (() => Promise<UndoOutcome>) | undefined;
     }
-  | { outcome: "stale" | "unconfirmed" | "abandoned" };
+  | { outcome: "stale" | "denied" | "unconfirmed" | "abandoned" };
 
 const workspaceName: Record<DecisionWorkspace, string> = {
   tasks: "Tasks",
@@ -176,7 +176,12 @@ export function DecisionStack<T extends StackDecision>({
       return;
     }
     restore();
-    if (result.outcome === "stale")
+    if (result.outcome === "denied")
+      actionToast("Decision access required").error({
+        id,
+        description: "Check your signed-in account and workspace permissions.",
+      });
+    else if (result.outcome === "stale")
       actionToast("The decision changed. Check the latest proposal.").info({ id });
     else actionToast("Couldn’t confirm this decision. You can retry.").error({ id });
   }

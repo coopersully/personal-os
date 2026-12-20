@@ -323,9 +323,14 @@ it("swipes a task proposal and advances a calendar card, deferring it only after
   });
   first.unmount();
   first.client.clear();
-  h.listScheduleProposals.mockResolvedValue([
-    { ...proposal, id: "task", previousAt: null, title: "Plan weekend", workspace: "tasks" },
-  ]);
+  const task = {
+    ...proposal,
+    id: "task",
+    previousAt: null,
+    title: "Plan weekend",
+    workspace: "tasks",
+  };
+  h.listScheduleProposals.mockResolvedValue([task]);
   mountWorkspace("tasks");
   await screen.findByText("Plan weekend");
   fireEvent.click(btn("Measure card"));
@@ -333,16 +338,16 @@ it("swipes a task proposal and advances a calendar card, deferring it only after
   expect(h.spring).toHaveBeenCalled();
   expect(h.answerScheduleProposal).not.toHaveBeenCalled();
   h.getScheduleProposal
-    .mockResolvedValueOnce({ status: "pending" })
-    .mockResolvedValueOnce({ status: "declined" });
+    .mockResolvedValueOnce({ ...task, status: "pending" })
+    .mockResolvedValueOnce({ ...task, status: "declined" });
   fireEvent.click(btn("Swipe right"));
   await waitFor(() =>
-    expect(h.answerScheduleProposal).toHaveBeenCalledWith("tasks", "task", "accept"),
+    expect(h.answerScheduleProposal).toHaveBeenCalledWith("tasks", "task", "accept", "1"),
   );
   await waitFor(() => expect(btn("Keep")).toBeEnabled());
   fireEvent.click(btn("Swipe left"));
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Proposal declined", { id: "toast" }));
-  expect(h.answerScheduleProposal).toHaveBeenLastCalledWith("tasks", "task", "decline");
+  expect(h.answerScheduleProposal).toHaveBeenLastCalledWith("tasks", "task", "decline", "1");
 });
 it("requires the reviewed Mail preview and an active profile before enabling a rule", async () => {
   const rule = {
@@ -1471,11 +1476,35 @@ const moveProposal = {
   workspace: "calendar",
 };
 
+it("reports denied schedule access once without retrying a typed answer", async () => {
+  h.listScheduleProposals.mockResolvedValue([moveProposal]);
+  h.listDecisionDeferrals.mockResolvedValue({ date: "2026-11-25", deferred: [] });
+  h.answerScheduleProposal.mockRejectedValueOnce({ status: 403 });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const ref = createRef<FinanceDecisionReply>();
+  render(
+    <QueryClientProvider client={client}>
+      <FinanceDecisions workspace="calendar" replyRef={ref} joined />
+    </QueryClientProvider>,
+  );
+  await screen.findByText("Dentist");
+  await act(async () => {
+    expect(await ref.current?.run("accept")).toBe("denied");
+  });
+  expect(h.error).toHaveBeenCalledExactlyOnceWith("Decision access required", {
+    id: "toast",
+    description: "Check your signed-in account and workspace permissions.",
+  });
+  expect(h.answerScheduleProposal).toHaveBeenCalledOnce();
+  expect(h.getScheduleProposal).not.toHaveBeenCalled();
+  expect(screen.queryByText(/Decision access required|workspace permissions/)).toBeNull();
+});
+
 it("moves a calendar event by typed reply and says when the proposal changed first", async () => {
   h.listScheduleProposals.mockResolvedValue([moveProposal]);
   h.listDecisionDeferrals.mockResolvedValue({ date: "2026-11-25", deferred: [] });
   h.answerScheduleProposal.mockResolvedValue(undefined);
-  h.getScheduleProposal.mockResolvedValueOnce({ status: "accepted" });
+  h.getScheduleProposal.mockResolvedValueOnce({ ...moveProposal, status: "accepted" });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const ref = createRef<FinanceDecisionReply>();
   render(
@@ -1489,7 +1518,7 @@ it("moves a calendar event by typed reply and says when the proposal changed fir
     expect(await ref.current?.run("accept")).toBe("applied");
   });
   expect(h.success).toHaveBeenCalledWith("Schedule updated", { id: "toast" });
-  h.getScheduleProposal.mockResolvedValueOnce({ status: "accepted" });
+  h.getScheduleProposal.mockResolvedValueOnce({ ...moveProposal, status: "accepted" });
   await act(async () => {
     expect(await ref.current?.run("decline")).toBe("stale");
   });
@@ -1504,7 +1533,11 @@ it("only dismisses a decision's toast when its answer lands after the queue clos
   h.listDecisionDeferrals.mockResolvedValue({ date: "2026-11-25", deferred: [] });
   let answer: (value: unknown) => void = () => {};
   h.answerScheduleProposal.mockReturnValueOnce(new Promise((done) => (answer = done)));
-  h.getScheduleProposal.mockResolvedValue({ status: "accepted" });
+  h.getScheduleProposal.mockResolvedValue({
+    ...moveProposal,
+    workspace: "tasks",
+    status: "accepted",
+  });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const ref = createRef<FinanceDecisionReply>();
   const view = render(

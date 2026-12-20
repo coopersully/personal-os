@@ -18,8 +18,13 @@ import { parseBody, requireHuman } from "./support.js";
 
 // Only the owner can tell whether a pending proposal still applies to its source.
 // Reuse the owner's queue once per readable workspace with a deferral.
-async function pendingRevisions(db: Database, userId: string, workspace: "calendar" | "tasks") {
-  const pending = await listPendingScheduleProposals(db, userId, workspace);
+async function pendingRevisions(
+  db: Database,
+  userId: string,
+  workspace: "calendar" | "tasks",
+  at: Date,
+) {
+  const pending = await listPendingScheduleProposals(db, userId, workspace, at);
   return new Map(pending.map((item) => [item.id, item.decisionRevision ?? "1"]));
 }
 
@@ -110,7 +115,7 @@ export function registerDecisionDeferrals(app: Hono<AppEnv>, db: Database, now: 
     let visible = deferred.filter((d) => scopes.has(`${d.workspace}:read`));
     for (const workspace of ["calendar", "tasks"] as const) {
       if (!visible.some((d) => d.workspace === workspace)) continue;
-      const pending = await pendingRevisions(db, userId, workspace);
+      const pending = await pendingRevisions(db, userId, workspace, now());
       visible = visible.filter(
         (d) => d.workspace !== workspace || pending.get(d.id) === d.revision,
       );
@@ -128,8 +133,6 @@ export function registerDecisionDeferrals(app: Hono<AppEnv>, db: Database, now: 
     await db.transaction(async (tx) => {
       if (input.workspace === "tasks" || input.workspace === "calendar") {
         await lockScheduleChoice(tx, userId, input.workspace, input.id);
-        if ((await pendingRevisions(tx, userId, input.workspace)).get(input.id) !== input.revision)
-          throw new AppError("conflict", "The decision changed.");
       } else {
         const row =
           input.workspace === "mail"
@@ -180,6 +183,14 @@ export function registerDecisionDeferrals(app: Hono<AppEnv>, db: Database, now: 
           ],
           set: { revision: input.revision, planningDate: date },
         });
+      // A move can expire while the upsert waits. Check the workspace's queue
+      // once, after the last blocking write, and roll back any stale deferral.
+      if (
+        (input.workspace === "tasks" || input.workspace === "calendar") &&
+        (await pendingRevisions(tx, userId, input.workspace, now())).get(input.id) !==
+          input.revision
+      )
+        throw new AppError("conflict", "The decision changed.");
       // The upsert itself can wait past local midnight or a time-zone edit.
       // Re-read after that wait without locking the owner behind the decision.
       if ((await localDate(userId, tx)) !== date)

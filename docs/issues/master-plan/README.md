@@ -239,6 +239,9 @@ and test, the retirement checklist, the outbox test and both responder modules.
 The conversation suite keeps attribution tests and adds the exact PostgreSQL timestamp
 and tie checks from `d6092c8af`. Cutover and instruction history match that same pin. The owner verified 120 tests across
 six suites. The recurring bill repair in `8a1120a05` preserves identity across backfill.
+Finance verified 30 PostgreSQL cases for `ab96983ac`, including the
+[currency checks](../../../apps/api/src/finance/recurring-catchup-currency.integration.test.ts)
+that require a consistent original currency before advancing a series across multiple postings.
 
 **Shared contracts.** Calendar keyboard edits from `7c3c4d994` accompany the Calendar
 privacy work. Today’s `b2c63d4aa` revision fields and Mail’s private search both survive

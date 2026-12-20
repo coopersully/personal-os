@@ -212,9 +212,9 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
       });
       if (!current()) return void dismissToast(id);
       setScan((before) =>
-        before.state === "ready"
+        (before.state === "ready" || before.state === "failed") && before.result
           ? {
-              state: "ready",
+              ...before,
               result: {
                 ...before.result,
                 finds: before.result.finds.filter((row) => row.id !== find.id),
@@ -274,7 +274,7 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
 
   const result = scan.state === "ready" || scan.state === "failed" ? scan.result : undefined;
   const retryable = scan.state === "failed" && !scan.result;
-  const finds = scan.state === "ready" ? scan.result.finds : [];
+  const finds = result?.finds ?? [];
   const progress = scan.state === "ready" && running(scan.result.scan) ? scan.result.scan : null;
   const progressLines = (progress?.mailboxes ?? [])
     .filter((mailbox) => mailbox.state !== "failed")
@@ -315,7 +315,9 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
         scan.state === "failed"
           ? retryable
             ? "Try again"
-            : "Skip"
+            : finds.length
+              ? "Done"
+              : "Skip"
           : finds.length
             ? "Done"
             : "Continue"
@@ -339,7 +341,7 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
             <Hint>You can continue while nohmi looks. Anything it finds waits for you here.</Hint>
           )}
         </>
-      ) : scan.state === "failed" ? (
+      ) : scan.state === "failed" && finds.length === 0 ? (
         <Lead>Look in Mail for accounts you haven’t linked?</Lead>
       ) : finds.length === 0 ? (
         <>

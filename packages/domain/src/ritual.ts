@@ -38,7 +38,15 @@ export const ritualStepSchema = z
     options: z.array(z.string().trim().min(1).max(240)).min(2).max(12).optional(),
     type: z.enum(ritualStepTypes).optional(),
     source: ritualStepSourceSchema.optional(),
+    /** Confirmed answers to this Ask step are also logged once to this owner tracker. */
+    trackerId: z.uuid().optional(),
   })
+  .refine(
+    (step) =>
+      step.trackerId === undefined ||
+      ((step.type ?? "ask") === "ask" && (step.kind === "checkbox" || step.kind === "number")),
+    "Only a checkbox or number Ask step can log to a tracker",
+  )
   .refine(
     (step) =>
       step.kind !== "multiple_choice" ||

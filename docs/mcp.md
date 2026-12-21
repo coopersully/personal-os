@@ -457,7 +457,12 @@ Blocked and failed states remain explicit; the portal displays those states with
 agent judgments. A run that finished everything except owner-only facts settles
 `completed_with_questions` with `recovery: "needs_person_facts"` and `missingFacts`; its next
 action is `explain_finance_upkeep_blocker`, which lists one `needs_person_facts:<fact>` item per
-missing fact so the agent can ask for all of them at once. `get_finance_status` exposes readiness, freshness, questions, and recovery.
+historical gap only while the same input is currently missing with an active question. Corrected,
+qualified estimated and expired/suppressed facts do not create a person-input blocker; the historical
+run remains visible. Each blocker's next step is `get_finance_person_facts`: read current values,
+revisions and eligible open question IDs before acting. A supported estimate may be recorded with
+basis and expectedRevision, remaining qualified; only authenticated owner confirmation verifies it.
+Do not ask from historical gaps or replay suppressed questions (see Commitments and protection floor). `get_finance_status` exposes readiness, freshness, questions, and recovery.
 `get_finance_guided_setup` supplies domain-guidance and readiness context alongside setup.
 
 Old `/maintenance/protocol` payloads, including direct judgment and audit submissions, are
@@ -734,6 +739,27 @@ explicitly requested large content should use a 2–3 message series.
 Only a token hash is stored. Revoke a host without ending human sessions or affecting another
 host. Token administration and provider authentication remain signed-in controls; domain-scoped
 Finance connection and account tools follow the boundaries described above.
+
+## Commitments and protection floor
+
+`get_finance_person_facts` (`finances:read`) returns both owner-only position inputs:
+`commitments` (what to hold for bills and other committed outflows before the next payday) and
+`protection_policy` (the cash floor to keep untouched). Each lists `state` (`set`, `inferred` or
+`missing`), `amountCents`, `source` (`person`, `agent` or `inferred`), `basis`, `evidence`,
+`recordedBy`, `statedAt`, `updatedAt` and the open `questionId`. Top-level `missing` and
+`inferred` list every fact still needing the person, never just one. Finance upkeep fills a fact
+nobody has set with nohmi's estimate (rules in `docs/engineering/finance-position-evidence.md`),
+completes on it, and keeps one "confirm or correct" Finance question per inferred fact.
+
+`set_finance_person_facts` (`finances:read` and `finances:write`, `PUT /v1/finances/person-facts`)
+sets one or both facts in whole cents. Read first and supply each item's `expectedRevision`
+(`null` only when absent). Stale batches fail atomically with conflict. Agent requests require
+`basis`, remain qualified estimates and keep confirm-or-correct questions open. They cannot
+overwrite an owner-confirmed value. `statedByPerson` is rejected: quoted text does not authenticate
+owner intent. Only an authenticated owner write stores `person` and resolves the question.
+Responses expose per-fact `revision`; unsupported estimates withhold the amount while retaining
+the revision. Missing evidence never manufactures a zero; explicitly supplied zero is preserved.
+
 ## Receipt-aware Finance review
 
 `review_finance_receipt` is a read-only, explicit opt-in lookup for one

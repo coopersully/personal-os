@@ -143,7 +143,17 @@ export const waitlistEmailChallenges = pgTable(
   (table) => [index("waitlist_email_challenges_expiry").on(table.expiresAt)],
 );
 
+// Existing accounts and outstanding invitations retain the four original workspaces.
+// Visibility choices never define these grants.
+const workspaceGrants = () =>
+  jsonb("workspace_grants")
+    .$type<AccountSetupWorkspace[]>()
+    .notNull()
+    .default(sql`'["calendar","tasks","mail","finances"]'::jsonb`);
+
 export const users = pgTable("users", {
+  workspaceGrants: workspaceGrants(),
+  entitlementRevision: integer("entitlement_revision").notNull().default(1),
   accentColor: text("accent_color").notNull().default("#c7d23c"),
   theme: text("theme").$type<Theme>().notNull().default("system"),
   id: uuid("id").primaryKey().defaultRandom(),
@@ -663,6 +673,7 @@ export const invitations = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     codeHash: text("code_hash").notNull(),
+    workspaceGrants: workspaceGrants(),
     email: text("email"),
     // Fixed at issuance: only an invitation emailed to an already-confirmed
     // waitlist address may verify that address at redemption.
@@ -4445,6 +4456,47 @@ export const financeProfiles = pgTable(
 );
 
 /**
+ * Owner-only Finance position inputs: the commitments to hold money for before the next payday and
+ * the protection floor to keep untouched. One row per owner and fact. `source` records whether the
+ * person said it (`person`), an agent set it (`agent`), or nohmi inferred a default (`inferred`)
+ * that upkeep refreshes until a person or agent sets it.
+ */
+export const financePersonFacts = pgTable(
+  "finance_person_facts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    fact: text("fact").$type<"commitments" | "protection_policy">().notNull(),
+    amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+    source: text("source").$type<"person" | "agent" | "inferred">().notNull(),
+    basis: text("basis").notNull(),
+    evidence: jsonb("evidence").$type<string[]>().notNull().default([]),
+    recordedBy: text("recorded_by").$type<"user" | "agent" | "system">().notNull(),
+    recordedById: text("recorded_by_id").notNull(),
+    statedAt: timestamp("stated_at", { withTimezone: true }),
+    revision: integer("revision").notNull().default(1),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("finance_person_facts_user_fact_idx").on(table.userId, table.fact),
+    check(
+      "finance_person_facts_fact_check",
+      sql`${table.fact} IN ('commitments','protection_policy')`,
+    ),
+    check(
+      "finance_person_facts_source_check",
+      sql`${table.source} IN ('person','agent','inferred') AND ${table.recordedBy} IN ('user','agent','system') AND (${table.source} = 'inferred') = (${table.recordedBy} = 'system') AND (${table.statedAt} IS NULL OR ${table.source} = 'person')`,
+    ),
+    check(
+      "finance_person_facts_amount_check",
+      sql`${table.amountCents} BETWEEN 0 AND 100000000000 AND ${table.revision} > 0 AND char_length(${table.basis}) BETWEEN 1 AND 2000 AND char_length(${table.recordedById}) BETWEEN 1 AND 240`,
+    ),
+  ],
+);
+
+/**
  * Durable, user-owned approval records for prepared Finance actions. The
  * private payload stays in this Finance-only record; review surfaces receive
  * only the bounded `safeChanges` projection.
@@ -7898,6 +7950,23 @@ export const nativePushEvents = pgTable(
     ),
     check("native_push_events_kind_check", sql`${table.kind} IN ('reply','attention','activity')`),
   ],
+);
+
+/**
+ * One row per push handed to APNs, kept per person rather than per device so the per-person push
+ * ceiling survives logout, device removal and re-enrollment (deliveries cascade with the device).
+ * No foreign key to the event: the charge outlives the event's other rows by design.
+ */
+export const nativePushCharges = pgTable(
+  "native_push_charges",
+  {
+    eventId: uuid("event_id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    chargedAt: timestamp("charged_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("native_push_charges_user_idx").on(table.userId, table.chargedAt)],
 );
 
 export const nativePushDeliveries = pgTable(

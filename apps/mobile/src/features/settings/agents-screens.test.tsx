@@ -598,6 +598,32 @@ describe("Agent access", () => {
     expect(appGroup.getByText("Tasks: read")).toBeVisible();
     expect(appGroup.getByRole("button", { name: "Revoke Claude" })).toBeEnabled();
   });
+  it("separates current access from the original grants after downgrade", () => {
+    const grantedScopes = ["calendar:read", "finances:read"];
+    h.resources["agent-tokens"] = [
+      token("t", "Laptop helper", {
+        scopes: [],
+        limitedAccess: { grantedScopes, available: "finance_upkeep_read" },
+      }),
+    ];
+    h.resources["agent-oauth-clients"] = [
+      { id: "o", name: "Claude", scopes: [], limitedAccess: { grantedScopes, available: "none" } },
+    ];
+    render(<AgentAccessScreen />);
+    for (const [index, name, access] of [
+      [1, "Laptop helper", "Read Finances upkeep steps only"],
+      [3, "Claude", "No access"],
+    ] as const) {
+      const group = within(groups()[index] as HTMLElement);
+      const current = group.getByText("Available now").parentElement;
+      expect(current).toHaveTextContent(access);
+      expect(current).not.toHaveTextContent("Calendar");
+      expect(group.getByText("Originally granted").parentElement).toHaveTextContent(
+        "Calendar: read",
+      );
+      expect(group.getByRole("button", { name: `Revoke ${name}` })).toBeEnabled();
+    }
+  });
   it("gives several tokens and apps a group each and offers no revoke for a revoked token", () => {
     h.resources["agent-tokens"] = [
       token("t1", "Laptop helper"),

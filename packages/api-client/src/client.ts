@@ -1,5 +1,4 @@
 import type {
-  AccessScope,
   ActivityVolume,
   ConfirmEmailVerificationInput,
   ConnectICloudInput,
@@ -7,6 +6,7 @@ import type {
   ConnectorAuthorizationOutcome,
   CreateAccessTokenInput,
   CreateInvitationInput,
+  CredentialPermissions,
   DailyBrief,
   DecisionDeferrals,
   DesktopActivityPage,
@@ -175,22 +175,20 @@ export type XBookmark = {
   text: string;
 };
 
-export type AccessToken = {
+export type AccessToken = CredentialPermissions & {
   createdAt: string;
   expiresAt: string | null;
   id: string;
   lastUsedAt: string | null;
   name: string;
   revokedAt: string | null;
-  scopes: AccessScope[];
 };
 
-export type OAuthClient = {
+export type OAuthClient = CredentialPermissions & {
   id: string;
   lastUsedAt: string | null;
   name: string;
   redirectUris: string[];
-  scopes: AccessScope[];
 };
 
 export type Session = {

@@ -1,0 +1,13 @@
+# Dependency audit: plist and parse5 (2026-12-21)
+
+Two high advisories published on 2026-12-21 failed `pnpm audit --prod` in every Node build.
+
+- [x] GHSA-rwwr-mcmf-whxp: `plist` `<5.0.1`, reached only through Expo build tooling
+  (`@expo/config-plugins` > `xcode` > `simple-plist`). Override to 5.0.1. `simple-plist` still
+  loads it through `require`, and a build/parse round trip passes.
+- [x] GHSA-wp8c-jm64-5g84: `parse5` `>=7.0.0 <8.1.1` through `rehype-raw` > `hast-util-raw@9.1.0`.
+  Override `hast-util-raw` to 9.2.2, which depends on `parse5@^8.1.0`. `jsdom` already used
+  `parse5@8.1.1`.
+- [x] `pnpm audit --prod` reports no known vulnerabilities; the rich event notes tests pass.
+- [ ] Hosted Desktop and macOS package builds confirm Expo prebuild with `plist@5.0.1`.
+- [ ] Remove both overrides once upstream ranges include the fixed releases.

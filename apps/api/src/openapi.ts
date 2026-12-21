@@ -34,6 +34,7 @@ import {
   financeMaintenancePayloadSchema,
   financeOpeningPositionSchema,
   financeOpeningStatementSchema,
+  financePersonFactsSchema,
   financeReviewBacklogAssessmentSchema,
   financeReviewBacklogPageSchema,
   financeReviewBatchContinuationSchema,
@@ -67,6 +68,7 @@ import {
   ritualDefinitionInputSchema,
   ritualResponseInputSchema,
   sendManagedMailDecisionSchema,
+  setFinancePersonFactsInputSchema,
   specialistPromptSchema,
   specialistResultSchema,
   specialistWorkspaceSchema,
@@ -354,6 +356,8 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           io: "input",
         }),
         FinanceDecisionDecline: z.toJSONSchema(financeDecisionDeclineSchema, { io: "input" }),
+        FinancePersonFacts: z.toJSONSchema(financePersonFactsSchema, { io: "input" }),
+        SetFinancePersonFacts: z.toJSONSchema(setFinancePersonFactsInputSchema, { io: "input" }),
         RecordFinanceStatedDecisions: z.toJSONSchema(recordFinanceStatedDecisionsInputSchema, {
           io: "input",
         }),
@@ -664,6 +668,19 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           "FinanceBudgetStart",
           ["finances:write"],
           "ApplyFinanceBudgetStart",
+        ),
+      },
+      "/v1/finances/person-facts": {
+        get: workspaceOperation(
+          "Both owner-only position inputs (commitments before the next payday and the protection floor) with state, amount, source (person, agent or inferred), basis, evidence and open question; lists every missing and inferred fact",
+          "FinancePersonFacts",
+          ["finances:read"],
+        ),
+        put: workspaceOperation(
+          "Read current facts first, then supply expectedRevision for each update (null only for an absent row). Supported agent estimates require basis and remain qualified. Only authenticated owner confirmation verifies a fact and resolves its question; statedByPerson is rejected. Do not replay suppressed questions",
+          "FinancePersonFacts",
+          ["finances:read", "finances:write"],
+          "SetFinancePersonFacts",
         ),
       },
       "/v1/finances/stated-decisions": {

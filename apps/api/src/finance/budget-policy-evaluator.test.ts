@@ -1,7 +1,43 @@
-import { financeBudgetPolicyEvaluationSchema } from "@personal-os/domain";
+import { financeBudgetPolicyEvaluationSchema, inferFinancePersonFacts } from "@personal-os/domain";
 import { evaluateFinanceBudgetPolicy } from "./budget-policy-evaluator.js";
+import { financePersonFactMoneyFacts } from "./person-facts-service.js";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+function protectionFact(source: "inferred" | "agent" | "person") {
+  const inference = inferFinancePersonFacts({
+    today: "2026-11-02",
+    incomeStreams: [],
+    obligations: [
+      {
+        currencyCode: "USD",
+        displayName: "Fixed bill",
+        kind: "bill",
+        status: "active",
+        cadence: "monthly",
+        expectedAmountCents: 1000,
+        nextExpectedDate: "2026-11-05",
+      },
+    ],
+    spendingBalances: [],
+  }).protection_policy;
+  if (!inference) throw new Error("Expected supported fixed-bill inference");
+  return financePersonFactMoneyFacts([
+    {
+      ...inference,
+      id: id(90),
+      userId: id(1),
+      source,
+      recordedBy: source === "inferred" ? "system" : source === "agent" ? "agent" : "user",
+      recordedById: source === "person" ? id(1) : "finance-estimator",
+      statedAt: null,
+      revision: 1,
+      createdAt: new Date("2026-11-02T16:00:00Z"),
+      updatedAt: new Date("2026-11-02T16:00:00Z"),
+    },
+  ]).protected;
+}
+
 const ref = (n: number) => ({ id: id(n), revision: "1" });
 function fixture() {
   const period = { from: "2026-09-01", through: "2026-09-30", timezone: "America/New_York" };
@@ -315,6 +351,36 @@ const cases: Array<[string, (input: Input) => unknown, string]> = [
 ];
 
 describe("hypothetical Finance budget policy evaluator", () => {
+  it.each(["inferred", "agent", "person"] as const)(
+    "does not treat a %s protection assertion as automatic approval authority",
+    (source) => {
+      const input = fixture();
+      const protectedFact = protectionFact(source);
+      if (!protectedFact) throw new Error("Missing protection fact");
+      const result = evaluateFinanceBudgetPolicy({
+        ...input,
+        position: {
+          ...input.position,
+          evidence: { ...input.position.evidence, protected: protectedFact },
+        },
+      });
+      expect(protectedFact.cents).toBe(1000);
+      expect(result.executionAvailable).toBe(false);
+      if (source === "person") {
+        expect(protectedFact.quality).toBe("verified");
+        expect(result.kind).toBe("hypothetical_preview");
+        expect(result.reasons).toEqual([]);
+      } else {
+        expect(protectedFact).toMatchObject({
+          quality: "qualified",
+          reasons: ["inferred_person_fact"],
+        });
+        expect(result.kind).toBe("denied");
+        expect(result.reasons).toContain("position_unqualified");
+      }
+    },
+  );
+
   it("previews exact gross reallocation at both caps without effects or authority", () => {
     const input = fixture();
     const before = structuredClone(input);

@@ -8,6 +8,7 @@ import {
   previewFinanceBudgetStartInputSchema,
   previewFinanceReviewBatchUndoInputSchema,
   recordFinanceStatedDecisionsInputSchema,
+  setFinancePersonFactsInputSchema,
   undoFinanceStatedDecisionInputSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
@@ -47,6 +48,26 @@ export function registerFinanceAttentionTools(server: McpServer, api: PersonalOs
     },
     async ({ decisionId, expectedTransactionUpdatedAt }) =>
       apiResult(() => api.undoFinanceStatedDecision(decisionId, { expectedTransactionUpdatedAt })),
+  );
+  server.registerTool(
+    "get_finance_person_facts",
+    {
+      title: "Read commitments and protection floor",
+      description:
+        "Read both owner-only Finance position inputs: commitments (bills and other committed outflows before the next payday) and the protection floor (cash to keep untouched). Each lists its state (set, inferred or missing), amountCents, source (person, agent or inferred), basis, evidence, updatedAt and its open questionId; missing and inferred list every fact still needing the person. Finance upkeep estimates a fact nobody has set only when evidence supports it and keeps a confirm-or-correct question open for 14 days; unanswered questions then stay suppressed until material evidence changes. Requires finances:read.",
+      inputSchema: z.strictObject({}),
+    },
+    async () => apiResult(() => api.getFinancePersonFacts()),
+  );
+  server.registerTool(
+    "set_finance_person_facts",
+    {
+      title: "Set commitments or protection floor",
+      description:
+        "Set one or both Finance position inputs in cents. Read current facts first and supply expectedRevision per item (null only for absent rows). Stale batches fail atomically. Agent writes require basis, remain qualified estimates and keep confirmation questions open. Agent writes cannot overwrite owner-confirmed facts. statedByPerson is rejected; only authenticated owner requests confirm facts. Returns both facts with current revisions. Requires finances:read and finances:write.",
+      inputSchema: setFinancePersonFactsInputSchema,
+    },
+    async (input) => apiResult(() => api.setFinancePersonFacts(input)),
   );
   server.registerTool(
     "get_finance_attention",

@@ -6,9 +6,16 @@ import {
   oauthAuthorizationCodes,
   oauthClients,
   oauthRefreshTokens,
+  users,
 } from "@personal-os/database";
 import type { AccessScope } from "@personal-os/domain";
 import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
+import {
+  accountEntitlementFields,
+  accountEntitlements,
+  listedCredentialPermissions,
+  requireCredentialIssuance,
+} from "./account-entitlements.js";
 import { AppError } from "./errors.js";
 import {
   type OAuthActorIdentity,
@@ -154,10 +161,30 @@ export function createOAuthService(options: {
     getAuthorizationClient,
     async listAuthorizedClients(userId: string) {
       const records = await db
-        .select({ client: oauthClients, refresh: oauthRefreshTokens, token: accessTokens })
+        .select({
+          client: {
+            id: oauthClients.id,
+            name: oauthClients.name,
+            redirectUris: oauthClients.redirectUris,
+          },
+          refresh: {
+            expiresAt: oauthRefreshTokens.expiresAt,
+            replacedAt: oauthRefreshTokens.replacedAt,
+          },
+          token: { lastUsedAt: accessTokens.lastUsedAt, scopes: accessTokens.scopes },
+          account: accountEntitlementFields,
+        })
         .from(oauthRefreshTokens)
-        .innerJoin(accessTokens, eq(oauthRefreshTokens.accessTokenId, accessTokens.id))
+        .innerJoin(
+          accessTokens,
+          and(
+            eq(oauthRefreshTokens.accessTokenId, accessTokens.id),
+            eq(oauthRefreshTokens.userId, accessTokens.userId),
+            eq(oauthRefreshTokens.clientId, accessTokens.clientId),
+          ),
+        )
         .innerJoin(oauthClients, eq(accessTokens.clientId, oauthClients.id))
+        .innerJoin(users, eq(users.id, accessTokens.userId))
         .where(
           and(
             eq(oauthRefreshTokens.userId, userId),
@@ -199,7 +226,12 @@ export function createOAuthService(options: {
           scopes: token.scopes,
         });
       }
-      return [...clients.values()];
+      if (!activeRecords[0]) return [];
+      const grants = accountEntitlements(activeRecords[0].account);
+      return [...clients.values()].map((client) => ({
+        ...client,
+        ...listedCredentialPermissions(grants, client.scopes, "oauth"),
+      }));
     },
     async revokeAuthorizedClient(userId: string, clientId: string) {
       await db.transaction(async (transaction) => {
@@ -259,18 +291,21 @@ export function createOAuthService(options: {
       if (input.scopes.some((scope) => !allowedScopes.has(scope)))
         throw new AppError("invalid_request", "One or more requested scopes are not supported.");
       await getAuthorizationClient(input.clientId, input.redirectUri);
-      const code = generateToken("oauth_code");
-      await db.insert(oauthAuthorizationCodes).values({
-        clientId: input.clientId,
-        codeChallenge: input.codeChallenge,
-        codeHash: hashToken(code),
-        expiresAt: new Date(now().getTime() + 5 * 60_000),
-        redirectUri: input.redirectUri,
-        resource,
-        scopes: input.scopes,
-        userId: input.userId,
+      return db.transaction(async (transaction) => {
+        await requireCredentialIssuance(transaction, input.userId);
+        const code = generateToken("oauth_code");
+        await transaction.insert(oauthAuthorizationCodes).values({
+          clientId: input.clientId,
+          codeChallenge: input.codeChallenge,
+          codeHash: hashToken(code),
+          expiresAt: new Date(now().getTime() + 5 * 60_000),
+          redirectUri: input.redirectUri,
+          resource,
+          scopes: input.scopes,
+          userId: input.userId,
+        });
+        return code;
       });
-      return code;
     },
     async exchangeCode(input: {
       clientId: string;
@@ -300,6 +335,7 @@ export function createOAuthService(options: {
         throw new AppError("unauthorized", "The authorization code is invalid or expired.");
       return db.transaction(async (transaction) => {
         await lockOAuthGrant(transaction, code.userId, code.clientId, resource);
+        await requireCredentialIssuance(transaction, code.userId);
         const [used] = await transaction
           .update(oauthAuthorizationCodes)
           .set({ usedAt: now() })
@@ -339,6 +375,7 @@ export function createOAuthService(options: {
       if (!record) throw new AppError("unauthorized", "The refresh token is invalid or expired.");
       return db.transaction(async (transaction) => {
         await lockOAuthGrant(transaction, record.userId, record.clientId, resource);
+        await requireCredentialIssuance(transaction, record.userId);
         const [replaced] = await transaction
           .update(oauthRefreshTokens)
           .set({ replacedAt: now() })

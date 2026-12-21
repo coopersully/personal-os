@@ -8394,6 +8394,24 @@ Read one immutable Finance period review, including positions, income, gross and
 }
 ```
 
+## get_finance_person_facts
+
+Read both owner-only Finance position inputs: commitments (bills and other committed outflows before the next payday) and the protection floor (cash to keep untouched). Each lists its state (set, inferred or missing), amountCents, source (person, agent or inferred), basis, evidence, updatedAt and its open questionId; missing and inferred list every fact still needing the person. Finance upkeep estimates a fact nobody has set only when evidence supports it and keeps a confirm-or-correct question open for 14 days; unanswered questions then stay suppressed until material evidence changes. Requires finances:read.
+
+- Domain: finances; stage: inspect; policy: read_only.
+- Grants (all): finances:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finance-attention.ts); typed API methods: `getFinancePersonFacts`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## get_finance_playbook
 
 Read nohmi's approved, versioned Finance playbook and current assessment before setup, recommendations, or maintenance. It defaults toward cash-flow stability, resilience, risk protection, costly-debt removal, retirement, diversified long-term investing, and a sustainable good life. Use native web search for current tax, retirement, insurance, accounting, or product facts; never imply research occurred without recorded evidence.
@@ -21217,6 +21235,93 @@ Set one complete monthly budget plan with its assumptions and rationale. nohmi r
     "rationale"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## set_finance_person_facts
+
+Set one or both Finance position inputs in cents. Read current facts first and supply expectedRevision per item (null only for absent rows). Stale batches fail atomically. Agent writes require basis, remain qualified estimates and keep confirmation questions open. Agent writes cannot overwrite owner-confirmed facts. statedByPerson is rejected; only authenticated owner requests confirm facts. Returns both facts with current revisions. Requires finances:read and finances:write.
+
+- Domain: finances; stage: commit; policy: approved_rule.
+- Grants (all): finances:read, finances:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finance-attention.ts); typed API methods: `setFinancePersonFacts`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "facts": {
+      "minItems": 1,
+      "maxItems": 2,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "fact": {
+            "type": "string",
+            "enum": [
+              "commitments",
+              "protection_policy"
+            ]
+          },
+          "expectedRevision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "amountCents": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000
+          },
+          "basis": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "statedByPerson": {
+            "type": "object",
+            "properties": {
+              "statement": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "statedAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              }
+            },
+            "required": [
+              "statement",
+              "statedAt"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "fact",
+          "expectedRevision",
+          "amountCents"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "facts"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 

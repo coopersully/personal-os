@@ -85,8 +85,46 @@ write on real candidate builds. Production web and signed Mac remain on Vite.
 - [ ] Instrument sync age, queue depth, blocked runs, policy denials, webhook failures and notification outcomes. Exercise alert routing, outage and recovery runbooks with a trace from symptom to receipt. Distinguish host availability from completed work.
 - [ ] Check Paper and Graphite examples, the outstanding n tile master and regenerated platform icon masks against the approved brand. Verify the public demo leaves no persistent personal data.
 - [ ] Verify invitation throttling, failed challenges, account uniqueness, retry and recovery. Compare manual invites with verified waitlist links. Only the latter require the phone challenge. Enrollment never implies SMS consent. Review public guides, naming, callbacks, privacy and help links against enabled capabilities and actual deployment.
+  **Clients and release · invitation recovery** — At `60ea6a29f`, eight local checks passed with
+  a stub phone provider. The fourth send was blocked per invitation and per normalized number
+  until 15 minutes. A challenge expired at ten minutes and a fresh code worked. Verified
+  waitlist enrollment created no texting connection or consent event. Live delivery, shared
+  rate limits and public guidance remain unverified.
 
 ## F8 · Release and research
+
+**Clients and release · F8 auth** — On `c193d15b4`, an old session retained Calendar read after a
+Finances-only downgrade. The server integration carried the original `de1952376` access checks,
+`6bcc720ee` user revision, `b1b2266af` atomic login and verification, and `4e4a978ed` F7
+invitation checks onto `e13cae99f`. Settings distinguishes original grants from usable access.
+Restricted owners can revoke credentials. A live personal token with Finances read may read
+upkeep steps, and only the person can edit them.
+
+At `7c4df6511`, 26 focused checks passed on PostgreSQL 17 and in local unit tests. The actual
+[0241 migration](../../../packages/database/migrations/0241_account_entitlements.sql) replaced
+the earlier private rehearsal. Fresh startup, a populated 0240 upgrade and replay preserved the
+ledger, Finance facts, native push charges, a live session and both pending invitation types.
+The original owner kept all four grants despite a Finances-only preference. Manual and waitlist
+redemption bound the stored grants. Only the waitlist link required a phone challenge. With a
+stub provider enabled, enrollment created no texting consent. Invalid grants left login and
+verification state unchanged. After downgrade, the old session and bearer lost access to
+Calendar and Finance person facts.
+
+At `d536128fb`, the focused web Settings test covered complete grant summaries for hosts,
+active tokens and expired tokens. In a 320 px Chromium fixture with the Vite stylesheet, the
+two-line limit hid the final permission in all three rows. After wrapping, each final permission
+and revoke control fit. This check covered the component only.
+
+The review follow-up passed 34 focused checks. PostgreSQL returned each personal token or
+OAuth inventory with its account grants in one statement per audience. Malformed invitations
+disclosed no waitlist details and triggered no new verification or confirmation in the HTTP
+tests. Redemption checked the locked invitation again.
+
+Keep restricted invitations, direct grant expansion and live downgrades of connected accounts
+disabled. First review grant provisioning and let owners identify their own connections and
+confirm a safe disconnect. I1 must recheck
+[account grants and revision](../../../apps/api/src/account-entitlements.ts) at dispatch.
+Browser, device, background delivery, MCP and export acceptance remain open.
 
 - [ ] Bind the invite’s workspace grants atomically at redemption. Intersect sessions and agent scopes with current entitlements on each request and dispatch. Test both invitation paths, visibility edits and stale credentials. A Finances-only user can edit personal upkeep but gets no Calendar data through API, links, search, Today, notifications, MCP or export.
 - [ ] Classify benchmark features for first release or follow-up. Test [the release bar](../../product/master-plan.md#first-complete-release) on identified iPhone, Mac and web builds. Time first useful action without agent setup, then measure saved time, decision errors and unaided completion on the same data. Require full I6–I8 coverage before sign-off.
@@ -127,6 +165,11 @@ write on real candidate builds. Production web and signed Mac remain on Vite.
 - [ ] Reconcile a provisional credit, reversal or final refund through F9. Surface a later charge after a confirmed stop once. Let the person reopen or dismiss the match. Test a renamed merchant, two subscriptions at one merchant and a broken handoff.
 
 ## F12 · Finances upkeep
+
+Delivery in progress: PR #651 — Finance commitments and protection floor now has revision-checked
+owner/agent boundaries, withheld unsupported estimates and replay-safe questions under focused
+verification. Full acceptance below remains open; evidence is tracked in
+[the upkeep checklist](../finance-upkeep-missing-facts.md).
 
 [Operating rules](../../product/workspace-stewardship.md#finances-upkeep) · Apply F1–F3 and F9–F11 with both settings of [Finance review bypass](../../design/pages/finances.md#accepted-direction-approvals-and-finance-activity).
 

@@ -98,6 +98,7 @@ try {
     ...(renderer !== "vite" ? { QA_FIXTURE_CLOCK: "true" } : {}),
     PORT: apiPort,
     REGISTRATION_MODE: "open",
+    OWNER_EMAILS: "qa+onboarding-ready@nohmi.test",
   });
   await waitFor(`${apiUrl}/health/ready`);
   const fixtureDatabase = createDatabaseClient(postgres.getConnectionUri());

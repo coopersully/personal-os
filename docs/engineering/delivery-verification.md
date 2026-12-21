@@ -160,8 +160,8 @@ future genuine PR events and never cancels an existing full run.
 A full-scope configuration is not successful execution. Collect every distinct successful job,
 matrix member and exact candidate identity required above, then check the normal metadata gate.
 Browser jobs allow 50 minutes including dependency downloads and artifact retention, with browser execution separately
-bounded to 30 minutes. The metadata observer waits up to 55 minutes inside a 60-minute job so
-source-job setup and aggregation can finish before its deadline. Individual test timeouts and
+bounded to 30 minutes. Metadata uses [one bounded source observation](#ci-metadata-isolation)
+and releases its runner while source jobs are pending. Individual test timeouts and
 assertions remain unchanged. Synthetic duplicate-confirmation review retains its two explicitly
 named dialog PNGs and a numeric layout/scroll/viewport receipt as attempt/project/shard-bound
 artifacts for seven days, including on successful runs, so acceptance can inspect counts,
@@ -328,9 +328,33 @@ older failure from the other.
 - The last job of the source run. It takes the aggregate's result from the same run and attempt,
   then checks that the live PR is still the candidate the event named and validates the live Work
   map. No runner waits for the run to finish, and no later lookup is needed to bind the result.
-- `pr-metadata.yml`, on a description edit or when a draft is marked ready. It observes the latest
-  source run through the API as before, so editing a description never reruns or cancels source
-  tests. If that run is still in progress it polls until the run ends.
+- `pr-metadata.yml`, on an edit or when a draft is marked ready. It reads the latest source run
+  once through the shared observer. An edit never reruns or cancels source tests. Missing,
+  pending or settling results fail promptly so a waiting job cannot occupy a runner needed by
+  source CI. A failed or canceled source run still blocks the merge.
+
+Both workflows use the original pull request event on retry. On `ready_for_review` only, the
+source receipt includes `readyAt`, the event payload’s `pull_request.updated_at`. Ready metadata
+requires that exact marker as well as the existing receipt, selected jobs, PR, integration and
+live Work map checks. New draft receipts carry a draft marker even on a full run.
+A ready PR cannot reuse that draft receipt through a quick edit that supersedes ready
+metadata. Both live PR reads must match the metadata event’s draft state. Ordinary edits
+can still use existing version 1 receipts and new non-draft receipts. Live PR update time
+can change after an edit and is never used to identify a ready event.
+
+A second ready transition can reuse the same commit. Before accepting an edit on a
+non-draft PR, one GitHub GraphQL read checks the last three draft and ready transitions
+against the same repository, PR, head and base. A ready receipt must identify the latest
+transition unambiguously. A source run without that marker may qualify after a transition
+only when the original run was created strictly later. Retrying an older run does not
+advance its creation time. Missing or inconsistent history blocks the check. The observer
+then rechecks the source attempt and the live PR and Work map.
+
+The metadata job has a five-minute timeout including setup. GitHub API and artifact reads use
+the workflow’s read-only token over HTTPS. One two-minute observer budget covers bounded retries
+and one recollection if the PR or run changes. Each command has at most 15 seconds. The gate
+does not sleep, dispatch work, change repository settings or write to the PR. Provider errors
+and incomplete evidence fail the check. Use the Actions log for the redacted reason.
 
 The gate job uses `always()` and makes every decision inside its script. Branch protection treats
 a skipped required job as passing, so the job must fail, never skip, when the run was canceled,
@@ -338,9 +362,12 @@ failed, or took the draft fast lane. It has no step conditions and no write perm
 
 Recovery depends on which result failed:
 
-- The metadata run failed for a reason that later cleared on the same commit, such as a source run
-  that was still failing when the description was edited. Rerun it with
-  `gh run rerun <metadata-run-id> --failed`. Marking a draft ready reruns it automatically.
+- Ready starts both workflows. A metadata check that runs first will normally fail while
+  source is pending. After the exact latest source run succeeds, the delivery owner verifies
+  unchanged head and base, a valid live Work map and no newer metadata attempt. Retry only the
+  latest applicable failed metadata run once with `gh run rerun <metadata-run-id> --failed`
+  and verify both protected results. This also covers edits during a source run. If it still
+  fails, inspect the failure before taking further action. Never edit the body to trigger CI.
 - The source run's own gate failed because the Work map was invalid when the run finished. That
   run is a failed source run: a description edit alone cannot clear it. Fix the description, then
   rerun the whole source workflow or push. The classification job warns about an invalid Work map

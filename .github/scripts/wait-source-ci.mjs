@@ -7,6 +7,7 @@ import {
   SourceSettling,
   stableObservation,
 } from "./source-observation.mjs";
+import { readyEventTime } from "./source-receipt.mjs";
 
 const shaPattern = /^[0-9a-f]{40}$/u;
 
@@ -52,9 +53,6 @@ export function deferredDraft(env, classify = classifyGitChanges) {
   return sourceLane(classify(env.PR_BASE_SHA, env.PR_HEAD_SHA), { draft: true }) === "fast";
 }
 
-export const settleBudget = 120000;
-export const readySettle = 30000;
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export const draftRemedy =
   "Draft candidates run the fast lane only. Mark the pull request ready for review, or add the ci:full label and push, to obtain source verification.";
 
@@ -110,46 +108,40 @@ async function main() {
       }
     }
   }
-  // Collector snapshots use this same observer, without publishing a check or changing polling.
+  // Collector snapshots use the same observer without publishing a check.
   if (process.argv.includes("--collect")) {
     process.stdout.write(
       `${JSON.stringify(stableObservation(new SourceClient(repository, number), expected))}\n`,
     );
     return;
   }
-  const draft = deferredDraft(process.env);
-  // Marking a draft ready starts a full source run from the same event. Give it time
-  // to register so the draft's fast-lane run is not mistaken for the latest one.
-  if (process.env.PR_EVENT_ACTION === "ready_for_review") await pause(readySettle);
-  const started = Date.now();
-  let settling;
-  const deadline = started + 55 * 60 * 1000;
-  while (Date.now() < deadline) {
-    let observation;
-    try {
-      observation = stableObservation(
-        new SourceClient(repository, number, Math.min(120000, deadline - Date.now())),
-        expected,
-      );
-    } catch (error) {
-      // A dispatched gate reads the run seconds after it completes. Give the job
-      // inventory a bounded time to agree before treating the gap as a failure.
-      // The window opens at the first disagreement, not when polling began.
-      settling ??= Date.now();
-      if (!(error instanceof SourceSettling) || Date.now() - settling >= settleBudget) {
-        if (draft) console.error(draftRemedy);
-        throw error;
-      }
-    }
-    if (observation?.state === "success") return;
-    if (draft) throw new Error(draftRemedy);
-    // A dispatched gate starts seconds before its source run is marked complete.
-    const interval = Date.now() - started < 120000 ? 10000 : 30000;
-    await new Promise((resolve) =>
-      setTimeout(resolve, Math.min(interval, Math.max(0, deadline - Date.now()))),
-    );
+  verifyMetadata(process.env, new SourceClient(repository, number));
+}
+
+const retryMetadata =
+  "Source verification is pending. After CI succeeds for this exact head and base, rerun only the latest failed PR metadata workflow once.";
+
+export function verifyMetadata(env, client) {
+  const { expected } = candidateIdentity(env);
+  if (!expected.baseRef || !["edited", "ready_for_review"].includes(env.PR_EVENT_ACTION))
+    throw new Error("Missing metadata event identity");
+  if (
+    !["true", "false"].includes(env.PR_DRAFT) ||
+    (env.PR_EVENT_ACTION === "ready_for_review" && env.PR_DRAFT === "true")
+  )
+    throw new Error("Invalid metadata draft state");
+  expected.draft = env.PR_DRAFT === "true";
+  if (deferredDraft(env)) throw new Error(draftRemedy);
+  if (env.PR_EVENT_ACTION === "ready_for_review")
+    expected.readyAt = readyEventTime(env.PR_EVENT_UPDATED_AT);
+  try {
+    // One bounded observation, including its internal retry if the PR or source changed.
+    // Do not hold a runner waiting for another job to start or finish.
+    if (stableObservation(client, expected).state !== "success") throw new Error(retryMetadata);
+  } catch (error) {
+    if (error instanceof SourceSettling) throw new Error(retryMetadata);
+    throw error;
   }
-  throw new Error("Source CI did not finish within the metadata gate deadline");
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

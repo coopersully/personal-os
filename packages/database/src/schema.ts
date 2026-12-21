@@ -1085,6 +1085,72 @@ export const motives = pgTable(
   (table) => [index("motives_user_active_idx").on(table.userId, table.isActive)],
 );
 
+/** Owner-scoped Tasks tracker definitions. Kind, unit and privacy are authoritative for observations. */
+export const trackerDefinitions = pgTable(
+  "tracker_definitions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    kind: text("kind")
+      .$type<"yes_no" | "count" | "duration" | "rating" | "quantity" | "text">()
+      .notNull(),
+    unit: text("unit"),
+    sensitive: boolean("sensitive").notNull().default(false),
+    /** Retained until historical privacy migration completes; never cleared by an edit. */
+    historicalSensitive: boolean("historical_sensitive").notNull().default(false),
+    revision: integer("revision").notNull().default(1),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    index("tracker_definitions_user_idx").on(table.userId, table.archivedAt),
+    unique("tracker_definitions_user_id_unique").on(table.userId, table.id),
+    check(
+      "tracker_definitions_kind_check",
+      sql`${table.kind} in ('yes_no','count','duration','rating','quantity','text')`,
+    ),
+    check(
+      "tracker_definitions_unit_check",
+      sql`case when ${table.kind} in ('quantity','duration') then nullif(btrim(${table.unit}), '') is not null when ${table.kind} in ('yes_no','text') then ${table.unit} is null else true end`,
+    ),
+    check("tracker_definitions_name_check", sql`length(btrim(${table.name})) between 1 and 200`),
+    check("tracker_definitions_revision_check", sql`${table.revision} >= 1`),
+  ],
+);
+
+/**
+ * One revisioned observation per owner and stable adapter ID. The record payload is the
+ * observation adapter's state; erased rows retain source identities only to suppress reimport.
+ */
+export const observationRecords = pgTable(
+  "observation_records",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    id: text("id").notNull(),
+    trackerId: uuid("tracker_id").notNull(),
+    revision: integer("revision").notNull(),
+    erased: boolean("erased").notNull().default(false),
+    record: jsonb("record").$type<Record<string, unknown>>().notNull(),
+    ...timestamps,
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.id] }),
+    // Same-owner tracker binding: an observation can never reference another person's tracker.
+    foreignKey({
+      name: "observation_records_owner_tracker_fk",
+      columns: [table.userId, table.trackerId],
+      foreignColumns: [trackerDefinitions.userId, trackerDefinitions.id],
+    }).onDelete("cascade"),
+    index("observation_records_user_tracker_idx").on(table.userId, table.trackerId),
+    check("observation_records_revision_check", sql`${table.revision} >= 1`),
+  ],
+);
+
 export const oauthStates = pgTable(
   "oauth_states",
   {

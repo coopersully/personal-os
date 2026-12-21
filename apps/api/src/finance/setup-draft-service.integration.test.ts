@@ -1018,6 +1018,123 @@ describe.sequential("Finance setup draft", () => {
       .where(eq(financeRecurringObligations.id, added.bill.id));
     await expect(add()).rejects.toThrow(/paused/i);
   });
+  it.each([
+    "identified",
+    "lost",
+    "stale cancelled terms",
+    "ambiguous",
+    "paused",
+    "distinct amount",
+    "distinct date",
+  ])("preserves retained setup bill identities for %s charges", async (scenario) => {
+    const f = await fixture();
+    const db = database.db;
+    const merchant = required(
+      (
+        await db
+          .insert(financeMerchants)
+          .values({ userId: f.owner.id, displayName: "Gym Club", normalizedName: "gym club" })
+          .returning()
+      )[0],
+    );
+    const base = {
+      userId: f.owner.id,
+      accountId: f.checking.id,
+      merchantId: merchant.id,
+      displayName: "Gym Club",
+      kind: "subscription" as const,
+      cadence: "monthly" as const,
+      expectedAmount: 5000,
+      amountTolerance: 400,
+      lastObservedDate: "2026-10-20",
+      nextExpectedDate: "2026-11-20",
+      confidence: 9000,
+      source: "inferred" as const,
+      sourceCurrencyCode: "USD",
+    };
+    const canonical = required(
+      (
+        await db
+          .insert(financeRecurringObligations)
+          .values({
+            ...base,
+            merchant: "gym club",
+            status: "cancelled",
+            ...(scenario === "stale cancelled terms"
+              ? { expectedAmount: 3000, cadence: "yearly", lastObservedDate: "2025-01-05" }
+              : {}),
+          })
+          .returning()
+      )[0],
+    );
+    const alias = required(
+      (
+        await db
+          .insert(financeRecurringObligations)
+          .values({
+            ...base,
+            merchant: "gym club membership",
+            status: scenario === "paused" ? "paused" : "active",
+          })
+          .returning()
+      )[0],
+    );
+    if (scenario === "ambiguous")
+      await db
+        .insert(financeRecurringObligations)
+        .values({ ...base, merchant: "gym club alternate", status: "active" });
+    const charge = required(
+      (
+        await db
+          .insert(financeTransactions)
+          .values({
+            userId: f.owner.id,
+            accountId: f.checking.id,
+            merchant: "Gym Club",
+            merchantId: scenario === "identified" ? merchant.id : null,
+            amount: scenario === "distinct amount" ? 9000 : 5000,
+            currencyCode: "USD",
+            direction: "expense",
+            pending: false,
+            transactionDate: scenario === "distinct date" ? "2026-11-05" : "2026-11-20",
+          })
+          .returning()
+      )[0],
+    );
+    const add = () =>
+      f.service.addFinanceSetupBill(
+        { idempotencyKey: crypto.randomUUID(), transactionId: charge.id, cadence: "monthly" },
+        f.context,
+      );
+    if (scenario.startsWith("distinct")) {
+      const result = await add();
+      expect(result.bill.id).not.toBe(alias.id);
+      expect(result.bill.id).not.toBe(canonical.id);
+    } else {
+      await expect(add()).rejects.toMatchObject({ code: "conflict" });
+      const [unchanged] = await db
+        .select()
+        .from(financeRecurringObligations)
+        .where(eq(financeRecurringObligations.id, canonical.id));
+      expect(unchanged).toMatchObject({
+        status: "cancelled",
+        revision: canonical.revision,
+        anchorTransactionId: null,
+      });
+    }
+    const [retained] = await db
+      .select()
+      .from(financeRecurringObligations)
+      .where(eq(financeRecurringObligations.id, alias.id));
+    expect(retained).toMatchObject({
+      status: alias.status,
+      revision: alias.revision,
+      merchant: "gym club membership",
+      source: "inferred",
+      anchorTransactionId: null,
+    });
+  });
+
   it("adds a missed bill from a charge, links earlier charges and refuses duplicates", async () => {
     const f = await fixture();
     const db = database.db;

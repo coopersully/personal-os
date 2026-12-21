@@ -19,10 +19,12 @@ import { conversations, pickedSnooze, pickerDay, snoozeChoices, snoozeTime } fro
  */
 export function SnoozeSheet({
   count,
+  replyLater,
   choose,
   close,
 }: {
   count: number;
+  replyLater?: boolean;
   choose: (until: Date) => void;
   close: () => void;
 }) {
@@ -43,7 +45,9 @@ export function SnoozeSheet({
       <SettingsAccentProvider workspace="mail">
         <SafeAreaView style={{ flex: 1, backgroundColor: t.canvas }}>
           <SheetHeader
-            title={count === 1 ? "Snooze" : `Snooze ${conversations(count)}`}
+            title={
+              replyLater ? "Reply later" : count === 1 ? "Snooze" : `Snooze ${conversations(count)}`
+            }
             label="Cancel"
             onClose={close}
           />
@@ -56,7 +60,9 @@ export function SnoozeSheet({
                     title={choice.label}
                     value={snoozeTime(choice.until, shown, timeZone)}
                     leading={<Icon name="clock" color={accent} />}
-                    accessibilityHint="Snoozes until then."
+                    accessibilityHint={
+                      replyLater ? "Reminds you to reply then." : "Snoozes until then."
+                    }
                     onPress={() =>
                       // A sheet left open must not send the time it opened with.
                       pick(
@@ -86,7 +92,7 @@ export function SnoozeSheet({
             </Section>
             <Actions>
               <Action
-                label="Snooze until this time"
+                label={replyLater ? "Remind me at this time" : "Snooze until this time"}
                 onPress={() => pick(pickedSnooze(day, time, new Date(), timeZone))}
               />
             </Actions>

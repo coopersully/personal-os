@@ -4,6 +4,7 @@ import {
   getDefaultWorkspacePreferences,
   type MailThreadSummary,
   mailThreadSummarySchema,
+  parseMailSearch,
 } from "@personal-os/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
@@ -54,6 +55,7 @@ export function useMail() {
   const { session, state } = useAuth();
   return {
     api: session.api(),
+    epoch: session.epoch?.() ?? 0,
     owner: state.user?.id,
     timeZone: planningZone(state.user?.planningTimezone),
   };
@@ -83,14 +85,26 @@ export function useMailThreads(
   /** Plain inbox rules: `sorted` for the main inbox, `filed` for what they filed. */
   rules?: "sorted" | "filed",
 ) {
-  const { api, owner } = useMail();
+  const { api, owner, epoch } = useMail();
   const typed = search.trim();
-  const [query, setQuery] = useState(typed);
-  useEffect(() => {
-    const timer = setTimeout(() => setQuery(typed), 250);
-    return () => clearTimeout(timer);
-  }, [typed]);
   const target = scopeTarget(scope);
+  const context = JSON.stringify([
+    owner,
+    epoch,
+    target,
+    accountIds,
+    parseMailSearch(typed).account,
+    listId,
+    rules,
+    enabled,
+  ]);
+  const [settled, setQuery] = useState({ typed, context });
+  // Never send an old term during a session or inbox switch, or after clearing a search.
+  const query = typed && settled.context === context ? settled.typed : typed;
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery({ typed, context }), 250);
+    return () => clearTimeout(timer);
+  }, [typed, context]);
   const threads = useInfiniteQuery({
     queryKey: [
       "mail",
@@ -99,12 +113,13 @@ export function useMailThreads(
       target,
       query,
       ...(accountIds.length || !enabled ? [accountIds] : []),
+      ...(query ? [{ epoch }] : []),
       ...(listId ? [{ listId }] : []),
       ...(rules ? [{ rules }] : []),
       ...(scope.kind === "scheduled" ? [{ mailboxes: scope.mailboxIds }] : []),
       ...(scope.kind === "mailbox" && scope.filter ? [{ filter: scope.filter }] : []),
     ],
-    meta,
+    meta: query ? messageMeta : meta,
     enabled: !!owner && enabled,
     initialPageParam: undefined as ReturnType<typeof nextMailPage>,
     queryFn: async ({ pageParam }) => {
@@ -112,7 +127,7 @@ export function useMailThreads(
         limit: MAIL_PAGE_SIZE,
         ...(listId ? { listId } : {}),
         ...(rules ? { rules } : {}),
-        ...(query ? { query } : {}),
+        ...(query ? { query, ...(accountIds.length ? { accountIds } : {}) } : {}),
         ...pageParam,
       };
       if (scope.kind === "scheduled") {

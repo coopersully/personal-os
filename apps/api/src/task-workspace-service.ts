@@ -2,6 +2,8 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { type Database, reminders, taskLists, taskProjects, users } from "@personal-os/database";
 import {
   idSchema,
+  localDateAt,
+  localDateToIso,
   localDayRange,
   type TaskWorkspacePage,
   type TaskWorkspaceQuery,
@@ -31,16 +33,18 @@ import {
   memberProjectIds,
   sharedProjectOwner,
   visibleTaskSchedule,
+  visibleTaskWorkDay,
 } from "./task-sharing-access.js";
 
-// Earlier signed cursors ranked rows using reservations hidden from this viewer.
-const cursorVersion = 3;
+// v3 stopped ranking rows by reservations hidden from this viewer. v4 adds the work-day tier
+// to Today's default order, so earlier cursors would resume at the wrong rank.
+const cursorVersion = 4;
 const cursorSchema = z.object({
   version: z.literal(cursorVersion),
   fingerprint: z.string().length(64),
   asOf: z.iso.datetime(),
   group: z.string(),
-  rank: z.number().int().min(0).max(2),
+  rank: z.number().int().min(0).max(3),
   missing: z.number().int().min(0).max(1),
   value: z.string(),
   id: idSchema,
@@ -106,6 +110,12 @@ export function createTaskWorkspaceService({
             );
           const day = localDayRange(new Date(asOf), user.timezone);
           const scheduled = visibleTaskSchedule(userId);
+          // A work day surfaces the Task on Today from that local day on, without becoming a
+          // deadline. It starts the day in the planner's zone wherever an instant is needed.
+          const workDay = visibleTaskWorkDay(userId);
+          const today = localDateToIso(localDateAt(new Date(asOf), user.timezone));
+          const workDayStart = sql<Date | null>`(${workDay}::timestamp AT TIME ZONE ${user.timezone})`;
+          const workingToday = sql<boolean>`(${workDay} <= ${today}::date)`;
           const lifecycle = sql<string>`CASE WHEN ${reminders.kind} = 'task' THEN ${reminders.taskLifecycle} WHEN ${reminders.completedAt} IS NULL THEN 'open' ELSE 'completed' END`;
           const unavailable = sql<boolean>`(${reminders.kind} = 'task' AND (
           ${taskLists.id} IS NULL OR ${taskLists.availability} <> 'active' OR ${taskLists.deletedAt} IS NOT NULL
@@ -154,16 +164,19 @@ export function createTaskWorkspaceService({
           let relevantAt: SQL<Date | null> = sql`LEAST(${reminders.dueAt}, ${scheduled})`;
           if (query.view === "today") {
             conditions.push(
-              sql`(${reminders.dueAt} < ${day.to}::timestamptz OR (${scheduled} >= ${day.from}::timestamptz AND ${scheduled} < ${day.to}::timestamptz))`,
+              sql`(${reminders.dueAt} < ${day.to}::timestamptz OR (${scheduled} >= ${day.from}::timestamptz AND ${scheduled} < ${day.to}::timestamptz) OR ${workingToday})`,
             );
             relevantAt = sql`CASE WHEN ${reminders.dueAt} < ${day.from}::timestamptz THEN ${reminders.dueAt}
-            WHEN ${scheduled} >= ${day.from}::timestamptz AND ${scheduled} < ${day.to}::timestamptz THEN ${scheduled} ELSE ${reminders.dueAt} END`;
+            WHEN ${scheduled} >= ${day.from}::timestamptz AND ${scheduled} < ${day.to}::timestamptz THEN ${scheduled}
+            WHEN ${reminders.dueAt} < ${day.to}::timestamptz THEN ${reminders.dueAt}
+            WHEN ${workingToday} THEN ${day.from}::timestamptz ELSE ${reminders.dueAt} END`;
           } else if (query.view === "upcoming") {
             conditions.push(
-              sql`(${reminders.dueAt} >= ${day.to}::timestamptz OR ${scheduled} >= ${day.to}::timestamptz)`,
+              sql`(${reminders.dueAt} >= ${day.to}::timestamptz OR ${scheduled} >= ${day.to}::timestamptz OR ${workDay} > ${today}::date)`,
             );
             relevantAt = sql`LEAST(CASE WHEN ${reminders.dueAt} >= ${day.to}::timestamptz THEN ${reminders.dueAt} END,
-            CASE WHEN ${scheduled} >= ${day.to}::timestamptz THEN ${scheduled} END)`;
+            CASE WHEN ${scheduled} >= ${day.to}::timestamptz THEN ${scheduled} END,
+            CASE WHEN ${workDay} > ${today}::date THEN ${workDayStart} END)`;
           } else if (query.view === "trash") relevantAt = sql`${reminders.deletedAt}`;
           else if (query.view === "history")
             relevantAt = sql`COALESCE(${reminders.completedAt}, ${reminders.taskCancelledAt},
@@ -205,7 +218,7 @@ export function createTaskWorkspaceService({
           }) COLLATE "C"`;
           const dateKey = (date: SQL<Date | null>) =>
             sql<string | null>`to_char(${date} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US')`;
-          // Today defaults to overdue deadlines, reserved work, then due-only work.
+          // Today defaults to overdue deadlines, reserved work, chosen work days, then due-only work.
           // Explicit sorts retain their requested order within the selected display groups.
           const rank =
             query.sort === "auto"
@@ -214,7 +227,8 @@ export function createTaskWorkspaceService({
               : query.view === "today" && query.sort === "default"
                 ? sql<number>`CASE WHEN ${reminders.dueAt} < ${day.from}::timestamptz THEN 0
                 WHEN ${scheduled} >= ${day.from}::timestamptz AND ${scheduled} < ${day.to}::timestamptz THEN 1
-                ELSE 2 END`
+                WHEN ${workingToday} THEN 2
+                ELSE 3 END`
                 : sql<number>`CAST(0 AS integer)`;
           const value =
             query.sort === "auto"

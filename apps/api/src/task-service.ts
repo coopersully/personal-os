@@ -220,6 +220,8 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           timezone: input.timezone,
           title: input.title,
           why: input.why,
+          // Absent unless set, so retries from clients that predate work days keep their key.
+          ...(input.workDay ? { workDay: input.workDay } : {}),
         }),
       )
       .digest("hex");
@@ -723,7 +725,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           );
           if (existingReplay) return existingReplay;
           // A matching retry of a legacy scheduled create only reads the current Task.
-          if (sharedOwner && input.scheduledAt) {
+          if (sharedOwner && (input.scheduledAt || input.workDay)) {
             throw new AppError(
               "forbidden",
               "Only the person this Task is assigned to can plan it.",
@@ -824,6 +826,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
                   taskProjectId: project?.id ?? null,
                   taskRevision: 1,
                   taskWhy: input.why,
+                  taskWorkDay: input.workDay ?? null,
                   timezone: input.timezone,
                   title: input.title,
                   createdByUserId: context.principal.userId,
@@ -1492,9 +1495,11 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       requireAgentRevision(context, input.expectedRevision);
       const observed = await findTask(context.principal.userId, id, false);
       assertExpectedRevision(observed, input.expectedRevision);
-      // Reserved time is the assignee's own plan: in a shared Project only they set it.
+      // Reserved time and the work day are the assignee's own plan: in a shared Project only
+      // they set them.
       if (
         (input.scheduledAt !== undefined ||
+          input.workDay !== undefined ||
           (input.timezone !== undefined && !observed.dueAt && !input.dueAt)) &&
         observed.taskProjectId !== null &&
         (observed.assigneeUserId ?? observed.userId) !== context.principal.userId &&
@@ -1544,6 +1549,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
                 ...(timezone === undefined ? {} : { timezone }),
                 ...(input.title === undefined ? {} : { title: input.title }),
                 ...(input.why === undefined ? {} : { taskWhy: input.why }),
+                ...(input.workDay === undefined ? {} : { taskWorkDay: input.workDay }),
                 ...(timingChanged
                   ? {
                       status: projectedLegacyStatus(

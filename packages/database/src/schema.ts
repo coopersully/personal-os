@@ -2592,6 +2592,8 @@ export const reminders = pgTable(
     taskListId: uuid("task_list_id"),
     taskProjectId: uuid("task_project_id"),
     taskWhy: text("task_why"),
+    /** The planner's chosen work day (YYYY-MM-DD). Never a deadline, alert or reservation. */
+    taskWorkDay: date("task_work_day", { mode: "string" }),
     taskLifecycle: text("task_lifecycle").$type<TaskLifecycle>(),
     taskRevision: integer("task_revision"),
     taskCancelledAt: timestamp("task_cancelled_at", { withTimezone: true }),

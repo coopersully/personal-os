@@ -313,6 +313,17 @@ describe.sequential("friends and shared Projects", () => {
     await expect(tasks.update(movers.id, { scheduledAt: null }, as("avery"))).rejects.toMatchObject(
       { code: "forbidden" },
     );
+    // The work day is the planner's own too: only Sam sets it, and only Sam sees it.
+    await expect(
+      tasks.update(movers.id, { workDay: "2026-12-11" }, as("avery")),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    const workDay = await tasks.update(movers.id, { workDay: "2026-12-11" }, as("sam"));
+    expect(workDay).toMatchObject({ workDay: "2026-12-11", dueAt: dueToday });
+    expect(await tasks.get(movers.id, ids.sam)).toMatchObject({ workDay: "2026-12-11" });
+    const averyView = (await listWorkspace("avery", { projectId })).items.find(
+      (item) => item.record.id === movers.id,
+    );
+    expect(averyView?.record).toMatchObject({ workDay: null, scheduledAt: null });
 
     const samToday = await listTasks("sam", { view: "today" });
     expect(samToday.items.map((task) => task.title)).toEqual(["Book the movers"]);
@@ -346,11 +357,20 @@ describe.sequential("friends and shared Projects", () => {
     expect(await cards("avery")).toContain(movers.id);
     expect(await alerts("sam")).not.toContain(movers.id);
     await expect(tasks.get(movers.id, ids.sam, true)).rejects.toMatchObject({ code: "not_found" });
-    expect(reassigned).toMatchObject({ assigneeUserId: ids.avery, scheduledAt: null });
+    expect(reassigned).toMatchObject({
+      assigneeUserId: ids.avery,
+      scheduledAt: null,
+      workDay: null,
+    });
     expect(
       (await sharing.assignTask(movers.id, { assigneeUserId: ids.avery }, as("sam"))).revision,
     ).toBe(reassigned.revision);
-    await sharing.assignTask(movers.id, { assigneeUserId: ids.sam }, as("avery"));
+    const returned = await sharing.assignTask(movers.id, { assigneeUserId: ids.sam }, as("avery"));
+    // Handing the Task away cleared Sam's earlier work day rather than hiding it.
+    expect(await tasks.get(returned.id, ids.sam)).toMatchObject({
+      workDay: null,
+      scheduledAt: null,
+    });
   });
 
   it("refuses social actions to agents but lets them assign", async () => {

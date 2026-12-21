@@ -9,11 +9,15 @@ export function SwipeConversation({ actions, selecting, children, swipe }: Swipe
   const t = useTheme();
   const offset = useRef(new Animated.Value(0)).current;
   const [direction, setDirection] = useState(0);
-  const actionFor = (dx: number) =>
-    actions.find(
-      (a) =>
-        a.id === (dx > 0 ? (swipe?.right ?? "unread") : (swipe?.left ?? "archive")) && !a.disabled,
-    );
+  const actionFor = (dx: number) => {
+    const configured = dx > 0 ? (swipe?.right ?? "unread") : (swipe?.left ?? "archive");
+    // Reply later is the same local hold. Respect the person's configured swipe side.
+    const id =
+      configured === "snooze" && actions.some((a) => a.id === "replyLater")
+        ? "replyLater"
+        : configured;
+    return actions.find((a) => a.id === id && !a.disabled);
+  };
   function reset() {
     Animated.spring(offset, { toValue: 0, useNativeDriver: false, overshootClamping: true }).start(
       ({ finished }) => {

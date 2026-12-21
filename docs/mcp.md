@@ -399,6 +399,40 @@ matching behavior changes, and connector sync executes only enabled `approved_ru
 MCP annotations remain untrusted UX hints. The API and durable execution coordinator remain authoritative;
 Mail-to-Calendar intake does not use experimental MCP task execution.
 
+### Saved Mail searches
+
+`get_saved_mail_views` requires `mail:read`. It returns the shared revision and every visible
+view, up to the storage limit of 12. `change_mail_view` requires both `mail:read` and `mail:write`.
+A saved view is a local query record. It changes no workspace preferences, grants, provider rules
+or messages. The existing direct Mail write policy applies with review bypass on or off.
+A read-only host cannot discover the change tool.
+
+Both operations use `/v1/mail/managed/views`. The typed client reads with GET and sends changes
+as a strict JSON body with PATCH. The server takes the owner from the principal and marks both
+responses `no-store`. Missing grants return 403, invalid changes return 400, removal of a missing
+or hidden view returns 404 and a stale revision returns 409.
+
+Get connected inbox IDs from `get_mail_setup_context`. For example, starting with revision 0,
+create a search, narrow it using the same view ID, then remove it. Substitute the actual inbox
+ID, a fresh view UUID and the revision returned by each preceding call.
+
+```json
+[
+  {"name":"get_saved_mail_views","arguments":{}},
+  {"name":"change_mail_view","arguments":{"expectedRevision":0,"view":{"id":"11111111-1111-4111-8111-111111111111","name":"Receipts","accountIds":["22222222-2222-4222-8222-222222222222"],"query":"intent:receipt"}}},
+  {"name":"change_mail_view","arguments":{"expectedRevision":1,"view":{"id":"11111111-1111-4111-8111-111111111111","name":"Receipts with files","accountIds":["22222222-2222-4222-8222-222222222222"],"query":"intent:receipt has:attachment"}}},
+  {"name":"change_mail_view","arguments":{"expectedRevision":2,"removeId":"11111111-1111-4111-8111-111111111111"}}
+]
+```
+
+Both responses omit an entire view if any inbox was removed, disabled or requires Mail
+reconnection. The signed-in owner can still remove it in the app. While any view is hidden, the
+agent can edit existing visible searches without renaming them or remove a visible view. Creating
+or renaming a view waits for the owner to reconnect or remove unavailable views so attempted names
+cannot reveal hidden searches. After a conflict or an uncertain response, read again and
+compare the current view before retrying. The API records the actor, view ID, operation, request,
+policy and revision change. Search text, inbox IDs and names stay out of the event.
+
 ### Shared Finance workspace
 
 Finance tools are an adapter over the same Finance API used by the seven portal destinations:

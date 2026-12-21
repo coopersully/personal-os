@@ -37,15 +37,20 @@ vi.mock("../features/decisions/finance-decisions", () => ({
     workspace,
     list,
     preferredMailThread,
+    requestedMailReply,
     requestedMailRule,
   }: {
     workspace?: string;
     list?: boolean;
     preferredMailThread?: string;
+    requestedMailReply?: { thread: string; revision?: string };
     requestedMailRule?: string;
   }) => (
     <p>
       {workspace ?? "all"} {list ? "list" : "stack"}
+      {requestedMailReply
+        ? ` exact ${requestedMailReply.thread}@${requestedMailReply.revision ?? "latest"}`
+        : ""}
       {preferredMailThread ? ` thread ${preferredMailThread}` : ""}
       {requestedMailRule ? ` rule ${requestedMailRule}` : ""}
     </p>
@@ -180,14 +185,39 @@ it.each([
   expect(screen.getByText(/^review \w+ attention:a none$/)).toBeVisible();
 });
 
-it("reads repeated Mail parameters as absent instead of failing", () => {
+it("keeps repeated non-target Mail parameters out of review", () => {
   params.current = {
     review: ["mail-rule:a", "mail-rule:b"],
     view: ["questions", "questions"],
-    thread: ["t1", "t2"],
   };
   render(<Mail />);
   expect(screen.getByText("mail stack")).toBeVisible();
   expect(screen.queryByText("mail questions")).toBeNull();
   expect(screen.queryByText(/^review/)).toBeNull();
+});
+
+const thread = "00000000-0000-4000-8000-00000000000a";
+it("targets a specific Mail thread with or without a revision", () => {
+  params.current = { thread };
+  const view = render(<Mail />);
+  expect(screen.getByText(`mail stack exact ${thread}@latest`)).toBeVisible();
+  params.current = { thread, revision: "4" };
+  view.rerender(<Mail />);
+  expect(screen.getByText(`mail stack exact ${thread}@4`)).toBeVisible();
+});
+
+it.each<Record<string, string | string[]>>([
+  { thread: "" },
+  { thread: "malformed" },
+  { thread: [thread, thread] },
+  { revision: "4" },
+  { thread, revision: ["1", "2"] },
+  { thread, revision: "0" },
+  { thread, revision: "01" },
+  { thread, review: "mail-rule:x" },
+])("refuses an ambiguous Mail reply route %j", (value) => {
+  params.current = value;
+  render(<Mail />);
+  expect(screen.getByText("This reply is no longer available.")).toBeVisible();
+  expect(screen.queryByText(/mail stack/)).toBeNull();
 });

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { idSchema, isoDateTimeSchema } from "./common.js";
+import { managedReplyText } from "./mail-reply-text.js";
 
 /**
  * How often nohmi may interrupt the person about Mail. It replaces the earlier
@@ -215,6 +216,20 @@ export type UpdateManagedMailListInput = z.input<typeof updateManagedMailListSch
 export type UpsertManagedMailDecisionInput = z.input<typeof upsertManagedMailDecisionSchema>;
 export type UpdateManagedMailDecisionInput = z.input<typeof updateManagedMailDecisionSchema>;
 export type SendManagedMailDecisionInput = z.input<typeof sendManagedMailDecisionSchema>;
+
+/** A saved personal reply stays open for review. Only the human edit path can
+ * add write_my_own. Its presence never authorizes delivery. */
+export function isPreparedManagedReply(
+  card: Pick<ManagedMailDecision, "state"> & Partial<Pick<ManagedMailDecision, "candidates">>,
+): boolean {
+  const own = card.candidates?.find((candidate) => candidate.id === "write_my_own");
+  return (
+    card.state === "open" &&
+    !!own &&
+    own.segments.every((part) => part.kind === "text" || part.value.trim().length > 0) &&
+    managedReplyText(own).trim().length > 0
+  );
+}
 
 export function managedMailMuteKey(card: Pick<ManagedMailDecision, "category" | "sourceSender">) {
   return JSON.stringify([card.category, card.sourceSender.trim().toLowerCase()]);

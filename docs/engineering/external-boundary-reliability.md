@@ -437,6 +437,19 @@ SMS consent. `NATIVE_PUSH_ENABLED` defaults off. Deployment supplies `APNS_TEAM_
 allows only production APNs and the `app.personal-os.mobile` topic. The Mac Mini Compose allowlist
 forwards these values. The deployment owner provisions secrets separately; never commit them.
 
+**Outbound ceilings and kill switch.** Every push and every SMS passes a hard per-person ceiling
+just before the provider call, whatever produced it (Finance discovery, Mail, agent replies,
+notices). Native push allows `NATIVE_PUSH_HOURLY_LIMIT` (4) per hour and `NATIVE_PUSH_DAILY_LIMIT`
+(12) per rolling day across all devices, excluding the once-a-day morning briefing, counted from the
+per-person `native_push_charges` ledger so logout or re-enrollment never resets it; a delivery
+over the ceiling ends `suppressed` with `push_budget_exhausted` and is never sent later, so a
+backlog held by quiet hours cannot arrive as a burst. SMS, agent texts and nohmi notices together,
+allows `SMS_LIMITS` in `apps/api/src/texting-service.ts`: 5 per minute, 6 per hour, 15 per rolling
+day and 40 segments per day. Setting `NATIVE_PUSH_ENABLED=false` or `TEXTING_ENABLED=false` and
+restarting the API stops each channel outright; disconnecting Texting in Settings or through the
+`disconnect_texting` MCP tool stops SMS for one person without a deploy. Read the Dec 18 incident
+in `docs/issues/notification-flood-guardrails.md` before raising a ceiling.
+
 HTTP/2 over TLS/443 to `api.push.apple.com` (or explicitly selected development sandbox) is bounded
 to ten seconds, one request at a time and 25 delivery claims per pass. ES256 provider JWTs are cached
 for 30 minutes. Notification payloads contain only generic text and opaque event/audience IDs, never

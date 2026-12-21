@@ -257,7 +257,28 @@ describe("qualified Finance position producer", () => {
       quality: "qualified",
       reasons: ["incomplete_evidence"],
     });
-    expect(position.spendable).toMatchObject({ cents: null, quality: "unavailable" });
+    // 10,000 spending cash less two 1,000 reservations, qualified by the guess.
+    expect(position.spendable).toMatchObject({
+      cents: 8_000,
+      quality: "qualified",
+      reasons: ["incomplete_evidence"],
+    });
+  });
+  it("qualifies spendable by nohmi's estimate of a person fact without withholding it", () => {
+    const { position } = buildFinancePosition({
+      ...base,
+      committed: {
+        ...reservation(purchaseId),
+        quality: "qualified",
+        reasons: ["inferred_person_fact"],
+      },
+      protected: reservation(userId),
+    });
+    expect(position.spendable).toMatchObject({
+      cents: 8_000,
+      quality: "qualified",
+      reasons: ["inferred_person_fact"],
+    });
   });
   it("keeps pending exposure separate and qualified", () => {
     const { position } = buildFinancePosition({

@@ -1,4 +1,4 @@
-import type { AccessScope, AssistantSetupPlan } from "@personal-os/domain";
+import type { AccessScope, AssistantSetupPlan, CredentialPermissions } from "@personal-os/domain";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -689,8 +689,8 @@ function AgentAccessSettings({
                         </ItemMedia>
                         <ItemContent>
                           <ItemTitle>{client.name}</ItemTitle>
-                          <ItemDescription>
-                            {client.scopes.map((scope) => scopeLabels[scope]).join(" · ")} ·{" "}
+                          <ItemDescription className="line-clamp-none wrap-anywhere">
+                            {credentialSummary(client)} ·{" "}
                             {client.lastUsedAt ? "Used recently" : "Not used yet"}
                           </ItemDescription>
                         </ItemContent>
@@ -1124,7 +1124,10 @@ function TokenAccess({
         </CardDescription>
         <CardAction>
           {!loading && !unavailable && activeTokens.length > 0 ? (
-            <Badge variant="secondary">{activeTokens.length} active</Badge>
+            <Badge variant="secondary">
+              {activeTokens.length}{" "}
+              {activeTokens.some((token) => token.limitedAccess) ? "unexpired" : "active"}
+            </Badge>
           ) : null}
         </CardAction>
       </CardHeader>
@@ -1253,8 +1256,8 @@ function TokenAccess({
                 </ItemMedia>
                 <ItemContent>
                   <ItemTitle>{token.name}</ItemTitle>
-                  <ItemDescription>
-                    {tokenScopeSummary(token.scopes)}
+                  <ItemDescription className="line-clamp-none wrap-anywhere">
+                    {credentialSummary(token)}
                     {" · "}
                     {token.lastUsedAt ? "Used recently" : "Not used yet"}
                   </ItemDescription>
@@ -1290,11 +1293,11 @@ function TokenAccess({
                   <Item key={token.id} size="xs" variant="secondary">
                     <ItemContent>
                       <ItemTitle>{token.name}</ItemTitle>
-                      <ItemDescription>
+                      <ItemDescription className="line-clamp-none wrap-anywhere">
                         {token.revokedAt
                           ? "Revoked"
                           : token.expiresAt && new Date(token.expiresAt).getTime() <= currentTime
-                            ? `Expired · ${tokenScopeSummary(token.scopes)}`
+                            ? `Expired · ${credentialSummary(token)}`
                             : "Inactive"}
                       </ItemDescription>
                     </ItemContent>
@@ -1334,12 +1337,21 @@ function TokenAccess({
   );
 }
 
+function credentialSummary({ limitedAccess, scopes }: CredentialPermissions): string {
+  if (!limitedAccess) return tokenScopeSummary(scopes);
+  const current =
+    limitedAccess.available === "finance_upkeep_read"
+      ? "Read Finances upkeep steps only"
+      : "No current access";
+  return `${current} · Originally granted ${tokenScopeSummary(limitedAccess.grantedScopes)}`;
+}
+
 function tokenScopeSummary(scopes: AccessScope[]): string {
   const currentScopes = scopes
     .filter((scope) => scope !== "automations:write")
     .map((scope) => scopeLabels[scope]);
   if (scopes.includes("automations:write")) currentScopes.push("Legacy inactive permission");
-  return currentScopes.join(" · ");
+  return currentScopes.join(" · ") || "No permissions";
 }
 
 function RevokeAccessDialog({

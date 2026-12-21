@@ -34,6 +34,14 @@ export {
   taskEditorRoute,
 } from "./destination.js";
 export {
+  advanceTaskFocus,
+  startTaskFocus,
+  type TaskFocusCommand,
+  type TaskFocusContext,
+  type TaskFocusResult,
+  type TaskFocusSnapshot,
+} from "./focus.js";
+export {
   completeTaskCommand,
   isTaskQueryKeyInScope,
   readTaskInScope,

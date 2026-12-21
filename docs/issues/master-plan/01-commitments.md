@@ -10,7 +10,7 @@
 
 **Tasks and commitments · December 18 · In progress.** The create retry key alone reused one Task across two source accounts on `c193d15b4`. The [import service](../../../apps/api/src/task-import-service.ts) now preserves Task and occurrence IDs across reordered retries. All 10 PostgreSQL fixture tests passed on `6a027dbb7` (identical code after rebase at `0dce630c1`), including local conflicts and revoked access. Reproduce with `node_modules/.bin/vitest run --maxWorkers=1 apps/api/src/task-import-service.integration.test.ts`.
 
-**Group B · source heads.** The original import pull request will carry these changes.
+**Group B · source heads.** All four landed on main through [#661](https://github.com/coopersully/personal-os/pull/661) on December 21. The remaining work below is still open.
 
 | Source | Head | Remaining work |
 | --- | --- | --- |
@@ -78,8 +78,20 @@ Other surfaces and caches, live membership changes, bulk move, defer, tag and Un
 
 ## C4 · Focus and return
 
-- [ ] **Tasks** offer a quiet “start focus” action for the selected task. Use its estimate if known, allow an open session or work and break intervals, and preserve a manual start without a recommendation.
-- [ ] Capture pause, interruption, break and actual duration independently of completion. Restore after sleep and restart, reject duplicate session closes and ask before updating a future estimate.
+**Tasks and commitments · December 21 · In progress.** The task editor's Record actions offer
+**Start focus** for an open task. The person picks their estimate (listed first when set), 25 minutes
+with 5-minute breaks, or no timer. The [focus hook](../../../apps/mobile/src/features/tasks/task-focus.ts)
+stores one snapshot of IDs and transition times per account on the device (Secure Store, or
+`localStorage` on web) and recomputes the clock from it, so a session survives sleep and restart.
+Stop never completes the task. A second Stop changes nothing. Completion on another device ends the
+session with one Sonner notice. When the worked minutes differ from the estimate, the Focus ended
+toast offers **Set estimate to N min**, which writes against the task revision the person saw and
+reports a conflict instead of overwriting. Nine tests cover this in `task-focus.test.tsx` and
+`editors.test.tsx`. Still open: keyboard and reduced-motion checks on device, the Mac menu, and
+the Today entry point.
+
+- [x] **Tasks** offer a quiet “start focus” action for the selected task. Use its estimate if known, allow an open session or work and break intervals, and preserve a manual start without a recommendation.
+- [x] Capture pause, interruption, break and actual duration independently of completion. Restore after sleep and restart, reject duplicate session closes and ask before updating a future estimate.
 - [ ] Verify keyboard start and stop, reduced motion, hidden previews, an expired timer and return after a second device completes the task. A timer ending never marks the work done.
   - All 10 fake-clock cases in `packages/client-features/src/tasks/focus.test.ts` passed, including expired intervals, scoped restore, duplicate stops and both orders of local stop and remote completion. Biome and targeted TypeScript passed. Client exports, device persistence, estimate confirmation and UI acceptance remain open.
 

@@ -51,9 +51,10 @@ describe.sequential("active reminder API persistence", () => {
       "INSERT INTO active_reminder_preferences(user_id, default_active_reminder, revision) VALUES ($1,true,7),($2,false,2)",
       [legacyEnabled, legacyDisabled],
     );
-    await database.db
-      .insert(reminders)
-      .values({ userId: legacyEnabled, title: "Existing item", activeReminder: false });
+    await database.pool.query(
+      "INSERT INTO reminders(user_id,title,active_reminder) VALUES($1,'Existing item',false)",
+      [legacyEnabled],
+    );
     await migrateDatabase(database.db, resolve("packages/database/migrations"));
     service = createActiveReminderService({
       db: database.db,

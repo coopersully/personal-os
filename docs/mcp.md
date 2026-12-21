@@ -48,6 +48,21 @@ binaries. Recovery requires routing those reads away from old binaries and resto
 reader before resuming them. No compatibility alias or metadata write fixes that old-reader
 behavior. Storage erasure and account-wide retention/export reconciliation remain separate work.
 
+## Tracker and observation API
+
+`/v1/trackers` and `/v1/observations` expose the durable Habits and goals ledger over HTTP. MCP
+tools are not registered yet.
+
+- Reads require `tracking:read`. Writes (create or archive a tracker, log or erase an entry) require
+  `tracking:write` and an interactive person; agent writes wait for verified I1 grants.
+- Agent sessions never see sensitive trackers. Reading one, or any tracker the caller cannot read,
+  returns `coverage: "restricted"` with a `null` total and no entries, never a zero.
+- A direct entry is identified by a client-chosen `entryId` and increasing `entryRevision`. An exact
+  retry is a no-op; the same revision or request with a different payload returns 409. Replaying an
+  older request after a correction keeps the correction.
+- Erasure removes the payload and keeps only the source identity, so replaying the entry cannot
+  recreate it. Archived trackers reject new entries but stay readable and erasable.
+
 ## Transports
 
 - `apps/mcp/dist/stdio.js` for local MCP hosts. Configure `PERSONAL_OS_API_URL`,

@@ -104,6 +104,11 @@ import {
 } from "@personal-os/domain";
 import { z } from "zod";
 import { invitationPhoneChallenge, invitationPhoneInput } from "./invitation-phone.js";
+import {
+  eraseObservationInputSchema,
+  observationInputSchema,
+  trackerInputSchema,
+} from "./routes/observations.js";
 import { waitlistConfirmInput, waitlistInput } from "./waitlist.js";
 
 export function createOpenApiDocument(apiBaseUrl: string) {
@@ -443,6 +448,9 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         AgentAccountUpdate: z.toJSONSchema(agentAccountUpdateSchema),
         AgentAccountLink: z.toJSONSchema(agentAccountLinkSchema),
         RitualDefinitionInput: z.toJSONSchema(ritualDefinitionInputSchema, { io: "input" }),
+        TrackerInput: z.toJSONSchema(trackerInputSchema, { io: "input" }),
+        ObservationInput: z.toJSONSchema(observationInputSchema, { io: "input" }),
+        EraseObservationInput: z.toJSONSchema(eraseObservationInputSchema, { io: "input" }),
         RitualResponseInput: z.toJSONSchema(ritualResponseInputSchema, { io: "input" }),
         RitualActionInput: z.toJSONSchema(ritualActionInputSchema, { io: "input" }),
         TaskWorkspacePage: z.toJSONSchema(taskWorkspacePageSchema, { io: "input" }),
@@ -3170,6 +3178,84 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           parameters: [],
           "x-required-scopes": ["tracking:read"],
           responses: { 200: { description: "Private ritual export; interactive user only" } },
+        },
+      },
+      "/v1/trackers": {
+        get: {
+          security,
+          "x-required-scopes": ["tracking:read"],
+          description:
+            "Owner trackers with authoritative kind, unit and privacy. Agent sessions never see sensitive trackers.",
+          responses: { 200: { description: "Tracker definitions" } },
+        },
+        post: {
+          security,
+          requestBody: jsonRequest("TrackerInput"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description: "Human-only. Quantity and duration need a unit; yes/no and text have none.",
+          responses: {
+            201: { description: "Created tracker" },
+            400: { description: "Invalid tracker" },
+            403: { description: "Human session and tracking write access required" },
+          },
+        },
+      },
+      "/v1/trackers/{id}/archive": {
+        post: {
+          security,
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description: "Human-only. Stops new logs; history, reads and erasure keep working.",
+          responses: { 200: { description: "Archived" }, 404: { description: "Unavailable" } },
+        },
+      },
+      "/v1/observations": {
+        get: {
+          security,
+          parameters: [
+            {
+              in: "query",
+              name: "trackerId",
+              required: true,
+              style: "form",
+              explode: true,
+              schema: { type: "array", items: { type: "string", format: "uuid" }, maxItems: 20 },
+            },
+            queryParameter("search", { type: "string", maxLength: 200 }),
+          ],
+          "x-required-scopes": ["tracking:read"],
+          description:
+            "Latest permitted entry per observation. Filtering precedes search and totals; an unreadable or sensitive tracker returns restricted coverage and a null total, never zero.",
+          responses: { 200: { description: "Observation history with coverage" } },
+        },
+        post: {
+          security,
+          requestBody: jsonRequest("ObservationInput"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description:
+            "Human-only direct entry. entryId and entryRevision identify the entry across retries and corrections; a retry with a changed payload conflicts.",
+          responses: {
+            200: { description: "Stored observation" },
+            400: { description: "Invalid value for the tracker" },
+            403: { description: "Tracker access denied" },
+            409: { description: "Revision conflict, stale entry or changed retry payload" },
+          },
+        },
+      },
+      "/v1/observations/erase": {
+        post: {
+          security,
+          requestBody: jsonRequest("EraseObservationInput"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description:
+            "Human-only. Removes the payload and keeps only source identity so a replay cannot recreate it.",
+          responses: {
+            200: { description: "Erased observation" },
+            404: { description: "Observation unavailable" },
+            409: { description: "Revision conflict" },
+          },
         },
       },
       "/v1/rituals/{id}": {

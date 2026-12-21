@@ -188,6 +188,7 @@ import { registerMailStewardshipRoutes } from "./routes/mail-stewardship.js";
 import { registerManagerConversationRoutes } from "./routes/manager-conversation.js";
 import { registerNativePushRoutes } from "./routes/native-push.js";
 import { registerNotificationRoutes } from "./routes/notifications.js";
+import { registerObservationRoutes } from "./routes/observations.js";
 import { registerPlaidWebhookRoutes } from "./routes/plaid-webhooks.js";
 import { registerReminderRoutes } from "./routes/reminders.js";
 import { registerRitualRoutes } from "./routes/rituals.js";
@@ -2012,6 +2013,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     tags: knowledgeTags,
   });
   registerGoalsRoutes({ app, goals: goalService, mutationContext });
+  registerObservationRoutes(app, dependencies.db);
   registerRitualRoutes({
     app,
     rituals: createRitualService({ db: dependencies.db, now }),

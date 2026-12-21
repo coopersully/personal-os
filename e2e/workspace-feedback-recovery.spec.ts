@@ -8,7 +8,7 @@ async function login(page: Page) {
   await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
 }
 
-test("failed task batch stays outside the layout and never repeats successful writes", async ({
+test("unconfirmed task batch refreshes without replaying writes or shifting the layout", async ({
   page,
 }, info) => {
   await login(page);
@@ -17,9 +17,12 @@ test("failed task batch stays outside the layout and never repeats successful wr
   const choices = page.getByRole("checkbox", { name: /^Select (?!visible)/ });
   await choices.nth(0).check();
   await choices.nth(1).check();
-  let writes = 0;
+  const selected = await choices.evaluateAll((boxes) =>
+    boxes.slice(0, 2).map((box) => box.getAttribute("aria-label")),
+  );
+  const writes: string[] = [];
   await page.route(/\/v1\/(tasks|reminders)\/[^/]+\/complete$/, async (route) => {
-    writes++;
+    writes.push(route.request().url());
     await route.fulfill({
       status: 503,
       contentType: "application/json",
@@ -30,13 +33,21 @@ test("failed task batch stays outside the layout and never repeats successful wr
   });
   const main = page.locator("#main-content");
   const before = await main.boundingBox();
+  const refreshed = page.waitForResponse(
+    (response) =>
+      writes.length === 2 &&
+      response.request().method() === "GET" &&
+      new URL(response.url()).pathname === "/v1/task-workspace" &&
+      response.ok(),
+  );
   await page
     .getByRole("group", { name: "Selected item actions" })
     .getByRole("button", { name: "Complete", exact: true })
     .click();
-  const recovery = page.getByRole("dialog", { name: "0 updated, 2 not changed" });
+  await refreshed;
+  const recovery = page.getByRole("dialog", { name: "0 updated, 2 unconfirmed" });
   await expect(recovery).toBeVisible();
-  expect(writes).toBe(2);
+  expect(new Set(writes).size).toBe(2);
   const after = await main.boundingBox();
   expect(after?.y).toBe(before?.y);
   expect(after?.height).toBe(before?.height);
@@ -49,9 +60,14 @@ test("failed task batch stays outside the layout and never repeats successful wr
   });
   await recovery.getByRole("button", { name: "Return to tasks" }).click();
   await expect(recovery).not.toBeVisible();
-  await expect(choices.nth(0)).toBeChecked();
-  await expect(choices.nth(1)).toBeChecked();
-  expect(writes).toBe(2);
+  for (const label of selected) {
+    expect(label).toBeTruthy();
+    const choice = page.getByRole("checkbox", { name: label ?? "", exact: true });
+    await expect(choice).toBeVisible();
+    await expect(choice).not.toBeChecked();
+  }
+  await expect(page.getByRole("group", { name: "Selected item actions" })).toHaveCount(0);
+  expect(writes).toHaveLength(2);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
   ).toBeTruthy();

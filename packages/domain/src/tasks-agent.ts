@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { idSchema, isoDateTimeSchema, timeZoneSchema } from "./common.js";
+import { reminderPrioritySchema } from "./reminder.js";
 
 /**
  * The Tasks agent's own writes (docs/specs/workspace-agents.md, "Who owns what").
@@ -43,8 +44,8 @@ export type SuggestTaskFromMailInput = z.input<typeof suggestTaskFromMailSchema>
 export type ParsedSuggestTaskFromMail = z.output<typeof suggestTaskFromMailSchema>;
 
 /**
- * What shows a task is done: a Mail message (a confirmation or receipt), a Calendar event that
- * has ended, or a reminder the person completed.
+ * Keep calendar_event readable for historical receipts and retries. The service refuses
+ * new close-outs based on an elapsed event.
  */
 export const tasksAgentEvidenceKindSchema = z.enum(["mail_message", "calendar_event", "reminder"]);
 export type TasksAgentEvidenceKind = z.infer<typeof tasksAgentEvidenceKindSchema>;
@@ -175,9 +176,15 @@ export type TasksAgentAnswerResult = z.infer<typeof tasksAgentAnswerResultSchema
 
 export const weekTaskPicksSchema = z.object({
   weekOf: z.iso.date(),
+  pickId: idSchema,
+  pickRevision: revisionSchema,
   picks: z.array(
     z.object({
       taskId: idSchema,
+      taskRevision: revisionSchema,
+      /** Null means readiness is unchecked. Do not automatically reserve this pick. */
+      readinessRevision: revisionSchema.nullable(),
+      priority: reminderPrioritySchema,
       title: z.string(),
       reason: z.string(),
       dueAt: isoDateTimeSchema.nullable(),

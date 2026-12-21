@@ -213,7 +213,7 @@ it.each(["Accept", "Decline"] as const)(
       h.listScheduleProposals.mockResolvedValue([]);
       fireEvent.click(screen.getByRole("button", { name: choice }));
       await screen.findByText("0 pending");
-      expect(h.answerScheduleProposal).toHaveBeenCalledWith("calendar", calendar.id, side);
+      expect(h.answerScheduleProposal).toHaveBeenCalledWith("calendar", calendar.id, side, "1");
       expect(success).toHaveBeenCalledWith(
         side === "accept" ? "Schedule updated" : "Proposal declined",
         expect.anything(),
@@ -389,6 +389,7 @@ it("reveals the single pending proposal on demand and verifies its answer agains
       "calendar",
       calendar.id,
       "accept",
+      "1",
     ),
   );
   await waitFor(() => expect(tab).not.toBeInTheDocument());

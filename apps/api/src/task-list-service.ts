@@ -399,13 +399,14 @@ export function createTaskListService({ db, now }: TaskListServiceOptions) {
                 tasksAfter.map((task) => ({
                   ...auditValues({
                     action: "task.moved_with_list",
-                    after: childAuditState(serializeTask(task), context),
+                    after: childAuditState(serializeTask(task, context.principal.userId), context),
                     before: childAuditState(
                       serializeTask(
                         requireDatabaseRecord(
                           taskBeforeById.get(task.id),
                           "The moved Task audit source was not found.",
                         ),
+                        context.principal.userId,
                       ),
                       context,
                     ),

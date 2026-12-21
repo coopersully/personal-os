@@ -93,7 +93,12 @@ export function nextMailPage(page: MailThreadSummary[]) {
 
 /** New mail arriving between page reads can repeat a row; keep the first copy of each thread. */
 export function mergeMailPages(pages: MailThreadSummary[][] | undefined) {
-  return [...new Map((pages ?? []).flat().map((thread) => [thread.id, thread])).values()];
+  const seen = new Set<string>();
+  return (pages ?? []).flat().filter((thread) => {
+    if (seen.has(thread.id)) return false;
+    seen.add(thread.id);
+    return true;
+  });
 }
 
 const roles: Record<MailboxRole, { order: number; label: string | null; icon: IconName }> = {

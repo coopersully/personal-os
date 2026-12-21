@@ -101,7 +101,29 @@ export function serializeReminder(row: ReminderRow): Reminder {
   };
 }
 
-export function serializeTask(row: ReminderRow): Task {
+/** A private reservation must not supply the display zone for another person's card. */
+export function taskTimezoneForViewer(
+  row: Pick<ReminderRow, "assigneeUserId" | "userId" | "dueAt" | "timezone">,
+  viewerId: string,
+) {
+  return row.dueAt || (row.assigneeUserId ?? row.userId) === viewerId ? row.timezone : null;
+}
+
+/** The assignee plans shared work. An unassigned Task stays with its owner. */
+export function taskTimingForViewer(
+  row: ReminderRow,
+  viewerId: string,
+): Pick<Task, "scheduledAt" | "legacyStatus" | "timezone"> {
+  const planner = (row.assigneeUserId ?? row.userId) === viewerId;
+  const scheduledAt = planner ? row.scheduledAt : null;
+  return {
+    timezone: taskTimezoneForViewer(row, viewerId),
+    legacyStatus: row.status === "scheduled" && !scheduledAt ? "inbox" : row.status,
+    scheduledAt: scheduledAt?.toISOString() ?? null,
+  };
+}
+
+export function serializeTask(row: ReminderRow, viewerId: string): Task {
   if (row.taskLifecycle === null || row.taskListId === null || row.taskRevision === null) {
     throw new Error("Cannot serialize a Task without canonical lifecycle, List, and revision.");
   }
@@ -117,14 +139,13 @@ export function serializeTask(row: ReminderRow): Task {
     dueAt: row.dueAt?.toISOString() ?? null,
     estimateMinutes: row.estimateMinutes,
     id: row.id,
-    legacyStatus: row.status,
+    ...taskTimingForViewer(row, viewerId),
     lifecycle: row.taskLifecycle,
     listId: row.taskListId,
     notes: row.notes,
     priority: row.priority,
     projectId: row.taskProjectId,
     revision: row.taskRevision,
-    scheduledAt: row.scheduledAt?.toISOString() ?? null,
     source: {
       accountId: null,
       provider: "local",
@@ -133,7 +154,6 @@ export function serializeTask(row: ReminderRow): Task {
       sourceType: "task",
     },
     tags: row.tags,
-    timezone: row.timezone,
     title: row.title,
     updatedAt: row.updatedAt.toISOString(),
     why: row.taskWhy,

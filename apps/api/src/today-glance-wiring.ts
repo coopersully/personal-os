@@ -1,4 +1,8 @@
-import { type Database, todayDashboardDays } from "@personal-os/database";
+import {
+  type Database,
+  todayDashboardDays,
+  workspaceDecisionDeferrals,
+} from "@personal-os/database";
 import { localDateAt, localDateToIso } from "@personal-os/domain";
 import { and, eq } from "drizzle-orm";
 import type { createAgentAccountService } from "./agent-account-service.js";
@@ -85,7 +89,30 @@ export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependenc
       })),
     listScheduleDecisions:
       dependencies.listScheduleDecisions ??
-      ((userId, workspace) => listPendingScheduleProposals(db, userId, workspace)),
+      (async (userId, workspace, at, zone) => {
+        const pending = await listPendingScheduleProposals(db, userId, workspace, at);
+        if (!pending.length) return pending;
+        // Show later applies to this planning day and revision only. Undo reopens
+        // the same proposal ID with a new revision.
+        const date = localDateToIso(localDateAt(at, zone));
+        const rows = await db
+          .select({
+            id: workspaceDecisionDeferrals.id,
+            revision: workspaceDecisionDeferrals.revision,
+          })
+          .from(workspaceDecisionDeferrals)
+          .where(
+            and(
+              eq(workspaceDecisionDeferrals.userId, userId),
+              eq(workspaceDecisionDeferrals.workspace, workspace),
+              eq(workspaceDecisionDeferrals.planningDate, date),
+            ),
+          );
+        const deferred = new Map(rows.map((row) => [row.id, row.revision]));
+        return pending.filter(
+          (choice) => deferred.get(choice.id) !== (choice.decisionRevision ?? "1"),
+        );
+      }),
     listTasks: async (userId, signal) =>
       (
         await collectPages(

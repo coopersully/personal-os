@@ -42,7 +42,7 @@ describe.sequential("Finance channel outbox", () => {
   const channel = async (id: string) =>
     (
       await database.pool.query(
-        "SELECT body, author_kind, record_refs FROM workspace_chat_messages WHERE user_id=$1 AND workspace='finances' AND id=$2",
+        "SELECT body, author_kind, record_refs, delivery_host_id FROM workspace_chat_messages WHERE user_id=$1 AND workspace='finances' AND id=$2",
         [owner, id],
       )
     ).rows;
@@ -139,6 +139,7 @@ describe.sequential("Finance channel outbox", () => {
         {
           body: "Batch finished: 1 changes applied.",
           author_kind: "agent",
+          delivery_host_id: null,
           record_refs: [{ kind: "review_batch", id: batchId }],
         },
       ]);
@@ -261,10 +262,10 @@ describe.sequential("Finance channel outbox", () => {
       { message_id: conflicting, attempts: 1, last_error_code: "23505" },
     ]);
     expect(await channel(conflicting)).toEqual([
-      { body: "someone else", author_kind: "person", record_refs: [] },
+      { body: "someone else", author_kind: "person", record_refs: [], delivery_host_id: null },
     ]);
     expect(await channel(replayed)).toEqual([
-      { body: "message 1", author_kind: "person", record_refs: [] },
+      { body: "message 1", author_kind: "person", record_refs: [], delivery_host_id: null },
     ]);
     // Conflicts wait for an operator rather than retrying every tick.
     await expect(drainFinanceChannelOutbox({ db: database.db, now: later(90) })).resolves.toEqual({

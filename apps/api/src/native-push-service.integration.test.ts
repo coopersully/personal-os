@@ -12,6 +12,7 @@ import {
   mailWorkspaceSettings,
   managedMailStatuses,
   migrateDatabase,
+  nativePushCharges,
   nativePushDeliveries,
   nativePushDevices,
   nativePushEvents,
@@ -28,7 +29,12 @@ import { insertFinanceChatMessages } from "./finance/chat-messages.js";
 import { createFinanceContextualQuestionService } from "./finance/contextual-question-service.js";
 import { issueMaintenanceReviewQuestion } from "./finance/review-action-service.js";
 import { createNativePushRuntime } from "./native-push-runtime.js";
-import { createNativePushService, enqueueNativePushEvent } from "./native-push-service.js";
+import {
+  createNativePushService,
+  enqueueNativePushEvent,
+  NATIVE_PUSH_DAILY_LIMIT,
+  NATIVE_PUSH_HOURLY_LIMIT,
+} from "./native-push-service.js";
 import type { NativePushProviderResult } from "./native-push-transport.js";
 import type { Principal } from "./types.js";
 
@@ -487,7 +493,7 @@ describe.sequential("private native Finance delivery", () => {
           sourceId,
           sourceType: "action_review",
           kind: "attention",
-          sourceRevision: String(clock.getTime()),
+          sourceRevision: "pending",
           createdAt: clock,
         }),
       );
@@ -555,11 +561,246 @@ describe.sequential("private native Finance delivery", () => {
     expect(await database.db.select().from(nativePushEvents)).toHaveLength(25);
     await runtime.run();
     expect(await database.db.select().from(nativePushEvents)).toHaveLength(26);
-    expect(transport).toHaveBeenCalledTimes(26);
-    const [completion] = await database.db.select().from(nativePushEvents);
-    if (!completion) throw new Error("missing completion");
-    expect(await service().resolve(principal, completion.id, input.installationId)).toMatchObject({
+    // Discovery still records all 26, but the person's ceiling lets only the first few through.
+    expect(transport).toHaveBeenCalledTimes(NATIVE_PUSH_HOURLY_LIMIT);
+    expect(
+      (await database.db.select().from(nativePushDeliveries)).filter(
+        (delivery) => delivery.outcomeCode === "push_budget_exhausted",
+      ),
+    ).toHaveLength(26 - NATIVE_PUSH_HOURLY_LIMIT);
+    // Only a delivered push opens its source; a suppressed one is never shown to the person.
+    const [delivered] = (await database.db.select().from(nativePushDeliveries)).filter(
+      (delivery) => delivery.state === "accepted",
+    );
+    if (!delivered) throw new Error("missing delivered completion");
+    expect(
+      await service().resolve(principal, delivered.eventId, input.installationId),
+    ).toMatchObject({
       destination: "finance_activity",
+    });
+  });
+
+  it("caps pushes per person per hour and per day and never sends the overflow later", async () => {
+    const principal = await owner();
+    await service().register(principal, deviceInput());
+    async function burst(count: number) {
+      for (let index = 0; index < count; index++) {
+        const id = randomUUID();
+        await database.db.insert(workspaceMaintenanceRuns).values({
+          id,
+          userId: principal.userId,
+          domain: "finances",
+          // A terminal status: only one open run per person and domain may exist at a time.
+          status: "failed_terminal",
+          scope: { type: "all_outstanding" },
+          rulebookVersion: "1",
+          createdAt: clock,
+          updatedAt: clock,
+        });
+        await database.db.transaction((tx) =>
+          enqueueNativePushEvent(tx, {
+            userId: principal.userId,
+            sourceId: id,
+            sourceType: "maintenance_run",
+            kind: "attention",
+            sourceRevision: "failed_terminal",
+            createdAt: clock,
+          }),
+        );
+      }
+      await service().dispatch();
+    }
+    await burst(NATIVE_PUSH_HOURLY_LIMIT + 3);
+    expect(transport).toHaveBeenCalledTimes(NATIVE_PUSH_HOURLY_LIMIT);
+    const suppressed = (await database.db.select().from(nativePushDeliveries)).filter(
+      (delivery) => delivery.state === "suppressed",
+    );
+    expect(suppressed).toHaveLength(3);
+    expect(suppressed.every((delivery) => delivery.outcomeCode === "push_budget_exhausted")).toBe(
+      true,
+    );
+    // Suppressed is final: later passes do not deliver the overflow.
+    clock = new Date(clock.getTime() + 2 * 3_600_000);
+    await service().dispatch();
+    expect(transport).toHaveBeenCalledTimes(NATIVE_PUSH_HOURLY_LIMIT);
+    // A new hour reopens the hourly window until the daily ceiling is reached.
+    while (transport.mock.calls.length < NATIVE_PUSH_DAILY_LIMIT) {
+      clock = new Date(clock.getTime() + 3_600_000);
+      await burst(NATIVE_PUSH_HOURLY_LIMIT);
+    }
+    clock = new Date(clock.getTime() + 3_600_000);
+    await burst(1);
+    expect(transport).toHaveBeenCalledTimes(NATIVE_PUSH_DAILY_LIMIT);
+  });
+
+  it("shares the last hourly push across overlapping workers on different sessions", async () => {
+    const principal = await owner();
+    const { userId } = principal;
+    await service().register(principal, deviceInput());
+    const sessionId = randomUUID();
+    await database.db.insert(sessions).values({
+      id: sessionId,
+      userId,
+      tokenHash: randomUUID(),
+      expiresAt: new Date(clock.getTime() + 86_400_000),
+    });
+    await service().register(
+      { ...principal, sessionId },
+      {
+        ...deviceInput(randomUUID(), "cd".repeat(32)),
+        financeEnabled: false,
+        mailEnabled: true,
+      },
+    );
+    await database.db.insert(nativePushCharges).values(
+      Array.from({ length: NATIVE_PUSH_HOURLY_LIMIT - 1 }, () => ({
+        eventId: randomUUID(),
+        userId,
+        chargedAt: clock,
+      })),
+    );
+    await event(principal);
+    clock = new Date(clock.getTime() + 1_000);
+    await database.db.insert(mailWorkspaceSettings).values({ userId, notifySummary: true });
+    await database.db
+      .insert(managedMailStatuses)
+      .values({ userId, writtenAt: clock, message: "summary" });
+    await database.db.transaction((tx) =>
+      enqueueNativePushEvent(tx, {
+        userId,
+        sourceId: userId,
+        sourceType: "mail_summary",
+        kind: "activity",
+        sourceRevision: clock.toISOString(),
+        createdAt: clock,
+      }),
+    );
+
+    const other = await owner();
+    await service().register(other, deviceInput(randomUUID(), "ef".repeat(32)));
+    await event(other);
+    // The first charge is still uncommitted when another worker claims the other device.
+    let concurrentCalls = 0;
+    transport.mockImplementationOnce(async () => {
+      await service().dispatch();
+      concurrentCalls = transport.mock.calls.length;
+      return "accepted" as const;
+    });
+    await service().dispatch();
+    expect(concurrentCalls).toBe(2);
+    expect(transport.mock.calls.map(([call]) => call.payload.kind)).toEqual(["finance", "finance"]);
+    expect(await database.db.select().from(nativePushDeliveries)).toContainEqual(
+      expect.objectContaining({ state: "pending", attempts: 0, outcomeCode: "push_budget_busy" }),
+    );
+    clock = new Date(clock.getTime() + 60_000);
+    await service().dispatch();
+    const charges = await database.db.select().from(nativePushCharges);
+    expect(charges.filter((row) => row.userId === userId)).toHaveLength(NATIVE_PUSH_HOURLY_LIMIT);
+    expect(charges.filter((row) => row.userId === other.userId)).toHaveLength(1);
+    expect(await database.db.select().from(nativePushDeliveries)).toContainEqual(
+      expect.objectContaining({ state: "suppressed", outcomeCode: "push_budget_exhausted" }),
+    );
+    clock = new Date(clock.getTime() + 3_600_000);
+    await service().dispatch();
+    expect(transport).toHaveBeenCalledTimes(2);
+  });
+
+  it("charges one push once when the same event reaches two devices", async () => {
+    const principal = await owner();
+    await service().register(principal, deviceInput());
+    await service().register(principal, deviceInput(randomUUID(), "cd".repeat(32)));
+    const source = await event(principal);
+    await service().dispatch();
+    expect(transport.mock.calls.map(([call]) => call.payload.eventId)).toEqual([
+      source.id,
+      source.id,
+    ]);
+    expect(await database.db.select().from(nativePushCharges)).toMatchObject([
+      { eventId: source.id },
+    ]);
+  });
+
+  it("keeps the push ceiling across logout and re-enrollment", async () => {
+    const principal = await owner();
+    await service().register(principal, deviceInput());
+    async function burst(count: number) {
+      for (let index = 0; index < count; index++) {
+        const id = randomUUID();
+        await database.db.insert(workspaceMaintenanceRuns).values({
+          id,
+          userId: principal.userId,
+          domain: "finances",
+          status: "failed_terminal",
+          scope: { type: "all_outstanding" },
+          rulebookVersion: "1",
+          createdAt: clock,
+          updatedAt: clock,
+        });
+        await database.db.transaction((tx) =>
+          enqueueNativePushEvent(tx, {
+            userId: principal.userId,
+            sourceId: id,
+            sourceType: "maintenance_run",
+            kind: "attention",
+            sourceRevision: "failed_terminal",
+            createdAt: clock,
+          }),
+        );
+      }
+      await service().dispatch();
+    }
+    await burst(NATIVE_PUSH_HOURLY_LIMIT);
+    expect(transport).toHaveBeenCalledTimes(NATIVE_PUSH_HOURLY_LIMIT);
+    // Logging out removes the device and, with it, every delivery row.
+    await database.db.delete(nativePushDevices);
+    expect(await database.db.select().from(nativePushDeliveries)).toHaveLength(0);
+    clock = new Date(clock.getTime() + 60_000);
+    await service().register(principal, deviceInput());
+    await burst(2);
+    expect(transport).toHaveBeenCalledTimes(NATIVE_PUSH_HOURLY_LIMIT);
+  });
+
+  it("does not re-notify a review notified under its old timestamp revision, which still opens", async () => {
+    const principal = await owner(),
+      input = deviceInput(),
+      sourceId = randomUUID();
+    await service().register(principal, input);
+    await database.db.insert(financeAgentActionReviews).values({
+      id: sourceId,
+      userId: principal.userId,
+      requestingAgentId: randomUUID(),
+      actionKind: "question",
+      privatePayload: {},
+      fingerprint: randomUUID(),
+      createdAt: clock,
+      updatedAt: clock,
+    });
+    await database.db.transaction((tx) =>
+      enqueueNativePushEvent(tx, {
+        userId: principal.userId,
+        sourceId,
+        sourceType: "action_review",
+        kind: "attention",
+        sourceRevision: String(clock.getTime()),
+        createdAt: clock,
+      }),
+    );
+    await service().dispatch();
+    expect(transport).toHaveBeenCalledTimes(1);
+    const runtime = createNativePushRuntime({
+      db: database.db,
+      enabled: () => true,
+      dispatch: service().dispatch,
+      now: outsideMorning,
+    });
+    await runtime.run();
+    expect(transport).toHaveBeenCalledTimes(1);
+    const events = await database.db.select().from(nativePushEvents);
+    expect(events).toHaveLength(1);
+    const [legacy] = events;
+    if (!legacy) throw new Error("missing event");
+    expect(await service().resolve(principal, legacy.id, input.installationId)).toMatchObject({
+      destination: "finance_attention",
     });
   });
 

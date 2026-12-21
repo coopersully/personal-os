@@ -100,15 +100,24 @@ function monthStep(start: LocalDate, months: number): LocalDate {
   return { day: Math.min(start.day, daysInMonth(year, month)), month, year };
 }
 
+/**
+ * The instant for a timed occurrence. A wall time that does not exist (inside a spring-forward
+ * gap) resolves to the same offset after the gap, so the instant stays on the planned local day.
+ */
+function occurrenceInstant(rule: TaskRecurrenceRule, date: LocalDate, minute: number): string {
+  const instant = localDateTimeToUtc(date, minute, rule.timeZone);
+  if (localDateToIso(localDateAt(instant, rule.timeZone)) === localDateToIso(date)) {
+    return instant.toISOString();
+  }
+  return new Date(instant.getTime() + 60 * 60_000).toISOString();
+}
+
 function occurrence(rule: TaskRecurrenceRule, date: LocalDate): TaskOccurrence {
   const iso = localDateToIso(date);
   return {
     date: iso,
     occurrenceKey: iso,
-    startsAt:
-      rule.minuteOfDay === null
-        ? null
-        : localDateTimeToUtc(date, rule.minuteOfDay, rule.timeZone).toISOString(),
+    startsAt: rule.minuteOfDay === null ? null : occurrenceInstant(rule, date, rule.minuteOfDay),
   };
 }
 

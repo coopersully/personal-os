@@ -140,6 +140,23 @@ describe("task recurrence rules", () => {
     expect(fall[2]?.startsAt).toBe("2027-11-08T06:30:00.000Z");
   });
 
+  it("keeps a time inside a midnight spring gap on its planned day", () => {
+    // Beirut skips from midnight to 1 AM on March 28th, 2027.
+    const [gap] = calendarTaskOccurrences(
+      rule({
+        frequency: "daily",
+        minuteOfDay: 30,
+        startsOn: "2027-03-28",
+        timeZone: "Asia/Beirut",
+      }),
+      "2027-03-28",
+      1,
+    );
+    expect(localDateToIso(localDateAt(new Date(gap?.startsAt as string), "Asia/Beirut"))).toBe(
+      "2027-03-28",
+    );
+  });
+
   it("keeps the local day when the person travels", () => {
     const occurrences = calendarTaskOccurrences(
       rule({ frequency: "daily", minuteOfDay: 9 * 60, timeZone: "Asia/Tokyo" }),

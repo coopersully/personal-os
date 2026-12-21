@@ -15,11 +15,13 @@ const api = vi.hoisted(() => ({
   listTaskLists: vi.fn(),
   listTaskProjects: vi.fn(),
   updateTask: vi.fn(),
+  previewTaskMove: vi.fn(),
+  moveTask: vi.fn(),
 }));
 const toast = vi.hoisted(() => ({
   dismiss: vi.fn(),
   error: vi.fn(),
-  loading: vi.fn(() => "completion"),
+  loading: vi.fn((_message: string, _options?: { id: string }) => "completion"),
   success: vi.fn(),
 }));
 vi.mock("../../api", () => ({ api, errorMessage: (error: Error) => error.message }));
@@ -179,4 +181,123 @@ it("saves unmoved edits to a task without a project at its current revision", as
     expect.objectContaining({ title: "Write the brief", notes: null, expectedRevision: 4 }),
   );
   expect(toast.success).toHaveBeenCalledWith("Task updated.");
+});
+
+it.each([
+  { assigneeUserId: "peer", joined: false },
+  { assigneeUserId: null, joined: true },
+])(
+  "saves a title without overwriting another planner's private timing (joined=$joined)",
+  async ({ assigneeUserId, joined }) => {
+    if (!joined)
+      api.listTaskProjects.mockResolvedValue({
+        items: [
+          { id: "shared", listId: "work", name: "Move", availability: "active", lifecycle: "open" },
+        ],
+        nextCursor: null,
+      });
+    const shared = {
+      ...task,
+      projectId: "shared",
+      listId: joined ? "their-list" : "work",
+      assigneeUserId,
+      timezone: "America/New_York",
+    };
+    api.updateTask.mockResolvedValue({ ...shared, revision: 5 });
+    const { browser, close } = setup(shared);
+    await browser.type(screen.getByRole("textbox", { name: "Task" }), " today");
+    expect(screen.queryByLabelText("Reserved time")).not.toBeInTheDocument();
+    await browser.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(close).toHaveBeenCalledOnce());
+    expect(api.updateTask).toHaveBeenCalledWith(
+      "t",
+      expect.objectContaining({ title: "Write brief today", expectedRevision: 4 }),
+    );
+    const edits = api.updateTask.mock.calls[0]?.[1];
+    for (const key of ["scheduledAt", "timezone", "dueAt"]) expect(edits).not.toHaveProperty(key);
+  },
+);
+
+it("confirms release of another assignee separately and keeps the draft through a failed Save", async () => {
+  const shared = {
+    ...task,
+    projectId: "team",
+    assigneeUserId: "peer",
+    scheduledAt: "2026-12-10T10:00:00Z",
+    timezone: "Asia/Tokyo",
+  };
+  api.listTaskProjects.mockResolvedValue({
+    items: [
+      { id: "team", listId: "work", name: "Team", availability: "active", lifecycle: "open" },
+    ],
+    nextCursor: null,
+  });
+  api.previewTaskMove.mockResolvedValue({
+    detachedProjectId: "team",
+    destinationListId: "work",
+    destinationProjectId: null,
+    previewToken: "reviewed",
+    taskRevision: 4,
+  });
+  api.moveTask.mockResolvedValue({ ...task, revision: 5, assigneeUserId: null });
+  api.updateTask.mockRejectedValueOnce(new Error("Save unavailable"));
+  const { browser, close } = setup(shared);
+  const title = () => screen.getByRole("textbox", { name: "Task" });
+  const project = () => screen.getByRole("combobox", { name: "Project" });
+  const save = () => screen.getByRole("button", { name: "Save changes" });
+  await waitFor(() => expect(project()).toHaveValue("team"));
+  await browser.type(title(), " privately");
+  await browser.type(screen.getByLabelText("Notes"), "Keep this draft");
+  const preview = async () => {
+    await browser.selectOptions(project(), "");
+    await browser.click(save());
+    expect(
+      await screen.findByText(/removes the assignment and releases any time the assignee reserved/),
+    ).toBeVisible();
+    expect(screen.queryByText(/Tokyo|10:00/)).not.toBeInTheDocument();
+  };
+  await preview();
+  await browser.click(screen.getByRole("button", { name: "Keep current placement" }));
+  expect(api.moveTask).not.toHaveBeenCalled();
+  expect(api.updateTask).not.toHaveBeenCalled();
+  expect(project()).toHaveValue("team");
+  expect(title()).toHaveValue("Write brief privately");
+  await preview();
+  await browser.click(screen.getByRole("button", { name: "Move task only" }));
+  await waitFor(() => expect(save()).toBeEnabled());
+  expect(api.moveTask).toHaveBeenCalledWith("t", {
+    destinationListId: "work",
+    destinationProjectId: null,
+    expectedRevision: 4,
+    previewToken: "reviewed",
+  });
+  expect(api.updateTask).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  const moveToast = toast.loading.mock.calls.find(([message]) => message === "Moving task…")?.[1];
+  expect(moveToast).toEqual({ id: expect.any(String) });
+  expect(toast.success).toHaveBeenCalledWith(
+    "Task moved. Other edits are still a draft.",
+    moveToast,
+  );
+  expect(screen.queryByText(/Task moved/)).not.toBeInTheDocument();
+  expect(project()).toHaveValue("");
+  expect(screen.getByLabelText("Reserved time")).toHaveValue("");
+  expect(screen.getByLabelText("Notes")).toHaveValue("Keep this draft");
+  await browser.click(save());
+  await waitFor(() => expect(toast.error).toHaveBeenCalledOnce());
+  expect(screen.queryByText(toast.error.mock.calls[0]?.[0])).not.toBeInTheDocument();
+  expect(title()).toHaveValue("Write brief privately");
+  expect(close).not.toHaveBeenCalled();
+  expect(api.moveTask).toHaveBeenCalledOnce();
+  expect(api.updateTask).toHaveBeenCalledOnce();
+  expect(api.updateTask).toHaveBeenCalledWith(
+    "t",
+    expect.objectContaining({
+      title: "Write brief privately",
+      notes: "Keep this draft",
+      expectedRevision: 5,
+    }),
+  );
+  const patch = api.updateTask.mock.calls[0]?.[1];
+  for (const field of ["scheduledAt", "timezone", "dueAt"]) expect(patch).not.toHaveProperty(field);
 });

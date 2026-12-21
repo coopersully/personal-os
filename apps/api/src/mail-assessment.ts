@@ -196,6 +196,8 @@ export function assessMail(
     }
     for (const obligation of thread.obligations) {
       obligationCounts[obligation.state] += 1;
+      // Inbound projections do not establish human authorship. Independent
+      // follow-ups stay open until an explicit, versioned obligation correction.
       if (
         obligation.kind !== "reply" ||
         obligation.state === "resolved" ||

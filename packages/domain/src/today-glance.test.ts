@@ -345,6 +345,18 @@ describe("todayGlanceSchema", () => {
     title: "Water plants",
   };
 
+  it("preserves the supplied decision revision without defaulting legacy rows", () => {
+    const legacy = item("schedule", "decision", null, { kind: "decision", action: "yes_no" });
+    for (const row of [legacy, { ...legacy, decisionRevision: "3" }]) {
+      const payload = { ...glance, agentConnected: true, needsYou: [row], decisions: [row] };
+      expect(todayGlanceSchema.parse(payload)).toStrictEqual(payload);
+    }
+    expect(
+      todayGlanceSchema.safeParse({ ...glance, needsYou: [{ ...legacy, decisionRevision: "0" }] })
+        .success,
+    ).toBe(false);
+  });
+
   it("accepts a full payload at the caps", () => {
     const payload = {
       ...glance,

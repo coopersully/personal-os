@@ -172,6 +172,86 @@ describe.sequential("managed Mail", () => {
     expect((await card())?.sourceThreadRevision).toBe(read.updatedAt);
     await client.db.delete(mailThreads).where(eq(mailThreads.id, thread.id));
   });
+  it("keeps saved Mail views private with upkeep off and fences corrections across devices", async () => {
+    const managed = service.managed;
+    const view = {
+      id: randomUUID(),
+      accountIds: [accountId],
+      name: "Private invoices",
+      query: "from:private@example.test intent:receipt",
+    };
+    const change = { expectedRevision: 0, view };
+    expect(await managed.views(owner)).toEqual({ revision: 0, views: [] });
+    await expect(
+      managed.updateViews({ principal: other, requestId: randomUUID() }, change),
+    ).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    const saved = await managed.updateViews({ principal: owner, requestId: randomUUID() }, change);
+    expect(saved).toEqual({ revision: 1, views: [view] });
+    const profile = await managed.updateProfile(owner.userId, { interrupt: "daily" });
+    expect(profile.setupComplete).toBe(false);
+    expect(JSON.stringify(profile)).not.toContain("private@example.test");
+    expect(JSON.stringify(await managed.state(owner.userId))).not.toContain("private@example.test");
+    expect(await managed.views(owner)).toEqual(saved);
+    expect(await managed.views(other)).toEqual({ revision: 0, views: [] });
+    const concurrent = await Promise.allSettled(
+      ["Invoices", "Bills"].map((name) =>
+        managed.updateViews(
+          { principal: owner, requestId: randomUUID() },
+          { expectedRevision: 1, view: { ...view, name } },
+        ),
+      ),
+    );
+    expect(concurrent.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(concurrent).toContainEqual(
+      expect.objectContaining({
+        status: "rejected",
+        reason: expect.objectContaining({ code: "conflict" }),
+      }),
+    );
+    await expect(
+      managed.updateViews(
+        { principal: owner, requestId: randomUUID() },
+        { expectedRevision: 2, removeId: view.id },
+      ),
+    ).resolves.toEqual({ revision: 3, views: [] });
+    await managed.updateProfile(owner.userId, { interrupt: "when_it_cant_wait" });
+  });
+
+  it("matches saved Mail intent on the source message and reply state before paging", async () => {
+    const { thread, input } = await fixture("billing@example.test");
+    const sent = await fixture("owner@example.com");
+    try {
+      // Keep this search fixture out of the passive Receipts list used by the next test.
+      await service.managed.upsert(owner, thread.id, {
+        ...input,
+        category: "receipt",
+        consequential: true,
+      });
+      await client.db.insert(mailMessages).values({
+        threadId: thread.id,
+        remoteMessageId: randomUUID(),
+        from: { name: null, address: "unrelated@example.test" },
+        receivedAt: new Date(current.getTime() - 1000),
+        bodyText: "Other",
+      });
+      const search = (query: string) =>
+        service.listThreads(owner.userId, { accountIds: [accountId], query, limit: 1 });
+      expect(await search("from:billing intent:receipt")).toMatchObject([{ id: thread.id }]);
+      expect(await search("from:unrelated intent:receipt")).toEqual([]);
+      expect(await search("intent:promotion")).toEqual([]);
+      expect(await search("from:owner reply:waiting")).toMatchObject([{ id: sent.thread.id }]);
+      expect(await search("from:owner reply:needed")).toEqual([]);
+      expect(
+        await service.listThreads(other.userId, { query: "intent:receipt", limit: 10 }),
+      ).toEqual([]);
+    } finally {
+      for (const row of [thread, sent.thread])
+        await client.db.delete(mailThreads).where(eq(mailThreads.id, row.id));
+    }
+  });
+
   it("snoozes for local calendar days across the spring clock change", async () => {
     const { thread, input } = await fixture();
     const card = await service.managed.upsert(owner, thread.id, input);
@@ -478,7 +558,7 @@ describe.sequential("managed Mail", () => {
     await expect(sendReply("My reply")).rejects.toMatchObject({ code: "conflict" });
     expect(send).toHaveBeenCalledTimes(calls + 1);
   });
-  it("keeps one unsubscribe entry per sender and retires an answered follow-up", async () => {
+  it("keeps one unsubscribe entry per sender and asks about an unverified follow-up", async () => {
     const a = await fixture("newsletter@example.com");
     const unsubscribe = required(
       (await service.managed.state(owner.userId)).lists.find((l) => l.kind === "unsubscribe"),
@@ -501,12 +581,14 @@ describe.sequential("managed Mail", () => {
       receivedAt: current,
       bodyText: "Here is the answer",
     });
-    expect(
-      (await service.managed.state(owner.userId)).decisions.some(
-        (c) => c.threadId === card.threadId,
-      ),
-    ).toBe(false);
-    expect((await service.managed.getDecision(owner.userId, b.thread.id))?.state).toBe("resolved");
+    expect((await service.managed.state(owner.userId)).decisions).toContainEqual(
+      expect.objectContaining({
+        threadId: card.threadId,
+        title: "Check the response",
+        candidates: [],
+      }),
+    );
+    expect((await service.managed.getDecision(owner.userId, b.thread.id))?.state).toBe("open");
   });
   it("saves setup atomically, preserves a permanent list and expires a temporary list despite new links", async () => {
     const initial = await service.managed.state(other.userId);

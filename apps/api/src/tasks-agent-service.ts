@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  auditEvents,
   automationHostSchedules,
   calendarEvents,
   type Database,
@@ -25,9 +26,13 @@ import {
   tasksHostScopes,
   type WeekTaskPicks,
 } from "@personal-os/domain";
-import { and, desc, eq, inArray, isNull, lte, ne, sql } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, isNull, ne, sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
+import { taskTimezoneForViewer } from "./serialization.js";
+import { type DependencySnapshot, evaluateTaskDependencies } from "./task-dependencies.js";
+import { eligibleWeekTasks, type PickPreview, type TaskReadiness } from "./task-eligibility.js";
 import type { createTaskService } from "./task-service.js";
+import { receivesDueAlert } from "./task-sharing-access.js";
 import {
   TASKS_AGENT_INSTRUCTION_VERSION,
   tasksAgentBootstrap,
@@ -99,12 +104,22 @@ type Proposal = {
   picks?: { taskId: string; reason: string }[];
 };
 
+// The first Project deadline cannot inherit a private zone, so a card naming
+// that zone's day could promise a different date. Never probe another planner's slot.
+function requiresDirectDeadline(
+  task: Pick<Task, "assigneeUserId" | "projectId" | "timezone"> & { dueAt: string | Date | null },
+  userId: string,
+) {
+  return (
+    !task.dueAt &&
+    ((task.assigneeUserId ?? userId) !== userId ||
+      (task.projectId !== null && task.timezone !== null))
+  );
+}
+
 const changed = () => new AppError("conflict", "This changed since you answered.");
 const reopenedByPerson = () =>
-  new AppError(
-    "conflict",
-    "The person reopened this task after you closed it. Ask in the Tasks channel instead.",
-  );
+  new AppError("conflict", "Someone reopened this task. Ask in the Tasks channel instead.");
 
 /**
  * The Tasks agent's own writes: cards for to-dos found in Mail, close-outs on evidence with Undo,
@@ -116,9 +131,24 @@ export function createTasksAgentService({
   tasks,
   hosts,
   now,
+  readiness,
+  lockCompletionDependencies,
 }: {
   db: Database;
   tasks: Tasks;
+  readiness?: TaskReadiness;
+  /** Trusted reader only. Lock the current closure and fetch the independent revision reviewed
+   * for this evidence and task revision. Missing review or links cannot authorize completion. */
+  lockCompletionDependencies?: (
+    tx: Tx,
+    scope: {
+      userId: string;
+      projectId: string;
+      taskId: string;
+      taskRevision: number;
+      evidence: TasksAgentEvidence;
+    },
+  ) => Promise<{ snapshot: DependencySnapshot; reviewedRevision: number } | null>;
   hosts: ReturnType<typeof createTasksAgentHostService>;
   now: () => Date;
 }) {
@@ -137,7 +167,14 @@ export function createTasksAgentService({
     );
     const current = askedIds.length
       ? await db
-          .select({ id: reminders.id, revision: reminders.taskRevision })
+          .select({
+            id: reminders.id,
+            revision: reminders.taskRevision,
+            assigneeUserId: reminders.assigneeUserId,
+            projectId: reminders.taskProjectId,
+            timezone: reminders.timezone,
+            dueAt: reminders.dueAt,
+          })
           .from(reminders)
           .where(
             and(
@@ -148,14 +185,22 @@ export function createTasksAgentService({
             ),
           )
       : [];
-    const openRevision = new Map(current.map((task) => [task.id, task.revision]));
+    const openTasks = new Map(current.map((task) => [task.id, task]));
     const at = now().getTime();
     return rows.map((row): TasksAgentItem => {
       const proposal = row.proposal as Proposal;
+      const task = row.taskId ? openTasks.get(row.taskId) : undefined;
       const expired =
         row.kind === "stale" &&
         row.status === "pending" &&
-        (!row.taskId || openRevision.get(row.taskId) !== row.taskRevision);
+        (!task ||
+          task.revision !== row.taskRevision ||
+          (proposal.action === "reschedule" && requiresDirectDeadline(task, row.userId)));
+      // Handled reschedules can predate private reservations. Their stored zone
+      // may have belonged to a different planner, even after a later reassignment.
+      const hideZone =
+        expired ||
+        (row.kind === "stale" && proposal.action === "reschedule" && row.status !== "pending");
       const undoUntil =
         (row.status === "accepted" || row.status === "declined") && row.answeredAt
           ? row.answeredAt.getTime() + DECISION_UNDO_WINDOW_MS
@@ -174,7 +219,7 @@ export function createTasksAgentService({
         title: row.title,
         taskId: row.taskId,
         dueAt: proposal.dueAt ?? null,
-        timezone: proposal.timezone ?? null,
+        timezone: hideZone ? null : (proposal.timezone ?? null),
         notes: proposal.notes ?? null,
         reason: row.reason,
         mailMessageId: row.mailMessageId,
@@ -239,6 +284,9 @@ export function createTasksAgentService({
         revision: reminders.taskRevision,
         lifecycle: reminders.taskLifecycle,
         dueAt: reminders.dueAt,
+        userId: reminders.userId,
+        assigneeUserId: reminders.assigneeUserId,
+        projectId: reminders.taskProjectId,
         timezone: reminders.timezone,
       })
       .from(reminders)
@@ -254,14 +302,10 @@ export function createTasksAgentService({
     if (task.lifecycle !== "open") throw new AppError("conflict", "That task isn’t open.");
     if (task.revision !== expectedRevision)
       throw new AppError("conflict", "That task changed. Read it again before acting on it.");
-    return task;
+    return { ...task, timezone: taskTimezoneForViewer(task, userId) };
   }
 
-  /**
-   * Evidence must be the person's own record, must actually show something finished, and must
-   * come after the task was added: a message received, an event ended or a reminder completed
-   * before the task existed shows nothing about it.
-   */
+  /** Check record ownership, age and completion state. The agent must match the action. */
   async function requireEvidence(
     tx: Tx,
     userId: string,
@@ -284,14 +328,17 @@ export function createTasksAgentService({
             eq(mailThreads.userId, userId),
             isNull(mailThreads.deletedAt),
           ),
-        );
+        )
+        // Keep both the message and its live thread stable through the prerequisite
+        // review, Task write and receipt. A pending trash must be rechecked first.
+        .for("share");
       if (!message) throw new AppError("not_found", "That Mail message wasn’t found.");
       if (message.receivedAt <= taskCreatedAt) throw tooOld();
       return;
     }
     if (evidence.kind === "calendar_event") {
       const [event] = await tx
-        .select({ id: calendarEvents.id, endsAt: calendarEvents.endsAt })
+        .select({ endsAt: calendarEvents.endsAt })
         .from(calendarEvents)
         .where(
           and(
@@ -301,17 +348,16 @@ export function createTasksAgentService({
           ),
         );
       if (!event) throw new AppError("not_found", "That Calendar event wasn’t found.");
-      const [ended] = await tx
-        .select({ id: calendarEvents.id })
-        .from(calendarEvents)
-        .where(and(eq(calendarEvents.id, evidence.id), lte(calendarEvents.endsAt, now())));
-      if (!ended)
+      if (event.endsAt > now())
         throw new AppError(
           "conflict",
           "That event hasn’t ended, so it doesn’t show the task done.",
         );
       if (event.endsAt <= taskCreatedAt) throw tooOld();
-      return;
+      throw new AppError(
+        "conflict",
+        "An ended Calendar event doesn’t prove completion. Ask the person if the task is done.",
+      );
     }
     const [reminder] = await tx
       .select({ completedAt: reminders.completedAt })
@@ -323,7 +369,8 @@ export function createTasksAgentService({
           eq(reminders.kind, "reminder"),
           isNull(reminders.deletedAt),
         ),
-      );
+      )
+      .for("share");
     if (!reminder) throw new AppError("not_found", "That reminder wasn’t found.");
     if (!reminder.completedAt)
       throw new AppError(
@@ -380,6 +427,7 @@ export function createTasksAgentService({
         and(
           eq(tasksAgentItems.userId, userId),
           eq(tasksAgentItems.kind, "week_plan"),
+          eq(tasksAgentItems.status, "accepted"),
           weekOf ? eq(tasksAgentItems.dedupeKey, `week:${weekOf}`) : undefined,
         ),
       )
@@ -388,26 +436,8 @@ export function createTasksAgentService({
     if (!row) return null;
     const picked = (row.proposal as Proposal).picks ?? [];
     const ids = picked.map((pick) => pick.taskId);
-    const found = ids.length
-      ? await db
-          .select({
-            id: reminders.id,
-            title: reminders.title,
-            dueAt: reminders.dueAt,
-            scheduledAt: reminders.scheduledAt,
-            estimateMinutes: reminders.estimateMinutes,
-          })
-          .from(reminders)
-          .where(
-            and(
-              inArray(reminders.id, ids),
-              eq(reminders.userId, userId),
-              eq(reminders.kind, "task"),
-              eq(reminders.taskLifecycle, "open"),
-              isNull(reminders.deletedAt),
-            ),
-          )
-      : [];
+    const week = row.dedupeKey.slice("week:".length);
+    const found = await eligibleWeekTasks(db, userId, week, ids, readiness);
     const open = new Map(found.map((task) => [task.id, task]));
     const [label] = row.hostScheduleId
       ? await db
@@ -416,7 +446,9 @@ export function createTasksAgentService({
           .where(eq(automationHostSchedules.id, row.hostScheduleId))
       : [];
     return {
-      weekOf: row.dedupeKey.slice("week:".length),
+      weekOf: week,
+      pickId: row.id,
+      pickRevision: row.revision,
       picks: picked.flatMap((pick) => {
         const task = open.get(pick.taskId);
         return task
@@ -426,7 +458,10 @@ export function createTasksAgentService({
                 title: task.title,
                 reason: pick.reason,
                 dueAt: task.dueAt?.toISOString() ?? null,
-                scheduledAt: task.scheduledAt?.toISOString() ?? null,
+                scheduledAt: null,
+                taskRevision: task.taskRevision,
+                readinessRevision: task.readinessRevision,
+                priority: task.priority,
                 estimateMinutes: task.estimateMinutes,
               },
             ]
@@ -523,7 +558,7 @@ export function createTasksAgentService({
     /**
      * Complete a task by itself because evidence shows it is done (decided December 8), record
      * the evidence, post it in the Tasks channel and keep Undo. The same task and evidence is
-     * recorded once; a task the person reopened after a close-out is never closed again.
+     * recorded once. A prior close-out or a recorded manual reopen keeps the task open.
      */
     async closeOut(
       context: MutationContext,
@@ -532,56 +567,53 @@ export function createTasksAgentService({
       const { principal } = context;
       const userId = principal.userId;
       const dedupeKey = `close:${input.taskId}:${input.evidence.kind}:${input.evidence.id}`;
-      const earlier = await byKey(db, userId, dedupeKey);
-      if (earlier) {
-        // A replay only while the task is still done from that close-out; once the person
-        // reopened it (with Undo or in Tasks), the agent never closes it again.
-        const [task] = await db
-          .select({ lifecycle: reminders.taskLifecycle, revision: reminders.taskRevision })
-          .from(reminders)
+      // Read a receipt and its current task together under the live registration. Never
+      // lock a task here: new writes take hierarchy locks first, then bind the host again.
+      const earlier = await hosts.asHost(principal, input.host, async (tx, host) => {
+        const [prior] = await tx
+          .select({
+            item: tasksAgentItems,
+            lifecycle: reminders.taskLifecycle,
+            revision: reminders.taskRevision,
+          })
+          .from(tasksAgentItems)
+          .innerJoin(reminders, eq(reminders.id, tasksAgentItems.taskId))
           .where(
             and(
+              eq(tasksAgentItems.userId, userId),
+              eq(tasksAgentItems.kind, "close_out"),
+              eq(tasksAgentItems.dedupeKey, dedupeKey),
               eq(reminders.id, input.taskId),
               eq(reminders.userId, userId),
+              receivesDueAlert(userId),
               isNull(reminders.deletedAt),
             ),
           );
+        if (!prior) return null;
+        if (prior.item.hostScheduleId !== host.id)
+          throw new AppError("forbidden", "Use the original Tasks agent for this close-out.");
         if (
-          task?.lifecycle === "completed" &&
-          earlier.status === "closed" &&
-          task.revision === earlier.resultRevision
+          prior.lifecycle === "completed" &&
+          prior.item.status === "closed" &&
+          prior.revision === prior.item.resultRevision
         )
-          return { outcome: "replayed", item: await presentOne(earlier) };
-        if (task?.lifecycle === "open") throw reopenedByPerson();
+          return prior.item;
+        if (prior.lifecycle === "open") throw reopenedByPerson();
         throw new AppError("conflict", "That task isn’t open.");
-      }
+      });
+      if (earlier) return { outcome: "replayed", item: await presentOne(earlier) };
+      let authorized: { tx: Tx; hostId: string } | undefined;
       let saved: Row | undefined;
       await tasks.complete(
         input.taskId,
         { expectedRevision: input.expectedRevision },
         context,
         async (tx, after) => {
-          const host = await hosts.bind(tx, principal, input.host);
-          const [own] = await tx
-            .select({ id: reminders.id, createdAt: reminders.createdAt })
-            .from(reminders)
-            .where(and(eq(reminders.id, input.taskId), eq(reminders.userId, userId)));
-          if (!own) throw new AppError("forbidden", "The Tasks agent closes only your own tasks.");
-          // The task was open until this change, so any earlier close-out of it was reversed:
-          // by Undo, or by the person reopening it in Tasks. Either way it stays theirs.
-          const [closedBefore] = await tx
-            .select({ id: tasksAgentItems.id })
-            .from(tasksAgentItems)
-            .where(
-              and(
-                eq(tasksAgentItems.userId, userId),
-                eq(tasksAgentItems.kind, "close_out"),
-                eq(tasksAgentItems.taskId, input.taskId),
-              ),
-            )
-            .limit(1);
-          if (closedBefore) throw reopenedByPerson();
-          await requireEvidence(tx, userId, input.evidence, own.createdAt);
+          if (authorized?.tx !== tx)
+            throw new AppError(
+              "conflict",
+              "Task completion was not authorized in this transaction.",
+            );
           saved = await insertOnce(tx, {
             userId,
             kind: "close_out",
@@ -590,7 +622,7 @@ export function createTasksAgentService({
             taskId: input.taskId,
             taskRevision: input.expectedRevision,
             resultRevision: after.revision,
-            hostScheduleId: host.id,
+            hostScheduleId: authorized.hostId,
             title: after.title,
             evidenceKind: input.evidence.kind,
             evidenceId: input.evidence.id,
@@ -608,9 +640,87 @@ export function createTasksAgentService({
             ],
           });
         },
+        async (tx) => {
+          const host = await hosts.bind(tx, principal, input.host);
+          // The Project and task are locked by complete. Keep the owner-only grant and
+          // apply the same assignment rule as due alerts before committing the transition.
+          // Shared reopens are audited under the acting member. Check only the existence
+          // of a manual reopen for this exact owner-authorized task, never audit payloads.
+          const [own] = await tx
+            .select({
+              createdAt: reminders.createdAt,
+              projectId: reminders.taskProjectId,
+              manuallyReopened: exists(
+                tx
+                  .select({ one: sql`1` })
+                  .from(auditEvents)
+                  .where(
+                    and(
+                      eq(auditEvents.entityType, "task"),
+                      eq(auditEvents.entityId, reminders.id),
+                      eq(auditEvents.action, "task.reopened"),
+                      eq(auditEvents.actorType, "user"),
+                    ),
+                  ),
+              ),
+            })
+            .from(reminders)
+            .where(
+              and(
+                eq(reminders.id, input.taskId),
+                eq(reminders.userId, userId),
+                receivesDueAlert(userId),
+              ),
+            );
+          if (!own)
+            throw new AppError(
+              "forbidden",
+              "The Tasks agent can only close tasks you own. Shared tasks must also be assigned to you.",
+            );
+          if (own.manuallyReopened) throw reopenedByPerson();
+          // The task was open until this change, so any earlier close-out of it was reversed:
+          // by Undo, or by the person reopening it in Tasks. Either way it stays theirs.
+          const [closedBefore] = await tx
+            .select({ id: tasksAgentItems.id })
+            .from(tasksAgentItems)
+            .where(
+              and(
+                eq(tasksAgentItems.userId, userId),
+                eq(tasksAgentItems.kind, "close_out"),
+                eq(tasksAgentItems.taskId, input.taskId),
+              ),
+            )
+            .limit(1);
+          if (closedBefore) throw reopenedByPerson();
+          await requireEvidence(tx, userId, input.evidence, own.createdAt);
+          // Only Project tasks can have C8 links. No reader is installed in the app yet.
+          if (own.projectId && lockCompletionDependencies) {
+            const review = await lockCompletionDependencies(tx, {
+              userId,
+              projectId: own.projectId,
+              taskId: input.taskId,
+              taskRevision: input.expectedRevision,
+              evidence: input.evidence,
+            });
+            const snapshot = review?.snapshot;
+            const check =
+              snapshot &&
+              snapshot.viewerId === userId &&
+              snapshot.ownerId === userId &&
+              snapshot.projectId === own.projectId &&
+              snapshot.tasks.get(input.taskId)?.access === "edit" &&
+              evaluateTaskDependencies(snapshot, input.taskId);
+            if (!check || check.state !== "ready" || check.revision !== review?.reviewedRevision)
+              throw new AppError(
+                "conflict",
+                "Confirm the task’s remaining steps before closing it.",
+              );
+          }
+          authorized = { tx, hostId: host.id };
+        },
       );
-      // `confirm` ran inside the committed transaction, so the record exists.
-      return { outcome: "created", item: await presentOne(saved as unknown as Row) };
+      if (!saved) throw new AppError("internal_error", "Task completion was not recorded.");
+      return { outcome: "created", item: await presentOne(saved) };
     },
 
     /** Ask once per task revision whether to drop a stale task or move its due date. */
@@ -639,6 +749,9 @@ export function createTasksAgentService({
           return { outcome: "replayed" as const, row: existing };
         }
         const task = await ownOpenTask(tx, userId, input.taskId, input.expectedRevision);
+        if (input.proposal.action === "reschedule" && requiresDirectDeadline(task, userId)) {
+          throw new AppError("conflict", "Set the first deadline for this task in Tasks.");
+        }
         const proposal =
           input.proposal.action === "reschedule"
             ? { action: "reschedule", dueAt: input.proposal.dueAt, timezone: task.timezone }
@@ -681,24 +794,15 @@ export function createTasksAgentService({
       const digest = fingerprint({ weekOf: input.weekOf, picks: input.picks });
       const ids = input.picks.map((pick) => pick.taskId);
       await hosts.asHost(principal, input.host, async (tx, host) => {
-        const open = ids.length
-          ? await tx
-              .select({ id: reminders.id, title: reminders.title })
-              .from(reminders)
-              .where(
-                and(
-                  inArray(reminders.id, ids),
-                  eq(reminders.userId, userId),
-                  eq(reminders.kind, "task"),
-                  eq(reminders.taskLifecycle, "open"),
-                  isNull(reminders.deletedAt),
-                ),
-              )
-          : [];
+        const open = await eligibleWeekTasks(tx, userId, input.weekOf, ids, readiness);
         if (open.length !== ids.length)
-          throw new AppError("not_found", "One of the picked tasks wasn’t found or isn’t open.");
+          throw new AppError("not_found", "One of the picked tasks is unavailable for planning.");
         const dedupeKey = `week:${input.weekOf}`;
-        const existing = await byKey(tx, userId, dedupeKey);
+        const [existing] = await tx
+          .select()
+          .from(tasksAgentItems)
+          .where(and(eq(tasksAgentItems.userId, userId), eq(tasksAgentItems.dedupeKey, dedupeKey)))
+          .for("update");
         if (existing?.inputFingerprint === digest) return;
         const values = {
           proposal: { picks: input.picks },
@@ -720,19 +824,63 @@ export function createTasksAgentService({
             title: `Week of ${input.weekOf}`,
           });
         if (!open.length) return;
-        const titles = new Map(open.map((task) => [task.id, task.title]));
+        // The channel outlives Project access. Resolve shared titles only on a fresh week read.
+        const titles = new Map(
+          open.filter((task) => !task.assigneeUserId).map((task) => [task.id, task.title]),
+        );
         await postToChannel(tx, userId, {
           text: `For the week of ${day(`${input.weekOf}T12:00:00Z`, null)}: ${ids
-            .map((id) => `“${titles.get(id)}”`)
+            .map((id) => (titles.has(id) ? `“${titles.get(id)}”` : "a shared task"))
             .join(", ")}. Calendar will suggest when.`,
           idempotencyKey: `tasks-agent-week:${input.weekOf}:${digest}`,
-          recordRefs: ids.map((id) => ({ kind: "task", id })),
+          recordRefs: ids.filter((id) => titles.has(id)).map((id) => ({ kind: "task", id })),
         });
       });
       return (await weekPicks(userId, input.weekOf)) as WeekTaskPicks;
     },
 
     weekPicks,
+
+    /** Recheck the selected pick inside Calendar's hold transaction, never against the latest week. */
+    async checkWeekPick(tx: Tx, userId: string, weekOf: string, preview: PickPreview) {
+      // Interpret the requested local date as a weekday without the server's timezone.
+      if (
+        !readiness ||
+        preview.readinessRevision === null ||
+        weekOf !== preview.weekOf ||
+        new Date(`${weekOf}T00:00:00Z`).getUTCDay() !== 1
+      )
+        return false;
+      const [row] = await tx
+        .select({ proposal: tasksAgentItems.proposal })
+        .from(tasksAgentItems)
+        .where(
+          and(
+            eq(tasksAgentItems.userId, userId),
+            eq(tasksAgentItems.id, preview.pickId),
+            eq(tasksAgentItems.kind, "week_plan"),
+            eq(tasksAgentItems.status, "accepted"),
+            eq(tasksAgentItems.dedupeKey, `week:${weekOf}`),
+            eq(tasksAgentItems.revision, preview.pickRevision),
+          ),
+        )
+        .for("update");
+      if (!row || !(row.proposal as Proposal).picks?.some((pick) => pick.taskId === preview.taskId))
+        return false;
+      const [task] = await eligibleWeekTasks(
+        tx,
+        userId,
+        weekOf,
+        [preview.taskId],
+        readiness,
+        "reserve",
+      );
+      return (
+        task !== undefined &&
+        task.taskRevision === preview.taskRevision &&
+        task.readinessRevision === preview.readinessRevision
+      );
+    },
 
     /**
      * The person's yes or no on a card. Yes adds the task from Mail, drops (cancels) a stale task
@@ -756,7 +904,12 @@ export function createTasksAgentService({
       });
       if (row.status !== "pending" || row.revision !== input.expectedRevision) return stale();
       const answered = { answeredAt: now(), answeredBy: principal.actorId };
+      const proposal = row.proposal as Proposal;
       if (input.answer === "no") {
+        if (row.kind === "stale" && proposal.action === "reschedule") {
+          const item = await presentOne(row);
+          if (item.status === "expired") return { outcome: "stale", item };
+        }
         const done = await orStale(() =>
           db.transaction(settle(userId, row, { ...answered, status: "declined" })),
         );
@@ -764,7 +917,6 @@ export function createTasksAgentService({
           ? stale()
           : { outcome: "applied", item: await presentOne(await find(userId, id)) };
       }
-      const proposal = row.proposal as Proposal;
       let done: unknown;
       if (row.kind === "suggestion") {
         const notes = [proposal.notes, `From Mail: ${row.evidenceSummary}`]
@@ -797,6 +949,7 @@ export function createTasksAgentService({
           dueAt = proposal.dueAt;
         done = await orStale(async () => {
           const before = await tasks.get(taskId, userId);
+          if (requiresDirectDeadline(before, userId)) return "stale";
           return tasks.update(
             taskId,
             { dueAt, expectedRevision: taskRevision },
@@ -805,7 +958,7 @@ export function createTasksAgentService({
               ...answered,
               status: "accepted",
               resultRevision: taskRevision + 1,
-              previous: { dueAt: before.dueAt },
+              previous: { dueAt: before.dueAt, timezone: before.timezone },
             }),
           );
         });
@@ -898,17 +1051,21 @@ export function createTasksAgentService({
           await tasks.trash(taskId, { expectedRevision: resultRevision }, context, (tx) =>
             reopen({ taskId: null, resultRevision: null })(tx),
           );
-        else if (proposal.action === "reschedule")
+        else if (proposal.action === "reschedule") {
+          // Older answers captured only dueAt. Leave their zone untouched, while
+          // restoring explicit null for a newer answer made without a zone.
+          const timezone = row.previous?.timezone;
           await tasks.update(
             taskId,
             {
               dueAt: ((row.previous ?? {}) as { dueAt?: string | null }).dueAt ?? null,
+              ...(timezone === null || typeof timezone === "string" ? { timezone } : {}),
               expectedRevision: resultRevision,
             },
             context,
             reopen({ taskRevision: resultRevision + 1, resultRevision: null, previous: null }),
           );
-        else
+        } else
           await tasks.reopen(taskId, { expectedRevision: resultRevision }, context, (tx, after) =>
             reopen({ taskRevision: after.revision, resultRevision: null })(tx),
           );

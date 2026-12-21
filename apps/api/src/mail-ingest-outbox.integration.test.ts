@@ -10,12 +10,14 @@ import {
   createDatabaseClient,
   type DatabaseClient,
   mailIngestOutbox,
+  mailMessages,
+  mailThreads,
   migrateDatabase,
   users,
 } from "@personal-os/database";
-import type { MailMessageIngestedEvent } from "@personal-os/domain";
+import { financeMailSenderAuthenticated, type MailMessageIngestedEvent } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createConnectorService } from "./connector-service.js";
 import {
@@ -36,9 +38,9 @@ type RemoteMessage = NonNullable<NormalizedRemoteMailThread["messages"]>[number]
 
 function message(
   id: string,
-  overrides: Partial<RemoteMessage> & { mailbox?: string } = {},
+  overrides: Partial<RemoteMessage> & { mailbox?: string; unverified?: boolean } = {},
 ): NormalizedRemoteMailThread {
-  const { mailbox = "INBOX", ...rest } = overrides;
+  const { mailbox = "INBOX", unverified = false, ...rest } = overrides;
   const projected: RemoteMessage = {
     attachments: [],
     authenticationResults: [
@@ -46,6 +48,14 @@ function message(
       "dkim-verifier.icloud.com; dkim=pass header.d=bank.example",
       "spf.icloud.com; spf=pass smtp.mailfrom=bank.example",
     ],
+    authenticationEvidence: {
+      source: "provider",
+      authenticationResults: [
+        "dmarc.icloud.com; dmarc=pass header.from=bank.example",
+        "dkim-verifier.icloud.com; dkim=pass header.d=bank.example",
+        "spf.icloud.com; spf=pass smtp.mailfrom=bank.example",
+      ],
+    },
     bodyHtml: "<p>Your statement is ready.</p>",
     bodyText: "",
     cc: [{ address: "Partner@Example.com", name: null }],
@@ -59,6 +69,7 @@ function message(
     to: [{ address: accountAddress, name: "Person" }],
     ...rest,
   };
+  if (unverified) delete projected.authenticationEvidence;
   return {
     bodyText: projected.bodyText,
     from: projected.from,
@@ -179,7 +190,7 @@ describe.sequential("mail ingest outbox", () => {
       accountId,
       attemptCount: 0,
       dedupeKey: "rfc822:<statement@bank.example>",
-      schemaVersion: 1,
+      schemaVersion: 2,
       status: "pending",
     });
     expect(event).toMatchObject({
@@ -191,7 +202,7 @@ describe.sequential("mail ingest outbox", () => {
       provider: "icloud",
       providerRevision: "1:statement",
       receivedAt: start.toISOString(),
-      schemaVersion: 1,
+      schemaVersion: 2,
       subject: "Statement statement",
       textBody: "Your statement is ready.",
       to: [accountAddress, "partner@example.com"],
@@ -207,7 +218,12 @@ describe.sequential("mail ingest outbox", () => {
 
   it("falls back to the provider message id and unknown authentication", async () => {
     await sync([
-      message("no-header", { authenticationResults: [], deliveredTo: null, messageId: null }),
+      message("no-header", {
+        authenticationResults: [],
+        unverified: true,
+        deliveredTo: null,
+        messageId: null,
+      }),
     ]);
     const rows = await outbox();
     expect(rows).toHaveLength(2);
@@ -445,5 +461,82 @@ describe.sequential("mail ingest outbox", () => {
       .from(mailIngestOutbox)
       .where(eq(mailIngestOutbox.dedupeKey, "rfc822:<stolen@bank.example>"));
     expect(after).toMatchObject({ attemptCount: 0, lastErrorCode: null, status: "pending" });
+  });
+  it("replays a historical unproven pass without financial authentication", async () => {
+    await sync([message("legacy-auth")]);
+    const row = (await outbox()).find(
+      (candidate) => candidate.dedupeKey === "rfc822:<legacy-auth@bank.example>",
+    );
+    expect(row).toBeDefined();
+    const payload = row?.payload as MailMessageIngestedEvent;
+    await database.db
+      .update(mailIngestOutbox)
+      .set({ schemaVersion: 1, payload: { ...payload, schemaVersion: 1 } })
+      .where(eq(mailIngestOutbox.messageId, payload.messageId));
+    const received: MailMessageIngestedEvent[] = [];
+    await drainMailIngestOutbox({
+      db: database.db,
+      now: () => clock,
+      consumers: [
+        {
+          name: "legacy-recorder",
+          onMailMessageIngested: async (event) => {
+            received.push(event);
+          },
+        },
+      ],
+    });
+    expect(received.find((event) => event.messageId === payload.messageId)).toEqual({
+      ...payload,
+      schemaVersion: 1,
+      authentication: { dkim: "unknown", dmarc: "unknown", spf: "unknown" },
+    });
+  });
+  it("integrates historical suppression, readable unverified mail and one attested v2 delivery", async () => {
+    const historic = { ...message("combined-historical"), historical: true as const };
+    const unverified = message("combined-unverified", { unverified: true });
+    const trusted = message("combined-trusted");
+    await sync([historic, unverified, trusted]);
+    await sync([historic, unverified, trusted]);
+    const readable = await database.db
+      .select({ messageId: mailMessages.messageId })
+      .from(mailMessages)
+      .innerJoin(mailThreads, eq(mailMessages.threadId, mailThreads.id))
+      .where(and(eq(mailThreads.userId, userId), eq(mailThreads.accountId, accountId)));
+    for (const id of ["combined-historical", "combined-unverified", "combined-trusted"])
+      expect(readable.some((row) => row.messageId === `<${id}@bank.example>`)).toBe(true);
+    const rows = (await outbox()).filter((row) => row.dedupeKey.includes("combined-"));
+    expect(rows).toHaveLength(2);
+    expect(rows.some((row) => row.dedupeKey.includes("historical"))).toBe(false);
+    const received: MailMessageIngestedEvent[] = [];
+    const signals: string[] = [];
+    const consumers = [
+      {
+        name: "combined-finance-probe",
+        onMailMessageIngested: async (event: MailMessageIngestedEvent) => {
+          if (!event.subject.startsWith("Statement combined-")) return;
+          received.push(event);
+          if (financeMailSenderAuthenticated(event.authentication, ["bank.example"]))
+            signals.push(event.messageId);
+        },
+      },
+    ];
+    await drainMailIngestOutbox({ db: database.db, consumers, now: () => clock });
+    await drainMailIngestOutbox({ db: database.db, consumers, now: () => clock });
+    const verified = received.filter((event) => event.subject === "Statement combined-trusted");
+    expect(verified).toHaveLength(1);
+    expect(verified[0]).toMatchObject({
+      schemaVersion: 2,
+      ownerId: userId,
+      accountId,
+      authentication: { dmarc: "pass", alignedDomain: "bank.example" },
+    });
+    const persisted = rows.find((row) => row.dedupeKey.includes("combined-trusted"));
+    expect(verified[0]?.messageId).toBe(persisted?.messageId);
+    expect(verified[0]?.threadId).toBe(persisted?.payload.threadId);
+    expect(signals).toEqual([verified[0]?.messageId]);
+    expect(
+      received.find((event) => event.subject === "Statement combined-unverified")?.authentication,
+    ).toEqual({ dkim: "unknown", dmarc: "unknown", spf: "unknown" });
   });
 });

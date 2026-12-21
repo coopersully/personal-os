@@ -210,16 +210,28 @@ Nothing is half-delivered: the channel row rolled back with the facts. In an aut
 
 A later migration drops the archive and the copy machinery. Turns, batches, read cursors and
 `finance_conversations` stay: they are the Finance side tables above, already keyed to the facts.
-Gate the migration on all of:
+
+After 0238, run the [parity check](../../scripts/finance-channel-parity.sql) from the repository
+root with an authorized read-only connection covering all owners.
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -f scripts/finance-channel-parity.sql
+```
+
+Record the check time and aggregate counts. The query compares each archived message with its
+owner’s channel copy in one snapshot, including sequence, content and ordered reply sources.
+New channel-only messages are expected. An error or partial owner coverage leaves parity unverified.
+Recheck pending deferred posts after the drain. Verify deployment, archive freeze, rollback window
+and backup separately. Gate the migration on all of the following.
 
 1. The step 2 release has been live in production past its rollback window, with no previous-release
    instance left.
-2. Every archived message has facts and a channel row:
-   `SELECT count(*) FROM finance_conversation_messages m LEFT JOIN finance_chat_messages v ON v.user_id = m.user_id AND v.id = m.id WHERE v.id IS NULL;` is zero.
-3. Nothing has written the archive since the release:
-   `SELECT max(created_at) FROM finance_conversation_messages;` predates the deploy.
-4. `SELECT count(*) FROM finance_channel_outbox;` is zero (no held conflicts) and
-   `finance_chat_deferred_posts` has no row with `attempts > 3`.
+2. Every archived message has matching facts and a channel row. Require zero `missing_messages`
+   and `changed_messages`.
+3. Confirm no archive writes since the release using database write history. Check that
+   `SELECT max(created_at) FROM finance_conversation_messages;` predates the deploy for a nonempty
+   archive. Message timestamps alone cannot detect backdated writes.
+4. Require zero `outbox_pending`, `held_conflicts` and `deferred_over_retry` (more than three attempts).
 5. An encrypted backup is taken immediately before; restoring is an incident operation.
 
 Migration SQL (one transaction; also remove `legacyFinanceConversationMessages`,

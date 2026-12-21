@@ -1,5 +1,9 @@
 import { parseDestination } from "@personal-os/client-features/navigation";
-import type { SearchableWorkspace, WorkspaceSearchResult } from "@personal-os/domain";
+import {
+  idSchema,
+  type SearchableWorkspace,
+  type WorkspaceSearchResult,
+} from "@personal-os/domain";
 import type { Href } from "expo-router";
 import type { IconName } from "../../components/icons";
 import { nativeDestination } from "../../navigation/destinations";
@@ -94,15 +98,10 @@ function nearestScreen(
         params: { title, view: "all", kind: "task", projectId: id, ...closed },
       });
     case "Conversation":
-      // Mail has no conversation route. Its list search covers inboxes only, so a conversation
-      // outside them (Archived) opens the mailbox list, where its mailbox can be chosen.
-      if (result.state) return page("/mail/mailboxes");
-      // The mail list rejects a search longer than 200 characters.
-      return page(
-        title.trim()
-          ? { pathname: "/mail", params: { mailSearch: title.trim().slice(0, 200) } }
-          : "/mail",
-      );
+      // A legacy result can lack a usable href. Open its thread without copying its subject
+      // into navigation or interpreting words in the subject as search operators.
+      if (idSchema.safeParse(id).success) return { kind: "conversation", id };
+      return page(result.state ? "/mail/mailboxes" : "/mail");
     case "Mailbox":
       return page("/mail/mailboxes");
     case "Rule":

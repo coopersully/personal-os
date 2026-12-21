@@ -64,6 +64,7 @@ function empty(): Draft {
 export function createManagerDraft() {
   const unavailable = empty();
   let owner: string | undefined;
+  let epoch: number | undefined;
   let generation = 0;
   let value = empty();
   let busy = false;
@@ -80,8 +81,9 @@ export function createManagerDraft() {
   };
   return {
     clear,
-    forOwner(id: string | undefined) {
-      if (owner !== id) {
+    forOwner(id: string | undefined, sessionEpoch?: number) {
+      if (owner !== id || epoch !== sessionEpoch) {
+        epoch = sessionEpoch;
         generation++;
         owner = id;
         busy = false;

@@ -74,6 +74,7 @@ import { createMailApiClient } from "./features/mail.js";
 import { createManagedMailApiClient } from "./features/mail-managed.js";
 import { createMailStewardshipApiClient } from "./features/mail-stewardship.js";
 import { createNativePushApi } from "./features/native-push.js";
+import { createObservationsApiClient } from "./features/observations.js";
 import { createReminderApiClient } from "./features/reminders.js";
 import { createRitualsApiClient } from "./features/rituals.js";
 import { createSharingApiClient } from "./features/sharing.js";
@@ -266,6 +267,7 @@ export function createApiClient(options: ClientOptions) {
     ...createGoalsApiClient(request),
     ...createKnowledgeApiClient(request),
     ...createRitualsApiClient(request),
+    ...createObservationsApiClient(request),
     ...createDesktopReleaseApiClient(request),
     ...createMailApiClient(request, toQuery),
     ...createMailStewardshipApiClient(request),
@@ -569,8 +571,10 @@ export function createApiClient(options: ClientOptions) {
           (periodStart ? "?periodStart=" + encodeURIComponent(periodStart) : ""),
       );
     },
-    async saveWeeklyReview(): Promise<WeeklyReview> {
-      return request("/v1/today/weekly-review", { method: "POST" });
+    async saveWeeklyReview(sources?: "tasks"): Promise<WeeklyReview> {
+      return request("/v1/today/weekly-review" + (sources === "tasks" ? "/tasks" : ""), {
+        method: "POST",
+      });
     },
     listScheduleProposals(workspace: "tasks" | "calendar"): Promise<ScheduleProposal[]> {
       return request(`/v1/decisions/schedule/${workspace}`);

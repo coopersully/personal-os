@@ -27,6 +27,8 @@ import { useAuth } from "../auth/context";
 import { SharedTaskSection } from "../sharing/assign";
 import { useSharedProject } from "../sharing/data";
 import { useLeaveGuard } from "../shell/leave-guard";
+import { type CaptureSuggestion, captureSuggestions, titleWithoutHint } from "./capture-review";
+import { CaptureSuggestions } from "./capture-suggestions";
 import {
   actWithUndo,
   errorMessage,
@@ -37,13 +39,23 @@ import {
 } from "./data";
 import { DateField } from "./date-field";
 import { leaveTaskEditor, taskEditorDestination } from "./editor-return";
+import { FocusPanel } from "./focus-panel";
 import { FormSave } from "./form-save";
 import { useDraftField } from "./form-state";
 import { loadTrashedRecord } from "./logic";
 import { RecordIdentity } from "./record-identity";
+import {
+  type RepeatDraft,
+  repeatDraftFrom,
+  repeatIntervalInvalid,
+  repeatRuleFrom,
+  sameRepeat,
+} from "./repeat-draft";
+import { RepeatField } from "./repeat-field";
 import { SearchableChoice } from "./searchable-choice";
 import { TagsField } from "./tags-field";
 import { useTaskCompletion } from "./task-completion";
+import { useTaskFocus } from "./task-focus";
 import { useTaskQueryScope } from "./task-query";
 import { Action, Choice, confirm, Field, FormBody, Section, State } from "./ui";
 
@@ -188,13 +200,31 @@ function TaskEditor({
     markEdited,
   );
   const [why, setWhy] = useDraftField(task?.why ?? "", markEdited);
-  const [estimate, setEstimate] = useDraftField(
+  const [workDay, setWorkDay, initializeWorkDay] = useDraftField<string | null>(
+    task?.workDay ?? null,
+    markEdited,
+  );
+  const [estimate, setEstimate, initializeEstimate] = useDraftField(
     task?.estimateMinutes?.toString() ?? "",
     markEdited,
   );
   const [tags, setTags] = useDraftField<string[]>(task?.tags ?? [], markEdited);
   const { state: authState } = useAuth();
   const timezone = authState.user?.planningTimezone;
+  const [repeat, setRepeat] = useDraftField<RepeatDraft>(
+    repeatDraftFrom(task?.recurrence),
+    markEdited,
+  );
+  const repeatRule =
+    kind === "task" && timezone
+      ? repeatRuleFrom(repeat, {
+          dueAt,
+          existing: task?.recurrence,
+          now: new Date(),
+          timeZone: timezone,
+          workDay,
+        })
+      : null;
   const [listId, setListId, initializeListId] = useDraftField(
     task?.listId ?? params.listId ?? "",
     markEdited,
@@ -238,6 +268,19 @@ function TaskEditor({
             ownerProject.lifecycle !== "open" ||
             !!ownerProject.deletedAt))));
   const writable = !readOnly && !deleted;
+  const focusScope = useTaskQueryScope();
+  const [choosingFocus, setChoosingFocus] = useState(false);
+  const focus = useTaskFocus({
+    task: task && !deleted ? task : undefined,
+    scope: focusScope.scope,
+    currentScope: focusScope.currentScope,
+    updateEstimate: (current, minutes) =>
+      api.updateTask(current.id, { estimateMinutes: minutes, expectedRevision: current.revision }),
+    onTaskUpdated: (updated) => {
+      setPersisted(updated);
+      initializeEstimate(updated.estimateMinutes?.toString() ?? "");
+    },
+  });
   useEffect(() => {
     if (listId || !resources.lists.data || !resources.settings.data) return;
     const project = resources.projects.data?.find((row) => row.id === projectId);
@@ -254,6 +297,24 @@ function TaskEditor({
     resources.settings.data,
     initializeListId,
   ]);
+  // Only a brand-new Task reads its title for dates, a length and a List.
+  const [dismissedHints, setDismissedHints] = useState<ReadonlySet<string>>(() => new Set());
+  const suggestions =
+    !persisted && kind === "task" && timezone
+      ? captureSuggestions(title, {
+          now: new Date(),
+          timeZone: timezone,
+          lists: resources.lists.data ?? [],
+          dismissed: dismissedHints,
+        }).filter((suggestion) => suggestion.change.field !== "listId" || !projectId)
+      : [];
+  const applySuggestion = ({ change, hint }: CaptureSuggestion) => {
+    if (change.field === "dueAt") setDueAt(change.value);
+    else if (change.field === "workDay") setWorkDay(change.value);
+    else if (change.field === "estimate") setEstimate(change.value);
+    else setListId(change.value);
+    setTitle(titleWithoutHint(title, hint));
+  };
   const fields = () => ({
     title,
     notes: notes.trim() || null,
@@ -264,6 +325,8 @@ function TaskEditor({
   const taskFields = () => ({
     ...fields(),
     scheduledAt,
+    workDay,
+    recurrence: repeatRule,
     why: why.trim() || null,
     estimateMinutes: estimate.trim() ? Number(estimate) : null,
     tags,
@@ -277,12 +340,23 @@ function TaskEditor({
     scheduledAt,
     dueAt,
     timezone,
+    workDay: plannedDay,
+    recurrence,
     ...content
   }: CreateTaskInput) => {
+    // Send a repeat only when it changed, so a save never rewrites one an agent set.
+    const repeats = sameRepeat(recurrence, task?.recurrence)
+      ? {}
+      : { recurrence: recurrence ?? null };
+    // The work day is the planner's own, like reserved time; others never send it.
+    const day =
+      plansThisTask && plannedDay !== (task?.workDay ?? null) ? { workDay: plannedDay } : {};
     if (movedSeparately && scheduledAt === task?.scheduledAt && dueAt === task.dueAt)
-      return content;
+      return { ...content, ...day, ...repeats };
     return {
       ...content,
+      ...day,
+      ...repeats,
       ...(plansThisTask ? { scheduledAt } : {}),
       ...(plansThisTask || dueAt !== task?.dueAt ? { dueAt, timezone } : {}),
     };
@@ -312,6 +386,8 @@ function TaskEditor({
               })
             : api.createReminder(values);
         }
+        if (repeatIntervalInvalid(repeat))
+          throw new Error("Repeat every needs a whole number from 1 to 366.");
         const values = createTaskInputSchema.parse({
           ...taskFields(),
           listId: listId || undefined,
@@ -358,6 +434,7 @@ function TaskEditor({
           initializeListId(moved.listId);
           initializeProjectId(moved.projectId ?? "");
           initializeScheduledAt(moved.scheduledAt);
+          initializeWorkDay(moved.workDay ?? null);
           setMovedSeparately(true);
           return null;
         }
@@ -467,6 +544,17 @@ function TaskEditor({
                             : "complete",
                         ),
                     },
+                    ...(task?.lifecycle === "open" && !focus.timer
+                      ? [
+                          {
+                            id: "focus",
+                            label: "Start focus",
+                            icon: "clock" as const,
+                            disabled: busy || readOnly || conflict,
+                            onPress: () => setChoosingFocus(true),
+                          },
+                        ]
+                      : []),
                     ...(task?.lifecycle === "open"
                       ? [
                           {
@@ -493,6 +581,15 @@ function TaskEditor({
         }}
       />
       <FormBody>
+        {task && !deleted && (
+          <FocusPanel
+            focus={focus}
+            estimateMinutes={task.estimateMinutes}
+            choosing={choosingFocus && task.lifecycle === "open" && !readOnly}
+            onChoose={setChoosingFocus}
+            disabled={busy || conflict}
+          />
+        )}
         {(resources.lists.isError || resources.projects.isError || resources.settings.isError) && (
           <Action
             label="Retry task organization"
@@ -517,6 +614,14 @@ function TaskEditor({
                 : "Check the soil and water each pot if it feels dry."
             }
           />
+          <CaptureSuggestions
+            suggestions={suggestions}
+            onUse={applySuggestion}
+            onDismiss={(suggestion) =>
+              setDismissedHints((current) => new Set([...current, suggestion.key]))
+            }
+            disabled={busy}
+          />
           <Section title="Due & priority">
             <DateField due label="Due date" value={dueAt} onChange={setDueAt} />
             <Choice
@@ -539,6 +644,7 @@ function TaskEditor({
                 if (move) setMove(null);
                 setPersisted(assigned);
                 initializeScheduledAt(assigned.scheduledAt);
+                initializeWorkDay(assigned.workDay ?? null);
               }}
               onError={handleError}
             />
@@ -546,8 +652,17 @@ function TaskEditor({
           {kind === "task" && (
             <Section title="Schedule & effort">
               {plansThisTask && (
+                <DateField dateOnly label="Work day" value={workDay} onChange={setWorkDay} />
+              )}
+              {plansThisTask && (
                 <DateField label="Reserved time" value={scheduledAt} onChange={setScheduledAt} />
               )}
+              <RepeatField
+                draft={repeat}
+                rule={repeatRule}
+                onChange={setRepeat}
+                disabled={busy || readOnly}
+              />
               <Field
                 label="Estimate (minutes)"
                 value={estimate}

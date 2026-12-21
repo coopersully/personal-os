@@ -113,13 +113,14 @@ export function taskTimezoneForViewer(
 export function taskTimingForViewer(
   row: ReminderRow,
   viewerId: string,
-): Pick<Task, "scheduledAt" | "legacyStatus" | "timezone"> {
+): Pick<Task, "scheduledAt" | "legacyStatus" | "timezone" | "workDay"> {
   const planner = (row.assigneeUserId ?? row.userId) === viewerId;
   const scheduledAt = planner ? row.scheduledAt : null;
   return {
     timezone: taskTimezoneForViewer(row, viewerId),
     legacyStatus: row.status === "scheduled" && !scheduledAt ? "inbox" : row.status,
     scheduledAt: scheduledAt?.toISOString() ?? null,
+    workDay: planner ? row.taskWorkDay : null,
   };
 }
 
@@ -143,9 +144,12 @@ export function serializeTask(row: ReminderRow, viewerId: string): Task {
     lifecycle: row.taskLifecycle,
     listId: row.taskListId,
     notes: row.notes,
+    occurrenceDate: row.taskOccurrenceDate,
     priority: row.priority,
     projectId: row.taskProjectId,
+    recurrence: row.taskRecurrence ?? null,
     revision: row.taskRevision,
+    seriesId: row.taskSeriesId ?? (row.taskRecurrence ? row.id : null),
     source: {
       accountId: null,
       provider: "local",

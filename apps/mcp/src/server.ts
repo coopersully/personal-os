@@ -22,6 +22,7 @@ import { registerMailTools } from "./tools/mail.js";
 import { registerManagedMailTools } from "./tools/mail-managed.js";
 import { registerMailManagementTools } from "./tools/mail-management.js";
 import { registerMailStewardshipTools } from "./tools/mail-stewardship.js";
+import { registerObservationTools } from "./tools/observations.js";
 import { registerPlanningTools } from "./tools/planning.js";
 import { registerReminderTools } from "./tools/reminders.js";
 import { registerTaskWorkspaceTools } from "./tools/task-workspace.js";
@@ -90,6 +91,7 @@ export function createPersonalOsMcpServer(options: ServerOptions): McpServer {
   registerCalendarAgentTools(tools, options.api);
   registerTasksAgentTools(tools, options.api);
   registerReminderTools(tools, options.api);
+  registerObservationTools(tools, options.api);
   registerTaskWorkspaceTools(tools, options.api);
   registerMailTools(tools, options.api);
   registerMailStewardshipTools(tools, options.api);

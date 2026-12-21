@@ -1,8 +1,6 @@
 import {
   type Database,
   financeAccounts,
-  financeBalanceInclusions,
-  financeCashBalanceBases,
   financeIncomeStreams,
   financeOnboardingStates,
   financeProviderItems,
@@ -26,15 +24,15 @@ import {
   projectFinanceLeftToSpend,
   selectedBudgetPayday,
 } from "@personal-os/domain";
-import { and, eq, inArray, lte, ne, or, sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import { forecastCashflow } from "../finance-cashflow.js";
 import { financeProviderDuplicateGroups } from "./account-duplicate-service.js";
 import { effectiveFinanceAccountSync } from "./account-source-current.js";
 import { selectApplicableBudgetVersion } from "./applicable-budget.js";
 import { readFinanceBalanceReconciliation } from "./balance-evidence.js";
+import { protectedCashFloor, readBalanceReservations } from "./balance-reservations.js";
 import { ownerPostingDay, readFinancePlanningDate } from "./posting-day.js";
-import { movementDirection } from "./recognition.js";
 import { createFinanceRecurringOccurrenceService } from "./recurring-occurrence-service.js";
 
 type Reader = Pick<Database, "select">;
@@ -494,134 +492,49 @@ export async function qualifyPayday(
     const current = adjustedBills.get(bill.id);
     return current === null ? [] : [{ ...bill, ...current }];
   });
-  const pending = await tx
-    .select()
-    .from(financeTransactions)
-    .where(
-      and(
-        eq(financeTransactions.userId, userId),
-        inArray(financeTransactions.accountId, ids),
-        eq(financeTransactions.pending, true),
-        // A pending credit may already be in today's balance, even if its posting
-        // date falls after payday. Only unreflected expenses have a horizon.
-        or(
-          ne(
-            sql<string>`coalesce(${financeTransactions.providerDirection}, ${financeTransactions.direction})`,
-            "expense",
+  const events = schedule.matchEvents.filter((row) => matched.has(row.id));
+  const allocationIds = events.flatMap((row) => (row.allocationId ? [row.allocationId] : []));
+  const allocations = allocationIds.length
+    ? await tx
+        .select()
+        .from(financeTransactionAllocations)
+        .where(
+          and(
+            eq(financeTransactionAllocations.userId, userId),
+            inArray(financeTransactionAllocations.id, allocationIds),
           ),
-          lte(sql<string>`coalesce(${ownerPostingDay(userId)},'')`, horizon),
-        ),
-      ),
-    )
-    .limit(1001);
-  if (pending.length > 1000) return unavailable("balance_review");
-  let pendingCents = 0;
-  let reflectedCents = 0;
-  if (pending.length || matched.size) {
-    const events = schedule.matchEvents.filter((row) => matched.has(row.id));
-    const allocationIds = events.flatMap((row) => (row.allocationId ? [row.allocationId] : []));
-    const allocations = allocationIds.length
-      ? await tx
-          .select()
-          .from(financeTransactionAllocations)
-          .where(
-            and(
-              eq(financeTransactionAllocations.userId, userId),
-              inArray(financeTransactionAllocations.id, allocationIds),
-            ),
-          )
-      : [];
-    const actualIds = events.map(
-      (row) =>
-        row.incomeTransactionId ??
-        allocations.find((a) => a.id === row.allocationId)?.transactionId,
-    );
-    const needed = [
-      ...pending.map((row) => row.id),
-      ...actualIds.filter((id): id is string => !!id),
-    ];
-    if (needed.length !== pending.length + events.length) return unavailable("balance_review");
-    if (matched.size !== events.length || needed.length > 5000)
-      return unavailable("balance_review");
-    const active = await tx
-      .select()
-      .from(financeCashBalanceBases)
-      .where(
-        and(
-          eq(financeCashBalanceBases.userId, userId),
-          inArray(
-            financeCashBalanceBases.accountId,
-            accounts.map((row) => row.id),
-          ),
-          eq(
-            financeCashBalanceBases.basisRevision,
-            sql`(select max(b.basis_revision) from finance_cash_balance_bases b where b.user_id=${financeCashBalanceBases.userId} and b.account_id=${financeCashBalanceBases.accountId})`,
-          ),
-        ),
-      );
-    const reflections = active.length
-      ? await tx
-          .select()
-          .from(financeBalanceInclusions)
-          .where(
-            and(
-              eq(financeBalanceInclusions.userId, userId),
-              inArray(
-                financeBalanceInclusions.basisId,
-                active.map((b) => b.id),
-              ),
-              inArray(financeBalanceInclusions.transactionId, needed),
-            ),
-          )
-      : [];
-    const actuals = await tx
-      .select()
-      .from(financeTransactions)
-      .where(and(eq(financeTransactions.userId, userId), inArray(financeTransactions.id, needed)));
-    for (const id of new Set(needed)) {
-      const row = actuals.find((a) => a.id === id);
-      const account = accounts.find((a) => a.id === row?.accountId);
-      if (!row || !account || (row.currencyCode ?? account.currencyCode) !== "USD")
-        return unavailable("missing_source");
-      const basis = active.find(
-        (b) =>
-          b.accountId === account.id &&
-          b.currencyCode === "USD" &&
-          b.accountContextualRevision === account.contextualRevision &&
-          b.amountCents === account.balance &&
-          b.asOf <= at &&
-          b.validUntil >= at &&
-          b.recordedAt <= at,
-      );
-      const ref = reflections.find(
-        (r) =>
-          r.basisId === basis?.id &&
-          r.transactionId === row.id &&
-          r.transactionContextualRevision === row.contextualRevision &&
-          r.reimbursementRelationshipRevision === row.reimbursementRelationshipRevision &&
-          r.recordedAt <= at,
-      );
-      if (!ref) return unavailable("balance_review");
-      const direction = movementDirection(row);
-      if (!direction) return unavailable("balance_review");
-      if (row.pending) {
-        // A pending credit included by the bank is not yet spendable. An
-        // excluded debit has to be reserved. Apply the account's own share.
-        if ((direction === "expense") !== (ref.reflection === "included")) {
-          const owned = financeOwnedBalanceCents(row.amount, account.ownershipShareBps);
-          if (owned === null) return unavailable("missing_source");
-          pendingCents += owned;
-        }
-      } else {
-        if (ref.reflection !== "included") return unavailable("balance_review");
-        if (direction === "expense")
-          reflectedCents += events.reduce(
-            (sum, e, i) => sum + (actualIds[i] === id ? e.amountCents : 0),
-            0,
-          );
-      }
-    }
-  }
+        )
+    : [];
+  const actualIds = events.map(
+    (row) =>
+      row.incomeTransactionId ?? allocations.find((a) => a.id === row.allocationId)?.transactionId,
+  );
+
+  const matchedIds = actualIds.filter((id): id is string => !!id);
+  if (matchedIds.length !== events.length || matched.size !== events.length)
+    return unavailable("balance_review");
+  const reservations = await readBalanceReservations(
+    tx,
+    userId,
+    at,
+    accounts,
+    ids,
+    today,
+    horizon,
+    matchedIds,
+  );
+  if ("reason" in reservations) return unavailable(reservations.reason);
+  const floor = protectedCashFloor(spendingAccounts, reservations.basisByAccount, at);
+  if (floor === null) return unavailable("balance_review");
+  const pendingCents = [...reservations.pendingReservations.values()].reduce(
+    (sum, row) => sum + row.cents,
+    0,
+  );
+  const reflectedCents = events.reduce(
+    (sum, event, i) =>
+      sum + (reservations.reflectedDebits.has(matchedIds[i] as string) ? event.amountCents : 0),
+    0,
+  );
   billEvents.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
   const obligations = billEvents.map((event) => ({
     // Reserve overdue debits immediately, keeping the actual due date for display.
@@ -651,7 +564,8 @@ export async function qualifyPayday(
     untilDate: horizon,
     // A selected payday can be later than another deposit. The forecast reserves every
     // same-day debit first and never lets a future deposit raise today's spending limit.
-    amountCents: forecast.lowestBalance,
+    amountCents: forecast.lowestBalance - (floor ?? 0),
+    ...(floor !== undefined ? { protectedFloorCents: floor } : {}),
     ...(billReviewRequired ? { billReviewRequired: true } : {}),
     billsBeforePaydayCents: forecast.upcomingObligations,
     billsBeforePaydayCount: billEvents.length,

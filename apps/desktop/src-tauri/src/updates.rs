@@ -11,6 +11,7 @@ const FEED: &str =
     "https://github.com/coopersully/personal-os/releases/latest/download/latest.json";
 const MAX_DOWNLOAD_BYTES: u64 = 256 * 1024 * 1024;
 const AUTO_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
+const STALE_UPDATE: &str = "stale_update";
 const KEY: &str = match option_env!("PERSONAL_OS_UPDATER_PUBLIC_KEY") {
     Some(key) => key,
     None => "",
@@ -57,6 +58,16 @@ fn automatic_due(last: Option<Instant>) -> bool {
 }
 fn can_install(status: &Status, manual: bool) -> bool {
     status.phase == "ready" && (manual || status.startup_blocking)
+}
+fn confirm_version(status: &Status, staged: Option<&str>, expected: &str) -> Result<(), String> {
+    if expected.trim().is_empty()
+        || status.phase != "ready"
+        || status.available_version.as_deref() != Some(expected)
+        || staged != Some(expected)
+    {
+        return Err(STALE_UPDATE.into());
+    }
+    Ok(())
 }
 fn main_window(window: &WebviewWindow) -> Result<(), String> {
     if window.label() == "main" {
@@ -270,7 +281,7 @@ async fn check(app: &tauri::AppHandle, manual: bool) {
         session.staged = Some((update, bytes));
         session.status.phase = "ready".into();
     }
-    let _ = install(app, false).await;
+    let _ = install(app, None).await;
 }
 fn ritual_install_guard(status: &mut Status, visible: bool, manual: bool) -> Result<(), String> {
     if visible {
@@ -281,7 +292,7 @@ fn ritual_install_guard(status: &mut Status, visible: bool, manual: bool) -> Res
     }
     Ok(())
 }
-async fn install(app: &tauri::AppHandle, manual: bool) -> Result<(), String> {
+async fn install(app: &tauri::AppHandle, expected_version: Option<&str>) -> Result<(), String> {
     let ritual = app.state::<crate::ritual::RitualRuntime>();
     let _ritual_guard = ritual.lock.lock().await;
     let ritual_visible = app
@@ -289,7 +300,16 @@ async fn install(app: &tauri::AppHandle, manual: bool) -> Result<(), String> {
         .is_some_and(|window| window.is_visible().unwrap_or(true));
     let staged = {
         let state = app.state::<UpdateState>();
-        let mut session = state.session.lock().unwrap();
+        let mut session = state.session.lock().map_err(|_| STALE_UPDATE)?;
+        // Check the confirmed version under the same lock that consumes the verified bytes.
+        if let Some(expected) = expected_version {
+            let staged = session
+                .staged
+                .as_ref()
+                .map(|(update, _)| update.version.as_str());
+            confirm_version(&session.status, staged, expected)?;
+        }
+        let manual = expected_version.is_some();
         ritual_install_guard(&mut session.status, ritual_visible, manual)?;
         if !can_install(&session.status, manual) {
             return Ok(());
@@ -320,7 +340,7 @@ pub fn desktop_update_status(
         .state::<UpdateState>()
         .session
         .lock()
-        .unwrap()
+        .map_err(|_| STALE_UPDATE)?
         .status
         .clone())
 }
@@ -348,6 +368,7 @@ pub async fn desktop_update_check(
 pub async fn desktop_update_restart(
     app: tauri::AppHandle,
     window: WebviewWindow,
+    expected_version: String,
 ) -> Result<(), String> {
     main_window(&window)?;
     let state = app.state::<UpdateState>();
@@ -355,7 +376,7 @@ pub async fn desktop_update_restart(
         .operation
         .try_lock()
         .map_err(|_| "An update is already in progress")?;
-    install(&app, true).await
+    install(&app, Some(&expected_version)).await
 }
 #[cfg(test)]
 mod tests {
@@ -415,6 +436,37 @@ mod tests {
             checked_at: None,
             error: None,
             startup_blocking: true,
+        }
+    }
+    #[test]
+    fn manual_restart_requires_the_confirmed_ready_and_staged_version() {
+        let mut status = ready();
+        status.startup_blocking = false;
+        let version = "0.2.0";
+        assert!(confirm_version(&status, Some(version), version).is_ok());
+        assert!(confirm_version(&status, None, version).is_err());
+        assert!(confirm_version(&status, Some("0.3.0"), version).is_err());
+        assert!(confirm_version(&status, Some(version), "0.1.0").is_err());
+        status.available_version = None;
+        assert!(confirm_version(&status, Some(version), version).is_err());
+        status.available_version = Some("0.3.0".into());
+        assert!(confirm_version(&status, Some(version), version).is_err());
+        status.available_version = Some("  ".into());
+        assert!(confirm_version(&status, Some("  "), "  ").is_err());
+        status.available_version = Some(version.into());
+        for phase in [
+            "checking",
+            "downloading",
+            "installing",
+            "current",
+            "error",
+            "unavailable",
+        ] {
+            status.phase = phase.into();
+            assert_eq!(
+                confirm_version(&status, Some(version), version).unwrap_err(),
+                STALE_UPDATE
+            );
         }
     }
     #[test]

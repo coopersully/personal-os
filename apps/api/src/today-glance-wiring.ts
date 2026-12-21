@@ -63,10 +63,13 @@ export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependenc
     // Only accounts in planning: an account excluded from planning is not part of the claim.
     listFinanceAccounts: async (userId) =>
       (await finances.listFinanceAccounts(userId, { includeExcluded: false })).accounts,
+    // Mail's own read capability wins over the sync time: a lost read grant needs reconnection
+    // and an unavailable read means Mail itself calls the account's history stale.
     listMailAccounts: async (userId) =>
       (await mail.listSetupContext(userId)).accounts.map((account) => ({
-        health: account.health.state,
+        health: account.capabilities?.read === "reconnect" ? "reconnect" : account.health.state,
         lastSyncedAt: account.lastSyncedAt,
+        ownerStale: account.capabilities?.read === "unavailable",
       })),
     listReminders: async (userId, dueBefore, signal) =>
       (

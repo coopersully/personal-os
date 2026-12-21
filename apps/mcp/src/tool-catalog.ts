@@ -669,6 +669,8 @@ export const personalOsToolCatalog = {
   }),
 
   list_reminders: read("reminders", ["reminders:read"]),
+  list_trackers: read("tracking", ["tracking:read"]),
+  list_observation_history: read("tracking", ["tracking:read"]),
   get_reminder: read("reminders", ["reminders:read"]),
   preview_overdue_reminder_deferral: preview("reminders", ["reminders:read"]),
   create_reminder: write("reminders", ["reminders:write"]),

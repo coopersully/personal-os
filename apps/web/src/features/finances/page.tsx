@@ -5,7 +5,6 @@ import type {
   FinanceCategory,
   FinanceForecast,
   FinanceIncomeStream,
-  FinanceLedgerHealth,
   FinancePlaybookResponse,
   FinanceRecurringObligation,
   FinanceReviewCase,
@@ -89,11 +88,6 @@ import {
   CardTitle as ShadcnCardTitle,
 } from "@/components/ui/card";
 import {
-  Collapsible as ShadcnCollapsible,
-  CollapsibleContent as ShadcnCollapsibleContent,
-  CollapsibleTrigger as ShadcnCollapsibleTrigger,
-} from "@/components/ui/collapsible";
-import {
   DropdownMenu as ShadcnDropdownMenu,
   DropdownMenuContent as ShadcnDropdownMenuContent,
   DropdownMenuItem as ShadcnDropdownMenuItem,
@@ -149,6 +143,7 @@ import { FinanceBulkCategorization, useFinanceBulkSelection } from "./bulk-categ
 import { FinanceCategoryDialog } from "./category-dialog";
 import { AddTransactionContext } from "./contextual-question.js";
 import { FinanceEntitySelector } from "./entity-selector";
+import { FinanceLedgerHealthDisclosure } from "./ledger-checks";
 import { useFinancePresentationParams } from "./presentation-preferences";
 import { useRulePreview } from "./rule-preview.js";
 import { FinanceTransactionChecks } from "./transaction-checks";
@@ -1238,10 +1233,11 @@ function FinancePageContent() {
         />
       ) : null}
       {section === "overview" && ledgerHealth.data ? (
-        <FinanceLedgerHealthDisclosure health={ledgerHealth.data} />
+        <FinanceLedgerHealthDisclosure health={ledgerHealth.data} accounts={finance.accounts} />
       ) : null}
       {section === "transactions" ? (
         <FinanceTransactionChecks
+          accounts={finance.accounts}
           health={ledgerHealth.data}
           error={ledgerHealth.isError}
           retry={() => void ledgerHealth.refetch()}
@@ -3058,93 +3054,6 @@ export function SubscriptionsPanel({
         </ShadcnItemGroup>
       </ShadcnCardContent>
     </ShadcnCard>
-  );
-}
-
-function FinanceLedgerHealthDisclosure({ health }: { health: FinanceLedgerHealth }) {
-  const affectedChecks = [
-    health.unresolvedReviews,
-    health.candidateTransfers,
-    health.possibleDuplicates,
-    health.pendingTransactions,
-    health.staleAccounts,
-    health.balanceOnlyAccounts,
-    health.missingProvenance,
-  ].filter((count) => count > 0).length;
-  const checkLabel = `${affectedChecks} ledger ${affectedChecks === 1 ? "check" : "checks"}`;
-
-  return (
-    <ShadcnCollapsible asChild>
-      <section aria-label="Ledger health" className="rounded-xl border px-4 py-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <h2 className="text-sm font-medium">Ledger health</h2>
-            <ShadcnBadge variant={affectedChecks > 0 ? "destructive" : "secondary"}>
-              {affectedChecks > 0 ? `${affectedChecks} need attention` : "All checks clear"}
-            </ShadcnBadge>
-          </div>
-          <ShadcnCollapsibleTrigger asChild>
-            <ShadcnButton size="sm" variant="outline">
-              Review {checkLabel}
-            </ShadcnButton>
-          </ShadcnCollapsibleTrigger>
-        </div>
-        <ShadcnCollapsibleContent className="pt-4">
-          <FinanceLedgerHealthCard health={health} />
-        </ShadcnCollapsibleContent>
-      </section>
-    </ShadcnCollapsible>
-  );
-}
-
-function FinanceLedgerHealthCard({ health }: { health: FinanceLedgerHealth }) {
-  const checks = [
-    ["Needs review", health.unresolvedReviews, "Open decisions the system will not guess."],
-    [
-      "Transfer candidates",
-      health.candidateTransfers,
-      "Movements without a proven internal counterpart.",
-    ],
-    [
-      "Possible duplicates",
-      health.possibleDuplicates,
-      "Exact same-account matches; never removed automatically.",
-    ],
-    [
-      "Pending activity",
-      health.pendingTransactions,
-      "Excluded from posted spend until it settles.",
-    ],
-    [
-      "Stale connections",
-      health.staleAccounts,
-      "Connected accounts not refreshed in the past 24 hours.",
-    ],
-    [
-      "Balance-only accounts",
-      health.balanceOnlyAccounts,
-      "Accounts whose balance is tracked without transaction history.",
-    ],
-    [
-      "Missing provenance",
-      health.missingProvenance,
-      "Historic classifications without a recorded source.",
-    ],
-  ] as const;
-  return (
-    <ShadcnItemGroup aria-label="Ledger integrity checks" className="gap-3">
-      {checks.map(([label, count, description]) => (
-        <ShadcnItem key={label} variant="outline">
-          <ShadcnItemContent>
-            <ShadcnItemTitle>{label}</ShadcnItemTitle>
-            <ShadcnItemDescription>{description}</ShadcnItemDescription>
-          </ShadcnItemContent>
-          <ShadcnItemActions>
-            <ShadcnBadge variant={count > 0 ? "destructive" : "secondary"}>{count}</ShadcnBadge>
-          </ShadcnItemActions>
-        </ShadcnItem>
-      ))}
-    </ShadcnItemGroup>
   );
 }
 

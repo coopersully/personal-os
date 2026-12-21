@@ -531,3 +531,34 @@ it("identifies renewals by bill and ordinary lines by category and role", () => 
   );
   expect(financeBudgetLineIdentity({ ...rent, categoryId: goalA })).toBe(`category:bill:${goalA}`);
 });
+
+describe("posted close history", () => {
+  it("carries a frozen close beyond the read window without using today's goal order", () => {
+    const dec = {
+      month: "2026-12",
+      budget: { id: "dec", version: 1 },
+      lines: [goal("A", goalA, "low", 2000), goal("B", goalB, "high", 2000)],
+      spendingByCategory: new Map([[null, 1500]]),
+    };
+    const options = { settings: defaults, activeGoalIds: [goalA, goalB] };
+    const prior = projectFinanceRolloverChain({ months: [dec], ...options }).months[0]?.close;
+    if (!prior) throw new Error("Expected a December close");
+    const january = {
+      month: "2027-01",
+      budget: { id: "jan", version: 2 },
+      lines: [goal("A", goalA, "high", 2000), goal("B", goalB, "low", 2000)],
+      spendingByCategory: new Map([[null, 1000]]),
+    };
+    const next = projectFinanceRolloverChain({
+      months: [january],
+      openingClose: prior,
+      ...options,
+    });
+    expect(
+      next.months[0]?.close?.lines.map((row) => [row.carriedInCents, row.carryOutCents]),
+    ).toEqual([
+      [500, 2500],
+      [2000, 3000],
+    ]);
+  });
+});

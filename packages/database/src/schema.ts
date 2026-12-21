@@ -71,6 +71,7 @@ import type {
   TaskLifecycle,
   TaskListIcon,
   TaskListKind,
+  TaskRecurrenceRule,
   TextContentKind,
   TextingConnectionState,
   TextingCountry,
@@ -1083,6 +1084,72 @@ export const motives = pgTable(
     ...timestamps,
   },
   (table) => [index("motives_user_active_idx").on(table.userId, table.isActive)],
+);
+
+/** Owner-scoped Tasks tracker definitions. Kind, unit and privacy are authoritative for observations. */
+export const trackerDefinitions = pgTable(
+  "tracker_definitions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    kind: text("kind")
+      .$type<"yes_no" | "count" | "duration" | "rating" | "quantity" | "text">()
+      .notNull(),
+    unit: text("unit"),
+    sensitive: boolean("sensitive").notNull().default(false),
+    /** Retained until historical privacy migration completes; never cleared by an edit. */
+    historicalSensitive: boolean("historical_sensitive").notNull().default(false),
+    revision: integer("revision").notNull().default(1),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    index("tracker_definitions_user_idx").on(table.userId, table.archivedAt),
+    unique("tracker_definitions_user_id_unique").on(table.userId, table.id),
+    check(
+      "tracker_definitions_kind_check",
+      sql`${table.kind} in ('yes_no','count','duration','rating','quantity','text')`,
+    ),
+    check(
+      "tracker_definitions_unit_check",
+      sql`case when ${table.kind} in ('quantity','duration') then nullif(btrim(${table.unit}), '') is not null when ${table.kind} in ('yes_no','text') then ${table.unit} is null else true end`,
+    ),
+    check("tracker_definitions_name_check", sql`length(btrim(${table.name})) between 1 and 200`),
+    check("tracker_definitions_revision_check", sql`${table.revision} >= 1`),
+  ],
+);
+
+/**
+ * One revisioned observation per owner and stable adapter ID. The record payload is the
+ * observation adapter's state; erased rows retain source identities only to suppress reimport.
+ */
+export const observationRecords = pgTable(
+  "observation_records",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    id: text("id").notNull(),
+    trackerId: uuid("tracker_id").notNull(),
+    revision: integer("revision").notNull(),
+    erased: boolean("erased").notNull().default(false),
+    record: jsonb("record").$type<Record<string, unknown>>().notNull(),
+    ...timestamps,
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.id] }),
+    // Same-owner tracker binding: an observation can never reference another person's tracker.
+    foreignKey({
+      name: "observation_records_owner_tracker_fk",
+      columns: [table.userId, table.trackerId],
+      foreignColumns: [trackerDefinitions.userId, trackerDefinitions.id],
+    }).onDelete("cascade"),
+    index("observation_records_user_tracker_idx").on(table.userId, table.trackerId),
+    check("observation_records_revision_check", sql`${table.revision} >= 1`),
+  ],
 );
 
 export const oauthStates = pgTable(
@@ -2592,6 +2659,14 @@ export const reminders = pgTable(
     taskListId: uuid("task_list_id"),
     taskProjectId: uuid("task_project_id"),
     taskWhy: text("task_why"),
+    /** The planner's chosen work day (YYYY-MM-DD). Never a deadline, alert or reservation. */
+    taskWorkDay: date("task_work_day", { mode: "string" }),
+    /** How a Task repeats (TaskRecurrenceRule); null for a one-off. */
+    taskRecurrence: jsonb("task_recurrence").$type<TaskRecurrenceRule>(),
+    /** The first Task of a repeat series. Null on that first Task and on one-offs. */
+    taskSeriesId: uuid("task_series_id"),
+    /** The local date this occurrence was planned for (YYYY-MM-DD). */
+    taskOccurrenceDate: date("task_occurrence_date", { mode: "string" }),
     taskLifecycle: text("task_lifecycle").$type<TaskLifecycle>(),
     taskRevision: integer("task_revision"),
     taskCancelledAt: timestamp("task_cancelled_at", { withTimezone: true }),
@@ -2630,6 +2705,9 @@ export const reminders = pgTable(
     index("reminders_task_project_idx")
       .on(table.userId, table.taskProjectId, table.taskLifecycle)
       .where(sql`${table.kind} = 'task'`),
+    uniqueIndex("reminders_task_series_occurrence_idx")
+      .on(table.userId, table.taskSeriesId, table.taskOccurrenceDate)
+      .where(sql`${table.taskSeriesId} is not null`),
     uniqueIndex("reminders_task_create_idempotency_idx")
       .on(table.userId, table.taskCreateIdempotencyKey)
       .where(sql`${table.taskCreateIdempotencyKey} is not null`),
@@ -4307,6 +4385,24 @@ export const financeBudgetVersions = pgTable(
   ],
 );
 
+/** Frozen month-end closes. Each revision is immutable; reopening a month appends one. */
+export const financeBudgetCloseRevisions = pgTable(
+  "finance_budget_close_revisions",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    periodMonth: text("period_month").notNull(),
+    revision: integer("revision").notNull(),
+    cutoff: timestamp("cutoff", { withTimezone: true }).notNull(),
+    snapshot: jsonb("snapshot").$type<Record<string, unknown>>().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.periodMonth, table.revision] }),
+    check("finance_budget_close_revisions_revision_check", sql`${table.revision} > 0`),
+  ],
+);
+
 export const financeBudgetAllocations = pgTable(
   "finance_budget_allocations",
   {
@@ -5433,6 +5529,27 @@ export const textInboundClaims = pgTable(
     }).onDelete("no action"),
     check("text_inbound_claims_epoch_check", sql`${table.consentEpoch} > 0`),
   ],
+);
+
+/**
+ * The first signed delivery of a provider message fixes the only owner that may ever
+ * receive it. Stored before the provider lookup and kept after rejection, so a retry
+ * after the number moves to another owner or consent epoch is dropped. No content.
+ */
+export const textInboundDeliveries = pgTable(
+  "text_inbound_deliveries",
+  {
+    providerMessageSid: text("provider_message_sid").primaryKey(),
+    phoneFingerprint: text("phone_fingerprint").notNull(),
+    connectionId: uuid("connection_id").references(() => textingConnections.id, {
+      onDelete: "set null",
+    }),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    consentEpoch: integer("consent_epoch"),
+    reservedAt: timestamp("reserved_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  // Deleting the owner or connection nulls the route, which still rejects every retry.
+  (table) => [index("text_inbound_deliveries_user_idx").on(table.userId)],
 );
 
 /** Mutable completion state is separate from immutable signed inbound evidence. */

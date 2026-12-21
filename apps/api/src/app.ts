@@ -188,6 +188,7 @@ import { registerMailStewardshipRoutes } from "./routes/mail-stewardship.js";
 import { registerManagerConversationRoutes } from "./routes/manager-conversation.js";
 import { registerNativePushRoutes } from "./routes/native-push.js";
 import { registerNotificationRoutes } from "./routes/notifications.js";
+import { registerObservationRoutes } from "./routes/observations.js";
 import { registerPlaidWebhookRoutes } from "./routes/plaid-webhooks.js";
 import { registerReminderRoutes } from "./routes/reminders.js";
 import { registerRitualRoutes } from "./routes/rituals.js";
@@ -593,7 +594,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     listTasks: (userId, query) => tasks.list(userId, query),
     now,
   });
-  const audit = createAuditService(dependencies.db);
+  const audit = createAuditService(dependencies.db, { now });
   const executionPolicy = createExecutionPolicyService({ db: dependencies.db, now });
   const mail = createMailService({
     db: dependencies.db,
@@ -1577,8 +1578,15 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/finances", authenticate);
   app.use("/v1/native-push/*", authenticate, requireHuman);
   app.use("/v1/mailboxes", authenticate);
-  app.use("/v1/audit", authenticate, requireScope("audit:read"));
-  app.use("/v1/audit/*", authenticate, requireScope("audit:read"));
+  const auditScope = requireScope("audit:read");
+  const requireActivity: MiddlewareHandler<AppEnv> = async (context, next) => {
+    const principal = context.get("principal");
+    if (!principal.scopes.has("audit:read"))
+      await audit.recordScopeDenial(principal, context.req.path === "/v1/audit/volume");
+    return auditScope(context, next);
+  };
+  app.use("/v1/audit", authenticate, requireActivity);
+  app.use("/v1/audit/*", authenticate, requireActivity);
   app.use("/v1/daily-brief", authenticate, requireScope("automations:read"));
   app.use("/v1/weather", authenticate, requireHuman);
   app.use("/v1/weather/*", authenticate, requireHuman);
@@ -2005,6 +2013,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     tags: knowledgeTags,
   });
   registerGoalsRoutes({ app, goals: goalService, mutationContext });
+  registerObservationRoutes(app, dependencies.db);
   registerRitualRoutes({
     app,
     rituals: createRitualService({ db: dependencies.db, now }),

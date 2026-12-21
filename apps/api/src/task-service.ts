@@ -14,6 +14,8 @@ import {
   idSchema,
   localDayRange,
   type MoveTaskInput,
+  nextTaskDeadline,
+  nextTaskOccurrence,
   type ReopenTaskInput,
   type RestoreTaskInput,
   type Task,
@@ -220,6 +222,9 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           timezone: input.timezone,
           title: input.title,
           why: input.why,
+          // Absent unless set, so retries from clients that predate work days keep their key.
+          ...(input.workDay ? { workDay: input.workDay } : {}),
+          ...(input.recurrence ? { recurrence: input.recurrence } : {}),
         }),
       )
       .digest("hex");
@@ -614,6 +619,9 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         )[0],
         "The Task transition could not be applied.",
       );
+      if (target === "completed" && after.taskRecurrence) {
+        await createNextOccurrence(transaction, after, changedAt, context);
+      }
       await transaction.insert(auditEvents).values(
         auditValues({
           action: target === "open" ? "task.reopened" : `task.${target}`,
@@ -628,6 +636,68 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       return after;
     });
     return serializeTask(row, context.principal.userId);
+  }
+
+  /**
+   * Completing a repeating Task adds its next occurrence in the same transaction. The series and
+   * occurrence date are unique per owner, so completing, reopening and completing again (or two
+   * devices racing) never adds a second one. Reserved time, alerts already sent and completion
+   * state are not carried over.
+   */
+  async function createNextOccurrence(
+    transaction: DbTransaction,
+    completed: TaskRow,
+    changedAt: Date,
+    context: MutationContext,
+  ): Promise<void> {
+    const rule = completed.taskRecurrence;
+    if (!rule) return;
+    const next = nextTaskOccurrence(rule, completed.taskOccurrenceDate, changedAt);
+    if (!next) return;
+    const created = (
+      await transaction
+        .insert(reminders)
+        .values({
+          activeReminder: completed.activeReminder,
+          assigneeUserId: completed.assigneeUserId,
+          createdByUserId: completed.createdByUserId,
+          dueAt: nextTaskDeadline(completed.dueAt, completed.taskOccurrenceDate, next.date, rule),
+          estimateMinutes: completed.estimateMinutes,
+          kind: "task",
+          notes: completed.notes,
+          priority: completed.priority,
+          status: projectedLegacyStatus("open", null),
+          tags: completed.tags,
+          taskLifecycle: "open",
+          taskListId: completed.taskListId,
+          taskOccurrenceDate: next.date,
+          taskProjectId: completed.taskProjectId,
+          taskRecurrence: rule,
+          taskRevision: 1,
+          taskSeriesId: completed.taskSeriesId ?? completed.id,
+          taskWhy: completed.taskWhy,
+          taskWorkDay: next.date,
+          timezone: completed.timezone,
+          title: completed.title,
+          userId: completed.userId,
+        })
+        .onConflictDoNothing({
+          target: [reminders.userId, reminders.taskSeriesId, reminders.taskOccurrenceDate],
+          where: sql`${reminders.taskSeriesId} is not null`,
+        })
+        .returning()
+    )[0];
+    if (!created) return;
+    await transaction.insert(auditEvents).values(
+      auditValues({
+        action: "task.created",
+        after: taskAuditState(created, context.principal.userId),
+        before: null,
+        entityId: created.id,
+        entityType: "task",
+        ...context,
+      }),
+    );
   }
 
   /**
@@ -723,7 +793,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           );
           if (existingReplay) return existingReplay;
           // A matching retry of a legacy scheduled create only reads the current Task.
-          if (sharedOwner && input.scheduledAt) {
+          if (sharedOwner && (input.scheduledAt || input.workDay)) {
             throw new AppError(
               "forbidden",
               "Only the person this Task is assigned to can plan it.",
@@ -824,6 +894,9 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
                   taskProjectId: project?.id ?? null,
                   taskRevision: 1,
                   taskWhy: input.why,
+                  taskWorkDay: input.workDay ?? null,
+                  taskRecurrence: input.recurrence ?? null,
+                  taskOccurrenceDate: input.recurrence?.startsOn ?? null,
                   timezone: input.timezone,
                   title: input.title,
                   createdByUserId: context.principal.userId,
@@ -1492,9 +1565,11 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       requireAgentRevision(context, input.expectedRevision);
       const observed = await findTask(context.principal.userId, id, false);
       assertExpectedRevision(observed, input.expectedRevision);
-      // Reserved time is the assignee's own plan: in a shared Project only they set it.
+      // Reserved time and the work day are the assignee's own plan: in a shared Project only
+      // they set them.
       if (
         (input.scheduledAt !== undefined ||
+          input.workDay !== undefined ||
           (input.timezone !== undefined && !observed.dueAt && !input.dueAt)) &&
         observed.taskProjectId !== null &&
         (observed.assigneeUserId ?? observed.userId) !== context.principal.userId &&
@@ -1544,6 +1619,16 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
                 ...(timezone === undefined ? {} : { timezone }),
                 ...(input.title === undefined ? {} : { title: input.title }),
                 ...(input.why === undefined ? {} : { taskWhy: input.why }),
+                ...(input.workDay === undefined ? {} : { taskWorkDay: input.workDay }),
+                ...(input.recurrence === undefined
+                  ? {}
+                  : {
+                      taskRecurrence: input.recurrence,
+                      // An occurrence keeps the date it was planned for; a new repeat starts one.
+                      ...(input.recurrence && before.taskOccurrenceDate === null
+                        ? { taskOccurrenceDate: input.recurrence.startsOn }
+                        : {}),
+                    }),
                 ...(timingChanged
                   ? {
                       status: projectedLegacyStatus(

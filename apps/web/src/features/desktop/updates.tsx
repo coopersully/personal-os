@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
+import { toast } from "sonner";
 import {
   ResponsiveDialog as Dialog,
   ResponsiveDialogContent as DialogContent,
@@ -20,14 +21,16 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import { useSettingsError } from "../../lib/settings-feedback.js";
+import { useErrorToast } from "../../lib/settings-feedback.js";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
 import { isDesktop } from "./bridge.js";
 import {
   checkForUpdate,
   getUpdateStatus,
   openWithoutUpdate,
+  readyVersion,
   restartForUpdate,
+  staleUpdate,
   type UpdateStatus,
 } from "./update-bridge.js";
 
@@ -37,6 +40,7 @@ function useStatus() {
     queryKey: updateKey,
     meta: { sessionIndependent: true },
     queryFn: getUpdateStatus,
+    networkMode: "always",
     enabled: isDesktop(),
     refetchInterval: (query) =>
       query.state.data?.phase === "unavailable"
@@ -84,6 +88,7 @@ export function DesktopStartupGate({ children }: { children: ReactNode }) {
   const cache = useQueryClient();
   const open = useMutation({
     mutationFn: openWithoutUpdate,
+    networkMode: "always",
     onSuccess: () => cache.invalidateQueries({ queryKey: updateKey }),
   });
   if (!isDesktop() || (status.data && !status.data.startupBlocking)) return children;
@@ -125,6 +130,43 @@ export function DesktopStartupGate({ children }: { children: ReactNode }) {
     </main>
   );
 }
+function restartError(error: unknown) {
+  switch (error instanceof Error ? error.message : error) {
+    case staleUpdate:
+      return "Restart canceled. Check the latest update before restarting.";
+    case "Finish or snooze the ritual before restarting":
+      return "Finish or snooze the ritual before restarting.";
+    case "An update is already in progress":
+      return "An update is already in progress.";
+    case "The update could not be installed":
+      return "The update couldn’t be installed. Check for updates or download the latest release.";
+    default:
+      return "Couldn’t confirm the restart. Check the update status before trying again.";
+  }
+}
+
+function useRestartUpdate() {
+  const cache = useQueryClient();
+  const id = useId();
+  return useMutation({
+    mutationFn: restartForUpdate,
+    // The verified bytes and both IPC calls are local. Never queue a restart for reconnect.
+    networkMode: "always",
+    retry: false,
+    onMutate: () => {
+      toast.loading("Preparing to restart…", { id });
+      return { checkedAt: cache.getQueryData<UpdateStatus>(updateKey)?.checkedAt };
+    },
+    onError: (error: unknown) => {
+      toast.error(restartError(error), { id, duration: Number.POSITIVE_INFINITY });
+    },
+    onSuccess: () => {
+      toast.success("Restart requested.", { id });
+    },
+    onSettled: () => cache.invalidateQueries({ queryKey: updateKey }),
+  });
+}
+
 export function DesktopUpdates() {
   const status = useStatus();
   const cache = useQueryClient();
@@ -134,10 +176,26 @@ export function DesktopUpdates() {
     onSettled: refresh,
     feedback: { action: "check for updates", safeToRetry: true },
   });
-  useSettingsError(status.error, "Couldn’t read desktop update status.", () => status.refetch());
-  useSettingsError(
-    status.data?.error,
-    "Couldn’t complete the desktop update. Try checking again or download the latest release.",
+  const version = readyVersion(status.data);
+  const missingVersion = status.data?.phase === "ready" && !version;
+  const restart = useRestartUpdate();
+  const { isError: restartFailed, reset } = restart;
+  const readFailed = status.isError || missingVersion;
+  const updateFailed = status.data?.error;
+  // Each native check advances checkedAt even when polling misses the checking phase.
+  const restartOwnsFailure = restartFailed && restart.context?.checkedAt === status.data?.checkedAt;
+  useEffect(() => {
+    if (restartFailed && (!restartOwnsFailure || (!readFailed && !updateFailed))) reset();
+  }, [restartFailed, restartOwnsFailure, readFailed, updateFailed, reset]);
+  useErrorToast(
+    readFailed
+      ? (status.error ?? missingVersion)
+      : updateFailed && `${status.data?.checkedAt}:${updateFailed}`,
+    readFailed
+      ? "Couldn’t read desktop update status."
+      : "Couldn’t complete the desktop update. Try checking again or download the latest release.",
+    readFailed ? () => status.refetch() : undefined,
+    isDesktop() && !restart.isPending && !restartOwnsFailure,
   );
   if (!isDesktop()) return null;
   const busy = status.data && ["checking", "downloading", "installing"].includes(status.data.phase);
@@ -152,7 +210,10 @@ export function DesktopUpdates() {
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        {!status.isError && status.data && status.data.phase !== "error" ? (
+        {!readFailed &&
+        status.data &&
+        status.data.phase !== "error" &&
+        status.data.phase !== "installing" ? (
           <UpdateProgress status={status.data} />
         ) : null}
         {status.data?.checkedAt ? (
@@ -162,10 +223,8 @@ export function DesktopUpdates() {
         ) : null}
       </CardContent>
       <CardFooter className="flex flex-wrap gap-2">
-        {!status.isError && status.data?.phase === "ready" ? (
-          <RestartUpdateDialog key={status.data.availableVersion}>
-            <Button>Restart to update</Button>
-          </RestartUpdateDialog>
+        {!status.isError && version ? (
+          <RestartUpdateDialog key={version} version={version} restart={restart} />
         ) : (
           <Button
             variant="secondary"
@@ -188,14 +247,14 @@ export function DesktopUpdates() {
   );
 }
 
-function RestartUpdateDialog({ children }: { children: ReactNode }) {
-  const cache = useQueryClient();
+function RestartUpdateDialog({
+  version,
+  restart,
+}: {
+  version: string;
+  restart: ReturnType<typeof useRestartUpdate>;
+}) {
   const [confirm, setConfirm] = useState(false);
-  const restart = useFeedbackMutation({
-    mutationFn: restartForUpdate,
-    onSettled: () => cache.invalidateQueries({ queryKey: updateKey }),
-    feedback: { action: "restart to update" },
-  });
   return (
     <Dialog
       open={confirm}
@@ -203,7 +262,9 @@ function RestartUpdateDialog({ children }: { children: ReactNode }) {
         if (!restart.isPending) setConfirm(value);
       }}
     >
-      <DialogTrigger asChild>{children}</DialogTrigger>
+      <DialogTrigger asChild>
+        <Button disabled={restart.isPending}>Restart to update</Button>
+      </DialogTrigger>
       <DialogContent
         onEscapeKeyDown={(event) => {
           if (restart.isPending) event.preventDefault();
@@ -215,15 +276,26 @@ function RestartUpdateDialog({ children }: { children: ReactNode }) {
         <DialogHeader>
           <DialogTitle>Restart to update?</DialogTitle>
           <DialogDescription>
-            Save your work before restarting. Your account and saved data will stay in place.
+            Save your work before restarting to install nohmi {version}. Your account and saved data
+            will stay in place.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="ghost" disabled={restart.isPending} onClick={() => setConfirm(false)}>
             Not now
           </Button>
-          <Button disabled={restart.isPending} onClick={() => restart.mutate()}>
-            {restart.isPending ? "Installing update" : "Restart to update"}
+          <Button
+            disabled={restart.isPending}
+            onClick={() =>
+              restart.mutate(version, {
+                onError: (error) => {
+                  if (error === staleUpdate) setConfirm(false);
+                },
+                onSuccess: () => setConfirm(false),
+              })
+            }
+          >
+            Restart to update
           </Button>
         </DialogFooter>
       </DialogContent>

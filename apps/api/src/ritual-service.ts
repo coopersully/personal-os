@@ -67,18 +67,21 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
       return run(tx);
     });
   }
-  /** A new or changed link must name the owner's active tracker of a matching kind. */
+  /**
+   * A new link, a changed link or a linked step whose kind changed must name the owner's active,
+   * non-sensitive tracker of a matching kind. Ritual reads don't enforce tracker sensitivity yet,
+   * so a sensitive tracker can't be linked until they do.
+   */
   async function validateTrackerLinks(
     tx: Tx,
     context: Context,
     steps: readonly RitualStep[],
     previous: readonly RitualStep[],
   ) {
-    const changed = steps.filter(
-      (step) =>
-        step.trackerId &&
-        previous.find((prior) => prior.id === step.id)?.trackerId !== step.trackerId,
-    );
+    const changed = steps.filter((step) => {
+      const prior = previous.find((entry) => entry.id === step.id);
+      return step.trackerId && (prior?.trackerId !== step.trackerId || prior.kind !== step.kind);
+    });
     if (!changed.length) return;
     const rows = await tx
       .select()
@@ -95,6 +98,8 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
           "invalid_request",
           "Link a checkbox to a yes/no tracker and a number to a numeric tracker.",
         );
+      if (tracker.sensitive || tracker.historicalSensitive)
+        throw new AppError("invalid_request", "A private tracker can't be linked to a chart yet.");
     }
   }
   /**
@@ -117,7 +122,7 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
       .where(
         and(eq(trackerDefinitions.userId, ownerId), eq(trackerDefinitions.id, step.trackerId)),
       );
-    if (!tracker || tracker.archivedAt) return;
+    if (!tracker || tracker.archivedAt || tracker.sensitive || tracker.historicalSensitive) return;
     const definition = {
       id: tracker.id,
       kind: tracker.kind,
@@ -148,6 +153,8 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
+      // An archive committed after the check above stops the log, never the ritual answer.
+      if (message === "Tracker write denied") return;
       throw new AppError(
         message.includes("conflict") || message.includes("stale") ? "conflict" : "invalid_request",
         "This answer can't be logged to its tracker.",

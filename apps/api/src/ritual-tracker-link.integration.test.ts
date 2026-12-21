@@ -145,11 +145,16 @@ describe.sequential("ritual answers logged to trackers", () => {
       name: "Pages",
       kind: "count",
     });
-    const save = (trackerId: string, kind: "number" | "checkbox" = "number") =>
+    const save = (
+      trackerId: string,
+      kind: "number" | "checkbox" = "number",
+      id: string = crypto.randomUUID(),
+      revision = 0,
+    ) =>
       service.saveDefinition(
-        crypto.randomUUID(),
+        id,
         {
-          ...mutation(0),
+          ...mutation(revision),
           owner: "today",
           template: "evening",
           title: "Evening",
@@ -166,6 +171,16 @@ describe.sequential("ritual answers logged to trackers", () => {
     const old = await createTrackerDefinition(database.db, userId, { name: "Old", kind: "count" });
     await archiveTrackerDefinition(database.db, userId, old.id);
     await expect(save(old.id)).rejects.toThrow("numeric tracker");
-    expect(await save(pages.id)).toMatchObject({ steps: [{ trackerId: pages.id }] });
+    const mood = await createTrackerDefinition(database.db, userId, {
+      name: "Low days",
+      kind: "count",
+      sensitive: true,
+    });
+    await expect(save(mood.id)).rejects.toThrow("private tracker");
+    const id = crypto.randomUUID();
+    const saved = await save(pages.id, "number", id);
+    expect(saved).toMatchObject({ steps: [{ trackerId: pages.id }] });
+    // Turning a linked number step into a checkbox revalidates the unchanged link.
+    await expect(save(pages.id, "checkbox", id, saved.revision)).rejects.toThrow("yes/no tracker");
   });
 });

@@ -882,6 +882,8 @@ describe.sequential("texting service", () => {
       "active",
     );
 
+    // Earlier sends used today's per-person SMS ceiling; a new day reopens it.
+    current = new Date(current.getTime() + 25 * 3_600_000);
     vi.mocked(twilio.sendMessage).mockRejectedValueOnce(new Error("provider unavailable"));
     await expect(
       sendWithFreshRead({ body: "temporary failure", contentKind: "concise" }),
@@ -947,6 +949,8 @@ describe.sequential("texting service", () => {
   }, 15_000);
 
   it("rejects phone reassignment and counts conservative fallback segments", async () => {
+    // Start outside the previous test's day so its sends do not count against the SMS ceiling.
+    current = new Date(Math.max(current.getTime(), Date.now()) + 50 * 3_600_000);
     const service = createTextingService({
       apiBaseUrl: "https://api.example.com",
       db: database.db,

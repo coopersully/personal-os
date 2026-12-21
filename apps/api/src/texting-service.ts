@@ -56,6 +56,40 @@ type Options = {
 type EncryptedPhone = { e164: string };
 
 /** Own verified-number lifecycle, consent ordering, conversation reads, and durable SMS sends. */
+/**
+ * Hard per-person ceilings on outbound SMS, shared by agent texts and nohmi's own notices. Every
+ * text costs money, so a loop anywhere upstream stops here instead of reaching the phone.
+ */
+export const SMS_LIMITS = {
+  perMinute: 5,
+  perHour: 6,
+  perDay: 15,
+  segmentsPerDay: 40,
+} as const;
+
+export function smsBudgetExceeded(
+  recent: readonly {
+    createdAt: Date;
+    actualSegments: number | null;
+    predictedSegments: number | null;
+  }[],
+  at: Date,
+  segments: number,
+) {
+  const since = (ms: number) =>
+    recent.filter((message) => message.createdAt >= new Date(at.getTime() - ms)).length;
+  const daySegments = recent.reduce(
+    (total, message) => total + (message.actualSegments ?? message.predictedSegments ?? 1),
+    0,
+  );
+  return (
+    since(60_000) >= SMS_LIMITS.perMinute ||
+    since(3_600_000) >= SMS_LIMITS.perHour ||
+    since(86_400_000) >= SMS_LIMITS.perDay ||
+    daySegments + segments > SMS_LIMITS.segmentsPerDay
+  );
+}
+
 export function createTextingService(options: Options) {
   const now = options.now ?? (() => new Date());
   // Agent SMS replies always carry a segment estimate. In-app replies have no carrier segments.
@@ -593,7 +627,6 @@ export function createTextingService(options: Options) {
           predictedSegments: estimate.segments,
         },
       );
-    const minuteAgo = new Date(now().getTime() - 60_000);
     const dayAgo = new Date(now().getTime() - 24 * 60 * 60_000);
     const recent = await options.db
       .select()
@@ -605,15 +638,7 @@ export function createTextingService(options: Options) {
           gte(textMessages.createdAt, dayAgo),
         ),
       );
-    if (
-      recent.filter((message) => message.createdAt >= minuteAgo).length >= 5 ||
-      recent.reduce(
-        (total, message) => total + (message.actualSegments ?? message.predictedSegments ?? 1),
-        0,
-      ) +
-        estimate.segments >
-        100
-    )
+    if (smsBudgetExceeded(recent, now(), estimate.segments))
       throw new AppError("rate_limited", "Texting quota reached. Try again later.");
     const { createdMessage, phone, phoneFingerprint } = await options.db.transaction(async (tx) => {
       const [locked] = await tx
@@ -845,16 +870,7 @@ export function createTextingService(options: Options) {
             gte(textMessages.createdAt, new Date(now().getTime() - 86400000)),
           ),
         );
-      if (
-        recent.filter((message) => message.createdAt >= new Date(now().getTime() - 60000)).length >=
-          5 ||
-        recent.reduce(
-          (total, message) => total + (message.actualSegments ?? message.predictedSegments ?? 1),
-          0,
-        ) +
-          estimate.segments >
-          100
-      )
+      if (smsBudgetExceeded(recent, now(), estimate.segments))
         throw new AppError("rate_limited", "Texting quota reached. Try again later.");
       const [message] = await tx
         .insert(textMessages)

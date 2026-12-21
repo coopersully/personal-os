@@ -6,6 +6,7 @@ import {
   taskLifecycleSchema,
   taskSystemViewSchema,
 } from "./task-organization.js";
+import { taskRecurrenceRuleSchema } from "./task-recurrence.js";
 
 /** Compatibility-only metadata retained while legacy Task rows are reviewed. */
 export const taskStatusSchema = z.enum(["inbox", "next", "scheduled", "completed", "cancelled"]);
@@ -40,6 +41,11 @@ const taskContentFieldsSchema = z.object({
   estimateMinutes: nullableEstimateMinutesSchema,
   notes: nullableTaskTextSchema,
   priority: reminderPrioritySchema,
+  /**
+   * How the Task repeats. Completing it creates the next occurrence once; null for a one-off.
+   * Shared with everyone who can see the Task, like its title.
+   */
+  recurrence: taskRecurrenceRuleSchema.nullable(),
   scheduledAt: isoDateTimeSchema.nullable(),
   tags: tagsSchema,
   timezone: timeZoneSchema.nullable(),
@@ -63,6 +69,7 @@ export const createTaskInputSchema = taskContentFieldsSchema
     notes: nullableTaskTextSchema.default(null),
     priority: reminderPrioritySchema.default("medium"),
     projectId: idSchema.optional(),
+    recurrence: taskRecurrenceRuleSchema.nullable().optional(),
     scheduledAt: isoDateTimeSchema.nullable().default(null),
     tags: tagsSchema.default([]),
     timezone: timeZoneSchema.nullable().default(null),
@@ -107,6 +114,15 @@ export const taskSchema = taskContentFieldsSchema.extend({
   createdByUserId: idSchema.nullable().optional(),
   /** Absent from clients and fixtures that predate work days; null when unset or not yours. */
   workDay: taskWorkDaySchema.nullable().optional(),
+  /** Absent from clients and fixtures that predate repeats; null for a one-off. */
+  recurrence: taskRecurrenceRuleSchema.nullable().optional(),
+  /**
+   * The local date this occurrence of a repeating Task was planned for. Its first Task's ID plus
+   * this date identify the occurrence; null for a one-off.
+   */
+  occurrenceDate: taskWorkDaySchema.nullable().optional(),
+  /** The ID of the first Task in its repeat series; null for a one-off. */
+  seriesId: idSchema.nullable().optional(),
 });
 export type Task = z.infer<typeof taskSchema>;
 

@@ -4,6 +4,8 @@ import {
   calendarTaskOccurrences,
   completionTaskOccurrences,
   describeTaskRecurrence,
+  nextTaskDeadline,
+  nextTaskOccurrence,
   previewTaskRecurrence,
   type TaskRecurrenceRuleInput,
   taskRecurrenceRuleSchema,
@@ -203,5 +205,50 @@ describe("task recurrence rules", () => {
     expect(describeTaskRecurrence(rule({ basis: "completion", frequency: "monthly" }))).toBe(
       "1 month after done",
     );
+  });
+
+  it("finds the one occurrence after a completion", () => {
+    const weekly = rule();
+    // Done early, on Wednesday the 16th, for Monday the 21st: the next is the 28th.
+    expect(nextTaskOccurrence(weekly, "2026-12-21", new Date("2026-12-16T15:00:00Z"))?.date).toBe(
+      "2026-12-28",
+    );
+    // Done late, on Wednesday the 30th: the next is Monday January 4th, not the 28th.
+    expect(nextTaskOccurrence(weekly, "2026-12-21", new Date("2026-12-30T15:00:00Z"))?.date).toBe(
+      "2027-01-04",
+    );
+    // Done on the day: the next one is still a week out.
+    expect(nextTaskOccurrence(weekly, null, new Date("2026-12-21T15:00:00Z"))?.date).toBe(
+      "2026-12-28",
+    );
+    expect(
+      nextTaskOccurrence(
+        rule({ basis: "completion", frequency: "daily", interval: 2 }),
+        "2026-12-21",
+        new Date("2026-12-25T03:00:00Z"),
+      )?.date,
+    ).toBe("2026-12-26");
+    expect(
+      nextTaskOccurrence(
+        rule({ endsOn: "2026-12-27" }),
+        "2026-12-21",
+        new Date("2026-12-21T15:00:00Z"),
+      ),
+    ).toBeNull();
+  });
+
+  it("moves a deadline by the same number of local days, keeping its time across DST", () => {
+    const due = new Date("2027-03-08T22:00:00Z"); // 5 PM EST on Monday March 8th
+    expect(nextTaskDeadline(due, "2027-03-08", "2027-03-15", rule())?.toISOString()).toBe(
+      "2027-03-15T21:00:00.000Z", // 5 PM EDT
+    );
+    // A deadline two days after its occurrence date stays two days after.
+    expect(nextTaskDeadline(due, "2027-03-06", "2027-03-13", rule())?.toISOString()).toBe(
+      "2027-03-15T21:00:00.000Z",
+    );
+    expect(nextTaskDeadline(due, null, "2027-03-15", rule())?.toISOString()).toBe(
+      "2027-03-15T21:00:00.000Z",
+    );
+    expect(nextTaskDeadline(null, "2027-03-08", "2027-03-15", rule())).toBeNull();
   });
 });

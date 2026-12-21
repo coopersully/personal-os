@@ -291,7 +291,7 @@ export function registerPlanningTools(server: McpServer, api: PersonalOsApiClien
     "create_task",
     {
       description:
-        "Create one executable Task, optionally organized in a List and Project with due or scheduled timing. workDay (YYYY-MM-DD) is the day the person means to work on it: it shows the Task on Today from that day and is not a deadline. Reuse the idempotencyKey only for an exact replay of this create payload.",
+        "Create one executable Task, optionally organized in a List and Project with due or scheduled timing. workDay (YYYY-MM-DD) is the day the person means to work on it: it shows the Task on Today from that day and is not a deadline. recurrence makes it repeat: basis calendar (every N days, weeks on chosen weekdays, months or years from startsOn) or completion (N after it was done), with timeZone and optional endsOn and skippedDates; completing it adds the next occurrence once. Reuse the idempotencyKey only for an exact replay of this create payload.",
       inputSchema: createTaskInput,
       title: "Create task",
     },
@@ -302,7 +302,7 @@ export function registerPlanningTools(server: McpServer, api: PersonalOsApiClien
     "update_task",
     {
       description:
-        "Update one loaded Task's executable content or timing. Set workDay to a YYYY-MM-DD day to work on it, separate from dueAt; null clears it. Only the planner of a shared Task sets workDay or scheduledAt. Lifecycle changes use complete_task, reopen_task, or cancel_task; organization moves use preview_task_move then move_task.",
+        "Update one loaded Task's executable content or timing. Set workDay to a YYYY-MM-DD day to work on it, separate from dueAt; null clears it. Set recurrence to make it repeat or null to stop repeating; past and already added occurrences stay. Only the planner of a shared Task sets workDay or scheduledAt. Lifecycle changes use complete_task, reopen_task, or cancel_task; organization moves use preview_task_move then move_task.",
       inputSchema: updateTaskInput,
       title: "Update task",
     },

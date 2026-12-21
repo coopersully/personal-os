@@ -590,6 +590,11 @@ export function createOpenApiDocument(apiBaseUrl: string) {
             title: { maxLength: 240, minLength: 1, type: "string" },
             why: { type: ["string", "null"] },
             workDay: { format: "date", type: ["string", "null"] },
+            recurrence: {
+              description:
+                "How the Task repeats; null for a one-off. Completing it adds the next occurrence once.",
+              type: ["object", "null"],
+            },
           },
           required: ["title"],
           type: "object",
@@ -636,6 +641,11 @@ export function createOpenApiDocument(apiBaseUrl: string) {
             title: { maxLength: 240, minLength: 1, type: "string" },
             why: { type: ["string", "null"] },
             workDay: { format: "date", type: ["string", "null"] },
+            recurrence: {
+              description:
+                "How the Task repeats; null for a one-off. Completing it adds the next occurrence once.",
+              type: ["object", "null"],
+            },
           },
           type: "object",
         },

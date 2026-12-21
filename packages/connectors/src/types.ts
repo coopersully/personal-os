@@ -3,6 +3,7 @@ import type {
   CreateEventInput,
   MailAddress,
   MailAttachment,
+  MailAuthenticationEvidence,
   MailboxRole,
   MailServerEndpoint,
   UpdateEventInput,
@@ -136,13 +137,19 @@ export type RemoteMailbox = {
 };
 
 export type NormalizedRemoteMailThread = {
+  /** Cache for search and reads only. Never treat historical mail as a new delivery. */
+  historical?: true;
+  /** Gmail history additions, including [] for changes without deliveries.
+   * An absent list preserves first-listing and IMAP insertion semantics. */
+  arrivals?: string[];
   bodyText: string;
   from: MailAddress;
   mailboxIds: string[];
   messages?: Array<{
     attachments: MailAttachment[];
-    /** Raw Authentication-Results header values, topmost first; parsed by the ingest event. */
+    /** Raw, untrusted Authentication-Results header values, topmost first. */
     authenticationResults?: string[];
+    authenticationEvidence?: MailAuthenticationEvidence;
     bodyHtml?: string;
     bodyText: string;
     cc: MailAddress[];
@@ -210,8 +217,9 @@ export type MailSearchMessage = {
   subject: string;
   receivedAt: string;
   text: string;
-  /** Raw Authentication-Results header values, topmost first, so a caller can check the sender. */
+  /** Raw, untrusted Authentication-Results header values, topmost first. */
   authenticationResults: string[];
+  authenticationEvidence?: MailAuthenticationEvidence;
 };
 
 /** Who sent one email, its subject and when, read without its body. */
@@ -226,6 +234,7 @@ export type MailSearchHeader = {
    * header (Gmail does; IMAP reads them only with the body).
    */
   authenticationResults?: string[];
+  authenticationEvidence?: MailAuthenticationEvidence;
 };
 
 /**
@@ -312,7 +321,21 @@ export type UpdateRemoteMailThreadInput = {
   removeMailboxIds?: string[];
 };
 
+/** A local preflight failure proves no provider submission was attempted. */
+export class MailSendPreAcceptanceError extends Error {
+  public override readonly cause: unknown;
+  public constructor(message: string, cause: unknown) {
+    super(message);
+    this.name = "MailSendPreAcceptanceError";
+    this.cause = cause;
+  }
+}
+
 export type SendRemoteMailInput = {
+  /** Optional extended data; current live adapters reject it until capability acceptance. */
+  html?: string;
+  bcc?: MailAddress[];
+  files?: import("./mail-delivery-mime.js").VerifiedMailMimeFile[];
   body: string;
   cc: MailAddress[];
   from: string;

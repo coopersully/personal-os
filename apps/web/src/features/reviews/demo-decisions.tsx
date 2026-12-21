@@ -3,9 +3,9 @@ import {
   applyMailDecision,
   applyScheduleDecision,
   composeWorkspaceDecisions,
-  type DecisionOutcome,
   readFinanceDecisions,
   readMailDecisions,
+  type ScheduleDecisionOutcome,
   type WorkspaceDecision,
   workspaceDecisionKey,
 } from "@personal-os/api-client/decisions";
@@ -144,7 +144,7 @@ function DecisionCard({
   const answer = useMutation({
     ...(scope ? { mutationKey: scope.mutationKey } : {}),
     retry: false,
-    mutationFn: async (side: "accept" | "decline"): Promise<DecisionOutcome> => {
+    mutationFn: async (side: "accept" | "decline"): Promise<ScheduleDecisionOutcome> => {
       if ("review" in item) return applyFinanceDecision(api, item.review, side);
       if ("rule" in item) return applyMailDecision(api, item.rule, undefined, "decline");
       if ("schedule" in item) return applyScheduleDecision(api, item, side);
@@ -160,6 +160,11 @@ function DecisionCard({
             : "schedule" in item
               ? outcomeCopy.accept.schedule
               : outcomeCopy.accept[item.workspace === "mail" ? "mail" : "finances"],
+          { id },
+        );
+      else if (outcome === "denied")
+        toast.error(
+          "Check your signed-in account and workspace permissions to answer this decision.",
           { id },
         );
       else if (outcome === "stale")

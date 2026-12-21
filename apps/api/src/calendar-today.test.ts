@@ -103,6 +103,110 @@ const base = {
 };
 
 describe("calendar today", () => {
+  it.each(["full", "redacted"] as const)(
+    "keeps hidden mirror and duplicate IDs out of the %s answer",
+    (privacy) => {
+      const hiddenMirror = "10000000-0000-4000-8000-000000000005";
+      const hiddenDuplicate = "10000000-0000-4000-8000-000000000006";
+      const mirror = {
+        calendarId: workId,
+        eventId: "30000000-0000-4000-8000-000000000055",
+        mode: "busy" as const,
+        provider: "google" as const,
+        updatedAt: now.toISOString(),
+      };
+      const source = event({
+        startsAt: "2026-12-09T16:00:00.000Z",
+        endsAt: "2026-12-09T17:00:00.000Z",
+        visibility: "private",
+        sourceCalendarIds: [ownId, hiddenDuplicate],
+        blocks: [
+          { ...mirror, sourceEventId: "30000000-0000-4000-8000-000000000099" },
+          { ...mirror, calendarId: hiddenMirror, eventId: "30000000-0000-4000-8000-000000000066" },
+        ],
+      });
+      const today = applyCalendarTodayPrivacy(
+        buildCalendarToday({ ...base, events: [source] }),
+        privacy,
+      );
+      expect(today.next?.occurrence.event).toMatchObject({
+        blocks: [mirror],
+        sourceCalendarIds: [ownId],
+      });
+      expect(JSON.stringify(today)).not.toContain(hiddenMirror);
+      expect(JSON.stringify(today)).not.toContain(hiddenDuplicate);
+      expect(source.blocks).toHaveLength(2);
+      expect(source.sourceCalendarIds).toEqual([ownId, hiddenDuplicate]);
+    },
+  );
+
+  it.each(["full", "redacted"] as const)(
+    "shows only busy time for a Details mirror of a hidden private Mail booking in %s",
+    (privacy) => {
+      const booking = event({
+        calendarId: othersId,
+        provider: "local",
+        visibility: "private",
+        startsAt: "2026-12-09T16:00:00.000Z",
+        endsAt: "2026-12-09T17:00:00.000Z",
+        title: "Private flight",
+        notes: "Mail confirmation",
+        location: "Gate 47",
+        conferenceUrl: "https://secret.example/join",
+        url: "https://secret.example/ticket",
+      });
+      const mirror = event({
+        ...booking,
+        id: "30000000-0000-4000-8000-000000000077",
+        calendarId: workId,
+        blockSourceEventId: booking.id,
+        blockMode: "details",
+        visibility: "default",
+        sourceCalendarIds: [othersId],
+        remoteEventId: "secret-remote",
+        source: {
+          accountId: null,
+          provider: "local",
+          remoteId: booking.id,
+          revision: "secret-revision",
+          sourceType: "calendar_event",
+        },
+        attendees: [
+          { email: "secret@example.com", name: null, response: "accepted", isOrganizer: false },
+        ],
+        blocks: [
+          {
+            calendarId: ownId,
+            eventId: booking.id,
+            sourceEventId: booking.id,
+            mode: "details",
+            provider: "local",
+            updatedAt: now.toISOString(),
+          },
+        ],
+      });
+      // listEvents retains the mirror and omits the original when its calendar is hidden.
+      const today = applyCalendarTodayPrivacy(
+        buildCalendarToday({ ...base, events: [mirror] }),
+        privacy,
+      );
+      expect(today.next).toMatchObject({
+        joinUrl: null,
+        occurrence: {
+          startsAt: booking.startsAt,
+          endsAt: booking.endsAt,
+          event: { id: mirror.id, title: "Busy", blockSourceEventId: null, blocks: [] },
+        },
+      });
+      expect(today.freeTime.totalMinutes).toBe(360);
+      const answer = JSON.stringify(today);
+      expect(answer).not.toMatch(/Private flight|Mail confirmation|Gate 47|secret/);
+      expect(answer).not.toContain(booking.id);
+      expect(answer).not.toContain(othersId);
+      expect(mirror.title).toBe(booking.title);
+    },
+  );
+
   it("puts the next commitment first with how long until it starts, then the rest in order", () => {
     const standup = event({
       title: "Standup",
@@ -754,5 +858,54 @@ describe("privacy", () => {
     const redacted = applyCalendarTodayPrivacy(today, "redacted");
     expect(redacted.next?.occurrence.event.title).toBe("Busy");
     expect(redacted.next?.occurrence.event).not.toHaveProperty("attendees");
+  });
+});
+
+describe("Calendar planning occupancy", () => {
+  it("protects a hidden busy hour without showing a hidden event or its mirror", () => {
+    const conflicts = [
+      { from: new Date("2026-12-09T16:00:00Z"), to: new Date("2026-12-09T17:00:00Z") },
+    ];
+    const answer = buildCalendarToday({
+      ...base,
+      events: [],
+      occupancy: {
+        conflicts,
+        timedConflicts: conflicts,
+        coverage: { complete: true, reasons: [] },
+      },
+    });
+    expect(answer.next).toBeNull();
+    expect(answer.later).toEqual([]);
+    expect(answer.freeTime.totalMinutes).toBe(360);
+    expect(answer.checks.mustDos.freeMinutes).toBe(360);
+  });
+  it("protects hidden time in free blocks, meal checks and overload without showing details", () => {
+    const input = {
+      ...base,
+      events: [],
+      occupancy: {
+        conflicts: [
+          { from: new Date("2026-12-09T16:00:00Z"), to: new Date("2026-12-09T19:00:00Z") },
+        ],
+        timedConflicts: [
+          { from: new Date("2026-12-09T16:00:00Z"), to: new Date("2026-12-09T19:00:00Z") },
+        ],
+        coverage: { complete: true, reasons: [] },
+      },
+    };
+    const answer = buildCalendarToday(input);
+    expect(answer.next).toBeNull();
+    expect(answer.later).toEqual([]);
+    expect(answer.freeTime.totalMinutes).toBe(240);
+    expect(answer.checks.mustDos.freeMinutes).toBe(240);
+    expect(answer.checks.meals.find((row) => row.meal === "lunch")?.hasRoom).toBe(false);
+    expect(answer.checks.overload?.minutes).toBe(180);
+    const partial = buildCalendarToday({
+      ...input,
+      occupancy: { ...input.occupancy, coverage: { complete: false, reasons: ["stale"] } },
+    });
+    expect(partial.freeTime.coverage).toEqual({ complete: false, reasons: ["stale"] });
+    expect(partial.freeTime.blocks).toEqual([]);
   });
 });

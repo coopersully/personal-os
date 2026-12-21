@@ -43,7 +43,7 @@ type Scan =
   | { state: "ask" }
   | { state: "looking" }
   | { state: "ready"; result: FinanceMailAccounts }
-  | { state: "failed" };
+  | { state: "failed"; result?: FinanceMailAccounts };
 
 /** How often the page reads the look's progress while it runs and the page is open. */
 export const mailScanPollMs = 4_000;
@@ -95,10 +95,22 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
   const [scan, setScan] = useState<Scan>({ state: "ask" });
   const [answering, setAnswering] = useState<string | null>(null);
 
+  const request = useRef(0);
+  useEffect(
+    () => () => {
+      request.current += 1;
+    },
+    [],
+  );
+  function advance() {
+    request.current += 1;
+    next();
+  }
+
   /** Mailboxes whose failure has been told already, by look and mailbox. */
   const told = useRef(new Set<string>());
 
-  /** Shows what the server says: a look that failed everywhere offers Try again or Skip. */
+  /** Retain per-account recovery state even when every mailbox is unavailable. */
   function show(result: FinanceMailAccounts) {
     const look = result.scan;
     if (look?.state === "failed") {
@@ -108,12 +120,13 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
         failed.length > 0 &&
         failed.every((mailbox) => told.current.has(`${look.id}:${mailbox.mailAccountId}`));
       if (!told.current.has(look.id) && !alreadyTold)
-        actionToast(
-          "Couldn’t look in Mail. Check the connection in Settings and try again.",
-        ).error();
+        actionToast("Mail check incomplete").error({
+          description:
+            "Check each account’s Mail access below. Reconnect only accounts marked for reconnection. You can skip this check.",
+        });
       told.current.add(look.id);
       for (const mailbox of look.mailboxes) told.current.add(`${look.id}:${mailbox.mailAccountId}`);
-      setScan({ state: "failed" });
+      setScan({ state: "failed", result });
       return;
     }
     // One mailbox failing is told once, by name; the others carry on.
@@ -125,19 +138,26 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
       actionToast(
         mailbox.failure === "reconnect"
           ? `Couldn’t look in ${name}. Reconnect it in Settings.`
-          : `Couldn’t look in ${name} right now.`,
-      ).error();
+          : "Mail check incomplete",
+      ).error(
+        mailbox.failure === "reconnect"
+          ? undefined
+          : {
+              description: `Couldn’t verify coverage in ${name}. Mail access or sender verification may be unavailable.`,
+            },
+      );
     }
     setScan({ state: "ready", result });
   }
 
   async function look() {
+    const id = ++request.current;
     setScan({ state: "looking" });
     try {
       const result = await api.scanFinanceMailAccounts();
-      if (current()) show(result);
+      if (current() && id === request.current) show(result);
     } catch (error) {
-      if (!current()) return;
+      if (!current() || id !== request.current) return;
       setScan({ state: "failed" });
       actionToast(
         confirmedRejection(error)
@@ -153,11 +173,12 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
   // biome-ignore lint/correctness/useExhaustiveDependencies: `reads` re-arms the timer after each read.
   useEffect(() => {
     if (!lookRunning) return;
+    const id = request.current;
     const timer = setTimeout(() => {
       void api
         .getFinanceMailAccounts()
         .then((result) => {
-          if (current()) show(result);
+          if (current() && id === request.current) show(result);
         })
         .catch(() => {
           // A missed read is tried again on the next tick; the look itself carries on.
@@ -191,9 +212,9 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
       });
       if (!current()) return void dismissToast(id);
       setScan((before) =>
-        before.state === "ready"
+        (before.state === "ready" || before.state === "failed") && before.result
           ? {
-              state: "ready",
+              ...before,
               result: {
                 ...before.result,
                 finds: before.result.finds.filter((row) => row.id !== find.id),
@@ -251,12 +272,14 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
     await reread();
   }
 
-  const finds = scan.state === "ready" ? scan.result.finds : [];
+  const result = scan.state === "ready" || scan.state === "failed" ? scan.result : undefined;
+  const retryable = scan.state === "failed" && !scan.result;
+  const finds = result?.finds ?? [];
   const progress = scan.state === "ready" && running(scan.result.scan) ? scan.result.scan : null;
   const progressLines = (progress?.mailboxes ?? [])
     .filter((mailbox) => mailbox.state !== "failed")
     .map((mailbox) => mailboxProgress(mailbox, progress?.mailboxes ?? []));
-  const completed = scan.state === "ready" && !progress ? scan.result : null;
+  const completed = !progress ? result : null;
   const incomplete =
     completed?.scan?.mailboxes.filter((row) => row.state === "failed" || row.capped) ?? [];
   const unchecked = completed?.uncheckedMailboxes ?? [];
@@ -268,13 +291,14 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
         title="Missed accounts"
         next={() => void look()}
         nextLabel="Check Mail"
-        secondary={next}
+        secondary={advance}
         secondaryLabel="Skip"
       >
         <Lead>Check connected Mail for bank and card accounts?</Lead>
         <Hint>
           nohmi looks for statements and alerts from the last year in up to 20 connected mailboxes
-          at a time.
+          at a time. nohmi can only use messages when your mail provider verifies the sender. Some
+          connections don’t support this. Reconnecting does not add verification support.
         </Hint>
         <Hint>
           For each match, nohmi saves the bank, account type, last four digits if available, sender,
@@ -286,10 +310,20 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
     <Page
       {...common}
       title="Missed accounts"
-      next={scan.state === "failed" ? () => void look() : next}
-      nextLabel={scan.state === "failed" ? "Try again" : finds.length ? "Done" : "Continue"}
-      secondary={scan.state === "failed" ? next : common.secondary}
-      secondaryLabel={scan.state === "failed" ? "Skip" : common.secondaryLabel}
+      next={retryable ? () => void look() : advance}
+      nextLabel={
+        scan.state === "failed"
+          ? retryable
+            ? "Try again"
+            : finds.length
+              ? "Done"
+              : "Skip"
+          : finds.length
+            ? "Done"
+            : "Continue"
+      }
+      secondary={retryable ? advance : common.secondary}
+      secondaryLabel={retryable ? "Skip" : common.secondaryLabel}
       disabled={common.disabled || scan.state === "looking" || link.pending}
     >
       {scan.state === "looking" || (progress && finds.length === 0) ? (
@@ -305,7 +339,7 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
             <Hint>You can continue while nohmi looks. Anything it finds waits for you here.</Hint>
           )}
         </>
-      ) : scan.state === "failed" ? (
+      ) : scan.state === "failed" && finds.length === 0 ? (
         <Lead>Look in Mail for accounts you haven’t linked?</Lead>
       ) : finds.length === 0 ? (
         <>
@@ -375,16 +409,16 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
       )}
       {incomplete.map((mailbox) => (
         <Hint key={mailbox.mailAccountId}>
-          {mailboxName(mailbox, completed?.scan?.mailboxes ?? [])}
+          {`${providerName[mailbox.provider]} (${mailbox.address})`}
           {mailbox.capped
             ? " · Only some messages checked"
             : mailbox.failure === "reconnect"
               ? " · Reconnect in Settings"
-              : " · Not checked"}
+              : " · Verification or Mail access unavailable"}
         </Hint>
       ))}
       {unchecked.length > 0 && <Hint>Not checked this time · {unchecked.join(", ")}</Hint>}
-      {(unchecked.length > 0 || incomplete.length > 0) && (
+      {(unchecked.length > 0 || incomplete.some((mailbox) => mailbox.capped)) && (
         <Choice
           role="button"
           label="Check Mail again"

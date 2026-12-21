@@ -101,7 +101,7 @@ it("requires billing and prompt confirmation and delivers save errors through So
   expect(button).toBeDisabled();
   fireEvent.click(screen.getByRole("switch"));
   fireEvent.click(button);
-  expect(await screen.findByText(/Couldn’t save automatic replies/)).toBeVisible();
+  await waitFor(() => expect(screen.getByText(/Couldn’t save automatic replies/)).toBeVisible());
   expect(document.querySelector("[data-sonner-toast]")).toHaveTextContent(
     "Couldn’t save automatic replies",
   );

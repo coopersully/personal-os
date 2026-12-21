@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { colorRoles } from "@personal-os/design-tokens/native";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -14,6 +15,12 @@ vi.mock("react-native", async () => {
   type Handlers = Record<string, (event: unknown, gesture: Gesture) => unknown>;
   return {
     ...native,
+    useColorScheme: () => h.scheme,
+    Pressable: (props: Parameters<typeof native.Pressable>[0]) => (
+      <div style={props.style as { backgroundColor?: string }}>
+        <native.Pressable {...props} />
+      </div>
+    ),
     AccessibilityInfo: {
       isReduceMotionEnabled: async () => h.reduceMotion,
       addEventListener: () => ({ remove: () => {} }),
@@ -39,6 +46,7 @@ vi.mock("react-native", async () => {
         </div>
       ),
       spring: () => ({ start: h.spring }),
+      timing: () => ({ start: h.animate }),
     },
     PanResponder: {
       create: (handlers: Handlers) => ({
@@ -56,13 +64,15 @@ vi.mock("react-native", async () => {
     // VoiceOver's custom actions become buttons so a test can invoke them by name.
     Text: ({
       children,
+      style,
       accessibilityActions,
       onAccessibilityAction,
     }: PropsWithChildren<{
+      style?: { color?: string };
       accessibilityActions?: { name: string; label: string }[];
       onAccessibilityAction?: (event: { nativeEvent: { actionName: string } }) => void;
     }>) => (
-      <span>
+      <span style={style}>
         {children}
         {accessibilityActions?.map((action) => (
           <button
@@ -78,8 +88,10 @@ vi.mock("react-native", async () => {
 });
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 const h = vi.hoisted(() => ({
+  scheme: "light" as "light" | "dark",
   reduceMotion: true,
   spring: vi.fn(),
+  animate: vi.fn((done: (result: { finished: boolean }) => void) => done({ finished: true })),
   toast: {
     loading: vi.fn(() => "toast-1"),
     success: vi.fn((_title: string, _options?: Record<string, unknown>) => "toast-1"),
@@ -90,6 +102,7 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 afterEach(() => {
+  h.scheme = "light";
   h.reduceMotion = true;
   cleanup();
   vi.clearAllMocks();
@@ -248,6 +261,20 @@ it("returns the card with one Sonner error when the answer fails or isn't confir
   expect(screen.queryByText(inlineResults)).toBeNull();
 });
 
+it("explains missing access once without offering a blind retry", async () => {
+  const decide = vi.fn<() => Promise<DecisionResult>>().mockResolvedValue({ outcome: "denied" });
+  render(<DecisionStack decisions={[card(1)]} decide={decide} />);
+  fireEvent.click(button("Yes: Use Groceries 1?"));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledExactlyOnceWith("Decision access required", {
+      id: "toast-1",
+      description: "Check your signed-in account and workspace permissions.",
+    }),
+  );
+  expect(h.toast.success).not.toHaveBeenCalled();
+  expect(screen.queryByText(/Decision access required|workspace permissions/)).toBeNull();
+});
+
 it("reports a changed decision as info and drops the toast when the account changed", async () => {
   const decide = vi
     .fn<() => Promise<DecisionResult>>()
@@ -293,3 +320,72 @@ it.each([
   expect(decide).toHaveBeenLastCalledWith(expect.objectContaining({ key: "finances:2:1" }), "yes");
   await waitFor(() => expect(screen.queryByText("Use Groceries 2?")).toBeNull());
 });
+
+it("ignores a swipe that finishes after its target was superseded", async () => {
+  h.reduceMotion = false;
+  let complete = () => {};
+  h.animate.mockImplementationOnce((done) => {
+    complete = () => done({ finished: true });
+  });
+  const decide = vi.fn(
+    async (): Promise<DecisionResult> => ({ outcome: "applied", title: "Saved" }),
+  );
+  const view = render(<DecisionStack decisions={[card(1), card(2)]} decide={decide} />);
+  await act(async () => {});
+  fireEvent.click(button("Swipe right"));
+  expect(h.animate).toHaveBeenCalledTimes(1);
+  view.rerender(
+    <DecisionStack decisions={[card(1, { key: "finances:1:2" }), card(2)]} decide={decide} />,
+  );
+  await act(async () => complete());
+  expect(decide).not.toHaveBeenCalled();
+  expect(h.toast.loading).not.toHaveBeenCalled();
+  fireEvent.click(button("Yes: Use Groceries 1?"));
+  await waitFor(() =>
+    expect(decide).toHaveBeenCalledWith(expect.objectContaining({ key: "finances:1:2" }), "yes"),
+  );
+});
+
+it.each(["light", "dark"] as const)(
+  "uses each workspace's solid fill with white text in %s mode",
+  (scheme) => {
+    h.scheme = scheme;
+    const roles = colorRoles[scheme];
+    const view = render(<DecisionStack decisions={[]} decide={vi.fn()} />);
+    for (const [workspace, fill] of [
+      ["tasks", roles.workspaceFillTasks],
+      ["calendar", roles.workspaceFillCalendar],
+      ["mail", roles.workspaceFillMail],
+      ["finances", roles.workspaceFillFinances],
+    ] as const) {
+      view.rerender(<DecisionStack decisions={[card(1, { workspace })]} decide={vi.fn()} />);
+      expect(button("Yes: Use Groceries 1?").parentElement).toHaveStyle({ backgroundColor: fill });
+      expect(screen.getByText("Yes")).toHaveStyle({ color: "#ffffff" });
+    }
+  },
+);
+
+it.each([true, false])(
+  "compares the presented terms when a delayed swipe completes (changed %s)",
+  async (changed) => {
+    h.reduceMotion = false;
+    let complete = () => {};
+    h.animate.mockImplementationOnce((done) => {
+      complete = () => done({ finished: true });
+    });
+    const decide = vi.fn(
+      async (): Promise<DecisionResult> => ({ outcome: "applied", title: "Saved" }),
+    );
+    const view = render(<DecisionStack decisions={[card(1)]} decide={decide} />);
+    await act(async () => {});
+    fireEvent.click(button("Swipe right"));
+    view.rerender(
+      <DecisionStack
+        decisions={[card(1, changed ? { detail: "Market 1 · $250.00" } : {})]}
+        decide={decide}
+      />,
+    );
+    await act(async () => complete());
+    expect(decide).toHaveBeenCalledTimes(changed ? 0 : 1);
+  },
+);

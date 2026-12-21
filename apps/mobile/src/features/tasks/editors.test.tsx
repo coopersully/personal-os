@@ -1361,7 +1361,7 @@ it("keeps a chosen work day separate from the deadline and sends it only when it
   h.params = { kind: "task", id: garden.id };
   h.record = { ...existingTask(), dueAt: "2026-12-18T22:00:00.000Z", workDay: "2026-12-15" };
   render(<TaskEditorScreen />);
-  const field = screen.getByLabelText("Work day (YYYY-MM-DD)");
+  const field = screen.getByLabelText("Work day (ISO date/time)");
   expect(field).toHaveValue("2026-12-15");
   fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Renamed" } });
   fireEvent.click(save());
@@ -1373,7 +1373,7 @@ it("saves a new work day without touching the deadline", async () => {
   h.params = { kind: "task", id: garden.id };
   h.record = { ...existingTask(), dueAt: "2026-12-18T22:00:00.000Z", workDay: null };
   render(<TaskEditorScreen />);
-  fireEvent.change(screen.getByLabelText("Work day (YYYY-MM-DD)"), {
+  fireEvent.change(screen.getByLabelText("Work day (ISO date/time)"), {
     target: { value: "2026-12-16" },
   });
   fireEvent.click(save());

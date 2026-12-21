@@ -9,6 +9,7 @@ import {
   ritualOccurrences,
   ritualRequests,
   ritualResponses,
+  trackerDefinitions,
   users,
 } from "@personal-os/database";
 import {
@@ -25,6 +26,7 @@ import {
   type RitualResponse,
   type RitualResponseInput,
   type RitualState,
+  type RitualStep,
   ritualAnswerIsValid,
   ritualDefinitionForDate,
   ritualIsAnswered,
@@ -40,6 +42,8 @@ import { and, asc, desc, eq, gt, gte, lt, lte, or, sql } from "drizzle-orm";
 import { readActiveReminderPreferences } from "./active-reminder-preferences.js";
 import { auditValues } from "./audit.js";
 import { AppError } from "./errors.js";
+import { applyStoredObservation } from "./observations/observation-store.js";
+import { chartObservation } from "./observations/observations.js";
 import type { Principal } from "./types.js";
 
 type Context = { principal: Principal; requestId: string };
@@ -62,6 +66,93 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
       if (!owner) throw new AppError("not_found", "Account was not found.");
       return run(tx);
     });
+  }
+  /** A new or changed link must name the owner's active tracker of a matching kind. */
+  async function validateTrackerLinks(
+    tx: Tx,
+    context: Context,
+    steps: readonly RitualStep[],
+    previous: readonly RitualStep[],
+  ) {
+    const changed = steps.filter(
+      (step) =>
+        step.trackerId &&
+        previous.find((prior) => prior.id === step.id)?.trackerId !== step.trackerId,
+    );
+    if (!changed.length) return;
+    const rows = await tx
+      .select()
+      .from(trackerDefinitions)
+      .where(eq(trackerDefinitions.userId, context.principal.userId));
+    for (const step of changed) {
+      const tracker = rows.find((row) => row.id === step.trackerId);
+      const matches =
+        step.kind === "checkbox"
+          ? tracker?.kind === "yes_no"
+          : tracker !== undefined && !["yes_no", "text"].includes(tracker.kind);
+      if (!tracker || tracker.archivedAt || !matches)
+        throw new AppError(
+          "invalid_request",
+          "Link a checkbox to a yes/no tracker and a number to a numeric tracker.",
+        );
+    }
+  }
+  /**
+   * A confirmed answer to a tracker-linked step is logged once per owner, occurrence and step,
+   * in the same transaction. Edits correct the same observation; drafts never log. An archived
+   * or removed tracker stops new logs without blocking the ritual.
+   */
+  async function logTrackedAnswer(
+    tx: Tx,
+    context: Context,
+    occurrence: RitualOccurrence,
+    step: RitualStep,
+    response: RitualResponse,
+  ) {
+    if (!step.trackerId || !response.submitted) return;
+    const ownerId = context.principal.userId;
+    const [tracker] = await tx
+      .select()
+      .from(trackerDefinitions)
+      .where(
+        and(eq(trackerDefinitions.userId, ownerId), eq(trackerDefinitions.id, step.trackerId)),
+      );
+    if (!tracker || tracker.archivedAt) return;
+    const definition = {
+      id: tracker.id,
+      kind: tracker.kind,
+      unit: tracker.unit,
+      sensitive: tracker.sensitive,
+      historicalSensitive: tracker.historicalSensitive,
+    };
+    try {
+      await applyStoredObservation(
+        tx,
+        chartObservation({
+          ownerId,
+          occurrenceId: occurrence.id,
+          stepId: step.id,
+          sourceRevision: occurrence.revision,
+          definition,
+          actorId: ownerId,
+          timeZone: occurrence.definition.timeZone,
+          response,
+          ...(tracker.kind === "yes_no" ? { explicitYesNo: true as const } : {}),
+        }),
+        {
+          ownerId,
+          actorId: ownerId,
+          writableTrackerIds: [tracker.id],
+          sensitiveTrackerIds: [tracker.id],
+        },
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      throw new AppError(
+        message.includes("conflict") || message.includes("stale") ? "conflict" : "invalid_request",
+        "This answer can't be logged to its tracker.",
+      );
+    }
   }
   async function definitions(tx: Tx, context: Context) {
     const userId = context.principal.userId;
@@ -432,6 +523,7 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
         if (input.expectedRevision !== (before?.revision ?? 0))
           throw new AppError("conflict", "Ritual settings changed. Refresh before saving.");
         const settings = normalizeRitualDefinitionInput(input);
+        await validateTrackerLinks(tx, context, settings.steps, before?.steps ?? []);
         const others = defs.filter((d) => d.id !== id);
         if (settings.template && others.some((d) => d.template === settings.template))
           throw new AppError("conflict", "You already have this ritual. Refresh before saving.");
@@ -639,6 +731,7 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
           requestId: input.requestId,
           data: response,
         });
+        await logTrackedAnswer(tx, context, occurrence, step, response);
         // A ritual finishes by itself once every step, optional ones included, is answered.
         const finished = input.submitted && ritualIsFullyAnswered(occurrence);
         if (finished) {

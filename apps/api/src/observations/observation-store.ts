@@ -8,7 +8,7 @@ import {
   readObservationHistory,
 } from "./observations.js";
 
-type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type TrackerKind = ObservationDefinition["kind"];
 
 /** Grants come from the verified I1 boundary; the store supplies only authoritative definitions. */
@@ -144,7 +144,8 @@ export async function archiveTrackerDefinition(db: Database, ownerId: string, tr
  * changed records with an expected-revision guard. Retries return the stored record unchanged.
  */
 export async function applyStoredObservation(
-  db: Database,
+  /** A caller's transaction nests as a savepoint, so the log commits or rolls back with it. */
+  db: Database | Transaction,
   command: ObservationCommand,
   grants: ObservationGrants,
 ): Promise<ObservationRecord | null> {

@@ -23,7 +23,8 @@ current Safe to spend basis (#578, #597). Stacked on #625; merge after it.
       records today's forecast once per planning day and scores forecasts whose payday passed
       at least two days ago against the daily closing balances (`hit`, `miss`, `unmeasured`).
       Ledger health returns `forecastAccuracy`. Scoring failure never fails upkeep; unscored rows
-      are retried on the next pass. Snapshots older than 400 days are pruned in the same step.
+      are retried on the next pass. Master plan I8 supersedes the 400-day prune.
+      Forecast scoring only reads the prediction window and keeps historical balance evidence.
 - [x] Tests: domain units for reconciliation, scoring and glance wording; Postgres integration for
       snapshot writes during sync, withholding and recovery, forecast record and score, and the
       maintenance hook; api-client tolerance of new fields and reasons.

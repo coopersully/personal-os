@@ -8,18 +8,17 @@ import {
   auditEvents,
   type Database,
   textInboundClaims,
+  textInboundDeliveries,
   textingAgentQueue,
   textingAgentSettings,
   textingConnections,
   textingConsentEvents,
   textingVerificationChallenges,
   textMessages,
-  textReplyBindings,
   users,
 } from "@personal-os/database";
 import {
   normalizeTextingPhoneNumber,
-  parseTextReply,
   type SendTextMessageInput,
   type StartTextingVerificationInput,
   type TextConversationPage,
@@ -35,12 +34,12 @@ import { assertPhoneAvailable } from "./invitation-phone.js";
 import type { NotificationTransaction } from "./notification-work-resolver.js";
 import { decryptJson, encryptJson } from "./security.js";
 import { lockTextingOwner } from "./texting-agent-authority.js";
+import { matchInboundReply, recordClarification } from "./texting-reply-binding.js";
 import {
   issueConversationReceipt,
   textingPhoneFingerprint,
   verifyConversationReceipt,
 } from "./texting-security.js";
-import { replyDeliveryState } from "./texting-sms-admission.js";
 import { formatTextLocalTime } from "./texting-time.js";
 import type { Principal } from "./types.js";
 import { requireWorkspaceExecution } from "./workspace-execution.js";
@@ -922,7 +921,27 @@ export function createTextingService(options: Options) {
         ne(textingConnections.state, "disconnected"),
       ),
     });
-    if (!routed) return;
+    // Reserve the first route for this provider message before the provider lookup and
+    // keep it after rejection. A retry may only reach the owner, connection and consent
+    // epoch that received the first signed delivery, never a later holder of the number.
+    await options.db
+      .insert(textInboundDeliveries)
+      .values({
+        providerMessageSid: sid,
+        phoneFingerprint: fingerprint(from),
+        connectionId: routed?.id ?? null,
+        userId: routed?.userId ?? null,
+        consentEpoch: routed?.consentEpoch ?? null,
+      })
+      .onConflictDoNothing();
+    const reservation = await options.db.query.textInboundDeliveries.findFirst({
+      where: eq(textInboundDeliveries.providerMessageSid, sid),
+    });
+    if (!routed || !reservation || reservation.phoneFingerprint !== fingerprint(from)) return;
+    const reserved =
+      reservation.connectionId === routed.id &&
+      reservation.userId === routed.userId &&
+      reservation.consentEpoch === routed.consentEpoch;
     const occurredAt = await options.twilio.getMessageOccurredAt(sid);
     if (parameters.To && parameters.To !== options.senderPhoneNumber) return;
     const body = parameters.Body ?? "";
@@ -1015,6 +1034,31 @@ export function createTextingService(options: Options) {
         }
         return;
       }
+      // The provider lookup runs outside the lock. A reused phone number cannot
+      // transfer a message across owners, verification or opt-out boundaries.
+      // STOP/START above must continue to follow provider ordering independently.
+      if (
+        !reserved ||
+        row.id !== routed.id ||
+        row.userId !== routed.userId ||
+        row.consentEpoch !== routed.consentEpoch ||
+        row.state !== "active" ||
+        !row.verifiedAt ||
+        !(occurredAt > row.verifiedAt)
+      )
+        return;
+      const [restart] = await tx
+        .select({ occurredAt: textingConsentEvents.occurredAt })
+        .from(textingConsentEvents)
+        .where(
+          and(
+            eq(textingConsentEvents.phoneFingerprint, row.phoneFingerprint),
+            eq(textingConsentEvents.kind, "provider_start"),
+          ),
+        )
+        .orderBy(desc(textingConsentEvents.occurredAt))
+        .limit(1);
+      if (restart && occurredAt <= restart.occurredAt) return;
       const [inserted] = await tx
         .insert(textMessages)
         .values({
@@ -1029,12 +1073,12 @@ export function createTextingService(options: Options) {
           userId: row.userId,
         })
         .onConflictDoNothing()
-        .returning({ id: textMessages.id });
+        .returning();
       if (!inserted) return;
       // This method is registered only behind the signature-validating inbound route.
       // Consent keywords never reach this branch. Disabled Texting keeps transport history
       // while preventing new reply work from becoming agent-readable.
-      if (options.enabled && row.state === "active" && keyword !== "HELP") {
+      if (options.enabled && keyword !== "HELP") {
         const [claim] = await tx
           .insert(textInboundClaims)
           .values({
@@ -1048,67 +1092,35 @@ export function createTextingService(options: Options) {
           .select()
           .from(textingAgentSettings)
           .where(eq(textingAgentSettings.userId, row.userId));
-        // With general texting enabled, an open Finance question is not enough to infer
-        // that arbitrary new text answers it. Only exact bounded answers or explicitly
-        // numbered free-text answers retain the legacy Finance admission path.
-        const candidates = agent
-          ? await tx
-              .select({ binding: textReplyBindings, outbound: textMessages })
-              .from(textReplyBindings)
-              .innerJoin(
-                textMessages,
-                and(
-                  eq(textMessages.id, textReplyBindings.outboundMessageId),
-                  eq(textMessages.userId, row.userId),
-                  eq(textMessages.connectionId, row.id),
-                ),
-              )
-              .where(
-                and(
-                  eq(textReplyBindings.userId, row.userId),
-                  eq(textReplyBindings.connectionId, row.id),
-                  eq(textReplyBindings.consentEpoch, row.consentEpoch),
-                  eq(textReplyBindings.state, "open"),
-                  gt(textReplyBindings.expiresAt, now()),
-                  claim ? lt(textReplyBindings.createdAt, claim.createdAt) : undefined,
-                ),
-              )
-              .orderBy(asc(textReplyBindings.itemNumber))
-              .limit(4)
-          : [];
-        const candidate = candidates[0];
-        const explicitFreeText = /^\s*[1-3]\s*:[ \t]*\S/u.test(body);
-        const boundedReply =
-          candidate &&
-          candidates.length <= 3 &&
-          candidates.every(
-            ({ binding, outbound }) =>
-              binding.outboundMessageId === candidate.binding.outboundMessageId &&
-              ["question", "approval"].includes(binding.workKind) &&
-              (binding.answerMode === "choices" || explicitFreeText) &&
-              outbound.direction === "outbound" &&
-              replyDeliveryState(outbound) === "eligible" &&
-              outbound.providerSubmittedAt !== null &&
-              outbound.providerSubmittedAt < occurredAt,
-          ) &&
-          parseTextReply(
-            body,
-            candidates.map(({ binding }) => binding),
-          ).state === "matched";
-        if (claim && boundedReply) {
+        if (!claim) throw new Error("Missing signed inbound claim");
+        // A claim has one durable owner before the webhook commits. Agent annotations
+        // are editable projections, never used to decide which consumer may run.
+        const context = /^Finance(?: context)?:\s*/iu.test(body);
+        const result = await matchInboundReply(
+          tx,
+          row,
+          claim,
+          inserted,
+          () => options.enabled,
+          now(),
+          "webhook",
+        );
+        if (result.state === "request" && context && !agent) {
+          // The explicit prefix and signed body select the existing context dispatcher.
           await tx
             .update(textMessages)
-            .set({
-              workspaces: ["finances"],
-              senderKind: "human",
-              classifiedAt: now(),
-              replyToMessageIds: [
-                ...new Set(candidates.map(({ binding }) => binding.outboundMessageId)),
-              ],
-            })
-            .where(and(eq(textMessages.userId, row.userId), eq(textMessages.id, claim.messageId)));
-        }
-        if (claim && agent && !boundedReply) {
+            .set({ workspaces: ["finances"], senderKind: "human", classifiedAt: now() })
+            .where(and(eq(textMessages.userId, row.userId), eq(textMessages.id, inserted.id)));
+        } else if (result.state === "request" && !agent) {
+          // Preserve request ownership across enrollment changes. Never dispatch
+          // historical requests or let a new Finance question adopt them.
+          await tx.insert(textingAgentQueue).values({
+            claimId: claim.id,
+            userId: row.userId,
+            availableAt: now(),
+            cancelledAt: now(),
+          });
+        } else if (result.state === "request") {
           const availableAt = new Date(now().getTime() + 5000);
           // Debounce the owner's unclaimed burst without shortening provider backoff.
           await tx
@@ -1129,6 +1141,10 @@ export function createTextingService(options: Options) {
             availableAt,
             createdAt: now(),
           });
+        } else if (result.state !== "pending") {
+          // One clarification intent, consumed by the existing consent-checked
+          // acknowledgment dispatcher. A shrinking batch cannot turn it into an answer.
+          await recordClarification(tx, claim);
         }
       }
       await tx

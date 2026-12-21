@@ -148,7 +148,7 @@ describe.sequential("Finance SMS recovery composition", () => {
       .values({
         userId,
         connectionId: connection.id,
-        body: text,
+        body: `1: ${text}`,
         direction: "inbound",
         status: "delivered",
         providerMessageSid: randomUUID(),

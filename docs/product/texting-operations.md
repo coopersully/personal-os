@@ -102,9 +102,9 @@ Multi-item example: “Two questions: 1) Archive 18 promotional emails? 2) Move 
 dentist event to 3 PM? Reply `1 yes, 2 no`. Review: [link]”
 
 The numeric labels are short references bound internally to the exact message and proposal
-revisions; they are not durable public IDs. A reply to one unambiguous active item may use its
-bounded answer directly, such as `yes`, `no`, or `unsure`. A message with two or three items requires
-the reply to name each answered number so nohmi never guesses which proposal the person approved.
+revisions; they are not durable public IDs. A fresh reply to a single-question message may use an exact
+choice such as `yes`, `no`, or `unsure`. A message with two or three items requires item numbers
+even after all but one have closed or expired. Free-text answers always need a number and colon.
 
 Overflow example: “Several items need review. Review: [link]”
 
@@ -339,21 +339,34 @@ message row or provider identifier is not an authentication claim. Provider dupl
 message and one claim. A reconnect, newer STOP or START, or provider block advances the connection's
 consent epoch; admission requires both claim and outbound binding to match the currently active epoch.
 
-An internal outbound binding names one exact queued message and one numbered Finance question,
-including its work/action revisions, answer mode, expiry, and stable child operation UUID. It is
-created only in that outbound message's transaction. Choices use a bounded vocabulary. A single
-unambiguous free-text question accepts the person's trimmed answer; multiple free-text answers use
-`1: answer` followed by a line containing only `---` and then `2: answer`. Commas, semicolons,
-ordinary line breaks, case, punctuation, and internal whitespace stay in the answer. Missing,
-duplicate, unknown, or delimiter-looking selectors require clarification. Each child stores only
-its canonical submitted answer, not the transport envelope or routing syntax. The same inbound
-claim may bind several distinct children; each has its own operation UUID and outcome.
-Numbered `N: answer` syntax remains valid when earlier siblings have already been answered,
-including when the remaining item uses bounded choices; numeric choice vocabulary also permits
-`2:1`. A single free-text answer beginning `1:15` stays literal, while ambiguous multi-item
-numeric prefixes require clarification. For one choice item, an exact vocabulary term such as
-`2 pm` is preserved before reading it as a numbered selector; if both interpretations are valid
-and different, Texting asks for clarification instead of changing the answer.
+An ordinary inbound message must have a provider timestamp strictly later than verification and
+the latest provider START. The connection, owner and consent epoch must still match after provider
+lookup. A tie or change drops the message without storing its content. STOP and START follow their
+own provider ordering. HELP creates no executable claim. Before the provider lookup, the first signed delivery of each
+provider message ID reserves its route: phone fingerprint, connection, owner and consent epoch, or
+no owner when the number had none. The reservation stores no content and survives rejection. A
+retry is admitted only to that same route, so an identical retry after the number moves to another
+owner or consent epoch is dropped even when provider time appears later than the new
+verification. A retry after a transient lookup failure still reaches the original owner once.
+
+An outbound binding names one exact queued message and one numbered Finance question or approval,
+its work and action revisions, answer mode, expiry and stable child operation. It is created with
+the outbound message. The signed webhook applies these rules before either consumer runs.
+
+- A single original item can accept an exact choice. If a literal such as `1:1` and a numbered
+  selection would mean different answers, ask for clarification. Approvals require `approve` or
+  `reject` from the supported vocabulary. Bare `yes` cannot approve a proposal.
+- Use `1: answer` for free text, even for one question. Write `1: 1:15` to submit the time
+  `1:15` as the first answer. Separate multiple free-text answers with a line containing only
+  `---`. Commas and ordinary line breaks stay in the answer. Each selected child stores its own
+  canonical answer, operation and outcome. Numbered choices also accept forms such as `2:1`.
+- A malformed selector such as `1) yes`, a mixed answer such as “Yes, schedule lunch tomorrow”
+  with a pending question, conflicting saved references or overlapping plausible batches require
+  clarification. A fresh, identical numbered reply after a disjoint batch reuses the same number
+  carries no evidence of an older target unless it includes a saved reference. Only the single
+  eligible batch can be selected. Historical unclassified claims need explicit numbered evidence,
+  even if only one choice survives.
+
 An unattached reply may answer only a binding whose database creation preceded the signed claim's
 database receipt and whose exact outbound Twilio `dateCreated` preceded the inbound Twilio
 `dateCreated`. The latter provider timestamp is persisted once with the successful outbound SID;
@@ -378,11 +391,11 @@ they are not a terminal invalid-source finding. This slice does not register Fin
 promise a provider acknowledgment as proof that bookkeeping finished.
 
 The exact outbound message is locked SHARE NOWAIT before its binding. A definitively failed or
-undelivered outbound cannot acquire a new reply or admit an unconsumed answer. A queued message
-without a provider SID or provider `dateCreated`, or one with unknown delivery, remains retryable
-rather than producing a terminal Finance receipt; queued messages with a SID and accepted, sending,
-sent, or delivered messages may proceed only with immutable provider handoff time earlier than the
-inbound provider occurrence. An already accepted Finance receipt remains authoritative if a later callback
+undelivered outbound cannot acquire a new reply or admit an unconsumed answer. Missing provider
+handoff evidence or unknown delivery at the webhook produces one clarification for an attempted
+answer. Later evidence cannot convert it to an answer. Recovery can wait for evidence on historical
+claims that have no assignment. An eligible outbound requires immutable provider handoff time
+earlier than the inbound provider occurrence. An already accepted Finance receipt remains authoritative if a later callback
 reports delivery failure. A temporary Texting disablement also leaves signed claims and pending
 children recoverable: bind waits, and admission throws a typed retryable error without a terminal
 Finance receipt. Disabling between verification and consume rolls back the shared Finance/Texting
@@ -704,13 +717,19 @@ not enabled. The routine branches on the SMS event and handles only its saved ba
 invocations retain the existing Finance workflow.
 
 `/messages` displays chronological SMS history, delivery evidence and paginated run recovery.
-STOP/START messages are retained without becoming agent work. Original exact Finance reply flows
-retain their own authority; with general replies enabled, arbitrary text cannot silently become an
-answer to an open Finance question. Explicit bounded choices or numbered answers identify that path.
-Other requests enter the general agent queue. Existing workspace APIs remain the effect authority;
-agent checkpoints are reports, never independently verified evidence or new permission.
+STOP/START messages are retained without becoming agent work. With or without general enrollment,
+the webhook assigns each new signed claim in the message transaction. Exact answers keep their
+Finance bindings. Ambiguity records one clarification and grants no workspace action. A direct
+clarification can bypass quiet hours, subject to active consent, Texting and Finance SMS enablement,
+notification policy and quota. A recorded clarification does not prove delivery.
 
-New inbound claims are assigned to the general queue in the same transaction as the message.
+“Schedule lunch tomorrow” remains a request even with an open free-text Finance question. An
+enrolled routine receives requests through the general queue under its existing grants. Without
+enrollment the queue entry is cancelled immediately so later recovery or enrollment cannot adopt
+the request. Explicit `Finance:` or `Finance context:` notes retain the context path when the
+general agent is absent. Editable workspace labels cannot change the assignment. Existing
+workspace APIs enforce authority. Agent checkpoints report work and confer no permission.
+
 Disabling or replacing the routine cancels unassigned work without erasing its ownership, so the
 legacy processor cannot later consume it. A run freezes up to 25 messages and may retain 100 work
 items, submitted in checkpoints of at most 20. Pending-work and run-history reads are paginated.

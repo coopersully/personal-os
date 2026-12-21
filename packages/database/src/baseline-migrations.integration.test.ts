@@ -64,8 +64,9 @@ describe.sequential("schema baseline migration", () => {
         // finance_balance_snapshots (0235) and finance_forecast_predictions (0236),
         // tasks_agent_items (0237), and finance_chat_message_facts and
         // finance_chat_deferred_posts (0238), finance_person_facts (0239),
-        // native_push_charges (0240), and finance_budget_close_revisions (0242).
-      ).toEqual([{ count: 234 }]);
+        // native_push_charges (0240), finance_budget_close_revisions (0242), and
+        // text_inbound_deliveries (0243).
+      ).toEqual([{ count: 235 }]);
       await migrateDatabase(client.db, current);
       expect((await client.pool.query(ledger)).rows).toEqual(firstLedger);
     } finally {

@@ -206,7 +206,7 @@ describe.sequential("Finance SMS atomic answer port", () => {
       .values({
         userId,
         connectionId: connection.id,
-        body: text,
+        body: `1: ${text}`,
         direction: "inbound",
         status: "delivered",
         occurredAt: new Date(now + 30000),

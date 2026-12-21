@@ -9,12 +9,17 @@ import {
 } from "@personal-os/database";
 import { createOAuthService } from "./oauth-service.js";
 
+const owner = {
+  id: crypto.randomUUID(),
+  workspaceGrants: ["calendar", "mail", "tasks", "finances"],
+  entitlementRevision: 1,
+};
 const resource = "https://mcp.example.com/mcp";
 function fixture() {
   let time = new Date("2026-10-18T23:00:00Z");
   const old = {
     id: "old",
-    userId: "owner",
+    userId: owner.id,
     clientId: "client",
     audience: resource,
     authorizationConnectionId: "connection",
@@ -25,14 +30,14 @@ function fixture() {
   const next = { ...old, id: "new" };
   const refresh = {
     id: "refresh",
-    userId: "owner",
+    userId: owner.id,
     clientId: "client",
     accessTokenId: "old",
     expiresAt: new Date("2026-11-17T23:00:00Z"),
   };
   const code = {
     id: "code",
-    userId: "owner",
+    userId: owner.id,
     clientId: "client",
     scopes: old.scopes,
     expiresAt: new Date("2026-10-18T23:05:00Z"),
@@ -45,7 +50,7 @@ function fixture() {
       where: () => ({
         limit: async () =>
           table === users
-            ? [{ id: "owner" }]
+            ? [owner]
             : table === oauthAuthorizationCodes
               ? [code]
               : table === oauthRefreshTokens
@@ -54,7 +59,7 @@ function fixture() {
         for: () => ({
           limit: async () => {
             if (table === accessTokens) afterWait();
-            return table === users ? [{ id: "owner" }] : [old];
+            return table === users ? [owner] : [old];
           },
         }),
       }),
@@ -109,7 +114,7 @@ it("keeps an expired old bearer refreshable and writes only safe lineage metadat
   ]);
   const edge = f.writes.find((write) => write.table === oauthAccessTokenRotations)?.value;
   expect(edge).toEqual({
-    userId: "owner",
+    userId: owner.id,
     fromAccessTokenId: "old",
     toAccessTokenId: "new",
     clientId: "client",

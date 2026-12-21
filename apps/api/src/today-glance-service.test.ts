@@ -8,7 +8,7 @@ import type {
   MailGlanceNeedsReply,
   ScheduleProposal,
 } from "@personal-os/domain";
-import { accessScopeSchema } from "@personal-os/domain";
+import { accessScopeSchema, morningBriefingBody } from "@personal-os/domain";
 import { describe, expect, it, vi } from "vitest";
 import {
   collectPages,
@@ -404,6 +404,40 @@ describe("createTodayGlanceService", () => {
     for (const [accounts, expected] of cases) {
       const result = await glance({ listFinanceAccounts: async () => [...accounts] });
       expect(coverage(result).finances).toBe(expected);
+    }
+  });
+
+  it("holds the shared freshness limits exactly at their boundary", async () => {
+    const hour = 60 * 60_000;
+    expect(TODAY_GLANCE_STALE_AFTER_MS).toEqual({
+      calendar: 6 * hour,
+      finances: 24 * hour,
+      mail: 2 * hour,
+    });
+    const at = (age: number) => new Date(current.getTime() - age).toISOString();
+    const sourced = {
+      calendar: (synced: string) => ({
+        listCalendars: async () => [calendarRecord(), providerCalendar(synced)],
+      }),
+      finances: (synced: string) => ({
+        listFinanceAccounts: async () => [financeAccount("connected", synced)],
+      }),
+      mail: (synced: string) => ({
+        listMailAccounts: async () => [{ health: "ready" as const, lastSyncedAt: synced }],
+      }),
+    };
+    for (const workspace of ["mail", "calendar", "finances"] as const) {
+      const limit = TODAY_GLANCE_STALE_AFTER_MS[workspace];
+      const fresh = await glance(sourced[workspace](at(limit)));
+      expect(coverage(fresh)[workspace], workspace).toBe("covered");
+      expect(fresh.verdict.kind, workspace).toBe("clear");
+      expect(morningBriefingBody(fresh), workspace).toBe("You're clear");
+      const past = at(limit + 1);
+      const stale = await glance(sourced[workspace](past));
+      expect(coverage(stale)[workspace], workspace).toBe("stale");
+      // One millisecond past the limit can no longer support "you're clear".
+      expect(stale.verdict, workspace).toMatchObject({ kind: "stale", lastCheckedAt: past });
+      expect(morningBriefingBody(stale), workspace).not.toMatch(/clear/i);
     }
   });
 

@@ -607,8 +607,9 @@ export function createWorkspaceAgentHostService(
       input: LoadWorkspaceAgentInstructionsInput,
       requestId: string,
     ) {
-      // A client can choose x-request-id. Generate a trusted correlation ID before the load.
-      const loadId = config.readChannels ? randomUUID() : requestId;
+      // A client can choose x-request-id. A restricted reader that records disclosures gets a
+      // trusted correlation ID; other hosts keep the request ID for ordinary audit correlation.
+      const loadId = config.onChannelDenied ? randomUUID() : requestId;
       let readCutoff: Date | undefined;
       const loading = db.transaction(async (tx) => {
         const at = new Date(now());

@@ -69,6 +69,15 @@ Other surfaces and caches, live membership changes, bulk move, defer, tag and Un
 
 **Tasks and commitments · December 18 · In progress.** The [read-only rehearsal](../../../packages/domain/src/task-occurrences.ts) preserves C1 occurrence IDs across moves, completion and reopening. It leaves unverified Reminders and ambiguous alerts untouched. After Reminder access is revoked, the rehearsal withholds a replacement for the linked Task and keeps unrelated Tasks eligible. It defers late and quiet-hour prompts to the Mac planner. All 12 cases passed at `3c3a99468` with `node_modules/.bin/vitest run --maxWorkers=1 packages/domain/src/task-occurrences.test.ts`, including [iPhone](../../../apps/mobile/src/features/notifications/plan.test.ts) and [Mac](../../../apps/desktop/macos/Tests/PersonalOsNativeTests/NativeTests.swift) identifier fixtures, revoked scopes and replay. Focused TypeScript and Biome checks passed. Live source authorization, persisted mappings, recurrence, rollback and device delivery checks remain open. No client reads or alerts changed.
 
+**Repeat rules · December 21.** The [rule model](../../../packages/domain/src/task-recurrence.ts)
+covers calendar repeats (daily, weekly on chosen weekdays, monthly, yearly, every N) and repeats
+counted from completion, in local dates and an IANA time zone, with skipped dates and an end date.
+Each occurrence is identified by the local date it was planned for. A monthly repeat on the 31st
+lands on each month's last day without drifting, and a timed repeat keeps one occurrence a day
+across the spring gap and the repeated fall hour. `previewTaskRecurrence` returns the next three
+from today. Ten cases pass in `packages/domain/src/task-recurrence.test.ts`. Nothing stores or
+shows a rule yet; storage, the editor preview and successor creation come next.
+
 - [ ] **Tasks** define stable series, occurrence and exception identities. Support calendar-based and completion-relative rules, local dates, time zones and skipped dates. Preview the next three occurrences before saving.
 - [ ] Let a person edit one occurrence or the series. Default to “just this one” because series edits affect future work. Keep completed history, explicit skips and detached exceptions. Prove two completions create only one successor.
 - [ ] Model a reminder as a time on a task. Share delivery mechanics with optional D2 check-in cues without manufacturing a task for a habit. Preserve standalone Reminder reads, links, scopes and IDs until migration acceptance. Map each current reminder to one proposed target or an explicit unresolved decision.

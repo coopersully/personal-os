@@ -79,6 +79,14 @@ across the spring gap and the repeated fall hour. `previewTaskRecurrence` return
 from today. Ten cases pass in `packages/domain/src/task-recurrence.test.ts`. Nothing stores or
 shows a rule yet; storage, the editor preview and successor creation come next.
 
+**Stored repeats · December 21.** Migration `0246_task_recurrence` stores the rule, the series
+(the first Task's ID) and each occurrence's planned date. Completing a repeating Task adds the next
+occurrence in the same transaction, guarded by a unique index on owner, series and date, so
+completing, reopening and completing again adds nothing new. The task editor's **Repeat** choice
+(every day, week, month or year, or days or weeks after done, every N) shows the next three dates
+before saving; a rule an agent set with weekdays or an end date shows as Custom and is kept.
+Editing one occurrence versus the series and explicit skips remain open.
+
 - [ ] **Tasks** define stable series, occurrence and exception identities. Support calendar-based and completion-relative rules, local dates, time zones and skipped dates. Preview the next three occurrences before saving.
 - [ ] Let a person edit one occurrence or the series. Default to “just this one” because series edits affect future work. Keep completed history, explicit skips and detached exceptions. Prove two completions create only one successor.
 - [ ] Model a reminder as a time on a task. Share delivery mechanics with optional D2 check-in cues without manufacturing a task for a habit. Preserve standalone Reminder reads, links, scopes and IDs until migration acceptance. Map each current reminder to one proposed target or an explicit unresolved decision.

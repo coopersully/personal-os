@@ -26,11 +26,11 @@ vi.mock("../../components/dashboard-ui", () => ({
       </button>
     )),
 }));
-vi.mock("./finance-choice-editor", () => ({ FinanceChoiceEditor: () => <p>Choose category</p> }));
 vi.mock("../finances/ui", () => ({
   ReadState: ({ children }: { children: React.ReactNode }) => children,
 }));
 const h = vi.hoisted(() => ({
+  owner: "demo",
   getFinanceInbox: vi.fn(),
   getFinanceCategories: vi.fn(),
   answerFinanceReview: vi.fn(),
@@ -46,10 +46,16 @@ const h = vi.hoisted(() => ({
     dismiss: vi.fn(),
   },
 }));
-vi.mock("../finances/data", () => ({ useFinance: () => ({ api: h, owner: "demo" }) }));
+vi.mock("../finances/data", () => ({
+  useFinance: () => {
+    const owner = h.owner;
+    return { api: h, owner, currentSession: () => h.owner === owner };
+  },
+}));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 afterEach(() => {
   cleanup();
+  h.owner = "demo";
   vi.clearAllMocks();
 });
 
@@ -69,8 +75,7 @@ const row = (id: string, merchant: string) => ({
   },
   proposedResolution: proposal,
 });
-function mount() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function mount(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <FinanceDecisionStack />
@@ -289,4 +294,59 @@ it("offers no Undo when the answer recorded no inverse", async () => {
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith("Proposal declined", { id: "toast-1" }),
   );
+});
+
+it("keeps a note on the same purchase during a reorder and drops it when another device resolves that review", async () => {
+  const market = row("one", "Market");
+  const cafe = row("two", "Cafe");
+  h.getFinanceInbox.mockResolvedValue({ data: [market] });
+  h.getFinanceCategories.mockResolvedValue([{ id: categoryId, name: "Groceries" }]);
+  h.listDecisionDeferrals.mockResolvedValue({ date: "2026-12-17", deferred: [] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  mount(client);
+  fireEvent.click(await screen.findByRole("button", { name: "Add info" }));
+  fireEvent.change(screen.getByLabelText("Transaction note"), {
+    target: { value: "Company card" },
+  });
+  async function poll(data: (typeof market)[]) {
+    h.getFinanceInbox.mockResolvedValue({ data });
+    await act(() => client.invalidateQueries({ queryKey: ["decisions", "demo", "finances"] }));
+  }
+  await poll([cafe, market]);
+  await screen.findByText("1 more waiting");
+  expect(screen.getByText("Market · $22.00")).toBeVisible();
+  expect(screen.getByLabelText("Transaction note")).toHaveValue("Company card");
+  await poll([cafe]);
+  await screen.findByText("Cafe · $22.00");
+  expect(screen.queryByLabelText("Transaction note")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Add info" }));
+  expect(screen.getByLabelText("Transaction note")).toHaveValue("");
+  expect(screen.getByRole("button", { name: "Save note" })).toBeDisabled();
+  expect(h.answerFinanceReview).not.toHaveBeenCalled();
+});
+
+it("discards a draft on a new proposal revision or account, even when the transaction revision matches", async () => {
+  const market = row("one", "Market");
+  h.getFinanceInbox.mockResolvedValue({ data: [market] });
+  h.getFinanceCategories.mockResolvedValue([{ id: categoryId, name: "Groceries" }]);
+  h.listDecisionDeferrals.mockResolvedValue({ date: "2026-12-17", deferred: [] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = mount(client);
+  fireEvent.click(await screen.findByRole("button", { name: "Add info" }));
+  fireEvent.change(screen.getByLabelText("Transaction note"), { target: { value: "Secret" } });
+  h.getFinanceInbox.mockResolvedValue({ data: [{ ...market, revision: "3" }] });
+  await act(() => client.invalidateQueries({ queryKey: ["decisions", "demo", "finances"] }));
+  await waitFor(() => expect(screen.queryByLabelText("Transaction note")).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "Add info" }));
+  expect(screen.getByLabelText("Transaction note")).toHaveValue("");
+  fireEvent.change(screen.getByLabelText("Transaction note"), { target: { value: "New secret" } });
+  h.owner = "second";
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <FinanceDecisionStack />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Add info" }));
+  expect(screen.getByLabelText("Transaction note")).toHaveValue("");
+  expect(h.answerFinanceReview).not.toHaveBeenCalled();
 });

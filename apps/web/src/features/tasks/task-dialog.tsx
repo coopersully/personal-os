@@ -1,4 +1,4 @@
-import type { Task, TaskMovePreview, User } from "@personal-os/domain";
+import type { Task, TaskMovePreview, UpdateTaskInput, User } from "@personal-os/domain";
 import {
   addLocalDays,
   localDateAt,
@@ -64,7 +64,7 @@ type TaskFields = {
 };
 
 type PendingMove = {
-  fields: TaskFields;
+  fields: UpdateTaskInput;
   preview: TaskMovePreview;
 };
 
@@ -104,7 +104,31 @@ export function TaskDialog({
   const [listId, setListId] = useState(task?.listId ?? placement?.listId ?? "");
   const [projectId, setProjectId] = useState(task?.projectId ?? placement?.projectId ?? "");
   const [pendingMove, setPendingMove] = useState<PendingMove | null>(null);
+  const [movedSeparately, setMovedSeparately] = useState(false);
   const shownTask = currentTask ?? task;
+  const otherAssignee = !!shownTask?.assigneeUserId && shownTask.assigneeUserId !== user.id;
+  const reviewingRelease = otherAssignee && !!pendingMove?.preview.detachedProjectId;
+  const previewingRelease =
+    otherAssignee && !!shownTask?.projectId && projectId !== shownTask.projectId;
+  // The Projects directory contains only the viewer's own Projects.
+  const joined =
+    !!shownTask?.projectId &&
+    projects.isSuccess &&
+    !projects.data.items.some((row) => row.id === shownTask.projectId);
+  const plansThisTask = shownTask?.assigneeUserId
+    ? shownTask.assigneeUserId === user.id
+    : !shownTask?.projectId || (projects.isSuccess && !joined);
+  const changes = ({ scheduledAt, dueAt, timezone, ...content }: TaskFields): UpdateTaskInput => {
+    const editedDeadline = toDateTimeLocal(dueAt, user.planningTimezone) !== defaultDue;
+    // After a separate move the draft never included the previous assignee’s private timing.
+    if (movedSeparately && !editedDeadline && scheduledAt === shownTask?.scheduledAt)
+      return content;
+    return {
+      ...content,
+      ...(plansThisTask ? { scheduledAt } : {}),
+      ...(plansThisTask || editedDeadline ? { dueAt, timezone } : {}),
+    };
+  };
   // The dialog edits an in-memory record, so a task that disappeared surfaces at completion:
   // the shared `missing` outcome closes it with the destination notice.
   const completion = useTaskCompletion();
@@ -160,14 +184,27 @@ export function TaskDialog({
         project.listId === listId,
     ) ?? [];
 
-  const finish = async (message: string) => {
-    toast.success(message);
+  const finish = async (message?: string) => {
+    if (message) toast.success(message);
     await invalidateMaterial(queryClient);
     close();
   };
 
   const save = useFeedbackMutation({
-    feedback: { action: "save this task", safeToRetry: false, form: true },
+    feedback: {
+      action: "save this task",
+      safeToRetry: false,
+      form: true,
+      ...(previewingRelease
+        ? { pending: "Checking move…" }
+        : movedSeparately
+          ? { pending: "Saving changes…" }
+          : {}),
+    },
+    resultFeedback: (result) => {
+      if (!result && previewingRelease) return { resolved: true, message: "Move ready to review." };
+      if (result && movedSeparately) return { resolved: true, message: "Task updated." };
+    },
     mutationFn: async ({ fields }: { fields: TaskFields }) => {
       if (!task) {
         return api.createTask({
@@ -178,11 +215,12 @@ export function TaskDialog({
         });
       }
       const persistedTask = currentTask ?? task;
+      const edits = changes(fields);
       const moved =
         persistedTask.listId !== listId || (persistedTask.projectId ?? "") !== projectId;
       if (!moved) {
         return api.updateTask(task.id, {
-          ...fields,
+          ...edits,
           expectedRevision: persistedTask.revision,
         });
       }
@@ -192,7 +230,7 @@ export function TaskDialog({
         expectedRevision: persistedTask.revision,
       });
       if (preview.detachedProjectId) {
-        setPendingMove({ fields, preview });
+        setPendingMove({ fields: edits, preview });
         return null;
       }
       const movedTask = await api.moveTask(task.id, {
@@ -202,18 +240,28 @@ export function TaskDialog({
         previewToken: preview.previewToken,
       });
       setCurrentTask(movedTask);
-      return api.updateTask(task.id, { ...fields, expectedRevision: movedTask.revision });
+      return api.updateTask(task.id, { ...edits, expectedRevision: movedTask.revision });
     },
     onError: async (_error) => {
       await invalidateMaterial(queryClient);
     },
     onSuccess: async (result) => {
-      if (result) await finish(task ? "Task updated." : "Task created.");
+      if (result)
+        await finish(movedSeparately ? undefined : task ? "Task updated." : "Task created.");
     },
   });
 
   const confirmMove = useFeedbackMutation({
-    feedback: { action: "move and save this task", safeToRetry: false, form: true },
+    feedback: {
+      action: reviewingRelease ? "move this task" : "move and save this task",
+      safeToRetry: false,
+      form: true,
+      ...(reviewingRelease ? { pending: "Moving task…" } : {}),
+    },
+    resultFeedback: (result) =>
+      result === null
+        ? { resolved: true, message: "Task moved. Other edits are still a draft." }
+        : undefined,
     mutationFn: async () => {
       if (!task || !pendingMove) throw new Error("The Task move preview is no longer available.");
       const movedTask = await api.moveTask(task.id, {
@@ -226,6 +274,10 @@ export function TaskDialog({
       setListId(movedTask.listId);
       setProjectId(movedTask.projectId ?? "");
       setPendingMove(null);
+      if (reviewingRelease) {
+        setMovedSeparately(true);
+        return null;
+      }
       return api.updateTask(task.id, {
         ...pendingMove.fields,
         expectedRevision: movedTask.revision,
@@ -234,7 +286,8 @@ export function TaskDialog({
     onError: async (_error) => {
       await invalidateMaterial(queryClient);
     },
-    onSuccess: () => finish("Task moved and updated."),
+    onSuccess: (result) =>
+      result ? finish("Task moved and updated.") : invalidateMaterial(queryClient),
   });
 
   const transition = useFeedbackMutation({
@@ -290,7 +343,11 @@ export function TaskDialog({
   const EditorFooter = ResponsiveDialogFooter;
   return (
     <>
-      <EditorRoot open={!pendingMove} onOpenChange={(open) => !open && !pendingMove && close()}>
+      {/* Keep the uncontrolled draft mounted while confirming a separate move. */}
+      <EditorRoot
+        open={!pendingMove || reviewingRelease}
+        onOpenChange={(open) => !open && !pendingMove && close()}
+      >
         <EditorContent
           onCloseAutoFocus={(event) => {
             // Return keyboard focus to the row that opened this editor, when one did.
@@ -351,7 +408,7 @@ export function TaskDialog({
                   <Field>
                     <FieldLabel htmlFor="task-list">List</FieldLabel>
                     <NativeSelect
-                      disabled={lists.isPending}
+                      disabled={lists.isPending || joined}
                       id="task-list"
                       name="listId"
                       onChange={(event) => {
@@ -382,7 +439,7 @@ export function TaskDialog({
                   <Field>
                     <FieldLabel htmlFor="task-project">Project</FieldLabel>
                     <NativeSelect
-                      disabled={!listId || projects.isPending}
+                      disabled={!listId || projects.isPending || joined}
                       id="task-project"
                       name="projectId"
                       onChange={(event) => setProjectId(event.target.value)}
@@ -415,15 +472,20 @@ export function TaskDialog({
                       type="datetime-local"
                     />
                   </Field>
-                  <Field>
-                    <FieldLabel htmlFor="task-scheduled-at">Reserved time</FieldLabel>
-                    <Input
-                      defaultValue={toDateTimeLocal(task?.scheduledAt, user.planningTimezone)}
-                      id="task-scheduled-at"
-                      name="scheduledAt"
-                      type="datetime-local"
-                    />
-                  </Field>
+                  {plansThisTask && (
+                    <Field>
+                      <FieldLabel htmlFor="task-scheduled-at">Reserved time</FieldLabel>
+                      <Input
+                        defaultValue={toDateTimeLocal(
+                          shownTask?.scheduledAt,
+                          user.planningTimezone,
+                        )}
+                        id="task-scheduled-at"
+                        name="scheduledAt"
+                        type="datetime-local"
+                      />
+                    </Field>
+                  )}
                 </FieldGroup>
                 <details
                   className="rounded-lg border border-border px-3 py-2"
@@ -493,11 +555,11 @@ export function TaskDialog({
                     <dt>Source</dt>
                     <dd>{task.source.provider}</dd>
                     <dt>Revision</dt>
-                    <dd>{task.revision}</dd>
+                    <dd>{(shownTask ?? task).revision}</dd>
                     <dt>Created</dt>
                     <dd>{new Date(task.createdAt).toLocaleString()}</dd>
                     <dt>Updated</dt>
-                    <dd>{new Date(task.updatedAt).toLocaleString()}</dd>
+                    <dd>{new Date((shownTask ?? task).updatedAt).toLocaleString()}</dd>
                   </dl>
                 </details>
                 <fieldset aria-label="Task lifecycle actions" className="flex flex-wrap gap-2">
@@ -562,13 +624,21 @@ export function TaskDialog({
       </EditorRoot>
 
       {pendingMove ? (
-        <Dialog open onOpenChange={(open) => !open && setPendingMove(null)}>
+        <Dialog
+          open
+          onOpenChange={(open) => !open && !confirmMove.isPending && setPendingMove(null)}
+        >
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Move Task without its Project?</DialogTitle>
+              <DialogTitle>
+                {reviewingRelease
+                  ? "Move task and remove assignment?"
+                  : "Move Task without its Project?"}
+              </DialogTitle>
               <DialogDescription>
-                This List change will detach the Task from its current Project. The Task will remain
-                open in the selected List.
+                {reviewingRelease
+                  ? "Leaving this project removes the assignment and releases any time the assignee reserved. Save your other edits separately after the move."
+                  : "This List change will detach the Task from its current Project. The Task will remain open in the selected List."}
               </DialogDescription>
             </DialogHeader>
             <ResponsiveDialogBody>
@@ -576,6 +646,7 @@ export function TaskDialog({
             </ResponsiveDialogBody>
             <DialogFooter>
               <Button
+                disabled={confirmMove.isPending}
                 onClick={() => {
                   const persistedTask = currentTask ?? task;
                   if (persistedTask) {
@@ -590,7 +661,7 @@ export function TaskDialog({
                 Keep current placement
               </Button>
               <Button disabled={confirmMove.isPending} onClick={() => confirmMove.mutate()}>
-                Move and detach Project
+                {reviewingRelease ? "Move task only" : "Move and detach Project"}
               </Button>
             </DialogFooter>
           </DialogContent>

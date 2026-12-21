@@ -2,6 +2,13 @@
 // Renderer-neutral: no React, DOM or React Native imports. Each pilot contract
 // (destination, query, row tokens) adds its exports here.
 export {
+  interpretTaskCapture,
+  reviewTaskCaptureHint,
+  type TaskCapture,
+  type TaskCaptureHint,
+  type TaskCaptureProposal,
+} from "./capture.js";
+export {
   type TaskCompletionNotice,
   type TaskCompletionNoticeAction,
   type TaskCompletionNoticeOptions,

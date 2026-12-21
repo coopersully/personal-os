@@ -145,3 +145,32 @@ it("commits horizontal swipes once on release and ignores short, vertical and un
   );
   expect(capture(90, 0)).toBe(false);
 });
+
+it("offers Reply later on a configured snooze swipe and leaves disabled rows alone", () => {
+  const later = vi.fn();
+  const snooze = vi.fn();
+  const row = (disabled: boolean) => (
+    <SwipeConversation
+      actions={[
+        { id: "snooze", label: "Snooze", icon: "clock", onPress: snooze },
+        { id: "replyLater", label: "Reply later", icon: "clock", onPress: later, disabled },
+      ]}
+      swipe={{ left: "snooze", right: "none" }}
+      selecting={false}
+    >
+      Invoice
+    </SwipeConversation>
+  );
+  const view = render(row(false));
+  const e = {} as GestureResponderEvent;
+  const gesture = { dx: -95, dy: 2 } as PanResponderGestureState;
+  act(() => h.callbacks.onPanResponderMove?.(e, gesture));
+  expect(screen.getByText("Reply later")).toBeVisible();
+  expect(later).not.toHaveBeenCalled();
+  act(() => h.callbacks.onPanResponderRelease?.(e, gesture));
+  expect(later).toHaveBeenCalledTimes(1);
+  view.rerender(row(true));
+  act(() => h.callbacks.onPanResponderRelease?.(e, gesture));
+  expect(later).toHaveBeenCalledTimes(1);
+  expect(snooze).not.toHaveBeenCalled();
+});

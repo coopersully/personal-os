@@ -11,8 +11,9 @@ export async function sharedProjectOwner(
   db: Reader,
   projectId: string,
   userId: string,
+  lock?: "share",
 ): Promise<string | null> {
-  const [row] = await db
+  const query = db
     .select({ ownerUserId: projectMembers.ownerUserId })
     .from(projectMembers)
     .innerJoin(
@@ -31,6 +32,7 @@ export async function sharedProjectOwner(
       ),
     )
     .limit(1);
+  const [row] = await (lock ? query.for(lock, { of: projectMembers }) : query);
   return row?.ownerUserId ?? null;
 }
 
@@ -42,6 +44,31 @@ export async function projectIsShared(db: Reader, projectId: string): Promise<bo
     .where(and(eq(projectMembers.projectId, projectId), eq(projectMembers.state, "active")))
     .limit(1);
   return row !== undefined;
+}
+
+/** The single zone stays with a shared deadline when the private reservation ends. */
+export function clearTaskReservation(when: SQL = sql`true`) {
+  return {
+    scheduledAt: sql`CASE WHEN ${when} THEN NULL ELSE ${reminders.scheduledAt} END`,
+    timezone: sql`CASE WHEN ${when} AND ${reminders.dueAt} IS NULL THEN NULL ELSE ${reminders.timezone} END`,
+    status: sql`CASE WHEN ${when} AND ${reminders.status} = 'scheduled'
+      THEN 'inbox' ELSE ${reminders.status} END`,
+  };
+}
+
+/** Assignments belong to the Project. Only the owner's own timing follows a departing Task. */
+export function detachTaskAssignment() {
+  return {
+    assigneeUserId: null,
+    ...clearTaskReservation(sql`${reminders.assigneeUserId} <> ${reminders.userId}`),
+  };
+}
+
+/** Match taskTimingForViewer before any schedule-dependent filtering, ranking or counting. */
+export function visibleTaskSchedule(userId: string): SQL<Date | null> {
+  return sql<Date | null>`CASE WHEN ${reminders.kind} = 'task'
+    AND COALESCE(${reminders.assigneeUserId}, ${reminders.userId}) = ${userId}
+    THEN ${reminders.scheduledAt} END`.mapWith(reminders.scheduledAt);
 }
 
 /** SQL: the Project ids `userId` is an active member of (not the ones they own). */

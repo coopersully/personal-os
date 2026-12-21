@@ -508,6 +508,13 @@ export function createApiClient(options: ClientOptions) {
       },
       signal?: AbortSignal,
     ): Promise<WorkspaceSearchPage> {
+      if (workspace === "mail") {
+        return request("/v1/workspaces/mail/search", {
+          method: "POST",
+          body: JSON.stringify({ ...query, includeArchived: query.includeArchived?.toString() }),
+          ...(signal ? { signal } : {}),
+        });
+      }
       return request(`/v1/workspaces/${workspace}/search?${toQuery(query)}`, {
         ...(signal ? { signal } : {}),
       });
@@ -583,15 +590,21 @@ export function createApiClient(options: ClientOptions) {
       workspace: "tasks" | "calendar",
       id: string,
       choice: "accept" | "decline",
+      expectedRevision?: string,
     ): Promise<ScheduleProposal> {
       return request(`/v1/decisions/schedule/${workspace}/${encodeURIComponent(id)}/answer`, {
         method: "POST",
-        body: JSON.stringify({ choice }),
+        body: JSON.stringify({ choice, expectedRevision }),
       });
     },
-    undoScheduleProposal(workspace: "tasks" | "calendar", id: string): Promise<ScheduleProposal> {
+    undoScheduleProposal(
+      workspace: "tasks" | "calendar",
+      id: string,
+      expectedRevision?: string,
+    ): Promise<ScheduleProposal> {
       return request(`/v1/decisions/schedule/${workspace}/${encodeURIComponent(id)}/undo`, {
         method: "POST",
+        ...(expectedRevision === undefined ? {} : { body: JSON.stringify({ expectedRevision }) }),
       });
     },
     listDecisionDeferrals(): Promise<DecisionDeferrals> {

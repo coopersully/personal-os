@@ -38,6 +38,11 @@ export type TodayRow =
   | { kind: "event"; key: string; occurrence: CalendarOccurrence; now: boolean }
   | { kind: "free"; key: string; block: CalendarFreeBlock };
 
+/** Only current, complete occupancy can support a capacity conclusion. */
+export function hasCompleteAvailability(today: CalendarToday) {
+  return today.freeTime.coverage?.complete === true;
+}
+
 /**
  * The rest of today in time order: events in progress, the events after the next commitment,
  * and each free block placed where it falls between them.
@@ -58,7 +63,7 @@ export function restOfToday(today: CalendarToday): TodayRow[] {
       now: false,
       at: new Date(occurrence.startsAt).getTime(),
     })),
-    ...today.freeTime.blocks.map((block) => ({
+    ...(hasCompleteAvailability(today) ? today.freeTime.blocks : []).map((block) => ({
       kind: "free" as const,
       key: `free-${block.startsAt}`,
       block,
@@ -70,21 +75,23 @@ export function restOfToday(today: CalendarToday): TodayRow[] {
     .map(({ at: _at, ...row }) => row as TodayRow);
 }
 
-/** What Calendar says about free time it cannot fully see; null when nothing is missing. */
+/** What Calendar says about free time it cannot fully see; empty when nothing is missing. */
 export function freeTimeCaveats(today: CalendarToday): string[] {
-  const { othersCalendars, unexpandedRepeatingEvents } = today.freeTime;
+  const { othersCalendars } = today.freeTime;
   const notes: string[] = [];
+  if (!today.freeTime.coverage) notes.push("Free time hasn’t been checked.");
+  else if (!today.freeTime.coverage.complete) {
+    notes.push(
+      today.freeTime.coverage.reasons.includes("stale")
+        ? "Calendar availability is out of date. Free time is unconfirmed."
+        : "Calendar availability is incomplete. Free time is unconfirmed.",
+    );
+  }
   if (othersCalendars.length === 1)
     notes.push(`${othersCalendars[0]?.name} belongs to someone else and doesn’t reduce free time.`);
   else if (othersCalendars.length > 1)
     notes.push(
       `${othersCalendars.length} calendars belong to other people and don’t reduce free time.`,
-    );
-  if (unexpandedRepeatingEvents === 1)
-    notes.push("One repeating event couldn’t be read, so free time may be shorter.");
-  else if (unexpandedRepeatingEvents > 1)
-    notes.push(
-      `${unexpandedRepeatingEvents} repeating events couldn’t be read, so free time may be shorter.`,
     );
   return notes;
 }
@@ -115,7 +122,7 @@ export function dayNotes(checks: CalendarDayChecks, timeZone: string, now: Date)
 }
 
 /** "45 min of must-dos · 6 hr free", or null when nothing is due today. */
-export function mustDoSummary(mustDos: CalendarDayChecks["mustDos"]) {
+export function mustDoSummary(mustDos: CalendarDayChecks["mustDos"], availabilityComplete = true) {
   if (!mustDos.tasks.length) return null;
   const free = mustDos.freeMinutes
     ? `${durationLabel(mustDos.freeMinutes)} free`
@@ -123,5 +130,5 @@ export function mustDoSummary(mustDos: CalendarDayChecks["mustDos"]) {
   const work = mustDos.estimatedMinutes
     ? `${durationLabel(mustDos.estimatedMinutes)} of must-dos`
     : `${mustDos.tasks.length} must-do${mustDos.tasks.length === 1 ? "" : "s"}`;
-  return `${work} · ${free}`;
+  return availabilityComplete ? `${work} · ${free}` : work;
 }

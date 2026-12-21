@@ -23,7 +23,8 @@ import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError, isUniqueViolation } from "./errors.js";
 import { createdAtCursorCondition, decodeCursor, encodeCursor } from "./pagination.js";
-import { auditSnapshot, serializeTaskProject } from "./serialization.js";
+import { auditSnapshot, serializeTaskProject, taskTimingForViewer } from "./serialization.js";
+import { detachTaskAssignment } from "./task-sharing-access.js";
 import type { Principal } from "./types.js";
 
 type MutationContext = {
@@ -72,13 +73,13 @@ export function createTaskProjectService({
     return auditSnapshot(serializeTaskProject(row)) ?? {};
   }
 
-  function taskAuditState(row: TaskRow): Record<string, unknown> {
+  function taskAuditState(row: TaskRow, viewerId: string): Record<string, unknown> {
     return (
       auditSnapshot({
         cancelledAt: row.taskCancelledAt?.toISOString() ?? null,
         completedAt: row.completedAt?.toISOString() ?? null,
         id: row.id,
-        legacyStatus: row.status,
+        legacyStatus: taskTimingForViewer(row, viewerId).legacyStatus,
         lifecycle: row.taskLifecycle,
         listId: row.taskListId,
         projectId: row.taskProjectId,
@@ -310,9 +311,10 @@ export function createTaskProjectService({
       afterRows.map((after) => ({
         ...auditValues({
           action,
-          after: taskAuditState(after),
+          after: taskAuditState(after, context.principal.userId),
           before: taskAuditState(
             requireDatabaseRecord(beforeById.get(after.id), "Task audit failed."),
+            context.principal.userId,
           ),
           entityId: after.id,
           entityType: "task",
@@ -587,6 +589,7 @@ export function createTaskProjectService({
           changedTasks = await transaction
             .update(reminders)
             .set({
+              ...detachTaskAssignment(),
               taskListId: destinationForMove.id,
               taskProjectId: destinationProject?.id ?? null,
               taskRevision: sql<number>`${reminders.taskRevision} + 1`,

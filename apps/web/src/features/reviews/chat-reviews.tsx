@@ -56,6 +56,7 @@ export function ChatReviews({ userId }: { userId: string }) {
       schedule.push({
         id: entry.id,
         recordId: entry.recordId,
+        revision: entry.decisionRevision,
         domain: entry.workspace,
         kind: "decision",
         title: entry.title,
@@ -166,7 +167,11 @@ function DecisionPage({
       {expanded && item && domain && (
         <section className="chat-reviews" aria-label={`${label} decisions`}>
           <DecisionMutationScope
-            key={item.kind === "decision" ? item.id + item.summary : item.id + item.updatedAt}
+            key={
+              item.kind === "decision"
+                ? `${item.id}:${item.revision}:${item.summary}`
+                : item.id + item.updatedAt
+            }
             userId={userId}
             workspace={domain}
             itemId={item.id}

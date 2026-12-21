@@ -98,6 +98,19 @@ export type AccountSetupStep = z.infer<typeof accountSetupStepSchema>;
 export const accountSetupWorkspaceSchema = z.enum(["calendar", "tasks", "mail", "finances"]);
 export type AccountSetupWorkspace = z.infer<typeof accountSetupWorkspaceSchema>;
 
+// Account authority is independent of the person's editable setup preferences.
+const workspaceGrantsSchema = z
+  .array(accountSetupWorkspaceSchema)
+  .max(accountSetupWorkspaceSchema.options.length)
+  .refine((items) => new Set(items).size === items.length, "Workspace grants must be unique.");
+
+export const accountEntitlementsSchema = z.object({
+  userId: idSchema,
+  revision: z.int().positive(),
+  workspaces: workspaceGrantsSchema,
+});
+export type AccountEntitlements = z.infer<typeof accountEntitlementsSchema>;
+
 export const accountSetupStateSchema = z.object({
   completedAt: isoDateTimeSchema.nullable(),
   currentStep: accountSetupStepSchema,
@@ -139,7 +152,8 @@ export const confirmEmailVerificationInputSchema = z.object({
 });
 export type ConfirmEmailVerificationInput = z.infer<typeof confirmEmailVerificationInputSchema>;
 
-export const createInvitationInputSchema = z.object({
+export const createInvitationInputSchema = z.strictObject({
+  workspaces: workspaceGrantsSchema.optional(),
   email: emailAddressSchema.optional(),
   expiresInDays: z.int().min(1).max(90).default(14),
 });
@@ -158,6 +172,8 @@ export const userSchema = z
   .object({
     accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
     canManageInvitations: z.boolean().optional(),
+    // Cache invalidation only. Older servers omit the revision.
+    entitlementRevision: accountEntitlementsSchema.shape.revision.optional(),
     id: idSchema,
     displayName: z.string(),
     email: z.email(),
@@ -243,6 +259,15 @@ export const accessScopeSchema = z.enum([
   "texting:execute",
 ]);
 export type AccessScope = z.infer<typeof accessScopeSchema>;
+
+/** Credential inventory only. Partial access never implies a whole scope for older clients. */
+export type CredentialPermissions = {
+  scopes: AccessScope[];
+  limitedAccess?: {
+    grantedScopes: AccessScope[];
+    available: "finance_upkeep_read" | "none";
+  };
+};
 
 export const createAccessTokenInputSchema = z
   .object({

@@ -11350,6 +11350,41 @@ List active and paused motives that may guide planning recommendations.
 }
 ```
 
+## list_observation_history
+
+Read the latest recorded entry for each observation on up to 20 trackers, with a total when exactly one numeric tracker is requested. If coverage is "restricted", at least one tracker was withheld and total is null: never describe withheld or missing data as zero, and never infer a missed day from a missing entry.
+
+- Domain: tracking; stage: inspect; policy: read_only.
+- Grants (all): tracking:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/observations.ts); typed API methods: `listObservationHistory`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "trackerIds": {
+      "minItems": 1,
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      }
+    },
+    "search": {
+      "type": "string",
+      "maxLength": 200
+    }
+  },
+  "required": [
+    "trackerIds"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## list_reminders
 
 List a bounded page of the user's reminders. Pass a returned nextCursor as cursor to continue. Use dueAfter/dueBefore as exact instant bounds; dueAt is the reminder's due or attention time, not proof that a notification will be delivered.
@@ -11857,6 +11892,23 @@ Read every waiting Tasks agent card (to-dos from Mail, stale-task questions) and
 - Grants (all): tasks:read.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
 - [Adapter source](../../apps/mcp/src/tools/tasks-agent.ts); typed API methods: `listTasksAgentItems`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## list_trackers
+
+List the person's trackers (habits and check-ins) with each one's kind, unit and archive state. Sensitive trackers are never listed to agents. Use a tracker's id with list_observation_history.
+
+- Domain: tracking; stage: inspect; policy: read_only.
+- Grants (all): tracking:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/observations.ts); typed API methods: `listTrackers`.
 
 ```json
 {

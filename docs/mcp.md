@@ -51,7 +51,8 @@ behavior. Storage erasure and account-wide retention/export reconciliation remai
 ## Tracker and observation API
 
 `/v1/trackers` and `/v1/observations` expose the durable Habits and goals ledger over HTTP. MCP
-tools are not registered yet.
+exposes the reads as `list_trackers` and `list_observation_history` (`tracking:read`); there are
+no MCP write tools until agent grants exist.
 
 - Reads require `tracking:read`. Writes (create or archive a tracker, log or erase an entry) require
   `tracking:write` and an interactive person; agent writes wait for verified I1 grants.

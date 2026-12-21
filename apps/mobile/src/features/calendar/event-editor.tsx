@@ -24,6 +24,7 @@ import { expoBrowserHref, nativeDestination } from "../../navigation/destination
 import { useTheme } from "../../theme";
 import { useLeaveGuard } from "../shell/leave-guard";
 import { confirm } from "../tasks/ui";
+import { CalendarTimePicker } from "./calendar-time-picker";
 import {
   isNotFound,
   useCalendarEvent,
@@ -43,15 +44,20 @@ import {
   matchesDraft,
   newEventDraft,
   updateInput,
+  wallTimeChoices,
   withAllDay,
+  withEnd,
+  withOccurrence,
   withStart,
 } from "./event-draft";
+import { EventFieldsPanel } from "./event-fields-panel";
 import { calendarSourceLabel, timeZoneName } from "./logic";
+import { QuickEntryPanel, ZoneComparison } from "./quick-entry-panel";
 
 /** Create an event, or change one on a calendar the person can write to. */
 export function CalendarEventEditScreen() {
   const { id, day, time } = useLocalSearchParams<{ id?: string; day?: string; time?: string }>();
-  const { timeZone } = useCalendarScope();
+  const { timeZone, owner } = useCalendarScope();
   const calendars = useCalendars();
   const editing = typeof id === "string" && !!id;
   if (!timeZone)
@@ -67,9 +73,9 @@ export function CalendarEventEditScreen() {
       />
     );
   return editing ? (
-    <ExistingEvent id={id} calendars={calendars.data} timeZone={timeZone} />
+    <ExistingEvent key={owner} id={id} calendars={calendars.data} timeZone={timeZone} />
   ) : (
-    <NewEvent day={day} time={time} calendars={calendars.data} timeZone={timeZone} />
+    <NewEvent key={owner} day={day} time={time} calendars={calendars.data} timeZone={timeZone} />
   );
 }
 
@@ -121,9 +127,10 @@ type FormScope = { calendars: Calendar[]; timeZone: string };
 
 function NewEvent({ day, time, calendars, timeZone }: FormScope & { day?: string; time?: string }) {
   const defaults = useEventDefaults();
+  const initialDraft = useRef<EventDraft | null>(null);
   const writable = calendars.filter((calendar) => calendar.isWritable);
-  if (!defaults.ready) return <Unavailable editing={false} loading />;
-  if (!writable.length)
+  if (!defaults.ready && !initialDraft.current) return <Unavailable editing={false} loading />;
+  if (!writable.length && !initialDraft.current)
     return (
       <Unavailable editing={false}>
         None of your calendars can take new events. Connect or create one in Settings.
@@ -137,14 +144,15 @@ function NewEvent({ day, time, calendars, timeZone }: FormScope & { day?: string
     shown[0] ??
     writable.find((candidate) => candidate.isPrimary) ??
     writable[0];
+  initialDraft.current ??= {
+    ...newEventDraft(day, new Date(), timeZone, defaults.durationMinutes, time),
+    calendarId: calendar?.id ?? "",
+  };
   return (
     <EventForm
       calendars={writable}
       timeZone={timeZone}
-      initial={() => ({
-        ...newEventDraft(day, new Date(), timeZone, defaults.durationMinutes, time),
-        calendarId: calendar?.id ?? "",
-      })}
+      initial={() => initialDraft.current as EventDraft}
     />
   );
 }
@@ -189,7 +197,7 @@ function ExistingEvent({ id, calendars, timeZone }: FormScope & { id: string }) 
 function EventForm({
   event: latest,
   calendars,
-  timeZone,
+  timeZone: accountTimeZone,
   initial,
   reload,
 }: FormScope & {
@@ -198,24 +206,31 @@ function EventForm({
   reload?: () => void;
 }) {
   const writes = useEventWrites();
+  const { owner } = useCalendarScope();
   // The form keeps the revision it opened with, so a change made elsewhere is a conflict
   // rather than something this draft silently overwrites.
   const [event] = useState(latest);
   const [draft, setDraft] = useState(initial);
+  const timeZone = draft.allDay ? accountTimeZone : (draft.timeZone ?? accountTimeZone);
   const [edited, setEdited] = useState(false);
+  const [inputEdited, setInputEdited] = useState(false);
   // Mac window commands (File, Go) leave through the same discard prompt as Cancel.
-  useLeaveGuard(edited, (proceed) =>
+  useLeaveGuard(edited || inputEdited, (proceed) =>
     confirm("Discard changes?", "Unsaved edits will be lost.", proceed),
   );
   const [blocked, setBlocked] = useState<"conflict" | "uncertain" | "landed" | null>(null);
   // An unconfirmed create is retried with exactly what was sent, never a changed draft.
   const sent = useRef<CreateEventInput | null>(null);
-  const permitDismiss = useDirtyDismiss(edited, writes.pending);
+  const permitDismiss = useDirtyDismiss(edited || inputEdited, writes.pending);
   const locked = writes.pending || !!blocked;
   const calendar = calendars.find((candidate) => candidate.id === draft.calendarId);
   const edit = (change: Partial<EventDraft>) => {
     setEdited(true);
     setDraft((current) => ({ ...current, ...change }));
+  };
+  const editEnd = (change: { endDate?: string; endTime?: string }) => {
+    setEdited(true);
+    setDraft((current) => withEnd(current, change));
   };
   const moveStart = (change: { startDate?: string; startTime?: string }) => {
     setEdited(true);
@@ -239,10 +254,28 @@ function EventForm({
         : native.href,
     );
   };
-  const returnTo = (saved: CalendarEvent) => exit(calendarOccurrenceReturn(saved, timeZone));
+  const returnTo = (saved: CalendarEvent) => exit(calendarOccurrenceReturn(saved, accountTimeZone));
   const review = () =>
     event ? returnTo(event) : exit({ family: "calendar", date: draft.startDate });
   const save = async () => {
+    if (
+      !event &&
+      calendar?.provider !== "local" &&
+      (draft.transparency === "free" ||
+        (draft.visibility && draft.visibility !== "default") ||
+        (draft.eventType && draft.eventType !== "default"))
+    ) {
+      actionToast("Review unsupported event options.").error(
+        "Choose a nohmi calendar or reset the unsupported draft options before saving.",
+      );
+      return;
+    }
+    if (!event && draft.reminderMinutes?.length && calendar?.provider !== "local") {
+      actionToast("Reminders aren’t supported here.").error(
+        "Choose a local calendar. Your draft is still here.",
+      );
+      return;
+    }
     const problem = draftProblem(draft, timeZone);
     if (problem || !calendar) {
       actionToast(problem ?? "Choose a calendar before saving.").error();
@@ -280,9 +313,38 @@ function EventForm({
   };
   // The time on screen, once it is a real span; the provider only shapes all-day dates.
   const span = draftSpan(draft, calendar?.provider ?? "local", timeZone);
+  const repeatedTime = (edge: "start" | "end") => {
+    if (draft.allDay) return null;
+    const choices = wallTimeChoices(draft[`${edge}Date`], draft[`${edge}Time`], timeZone);
+    if (choices.length < 2) return null;
+    return (
+      <EnumChoice
+        label={edge === "start" ? "Repeated start time" : "Repeated end time"}
+        icon="clock"
+        value={
+          choices.includes(draft[`${edge}Instant`] ?? "") ? (draft[`${edge}Instant`] ?? null) : null
+        }
+        valueLabel={
+          choices.includes(draft[`${edge}Instant`] ?? "") ? undefined : "Choose an occurrence"
+        }
+        disabled={locked}
+        options={choices.map((instant, index) => ({
+          value: instant,
+          label: `${index === 0 ? "First" : "Second"} · ${new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", timeZoneName: "shortOffset" }).format(new Date(instant))}`,
+        }))}
+        onChange={(instant) => {
+          setEdited(true);
+          setDraft((current) => withOccurrence(current, edge, instant, timeZone));
+        }}
+      />
+    );
+  };
   const names = calendars.map((candidate) => candidate.name);
+  const startZone = span ? timeZoneName(timeZone, span.startsAt) : timeZone;
+  const zoneLabel =
+    span && timeZoneName(timeZone, span.endsAt) === startZone ? startZone : timeZone;
   const footnote = [
-    draft.allDay ? null : `Times are in ${timeZoneName(timeZone, `${draft.startDate}T12:00:00Z`)}.`,
+    draft.allDay ? null : `Times are in ${zoneLabel}.`,
     event?.recurrence.length ? "Changes apply to every occurrence." : null,
   ]
     .filter(Boolean)
@@ -294,7 +356,7 @@ function EventForm({
           options={{
             title: event ? "edit event" : "new event",
             ...editorDismissOptions({
-              label: edited ? "Cancel" : "Close",
+              label: edited || inputEdited ? "Cancel" : "Close",
               disabled: writes.pending,
               onPress: () => router.back(),
             }),
@@ -302,6 +364,25 @@ function EventForm({
         />
         <FormBody>
           <View pointerEvents={locked ? "none" : "auto"}>
+            {!event && (
+              <QuickEntryPanel
+                draft={draft}
+                accountZone={accountTimeZone}
+                calendars={calendars}
+                owner={owner}
+                locked={locked}
+                onInputEdit={() => setInputEdited(true)}
+                onChange={(next) => {
+                  setEdited(true);
+                  setDraft(next);
+                }}
+              />
+            )}
+            <ZoneComparison
+              draft={draft}
+              accountZone={accountTimeZone}
+              provider={calendar?.provider ?? "local"}
+            />
             <Section>
               <TitleField
                 label="Event title"
@@ -331,33 +412,31 @@ function EventForm({
                 onChange={(startDate) => moveStart({ startDate })}
               />
               {!draft.allDay && (
-                <PlanningPicker
+                <CalendarTimePicker
                   label="Start time"
-                  mode="time"
                   value={draft.startTime}
-                  timeZone={timeZone}
                   disabled={locked}
                   onChange={(startTime) => moveStart({ startTime })}
                 />
               )}
+              {repeatedTime("start")}
               <PlanningPicker
                 label="Ends"
                 mode="date"
                 value={draft.endDate}
                 timeZone={timeZone}
                 disabled={locked}
-                onChange={(endDate) => edit({ endDate })}
+                onChange={(endDate) => editEnd({ endDate })}
               />
               {!draft.allDay && (
-                <PlanningPicker
+                <CalendarTimePicker
                   label="End time"
-                  mode="time"
                   value={draft.endTime}
-                  timeZone={timeZone}
                   disabled={locked}
-                  onChange={(endTime) => edit({ endTime })}
+                  onChange={(endTime) => editEnd({ endTime })}
                 />
               )}
+              {repeatedTime("end")}
               {!blocked && (
                 <TimeCheck span={span} allDay={draft.allDay} self={event} timeZone={timeZone} />
               )}
@@ -380,6 +459,13 @@ function EventForm({
                 onChange={(calendarId) => edit({ calendarId })}
               />
             </Section>
+            <EventFieldsPanel
+              draft={draft}
+              calendar={calendar}
+              editing={!!event}
+              locked={locked}
+              onChange={edit}
+            />
             <Section title="Details">
               <Field
                 label="Location"

@@ -7,6 +7,13 @@ export * from "./http.js";
 export { providerFetch } from "./http.js";
 export * from "./icloud.js";
 export * from "./imap.js";
+export {
+  DISABLED_EXTENDED_MAIL_MIME,
+  type MailMimeCapabilities,
+  mailDeliveryMime,
+  renderMailMime,
+  type VerifiedMailMimeFile,
+} from "./mail-delivery-mime.js";
 export * from "./mail-server.js";
 export * from "./pinterest.js";
 export * from "./plaid.js";

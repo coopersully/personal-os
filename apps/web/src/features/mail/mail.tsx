@@ -1,4 +1,4 @@
-import { getDefaultWorkspacePreferences } from "@personal-os/domain";
+import { getDefaultWorkspacePreferences, isMailSearchReference } from "@personal-os/domain";
 import { MessageAttachments } from "@/components/message-attachments";
 import { useNavigationShortcuts } from "@/components/workspace-navigation-page";
 import { WorkspacePreferenceRecovery } from "../workspace-settings/save-recovery";
@@ -330,13 +330,33 @@ export function MailSidebar({ onNavigate }: { onNavigate: () => void }) {
 
 /* v8 ignore start -- asynchronous view-state variants are covered by browser acceptance tests */
 export function MailPage({ user }: { user: User }) {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const view = params.get("managed");
-  return view === "lists" || view === "decisions" || view === "setup" ? (
-    <ManagedMailPage view={view} key={user.id} />
-  ) : (
-    <MailInbox user={user} />
-  );
+  if (view === "lists" || view === "decisions" || view === "setup")
+    return <ManagedMailPage view={view} key={user.id} />;
+  // This separate renderer does not own the session that created an Expo search.
+  // Never send an unresolved reference to the server, even with a linked reply.
+  if (isMailSearchReference(params.get("q")?.trim() ?? "")) {
+    return (
+      <Empty>
+        <EmptyHeader>
+          <EmptyTitle>Search expired. Enter your search again.</EmptyTitle>
+        </EmptyHeader>
+        <Button
+          onClick={() => {
+            const next = new URLSearchParams(params);
+            next.delete("q");
+            next.delete("thread");
+            next.delete("compose");
+            setParams(next, { replace: true });
+          }}
+        >
+          Clear search
+        </Button>
+      </Empty>
+    );
+  }
+  return <MailInbox user={user} />;
 }
 
 function MailInbox({ user }: { user: User }) {

@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { PersonalOsApiClient } from "@personal-os/api-client";
 import {
+  changeMailViewSchema,
   createManagedMailListSchema,
   idSchema,
   loadManagedMailHostSchema,
@@ -14,6 +15,32 @@ import { z } from "zod";
 import { apiResult } from "../tool-result.js";
 
 export function registerManagedMailTools(server: McpServer, api: PersonalOsApiClient) {
+  server.registerTool(
+    "get_saved_mail_views",
+    {
+      title: "Get saved Mail views",
+      description:
+        "Read every saved search whose inboxes are all available, with the shared revision for edits. Requires mail:read.",
+      inputSchema: z.strictObject({}),
+    },
+    async () => apiResult(() => api.getSavedMailViews()),
+  );
+  server.registerTool(
+    "change_mail_view",
+    {
+      title: "Change a saved Mail view",
+      description:
+        "Use the latest revision from get_saved_mail_views. Supply exactly one of view (new UUID to create or existing ID to replace) or removeId. Use connected inbox IDs from get_mail_setup_context. Changes a local search only. Reload after a conflict. Requires mail:read and mail:write.",
+      inputSchema: z
+        .strictObject({
+          expectedRevision: changeMailViewSchema.options[0].shape.expectedRevision,
+          view: changeMailViewSchema.options[0].shape.view.optional(),
+          removeId: changeMailViewSchema.options[1].shape.removeId.optional(),
+        })
+        .refine((input) => !!input.view !== !!input.removeId, "Supply either view or removeId."),
+    },
+    async (input) => apiResult(() => api.changeMailView(changeMailViewSchema.parse(input))),
+  );
   server.registerTool(
     "list_mail_inbox_statuses",
     {

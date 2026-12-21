@@ -12,8 +12,10 @@ import {
 } from "@personal-os/database";
 import type {
   AccessScope,
+  AccountSetupWorkspace,
   CreateAccessTokenInput,
   CreateInvitationInput,
+  CredentialPermissions,
   Invitation,
   LoginInput,
   RegisterInput,
@@ -21,7 +23,17 @@ import type {
   UpdateUserInput,
   User,
 } from "@personal-os/domain";
+import { accountEntitlementsSchema } from "@personal-os/domain";
 import { and, desc, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
+import {
+  type AuthenticatedPrincipal,
+  accountEntitlementFields,
+  accountEntitlements,
+  entitledPrincipal,
+  listedCredentialPermissions,
+  requireCredentialIssuance,
+  unrestricted,
+} from "./account-entitlements.js";
 import { ensureAgentAccount } from "./agent-account-service.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError, isUniqueViolation } from "./errors.js";
@@ -36,7 +48,6 @@ import {
 } from "./security.js";
 import { serializeUser } from "./serialization.js";
 import { textingPhoneFingerprint } from "./texting-security.js";
-import type { Principal } from "./types.js";
 
 /** Fit a display name in the 80-unit registration limit without splitting a code point. */
 export function truncateDisplayName(name: string, limit = 80): string {
@@ -78,6 +89,7 @@ const allScopes = new Set<AccessScope>([
 ]);
 const inactiveNewTokenScopes = new Set<AccessScope>(["automations:write"]);
 
+type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type AccountActionPurpose = "email_verification" | "password_reset";
 
 export type ClientMetadata = {
@@ -101,17 +113,31 @@ export type SessionSummary = {
   userAgent: string | null;
 };
 
-export type AccessTokenSummary = {
+export type AccessTokenSummary = CredentialPermissions & {
   createdAt: string;
   expiresAt: string | null;
   id: string;
   lastUsedAt: string | null;
   name: string;
   revokedAt: string | null;
-  scopes: AccessScope[];
 };
 
 export type CreatedAccessToken = AccessTokenSummary & { token: string };
+
+const accessTokenSummaryFields = {
+  createdAt: accessTokens.createdAt,
+  expiresAt: accessTokens.expiresAt,
+  id: accessTokens.id,
+  lastUsedAt: accessTokens.lastUsedAt,
+  name: accessTokens.name,
+  revokedAt: accessTokens.revokedAt,
+  scopes: accessTokens.scopes,
+};
+
+function invitationGrants(value: unknown) {
+  const result = accountEntitlementsSchema.shape.workspaces.safeParse(value);
+  return result.success ? result.data : null;
+}
 
 type AuthServiceOptions = {
   db: Database;
@@ -127,23 +153,26 @@ export function createAuthService(options: AuthServiceOptions) {
   const registrationMode = options.registrationMode ?? "invite";
   const serializeUserWithCapabilities = (user: typeof users.$inferSelect): User => ({
     ...serializeUser(user),
-    canManageInvitations: ownerEmails.has(user.email),
+    entitlementRevision: accountEntitlements(user).revision,
+    canManageInvitations: ownerEmails.has(user.email) && unrestricted(user.workspaceGrants),
   });
 
   async function createSession(
-    userId: string,
+    transaction: Transaction,
+    row: typeof users.$inferSelect,
     metadata: ClientMetadata,
-  ): Promise<{ expiresAt: Date; token: string }> {
+  ): Promise<SessionResult> {
+    const user = serializeUserWithCapabilities(row);
     const token = generateToken("sess");
     const expiresAt = new Date(now().getTime() + sessionTtlDays * 86_400_000);
-    await db.insert(sessions).values({
+    await transaction.insert(sessions).values({
       expiresAt,
       ipAddress: metadata.ipAddress,
       tokenHash: hashToken(token),
       userAgent: metadata.userAgent,
-      userId,
+      userId: user.id,
     });
-    return { expiresAt, token };
+    return { expiresAt: expiresAt.toISOString(), token, user };
   }
 
   async function createAccountActionToken(
@@ -174,37 +203,27 @@ export function createAuthService(options: AuthServiceOptions) {
     return token;
   }
 
+  // The single-use claim and the account change must commit together.
   async function consumeAccountActionToken(
+    transaction: Transaction,
     token: string,
     purpose: AccountActionPurpose,
   ): Promise<string> {
     const currentTime = now();
-    return db.transaction(async (transaction) => {
-      const [record] = await transaction
-        .select()
-        .from(accountActionTokens)
-        .where(
-          and(
-            eq(accountActionTokens.tokenHash, hashToken(token)),
-            eq(accountActionTokens.purpose, purpose),
-            isNull(accountActionTokens.usedAt),
-            gt(accountActionTokens.expiresAt, currentTime),
-          ),
-        )
-        .limit(1);
-      if (!record) {
-        throw new AppError("invalid_request", "This link is invalid or has expired.");
-      }
-      const [used] = await transaction
-        .update(accountActionTokens)
-        .set({ usedAt: currentTime })
-        .where(and(eq(accountActionTokens.id, record.id), isNull(accountActionTokens.usedAt)))
-        .returning({ id: accountActionTokens.id });
-      if (!used) {
-        throw new AppError("invalid_request", "This link is invalid or has expired.");
-      }
-      return record.userId;
-    });
+    const [used] = await transaction
+      .update(accountActionTokens)
+      .set({ usedAt: currentTime })
+      .where(
+        and(
+          eq(accountActionTokens.tokenHash, hashToken(token)),
+          eq(accountActionTokens.purpose, purpose),
+          isNull(accountActionTokens.usedAt),
+          gt(accountActionTokens.expiresAt, currentTime),
+        ),
+      )
+      .returning({ userId: accountActionTokens.userId });
+    if (!used) throw new AppError("invalid_request", "This link is invalid or has expired.");
+    return used.userId;
   }
 
   function serializeInvitation(record: typeof invitations.$inferSelect): Invitation {
@@ -223,11 +242,15 @@ export function createAuthService(options: AuthServiceOptions) {
       audience?: string,
       requestId: string = randomUUID(),
       requireExactAudience = false,
-    ): Promise<Principal> {
+    ): Promise<AuthenticatedPrincipal> {
       const currentTime = now();
-      const [record] = await db
-        .select()
+      const [credential] = await db
+        .select({
+          token: accessTokens,
+          user: accountEntitlementFields,
+        })
         .from(accessTokens)
+        .innerJoin(users, eq(users.id, accessTokens.userId))
         .where(
           and(
             eq(accessTokens.tokenHash, hashToken(token)),
@@ -241,20 +264,26 @@ export function createAuthService(options: AuthServiceOptions) {
           ),
         )
         .limit(1);
-      if (!record) {
+      if (!credential) {
         throw new AppError("unauthorized", "The access token is invalid or expired.");
       }
+      const record = credential.token;
+      const principal = entitledPrincipal(
+        {
+          actorId: record.id,
+          authorizationConnectionId: record.authorizationConnectionId,
+          actorType: "agent",
+          scopes: new Set(record.scopes),
+          userId: record.userId,
+        },
+        credential.user,
+      );
       await db
         .update(accessTokens)
         .set({ lastUsedAt: currentTime })
         .where(eq(accessTokens.id, record.id));
-      const principal: Principal = {
-        actorId: record.id,
-        authorizationConnectionId: record.authorizationConnectionId,
-        actorType: "agent",
-        scopes: new Set(record.scopes),
-        userId: record.userId,
-      };
+      // Do not provision an agent account as a side effect of a restricted request.
+      if (!unrestricted(principal.entitlements.workspaces)) return principal;
       await db.transaction((tx) =>
         ensureAgentAccount(
           tx,
@@ -267,7 +296,7 @@ export function createAuthService(options: AuthServiceOptions) {
       return principal;
     },
 
-    async authenticateSession(token: string): Promise<Principal> {
+    async authenticateSession(token: string): Promise<AuthenticatedPrincipal> {
       const currentTime = now();
       const [record] = await db
         .select({ session: sessions, user: users })
@@ -278,17 +307,21 @@ export function createAuthService(options: AuthServiceOptions) {
       if (!record) {
         throw new AppError("unauthorized", "The session is invalid or expired.");
       }
+      const principal = entitledPrincipal(
+        {
+          actorId: record.user.id,
+          actorType: "user",
+          sessionId: record.session.id,
+          scopes: allScopes,
+          userId: record.user.id,
+        },
+        record.user,
+      );
       await db
         .update(sessions)
         .set({ lastSeenAt: currentTime })
         .where(eq(sessions.id, record.session.id));
-      return {
-        actorId: record.user.id,
-        actorType: "user",
-        sessionId: record.session.id,
-        scopes: allScopes,
-        userId: record.user.id,
-      };
+      return principal;
     },
 
     async createAccessToken(
@@ -301,23 +334,26 @@ export function createAuthService(options: AuthServiceOptions) {
           "Legacy automation write access is inactive and cannot be added to new tokens.",
         );
       }
-      const token = generateToken("pos");
-      const record = requireDatabaseRecord(
-        (
-          await db
-            .insert(accessTokens)
-            .values({
-              expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
-              name: input.name,
-              scopes: input.scopes,
-              tokenHash: hashToken(token),
-              userId,
-            })
-            .returning()
-        )[0],
-        "The access token could not be created.",
-      );
-      return { ...serializeAccessToken(record), token };
+      return db.transaction(async (tx) => {
+        await requireCredentialIssuance(tx, userId);
+        const token = generateToken("pos");
+        const record = requireDatabaseRecord(
+          (
+            await tx
+              .insert(accessTokens)
+              .values({
+                expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
+                name: input.name,
+                scopes: input.scopes,
+                tokenHash: hashToken(token),
+                userId,
+              })
+              .returning()
+          )[0],
+          "The access token could not be created.",
+        );
+        return { ...serializeAccessToken(record), token };
+      });
     },
 
     async getUser(userId: string): Promise<User> {
@@ -341,6 +377,9 @@ export function createAuthService(options: AuthServiceOptions) {
       userId: string,
       input: CreateInvitationInput,
     ): Promise<Invitation & { code: string }> {
+      // Keep issuance closed until every background and cross-workspace path honors grants.
+      if (input.workspaces && !unrestricted(input.workspaces))
+        throw new AppError("forbidden", "Restricted invitations are not available yet.");
       const code = generateInvitationCode();
       return db.transaction(async (tx) => {
         if (input.email) {
@@ -370,6 +409,7 @@ export function createAuthService(options: AuthServiceOptions) {
           .insert(invitations)
           .values({
             codeHash: hashToken(code),
+            workspaceGrants: input.workspaces,
             createdByUserId: userId,
             delivery: confirmed ? "waitlist_email" : "manual",
             email: input.email ?? null,
@@ -398,42 +438,49 @@ export function createAuthService(options: AuthServiceOptions) {
 
     async updateUser(userId: string, input: UpdateUserInput): Promise<User> {
       try {
-        const [current] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
-        if (!current) throw new AppError("not_found", "The user was not found.");
-        const nextWorkdayStartMinute = input.workdayStartMinute ?? current.workdayStartMinute;
-        const nextWorkdayEndMinute = input.workdayEndMinute ?? current.workdayEndMinute;
-        const emailChanged = input.email !== undefined && input.email !== current.email;
-        if (nextWorkdayStartMinute >= nextWorkdayEndMinute) {
-          throw new AppError("invalid_request", "Workday end must be after the start.");
-        }
-        const user = requireDatabaseRecord(
-          (
-            await db
-              .update(users)
-              .set({
-                ...(input.accentColor === undefined ? {} : { accentColor: input.accentColor }),
-                ...(input.displayName === undefined ? {} : { displayName: input.displayName }),
-                ...(input.email === undefined ? {} : { email: input.email }),
-                ...(input.theme === undefined ? {} : { theme: input.theme }),
-                ...(emailChanged ? { emailVerifiedAt: null } : {}),
-                ...(input.planningTimezone === undefined
-                  ? {}
-                  : { planningTimezone: input.planningTimezone }),
-                ...(input.homeLocation === undefined ? {} : { homeLocation: input.homeLocation }),
-                ...(input.workdayEndMinute === undefined
-                  ? {}
-                  : { workdayEndMinute: input.workdayEndMinute }),
-                ...(input.workdayStartMinute === undefined
-                  ? {}
-                  : { workdayStartMinute: input.workdayStartMinute }),
-                updatedAt: now(),
-              })
-              .where(eq(users.id, userId))
-              .returning()
-          )[0],
-          "The user could not be updated.",
-        );
-        return serializeUserWithCapabilities(user);
+        return await db.transaction(async (transaction) => {
+          const [current] = await transaction
+            .select()
+            .from(users)
+            .where(eq(users.id, userId))
+            .limit(1)
+            .for("update");
+          if (!current) throw new AppError("not_found", "The user was not found.");
+          const nextWorkdayStartMinute = input.workdayStartMinute ?? current.workdayStartMinute;
+          const nextWorkdayEndMinute = input.workdayEndMinute ?? current.workdayEndMinute;
+          const emailChanged = input.email !== undefined && input.email !== current.email;
+          if (nextWorkdayStartMinute >= nextWorkdayEndMinute) {
+            throw new AppError("invalid_request", "Workday end must be after the start.");
+          }
+          const user = requireDatabaseRecord(
+            (
+              await transaction
+                .update(users)
+                .set({
+                  ...(input.accentColor === undefined ? {} : { accentColor: input.accentColor }),
+                  ...(input.displayName === undefined ? {} : { displayName: input.displayName }),
+                  ...(input.email === undefined ? {} : { email: input.email }),
+                  ...(input.theme === undefined ? {} : { theme: input.theme }),
+                  ...(emailChanged ? { emailVerifiedAt: null } : {}),
+                  ...(input.planningTimezone === undefined
+                    ? {}
+                    : { planningTimezone: input.planningTimezone }),
+                  ...(input.homeLocation === undefined ? {} : { homeLocation: input.homeLocation }),
+                  ...(input.workdayEndMinute === undefined
+                    ? {}
+                    : { workdayEndMinute: input.workdayEndMinute }),
+                  ...(input.workdayStartMinute === undefined
+                    ? {}
+                    : { workdayStartMinute: input.workdayStartMinute }),
+                  updatedAt: now(),
+                })
+                .where(eq(users.id, userId))
+                .returning()
+            )[0],
+            "The user could not be updated.",
+          );
+          return serializeUserWithCapabilities(user);
+        });
       } catch (error) {
         if (isUniqueViolation(error)) {
           throw new AppError("conflict", "That email address is already used by another account.");
@@ -472,11 +519,13 @@ export function createAuthService(options: AuthServiceOptions) {
                   setupStatus: "complete" as const,
                   updatedAt: currentTime,
                 };
-      const user = requireDatabaseRecord(
-        (await db.update(users).set(values).where(eq(users.id, userId)).returning())[0],
-        "The setup progress could not be saved.",
-      );
-      return serializeUserWithCapabilities(user);
+      return db.transaction(async (transaction) => {
+        const user = requireDatabaseRecord(
+          (await transaction.update(users).set(values).where(eq(users.id, userId)).returning())[0],
+          "The setup progress could not be saved.",
+        );
+        return serializeUserWithCapabilities(user);
+      });
     },
 
     async createEmailVerificationToken(userId: string): Promise<string> {
@@ -490,18 +539,20 @@ export function createAuthService(options: AuthServiceOptions) {
     },
 
     async verifyEmail(token: string): Promise<User> {
-      const userId = await consumeAccountActionToken(token, "email_verification");
-      const user = requireDatabaseRecord(
-        (
-          await db
-            .update(users)
-            .set({ emailVerifiedAt: now(), updatedAt: now() })
-            .where(eq(users.id, userId))
-            .returning()
-        )[0],
-        "The account could not be verified.",
-      );
-      return serializeUserWithCapabilities(user);
+      return db.transaction(async (transaction) => {
+        const userId = await consumeAccountActionToken(transaction, token, "email_verification");
+        const user = requireDatabaseRecord(
+          (
+            await transaction
+              .update(users)
+              .set({ emailVerifiedAt: now(), updatedAt: now() })
+              .where(eq(users.id, userId))
+              .returning()
+          )[0],
+          "The account could not be verified.",
+        );
+        return serializeUserWithCapabilities(user);
+      });
     },
 
     async createPasswordResetToken(
@@ -516,8 +567,8 @@ export function createAuthService(options: AuthServiceOptions) {
     },
 
     async resetPassword(token: string, password: string): Promise<void> {
-      const userId = await consumeAccountActionToken(token, "password_reset");
       await db.transaction(async (transaction) => {
+        const userId = await consumeAccountActionToken(transaction, token, "password_reset");
         const passwordHash = await hashPassword(password);
         const [user] = await transaction
           .update(users)
@@ -531,11 +582,31 @@ export function createAuthService(options: AuthServiceOptions) {
 
     async listAccessTokens(userId: string): Promise<AccessTokenSummary[]> {
       const records = await db
-        .select()
+        .select({
+          token: { ...accessTokenSummaryFields, audience: accessTokens.audience },
+          account: accountEntitlementFields,
+        })
         .from(accessTokens)
+        .innerJoin(users, eq(users.id, accessTokens.userId))
         .where(and(eq(accessTokens.userId, userId), isNull(accessTokens.clientId)))
         .orderBy(desc(accessTokens.createdAt));
-      return records.map(serializeAccessToken);
+      if (!records[0]) return [];
+      const grants = accountEntitlements(records[0].account);
+      const current = now();
+      return records.map(({ token: record }) => {
+        const active =
+          record.audience === null &&
+          record.revokedAt === null &&
+          (record.expiresAt === null || record.expiresAt > current);
+        return {
+          ...serializeAccessToken(record),
+          ...listedCredentialPermissions(
+            grants,
+            record.scopes,
+            active ? "active_personal" : "inactive_personal",
+          ),
+        };
+      });
     },
 
     async listSessions(userId: string, currentSessionToken?: string): Promise<SessionSummary[]> {
@@ -557,22 +628,33 @@ export function createAuthService(options: AuthServiceOptions) {
     },
 
     async login(input: LoginInput, metadata: ClientMetadata): Promise<SessionResult> {
-      const [user] = await db.select().from(users).where(eq(users.email, input.email)).limit(1);
-      if (!user || !(await verifyPassword(input.password, user.passwordHash))) {
-        throw new AppError("unauthorized", "The email or password is incorrect.");
-      }
-      const session = await createSession(user.id, metadata);
-      return {
-        expiresAt: session.expiresAt.toISOString(),
-        token: session.token,
-        user: serializeUserWithCapabilities(user),
-      };
+      const invalid = () => new AppError("unauthorized", "The email or password is incorrect.");
+      const [credential] = await db
+        .select({ id: users.id, passwordHash: users.passwordHash })
+        .from(users)
+        .where(eq(users.email, input.email))
+        .limit(1);
+      if (!credential || !(await verifyPassword(input.password, credential.passwordHash)))
+        throw invalid();
+      // Password verification must not hold a connection. A reset or account edit during
+      // verification invalidates the old credentials before this short issuance lock.
+      return db.transaction(async (transaction) => {
+        const [user] = await transaction
+          .select()
+          .from(users)
+          .where(eq(users.id, credential.id))
+          .limit(1)
+          .for("share");
+        if (!user || user.email !== input.email || user.passwordHash !== credential.passwordHash)
+          throw invalid();
+        return createSession(transaction, user, metadata);
+      });
     },
 
     async invitationDetails(inviteCode: string) {
       const [record] = await db
         .select({
-          id: invitations.id,
+          workspaceGrants: invitations.workspaceGrants,
           email: waitlistEntries.email,
           firstName: waitlistEntries.firstName,
           lastName: waitlistEntries.lastName,
@@ -590,15 +672,17 @@ export function createAuthService(options: AuthServiceOptions) {
         .where(
           and(
             eq(invitations.codeHash, hashToken(inviteCode)),
+            or(eq(invitations.delivery, "manual"), isNotNull(waitlistEntries.verifiedAt)),
             isNull(invitations.redeemedAt),
             isNull(users.id),
             gt(invitations.expiresAt, now()),
           ),
         )
         .limit(1);
+      if (!record || !invitationGrants(record.workspaceGrants)) return { valid: false };
       return {
-        valid: Boolean(record) || registrationMode === "open",
-        ...(record?.email
+        valid: true,
+        ...(record.email
           ? {
               waitlist: {
                 email: record.email,
@@ -615,10 +699,10 @@ export function createAuthService(options: AuthServiceOptions) {
       verified?: { phone: string; key: string },
     ): Promise<SessionResult> {
       const passwordHash = await hashPassword(input.password);
-      let user: typeof users.$inferSelect;
       try {
-        user = await db.transaction(async (transaction) => {
+        return await db.transaction(async (transaction) => {
           let invitationId: string | null = null;
+          let grants: AccountSetupWorkspace[] | undefined;
           let waitlistRedemption = false;
           // Configured owners bootstrap the first account, even after joining the waitlist.
           // Every other account in invite mode, or with a confirmed waitlist entry, redeems an invite.
@@ -631,7 +715,10 @@ export function createAuthService(options: AuthServiceOptions) {
               isNotNull(waitlistEntries.verifiedAt),
             ),
           });
-          if (!ownerEmails.has(input.email) && (registrationMode === "invite" || entry)) {
+          if (
+            input.inviteCode ||
+            (!ownerEmails.has(input.email) && (registrationMode === "invite" || entry))
+          ) {
             if (!input.inviteCode) {
               throw new AppError(
                 "forbidden",
@@ -649,8 +736,11 @@ export function createAuthService(options: AuthServiceOptions) {
                   or(isNull(invitations.email), eq(invitations.email, input.email)),
                 ),
               )
-              .limit(1);
-            if (!invitation) {
+              .limit(1)
+              .for("update");
+            // Recheck the locked row even if preflight and phone verification succeeded.
+            const storedGrants = invitation && invitationGrants(invitation.workspaceGrants);
+            if (!invitation || !storedGrants) {
               throw new AppError(
                 "forbidden",
                 "This invitation is invalid, expired, or assigned to another email.",
@@ -658,8 +748,8 @@ export function createAuthService(options: AuthServiceOptions) {
             }
             // Only a code emailed to the confirmed address proves that address. A manually
             // shared code keeps ordinary email verification, even for a waitlisted address.
-            if (entry && invitation.delivery === "waitlist_email") {
-              if (invitation.email !== entry.email || !verified)
+            if (invitation.delivery === "waitlist_email") {
+              if (!entry || invitation.email !== entry.email || !verified)
                 throw new AppError(
                   "forbidden",
                   "Verify your phone with the invitation sent to your email.",
@@ -668,6 +758,7 @@ export function createAuthService(options: AuthServiceOptions) {
               waitlistRedemption = true;
             }
             invitationId = invitation.id;
+            grants = storedGrants;
           }
           const createdUser = requireDatabaseRecord(
             (
@@ -689,37 +780,41 @@ export function createAuthService(options: AuthServiceOptions) {
                   passwordHash,
                   planningTimezone: input.planningTimezone,
                   setupStatus: "not_started",
+                  workspaceGrants: grants,
+                  setupSelectedWorkspaces: grants,
                 })
                 .returning()
             )[0],
             "The account could not be created.",
           );
-          const account = requireDatabaseRecord(
-            (
-              await transaction
-                .insert(calendarAccounts)
-                .values({
-                  label: "Personal",
-                  provider: "local",
-                  providerAccountId: createdUser.id,
-                  userId: createdUser.id,
-                })
-                .returning()
-            )[0],
-            "The local calendar account could not be created.",
-          );
-          await transaction.insert(calendars).values({
-            accountId: account.id,
-            color: "#5B6CFF",
-            isPrimary: true,
-            isSelected: true,
-            isWritable: true,
-            name: "Personal",
-            provider: "local",
-            remoteCalendarId: createdUser.id,
-            timezone: createdUser.planningTimezone,
-            userId: createdUser.id,
-          });
+          if (createdUser.workspaceGrants.includes("calendar")) {
+            const account = requireDatabaseRecord(
+              (
+                await transaction
+                  .insert(calendarAccounts)
+                  .values({
+                    label: "Personal",
+                    provider: "local",
+                    providerAccountId: createdUser.id,
+                    userId: createdUser.id,
+                  })
+                  .returning()
+              )[0],
+              "The local calendar account could not be created.",
+            );
+            await transaction.insert(calendars).values({
+              accountId: account.id,
+              color: "#5B6CFF",
+              isPrimary: true,
+              isSelected: true,
+              isWritable: true,
+              name: "Personal",
+              provider: "local",
+              remoteCalendarId: createdUser.id,
+              timezone: createdUser.planningTimezone,
+              userId: createdUser.id,
+            });
+          }
           if (invitationId) {
             const [redeemed] = await transaction
               .update(invitations)
@@ -730,7 +825,7 @@ export function createAuthService(options: AuthServiceOptions) {
               throw new AppError("forbidden", "This invitation has already been redeemed.");
             }
           }
-          return createdUser;
+          return createSession(transaction, createdUser, metadata);
         });
       } catch (error) {
         if (isUniqueViolation(error)) {
@@ -738,12 +833,6 @@ export function createAuthService(options: AuthServiceOptions) {
         }
         throw error;
       }
-      const session = await createSession(user.id, metadata);
-      return {
-        expiresAt: session.expiresAt.toISOString(),
-        token: session.token,
-        user: serializeUserWithCapabilities(user),
-      };
     },
 
     // Old-token-only revocation intentionally remains one UPDATE. Its row write
@@ -782,7 +871,9 @@ export function createAuthService(options: AuthServiceOptions) {
   };
 }
 
-function serializeAccessToken(record: typeof accessTokens.$inferSelect): AccessTokenSummary {
+function serializeAccessToken(
+  record: Pick<typeof accessTokens.$inferSelect, keyof typeof accessTokenSummaryFields>,
+): AccessTokenSummary {
   return {
     createdAt: record.createdAt.toISOString(),
     expiresAt: record.expiresAt?.toISOString() ?? null,

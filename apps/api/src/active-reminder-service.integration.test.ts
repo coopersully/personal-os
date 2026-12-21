@@ -6,7 +6,6 @@ import {
   type DatabaseClient,
   migrateDatabase,
   reminders,
-  users,
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { createActiveReminderService } from "./active-reminder-service.js";
@@ -41,14 +40,13 @@ describe.sequential("active reminder API persistence", () => {
     } finally {
       await rm(priorMigrations, { recursive: true, force: true });
     }
-    await database.db.insert(users).values(
-      [owner, other, legacyEnabled, legacyDisabled].map((id) => ({
-        id,
-        email: `${id}@example.test`,
-        displayName: "Active fixture",
-        passwordHash: "unused",
-      })),
-    );
+    // The pre-0234 schema predates account grants. Seed only columns that existed then.
+    for (const id of [owner, other, legacyEnabled, legacyDisabled]) {
+      await database.pool.query(
+        "INSERT INTO users(id,email,display_name,password_hash) VALUES($1,$2,'Active fixture','unused')",
+        [id, `${id}@example.test`],
+      );
+    }
     await database.pool.query(
       "INSERT INTO active_reminder_preferences(user_id, default_active_reminder, revision) VALUES ($1,true,7),($2,false,2)",
       [legacyEnabled, legacyDisabled],

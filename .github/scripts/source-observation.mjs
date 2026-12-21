@@ -6,6 +6,7 @@ import { sourceLane } from "./ci-scope.mjs";
 import {
   digestPattern,
   MAX_ARCHIVE_BYTES,
+  readyEventTime,
   selectedJobNames,
   sha256,
   shaPattern,
@@ -81,6 +82,75 @@ export class SourceClient {
     );
   }
 
+  readyHistory(identity) {
+    // The last three transitions distinguish an ordinary edit, an edit after ready,
+    // and a second ready on the same head, including ambiguous same-second events.
+    const [owner, name] = this.repository.split("/");
+    const query = `query($owner:String!, $name:String!, $number:Int!) {
+      repository(owner:$owner, name:$name) {
+        databaseId nameWithOwner
+        pullRequest(number:$number) {
+          number isDraft headRefOid baseRefOid baseRefName
+          timelineItems(last:3, itemTypes:[READY_FOR_REVIEW_EVENT,CONVERT_TO_DRAFT_EVENT]) {
+            pageInfo { hasPreviousPage hasNextPage }
+            nodes {
+              __typename
+              ... on ReadyForReviewEvent { createdAt }
+              ... on ConvertToDraftEvent { createdAt }
+            }
+          }
+        }
+      }
+    }`;
+    let response;
+    try {
+      response = JSON.parse(
+        this.command("gh", [
+          "api",
+          "graphql",
+          "-f",
+          `query=${query}`,
+          "-f",
+          `owner=${owner}`,
+          "-f",
+          `name=${name}`,
+          "-F",
+          `number=${this.number}`,
+        ]),
+      );
+    } catch {
+      fail("Ready history unavailable. Check provider access and retry metadata.");
+    }
+    const repository = response?.data?.repository;
+    const pr = repository?.pullRequest;
+    const items = pr?.timelineItems;
+    if (
+      response?.errors ||
+      repository?.databaseId !== identity.repositoryId ||
+      repository.nameWithOwner !== identity.repository ||
+      pr?.number !== identity.number ||
+      pr.isDraft !== false ||
+      pr.headRefOid !== identity.headSha ||
+      pr.baseRefOid !== identity.baseSha ||
+      pr.baseRefName !== identity.baseRef ||
+      !Array.isArray(items?.nodes) ||
+      items.nodes.length > 3 ||
+      items.pageInfo?.hasNextPage !== false ||
+      (items.nodes.length < 3 && items.pageInfo.hasPreviousPage !== false)
+    )
+      fail("Ready history does not bind the current pull request");
+    const events = items.nodes.toReversed();
+    for (const [index, event] of events.entries()) {
+      if (
+        event?.__typename !== (index === 1 ? "ConvertToDraftEvent" : "ReadyForReviewEvent") ||
+        (index > 0 && event.createdAt > events[index - 1].createdAt)
+      )
+        fail("Ready history is incomplete or inconsistent");
+      readyEventTime(event.createdAt);
+    }
+    return events.map((event) => event.createdAt);
+  }
+
   validateBody(body) {
     try {
       this.command("bash", [".codex/scripts/check-pr-body.sh"], {
@@ -137,7 +207,9 @@ export class SourceClient {
   }
 }
 
-function tuple(pr, repository, number) {
+function tuple(pr, repository, number, expectedDraft) {
+  if (expectedDraft !== undefined && pr.draft !== expectedDraft)
+    fail("PR draft state changed during metadata verification");
   if (
     pr.state !== "open" ||
     pr.number !== number ||
@@ -207,6 +279,8 @@ export function validateReceipt(receipt, identity, run, workflow, digests, scope
     baseSha: identity.baseSha,
     baseRef: identity.baseRef,
     event: "pull_request",
+    ...(receipt.draft === true && receipt.readyAt === undefined ? { draft: true } : {}),
+    ...(receipt.readyAt === undefined ? {} : { readyAt: readyEventTime(receipt.readyAt) }),
     runId: run.id,
     runAttempt: run.run_attempt,
     mergeSha: identity.mergeSha,
@@ -288,7 +362,7 @@ function liveCandidate(client, expected) {
   if (expected.retargeted)
     fail("Retargeted metadata event is stale; catch up and push a genuine candidate");
   const pr = client.pr();
-  const identity = tuple(pr, client.repository, client.number);
+  const identity = tuple(pr, client.repository, client.number, expected.draft);
   for (const field of ["headSha", "baseSha", "baseRef"]) {
     if (expected[field] && expected[field] !== identity[field])
       fail("PR integration context changed; catch up and push a genuine candidate");
@@ -304,7 +378,12 @@ export function observeMetadata(client, expected = {}) {
   for (const field of ["headSha", "baseSha", "baseRef"])
     if (!expected[field]) fail("Missing candidate identity");
   const identity = liveCandidate(client, expected);
-  if (!isDeepStrictEqual(identity, tuple(client.pr(), client.repository, client.number)))
+  if (
+    !isDeepStrictEqual(
+      identity,
+      tuple(client.pr(), client.repository, client.number, expected.draft),
+    )
+  )
     throw new ObservationChanged("PR/body changed during metadata observation");
   return identity;
 }
@@ -347,21 +426,27 @@ export function observeSource(client, expected = {}) {
     // GitHub may temporarily return null while calculating mergeability. Keep the
     // observation pending until a concrete merge identity can bind the receipt.
     if (run.status === "completed" && identity.mergeSha !== null)
-      result = { ...result, ...sourceEvidence(client, identity, run, workflow) };
+      result = { ...result, ...sourceEvidence(client, identity, run, workflow, expected) };
     const attempt = client.api(`actions/runs/${run.id}/attempts/${run.run_attempt}`);
     const latest = latestRun(client.runs(workflow.id, identity.headSha), identity, workflow.id);
     if (
       !isDeepStrictEqual(runState(run), runState(attempt)) ||
-      !isDeepStrictEqual(runState(run), runState(latest))
+      !isDeepStrictEqual(runState(run), runState(latest)) ||
+      run.created_at !== latest.created_at
     )
       throw new ObservationChanged("Source run changed during observation");
   }
-  if (!isDeepStrictEqual(identity, tuple(client.pr(), client.repository, client.number)))
+  if (
+    !isDeepStrictEqual(
+      identity,
+      tuple(client.pr(), client.repository, client.number, expected.draft),
+    )
+  )
     throw new ObservationChanged("PR/body changed during source observation");
   return result;
 }
 
-function sourceEvidence(client, identity, run, workflow) {
+function sourceEvidence(client, identity, run, workflow, expected) {
   const artifacts = client.pages(`actions/runs/${run.id}/artifacts`, "artifacts");
   const matching = artifacts.filter(
     (artifact) => artifact.name === `source-candidate-${run.id}-${run.run_attempt}`,
@@ -385,6 +470,13 @@ function sourceEvidence(client, identity, run, workflow) {
     scope,
   );
   const integration = mergeCommitEvidence(client, receipt.mergeSha, identity);
+  // An edit can supersede ready metadata before the ready source run is visible.
+  // Neither may use the preceding draft, even a full run from the very same second.
+  if (
+    (expected.draft === false && receipt.draft) ||
+    (expected.readyAt !== undefined && receipt.readyAt !== expected.readyAt)
+  )
+    throw new SourceSettling("The ready event's source receipt is not visible yet");
   const jobs = validateJobs(
     client.pages(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs`, "jobs"),
     run,
@@ -392,6 +484,19 @@ function sourceEvidence(client, identity, run, workflow) {
     // A ready pull request without `ci:full` ran the merge lane; see ci-scope.mjs.
     sourceLane(scope, { forceFull: receipt.forceFull, pullRequest: true }),
   );
+  if (expected.draft === false && expected.readyAt === undefined) {
+    // An edit can cancel ready metadata before GitHub lists the new source run.
+    // A previous ready receipt on the same head is then stale. A synchronize or
+    // reopen must have been created strictly later, regardless of its retry time.
+    const [latest, , previous] = client.readyHistory(identity);
+    const marker = receipt.readyAt;
+    if (
+      marker !== undefined
+        ? marker !== latest || marker === previous
+        : latest !== undefined && readyEventTime(run.created_at) <= latest
+    )
+      throw new SourceSettling("The latest ready transition still needs source verification");
+  }
   return {
     state: "success",
     forceFull: receipt.forceFull,

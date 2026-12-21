@@ -164,6 +164,8 @@ describe("auditSnapshot", () => {
         setupCurrentStep: "ready",
         setupDismissedAt: null,
         setupSelectedWorkspaces: [],
+        workspaceGrants: ["calendar"],
+        entitlementRevision: 1,
         setupStartedAt: timestamp,
         setupStatus: "complete",
         theme: "system",

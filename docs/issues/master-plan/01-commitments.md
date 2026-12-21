@@ -72,8 +72,9 @@ Other surfaces and caches, live membership changes, bulk move, defer, tag and Un
 **Repeat rules · December 21.** The [rule model](../../../packages/domain/src/task-recurrence.ts)
 covers calendar repeats (daily, weekly on chosen weekdays, monthly, yearly, every N) and repeats
 counted from completion, in local dates and an IANA time zone, with skipped dates and an end date.
-Each occurrence is identified by the local date it was planned for. A monthly repeat on the 31st
-lands on each month's last day without drifting, and a timed repeat keeps one occurrence a day
+Each occurrence is identified by the local date it was planned for. A monthly calendar repeat on
+the 31st lands on each month's last day without drifting (a completion repeat counts from each
+completion date instead), and a timed repeat keeps one occurrence a day
 across the spring gap and the repeated fall hour. `previewTaskRecurrence` returns the next three
 from today. Ten cases pass in `packages/domain/src/task-recurrence.test.ts`. Nothing stores or
 shows a rule yet; storage, the editor preview and successor creation come next.

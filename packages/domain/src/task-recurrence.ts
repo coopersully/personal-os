@@ -127,20 +127,39 @@ function step(rule: TaskRecurrenceRule, start: LocalDate, index: number): LocalD
   }
 }
 
-/** Calendar-basis dates on or after `start`, in order, before skips and the end date. */
-function* calendarDates(rule: TaskRecurrenceRule): Generator<LocalDate> {
+/**
+ * Calendar-basis candidates from the first one that could fall on or after `onOrAfter`, in
+ * order, before skips and the end date. It jumps straight to that point, so a repeat that began
+ * years ago is as cheap as a new one, and it bounds the number of candidates rather than days.
+ */
+function* calendarDates(rule: TaskRecurrenceRule, onOrAfter: string): Generator<LocalDate> {
   const start = parseLocalDate(rule.startsOn);
+  const from = parseLocalDate(onOrAfter > rule.startsOn ? onOrAfter : rule.startsOn);
   if (rule.frequency === "weekly") {
-    const days = new Set(rule.weekdays ?? [weekday(start)]);
-    const firstWeek = dayNumber(addLocalDays(start, -weekday(start)));
-    for (let offset = 0; offset < SCAN_LIMIT; offset += 1) {
-      const date = addLocalDays(start, offset);
-      const week = Math.floor((dayNumber(date) - firstWeek) / 7);
-      if (week % rule.interval === 0 && days.has(weekday(date))) yield date;
+    const days = [...new Set(rule.weekdays ?? [weekday(start)])].sort((a, b) => a - b);
+    const firstSunday = addLocalDays(start, -weekday(start));
+    const fromWeek = Math.floor((dayNumber(from) - dayNumber(firstSunday)) / 7);
+    const firstWeek = Math.floor(fromWeek / rule.interval) * rule.interval;
+    for (let index = 0; index < SCAN_LIMIT; index += 1) {
+      const sunday = addLocalDays(firstSunday, (firstWeek + index * rule.interval) * 7);
+      for (const day of days) {
+        const date = addLocalDays(sunday, day);
+        if (dayNumber(date) >= dayNumber(start)) yield date;
+      }
     }
     return;
   }
-  for (let index = 0; index < SCAN_LIMIT; index += 1) yield step(rule, start, index);
+  const elapsed =
+    rule.frequency === "daily"
+      ? dayNumber(from) - dayNumber(start)
+      : (from.year - start.year) * 12 +
+        (from.month - start.month) -
+        1; /* a clamped month-end can fall before `from` in its month */
+  const perStep = rule.frequency === "yearly" ? 12 * rule.interval : rule.interval;
+  const firstIndex = Math.max(0, Math.floor(elapsed / perStep));
+  for (let index = firstIndex; index < firstIndex + SCAN_LIMIT; index += 1) {
+    yield step(rule, start, index);
+  }
 }
 
 function collect(
@@ -173,7 +192,7 @@ export function calendarTaskOccurrences(
 ): TaskOccurrence[] {
   const rule = taskRecurrenceRuleSchema.parse(input);
   if (rule.basis !== "calendar") throw new Error("This repeat counts from completion.");
-  return collect(rule, calendarDates(rule), onOrAfter, count);
+  return collect(rule, calendarDates(rule, onOrAfter), onOrAfter, count);
 }
 
 /**

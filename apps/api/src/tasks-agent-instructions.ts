@@ -5,7 +5,7 @@ import { workspaceAgents } from "@personal-os/domain";
  * evidence shows are done, and asks about stale ones (docs/specs/workspace-agents.md, "Who owns
  * what", open decisions 1 and 6).
  */
-export const TASKS_AGENT_INSTRUCTION_VERSION = 1;
+export const TASKS_AGENT_INSTRUCTION_VERSION = 2;
 
 /** Shown to the person to copy into their agent, so it uses person-facing names. */
 export const tasksAgentInstallInstructions =
@@ -39,7 +39,7 @@ export const tasksAgentSteps = [
   {
     id: "close",
     title: "Close out tasks that evidence shows are done",
-    text: "Look at open tasks with list_task_workspace or list_tasks. Close one by yourself only when a record you can read shows it is done: a Mail message such as a confirmation or receipt for exactly that task, a Calendar event for it that has ended, or a reminder for it the person completed. Call close_out_task with the task’s current revision and that evidence (its kind, id and a one-sentence summary). Never close on a guess, a plan or a reminder that is only scheduled. Every close-out shows in the Tasks channel with Undo. If the person reopened a task you closed, nohmi refuses to close it again; ask in the Tasks channel instead. Repeating the same close-out is safe.",
+    text: "Look at open tasks with list_task_workspace or list_tasks. Only close a task the person owns. In a shared Project it must also be assigned to them. Require a direct Mail confirmation or receipt for that exact action, or a reminder the person completed for it, dated after the task was added. Never close on a guess. A Calendar event ending does not prove completion. If the evidence is unclear or a step is unresolved, ask “Is this done?” in the Tasks channel. Call close_out_task with the host, the task’s current revision and the evidence (kind, id and a one-sentence summary). Every close-out appears in the Tasks channel with Undo. Never close a task again after the person reopens it. Repeating the same close-out is safe.",
   },
   {
     id: "stale",

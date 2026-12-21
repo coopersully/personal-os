@@ -415,18 +415,17 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
               "A card payment isn't a bill: the charges on the card are counted instead.",
             );
           const key = normalizedMerchant(charge.merchant);
-          const existing = (
-            await tx
-              .select()
-              .from(financeRecurringObligations)
-              .where(
-                and(
-                  eq(financeRecurringObligations.userId, userId),
-                  eq(financeRecurringObligations.accountId, charge.accountId),
-                ),
-              )
-              .for("update")
-          )
+          const known = await tx
+            .select()
+            .from(financeRecurringObligations)
+            .where(
+              and(
+                eq(financeRecurringObligations.userId, userId),
+                eq(financeRecurringObligations.accountId, charge.accountId),
+              ),
+            )
+            .for("update");
+          const existing = known
             .filter(
               (row) =>
                 row.anchorTransactionId === charge.id ||
@@ -451,6 +450,45 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
                 ? `${live.displayName} is already a bill, paused in Finances settings.`
                 : `${live.displayName} is already a bill.`,
             );
+          // Refresh can retain a differently keyed inferred alias while the canonical key
+          // stays withdrawn. A weak display name never transfers ownership to that alias,
+          // but compatible retained peers must prevent resurrecting a second active bill.
+          // Key occupancy survives stale amounts/dates; compatibility belongs to the live alias.
+          const withdrawn = known.filter(
+            (row) =>
+              row.status === "cancelled" &&
+              row.source === "inferred" &&
+              !row.anchorTransactionId &&
+              normalizedMerchant(row.merchant) === key,
+          );
+          const aliases =
+            !charge.merchantId && withdrawn.length
+              ? known.filter(
+                  (row) =>
+                    row.status !== "cancelled" &&
+                    row.source === "inferred" &&
+                    normalizedMerchant(row.merchant) !== key &&
+                    normalizedMerchant(row.displayName) === key &&
+                    row.cadence === input.cadence &&
+                    row.lastObservedDate &&
+                    (!row.sourceCurrencyCode || row.sourceCurrencyCode === charge.currencyCode) &&
+                    Math.abs(row.expectedAmount - charge.amount) <= row.amountTolerance &&
+                    matchesFinanceBillDate(row.lastObservedDate, row.cadence, charge.date),
+                )
+              : [];
+          if (aliases.length) {
+            const alias = aliases[0];
+            const corroborated =
+              aliases.length === 1 &&
+              alias?.merchantId &&
+              withdrawn.every((row) => row.merchantId === alias.merchantId);
+            throw new AppError(
+              "conflict",
+              corroborated
+                ? `${alias.displayName} is already a bill${alias.status === "paused" ? ", paused in Finances settings" : ""}.`
+                : "A compatible bill has an uncertain merchant identity. Review existing bills before adding this charge.",
+            );
+          }
           const tolerance = Math.min(
             Math.max(300, Math.round(charge.amount * 0.08)),
             Math.floor(charge.amount * 0.2),

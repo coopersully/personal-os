@@ -27,6 +27,7 @@ import { eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { type ConnectedMailGateway, MailProviderRejectedError } from "./connector-service.js";
 import { errorResponse } from "./errors.js";
+import { invoiceDeliveryJourney } from "./mail/invoice-journey.test-support.js";
 import { durableMailRuleActionFingerprint } from "./mail-rule-work.js";
 import { createMailService } from "./mail-service.js";
 import { projectReconnect } from "./review-projections/helpers.js";
@@ -661,6 +662,22 @@ describe.sequential("mail service", () => {
   });
 
   it("sends one exact saved draft revision and rejects stale or duplicate confirmation", async () => {
+    // This case must not rely on the mailbox-list test having seeded its parent.
+    await database.db
+      .insert(mailMessages)
+      .values({
+        threadId,
+        remoteMessageId: "message-1",
+        messageId: "<message-1@example.com>",
+        references: ["<root@example.com>"],
+        replyTo: [{ address: "replies@example.com", name: "Ada replies" }],
+        from: { address: "ada@example.com", name: "Ada" },
+        to: [],
+        cc: [],
+        bodyText: "Message body",
+        receivedAt: new Date("2026-07-15T13:00:00.000Z"),
+      })
+      .onConflictDoNothing();
     gateway.send.mockClear();
     const created = await service.createDraft(userId, {
       accountId: enabledAccountId,
@@ -1010,6 +1027,322 @@ describe.sequential("mail service", () => {
         .update(mailThreads)
         .set({ receivedAt: new Date(original.receivedAt) })
         .where(eq(mailThreads.id, secondThreadId));
+    }
+  });
+
+  it("combines two scoped invoices with corrected-file approval, cancellation, rescheduling and exact MIME", async () => {
+    const [accountB] = await database.db
+      .insert(calendarAccounts)
+      .values({
+        userId,
+        email: "invoice-b@example.com",
+        label: "Invoice B",
+        mailEnabled: true,
+        provider: "google",
+        providerAccountId: crypto.randomUUID(),
+      })
+      .returning();
+    if (!accountB?.email) throw new Error("Missing account B email");
+    const [original] = await database.db
+      .select()
+      .from(mailThreads)
+      .where(eq(mailThreads.id, threadId));
+    if (!original) throw new Error("Missing original thread");
+    const { id: _id, ...thread } = original;
+    const invoiceThreads = await database.db
+      .insert(mailThreads)
+      .values([
+        { ...thread, remoteThreadId: crypto.randomUUID(), subject: "Journey invoice A" },
+        {
+          ...thread,
+          accountId: accountB.id,
+          remoteThreadId: crypto.randomUUID(),
+          subject: "Journey invoice B",
+        },
+      ])
+      .returning();
+    const bytesA = Buffer.from("%PDF invoice A"),
+      bytesB = Buffer.from("%PDF invoice B");
+    const messages = await database.db
+      .insert(mailMessages)
+      .values(
+        invoiceThreads.map((item, index) => ({
+          threadId: item.id,
+          remoteMessageId: `journey-invoice-${index}`,
+          messageId: `<invoice-${index}@billing.example.test>`,
+          references: [`<original-${index}@billing.example.test>`],
+          replyTo: [{ address: `accounts-${index}@billing.example.test`, name: "Accounts" }],
+          to: [
+            {
+              address: index === 0 ? "enabled@example.com" : (accountB.email ?? "missing"),
+              name: null,
+            },
+          ],
+          cc: [{ address: `copy-${index}@billing.example.test`, name: null }],
+          providerRevision: `provider-${index}-revision-1`,
+          from: { address: "billing@example.test", name: "Billing" },
+          bodyText: "Journey invoice",
+          receivedAt: new Date("2026-04-01T00:00:00Z"),
+          attachments: [
+            {
+              id: "invoice-file",
+              filename: "invoice.pdf",
+              size: index === 0 ? bytesA.length : bytesB.length,
+              contentType: "application/pdf",
+            },
+          ],
+        })),
+      )
+      .returning();
+    try {
+      gateway.send.mockClear();
+      gateway.downloadAttachment.mockClear();
+      let matchedThreadB: string | undefined;
+      for (const [index, accountId] of [enabledAccountId, accountB.id].entries()) {
+        const found = await service.listThreads(userId, {
+          accountIds: [accountId],
+          query: "Journey filename:invoice.pdf",
+          limit: 10,
+        });
+        expect(found).toHaveLength(1);
+        expect(found[0]?.id).toBe(invoiceThreads[index]?.id);
+        if (index === 1) matchedThreadB = found[0]?.id;
+      }
+      if (!matchedThreadB) throw new Error("Missing matched account B thread");
+      const selected = (await service.listMessages(userId, matchedThreadB)).find((message) =>
+        message.attachments.some((file) => file.id === "invoice-file"),
+      );
+      if (!selected) throw new Error("Missing selected invoice B");
+      const selectedThread = invoiceThreads.find((thread) => thread.id === selected.threadId);
+      if (!selectedThread) throw new Error("Missing selected thread metadata");
+      expect(selected.id).toBe(messages.find((message) => message.threadId === matchedThreadB)?.id);
+      expect(
+        (await service.listMessages(userId, selected.threadId)).some(
+          (message) => message.id === selected.id,
+        ),
+      ).toBe(true);
+      await expect(
+        service.downloadAttachment(crypto.randomUUID(), selected.id, "invoice-file"),
+      ).rejects.toMatchObject({ code: "not_found" });
+      expect(gateway.downloadAttachment).not.toHaveBeenCalled();
+      gateway.downloadAttachment.mockResolvedValueOnce(bytesB);
+      const downloaded = await service.downloadAttachment(userId, selected.id, "invoice-file");
+      expect(gateway.downloadAttachment.mock.calls[0]?.slice(0, 3)).toEqual([
+        userId,
+        accountB.id,
+        "journey-invoice-1",
+      ]);
+      expect(Buffer.from(downloaded.data, "base64")).not.toEqual(bytesA);
+      await invoiceDeliveryJourney(database.pool, {
+        ownerId: userId,
+        accountId: accountB.id,
+        address: accountB.email,
+        threadId: selected.threadId,
+        messageId: selected.id,
+        bytes: Buffer.from(downloaded.data, "base64"),
+        readParent: async () => {
+          const [message] = await database.db
+            .select()
+            .from(mailMessages)
+            .where(eq(mailMessages.id, selected.id));
+          const [parent] = await database.db
+            .select()
+            .from(mailThreads)
+            .where(eq(mailThreads.id, selected.threadId));
+          if (!message?.messageId || !message.providerRevision || !parent)
+            throw new Error("Missing stored parent evidence");
+          const [account] = await database.db
+            .select()
+            .from(calendarAccounts)
+            .where(eq(calendarAccounts.id, parent.accountId));
+          if (!account?.email) throw new Error("Missing scoped account");
+          return {
+            accountId: account.id,
+            address: account.email,
+            remoteThreadId: parent.remoteThreadId,
+            rfcMessageId: message.messageId,
+            references: message.references,
+            providerRevision: message.providerRevision,
+            from: message.from.address,
+            to: message.to.map((item) => item.address),
+            cc: message.cc.map((item) => item.address),
+            replyTo: message.replyTo.map((item) => item.address),
+            sendingSupported:
+              account.mailEnabled &&
+              (await gateway.sendCapability(userId, account.id)) === "available",
+          };
+        },
+        changeParent: async (kind) => {
+          await database.db
+            .update(mailThreads)
+            .set({
+              accountId: kind === "account" ? enabledAccountId : accountB.id,
+              remoteThreadId:
+                kind === "thread" ? "changed-remote-thread" : selectedThread.remoteThreadId,
+            })
+            .where(eq(mailThreads.id, selected.threadId));
+          await database.db
+            .update(mailMessages)
+            .set({
+              messageId:
+                kind === "rfc"
+                  ? "<changed@billing.example.test>"
+                  : "<invoice-1@billing.example.test>",
+            })
+            .where(eq(mailMessages.id, selected.id));
+        },
+      });
+      expect(gateway.send).not.toHaveBeenCalled();
+    } finally {
+      await database.db.delete(mailMessages).where(
+        inArray(
+          mailMessages.id,
+          messages.map((item) => item.id),
+        ),
+      );
+      await database.db.delete(mailThreads).where(
+        inArray(
+          mailThreads.id,
+          invoiceThreads.map((item) => item.id),
+        ),
+      );
+      await database.db.delete(calendarAccounts).where(eq(calendarAccounts.id, accountB.id));
+    }
+  });
+
+  it("matches Mail search filters on one earlier message and intersects the selected account", async () => {
+    const inserted = await database.db
+      .insert(mailMessages)
+      .values([
+        {
+          threadId,
+          remoteMessageId: "older-invoice",
+          bodyText: "Receipt for the Berlin trip",
+          from: { name: "Billing office", address: "billing@example.test" },
+          receivedAt: new Date("2026-04-01T00:00:00Z"),
+          attachments: [
+            {
+              filename: "April 100%.pdf",
+              id: "older-file",
+              size: 6,
+              contentType: "application/pdf",
+            },
+          ],
+        },
+        {
+          threadId,
+          remoteMessageId: "boundary",
+          bodyText: "Receipt for the Berlin trip",
+          from: { name: "Another sender", address: "other@example.test" },
+          receivedAt: new Date("2026-05-01T00:00:00Z"),
+          attachments: [
+            {
+              filename: "unrelated.pdf",
+              id: "other-file",
+              size: 123,
+              contentType: "application/pdf",
+            },
+          ],
+        },
+      ])
+      .returning({ id: mailMessages.id });
+    try {
+      const search = (query: string, accountIds = [enabledAccountId]) =>
+        service.listThreads(userId, { accountIds, query, limit: 10 });
+      const query =
+        'Berlin from:"Billing office" filename:"April 100%.pdf" after:2026-04-01 before:2026-05-01 account:enabled@example.com has:attachment';
+      const found = await search(query);
+      expect(found).toHaveLength(1);
+      expect(found[0]).toMatchObject({
+        id: threadId,
+        match: {
+          from: { address: "billing@example.test" },
+          filename: "April 100%.pdf",
+          receivedAt: "2026-04-01T00:00:00.000Z",
+        },
+      });
+      expect(found[0]?.match).not.toHaveProperty("bodyText");
+      const conversation = found[0];
+      if (!conversation) throw new Error("Missing invoice conversation");
+      const messages = await service.listMessages(userId, conversation.id);
+      const invoice = messages.find((row) =>
+        row.attachments.some((file) => file.filename === conversation.match?.filename),
+      );
+      const file = invoice?.attachments.find((item) => item.id === "older-file");
+      if (!invoice || !file) throw new Error("Missing matched invoice attachment");
+      expect(invoice.bodyText).toBe("Receipt for the Berlin trip");
+      gateway.downloadAttachment.mockClear();
+      await expect(
+        service.downloadAttachment(crypto.randomUUID(), invoice.id, file.id),
+      ).rejects.toMatchObject({ code: "not_found" });
+      await expect(
+        service.downloadAttachment(userId, invoice.id, "other-file"),
+      ).rejects.toMatchObject({ code: "not_found" });
+      expect(gateway.downloadAttachment).not.toHaveBeenCalled();
+      const bytes = Buffer.from([0x25, 0x50, 0x44, 0x46, 0, 255]);
+      gateway.downloadAttachment.mockResolvedValueOnce(bytes);
+      const downloaded = await service.downloadAttachment(userId, invoice.id, file.id);
+      expect(Buffer.from(downloaded.data, "base64")).toEqual(bytes);
+      expect(gateway.downloadAttachment).toHaveBeenCalledExactlyOnceWith(
+        userId,
+        enabledAccountId,
+        "older-invoice",
+        file,
+        undefined,
+      );
+      expect(await search(query, [disabledAccountId])).toHaveLength(0);
+      expect(await search("account:disabled@example.com")).toHaveLength(0);
+      expect(await search("from:billing filename:unrelated")).toHaveLength(0);
+      expect(await search("from:other before:2026-05-01")).toHaveLength(0);
+      expect(await search("filename:100_.pdf")).toHaveLength(0);
+      expect(await service.listThreads(crypto.randomUUID(), { query, limit: 10 })).toHaveLength(0);
+    } finally {
+      await database.db.delete(mailMessages).where(
+        inArray(
+          mailMessages.id,
+          inserted.map((row) => row.id),
+        ),
+      );
+    }
+  });
+
+  it("resolves Mail search filters to a unique enabled account inside the selected set", async () => {
+    const [duplicate] = await database.db
+      .insert(calendarAccounts)
+      .values({
+        calendarEnabled: false,
+        email: "elsewhere@example.com",
+        label: "Enabled",
+        mailEnabled: true,
+        provider: "google",
+        providerAccountId: "search-duplicate",
+        userId,
+      })
+      .returning({ id: calendarAccounts.id });
+    if (!duplicate) throw new Error("Missing second enabled account");
+    try {
+      const search = (account: string, accountIds?: string[]) =>
+        service.listThreads(userId, {
+          accountIds,
+          query: `Project account:${account}`,
+          limit: 10,
+        });
+      expect(await search("enabled")).toHaveLength(0);
+      expect(await search("Enabled", [enabledAccountId])).toHaveLength(1);
+      expect(await search(enabledAccountId)).toHaveLength(1);
+      expect(await search(enabledAccountId, [duplicate.id])).toHaveLength(0);
+      // A label that looks like a UUID never overrides the actual account ID.
+      await database.db
+        .update(calendarAccounts)
+        .set({ label: duplicate.id })
+        .where(eq(calendarAccounts.id, enabledAccountId));
+      expect(await search(duplicate.id)).toHaveLength(0);
+    } finally {
+      await database.db
+        .update(calendarAccounts)
+        .set({ label: "Enabled" })
+        .where(eq(calendarAccounts.id, enabledAccountId));
+      await database.db.delete(calendarAccounts).where(eq(calendarAccounts.id, duplicate.id));
     }
   });
 

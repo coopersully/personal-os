@@ -6,11 +6,17 @@ import {
   createInput,
   draftFromEvent,
   draftProblem,
+  draftSpan,
   type EventDraft,
   eventRevision,
   eventTimes,
+  matchesDraft,
   newEventDraft,
   updateInput,
+  wallTimeChoices,
+  withAllDay,
+  withEnd,
+  withOccurrence,
   withStart,
 } from "./event-draft";
 import { allDaySpan } from "./logic";
@@ -93,13 +99,15 @@ it("rolls a late-evening start into the next day", () => {
   });
 });
 
-it("reads a timed event in the account timezone, wherever it was set", () => {
+it("reads a timed event in its originating zone independently of the account", () => {
   expect(draftFromEvent(event({ location: "Room 4", notes: "Bring forms" }), tokyo)).toEqual(
     draft({
       startDate: "2026-11-13",
-      startTime: "23:00",
-      endDate: "2026-11-14",
-      endTime: "00:00",
+      startTime: "09:00",
+      timeZone: zone,
+      automaticDurationMinutes: 60,
+      endDate: "2026-11-13",
+      endTime: "10:00",
       location: "Room 4",
       notes: "Bring forms",
     }),
@@ -343,4 +351,367 @@ it("offers to restore only events that would come back as they were", () => {
       event({ provider: "local", allDay: true, recurrence: ["RRULE:FREQ=WEEKLY"] }),
     ),
   ).toBe(true);
+});
+
+it("rejects skipped minutes without changing the entered grid slot", () => {
+  const skipped = draft({
+    startDate: "2026-03-08",
+    endDate: "2026-03-08",
+    startTime: "02:30",
+    endTime: "04:00",
+  });
+  expect(wallTimeChoices(skipped.startDate, skipped.startTime, zone)).toEqual([]);
+  expect(draftProblem(skipped, zone)).toContain("start time does not exist");
+  expect(draftSpan(skipped, "local", zone)).toBeNull();
+  expect(() => eventTimes(skipped, "local", zone)).toThrow("does not exist");
+  expect(
+    newEventDraft("2026-03-08", new Date("2026-03-01T12:00Z"), zone, 30, "02:30"),
+  ).toMatchObject({ startTime: "02:30" });
+  expect(withStart(draft(), { startDate: "2026-03-08", startTime: "02:30" }, zone)).toMatchObject({
+    startTime: "02:30",
+  });
+});
+
+it("offers both repeated instants and requires a valid choice", () => {
+  const repeated = draft({
+    startDate: "2026-11-01",
+    endDate: "2026-11-01",
+    startTime: "01:30",
+    endTime: "02:30",
+  });
+  const choices = wallTimeChoices(repeated.startDate, repeated.startTime, zone);
+  expect(choices).toEqual(["2026-11-01T05:30:00.000Z", "2026-11-01T06:30:00.000Z"]);
+  expect(draftProblem(repeated, zone)).toContain("Choose which start time");
+  expect(eventTimes({ ...repeated, startInstant: choices[1] }, "local", zone).startsAt).toBe(
+    choices[1],
+  );
+  expect(draftProblem({ ...repeated, startInstant: "2025-11-02T06:30:00.000Z" }, zone)).toContain(
+    "Choose which start time",
+  );
+});
+
+it("preserves a second occurrence when editing its end or moving its start", () => {
+  const existing = event({
+    startsAt: "2026-11-01T06:15:00.000Z",
+    endsAt: "2026-11-01T06:45:00.000Z",
+  });
+  const opened = draftFromEvent(existing, zone);
+  expect(opened.startInstant).toBe(existing.startsAt);
+  expect(opened.endInstant).toBe(existing.endsAt);
+  expect(updateInput({ ...opened, endTime: "02:00" }, existing, zone)).toMatchObject({
+    startsAt: existing.startsAt,
+    endsAt: "2026-11-01T07:00:00.000Z",
+  });
+  expect(
+    eventTimes(withStart(opened, { startDate: "2026-11-02" }, zone), "google", zone),
+  ).toMatchObject({ startsAt: "2026-11-02T06:15:00.000Z", endsAt: "2026-11-02T06:45:00.000Z" });
+  const first = "2026-11-01T05:15:00.000Z";
+  expect(updateInput({ ...opened, startInstant: first }, existing, zone)).toMatchObject({
+    startsAt: first,
+  });
+});
+
+it("uses each region's transition week and supports half-hour transitions", () => {
+  expect(wallTimeChoices("2026-03-08", "02:30", "Europe/London")).toHaveLength(1);
+  expect(wallTimeChoices("2026-03-29", "01:30", "Europe/London")).toEqual([]);
+  expect(wallTimeChoices("2026-03-29", "01:30", zone)).toHaveLength(1);
+  expect(wallTimeChoices("2026-10-25", "01:30", "Europe/London")).toHaveLength(2);
+  expect(wallTimeChoices("2026-10-25", "01:30", zone)).toHaveLength(1);
+  expect(wallTimeChoices("2026-04-05", "01:45", "Australia/Lord_Howe")).toEqual([
+    "2026-04-04T14:45:00.000Z",
+    "2026-04-04T15:15:00.000Z",
+  ]);
+  expect(
+    draftProblem(
+      draft({ allDay: true, startDate: "2026-03-08", endDate: "2026-03-08", startTime: "02:30" }),
+      zone,
+    ),
+  ).toBeNull();
+});
+
+it("keeps the grid duration when choosing the second repeated start", () => {
+  const picked = newEventDraft("2026-11-01", new Date("2026-10-20T12:00Z"), zone, 30, "01:30");
+  const selected = withOccurrence(
+    { ...picked, title: "Dentist", calendarId: "work" },
+    "start",
+    "2026-11-01T06:30:00.000Z",
+    zone,
+  );
+  expect(draftProblem(selected, zone)).toBeNull();
+  expect(eventTimes(selected, "local", zone)).toMatchObject({
+    startsAt: "2026-11-01T06:30:00.000Z",
+    endsAt: "2026-11-01T07:00:00.000Z",
+  });
+});
+
+it("does not mistake a different repeated occurrence for a retried create", () => {
+  const first = event({ startsAt: "2026-11-01T05:15:00.000Z", endsAt: "2026-11-01T05:45:00.000Z" });
+  const second = event({
+    startsAt: "2026-11-01T06:15:00.000Z",
+    endsAt: "2026-11-01T06:45:00.000Z",
+  });
+  const opened = draftFromEvent(second, zone);
+  expect(matchesDraft(second, opened, zone)).toBe(true);
+  expect(matchesDraft(first, opened, zone)).toBe(false);
+  expect(draftProblem({ ...opened, endInstant: undefined }, zone)).toContain(
+    "Choose which end time",
+  );
+});
+
+it("preserves the original hour through partial and ambiguous start edits", () => {
+  let moved = withStart(draft(), { startDate: "2026-11-01" }, zone);
+  for (const startTime of ["0", "01:", "01:30"]) moved = withStart(moved, { startTime }, zone);
+  const second = withOccurrence(moved, "start", "2026-11-01T06:30:00.000Z", zone);
+  expect(eventTimes(second, "local", zone)).toMatchObject({
+    startsAt: "2026-11-01T06:30:00.000Z",
+    endsAt: "2026-11-01T07:30:00.000Z",
+  });
+  const first = withOccurrence(second, "start", "2026-11-01T05:30:00.000Z", zone);
+  expect(eventTimes(first, "local", zone).endsAt).toBe("2026-11-01T06:30:00.000Z");
+});
+
+it("keeps an explicitly edited end when choosing a repeated start", () => {
+  const moved = withStart(
+    draft({ startDate: "2026-11-01", endDate: "2026-11-01" }),
+    { startTime: "01:30" },
+    zone,
+  );
+  const explicit = withEnd(moved, { endTime: "02:30" });
+  expect(
+    eventTimes(withOccurrence(explicit, "start", "2026-11-01T06:30:00.000Z", zone), "local", zone),
+  ).toMatchObject({ startsAt: "2026-11-01T06:30:00.000Z", endsAt: "2026-11-01T07:30:00.000Z" });
+});
+
+it("retains automatic duration through a skipped hour and its correction", () => {
+  const initial = draft({ startDate: "2026-03-08", endDate: "2026-03-08" });
+  const skipped = withStart(initial, { startTime: "02:30" }, zone);
+  expect(draftSpan(skipped, "local", zone)).toBeNull();
+  expect(eventTimes(withStart(skipped, { startTime: "03:30" }, zone), "local", zone)).toMatchObject(
+    { startsAt: "2026-03-08T07:30:00.000Z", endsAt: "2026-03-08T08:30:00.000Z" },
+  );
+  const explicit = withEnd(skipped, { endTime: "05:00" });
+  expect(eventTimes(withStart(explicit, { startTime: "03:30" }, zone), "local", zone).endsAt).toBe(
+    "2026-03-08T09:00:00.000Z",
+  );
+});
+
+it.each([
+  [
+    "2026-11-01T06:15:00.000Z",
+    "2026-11-01T06:45:00.000Z",
+    "2026-11-01T05:15:00.000Z",
+    "2026-11-01T05:45:00.000Z",
+  ],
+  [
+    "2026-11-01T05:15:00.000Z",
+    "2026-11-01T05:45:00.000Z",
+    "2026-11-01T06:15:00.000Z",
+    "2026-11-01T06:45:00.000Z",
+  ],
+])(
+  "preserves saved duration when switching existing occurrence %s",
+  (startsAt, endsAt, selectedStart, selectedEnd) => {
+    const opened = draftFromEvent(event({ startsAt, endsAt }), zone);
+    expect(opened.automaticDurationMinutes).toBe(30);
+    const moved = withOccurrence(opened, "start", selectedStart, zone);
+    expect(eventTimes(moved, "local", zone)).toMatchObject({
+      startsAt: selectedStart,
+      endsAt: selectedEnd,
+    });
+    expect(eventTimes(withOccurrence(moved, "start", startsAt, zone), "local", zone)).toMatchObject(
+      { startsAt, endsAt },
+    );
+    const explicit = withEnd(opened, { endTime: "02:30" });
+    expect(
+      eventTimes(withOccurrence(explicit, "start", selectedStart, zone), "local", zone).endsAt,
+    ).toBe("2026-11-01T07:30:00.000Z");
+  },
+);
+
+it.each([
+  ["2026-11-01T06:15:45.000Z", "2026-11-01T06:45:00.000Z"],
+  ["2026-11-01T06:15:00.000Z", "2026-11-01T06:45:45.123Z"],
+])(
+  "keeps minute precision and omits timing after reversing an occurrence switch from %s",
+  (startsAt, endsAt) => {
+    const saved = event({ startsAt, endsAt });
+    const opened = draftFromEvent(saved, zone);
+    expect(opened.automaticDurationMinutes).toBe(30);
+    const first = withOccurrence(opened, "start", "2026-11-01T05:15:00.000Z", zone);
+    expect(eventTimes(first, "local", zone)).toMatchObject({
+      startsAt: "2026-11-01T05:15:00.000Z",
+      endsAt: "2026-11-01T05:45:00.000Z",
+    });
+    const reversed = withOccurrence(first, "start", "2026-11-01T06:15:00.000Z", zone);
+    expect(reversed.endTime).toBe("01:45");
+    const input = updateInput(reversed, saved, zone);
+    expect(input).not.toHaveProperty("startsAt");
+    expect(input).not.toHaveProperty("endsAt");
+    expect(input).not.toHaveProperty("timezone");
+  },
+);
+
+it.each(["2026-03-15", "2026-03-30"])(
+  "keeps London series wall time across clients on %s",
+  (date) => {
+    const summer = date === "2026-03-30";
+    const original = event({
+      timezone: "Europe/London",
+      startsAt: `${date}T${summer ? "08" : "09"}:00:00.000Z`,
+      endsAt: `${date}T${summer ? "09" : "10"}:00:00.000Z`,
+      recurrence: ["RRULE:FREQ=WEEKLY"],
+    });
+    for (const accountZone of [zone, tokyo]) {
+      const opened = draftFromEvent(original, accountZone);
+      expect(opened).toMatchObject({
+        startTime: "09:00",
+        endTime: "10:00",
+        timeZone: "Europe/London",
+      });
+      expect(
+        updateInput({ ...opened, title: "Metadata only" }, original, accountZone),
+      ).not.toHaveProperty("startsAt");
+      const moved = withStart(opened, { startTime: "11:00" }, accountZone);
+      expect(updateInput(moved, original, accountZone)).toMatchObject({
+        timezone: "Europe/London",
+        startsAt: `${date}T${summer ? "10" : "11"}:00:00.000Z`,
+        endsAt: `${date}T${summer ? "11" : "12"}:00:00.000Z`,
+      });
+    }
+  },
+);
+
+it("uses the originating overlap and gap rules despite a different account zone", () => {
+  const original = event({
+    startsAt: "2026-11-01T06:15:00.000Z",
+    endsAt: "2026-11-01T06:45:00.000Z",
+  });
+  const opened = draftFromEvent(original, "Europe/London");
+  expect(opened.startInstant).toBe(original.startsAt);
+  const first = withOccurrence(opened, "start", "2026-11-01T05:15:00.000Z", "Europe/London");
+  expect(eventTimes(first, "google", "Europe/London").timezone).toBe(zone);
+  const gap = withStart(opened, { startDate: "2026-03-08", startTime: "02:30" }, "Europe/London");
+  expect(draftProblem(gap, "Europe/London")).toContain("does not exist in America/New_York");
+});
+
+it("matches a timed create by its instants when the provider reads back another zone and date", () => {
+  const created = draft({
+    startDate: "2026-03-15",
+    endDate: "2026-03-16",
+    startTime: "23:30",
+    endTime: "00:30",
+  });
+  const times = eventTimes(created, "google", zone);
+  const read = event({ ...times, timezone: "UTC" });
+  expect(matchesDraft(read, created, zone)).toBe(true);
+});
+
+it("converts London timed events to one local all-day account date and back without losing source zone", () => {
+  const original = event({
+    provider: "local",
+    timezone: "Europe/London",
+    startsAt: "2026-03-15T09:00:00.000Z",
+    endsAt: "2026-03-15T10:00:00.000Z",
+  });
+  const opened = draftFromEvent(original, zone);
+  const allDay = withAllDay(opened, true, zone);
+  const times = eventTimes(allDay, "local", zone);
+  expect(times).toMatchObject({
+    startsAt: "2026-03-15T04:00:00.000Z",
+    endsAt: "2026-03-16T04:00:00.000Z",
+    timezone: zone,
+  });
+  expect(draftSpan(allDay, "local", zone)).toEqual({
+    startsAt: times.startsAt,
+    endsAt: times.endsAt,
+  });
+  expect(draftFromEvent(event({ ...original, ...times }), zone)).toMatchObject({
+    startDate: "2026-03-15",
+    endDate: "2026-03-15",
+  });
+  expect(eventTimes(withAllDay(allDay, false, zone), "local", zone)).toMatchObject({
+    startsAt: original.startsAt,
+    endsAt: original.endsAt,
+    timezone: "Europe/London",
+  });
+});
+
+it("saves only changed supported local options without touching time or private metadata", () => {
+  const original = event({
+    provider: "local",
+    transparency: "busy",
+    visibility: "private",
+    eventType: "focus",
+    reminders: [{ minutes: 10 }],
+    attendees: [
+      { email: "guest@example.test", name: null, response: "accepted", isOrganizer: false },
+    ],
+    conferenceUrl: "https://meeting.example.test/private",
+    recurrence: ["RRULE:FREQ=WEEKLY"],
+  });
+  const opened = draftFromEvent(original, tokyo);
+  expect(updateInput({ ...opened, notes: "Updated" }, original, tokyo)).toEqual({
+    title: original.title,
+    notes: "Updated",
+    expectedUpdatedAt: original.updatedAt,
+    expectedBlockUpdatedAtById: {},
+  });
+  expect(
+    updateInput(
+      {
+        ...opened,
+        transparency: "free",
+        visibility: "public",
+        eventType: "out_of_office",
+        reminderMinutes: [],
+      },
+      original,
+      tokyo,
+    ),
+  ).toEqual({
+    title: original.title,
+    transparency: "free",
+    visibility: "public",
+    eventType: "out_of_office",
+    reminders: [],
+    expectedUpdatedAt: original.updatedAt,
+    expectedBlockUpdatedAtById: {},
+  });
+});
+it("omits unsupported connected options even if a stale draft contains edits", () => {
+  const original = event({
+    transparency: "busy",
+    visibility: "private",
+    eventType: "focus",
+    reminders: [{ minutes: 10 }],
+  });
+  const opened = draftFromEvent(original, zone);
+  const next = updateInput(
+    {
+      ...opened,
+      transparency: "free",
+      visibility: "public",
+      eventType: "out_of_office",
+      reminderMinutes: [],
+    },
+    original,
+    zone,
+  );
+  expect(next).toEqual({
+    title: original.title,
+    expectedUpdatedAt: original.updatedAt,
+    expectedBlockUpdatedAtById: {},
+  });
+});
+it("sends supported options only to local destinations on create", () => {
+  const input = draft({ transparency: "free", visibility: "private", eventType: "focus" });
+  expect(createInput(input, { id: "local", provider: "local" }, zone)).toMatchObject({
+    transparency: "free",
+    visibility: "private",
+    eventType: "focus",
+  });
+  const connected = createInput(input, { id: "connected", provider: "google" }, zone);
+  expect(connected).not.toHaveProperty("transparency");
+  expect(connected).not.toHaveProperty("visibility");
+  expect(connected).not.toHaveProperty("eventType");
 });

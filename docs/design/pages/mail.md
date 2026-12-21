@@ -17,6 +17,51 @@ The current draft and provider-delivery contracts do not preserve rich text or o
 attachments. Mail does not expose formatting or attachment controls until those capabilities are
 durable from draft creation through provider acceptance.
 
+## Delivery confirmation contract (simulated checkpoint)
+
+The internal [delivery confirmation module](../../../apps/api/src/mail/delivery-confirmation.ts)
+is a tested adapter seam for M5/M6, not a shipped composer, durable outbox or live sending path.
+Existing plain-text draft/provider capability remains as described above. The module adds no route,
+schema, provider connection, recurring schedule, rich-text control or outbound attachment support.
+
+`confirmMailDelivery` freezes the owner, account, verified sending alias and authority revisions,
+original parent, expanded To/Cc/Bcc, plain/HTML content, completed file byte hashes and metadata,
+and server-side hold/expiry. The confirmation ID, confirmed-at, hold and expiry timestamps all
+participate in the digest, including a separately declared immediate Undo duration when present. A future hold requires complete reviewed schedule terms or an explicit matching Undo duration of at most ten seconds. Numeric-only delayed holds fail closed at construction and hydrated pickup. Hydration checks finite timestamps and confirmed-at ≤ hold < expiry;
+changed metadata requires fresh confirmation. Its ordered hash representation survives JSONB key reordering.
+When supplied, `parent.transport` validates and binds the provider revision, RFC parent Message-ID,
+ordered reference chain and remote thread ID into the detached snapshot and digest. A reply adapter
+must load complete trusted transport evidence under the pickup fence and render only that confirmed
+snapshot; a changed RFC parent or remote thread holds for new review. Legacy internal-parent fixture
+seams may omit transport, so the type alone is not proof that reply dispatch is ready to activate.
+Callers must authorize the principal, validate recipients/content, establish the verified identity,
+finish uploads and show this exact snapshot before confirmation. The type alone grants no authority.
+
+`MailDeliveryPort.transact` must supply the owner-scoped record and freshly validated draft,
+identity, original-parent access and server time within the same transactional authority fence.
+`pickupMailDelivery` verifies both stored and current snapshot hashes, keeps changed/revoked/unknown
+material held for review and never replaces the sender or parent. Verified-but-unsupported sending
+has a distinct `unsupported` hold reason. Cancellation verifies stored integrity before returning
+any draft restoration identity. Cancellation and pickup serialize:
+a successful cancellation returns the existing draft identity once, while successful pickup records
+submitted and removes cancellation before provider I/O. The store adapter must actually restore
+that editable draft, commit atomically and release the transaction before crossing the provider boundary.
+
+`settleMailDelivery` distinguishes human confirmation from provider receipts. Proven acceptance
+stores a provider receipt; proven absence of an effect may be failed; timeout or ambiguous acceptance
+is uncertain. An uncertain delivery cannot be picked up again. A late accepted receipt may reconcile
+the same claim without submission; a different claim cannot settle it. Crash detection and real
+provider reconciliation remain required integration work. Before rollback disable the new dispatch
+adapter and retain submitted/uncertain records rather than replaying them through the old sender.
+
+The 32 simulated fixture tests cover exact-snapshot drift, file-byte changes, owner isolation,
+revocation, unknown/unsupported evidence, hold/expiry metadata integrity, JSON key reordering,
+cancellation restoration identity, cancellation races and receipt fencing.
+They do not prove verified alias discovery, durable locking, upload authorization, Bcc MIME privacy,
+plain/HTML MIME rendering, provider limits, scheduled delivery, cross-device restoration or real
+one-delivery behavior. Keep live activation gated on those capabilities and the
+[M5/M6 checklist](../../issues/master-plan/04-communication.md#m5--finish-a-reply).
+
 ## Connection health
 
 - Mail uses the shared connected-account health contract; it does not interpret provider errors.
@@ -389,6 +434,31 @@ domain to DuckDuckGo, excluding personal mailbox providers. An unavailable image
 the sender’s initial. The iPhone status overlay samples the scrolling inbox through a native
 blur with a feathered lower edge and a light Mail tint.
 
+On an Expo managed reply card, swipe right or choose **Save draft** to save the wording
+as **Write my own** on the open decision. This private reply stays on the card. It creates
+no separate entry in Drafts or at the provider. Undo restores the previous reply options
+only for the same session and saved revision. Swiping left can snooze a reply.
+**Handled** and **Dismiss** require pressing the selected button.
+
+Review the recipients and message, then choose **Send** to confirm that exact revision.
+A gesture never sends mail. If the reply changes, review the latest version again. When
+delivery is uncertain, open **Check Sent Mail and Drafts**. Look in Sent, then open
+the matching draft marked **Needs review**. Record **It was sent** or **It was not sent**
+only after checking. Return to the card and choose **Check again** to read Mail’s latest
+record. This check sends nothing. A conflict can arrive after the provider accepted a reply.
+
+The device records an unresolved send by account, thread and revision, without message
+text or recipients. A missing draft alone cannot confirm that a timed-out request failed.
+If the app closed before Mail started sending or an unchanged draft remains after a
+refusal, choose **Cancel send and review**. Mail checks the attempt again and saves the
+same wording as a new revision. This prevents the earlier request from sending later.
+Review the new revision before pressing **Send**. If Mail already started sending, a
+different device changed the reply or cancellation cannot be verified, check delivery in
+Mail. A failed or stalled refresh leaves a confirmed save, Undo or send intact.
+The card uses Mail’s confirmed revision immediately after saving, undoing or cancelling
+so review can continue. A late response cannot restore a removed card or replace newer
+Mail information. A confirmed send stays closed to further sending.
+
 When a server still exposes Mail stewardship but lacks managed reply cards, Decisions shows
 available rules or stewardship questions and offers manual inbox review. Keeping a conversation
 advances locally. Archiving requires an explicit action on the conversation.
@@ -410,3 +480,12 @@ decision reply), and published summaries each have their own account preference,
 Mail uses the native APNs delivery queue and global notification quiet hours. Lock-screen copy
 omits senders, subjects, bodies, and summary text. A tap resolves the event against the signed-in
 session and opens the conversation, chat, or summary history.
+
+The simulated pickup boundary uses complete server-owned upload descriptors (object revision, size, digest) under the authority lock. Exact bytes are retrieved and verified afterward before simulated provider submission; returned bytes use immutable base64 strings. Hydrated pickup envelopes are detached and deeply frozen. Retrieval failure or mismatch never releases pickup for automatic replay. A same-claim uncertain result may become failed only with explicit runtime-validated no-provider-effect proof; accepted results remain terminal.
+
+
+## Local composition and scheduling checkpoint (disabled)
+
+Google and SMTP plain delivery share the allowlisted connector MIME composer. It disables file/URL access, accepts only verified in-memory bytes/metadata and checks declared aggregate plus conservative encoded size before decoding; raw rendering checks the actual MIME size too. Extended HTML/files/Bcc are disabled in both live adapters. The capable local SMTP compositor keeps Bcc only in its separate envelope; raw transports without such an envelope reject it. SMTP local validation occurs before credential pinning or transport construction and is mapped to known pre-acceptance, not uncertain delivery.
+
+The existing confirmation contract now binds optional schedule date/time/zone/instant and a bounded late window, including validation at the base constructor and hydration. Explicit local gaps/overlaps require another choice. Reply preview and atomic approval share these validations and bind exact date/time/zone, lateness and expiry; changed or elapsed terms require another review. Immediate Undo is an explicit optional duration up to ten seconds from actual confirmation; it cannot masquerade as an arbitrary future hold. The full detached review is frozen. The tightened digest requires fresh review for older simulated confirmations; no automatic conversion grants authority. Missed scheduled windows hold for review. Cancellation retains one original draft snapshot in the isolated port. These are reusable logic seams with local fixture evidence, not shipped scheduler, upload storage, editable-draft restoration or composer controls. Activation still requires provider/device round trips and durable authorized adapters.

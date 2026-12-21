@@ -109,6 +109,55 @@ const status: CalendarStatus = {
 const unusedToday = { today: vi.fn() } as unknown as ReturnType<typeof createCalendarTodayService>;
 
 describe("Calendar routes", () => {
+  it("applies a complete selection only for the authenticated owner with read and write", async () => {
+    const app = new Hono<AppEnv>();
+    const scopes = new Set<AccessScope>(["calendar:read"]);
+    let actorType: "agent" | "user" = "user";
+    let actorId = id;
+    const applyCalendarSelection = vi.fn(async () => [{ id, isSelected: true }]);
+    app.use("*", async (context, next) => {
+      context.set("principal", { actorId, actorType, userId: id, scopes });
+      context.set("requestId", "select-set");
+      await next();
+    });
+    app.onError(errorResponse);
+    registerCalendarRoutes({
+      app,
+      calendar: { applyCalendarSelection } as unknown as ReturnType<typeof createCalendarService>,
+      mutationContext: (c) => ({ principal: c.get("principal"), requestId: c.get("requestId") }),
+      stewardship: {} as ReturnType<typeof createCalendarStewardshipService>,
+      today: unusedToday,
+    });
+    const input = { expected: [{ id, isSelected: false }], selectedIds: [id] };
+    const apply = (body: unknown = input) =>
+      app.request("/v1/calendars/selection", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    expect((await apply()).status).toBe(403);
+    scopes.add("calendar:write");
+    scopes.delete("calendar:read");
+    expect((await apply()).status).toBe(403);
+    scopes.add("calendar:read");
+    actorType = "agent";
+    expect((await apply()).status).toBe(403);
+    actorType = "user";
+    actorId = accountId;
+    expect((await apply()).status).toBe(403);
+    actorId = id;
+    expect((await apply({ ...input, userId: accountId })).status).toBe(400);
+    expect((await apply({ ...input, selectedIds: ["not-an-id"] })).status).toBe(400);
+    expect(applyCalendarSelection).not.toHaveBeenCalled();
+    const response = await apply();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ calendars: [{ id, isSelected: true }] });
+    expect(applyCalendarSelection).toHaveBeenCalledWith(
+      input,
+      expect.objectContaining({ requestId: "select-set" }),
+    );
+  });
+
   it("serves today's answer to a Calendar reader with the caller's scopes", async () => {
     const app = new Hono<AppEnv>();
     let scopes = new Set<AccessScope>();
@@ -370,4 +419,44 @@ describe("Calendar routes", () => {
     expect(invalidOptionalBody.status).toBe(400);
     expect(calendarService.restoreEvent).not.toHaveBeenCalled();
   });
+});
+
+it("limits time checks to scoped owners and validates self ownership before exclusion", async () => {
+  const app = new Hono<AppEnv>();
+  const principal = {
+    actorId: id,
+    actorType: "user" as "user" | "agent",
+    userId: id,
+    scopes: new Set<AccessScope>(["calendar:read"]),
+  };
+  const getEvent = vi.fn(async () => {
+    throw new AppError("not_found", "Event not found.");
+  });
+  const timeCheck = vi.fn(async () => ({ state: "busy" }));
+  app.use("*", async (c, next) => {
+    c.set("principal", principal);
+    c.set("requestId", "time-check");
+    await next();
+  });
+  app.onError(errorResponse);
+  registerCalendarRoutes({
+    app,
+    calendar: { getEvent } as unknown as ReturnType<typeof createCalendarService>,
+    today: { timeCheck } as unknown as ReturnType<typeof createCalendarTodayService>,
+    stewardship: {} as ReturnType<typeof createCalendarStewardshipService>,
+    mutationContext: (c) => ({ principal: c.get("principal"), requestId: "time-check" }),
+  });
+  const path = "/v1/calendars/time-check?startsAt=2026-12-09T17:00:00Z&endsAt=2026-12-09T18:00:00Z";
+  const checked = await app.request(path);
+  expect(checked.headers.get("cache-control")).toBe("no-store");
+  expect(await checked.json()).toEqual({ state: "busy" });
+  principal.actorType = "agent";
+  expect((await app.request(path)).status).toBe(403);
+  principal.actorType = "user";
+  principal.scopes.clear();
+  expect((await app.request(path)).status).toBe(403);
+  principal.scopes.add("calendar:read");
+  expect((await app.request(`${path}&excludeEventId=${accountId}`)).status).toBe(404);
+  expect(getEvent).toHaveBeenCalledWith(accountId, id);
+  expect(timeCheck).toHaveBeenCalledTimes(1);
 });

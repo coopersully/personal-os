@@ -444,6 +444,25 @@ it("documents all workspace preference writes without supplying PATCH defaults",
   expect(variants[3]?.properties?.preferences?.properties).toHaveProperty("spendAccountIds");
 });
 
+describe("Finance person facts in OpenAPI", () => {
+  it("documents the read and the owner-or-agent write with least-privilege scopes", () => {
+    const paths = createOpenApiDocument("https://api.example.com").paths as unknown as Record<
+      string,
+      Record<string, { "x-required-scopes": string[]; requestBody?: unknown; description?: string }>
+    >;
+    const route = paths["/v1/finances/person-facts"];
+    expect(route?.get?.["x-required-scopes"]).toEqual(["finances:read"]);
+    expect(route?.put?.["x-required-scopes"]).toEqual(["finances:read", "finances:write"]);
+    expect(route?.put?.requestBody).toBeDefined();
+    expect(route?.put?.description).toContain("Read current facts first");
+    expect(route?.put?.description).toContain("expectedRevision");
+    expect(route?.put?.description).toContain("basis and remain qualified");
+    expect(route?.put?.description).toContain("Only authenticated owner confirmation");
+    expect(route?.put?.description).toContain("statedByPerson is rejected");
+    expect(route?.put?.description).toContain("suppressed questions");
+  });
+});
+
 describe("stated Finance decisions in OpenAPI", () => {
   it("offers only bearer credentials for recording, and owner sessions for undo", () => {
     const paths = createOpenApiDocument("https://api.example.com").paths as unknown as Record<

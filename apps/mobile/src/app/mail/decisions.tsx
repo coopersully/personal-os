@@ -1,11 +1,15 @@
+import { decisionRevisionSchema, idSchema } from "@personal-os/domain";
 import { Redirect, useLocalSearchParams } from "expo-router";
-import { View } from "react-native";
+import { Text, View } from "react-native";
 import { WorkspaceDecisions } from "../../features/decisions/finance-decisions";
 import { ItemReview, MailQuestionsReview } from "../../features/decisions/item-review";
 import { useMailUpkeep } from "../../features/mail/data";
 import { routeParam } from "../../navigation/route-param";
 
-type Params = Record<"thread" | "review" | "view" | "return", string | string[] | undefined>;
+type Params = Record<
+  "thread" | "revision" | "review" | "view" | "return",
+  string | string[] | undefined
+>;
 
 export default function MailDecisionsRoute() {
   const params = useLocalSearchParams<Params>();
@@ -13,6 +17,24 @@ export default function MailDecisionsRoute() {
   const review = routeParam(params.review);
   const returnTo = routeParam(params.return);
   const hosts = useMailUpkeep();
+  if (params.thread !== undefined || params.revision !== undefined) {
+    const revision = routeParam(params.revision);
+    if (
+      !thread ||
+      !idSchema.safeParse(thread).success ||
+      (params.revision !== undefined && !decisionRevisionSchema.safeParse(revision).success) ||
+      params.review !== undefined ||
+      params.view !== undefined
+    )
+      return <Text>This reply is no longer available.</Text>;
+    return (
+      <WorkspaceDecisions
+        key={`${thread}:${revision}`}
+        workspace="mail"
+        requestedMailReply={{ thread, revision }}
+      />
+    );
+  }
   const questions = routeParam(params.view) === "questions";
   // A focused review or the open questions do not need the Mail agent; the decision deck does.
   const focused = !!review || questions;
@@ -25,11 +47,7 @@ export default function MailDecisionsRoute() {
     <View style={{ gap: 12 }}>
       {review && <ItemReview key={review} workspace="mail" item={review} returnTo={returnTo} />}
       {questions && !review && <MailQuestionsReview />}
-      <WorkspaceDecisions
-        workspace="mail"
-        preferredMailThread={thread}
-        requestedMailRule={rule || undefined}
-      />
+      <WorkspaceDecisions workspace="mail" requestedMailRule={rule || undefined} />
     </View>
   );
 }

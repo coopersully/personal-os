@@ -355,7 +355,8 @@ describe("trusting the sender of a bank email", () => {
   };
 
   it("needs the provider's own DMARC pass for the bank's domain", () => {
-    const google = (header: string) => mailProviderAuthentication("google", [header]);
+    const google = (header: string) =>
+      mailProviderAuthentication("google", { source: "provider", authenticationResults: [header] });
     expect(
       findFinanceMailAccount({
         ...statement,
@@ -373,7 +374,7 @@ describe("trusting the sender of a bank email", () => {
     ).toMatchObject({ institutionKey: "chase" });
     for (const authentication of [
       // No Authentication-Results at all.
-      mailProviderAuthentication("google", []),
+      mailProviderAuthentication("google"),
       // DMARC failed: a forged From.
       google("mx.google.com; spf=fail; dmarc=fail header.from=chase.com"),
       // Passed, but for the sender's own domain, not the bank's.
@@ -381,7 +382,10 @@ describe("trusting the sender of a bank email", () => {
       // A header the sender wrote, under a server name the provider never uses.
       google("mx.evil.example; dmarc=pass header.from=chase.com"),
       // Generic IMAP: nohmi can't tell the server's stamp from a forged one.
-      mailProviderAuthentication("imap", ["mail.example.net; dmarc=pass header.from=chase.com"]),
+      mailProviderAuthentication("imap", {
+        source: "provider",
+        authenticationResults: ["mail.example.net; dmarc=pass header.from=chase.com"],
+      }),
     ])
       expect(findFinanceMailAccount({ ...statement, authentication })).toBeNull();
   });

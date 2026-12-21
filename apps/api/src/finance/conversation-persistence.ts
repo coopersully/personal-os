@@ -450,13 +450,15 @@ export function createFinanceConversationService({
     const saved = await postgresConversationBatchStore.findBatch(tx, principal.userId, runId);
     if (!saved)
       throw new AppError("conflict", "Start Finance maintenance to capture its message batch.");
-    await requireCurrentFinanceExecutionProof(
+    const proof = await requireCurrentFinanceExecutionProof(
       tx,
       principal.userId,
       run.automationScheduleId as string,
       run.authorizationConnectionId as string,
     );
-    return saved;
+    // Recovery can rebind the run. The immutable batch identifies its original
+    // collector, while the current proof identifies the host answering now.
+    return { saved, replyScheduleId: proof.automationScheduleId };
   }
   async function turnAuthority(
     tx: Transaction,
@@ -751,6 +753,7 @@ export function createFinanceConversationService({
             caseOwnerId: parsed.caseId ? principal.userId : null,
             recordRefs,
             runId: null,
+            replyScheduleId: turn.automationScheduleId,
             sourceMessageIds: input.sourceMessageIds,
             sequence: await nextFinanceConversationSequence(tx, principal.userId),
             createdAt: now(),
@@ -987,7 +990,7 @@ export function createFinanceConversationService({
           hostSchedules: true,
         });
         await lockOwner(tx, principal.userId);
-        const saved = await batch(tx, principal, runId);
+        const { saved } = await batch(tx, principal, runId);
         const [privateBatch] = await tx
           .select({ cursorKey: financeConversationBatches.cursorKey })
           .from(financeConversationBatches)
@@ -1134,7 +1137,7 @@ export function createFinanceConversationService({
           hostSchedules: true,
         });
         await lockOwner(tx, principal.userId);
-        const saved = await batch(tx, principal, input.runId);
+        const { saved, replyScheduleId } = await batch(tx, principal, input.runId);
         const sourceRows = await tx
           .select({ message: financeChatMessageFields })
           .from(financeConversationBatchMessages)
@@ -1191,6 +1194,7 @@ export function createFinanceConversationService({
             caseOwnerId: parsed.caseId ? principal.userId : null,
             recordRefs,
             runId: input.runId,
+            replyScheduleId,
             sourceMessageIds: input.sourceMessageIds,
             sequence: await nextFinanceConversationSequence(tx, principal.userId),
             createdAt: now(),

@@ -5,6 +5,7 @@ import {
   taskDetailQueryOptions,
 } from "@personal-os/client-features/tasks";
 import {
+  type CreateTaskInput,
   createReminderInputSchema,
   createTaskInputSchema,
   type Reminder,
@@ -182,7 +183,10 @@ function TaskEditor({
   const [notes, setNotes] = useDraftField(initial?.notes ?? "", markEdited);
   const [priority, setPriority] = useDraftField(initial?.priority ?? "medium", markEdited);
   const [dueAt, setDueAt] = useDraftField(initial?.dueAt ?? null, markEdited);
-  const [scheduledAt, setScheduledAt] = useDraftField(task?.scheduledAt ?? null, markEdited);
+  const [scheduledAt, setScheduledAt, initializeScheduledAt] = useDraftField(
+    task?.scheduledAt ?? null,
+    markEdited,
+  );
   const [why, setWhy] = useDraftField(task?.why ?? "", markEdited);
   const [estimate, setEstimate] = useDraftField(
     task?.estimateMinutes?.toString() ?? "",
@@ -195,25 +199,29 @@ function TaskEditor({
     task?.listId ?? params.listId ?? "",
     markEdited,
   );
-  const [projectId, setProjectId] = useDraftField(
+  const [projectId, setProjectId, initializeProjectId] = useDraftField(
     task?.projectId ?? params.projectId ?? "",
     markEdited,
   );
   const [uncertain, setUncertain] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [move, setMove] = useState<TaskMovePreview | null>(null);
+  const [movedSeparately, setMovedSeparately] = useState(false);
+  const reviewingRelease =
+    !!move?.detachedProjectId &&
+    !!task?.assigneeUserId &&
+    task.assigneeUserId !== authState.user?.id;
   const [mutationId] = useState(randomUUID);
   const frozen = useRef<ReturnType<typeof createTaskInputSchema.parse> | null>(null);
   const deleted = params.deleted === "1" || !!task?.deletedAt;
   // A Project someone shared with you lives in their nohmi, so its List and Project are never
   // in your own directory. While you are a member, its tasks stay writable and stay put.
   const sharedProject = useSharedProject(
-    kind === "task" ? task?.projectId || params.projectId : null,
+    kind === "task" ? (task ? task.projectId : params.projectId) : null,
   );
   const joined = sharedProject?.access === "member";
   // Only the assignee (or the owner, for an unassigned task) plans a shared task into a day.
-  const plansThisTask =
-    !sharedProject || (task?.assigneeUserId ?? sharedProject.owner.userId) === authState.user?.id;
+  const plansThisTask = task?.assigneeUserId ? task.assigneeUserId === authState.user?.id : !joined;
   const ownerList = task && resources.lists.data?.find((row) => row.id === task.listId);
   const ownerProject = task?.projectId
     ? resources.projects.data?.find((row) => row.id === task.projectId)
@@ -260,6 +268,25 @@ function TaskEditor({
     estimateMinutes: estimate.trim() ? Number(estimate) : null,
     tags,
   });
+  // The create schema fills omitted fields with null. Strip hidden timing after parsing.
+  const changes = ({
+    listId: _list,
+    projectId: _project,
+    lifecycle: _life,
+    idempotencyKey: _key,
+    scheduledAt,
+    dueAt,
+    timezone,
+    ...content
+  }: CreateTaskInput) => {
+    if (movedSeparately && scheduledAt === task?.scheduledAt && dueAt === task.dueAt)
+      return content;
+    return {
+      ...content,
+      ...(plansThisTask ? { scheduledAt } : {}),
+      ...(plansThisTask || dueAt !== task?.dueAt ? { dueAt, timezone } : {}),
+    };
+  };
   const handleError = (error: unknown) => {
     if (error instanceof ApiClientError && error.status === 409) setConflict(true);
     if (
@@ -296,13 +323,6 @@ function TaskEditor({
           if (!uncertain) frozen.current = values;
           return api.createTask(frozen.current ?? values);
         }
-        const {
-          listId: _list,
-          projectId: _project,
-          lifecycle: _lifecycle,
-          idempotencyKey: _key,
-          ...content
-        } = values;
         if (task.listId !== listId || (task.projectId ?? "") !== projectId) {
           const preview = await api.previewTaskMove(task.id, {
             destinationListId: listId,
@@ -312,7 +332,7 @@ function TaskEditor({
           setMove(preview);
           return null;
         }
-        return api.updateTask(task.id, { ...content, expectedRevision: task.revision });
+        return api.updateTask(task.id, { ...changes(values), expectedRevision: task.revision });
       },
       (result) => {
         if (result) finish();
@@ -333,18 +353,22 @@ function TaskEditor({
         });
         setPersisted(moved);
         setMove(null);
+        if (reviewingRelease) {
+          // The assignment change is committed. Keep content local until a separate Save.
+          initializeListId(moved.listId);
+          initializeProjectId(moved.projectId ?? "");
+          initializeScheduledAt(moved.scheduledAt);
+          setMovedSeparately(true);
+          return null;
+        }
         const parsed = createTaskInputSchema.parse({ ...taskFields(), lifecycle: "open" });
-        const {
-          lifecycle: _life,
-          idempotencyKey: _key,
-          listId: _list,
-          projectId: _project,
-          ...content
-        } = parsed;
-        return api.updateTask(moved.id, { ...content, expectedRevision: moved.revision });
+        return api.updateTask(moved.id, { ...changes(parsed), expectedRevision: moved.revision });
       },
-      finish,
+      (result) => {
+        if (result) finish();
+      },
       handleError,
+      (result) => ({ message: result ? "Saved" : "Task moved. Edits still in draft" }),
     );
   const completeTask = async (current: Task) => {
     const result = await completion.complete(current);
@@ -511,7 +535,11 @@ function TaskEditor({
               task={task}
               project={sharedProject}
               disabled={busy || readOnly}
-              onChange={setPersisted}
+              onChange={(assigned) => {
+                if (move) setMove(null);
+                setPersisted(assigned);
+                initializeScheduledAt(assigned.scheduledAt);
+              }}
               onError={handleError}
             />
           )}
@@ -555,6 +583,7 @@ function TaskEditor({
                       .filter((row) => !row.deletedAt && row.availability === "active")
                       .map((row) => ({ value: row.id, label: row.name }))}
                     onChange={(value) => {
+                      if (reviewingRelease) setMove(null);
                       setListId(value);
                       setProjectId("");
                     }}
@@ -576,7 +605,10 @@ function TaskEditor({
                         )
                         .map((row) => ({ value: row.id, label: row.name })),
                     ]}
-                    onChange={setProjectId}
+                    onChange={(value) => {
+                      if (reviewingRelease) setMove(null);
+                      setProjectId(value);
+                    }}
                   />
                 </>
               )}
@@ -651,12 +683,18 @@ function TaskEditor({
         {move && (
           <Section title="move preview">
             <Text style={{ color: t.ink, padding: 12 }}>
-              {move.detachedProjectId
-                ? "This move detaches the task from its current project."
-                : "Move this task to the chosen list and project?"}
+              {reviewingRelease
+                ? "Leaving this project removes the assignment and releases any time the assignee reserved. Save your other edits separately after the move."
+                : move.detachedProjectId
+                  ? "This move detaches the task from its current project."
+                  : "Move this task to the chosen list and project?"}
             </Text>
-            <Action label="Confirm move and save" disabled={action.pending} onPress={commitMove} />
-            <Action label="Cancel move" onPress={() => setMove(null)} />
+            <Action
+              label={reviewingRelease ? "Move task only" : "Confirm move and save"}
+              disabled={action.pending}
+              onPress={commitMove}
+            />
+            <Action label="Cancel move" disabled={action.pending} onPress={() => setMove(null)} />
           </Section>
         )}
       </FormBody>
@@ -664,6 +702,7 @@ function TaskEditor({
         <FormSave
           disabled={
             !edited ||
+            reviewingRelease ||
             busy ||
             conflict ||
             (uncertain && kind === "reminder") ||

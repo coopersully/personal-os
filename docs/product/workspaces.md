@@ -397,9 +397,17 @@ Agenda are one tap away, and the browser adds Week and Month. One API answer (`G
 blocks inside work hours, this week's deadlines and the day checks (room for meals, long stretches
 with no break, must-dos against free time). It works with no agent.
 
-- Only the person's own busy, uncancelled events can be next; someone else's calendars are listed
-  but never reduce free time. Dated tasks and reminders show beside events by default, behind one
-  saved toggle.
+- Next lists events from shown calendars. Only the person's own busy, uncancelled events can
+  be next. Dated tasks and reminders show beside events by default, behind one saved toggle.
+- Hiding a calendar keeps its events out of the list. Busy time on the person's primary or
+  writable calendars still protects the schedule, including hidden time and linked busy mirrors.
+  Count overlaps once. Keep hidden titles and calendar IDs out of the answer. Read-only calendars
+  belonging to others do not reduce free time. All-day time off blocks availability but does
+  not count toward meeting load or meal checks.
+- Only offer free blocks when `freeTime.coverage.complete` is true. Missing, disconnected or
+  stale sources and unresolved recurring events can leave the day uncertain. Explain the gap
+  without treating zero reported minutes as proof that the day is full. Older answers without
+  coverage leave availability unknown.
 - Widgets, the Mac menu bar and Siri read the redacted answer, so a private event is only "Busy".
   On the iPhone, "Hide titles on the Lock Screen" is a device-only setting, off by default.
 - Target, decided December 7, 2026: iPhone "calendar next" and "calendar now" widgets and two Lock

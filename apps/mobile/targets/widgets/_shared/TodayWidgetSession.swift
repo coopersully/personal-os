@@ -40,20 +40,23 @@ enum NohmiWidgetAPI {
     return TodaySession(identity: identity, generation: generation)
   }
 
-  static func write(_ path: String, body: [String: Any], rendered: String? = nil) async throws
-    -> TodaySession
-  {
+  static func write(
+    _ path: String, body: [String: Any], rendered: String? = nil,
+    decision: TodayScheduleDecision? = nil
+  ) async throws -> (session: TodaySession, data: Data) {
     guard let session = current else { throw Failure.signedOut }
     try session.requireCurrent(current, rendered: rendered)
-    if rendered != nil {
-      guard let glance = TodayWidgetSettings.cache?.read(identity: session.cacheKey),
+    if rendered != nil || decision != nil {
+      guard rendered != nil,
+        let glance = TodayWidgetSettings.cache?.read(identity: session.cacheKey),
         glance.isCurrent(at: Date())
       else { throw Failure.unavailable }
+      if let decision, !decision.isPending(in: glance) { throw Failure.unavailable }
     }
     switch MailWidgetSession.read(expecting: session.identity) {
     case .signedIn(let credentials):
-      _ = try await send("POST", path, body: body, owner: session, credentials: credentials)
-      return session
+      let data = try await send("POST", path, body: body, owner: session, credentials: credentials)
+      return (session, data)
     case .signedOut: throw Failure.signedOut
     case .locked: throw Failure.locked
     case .unavailable: throw Failure.unavailable
@@ -170,10 +173,10 @@ struct CompleteTodayItemIntent: AppIntent {
     let session: TodaySession
     switch kind {
     case "task":
-      session = try await NohmiWidgetAPI.write(
+      (session, _) = try await NohmiWidgetAPI.write(
         "/v1/tasks/\(id)/complete", body: [:], rendered: generation)
     case "reminder":
-      session = try await NohmiWidgetAPI.write(
+      (session, _) = try await NohmiWidgetAPI.write(
         "/v1/reminders/\(id)/complete", body: ["completed": true], rendered: generation)
     default: throw NativeError.message("Open nohmi to finish this one.")
     }
@@ -182,8 +185,7 @@ struct CompleteTodayItemIntent: AppIntent {
   }
 }
 
-/// Answers a yes/no schedule decision from the medium widget. Only rows the glance marks
-/// `yes_no` (agent-proposed schedule moves) offer it.
+/// Answers only the schedule proposal and revision that supplied the widget buttons.
 struct AnswerTodayDecisionIntent: AppIntent {
   static var title: LocalizedStringResource = "Answer a Today decision"
   static var isDiscoverable = false
@@ -192,22 +194,31 @@ struct AnswerTodayDecisionIntent: AppIntent {
   @Parameter(title: "Decision") var recordId: String
   @Parameter(title: "Yes") var accept: Bool
   @Parameter(title: "Session") var generation: String
+  @Parameter(title: "Revision") var expectedRevision: String?
   init() {}
-  init(generation: String, workspace: String, recordId: String, accept: Bool) {
-    self.workspace = workspace
+  init(generation: String, decision: TodayScheduleDecision, accept: Bool) {
+    self.workspace = decision.workspace
     self.generation = generation
-    self.recordId = recordId
+    self.recordId = decision.recordId
+    self.expectedRevision = decision.expectedRevision
     self.accept = accept
   }
   func perform() async throws -> some IntentResult {
-    guard workspace == "tasks" || workspace == "calendar" else {
-      throw NativeError.message("Open nohmi to answer this one.")
-    }
-    let id = try NohmiWidgetAPI.segment(recordId)
-    let session = try await NohmiWidgetAPI.write(
-      "/v1/decisions/schedule/\(workspace)/\(id)/answer",
-      body: ["choice": accept ? "accept" : "decline"], rendered: generation)
-    try TodayGlanceLoader.acted(on: recordId, session: session)
+    guard
+      let decision = TodayScheduleDecision(
+        workspace: workspace, recordId: recordId, expectedRevision: expectedRevision)
+    else { throw NativeError.message("Open nohmi to answer this one.") }
+    let confirmed = try await decision.answer(
+      accept: accept,
+      write: { body in
+        let (session, data) = try await NohmiWidgetAPI.write(
+          "/v1/decisions/schedule/\(decision.workspace)/\(decision.recordId)/answer",
+          body: body, rendered: generation, decision: decision)
+        try session.requireCurrent(NohmiWidgetAPI.current)
+        return data
+      },
+      reload: { WidgetCenter.shared.reloadAllTimelines() })
+    guard confirmed else { throw NativeError.message("Open nohmi to check this decision.") }
     return .result()
   }
 }

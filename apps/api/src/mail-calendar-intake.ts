@@ -140,6 +140,8 @@ export async function recordMailCalendarCommitmentIntakes(
     privacyKey: string;
     providerAccountAddressHint: string | null;
     message: MailMessageRow;
+    /** Refresh or invalidate existing evidence without opening an intake for old mail. */
+    reconcileOnly?: boolean;
     principal: IntakePrincipal;
     recordedAt: Date;
     requestId: string;
@@ -196,6 +198,7 @@ export async function recordMailCalendarCommitmentIntakes(
       remotePartId,
     });
     const existing = existingByPart.get(remotePartId);
+    if (input.reconcileOnly && !existing) continue;
     const sourceWasUnavailable = existing?.evidenceKind.startsWith("source_") === true;
     const sourceChanged =
       existing !== undefined &&

@@ -1,4 +1,5 @@
 import {
+  changeMailViewSchema,
   createManagedMailListSchema,
   idSchema,
   isoDateTimeSchema,
@@ -15,7 +16,7 @@ import { z } from "zod";
 import type { createManagedMailService } from "../mail-managed-service.js";
 import type { createMailService } from "../mail-service.js";
 import type { AppEnv, Principal } from "../types.js";
-import { parseBody, parseOptionalBody, requireHuman } from "./support.js";
+import { parseBody, parseOptionalBody, requireHuman, requireScope } from "./support.js";
 
 export function registerManagedMailRoutes(
   app: Hono<AppEnv>,
@@ -27,6 +28,16 @@ export function registerManagedMailRoutes(
   const principal = (c: Context<AppEnv>) => c.get("principal");
   const id = (c: Context<AppEnv>) => idSchema.parse(c.req.param("id"));
   app.get(`${path}/state`, async (c) => c.json(await service.state(principal(c).userId)));
+  app.get(`${path}/views`, requireScope("mail:read"), async (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json(await service.views(principal(c)));
+  });
+  app.patch(`${path}/views`, requireScope("mail:read"), requireScope("mail:write"), async (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json(
+      await service.updateViews(mutationContext(c), await parseBody(c, changeMailViewSchema)),
+    );
+  });
   app.get(`${path}/calibration`, requireHuman, async (c) =>
     c.json({ candidates: await service.calibration(principal(c).userId) }),
   );

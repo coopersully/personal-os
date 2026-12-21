@@ -36,6 +36,7 @@ import {
   looksLikeOccurrence,
 } from "./event-blocks";
 import { canRestoreFaithfully, eventRevision } from "./event-draft";
+import { isStandaloneResizeEvent } from "./grid-logic";
 import { calendarRange, type WeekStart } from "./logic";
 
 export function useCalendarScope() {
@@ -273,41 +274,95 @@ export function useEventOccurrence(event: CalendarEvent | undefined) {
  * Calendar's today answer: the next commitment, the rest of today, this week's deadlines and
  * free time, computed by the API from every shown calendar with repeating events expanded.
  */
+function useDisplaySelectionRevision() {
+  const calendars = useCalendars();
+  return {
+    selection:
+      calendars.data
+        ?.map(({ id, isSelected }) => `${id}:${isSelected}`)
+        .sort()
+        .join("|") ?? "unknown",
+    sources: calendars,
+  };
+}
+
 export function useCalendarToday(enabled = true) {
+  const { selection, sources } = useDisplaySelectionRevision();
   const { api, epoch, owner } = useCalendarScope();
-  return useQuery({
-    queryKey: ["calendar", owner, epoch, "today"],
+  const read = useQuery({
+    queryKey: ["calendar", owner, epoch, "today", selection],
     queryFn: () => api.getCalendarToday(),
-    enabled: !!owner && enabled,
+    enabled: !!owner && enabled && selection !== "unknown",
     // The next commitment moves as the day does.
     refetchInterval: 5 * 60_000,
   });
+  return {
+    ...read,
+    data: sources.isError ? undefined : read.data,
+    isPending: read.isPending && !sources.isError,
+    isError: read.isError || sources.isError,
+    refetch: async (...args: Parameters<typeof read.refetch>) => {
+      if (sources.isError) {
+        const restored = await sources.refetch();
+        if (restored.isError) return read;
+      }
+      return read.refetch(...args);
+    },
+  };
 }
 
-/** The current time, advanced every half minute while mounted. */
+/** Tick on wall-clock boundaries so Next rolls over at midnight, including after suspension. */
 export function useNow(intervalMs = 30_000) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), intervalMs);
-    return () => clearInterval(timer);
-  }, [intervalMs]);
+    const tick = () => setNow(new Date());
+    const nextTick = now.getTime() + intervalMs - (now.getTime() % intervalMs);
+    const timer = setTimeout(tick, Math.max(0, nextTick - Date.now()));
+    return () => clearTimeout(timer);
+  }, [intervalMs, now]);
+  useEffect(() => {
+    const listener = AppState.addEventListener("change", (state) => {
+      if (state === "active") setNow(new Date());
+    });
+    return () => listener.remove();
+  }, []);
   return now;
 }
 
 /** One bounded read of `days` local days; the server returns only shown calendars. */
 export function useCalendarEvents(from: LocalDate | null, days: number, enabled = true) {
+  const { selection, sources } = useDisplaySelectionRevision();
   const { api, epoch, owner, timeZone } = useCalendarScope();
   const range = from && timeZone ? calendarRange(from, days, timeZone) : null;
-  return useQuery({
-    queryKey: ["calendar", owner, epoch, "events", range?.from, range?.to],
+  const read = useQuery({
+    queryKey: ["calendar", owner, epoch, "events", range?.from, range?.to, selection],
     queryFn: () => {
       if (!range) throw new Error("Your account timezone is unavailable.");
       return api.listEvents(range);
     },
-    enabled: !!owner && !!range && enabled,
+    enabled: !!owner && !!range && enabled && selection !== "unknown",
     // Moving to another week or view keeps the last events on screen until the new ones arrive.
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, query) =>
+      query &&
+      query.queryKey[1] === owner &&
+      query.queryKey[2] === epoch &&
+      query.queryKey.at(-1) === selection
+        ? previous
+        : undefined,
   });
+  return {
+    ...read,
+    data: sources.isError ? undefined : read.data,
+    isPending: read.isPending && !sources.isError,
+    isError: read.isError || sources.isError,
+    refetch: async (...args: Parameters<typeof read.refetch>) => {
+      if (sources.isError) {
+        const restored = await sources.refetch();
+        if (restored.isError) return read;
+      }
+      return read.refetch(...args);
+    },
+  };
 }
 
 function timeZoneOf(user: { planningTimezone?: string | null } | null | undefined) {
@@ -506,12 +561,14 @@ export function useEventWrites() {
     settle: (value: T, captured: Scope) => string,
     {
       undo,
+      canUndo,
       retry,
       // Undo stays inside the session that made the change it reverses.
       captured = scope,
       action,
     }: {
       undo?: (value: T, captured: Scope) => Promise<unknown>;
+      canUndo?: (value: T) => boolean;
       /** Offered on the error toast after a plain refusal; never after a conflict, a missing
        * record or an unconfirmed result. */
       retry?: (captured: Scope) => Promise<unknown>;
@@ -539,17 +596,18 @@ export function useEventWrites() {
       let used = false;
       actionToast(copy.done).success({
         id,
-        ...(undo && {
-          duration: 10_000,
-          action: {
-            label: "Undo",
-            onClick: () => {
-              if (used) return;
-              used = true;
-              void whenIdle(() => undo(value, captured));
+        ...(undo &&
+          (!canUndo || canUndo(value)) && {
+            duration: 10_000,
+            action: {
+              label: "Undo",
+              onClick: () => {
+                if (used) return;
+                used = true;
+                void whenIdle(() => undo(value, captured));
+              },
             },
-          },
-        }),
+          }),
       });
       return { ok: true, value };
     } catch (error) {
@@ -672,6 +730,7 @@ export function useEventWrites() {
   };
   return {
     pending,
+    isBusy: () => busy.current,
     create: (input: CreateEventInput) => run(createCopy, (api) => api.createEvent(input), keep),
     /**
      * A second attempt after an unconfirmed create. The calendar is read first: if the event is
@@ -682,6 +741,16 @@ export function useEventWrites() {
       run(
         createCopy,
         async (api) => {
+          const calendars = await api.listCalendars().catch(() => {
+            throw new NothingSent(unreadable);
+          });
+          if (
+            !calendars.some(
+              (calendar) =>
+                calendar.id === input.calendarId && calendar.isSelected && calendar.isWritable,
+            )
+          )
+            throw new NothingSent(unreadable);
           const day = 86_400_000;
           const existing = await api
             .listEvents({
@@ -693,7 +762,23 @@ export function useEventWrites() {
             .catch(() => {
               throw new NothingSent(unreadable);
             });
-          return existing.find(isSame) ?? api.createEvent(input);
+          const candidates = existing.filter(
+            (event) =>
+              isSame(event) ||
+              (event.calendarId === input.calendarId &&
+                event.title.trim() === input.title.trim() &&
+                event.allDay === (input.allDay ?? false) &&
+                Date.parse(event.startsAt) === Date.parse(input.startsAt) &&
+                Date.parse(event.endsAt) === Date.parse(input.endsAt)),
+          );
+          if (candidates.length) {
+            if (candidates.length === 1 && isSame(candidates[0] as CalendarEvent))
+              return candidates[0] as CalendarEvent;
+            throw new NothingSent(
+              "Couldn’t identify the earlier event safely. Your draft is still here. Review the calendar before trying again.",
+            );
+          }
+          return api.createEvent(input);
         },
         keep,
       ),
@@ -863,25 +948,43 @@ export function useEventWrites() {
       times: Pick<CalendarEvent, "startsAt" | "endsAt">,
       onUndone?: (result: EventWriteResult<CalendarEvent>) => void,
     ) => {
+      const resizing = times.startsAt === event.startsAt && times.endsAt !== event.endsAt;
       const copy = (pending: string, done: string) => ({
         pending,
         done,
-        unconfirmed:
-          "Couldn’t confirm the event moved. Check your calendar before moving it again.",
+        unconfirmed: resizing
+          ? "Couldn’t confirm the duration changed. Check the event before resizing it again."
+          : "Couldn’t confirm the event moved. Check your calendar before moving it again.",
         landed: occurrenceNotice({ kind: "landed", error: null }),
-        partial:
-          "Only part of this move reached your calendars. Open the event to see what each calendar has.",
-        conflict: "This event changed elsewhere, so it wasn’t moved. The latest is shown now.",
+        partial: resizing
+          ? "Only part of this duration change reached your calendars. Open the event to review it."
+          : "Only part of this move reached your calendars. Open the event to see what each calendar has.",
+        conflict: resizing
+          ? "This event changed elsewhere, so its duration wasn’t changed."
+          : "This event changed elsewhere, so it wasn’t moved.",
       });
       return run(
-        copy("Moving event…", "Event moved"),
-        (api) => api.updateEvent(event.id, { ...times, ...eventRevision(event) }),
+        copy(
+          resizing ? "Changing duration…" : "Moving event…",
+          resizing ? "Duration changed" : "Event moved",
+        ),
+        (api) => {
+          if (resizing && !isStandaloneResizeEvent(event))
+            throw new NothingSent(
+              "Resize in the editor. Linked calendars and guests need explicit review.",
+            );
+          return api.updateEvent(event.id, { ...times, ...eventRevision(event) });
+        },
         keepAndReread,
         {
           action: "update",
+          ...(resizing && { canUndo: isStandaloneResizeEvent }),
           undo: async (moved, captured) => {
             const result = await run(
-              copy("Moving event back…", "Event moved back"),
+              copy(
+                resizing ? "Restoring duration…" : "Moving event back…",
+                resizing ? "Duration restored" : "Event moved back",
+              ),
               (api) =>
                 api.updateEvent(moved.id, {
                   startsAt: event.startsAt,

@@ -116,14 +116,15 @@ function checkTransition(draft: FinanceSetupDraft, kind: string) {
 }
 
 // The demo is paid on the 1st/15th. Use the fixture's local day and include only
-// those of its three bills due by that payday.
+// those of its three bills due by that payday, then keep the checking basis's
+// $500 protected minimum aside.
 function demoPayday(draft: FinanceSetupDraft) {
   const local = parseLocalDate(draft.asOf);
   const untilDate =
     local.day < 15
       ? localDateToIso(addLocalDays(local, 15 - local.day))
       : new Date(Date.UTC(local.year, local.month, 1)).toISOString().slice(0, 10);
-  let amountCents = 842534;
+  let amountCents = 842534 - 50_000;
   for (const [offset, cost] of [
     [3, 280000],
     [10, 12500],

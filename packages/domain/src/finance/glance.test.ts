@@ -537,3 +537,18 @@ describe("Finances glance tie-breaks and unnamed accounts", () => {
     ).toBe(id(7));
   });
 });
+
+it("never calls a positive balance below the protection floor okay or overdrawn", () => {
+  const verdict = estimate(-5000);
+  if (verdict.state !== "estimate") throw new Error("Expected estimate");
+  expect(verdictFor({ ...verdict, protectedFloorCents: 10_000 })).toMatchObject({
+    state: "heads_up",
+    reason: "You’re $50 below your protected minimum by Friday",
+  });
+  expect(
+    verdictFor({ ...verdict, amountCents: -15_000, protectedFloorCents: 10_000 }),
+  ).toMatchObject({
+    state: "heads_up",
+    reason: "You could go $50 below zero, $150 below your protected minimum",
+  });
+});

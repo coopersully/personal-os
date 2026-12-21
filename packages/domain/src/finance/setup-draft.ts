@@ -150,7 +150,7 @@ export type FinanceSetupAccountAssumption = z.infer<typeof financeSetupAccountAs
 export const financeSetupVerdictSchema = z.discriminatedUnion("state", [
   z.object({
     state: z.literal("estimate"),
-    /** Lowest projected spending balance through payday. May be negative. */
+    /** Lowest projected spending balance less any confirmed protected floor. May be negative. */
     amountCents: centsSchema,
     untilDate: isoDateSchema,
     balanceCents: centsSchema,
@@ -158,6 +158,7 @@ export const financeSetupVerdictSchema = z.discriminatedUnion("state", [
     billsBeforePaydayCount: z.number().int().nonnegative(),
     /** A setup-only preview includes pending bills that still need the owner’s review. */
     billReviewRequired: z.literal(true).optional(),
+    protectedFloorCents: centsSchema.nonnegative().optional(),
     pendingCents: centsSchema.optional(),
     reflectedCents: centsSchema.optional(),
     spendingAccounts: z

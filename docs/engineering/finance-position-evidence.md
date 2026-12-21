@@ -54,8 +54,8 @@ Persisted reviews must retain their original evidence identity; rereading the cu
 not reproduce historical bank or correction state.
 
 Account balance facts retain up to 100 individual account references. Spendable uses one aggregate
-tenant-snapshot reference whose revision hashes all four validated dependencies, including every
-underlying reference. This preserves the shared MoneyFact cap without discarding a dependency or
+tenant-snapshot reference whose revision hashes the funding dependencies, including bank reflection
+and any supplied floor comparison. This preserves the shared MoneyFact cap without discarding a dependency or
 truncating the requested account scope. The reference identifies this producer's tenant snapshot,
 not a financial permission or bearer capability.
 
@@ -71,6 +71,20 @@ Posted spend and pending exposure use the canonical recognition oracle. Detailed
 qualifications map to F0b's stable codes: unresolved allocation, unresolved reimbursement,
 incomplete evidence, and unsupported account type. Expected repayments do not reduce posted spend
 or pending exposure. A pending relationship credit is not a received reimbursement.
+
+Pending exposure describes activity in the period. Spendable and payday instead check current
+holds against the same account's balance statement, even for an earlier hold. A $100 debit leaves
+$500 before other reservations whether the bank reports $500 including it or $600 excluding it.
+A pending credit cannot increase available cash. A linked posting needs current inclusion evidence
+on that account before it replaces the reserve. Missing or stale evidence withholds the estimate.
+Pending cash evidence can support a qualified amount without settling an expected payment.
+
+Payday projections apply debits before credits each day and retain both the intraday low and the
+closing balance. With $500 opening cash, a $450 bill before $200 of pay leaves a $50 low and a
+$250 close. A $100 floor is breached by $50 even though the account stays positive. Category room
+uses the intraday margin. When the full spending pool has conflicting owner and bank floors, the
+stricter floor can inform a qualified estimate only. A partial selection cannot inherit owner-wide
+reserves.
 
 Observed transactions do not establish complete period history. Posted spend and pending exposure
 retain their observed cents but carry `incomplete_evidence` until explicit coverage spans every

@@ -251,4 +251,48 @@ describe("task recurrence rules", () => {
     );
     expect(nextTaskDeadline(null, "2027-03-08", "2027-03-15", rule())).toBeNull();
   });
+
+  it("finds upcoming dates of a repeat that started long ago or repeats rarely", () => {
+    expect(
+      dates(
+        calendarTaskOccurrences(
+          rule({ frequency: "daily", startsOn: "2015-01-01" }),
+          "2026-12-21",
+          2,
+        ),
+      ),
+    ).toEqual(["2026-12-21", "2026-12-22"]);
+    expect(
+      dates(
+        calendarTaskOccurrences(
+          rule({ frequency: "monthly", interval: 5, startsOn: "2016-01-31" }),
+          "2026-12-21",
+          2,
+        ),
+      ),
+    ).toEqual(["2027-04-30", "2027-09-30"]);
+    expect(
+      dates(
+        calendarTaskOccurrences(
+          rule({ frequency: "yearly", startsOn: "2004-02-29" }),
+          "2026-12-21",
+          2,
+        ),
+      ),
+    ).toEqual(["2027-02-28", "2028-02-29"]);
+    expect(dates(calendarTaskOccurrences(rule({ interval: 366 }), "2026-12-21", 3))).toEqual([
+      "2026-12-21",
+      "2033-12-26",
+      "2040-12-31",
+    ]);
+    expect(
+      dates(
+        calendarTaskOccurrences(
+          rule({ interval: 3, startsOn: "2020-01-06", weekdays: [1, 5] }),
+          "2026-12-21",
+          3,
+        ),
+      ),
+    ).toEqual(["2026-12-21", "2026-12-25", "2027-01-11"]);
+  });
 });

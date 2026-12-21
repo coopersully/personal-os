@@ -1,6 +1,7 @@
 import {
   type AccessScope,
   accessScopeSchema,
+  type CredentialPermissions,
   createAccessTokenInputSchema,
 } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
@@ -22,6 +23,7 @@ import {
   areaNotes,
   dateTime,
   memoryScopes,
+  permissionLines,
   permissionRecap,
   scopeDetails,
   scopeGroups,
@@ -239,6 +241,25 @@ export function AgentExecutionPolicy() {
   );
 }
 
+function CredentialAccess({ credential }: { credential: CredentialPermissions }) {
+  const { limitedAccess, scopes } = credential;
+  if (!limitedAccess) return <PermissionBlock scopes={scopes} />;
+  const original = permissionLines(limitedAccess.grantedScopes);
+  return (
+    <>
+      <DetailBlock
+        label="Available now"
+        lines={[
+          limitedAccess.available === "finance_upkeep_read"
+            ? "Read Finances upkeep steps only"
+            : "No access",
+        ]}
+      />
+      <DetailBlock label="Originally granted" lines={original.length ? original : ["None"]} />
+    </>
+  );
+}
+
 /** Access: the tokens and apps that can reach nohmi, and creating a new token. */
 export function AgentAccess() {
   const action = useSettingsAction();
@@ -278,8 +299,8 @@ export function AgentAccess() {
     <>
       <Section title="Access tokens">
         <SectionNote>
-          A token is a private key for an agent that runs on your own computer. Anyone holding it
-          can use the permissions listed with it.
+          A token is a private key for an agent that runs on your own computer. Keep it secret.
+          Account restrictions still apply.
         </SectionNote>
         {!tokens.data && (
           <State
@@ -298,11 +319,13 @@ export function AgentAccess() {
                 ? "Revoked"
                 : token.expiresAt
                   ? `Expires ${dateTime(token.expiresAt)}`
-                  : "Active, no expiry"
+                  : token.limitedAccess
+                    ? "No expiry"
+                    : "Active, no expiry"
             }
             attention={!!token.revokedAt}
           />
-          <PermissionBlock scopes={token.scopes} />
+          <CredentialAccess credential={token} />
           {!token.revokedAt && (
             <SettingsActionRow
               label={`Revoke ${token.name}`}
@@ -330,7 +353,7 @@ export function AgentAccess() {
       </Section>
       {clients.data?.map((client) => (
         <Section key={client.id} title={`App · ${client.name}`}>
-          <PermissionBlock scopes={client.scopes} />
+          <CredentialAccess credential={client} />
           <SettingsActionRow
             label={`Revoke ${client.name}`}
             icon="trash"

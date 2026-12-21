@@ -4300,12 +4300,16 @@ export function createFinanceService({
               Boolean(lastRow?.merchantId && row.merchantId === lastRow.merchantId)),
         )
         // A stable order: what the person confirmed first, then open bills before withdrawn
-        // ones, then the oldest. Otherwise row order could pick a withdrawn bill on one refresh
+        // ones, then the one already carrying this merchant name, then the oldest. Otherwise row order could pick a withdrawn bill on one refresh
         // and its open twin on the next, flipping both every time.
         .sort(
           (a, b) =>
             Number(a.source === "inferred") - Number(b.source === "inferred") ||
             Number(a.status === "cancelled") - Number(b.status === "cancelled") ||
+            // The twin already named for this merchant keeps it; renaming the other one onto it
+            // would collide with the inferred-series unique index.
+            Number(normalizedMerchant(a.merchant) !== merchant) -
+              Number(normalizedMerchant(b.merchant) !== merchant) ||
             a.createdAt.getTime() - b.createdAt.getTime() ||
             a.id.localeCompare(b.id),
         );

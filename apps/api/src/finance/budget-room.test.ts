@@ -1,14 +1,50 @@
-import { projectPaydayCycle } from "@personal-os/domain";
+import { inferFinancePersonFacts, projectPaydayCycle } from "@personal-os/domain";
 import {
   type BudgetRoomSources,
   budgetRoomCommunication,
   budgetRoomFunding,
   projectFinanceBudgetRoom,
 } from "./budget-room.js";
+import { financePersonFactMoneyFacts } from "./person-facts-service.js";
 import { buildFinancePosition } from "./position.js";
 import { buildFinanceSpendingDashboard } from "./spending-service.js";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+function protectionFact(source: "inferred" | "agent" | "person") {
+  const inference = inferFinancePersonFacts({
+    today: "2026-11-02",
+    incomeStreams: [],
+    obligations: [
+      {
+        currencyCode: "USD",
+        displayName: "Fixed bill",
+        kind: "bill",
+        status: "active",
+        cadence: "monthly",
+        expectedAmountCents: 1000,
+        nextExpectedDate: "2026-11-05",
+      },
+    ],
+    spendingBalances: [],
+  }).protection_policy;
+  if (!inference) throw new Error("Expected supported fixed-bill inference");
+  return financePersonFactMoneyFacts([
+    {
+      ...inference,
+      id: id(90),
+      userId: id(1),
+      source,
+      recordedBy: source === "inferred" ? "system" : source === "agent" ? "agent" : "user",
+      recordedById: source === "person" ? id(1) : "finance-estimator",
+      statedAt: null,
+      revision: 1,
+      createdAt: new Date("2026-11-02T16:00:00Z"),
+      updatedAt: new Date("2026-11-02T16:00:00Z"),
+    },
+  ]).protected;
+}
+
 const asOf = "2026-11-02T16:00:00.000Z";
 function fixture(sameDayBillCents?: number): BudgetRoomSources {
   const account = {
@@ -229,6 +265,30 @@ function required<T>(value: T | null | undefined): T {
   return value;
 }
 describe("Qualified category room", () => {
+  it.each(["inferred", "agent", "person"] as const)(
+    "requires owner confirmation for %s protection before publishing category room",
+    (source) => {
+      const input = fixture();
+      const protectedFact = protectionFact(source);
+      if (!protectedFact) throw new Error("Missing protection fact");
+      required(input.position).protected = protectedFact;
+      const room = projectFinanceBudgetRoom(input);
+      expect(protectedFact.cents).toBe(1000);
+      if (source === "person") {
+        expect(protectedFact.quality).toBe("verified");
+        expect(room.reasons).not.toContain("protection_unknown");
+        expect(room.categories[0]?.estimatedUsableCents).toBe(2000);
+      } else {
+        expect(protectedFact).toMatchObject({
+          quality: "qualified",
+          reasons: ["inferred_person_fact"],
+        });
+        expect(room.reasons).toContain("protection_unknown");
+        expect(room.categories[0]?.estimatedUsableCents).toBeNull();
+      }
+    },
+  );
+
   it("reserves confirmed obligations/floor before room without double subtracting or counting a future paycheck as cash", () => {
     const result = projectFinanceBudgetRoom(fixture());
     expect(result).toMatchObject({

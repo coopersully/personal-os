@@ -100,17 +100,50 @@ financial authority. Coverage changes participate in the position revision and i
 position-dependent decision.
 
 Commitment and protection completeness are not established by an empty recurring-obligation list,
-a stated reserve target, or a missing record. The persistence producer therefore returns
-`missing_commitments` and `missing_protection_policy` with null cents, and keeps spendable null.
-The calculation adapter can consume verified upstream reservation facts only when each has source
-references; overlapping commitment/protection references block spendable with `incomplete_evidence`
-instead of subtracting the same reservation twice. Stale, unavailable or qualified funding also
-keeps spendable unavailable. This evidence does not grant execution authority.
+a stated reserve target, or a missing record. They come only from `finance_person_facts` (one row
+per owner and fact, migration 0239). Each row records `source` (`person`, `agent` or `inferred`),
+`basis`, `evidence`, the recorder and `updatedAt`. `personFactInputs` reads it inside the position
+transaction: only a `person` value recorded by the matching authenticated owner is verified; `agent` and `inferred` values are qualified with
+`inferred_person_fact`. Each fact's single source reference is its row ID and revision, so a
+changed value changes the position revision. Without a row the producer returns
+`missing_commitments` or `missing_protection_policy` with null cents.
+
+Spendable is computed whenever spending cash, pending exposure, commitments and protection all
+have values, and carries every input's qualification: stale or guessed funding, pending
+transactions or an inferred person fact make it qualified, never verified. It is null only when an
+input has no value, or when overlapping commitment/protection references (or a reservation without
+a source) would subtract the same money twice (`incomplete_evidence`). Budget room and budget
+policy evaluation still require a verified spendable, so a qualified figure never authorizes a
+spending recommendation or a budget change. This evidence does not grant execution authority.
+
+### Inferred person facts
+
+`inferFinancePersonFacts` (domain, pure) computes the defaults that `FinancePersonFactsService.inferMissing`
+stores and refreshes before every upkeep preflight:
+
+- **Commitments**: every `active` recurring obligation (bill, subscription or savings transfer)
+  expected from the owner's planning day up to, not including, the next steady payday (an active,
+  non-irregular income stream's next date). Without a payday it looks through month end. It never
+  looks more than 45 days ahead. Weekly and biweekly items count every occurrence in the window.
+- **Protection floor**: the lower of one month of fixed outflows (active bills and subscriptions,
+  normalized from their cadence; irregular items are listed but not counted) and the
+  10th-percentile (nearest rank) end-of-day owned balance of the spending accounts over the last
+  90 days. Each account's last balance carries forward across days without a sync, and balance
+  history needs at least 14 days to count. With one signal it uses that one; with neither the
+  floor is unavailable. It is rounded down to whole dollars and never negative. The rule keeps a month of
+  fixed costs protected but never asks the person to hold more than they actually kept on hand nine
+  days in ten, so an estimate cannot turn every day into a shortfall.
+
+Inference never overwrites a `person` or `agent` value, and leaves an unchanged estimate's
+revision alone so repeated runs keep the same position revision.
 
 Maintenance treats `missing_commitments` and `missing_protection_policy` as owner-only facts, not
-broken evidence (`classifyFinancePositionGaps`). The producer's `readMissingPersonFacts` is the
-cheap preflight read of the same seam (`personFactInputs`) that feeds the position. When either is
-missing, maintenance raises or reuses one Finance question per fact, records the skip on the
+broken evidence (`classifyFinancePositionGaps`); `inferred_person_fact` is a qualification, never a
+gap. Preflight first calls `inferMissing`, then `readMissingPersonFacts`, the cheap read of the same
+table that feeds the position. When supported estimates exist, the run reads the
+position, evaluates budgets and completes, keeps one open "confirm or correct" Finance question per
+inferred fact, and records `inferredPersonFacts` (fact ids and question ids) on its preflight step
+and settled result. When a fact is still missing (including unsupported inference), maintenance raises or reuses one Finance question per fact, records the skip on the
 projection, verify and period-review steps, never calls budget evaluation or publishes a period
 review, and settles `completed_with_questions` with `recovery: "needs_person_facts"` and
 `missingFacts`. A fact unavailable for any other reason still settles the run blocked with
@@ -176,9 +209,9 @@ Each category's current approved allocation is compared with canonical recognize
 not a displayed bucket total or an older immutable comparison target. Known observed amounts remain
 visible when history is incomplete, clearly labeled as observed budget remainder rather than usable
 cash. Missing current scope, coverage, freshness, recognition, producer revisions, commitments,
-protected floor or payday evidence withholds usable room. In particular, the current persistence
-position producer's missing commitment/protection facts remain unknown; an empty list cannot make
-them verified zero. This source change does not supply those missing confirmations.
+protected floor or payday evidence withholds usable room. In particular, commitments and protection
+are verified only when the authenticated owner confirms them; agent and inferred estimates stay qualified,
+and an empty recurring list never makes them verified zero.
 
 When compatible upstream funding and reservation facts are actually verified, the calculation caps
 an **estimated** category amount by both the remaining category allocation and qualified cash after

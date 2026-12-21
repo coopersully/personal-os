@@ -263,11 +263,15 @@ export function buildFinancePosition(
   const reservationEvidenceMissing = [committed, protectedFact].some(
     (item) => item.cents !== null && item.sources.length === 0,
   );
-  // Unknown or stale funding cannot authorize an optimistic spending recommendation.
+  // Spendable is computed whenever every input has a value, and carries each input's
+  // qualification: stale funding, pending transactions or nohmi's estimate of a person fact make it
+  // qualified, never verified. Consumers that act on it (budget room, budget policy) require
+  // verified, so a qualified figure cannot authorize an optimistic spending recommendation; it
+  // also keeps a qualification from reading as missing evidence that blocks upkeep.
   const spendable = fact(
     !reservationOverlap &&
       !reservationEvidenceMissing &&
-      spendableDependencies.every((item) => item.cents !== null && item.quality === "verified")
+      spendableDependencies.every((item) => item.cents !== null)
       ? (spendingCash.cents as number) -
           (pendingExposure.cents as number) -
           (committed.cents as number) -

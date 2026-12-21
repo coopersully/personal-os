@@ -365,6 +365,13 @@
       "when": 1797722967414,
       "tag": "0241_account_entitlements",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1797861882558,
+      "tag": "0242_text_inbound_deliveries",
+      "breakpoints": true
     }
   ]
 }

@@ -8,6 +8,7 @@ import {
   auditEvents,
   type Database,
   textInboundClaims,
+  textInboundDeliveries,
   textingAgentQueue,
   textingAgentSettings,
   textingConnections,
@@ -920,7 +921,27 @@ export function createTextingService(options: Options) {
         ne(textingConnections.state, "disconnected"),
       ),
     });
-    if (!routed) return;
+    // Reserve the first route for this provider message before the provider lookup and
+    // keep it after rejection. A retry may only reach the owner, connection and consent
+    // epoch that received the first signed delivery, never a later holder of the number.
+    await options.db
+      .insert(textInboundDeliveries)
+      .values({
+        providerMessageSid: sid,
+        phoneFingerprint: fingerprint(from),
+        connectionId: routed?.id ?? null,
+        userId: routed?.userId ?? null,
+        consentEpoch: routed?.consentEpoch ?? null,
+      })
+      .onConflictDoNothing();
+    const reservation = await options.db.query.textInboundDeliveries.findFirst({
+      where: eq(textInboundDeliveries.providerMessageSid, sid),
+    });
+    if (!routed || !reservation || reservation.phoneFingerprint !== fingerprint(from)) return;
+    const reserved =
+      reservation.connectionId === routed.id &&
+      reservation.userId === routed.userId &&
+      reservation.consentEpoch === routed.consentEpoch;
     const occurredAt = await options.twilio.getMessageOccurredAt(sid);
     if (parameters.To && parameters.To !== options.senderPhoneNumber) return;
     const body = parameters.Body ?? "";
@@ -1017,6 +1038,7 @@ export function createTextingService(options: Options) {
       // transfer a message across owners, verification or opt-out boundaries.
       // STOP/START above must continue to follow provider ordering independently.
       if (
+        !reserved ||
         row.id !== routed.id ||
         row.userId !== routed.userId ||
         row.consentEpoch !== routed.consentEpoch ||

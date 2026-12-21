@@ -5,6 +5,8 @@ import {
   createDatabaseClient,
   type DatabaseClient,
   migrateDatabase,
+  textInboundDeliveries,
+  textMessages,
   textingVerificationChallenges,
   users,
 } from "@personal-os/database";
@@ -133,5 +135,72 @@ describe.sequential("texting verification and send guards", () => {
     expect(sent).toMatchObject({ direction: "outbound", replyToMessageIds: [target.id] });
     expect(sent.body).toContain("Hello back");
     expect(sendMessage).toHaveBeenCalledOnce();
+  });
+
+  async function verify(userId: string, phoneNumber: string) {
+    const texting = service();
+    const challenge = await texting.startVerification(userId, {
+      consentAccepted: true,
+      consentVersion: textingConsentVersion,
+      country: "US",
+      phoneNumber,
+    });
+    await texting.checkVerification(userId, challenge.id, "123456");
+  }
+  const inboundRows = (userId: string) =>
+    database.db.select().from(textMessages).where(eq(textMessages.userId, userId));
+
+  it("drops an identical retry after the number moves to another owner", async () => {
+    const phoneNumber = "+12125550777";
+    const sid = `SM${randomUUID()}`;
+    const first = await owner();
+    await verify(first, phoneNumber);
+    // The first signed delivery ties the provider clock to verification and is rejected.
+    await service().inbound({ From: phoneNumber, MessageSid: sid, Body: "Private note" });
+    expect(await inboundRows(first)).toEqual([]);
+    const [reservation] = await database.db
+      .select()
+      .from(textInboundDeliveries)
+      .where(eq(textInboundDeliveries.providerMessageSid, sid));
+    expect(reservation).toMatchObject({ userId: first, consentEpoch: expect.any(Number) });
+    expect(Object.keys(reservation ?? {})).not.toContain("body");
+
+    await service().disconnect(first);
+    const second = await owner();
+    await verify(second, phoneNumber);
+    // The provider reports a time after the new verification for the same message.
+    current = new Date(current.getTime() + 60_000);
+    await service().inbound({ From: phoneNumber, MessageSid: sid, Body: "Private note" });
+    expect(await inboundRows(second)).toEqual([]);
+    // A genuinely new message reaches the new owner.
+    await service().inbound({ From: phoneNumber, MessageSid: `SM${randomUUID()}`, Body: "Hi" });
+    expect((await inboundRows(second)).map((row) => row.body)).toEqual(["Hi"]);
+  });
+
+  it("accepts an identical retry once for the owner that first received it", async () => {
+    const phoneNumber = "+12125550666";
+    const sid = `SM${randomUUID()}`;
+    const userId = await owner();
+    await verify(userId, phoneNumber);
+    current = new Date(current.getTime() + 1000);
+    vi.mocked(twilio.getMessageOccurredAt).mockRejectedValueOnce(new Error("provider timeout"));
+    await expect(
+      service().inbound({ From: phoneNumber, MessageSid: sid, Body: "Retry me" }),
+    ).rejects.toThrow("provider timeout");
+    expect(await inboundRows(userId)).toEqual([]);
+    await service().inbound({ From: phoneNumber, MessageSid: sid, Body: "Retry me" });
+    await service().inbound({ From: phoneNumber, MessageSid: sid, Body: "Retry me" });
+    expect((await inboundRows(userId)).map((row) => row.body)).toEqual(["Retry me"]);
+  });
+
+  it("drops a retry whose first delivery reached no connected owner", async () => {
+    const phoneNumber = "+12125550555";
+    const sid = `SM${randomUUID()}`;
+    await service().inbound({ From: phoneNumber, MessageSid: sid, Body: "Before setup" });
+    const userId = await owner();
+    await verify(userId, phoneNumber);
+    current = new Date(current.getTime() + 60_000);
+    await service().inbound({ From: phoneNumber, MessageSid: sid, Body: "Before setup" });
+    expect(await inboundRows(userId)).toEqual([]);
   });
 });

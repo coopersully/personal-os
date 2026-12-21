@@ -5435,6 +5435,27 @@ export const textInboundClaims = pgTable(
   ],
 );
 
+/**
+ * The first signed delivery of a provider message fixes the only owner that may ever
+ * receive it. Stored before the provider lookup and kept after rejection, so a retry
+ * after the number moves to another owner or consent epoch is dropped. No content.
+ */
+export const textInboundDeliveries = pgTable(
+  "text_inbound_deliveries",
+  {
+    providerMessageSid: text("provider_message_sid").primaryKey(),
+    phoneFingerprint: text("phone_fingerprint").notNull(),
+    connectionId: uuid("connection_id").references(() => textingConnections.id, {
+      onDelete: "set null",
+    }),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    consentEpoch: integer("consent_epoch"),
+    reservedAt: timestamp("reserved_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  // Deleting the owner or connection nulls the route, which still rejects every retry.
+  (table) => [index("text_inbound_deliveries_user_idx").on(table.userId)],
+);
+
 /** Mutable completion state is separate from immutable signed inbound evidence. */
 export const financeSmsCompletions = pgTable(
   "finance_sms_completions",

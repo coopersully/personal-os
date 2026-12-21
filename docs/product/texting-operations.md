@@ -342,10 +342,12 @@ consent epoch; admission requires both claim and outbound binding to match the c
 An ordinary inbound message must have a provider timestamp strictly later than verification and
 the latest provider START. The connection, owner and consent epoch must still match after provider
 lookup. A tie or change drops the message without storing its content. STOP and START follow their
-own provider ordering. HELP creates no executable claim. **Open release blocker.** A rejected
-provider ID leaves no reservation. A retry after reassignment could disclose content to the new
-owner if provider time appears later than verification. Reserve the first route before lookup and
-verify the identical retry across reassignment before enabling this behavior.
+own provider ordering. HELP creates no executable claim. Before the provider lookup, the first signed delivery of each
+provider message ID reserves its route: phone fingerprint, connection, owner and consent epoch, or
+no owner when the number had none. The reservation stores no content and survives rejection. A
+retry is admitted only to that same route, so an identical retry after the number moves to another
+owner or consent epoch is dropped even when provider time appears later than the new
+verification. A retry after a transient lookup failure still reaches the original owner once.
 
 An outbound binding names one exact queued message and one numbered Finance question or approval,
 its work and action revisions, answer mode, expiry and stable child operation. It is created with

@@ -206,9 +206,11 @@ lunch request to Finance and an enrolled ambiguous “yes” to the agent. Remov
 also changed the answer on replay. Before the plan rebase, 81 focused domain, signed routing and
 SMS admission tests passed with both enrollment states, duplicate delivery and recovery covered.
 After rebase, 14 service and verification tests passed, including rejection at the exact
-verification time and acceptance one second later. Merge and release still require durable
-rejection and an identical retry during number reassignment. Wider recovery and in-app
-regressions, real I4 authority, provider reconciliation and handoff receipts remain open.
+verification time and acceptance one second later. **December 21.** Migration 0242 reserves each
+provider message's first route before lookup. Verification tests drop an identical retry after
+reassignment and after a first delivery with no owner, and admit one retry after a lookup failure.
+Wider recovery and in-app regressions, real I4 authority, provider reconciliation and handoff
+receipts remain open.
 
 - [ ] Persist one inbound classification per claim before legacy Finance, general routing or recovery. Bind exact answers to owner, consent epoch, outbound message and item revision. With enrollment on and off, try “Schedule lunch tomorrow” against a free-text Finance question and “yes” against two questions. Route a real request only with authority via I4. Ambiguity yields one clarification and no mutation.
 - [ ] Verify the coordinator’s in-app channel before phone setup, after SMS revocation and with a scheduled-only host. Keep workspace replies attributed to their specialist. A handoff must preserve context boundaries and produce one receipt even after redelivery.

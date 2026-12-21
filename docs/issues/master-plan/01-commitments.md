@@ -227,6 +227,16 @@ integration tests, five dependency tests and seven membership races passed toget
 
 At `2e4a2c748`, `node_modules/.bin/vitest run --maxWorkers=1 packages/client-features/src/tasks/capture.test.ts` passed all 15 cases through the Tasks module, including Los Angeles and Tokyo at the same instant. Duration matching uses one to four digits and a complete unit. The tests cover five minutes through 24 hours and preserve the title and later date hint after 10,000 digits. Focused TypeScript and Biome checks passed for the helper, tests and Tasks index. Client wiring, review controls, authorized list selection and separate work-day storage remain open.
 
+**Tasks and commitments · December 21 · Capture review.** A new Task's editor reads its title with
+the capture helper and lists what it found under **From your title**: a work day, a deadline (the
+end of that local day), a length, or an active List the person already has. Each row is a yes or
+no. **Use** fills the field and removes those words from the title. **Not this** dismisses that
+reading while the same words remain. Saving with rows still open keeps the title as typed. Repeat
+rules are not offered until repeating Tasks have storage. A typed List name never creates or reveals
+a List. Covered by `capture-review.test.ts` (two time zones, List authority, dismissal, title
+cleanup) and two editor tests. Desktop and keyboard capture, the Mac Quick Entry window and the
+underline treatment in the title remain open.
+
 **Tasks and commitments · December 21 · Work day stored.** Migration `0244_task_work_day` adds a
 nullable `reminders.task_work_day` date. `workDay` (YYYY-MM-DD) is on the Task, the create and
 update inputs, OpenAPI and the `create_task`/`update_task` MCP tools. Like reserved time it belongs

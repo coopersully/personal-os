@@ -1388,3 +1388,39 @@ it("saves a new work day without touching the deadline", async () => {
     ),
   );
 });
+it("reads a new title for a work day, a deadline and a List, one yes or no at a time", async () => {
+  render(<TaskEditorScreen />);
+  fireEvent.change(screen.getByLabelText("Title"), {
+    target: { value: "Prune roses tomorrow due Friday list:garden" },
+  });
+  expect(screen.getByText("From your title")).toBeVisible();
+  const work = screen.getByRole("button", { name: /^Use: Work on it/ });
+  const list = screen.getByRole("button", { name: "Use: In Garden" });
+  fireEvent.click(screen.getByRole("button", { name: /^Not this: Due/ }));
+  expect(screen.queryByRole("button", { name: /^Use: Due/ })).not.toBeInTheDocument();
+  fireEvent.click(work);
+  fireEvent.click(list);
+  expect(screen.getByLabelText("Title")).toHaveValue("Prune roses due Friday");
+  // The dismissed deadline stays dismissed even though its words remain.
+  expect(screen.queryByText("From your title")).not.toBeInTheDocument();
+  fireEvent.click(save());
+  await waitFor(() => expect(h.api.createTask).toHaveBeenCalledTimes(1));
+  const input = h.api.createTask.mock.calls[0]?.[0];
+  expect(input).toMatchObject({
+    title: "Prune roses due Friday",
+    listId: garden.id,
+    dueAt: null,
+  });
+  expect(input.workDay).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+});
+it("saves a title as typed when its suggestions are left open", async () => {
+  render(<TaskEditorScreen />);
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Call Sam Friday" } });
+  expect(screen.getByRole("button", { name: /^Use: Work on it/ })).toBeVisible();
+  fireEvent.click(save());
+  await waitFor(() =>
+    expect(h.api.createTask).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Call Sam Friday", workDay: null, dueAt: null }),
+    ),
+  );
+});

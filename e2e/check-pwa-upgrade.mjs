@@ -83,6 +83,9 @@ await put(
 await put(expoRoot, "_expo/static/js/web/route-today-3c4b5a.js", "export {};");
 await addExportPwa(expoRoot);
 
+// Simulate an accepted write whose acknowledgment never reaches the old tab.
+// Keep the server independent of the browser queue so a duplicate is observable.
+const sent = [];
 let serving = viteRoot;
 let hideRetiringWorker = false;
 const failOnce = new Set();
@@ -96,6 +99,17 @@ const mime = {
 };
 const server = createServer(async (request, response) => {
   const path = new URL(request.url, "http://localhost").pathname;
+  if (path === "/v1/fixture/sends/draft-1") {
+    response.setHeader("Cache-Control", "private, no-store");
+    if (request.method === "POST") {
+      sent.push(request.headers["idempotency-key"]);
+      response.writeHead(504).end();
+    } else {
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ confirmed: sent.includes("draft-1") }));
+    }
+    return;
+  }
   if (path.startsWith("/v1/")) {
     response.writeHead(200, {
       "Content-Type": "application/json",
@@ -289,7 +303,47 @@ try {
   await context.setOffline(false);
   await page.goto(`${origin}/mail`);
   assert.equal(await page.evaluate(shell), "expo");
+  // Roll the host back while the original Expo document is still running. Reconcile
+  // the uncertain write by identity from the new Vite tab before clearing shared state.
+  const status = await page.evaluate(async () => {
+    const id = localStorage.getItem("nohmi.mail-send.pending");
+    const response = await fetch(`/v1/fixture/sends/${id}`, {
+      method: "POST",
+      headers: { "Idempotency-Key": id },
+    });
+    return response.status;
+  });
+  assert.equal(status, 504);
+  serving = viteRoot;
+  const rollback = await context.newPage();
+  await rollback.goto(`${origin}/today`);
+  await eventually(
+    rollback,
+    () => navigator.serviceWorker.controller?.scriptURL.endsWith("/sw.js"),
+    "the restored Vite worker",
+  );
+  assert.equal(await rollback.evaluate(shell), "vite");
+  assert.equal(await page.evaluate(shell), "expo", "rollback kept the old tab alive");
+  assert.equal((await rollback.evaluate(storageState)).local, "draft-1");
+  await rollback.evaluate(async () => {
+    const id = localStorage.getItem("nohmi.mail-send.pending");
+    const receipt = await fetch(`/v1/fixture/sends/${id}`);
+    if (receipt.ok && (await receipt.json()).confirmed)
+      localStorage.removeItem("nohmi.mail-send.pending");
+  });
+  const recovered = await page.evaluate(storageState);
+  assert.equal(recovered.local, null, "the old tab sees the confirmed write settle");
+  assert.deepEqual(recovered.indexed, { complete: true }, "an unrelated edit survives rollback");
+  assert.deepEqual(sent, ["draft-1"], "no second submission after the unknown outcome");
+  assert(
+    !Object.values(recovered.cached)
+      .flat()
+      .some((path) => path.startsWith("/v1/")),
+  );
+  await page.reload();
+  assert.equal(await page.evaluate(shell), "vite", "old tab can reload into the rollback");
   await context.close();
+  serving = expoRoot;
 
   // 7. Interrupted Expo install: a failed precache file leaves a working, uncontrolled page;
   // the next load installs.
@@ -390,7 +444,7 @@ try {
   assert.deepEqual((await expoTab.evaluate(storageState)).registrations, [`${origin}/expo-sw.js`]);
   await shared.close();
   console.log(
-    "PWA upgrade rehearsal passed: stuck-shell control, interrupted handoff, offline, reconnect, storage kept, interrupted install, open Vite tab beside an Expo tab.",
+    "PWA upgrade rehearsal passed: stuck-shell control, interrupted handoff, offline, reconnect, storage kept, old-tab rollback with simulated queued write, interrupted install, open Vite tab beside an Expo tab.",
   );
 } finally {
   await browser?.close();

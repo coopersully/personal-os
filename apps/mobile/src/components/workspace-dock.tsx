@@ -131,7 +131,7 @@ export function Dock({
         { height: dockRowHeight + bottom + overlap },
       ]}
     >
-      <PageBarBackdrop color={theme.canvas} dark={theme.dark} />
+      <PageBarBackdrop color={theme.canvas} dark={theme.dark} overlap={overlap} />
       <Animated.View
         ref={row}
         {...pan.panHandlers}
@@ -179,7 +179,7 @@ export function Dock({
                 />
                 {badge && (
                   <View
-                    style={[styles.badge, { backgroundColor: workspaceColor(theme, owner) }]}
+                    style={[styles.badge, { backgroundColor: theme[owner] }]}
                     importantForAccessibility="no-hide-descendants"
                     accessibilityElementsHidden
                   >

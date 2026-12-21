@@ -217,6 +217,7 @@ function retryRead(key: string) {
 export function ReadState({
   query,
   children,
+  notifyErrors = true,
 }: {
   query: {
     feedbackKey?: string;
@@ -230,6 +231,8 @@ export function ReadState({
     fetchNextPage?: () => Promise<{ isError: boolean }>;
   };
   children: ReactNode;
+  /** A containing action may already own feedback for this exact read failure. */
+  notifyErrors?: boolean;
 }) {
   const t = useTheme();
   const instanceId = useId();
@@ -273,7 +276,13 @@ export function ReadState({
     };
   }, [toastId, retry]);
   useEffect(() => {
-    if (query.isError && query.error && !busy.current && readNotices.get(toastId) !== query.error) {
+    if (
+      notifyErrors &&
+      query.isError &&
+      query.error &&
+      !busy.current &&
+      readNotices.get(toastId) !== query.error
+    ) {
       readNotices.set(toastId, query.error);
       actionToast("Couldn’t load finance data").error({
         id: toastId,
@@ -283,7 +292,7 @@ export function ReadState({
       readNotices.delete(toastId);
       dismissToast(toastId);
     }
-  }, [query.isError, query.error, toastId]);
+  }, [query.isError, query.error, toastId, notifyErrors]);
   if (query.configurationMissing)
     return (
       <FinanceRow

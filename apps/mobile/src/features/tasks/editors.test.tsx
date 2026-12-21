@@ -22,6 +22,7 @@ const h = vi.hoisted(() => ({
   liveQueries: false,
   headerOptions: {} as { headerLeft?: () => ReactNode; headerRight?: () => ReactNode },
   timezone: "America/New_York" as string | undefined,
+  userId: "user-a",
   back: vi.fn(),
   replace: vi.fn(),
   canGoBack: vi.fn(() => true),
@@ -184,13 +185,19 @@ vi.mock("expo-router", () => ({
   },
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "00000000-0000-4000-8000-000000000099" }));
+const focusStore = vi.hoisted(() => new Map<string, string>());
+vi.mock("expo-secure-store", () => ({
+  getItemAsync: async (key: string) => focusStore.get(key) ?? null,
+  setItemAsync: async (key: string, value: string) => void focusStore.set(key, value),
+  deleteItemAsync: async (key: string) => void focusStore.delete(key),
+}));
 vi.mock("../../components/icons", () => ({
   Icon: ({ name }: { name: string }) => <span data-icon={name} />,
 }));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({
-    state: { status: "signedIn", user: { id: "user-a", planningTimezone: h.timezone } },
+    state: { status: "signedIn", user: { id: h.userId, planningTimezone: h.timezone } },
   }),
 }));
 vi.mock("sonner-native", () => ({
@@ -1320,4 +1327,33 @@ it("keeps the editor open on a completion conflict and shows the current lifecyc
   ).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Record actions" }));
   expect(screen.getByRole("button", { name: "Reopen" })).toBeDisabled();
+});
+it("starts focus from the task, offers its estimate first and stops without completing it", async () => {
+  h.userId = "00000000-0000-4000-8000-0000000000aa";
+  h.params = { kind: "task", id: garden.id };
+  h.record = { ...existingTask(), estimateMinutes: 30 };
+  try {
+    render(<TaskEditorScreen />);
+    expect(screen.queryByText("Focus")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Record actions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start focus" }));
+    const choices = ["30 min, your estimate", "25 min with 5 min breaks", "No timer", "Not now"];
+    for (const label of choices) expect(screen.getByRole("button", { name: label })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "30 min, your estimate" }));
+    expect(screen.getByText("Focusing")).toBeVisible();
+    expect(screen.getByText(/^(30:00|29:5\d)$/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    expect(screen.getByText("Paused")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(focusStore.size).toBe(0));
+    expect(screen.queryByText("Focusing")).not.toBeInTheDocument();
+    expect(h.success).toHaveBeenCalledWith("Focus ended", {
+      description: "The task is still open.",
+    });
+    expect(h.api.completeTask).not.toHaveBeenCalled();
+    expect(h.back).not.toHaveBeenCalled();
+  } finally {
+    h.userId = "user-a";
+  }
 });

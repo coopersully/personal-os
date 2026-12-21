@@ -13,6 +13,7 @@
 
 - [ ] **Finances** use one position and verdict across setup, glance, account screens, forecasts and MCP. Show which accounts, ownership shares, currency, obligations, evidence dates and pending exclusions contribute. Compare a negative amount, zero, missing inputs and mixed currencies on every client.
 - [ ] Surface reconciliation gap, evidence window and forecast hits, misses and unmeasured periods in web and mobile ledger checks. Distinguish a broken account from insufficient settled history. Keep legacy manual-account forecasts unmeasured without independent evidence.
+  - Progress (December 18): Finance ledger worker owns the web/Expo evidence presenter and guarded account reads. Focused regressions passed before the latest single-toast repair: 115 ledger tests and six payday-view tests, with failing examples on `c193d15b4`. [Evidence and remaining checks](../finance-balance-reconciliation.md#client-evidence-follow-through--december-18). Latest repair, integrated adapter, independent review and released-client acceptance remain open.
 - [ ] Show one repair on the affected account. Verify ledger replay with delayed posting, interest, missing historical direction, reconnect and a duplicate provider account. Observe the rate of false mismatches and withheld verdicts after rollout.
 - [ ] Resolve the [transfer backlog](../finance-transfer-backlog.md) by previewing matched legs, conserving amounts and currency and proving one-to-one pairing. Recover missing evidence from the provider. Keep ambiguous one-sided movements reviewable. Enforce current standing consent, revision checks and Undo.
 - [ ] Reconcile recurring bills, pay changes, split deposits and payer identity. Emit one stable receipt to F12 with revisions for confirmation and reversal. Test a reversed deposit and a backfill. Never infer a new employer or budget approval from a label.
@@ -105,6 +106,14 @@ Use forward repair after 0238.
 
 ## F5 · One application and a safe cutover
 
+**Clients and release · December 18 · [4fcf12195](https://github.com/coopersully/personal-os/commit/4fcf12195020ef3139e81ecfe81c90f1faf0f037).**
+[Release checks](../../engineering/expo-web-migration.md#release-wiring) passed for web identity
+(19 tests covering origins, stamps and filesystem entries), desktop packaging rules and metadata
+(13), and Vite draft revision recovery (2). Chromium exercised an old tab and a simulated write
+on fixture builds. Release integration still owns exported signup, deep link and **Check again**
+execution, signed Mac launch and artifact comparison, hands-on parity and rollback with a queued
+write on real candidate builds. Production web and signed Mac remain on Vite.
+
 - [ ] Record revision, channel, configuration digest, renderer, active shell and artifact digest separately. Check web and both signed Mac build overrides against the Expo parity gates. Open signup, an authenticated deep link and a recovered Mail draft on the actual candidate. Roll back with an old tab and a queued write.
 - [ ] Build new flows in Expo. Run the demo Mac hands-on pass before switching signed Mac releases and production web. Verify Settings, item reviews, File menu compose and unsaved edits on each applicable client. Retire Vite only after parity and rollback checks.
 - [ ] **Platform** reconcile the [route inventory](../../engineering/expo-route-inventory.md) with every legacy route, flag, connector action, tool and generated public asset. Assign gaps to a domain. Retain deep links, auth return, history and unsaved edits. Verify a new session, upgrade and sign-out.
@@ -121,16 +130,28 @@ upgrade and rollback on identified builds with real editors.
 
 ## F6 · Device and design acceptance
 
+**Clients and release · iPhone dock.** At `fcb66dec7`, all 55 backdrop, navigation and token
+tests passed. The dock follows Reduce Transparency on launch and live changes, keeps the
+scrolling area clear and stays opaque if the initial read fails. White badge text on the solid
+fills measures 5.32:1 for Mail and 5.12:1 for Finances in both themes. On a signed iPhone,
+check rendered contrast, VoiceOver, tapping and scrolling. Widget disclosure and expiry depend on I6.
+
 - [ ] Toggle Reduce Transparency during scrolling on iPhone. Replace blur with an opaque theme-matched dock. Verify contrast, VoiceOver focus, selected-tab announcements and tap alternatives. Exercise I6 cached disclosure and expiry on the signed widget.
 - [ ] Review the desktop mockups, reconcile or retire missing redesign references and compare released clients to the brand kit. Use native system type, Geist on web and DM Mono for times and counts.
 - [ ] Use the [verified app and phone](../../knowledge/operations.md#apple). Provision the missing App Intents ID, refresh device profiles, check shared groups and signed entitlements, then compare the next build number to TestFlight. Inventory the [seven registered phrases](../../../apps/mobile/native/app-shortcuts/NohmiShortcuts.swift). Resolve eleven planned phrases against the ten-slot budget before adding Tasks and Finances. Verify the agreed set on-device with Calendar actions, widgets and Live Activity. Record any deferred phrase and its alternative.
 - [ ] **Client leads** compare shared tokens, reusable primitives, layout stability, keyboard alternatives, focus, accessible authentication, contrast, reduced motion, touch targets and screen readers against [design standards](../../design/system.md). Test populated and stale views at phone and narrow desktop widths.
 - [ ] Certify signed Mac upgrades, title bar, shortcuts, login, deep links, floating chat drafts, pet settings and save-work confirmation. Withdraw the confirmation if the ready version changes or cannot be read. Leave the superseded Vite rail out of Expo. Test active-card defaults, away fallback, return, drag, assignee changes and acknowledgment using the [native evidence limits](sources/active-reminders-native-evidence.md).
+  - Clients and release · `07e7f4be2` binds restart to the confirmed version without queuing offline. All 33 renderer tests passed, including stale status, reconnect, Downloads and distinct failed checks after an install failure. Rust formatting passed. Native tests and a signed Mac upgrade remain open.
 - [ ] On a provisioned iPhone test lock and account switch, Siri speech and Shortcuts results, Live Activity, cold launches, real push delivery, keyboard overlap and widget completion. Prove cached snapshots cannot clear a newer edit. Check Mail attribution on light and dark appearances.
 - [ ] Close outstanding Tasks lock-screen, quick capture, Siri completion, week-plan widget and Mac menu bar paths. Use distinct App Intent identities for the task checklist and Today briefing. Reconcile the drafts’ different same-day “late” labels against the actual deadline before release. Verify Finance glance, category selection, widgets, Siri and refresh behavior. Add optional private habit summaries after D3. Respect the shared shortcut budget and locked-screen policy.
 - [ ] Verify mobile dock masking, drag and scrolling with VoiceOver and Reduce Transparency. Run native compatibility checks for dependency batches. Keep held runtime upgrades separate until supported by the target Expo SDK.
 
 ## F7 · Security and recovery
+
+**Clients and release · synthetic restore.** At `69f0dbde6`, the PostgreSQL restore test
+passed. Replaying erasure and revocations denied stale access. Mail recorded one simulated
+delivery across reconciliation and a reopen on a new database pool (services only, no app boot). Repeat with the real I6 journal and I7 staged
+downloads when available. Production-derived rehearsals remain SQL-only.
 
 - [ ] Keep the SQL-only rehearsal. Separately boot an isolated synthetic restore with external dispatch disabled. Replay erasure and grant revocations newer than the snapshot, including a revoked download. Reconcile a lost provider acknowledgement against a simulator. Require denied access and one effect before reopening.
 - [ ] Before moving traffic to nohmi.xyz, verify [domain and host readiness](../../knowledge/operations.md#domain-and-host-readiness). Check public delegation, zone activation, edge certificates, ingress, auth callbacks, cookies, links, webhooks and mail records. Replace the temporary parking redirect and www target during cutover. Test the intended hosts and rollback with existing origins still working.

@@ -151,8 +151,14 @@ A release build checks at startup before mounting interactive forms. Check timeo
 is eight seconds with a client-enforced 1 MiB manifest cap; download timeout is 120 seconds, with a 256 MiB download cap. The pinned local updater dependency documents this narrow streaming-limit patch in `apps/desktop/src-tauri/vendor/tauri-plugin-updater/README.nohmi.md`.
 **Open now** permanently cancels automatic installation authority for that launch.
 After opening, native state retains verified downloaded bytes; Settings can offer
-**Restart to update**. Confirmation tells the person to save work, and an active
-ritual blocks restart. Background checks on reopen are throttled to six hours;
+**Restart to update**. Confirmation names the version and asks the person to save
+work. The app reads the ready version again on confirmation. Under the session
+lock, the native installer checks that both the ready status and the staged
+update match that version before consuming the bytes. A missing, changed,
+unreadable or no longer ready version withdraws confirmation. Status reads and
+restart use local commands even when offline, so reconnecting cannot replay a
+restart. One toast reports the request and its outcome. An active ritual blocks
+restart. Background checks on reopen are throttled to six hours;
 manual checks bypass the throttle but share the same operation lock. Checks never
 send account credentials. Failed checks open the current app; no failed check is
 reported as up to date. A fresh launch may download again after process exit.

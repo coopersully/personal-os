@@ -399,6 +399,11 @@ jobs:
         with:
           name: web-release-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/web-release
+      - name: Verify downloaded release identity and simulate old-tab rollback
+        if: matrix.shard == 1
+        run: |
+          node scripts/check-web-release.mjs "$RUNNER_TEMP/web-release" --ci-candidate
+          if [ "$BROWSER_PROJECT" = desktop-chromium ]; then pnpm test:pwa-upgrade; fi
       # The release journeys run on the candidate behind the export host, which applies the
       # same delivery contract nginx was checked against.
       - id: export_tests
@@ -406,6 +411,7 @@ jobs:
         if: matrix.shard == 1
         env:
           PERSONAL_OS_E2E_RENDERER: expo-export
+          PERSONAL_OS_E2E_CI_CANDIDATE: "1"
           PERSONAL_OS_E2E_EXPORT_DIR: ${{ runner.temp }}/web-release
         run: pnpm exec playwright test e2e/release-host-journey.spec.ts e2e/public-documentation.spec.ts --project=${{ matrix.project }}
         timeout-minutes: 15

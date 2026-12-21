@@ -522,3 +522,22 @@ describe("waitlist and invitation phone OpenAPI surface", () => {
     expect(schemas.InvitationPhoneChallenge?.required).toEqual(["challenge"]);
   });
 });
+
+describe("weekly review source selection OpenAPI contract", () => {
+  it("declares a separate human-only Tasks path that fails closed on old servers", () => {
+    const full = taskOperation("/v1/today/weekly-review", "post");
+    expect(full.parameters).toBeUndefined();
+    expect(full.description).toContain("sources query parameter is rejected");
+    expect(full.responses?.[400]).toBeDefined();
+    const tasks = taskOperation("/v1/today/weekly-review/tasks", "post");
+    expect(tasks.parameters).toBeUndefined();
+    expect(tasks.description).toContain("Human-only");
+    expect(tasks.description).toContain("old servers return 404 without saving");
+    expect(tasks.description).toContain("existing saved week's response");
+    expect(tasks.responses?.[400]).toBeDefined();
+    expect(tasks.responses?.[403]).toBeDefined();
+    expect(
+      taskOperation("/v1/today/weekly-review", "get").parameters?.map(({ name }) => name),
+    ).toEqual(["periodStart"]);
+  });
+});

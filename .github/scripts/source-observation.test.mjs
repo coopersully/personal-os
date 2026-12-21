@@ -13,12 +13,15 @@ import {
 } from "./source-observation.mjs";
 import { createReceipt, selectedJobNames, sha256 } from "./source-receipt.mjs";
 
+import { verifyMetadata } from "./wait-source-ci.mjs";
+
 const head = "a".repeat(40),
   base = "b".repeat(40),
   merge = "c".repeat(40);
 const scope = { ...classifyChanges([]), full: false, prose_only: true, repo: true };
 const repository = "owner/repo";
 const pr = {
+  draft: false,
   state: "open",
   number: 42,
   head: { sha: head },
@@ -75,6 +78,9 @@ function fixture() {
     })),
     pr() {
       return structuredClone(this.live);
+    },
+    readyHistory() {
+      return this.data.readyAt ? [this.data.readyAt] : [];
     },
     runs() {
       return structuredClone(this.rows);
@@ -541,12 +547,14 @@ test("bounded archive parser rejects traversal, multiple entries, bombs and dupl
   );
 });
 
-test("workflow keeps read-only permissions, polling and one protected context", () => {
+test("metadata makes one bounded observation with read-only permissions", () => {
   const metadata = readFileSync(".github/workflows/pr-metadata.yml", "utf8");
   assert.match(metadata, /actions: read/);
   assert.doesNotMatch(metadata, /write|workflow_run|--collect/);
   assert.match(metadata, /wait-source-ci.mjs/);
-  assert.match(readFileSync(".github/scripts/wait-source-ci.mjs", "utf8"), /55 \* 60 \* 1000/);
+  assert.match(metadata, /timeout-minutes: 5$/m);
+  assert.match(metadata, /PR_EVENT_UPDATED_AT: \$\{\{ github.event.pull_request.updated_at \}\}/);
+  assert.doesNotMatch(metadata, /continue-on-error|^\s+if:/m);
 });
 
 test("provider retry is bounded and malformed private payload stays out of errors", () => {
@@ -755,4 +763,315 @@ test("the in-run gate validates the live body and rejects a moved or retargeted 
     return read.call(this);
   };
   assert.throws(() => observeMetadata(edited, expected), ObservationChanged);
+});
+
+const edit = {
+  GH_REPO: repository,
+  PR_NUMBER: "42",
+  PR_BASE_REF: "main",
+  PR_HEAD_SHA: head,
+  PR_BASE_SHA: base,
+  PR_EVENT_ACTION: "edited",
+  PR_DRAFT: "false",
+};
+const ready = {
+  ...edit,
+  PR_EVENT_ACTION: "ready_for_review",
+  PR_EVENT_UPDATED_AT: "2026-12-18T17:28:57Z",
+};
+
+function eventReceipt(action, updatedAt, overrides = {}) {
+  return createReceipt(
+    {
+      action,
+      pull_request: { ...pr, updated_at: updatedAt, ...overrides },
+      repository: { id: 1, full_name: repository },
+    },
+    env,
+    scope,
+    () => "contents",
+  );
+}
+
+function readyFixture() {
+  const client = fixture();
+  client.data = eventReceipt("ready_for_review", ready.PR_EVENT_UPDATED_AT);
+  return client;
+}
+
+for (const event of [edit, ready]) {
+  test(`${event.PR_EVENT_ACTION} releases pending source, then rechecks exact success on retry`, () => {
+    const client = readyFixture();
+    let reads = 0;
+    client.runs = () => {
+      reads++;
+      return structuredClone(client.rows);
+    };
+    client.rows[0].status = "queued";
+    client.rows[0].conclusion = null;
+    assert.throws(() => verifyMetadata(event, client), /rerun only.*metadata/);
+    assert.equal(reads, 2, "one observation with initial and final run reads");
+    assert.equal(client.downloads, 0);
+    Object.assign(client.rows[0], { status: "completed", conclusion: "success" });
+    client.live.updated_at = "2026-12-19T17:43:09Z";
+    client.live.body = "edited after ready";
+    verifyMetadata(event, client);
+    assert.deepEqual(client.validations, [pr.body, client.live.body]);
+    assert.equal(client.downloads, 1);
+    client.jobs[0].status = "in_progress";
+    assert.throws(() => verifyMetadata(event, client), /rerun only.*metadata/);
+  });
+
+  test(`${event.PR_EVENT_ACTION} rejects stale events and superseded successes`, () => {
+    for (const patch of [
+      { PR_HEAD_SHA: merge },
+      { PR_BASE_SHA: merge },
+      { PR_BASE_REF: "old" },
+      { PR_RETARGETED: "true" },
+    ])
+      assert.throws(() => verifyMetadata({ ...event, ...patch }, readyFixture()), /stale|changed/);
+    for (const conclusion of ["cancelled", "failure"]) {
+      const client = readyFixture();
+      client.rows.push({ ...client.rows[0], id: 8, conclusion });
+      assert.throws(() => verifyMetadata(event, client), /failed\/canceled/);
+    }
+    const client = readyFixture();
+    client.rows = [];
+    assert.throws(() => verifyMetadata(event, client), /rerun only.*metadata/);
+  });
+}
+
+test("ready rejects legacy same-head successes and an earlier ready receipt", () => {
+  const client = readyFixture();
+  client.rows[0].created_at = ready.PR_EVENT_UPDATED_AT;
+  client.jobs.at(-1).completed_at = "2026-12-18T17:43:09Z";
+  for (const action of ["opened", "reopened", "synchronize"]) {
+    client.data = eventReceipt(action, ready.PR_EVENT_UPDATED_AT);
+    assert.deepEqual(client.data, receipt);
+    assert.throws(() => verifyMetadata(ready, client), /rerun only.*metadata/);
+    // Ordinary edits reuse exact source and collectors continue to accept v1 receipts.
+    verifyMetadata(edit, client);
+    assert.equal(stableObservation(client).state, "success");
+  }
+  client.data = eventReceipt("ready_for_review", "2026-12-18T17:28:56Z");
+  assert.throws(() => verifyMetadata(ready, client), /rerun only.*metadata/);
+  client.data = readyFixture().data;
+  verifyMetadata(ready, client);
+  assert.equal(stableObservation(client).receipt.readyAt, ready.PR_EVENT_UPDATED_AT);
+  client.data.baseSha = merge;
+  assert.throws(() => verifyMetadata(ready, client), /receipt/);
+});
+
+test("ready requires valid immutable event and receipt timestamps", () => {
+  for (const value of [undefined, null, "", "not-a-date", "2026-02-30T17:28:57Z"]) {
+    assert.throws(() => eventReceipt("ready_for_review", value), /timestamp/);
+    assert.throws(
+      () => verifyMetadata({ ...ready, PR_EVENT_UPDATED_AT: value }, readyFixture()),
+      /timestamp/,
+    );
+    const client = readyFixture();
+    client.data.readyAt = value;
+    assert.throws(() => verifyMetadata(ready, client), /timestamp|receipt/);
+  }
+});
+
+test("synchronize belongs to source CI, and an older metadata check cannot cross a push", () => {
+  const client = readyFixture();
+  assert.throws(
+    () => verifyMetadata({ ...edit, PR_EVENT_ACTION: "synchronize" }, client),
+    /event identity/,
+  );
+  const pages = client.pages;
+  client.pages = (path) => {
+    if (path.endsWith("/jobs")) client.live.head.sha = merge;
+    return pages.call(client, path);
+  };
+  assert.throws(() => verifyMetadata(edit, client), /integration context changed/);
+});
+
+test("an immediate edit after ready cannot reuse a full draft even if it finished later", () => {
+  const client = fixture();
+  client.rows[0].created_at = ready.PR_EVENT_UPDATED_AT;
+  const full = classifyChanges([], { forceFull: true });
+  client.data = createReceipt(
+    {
+      action: "opened",
+      pull_request: { ...pr, draft: true, labels: [{ name: "ci:full" }] },
+      repository: { id: 1, full_name: repository },
+    },
+    env,
+    full,
+    () => "contents",
+  );
+  client.scope = () => full;
+  client.jobs = selectedJobNames(full).map((name, i) => ({
+    ...client.jobs[0],
+    id: i + 1,
+    name,
+    completed_at: "2026-12-18T17:43:09Z",
+  }));
+  const draftEdit = { ...edit, PR_DRAFT: "true", PR_FULL: "true" };
+  client.live.draft = true;
+  verifyMetadata(draftEdit, client);
+  assert.equal(stableObservation(client).receipt.draft, true);
+  client.live.draft = false;
+  assert.throws(() => verifyMetadata(draftEdit, client), /draft state changed/);
+  assert.throws(() => verifyMetadata(ready, client), /rerun only.*metadata/);
+  assert.throws(() => verifyMetadata(edit, client), /rerun only.*metadata/);
+  for (const action of ["ready_for_review", "synchronize"]) {
+    const replacement = fixture();
+    replacement.data = eventReceipt(action, ready.PR_EVENT_UPDATED_AT);
+    verifyMetadata(edit, replacement);
+  }
+});
+
+test("missing and contradictory draft states never grant metadata success", () => {
+  for (const value of [undefined, "", "TRUE", "0"])
+    assert.throws(() => verifyMetadata({ ...edit, PR_DRAFT: value }, fixture()), /draft state/);
+  assert.throws(
+    () => verifyMetadata({ ...ready, PR_DRAFT: "true" }, readyFixture()),
+    /draft state/,
+  );
+  for (const draft of [true, undefined, "false"])
+    assert.throws(
+      () => eventReceipt("ready_for_review", ready.PR_EVENT_UPDATED_AT, { draft }),
+      /identity/,
+    );
+  const client = readyFixture();
+  client.data.draft = true;
+  assert.throws(() => verifyMetadata(ready, client), /receipt/);
+
+  const changed = fixture();
+  const pages = changed.pages;
+  changed.pages = (path) => {
+    if (path.endsWith("/jobs")) changed.live.draft = true;
+    return pages.call(changed, path);
+  };
+  assert.throws(() => verifyMetadata(edit, changed), /draft state changed/);
+});
+
+const latestReady = "2026-12-18T17:31:00Z";
+
+test("an edit replacing a second ready check rejects earlier successes and their retries", () => {
+  const client = readyFixture();
+  client.readyHistory = () => [latestReady, "2026-12-18T17:30:00Z", ready.PR_EVENT_UPDATED_AT];
+  client.rows[0].created_at = ready.PR_EVENT_UPDATED_AT;
+  client.rows[0].run_attempt = client.data.runAttempt = 2;
+  for (const job of client.jobs) job.run_attempt = 2;
+  client.rows[0].run_started_at = "2026-12-18T17:35:00Z";
+  client.rows[0].updated_at = "2026-12-18T17:40:00Z";
+  assert.throws(() => verifyMetadata(edit, client), /rerun only.*metadata/);
+  // Even if a prior ready run first appeared late, its event identifies it.
+  client.rows[0].created_at = "2026-12-18T17:33:00Z";
+  assert.throws(() => verifyMetadata(edit, client), /rerun only.*metadata/);
+  client.data.readyAt = latestReady;
+  verifyMetadata(edit, client);
+  client.readyHistory = () => [latestReady, latestReady, latestReady];
+  assert.throws(() => verifyMetadata(edit, client), /rerun only.*metadata/);
+});
+
+test("a later push or reopen can clear an edit after ready, an earlier retry cannot", () => {
+  for (const action of ["synchronize", "reopened"]) {
+    const client = fixture();
+    client.data = eventReceipt(action, latestReady);
+    client.readyHistory = () => [latestReady];
+    client.rows[0].run_started_at = "2026-12-18T17:35:00Z";
+    for (const created of [ready.PR_EVENT_UPDATED_AT, latestReady]) {
+      client.rows[0].created_at = created;
+      assert.throws(() => verifyMetadata(edit, client), /rerun only.*metadata/);
+    }
+    client.rows[0].created_at = "2026-12-18T17:31:01Z";
+    verifyMetadata(edit, client);
+    client.readyHistory = () => [];
+    verifyMetadata(edit, client);
+  }
+  const missing = readyFixture();
+  missing.readyHistory = () => [];
+  assert.throws(() => verifyMetadata(edit, missing), /rerun only.*metadata/);
+});
+
+test("edit history reads are bounded to the live candidate and fail closed on incomplete responses", () => {
+  const provider = new SourceClient(repository, 42);
+  const client = readyFixture();
+  client.readyHistory = provider.readyHistory.bind(provider);
+  const first = ready.PR_EVENT_UPDATED_AT;
+  const transition = { __typename: "ReadyForReviewEvent", createdAt: first };
+  const converted = { __typename: "ConvertToDraftEvent", createdAt: "2026-12-18T17:30:00Z" };
+  const last = { ...transition, createdAt: latestReady };
+  const prNode = {
+    number: 42,
+    isDraft: false,
+    headRefOid: head,
+    baseRefOid: base,
+    baseRefName: "main",
+    timelineItems: {
+      pageInfo: { hasNextPage: false, hasPreviousPage: false },
+      nodes: [transition],
+    },
+  };
+  const repo = { databaseId: 1, nameWithOwner: repository, pullRequest: prNode };
+  let response = { data: { repository: repo } };
+  const calls = [];
+  provider.command = (command, args) => {
+    calls.push([command, ...args]);
+    return Buffer.from(JSON.stringify(response));
+  };
+  verifyMetadata(edit, client);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].slice(0, 3), ["gh", "api", "graphql"]);
+  assert.match(calls[0][4], /timelineItems\(last:3/);
+  for (const mismatch of [
+    { isDraft: true },
+    { number: 43 },
+    { headRefOid: base },
+    { baseRefOid: head },
+    { baseRefName: "other" },
+    { timelineItems: null },
+    { timelineItems: { nodes: [] } },
+  ]) {
+    repo.pullRequest = { ...prNode, ...mismatch };
+    assert.throws(() => verifyMetadata(edit, client), /Ready history/);
+  }
+  repo.pullRequest = prNode;
+  for (const nodes of [
+    [null],
+    [converted],
+    [transition, last],
+    [last, converted, transition],
+    [{ ...transition, createdAt: "bad" }],
+  ]) {
+    prNode.timelineItems.nodes = nodes;
+    assert.throws(() => verifyMetadata(edit, client), /Ready history|timestamp/);
+  }
+  prNode.timelineItems.nodes = [transition, converted, last];
+  assert.throws(() => verifyMetadata(edit, client), /rerun only.*metadata/);
+  client.data.readyAt = latestReady;
+  verifyMetadata(edit, client);
+  response = { ...response, errors: [{ message: "private provider data" }] };
+  assert.throws(() => verifyMetadata(edit, client), /Ready history does not bind/);
+  provider.command = () => {
+    throw new Error("private provider data");
+  };
+  assert.throws(() => verifyMetadata(edit, client), /Ready history unavailable/);
+  verifyMetadata({ ...ready, PR_EVENT_UPDATED_AT: latestReady }, client);
+  stableObservation(client);
+});
+
+test("metadata rechecks source and live Work map after reading ready history", () => {
+  const changed = readyFixture();
+  changed.readyHistory = () => {
+    changed.live.body = "replacement body";
+    return [ready.PR_EVENT_UPDATED_AT];
+  };
+  verifyMetadata(edit, changed);
+  assert.deepEqual(changed.validations, [pr.body, "replacement body"]);
+
+  const retry = readyFixture();
+  retry.readyHistory = () => {
+    retry.rows[0].run_attempt++;
+    retry.rows[0].status = "in_progress";
+    retry.rows[0].conclusion = null;
+    return [ready.PR_EVENT_UPDATED_AT];
+  };
+  assert.throws(() => verifyMetadata(edit, retry), /rerun only.*metadata/);
 });

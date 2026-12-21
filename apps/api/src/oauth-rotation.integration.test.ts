@@ -176,6 +176,40 @@ describe.sequential("canonical OAuth rotation persistence and two-session serial
     ).toHaveLength(1);
     await expect(f.rotate()).resolves.toHaveProperty("access_token");
   });
+  it("waits for a concurrent account downgrade and rejects rotation without a successor", async () => {
+    const f = await fixture();
+    const gate = await database.pool.connect();
+    const issuer = await isolated();
+    try {
+      await gate.query("BEGIN");
+      await gate.query("UPDATE users SET workspace_grants = '[]'::jsonb WHERE id=$1", [f.userId]);
+      const rotating = createOAuthService({
+        db: issuer.client.db,
+        now: () => current,
+        resource,
+      }).refresh({ clientId: f.clientId, refreshToken: f.response.refresh_token, resource });
+      const denied = expect(rotating).rejects.toMatchObject({ code: "forbidden" });
+      await waitForBlocked(issuer.pid);
+      await gate.query("COMMIT");
+      await denied;
+      expect(
+        await database.db.select().from(accessTokens).where(eq(accessTokens.userId, f.userId)),
+      ).toHaveLength(1);
+      expect(
+        (
+          await database.db
+            .select()
+            .from(oauthRefreshTokens)
+            .where(eq(oauthRefreshTokens.userId, f.userId))
+        )[0]?.replacedAt,
+      ).toBeNull();
+    } finally {
+      await gate.query("ROLLBACK");
+      gate.release();
+      await issuer.client.close();
+    }
+  });
+
   it("individual revoke wins before old-access SHARE: waiting rotation rejects and retires nothing", async () => {
     const f = await fixture();
     const lock = await database.pool.connect();

@@ -146,6 +146,13 @@ write on real candidate builds. Production web and signed Mac remain on Vite.
 - [ ] Compare exported pages, legal docs, signup and invitation verification, accessibility, offline shell, update cache, links, budgets and production build wiring. Confirm no private data in public caches. Reconcile pending writes visibly after reconnect.
 - [ ] Rehearse web rollback, mixed clients and native forward repair. Promote only through authorized channels. Observe errors, old tabs, identity callbacks and queued actions before retiring legacy Vite runtime, bridges and obsolete assets. Restore a clean checkout and rebuild all supported artifacts.
 
+**Clients and release · Vite handoff · December 18 · `1a0fd37b2`.**
+All 17 worker tests passed, including redacted failure handling. The [Chromium rehearsal](../../engineering/expo-web-migration.md#vite-worker-handoff-and-critical-precache-noh-160)
+covered HTTP 404 and legacy HTML responses, kept a newer edit during a save and opened Expo
+after both tabs closed. A second fixture run passed with the simulated rollback case.
+Release integration still owns
+upgrade and rollback on identified builds with real editors.
+
 ## F6 · Device and design acceptance
 
 **Clients and release · iPhone dock.** At `fcb66dec7`, all 55 backdrop, navigation and token

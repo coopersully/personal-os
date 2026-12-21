@@ -1,8 +1,9 @@
-import type {
-  MailRule,
-  ManagedMailDecision,
-  ScheduleProposal,
-  WorkspaceDecisionRef,
+import {
+  isPreparedManagedReply,
+  type MailRule,
+  type ManagedMailDecision,
+  type ScheduleProposal,
+  type WorkspaceDecisionRef,
 } from "@personal-os/domain";
 import type { FinanceDecision } from "./finance-decision.js";
 
@@ -37,7 +38,8 @@ export function composeWorkspaceDecisions(sources: WorkspaceDecisionSources): Wo
   const deferred = new Set((sources.deferred ?? []).map(workspaceDecisionKey));
   const rows: WorkspaceDecision[] = [
     ...(sources.managed ?? [])
-      .filter((managed) => managed.state === "open")
+      // A prepared reply belongs in Mail's explicit review, outside the answer queue.
+      .filter((managed) => managed.state === "open" && !isPreparedManagedReply(managed))
       .map((managed) => ({
         workspace: "mail" as const,
         id: managed.threadId,
@@ -59,7 +61,8 @@ export function composeWorkspaceDecisions(sources: WorkspaceDecisionSources): Wo
     ...[...(sources.calendar ?? []), ...(sources.tasks ?? [])].map((schedule) => ({
       workspace: schedule.workspace,
       id: schedule.id,
-      revision: "1",
+      // Pre-versioned reads only had day-based deferrals for the initial revision.
+      revision: schedule.decisionRevision ?? "1",
       schedule,
     })),
   ];

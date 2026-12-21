@@ -11,6 +11,7 @@ import { SwipeDecisionCard } from "./swipe-decision-card";
 export type ScheduleChoice = {
   id: string;
   recordId: string;
+  revision: string | undefined;
   domain: "calendar" | "tasks";
   title: string;
   summary: string;
@@ -34,11 +35,21 @@ export function ChatDecisionCard({
       if (!schedule) throw Error("Missing proposal");
       const result = await applyScheduleDecision(
         api,
-        { workspace: schedule.domain, id: schedule.recordId },
+        { workspace: schedule.domain, id: schedule.recordId, revision: schedule.revision },
         side,
       );
-      if (result !== "applied") throw Error("Couldn’t confirm this schedule decision.");
+      if (result !== "applied" && result !== "denied")
+        throw Error("Couldn’t confirm this schedule decision.");
+      return result;
     },
+    resultFeedback: (result) =>
+      result === "denied"
+        ? {
+            resolved: false,
+            message:
+              "Check your signed-in account and workspace permissions to answer this decision.",
+          }
+        : undefined,
     onSettled: onChanged,
   });
   const domain = item.domain;

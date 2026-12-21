@@ -1,9 +1,12 @@
-import { taskDetailQueryOptions } from "@personal-os/client-features/tasks";
+import {
+  sameTaskQueryScope,
+  type TaskQueryScope,
+  taskDetailQueryOptions,
+} from "@personal-os/client-features/tasks";
 import type { Reminder, Task, TaskWorkspaceItem } from "@personal-os/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { toast } from "sonner";
 import { useDesktopFilters } from "@/components/data-view-controls";
 import { ListChecksIcon } from "@/components/icons";
 import { MaterialEmpty } from "@/components/material-state";
@@ -23,9 +26,9 @@ import { hasGlass } from "@/features/desktop/glass";
 import { filteredPage, repeatedValues } from "@/lib/filtered-page";
 import { api } from "../../api";
 import { InlineError } from "../../components/async-state";
-import { MutationFeedback } from "../../components/mutation-feedback.js";
 import { formatMaterialDateTime } from "../../lib/date-format";
 import { invalidateMaterial } from "../../lib/material-queries";
+import { appClientSession } from "../../lib/query-client";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
 import { TaskContainersPage } from "./containers-page";
 import { rememberTaskFocusReturn } from "./focus-return";
@@ -33,11 +36,16 @@ import { TasksPage as LegacyTasksPage, listAllTaskLists, listAllTaskProjects } f
 import { useTaskPresentationParams } from "./presentation-preferences";
 import { useTaskCompletion } from "./task-completion";
 import { recordTaskMotion } from "./task-motion";
-import { useTaskQueryScope } from "./task-query";
+import { useDiscardReplacedTaskScope, useTaskQueryScope } from "./task-query";
 import { TaskStack, TaskStackItem } from "./task-stack";
 import {
   availableActions,
+  type BatchResult,
+  type BatchTarget,
+  batchSummary,
+  batchTarget,
   itemKey,
+  quarantineWorkspaceItems,
   runWorkspaceBatch,
   type WorkspaceAction,
   workspaceActionLabels,
@@ -79,7 +87,29 @@ export function TasksWorkspacePage(props: WorkspacePageProps) {
   return <WorkspaceContent {...props} />;
 }
 
-function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePageProps) {
+function WorkspaceContent(props: WorkspacePageProps) {
+  const { scope, currentScope } = useTaskQueryScope();
+  useDiscardReplacedTaskScope(scope);
+  const session = appClientSession(useQueryClient());
+  const generation = session?.generation();
+  if (!scope) return <WorkspaceSkeleton kind="tasks" />;
+  return (
+    <ScopedWorkspace
+      key={JSON.stringify([scope, generation])}
+      {...props}
+      scope={scope}
+      currentScope={() => (session?.generation() === generation ? currentScope() : null)}
+    />
+  );
+}
+
+function ScopedWorkspace({
+  onEdit,
+  onEditReminder,
+  timeZone,
+  scope,
+  currentScope,
+}: WorkspacePageProps & { scope: TaskQueryScope; currentScope: () => TaskQueryScope | null }) {
   const params = useTaskPresentationParams();
   const [routeParams] = useSearchParams();
   const navigate = useNavigate();
@@ -129,12 +159,20 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
   }, [global, list, lists.isSuccess, navigate, routeParams, project, projects.isSuccess]);
   const bubbles = useDesktopFilters();
   const queryIdentity = JSON.stringify([query, multi]);
+  // A mutation can outlive the view that started it. Only that view may show item details.
+  const visibleQuery = useRef<string | null>(queryIdentity);
+  useLayoutEffect(() => {
+    visibleQuery.current = queryIdentity;
+    return () => {
+      visibleQuery.current = null;
+    };
+  }, [queryIdentity]);
   // Container metadata enriches rows; it must not block independently readable scopes.
   // Only Inbox needs a list lookup to avoid accidentally requesting the global queue.
   const canReadItems = Boolean(global || query.listId || query.projectId);
   const itemsQuery = useInfiniteQuery({
     enabled: canReadItems,
-    queryKey: ["tasks", "workspace", query, ...(multi ? [multi] : [])],
+    queryKey: ["tasks", "workspace", scope, query, ...(multi ? [multi] : [])],
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) =>
       filteredPage<Awaited<ReturnType<typeof api.listTaskWorkspace>>>(
@@ -161,30 +199,61 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
   const [selecting, setSelecting] = useState(false);
   const selectedKeys = selection.query === queryIdentity ? selection.keys : [];
   const selectedItems = items.filter((item) => selectedKeys.includes(itemKey(item)));
-  const [confirmation, setConfirmation] = useState<TaskWorkspaceItem[] | null>(null);
+  const [confirmation, setConfirmation] = useState<BatchTarget[] | null>(null);
   const [preview, setPreview] = useState<TaskWorkspaceItem | null>(null);
-  const [result, setResult] = useState<Awaited<ReturnType<typeof runWorkspaceBatch>> | null>(null);
+  const [result, setResult] = useState<(BatchResult & { query: string }) | null>(null);
+  const current = () => sameTaskQueryScope(scope, currentScope());
   const batch = useFeedbackMutation({
-    feedback: { action: "update these tasks", safeToRetry: false, form: false },
+    feedback: {
+      action: "update these tasks",
+      pending: "Updating items…",
+      safeToRetry: false,
+      form: false,
+    },
     mutationFn: ({
-      items: selected,
+      items,
       action,
     }: {
-      items: TaskWorkspaceItem[];
+      items: BatchTarget[];
       action: WorkspaceAction;
-    }) => runWorkspaceBatch(selected, action),
-    onSuccess: async (outcome, { action }) => {
+      query: string;
+    }) =>
+      runWorkspaceBatch(items, action, api, {
+        current,
+        quarantine: (item, reason) => {
+          const { keys, matches } = quarantineWorkspaceItems(queryClient, scope, item, reason);
+          setPreview((old) => (old && matches(old) ? null : old));
+          setSelection((old) => ({
+            ...old,
+            keys: old.keys.filter((key) => !keys.has(key)),
+          }));
+        },
+      }),
+    onSuccess: async (outcome, { action, query }) => {
+      if (!current()) return;
       for (const key of outcome.succeeded) recordTaskMotion(queryClient, key, action);
-      setResult(outcome);
-      setSelection((old) => ({
-        ...old,
-        keys: old.keys.filter((key) => !outcome.succeeded.includes(key)),
-      }));
-      if (!outcome.failed.length)
-        toast.success(
-          `${outcome.succeeded.length === 1 ? "Item" : `${outcome.succeeded.length} items`} updated.`,
-        );
+      setSelection((old) =>
+        old.query === query
+          ? {
+              ...old,
+              keys: old.keys.filter((key) => !outcome.succeeded.includes(key)),
+            }
+          : old,
+      );
       await invalidateMaterial(queryClient);
+      if (current() && outcome.failed.length && visibleQuery.current === query)
+        setResult({ ...outcome, query });
+    },
+    resultFeedback: (outcome, { query }) => {
+      const { succeeded, failed, unavailable } = outcome;
+      // Only dismiss the pending toast when the original view can take over recovery.
+      if (!current() || (failed.length && visibleQuery.current === query)) return;
+      if (failed.length || unavailable.length)
+        return { resolved: false, message: `${batchSummary(outcome)}.` };
+      return {
+        resolved: true,
+        message: `${succeeded.length === 1 ? "Item" : `${succeeded.length} items`} updated.`,
+      };
     },
   });
   // One task's completion follows the shared contract from the container it is listed in;
@@ -216,11 +285,11 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
       return;
     }
     if (action === "trash") {
-      setConfirmation(selected);
+      setConfirmation(selected.map(batchTarget));
       return;
     }
     setResult(null);
-    batch.mutate({ items: selected, action });
+    batch.mutate({ items: selected.map(batchTarget), action, query: queryIdentity });
   };
   const select = (item: TaskWorkspaceItem) => {
     setSelecting(true);
@@ -237,11 +306,10 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
   const requestedItem = items.find(
     (item) => item.record.id === (item.kind === "task" ? requestedTaskId : requestedReminderId),
   );
-  const taskScope = useTaskQueryScope();
   const requestedTaskOptions = taskDetailQueryOptions({
     client: api,
-    currentScope: taskScope.currentScope,
-    scope: taskScope.scope,
+    currentScope,
+    scope,
     taskId: requestedTaskId,
   });
   const requestedTask = useQuery({
@@ -249,7 +317,7 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
     enabled: requestedTaskOptions.enabled && itemsQuery.isSuccess && !requestedItem,
   });
   const requestedReminder = useQuery({
-    queryKey: ["reminders", "inspect", requestedReminderId],
+    queryKey: ["reminders", "inspect", scope, requestedReminderId],
     queryFn: () => api.getReminder(requestedReminderId as string),
     enabled: Boolean(requestedReminderId && itemsQuery.isSuccess && !requestedItem),
   });
@@ -346,7 +414,6 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
   };
   return (
     <>
-      <MutationFeedback feedback={batch.feedback} />
       <div className="narrow-page flex min-w-0 flex-col gap-3">
         {!bubbles && (
           <WorkspaceFilterChips
@@ -426,15 +493,19 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
           </div>
         ) : null}
         <RecoveryRequest
-          open={Boolean(result?.failed.length)}
-          title={`${result?.succeeded.length ?? 0} updated, ${result?.failed.length ?? 0} not changed`}
-          description="Review the affected items before retrying. Successful changes will not be repeated."
+          open={result?.query === queryIdentity}
+          title={result ? batchSummary(result) : "Review changes"}
+          description={
+            result?.failed.some(({ kind }) => kind === "uncertain")
+              ? "Some changes may have gone through. Check the latest state before trying again. Unconfirmed items stay hidden until refreshed."
+              : "Review the affected items before retrying. Successful changes will not be repeated."
+          }
           actions={<Button onClick={() => setResult(null)}>Return to tasks</Button>}
         >
           <ul className="grid max-h-64 gap-2 overflow-y-auto text-sm">
             {result?.failed.map((failure) => (
               <li key={failure.key}>
-                {failure.title}: {failure.message}
+                {uniqueItems.get(failure.key)?.record.title ?? "Item"}: {failure.message}
               </li>
             ))}
           </ul>
@@ -506,11 +577,6 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
                 {!availableActions(selectedItems).length ? (
                   <span className="text-xs text-muted-foreground">
                     No shared actions for this selection.
-                  </span>
-                ) : null}
-                {batch.isPending ? (
-                  <span role="status" className="text-xs text-muted-foreground">
-                    Updating…
                   </span>
                 ) : null}
               </fieldset>
@@ -623,7 +689,7 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
                 setConfirmation(null);
                 if (selected) {
                   setResult(null);
-                  batch.mutate({ items: selected, action: "trash" });
+                  batch.mutate({ items: selected, action: "trash", query: queryIdentity });
                 }
               }}
             >

@@ -4,6 +4,7 @@ import {
   caldavTimezoneId,
   createICloudConnector,
   createICloudSmtpTransport,
+  imapTraversal,
   mailboxFingerprint,
   parseMailboxCursor,
 } from "./icloud.js";
@@ -128,6 +129,8 @@ describe("iCloud connector", () => {
     ).resolves.toBeUndefined();
 
     expect(sendMail).toHaveBeenCalledWith({
+      disableFileAccess: true,
+      disableUrlAccess: true,
       cc: [{ address: "copy@example.com" }],
       from: credentials.email,
       inReplyTo: "<prior@example.com>",
@@ -735,7 +738,6 @@ describe("iCloud connector", () => {
     const imap = {
       connect: vi.fn(async () => undefined),
       fetch: vi.fn(async function* () {
-        yield { flags: new Set<string>(), internalDate: new Date(0), uid: 1 };
         yield {
           flags: new Set(["\\Flagged"]),
           internalDate: "2026-07-15T13:00:00.000Z",
@@ -752,7 +754,7 @@ describe("iCloud connector", () => {
       }),
       get mailbox() {
         return {
-          exists: selectedPath === "INBOX" ? 3 : 0,
+          exists: selectedPath === "INBOX" ? 2 : 0,
           path: selectedPath,
           uidValidity: 777n,
         };
@@ -766,7 +768,7 @@ describe("iCloud connector", () => {
           flags: new Set<string>(),
           name: "Inbox",
           path: "INBOX",
-          status: { messages: 3, uidValidity: 777n, unseen: 2 },
+          status: { messages: 2, uidValidity: 777n, unseen: 2 },
         },
         {
           flags: new Set<string>(),
@@ -1052,7 +1054,7 @@ describe("iCloud connector", () => {
       const mail = await connector(davClient(), imap).value.syncMail(credentials, null);
 
       expect(fetch).toHaveBeenCalledWith(
-        "1:*",
+        "1:1",
         expect.objectContaining({
           size: true,
           source: { maxLength: MAX_MAIL_SOURCE_BYTES + 1 },
@@ -1930,6 +1932,136 @@ describe("iCloud incremental Mail sync", () => {
     return { imap, state };
   }
 
+  it("resumes the 26th IMAP invoice after interruption despite unchanged CONDSTORE", async () => {
+    let interrupted = true;
+    const base = changingImap();
+    base.state.uidNext = 27;
+    const imap = {
+      ...base.imap,
+      mailbox: { exists: 26, path: "INBOX", uidValidity: 100n },
+      fetch: vi.fn(async function* (range: string) {
+        const [first, last] = range.split(":");
+        if (first === "1" && interrupted) throw new Error("connection lost");
+        for (let uid = Number(first); uid <= (last === "*" ? 26 : Number(last)); uid++) {
+          yield {
+            source: Buffer.from(`Subject: ${uid === 1 ? "Older invoice" : "Hello"}\r\n\r\nBody`),
+            uid,
+            seq: uid,
+          };
+        }
+      }),
+    };
+    const sync = (token: string | null) =>
+      connector(davClient(), imap).value.syncMail(credentials, token);
+    const initial = await sync(null);
+    expect(initial.threads).toHaveLength(25);
+    expect(initial.continuation).toBeDefined();
+    expect(imapTraversal(initial.nextSyncToken)).toBe("partial");
+    await expect(sync(initial.nextSyncToken)).rejects.toBeDefined();
+    interrupted = false;
+    const resumed = await sync(initial.nextSyncToken);
+    expect(resumed.threads).toMatchObject([
+      { historical: true, remoteThreadId: "INBOX:100:1", subject: "Older invoice" },
+    ]);
+    expect(resumed.continuation).toBeUndefined();
+    expect(imapTraversal(resumed.nextSyncToken)).toBe("traversed");
+    expect((await sync(resumed.nextSyncToken)).threads).toHaveLength(0);
+  });
+
+  it("delivers 26 new messages during IMAP backfill and restarts after UIDVALIDITY changes", async () => {
+    const base = changingImap();
+    base.state.uidNext = 27;
+    const imap = {
+      ...base.imap,
+      mailbox: { exists: 26, path: "INBOX", uidValidity: 100n },
+      fetch: vi.fn(async function* (range: string) {
+        const [start, end] = range.split(":");
+        for (let uid = Number(start); uid <= Number(end); uid++)
+          yield { source: Buffer.from("Subject: Invoice\r\n\r\nBody"), uid };
+      }),
+    };
+    const sync = (token: string | null) =>
+      connector(davClient(), imap).value.syncMail(credentials, token);
+    const first = await sync(null);
+    imap.mailbox.exists = 52;
+    base.state.uidNext = 53;
+    const fresh = await sync(first.nextSyncToken);
+    const last = await sync(fresh.nextSyncToken);
+    const arrivals = [...fresh.threads, ...last.threads].filter((thread) => !thread.historical);
+    expect(arrivals.map((thread) => thread.remoteThreadId).sort()).toEqual(
+      Array.from({ length: 26 }, (_, i) => `INBOX:100:${27 + i}`).sort(),
+    );
+    expect(last.continuation).toBeDefined();
+    imap.mailbox.exists = 53;
+    base.state.uidNext = 54;
+    const older = await sync(last.nextSyncToken);
+    expect(older.threads).toMatchObject([{ historical: true, remoteThreadId: "INBOX:100:1" }]);
+    expect(older.continuation).toBeDefined();
+    const caughtUp = await sync(older.nextSyncToken);
+    expect(
+      caughtUp.threads.some(
+        (thread) => !thread.historical && thread.remoteThreadId === "INBOX:100:53",
+      ),
+    ).toBe(true);
+    expect(caughtUp.continuation).toBeUndefined();
+    imap.mailbox.uidValidity = 101n;
+    const reset = await sync(last.nextSyncToken);
+    expect(reset.threads).toHaveLength(25);
+    expect(reset.threads[0]?.remoteThreadId).toBe("INBOX:101:29");
+    expect(reset.continuation).toBeDefined();
+  });
+
+  it("preserves the v1 IMAP delivery boundary while backfilling the original window", async () => {
+    const base = changingImap();
+    base.state.uidNext = 28;
+    const imap = {
+      ...base.imap,
+      mailbox: { exists: 27, path: "INBOX", uidValidity: 100n },
+      fetch: vi.fn(async function* (range: string) {
+        const [start, end] = range.split(":");
+        for (let uid = Number(start); uid <= Number(end); uid++)
+          yield { source: Buffer.from("Subject: Invoice\r\n\r\nBody"), uid };
+      }),
+    };
+    const sync = (token: string | null) =>
+      connector(davClient(), imap).value.syncMail(credentials, token);
+    const token = JSON.stringify({ version: 1, mailboxes: { INBOX: "100:27:26:0:1" } });
+    expect(imapTraversal(token)).toBe("partial");
+    const first = await sync(token);
+    expect(
+      first.threads.filter((thread) => !thread.historical).map((thread) => thread.remoteThreadId),
+    ).toEqual(["INBOX:100:27"]);
+    expect(first.threads.filter((thread) => thread.historical)).toHaveLength(24);
+    const second = await sync(first.nextSyncToken);
+    const third = await sync(second.nextSyncToken);
+    const history = [...second.threads, ...third.threads];
+    expect(history).toHaveLength(26);
+    expect(history.every((thread) => thread.historical)).toBe(true);
+    expect(imapTraversal(third.nextSyncToken)).toBe("traversed");
+    imap.mailbox.uidValidity = 101n;
+    expect((await sync(token)).threads.every((thread) => thread.historical)).toBe(true);
+  });
+
+  it("treats the first arrival in an empty IMAP mailbox as live mail", async () => {
+    const { imap } = changingImap();
+    const { value } = connector(davClient(), imap);
+    imap.mailbox.exists = 0;
+    const empty = await value.syncMail(credentials, null);
+    imap.mailbox.exists = 1;
+    const arrival = await value.syncMail(credentials, empty.nextSyncToken);
+    expect(arrival.threads).toHaveLength(1);
+    expect(arrival.threads[0]?.historical).toBeUndefined();
+    expect(arrival.continuation).toBeUndefined();
+  });
+
+  it("does not checkpoint an incomplete IMAP page", async () => {
+    const { imap } = changingImap();
+    imap.mailbox.exists = 2;
+    await expect(
+      connector(davClient(), imap).value.syncMail(credentials, null),
+    ).rejects.toMatchObject({ code: "icloud_mailbox_page_incomplete", disposition: "retry" });
+  });
+
   it("skips mailboxes whose CONDSTORE fingerprint is unchanged and refetches when it moves", async () => {
     const { imap, state } = changingImap();
     const { value } = connector(davClient(), imap);
@@ -1948,7 +2080,7 @@ describe("iCloud incremental Mail sync", () => {
 
     state.modseq = 51n;
     const flagged = await value.syncMail(credentials, unchanged.nextSyncToken);
-    expect(flagged.threads).toHaveLength(1);
+    expect(flagged.threads).toMatchObject([{ historical: true, remoteThreadId: "INBOX:100:7" }]);
     expect(imap.fetch).toHaveBeenCalledTimes(2);
   });
 
@@ -1961,6 +2093,7 @@ describe("iCloud incremental Mail sync", () => {
   });
 
   it("ignores cursors it did not write", () => {
+    expect(imapTraversal(null)).toBe("unknown");
     expect(parseMailboxCursor(null)).toBeNull();
     expect(parseMailboxCursor("not json")).toBeNull();
     expect(parseMailboxCursor("null")).toBeNull();
@@ -1968,6 +2101,6 @@ describe("iCloud incremental Mail sync", () => {
     expect(parseMailboxCursor(JSON.stringify({ version: 1 }))).toBeNull();
     expect(
       parseMailboxCursor(JSON.stringify({ version: 1, mailboxes: { INBOX: "a", Bad: 3 } })),
-    ).toEqual({ INBOX: "a" });
+    ).toBeNull();
   });
 });

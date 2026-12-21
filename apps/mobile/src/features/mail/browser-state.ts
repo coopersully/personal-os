@@ -18,6 +18,10 @@ export type MailBrowserLocation = {
   canonical: boolean;
 };
 
+export function browserMailSearchScope(destination: MailDestination) {
+  return JSON.stringify([[...destination.accounts].sort(), destination.mailbox]);
+}
+
 export function readMailLocation(search: string): MailBrowserLocation | null {
   const params = new URLSearchParams(search);
   const parsed = parseMailDestination("/mail", params);
@@ -96,7 +100,7 @@ export function adjacentThread(
   return ids[Math.min(ids.length - 1, Math.max(0, at + step))];
 }
 
-export type MailKeyCommand = "next" | "previous" | "close";
+export type MailKeyCommand = "next" | "previous" | "close" | "replyLater";
 type KeyTarget = {
   tagName?: string;
   isContentEditable?: boolean;
@@ -104,6 +108,8 @@ type KeyTarget = {
 } | null;
 export type MailKeyEvent = {
   key: string;
+  repeat?: boolean;
+  isComposing?: boolean;
   metaKey: boolean;
   ctrlKey: boolean;
   altKey: boolean;
@@ -115,12 +121,18 @@ export type MailKeyEvent = {
  * Typing in a field, or any shortcut chord, is never taken.
  */
 export function mailKeyCommand(event: MailKeyEvent): MailKeyCommand | null {
-  if (event.metaKey || event.ctrlKey || event.altKey) return null;
+  if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return null;
   const target = event.target as KeyTarget;
   if (target?.isContentEditable) return null;
   if (target?.tagName && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return null;
   // A dialog (such as a reply composer) owns its keys; moving the reader would discard it.
   if (target?.closest?.('[role="dialog"], [aria-modal="true"]')) return null;
+  if (
+    event.key === "l" &&
+    !event.repeat &&
+    !target?.closest?.('[role="textbox"], [role="menu"], [role="combobox"]')
+  )
+    return "replyLater";
   if (event.key === "j") return "next";
   if (event.key === "k") return "previous";
   return event.key === "Escape" ? "close" : null;

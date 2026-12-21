@@ -21,7 +21,7 @@ import {
   users,
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { createFinanceBudgetBaselineQualificationService } from "./baseline-qualification-service.js";
 import { type BudgetCloseAccess, createFinanceBudgetCloseService } from "./budget-close-service.js";
 import {
@@ -57,15 +57,6 @@ describe.sequential("budget rollover and monthly work reads", () => {
       .start();
     database = createDatabaseClient(container.getConnectionUri());
     await migrateDatabase(database.db, resolve("packages/database/migrations"));
-    // Fixture only until the serialized migration lands.
-    await database.db.execute(sql`CREATE TABLE finance_budget_close_revisions (
-      user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      period_month text NOT NULL,
-      revision integer NOT NULL CHECK (revision > 0),
-      cutoff timestamptz NOT NULL,
-      snapshot jsonb NOT NULL,
-      PRIMARY KEY (user_id, period_month, revision)
-    )`);
   }, 120_000);
   afterAll(async () => {
     await database.close();

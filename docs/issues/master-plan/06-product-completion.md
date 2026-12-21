@@ -54,8 +54,9 @@ timezone and verified statement coverage for the period.
   All 21 domain and 13 PostgreSQL tests passed locally. The first database setup exceeded 120s.
   A temporary copy allowed 360s for setup. The committed timeout remains 120s.
   Rebase onto `6455c5361` preserved the tested code and tests at `77772b25e`.
-- **Still open.** The tests supply the revision table and access grants. Integrate the shared
-  migration in sequence after F8, connect F8 entitlements and I1 source and operation grants,
+- **Storage.** Migration 0242 adds `finance_budget_close_revisions` after the F8 entitlement
+  migration (0241). Nothing writes to it yet: no route or reader calls the close service.
+- **Still open.** The tests supply the access grants. Connect F8 entitlements and I1 source and operation grants,
   and verify the existing readers against stored history. Repeat the tests with real adapters,
   including authorization loss, concurrent reopen and lost-response replay. Client, export,
   upgrade and deployment acceptance remain open.

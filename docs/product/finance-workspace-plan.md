@@ -166,8 +166,8 @@ preserves earlier revisions and recalculates subsequent carry with each month’
 Current access governs every read and retry. A change in planning accounts or timezone can
 block carry while the original authorized history remains readable.
 
-This change has not been deployed. The service uses a revision table and access grants
-supplied by tests. Before enabling writes, integrate the shared migration after F8, verify
+Writes are not enabled. Migration 0242 creates the revision table, but no route calls the
+service and its access grants are still supplied by tests. Before enabling writes, verify
 live entitlements and source permissions, and connect the existing rollover readers to
 the same recorded revisions. A missing approved month resets the chain. Incomplete coverage
 or ambiguous bill matches keep affected carry provisional even without observed purchases.

@@ -612,9 +612,10 @@ describe("FloatingMailComposer", () => {
         expect(create).not.toHaveBeenCalled();
         expect(send).not.toHaveBeenCalled();
         if (result === "conflict") {
-          expect(
-            await screen.findByText(/This item changed or is no longer available/),
-          ).toBeVisible();
+          // Sonner mounts the toast before it becomes visible; wait for the visible state.
+          await waitFor(() =>
+            expect(screen.getByText(/This item changed or is no longer available/)).toBeVisible(),
+          );
           expect(screen.queryByRole("button", { name: "Send message" })).toBeNull();
           expect(send).not.toHaveBeenCalled();
         } else {

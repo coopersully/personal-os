@@ -228,37 +228,33 @@ export function createFinanceHostInstructionService({
         .parse(raw);
       return db.transaction(async (tx) => {
         await authority(tx, principal, scheduleId);
-        const [cursor] = input.before
-          ? await tx
-              .select()
-              .from(financeHostInstructionReceipts)
-              .where(
-                and(
-                  eq(financeHostInstructionReceipts.userId, principal.userId),
-                  eq(financeHostInstructionReceipts.scheduleId, scheduleId),
-                  eq(financeHostInstructionReceipts.id, input.before),
-                ),
-              )
-          : [];
-        if (input.before && !cursor)
-          throw new AppError("invalid_request", "The instruction history cursor was not found.");
+        const receipts = financeHostInstructionReceipts;
+        const scope = and(
+          eq(receipts.userId, principal.userId),
+          eq(receipts.scheduleId, scheduleId),
+        );
+        const cursor = input.before ? and(scope, eq(receipts.id, input.before)) : undefined;
+        // Keep both sides of the comparison in PostgreSQL. A Date loses served_at microseconds.
         const rows = await tx
           .select()
-          .from(financeHostInstructionReceipts)
+          .from(receipts)
           .where(
             and(
-              eq(financeHostInstructionReceipts.userId, principal.userId),
-              eq(financeHostInstructionReceipts.scheduleId, scheduleId),
+              scope,
               cursor
-                ? sql`(${financeHostInstructionReceipts.servedAt}, ${financeHostInstructionReceipts.id}) < (${cursor.servedAt}, ${cursor.id}::uuid)`
+                ? sql`(${receipts.servedAt}, ${receipts.id}) < (
+                    SELECT ${receipts.servedAt}, ${receipts.id} FROM ${receipts} WHERE ${cursor}
+                  )`
                 : undefined,
             ),
           )
-          .orderBy(
-            desc(financeHostInstructionReceipts.servedAt),
-            desc(financeHostInstructionReceipts.id),
-          )
+          .orderBy(desc(receipts.servedAt), desc(receipts.id))
           .limit(input.limit + 1);
+        if (cursor && !rows.length) {
+          const [found] = await tx.select({ id: receipts.id }).from(receipts).where(cursor);
+          if (!found)
+            throw new AppError("invalid_request", "The instruction history cursor was not found.");
+        }
         return {
           receipts: rows.slice(0, input.limit).map(value),
           nextCursor: rows.length > input.limit ? (rows[input.limit - 1]?.id ?? null) : null,

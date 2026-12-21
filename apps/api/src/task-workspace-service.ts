@@ -27,10 +27,16 @@ import {
 import { z } from "zod";
 import { AppError } from "./errors.js";
 import { serializeReminder, serializeTask } from "./serialization.js";
-import { memberProjectIds, sharedProjectOwner } from "./task-sharing-access.js";
+import {
+  memberProjectIds,
+  sharedProjectOwner,
+  visibleTaskSchedule,
+} from "./task-sharing-access.js";
 
+// Earlier signed cursors ranked rows using reservations hidden from this viewer.
+const cursorVersion = 3;
 const cursorSchema = z.object({
-  version: z.literal(2),
+  version: z.literal(cursorVersion),
   fingerprint: z.string().length(64),
   asOf: z.iso.datetime(),
   group: z.string(),
@@ -99,7 +105,7 @@ export function createTaskWorkspaceService({
               "The task workspace pagination cursor does not match this query.",
             );
           const day = localDayRange(new Date(asOf), user.timezone);
-          const scheduled = sql<Date | null>`CASE WHEN ${reminders.kind} = 'task' THEN ${reminders.scheduledAt} END`;
+          const scheduled = visibleTaskSchedule(userId);
           const lifecycle = sql<string>`CASE WHEN ${reminders.kind} = 'task' THEN ${reminders.taskLifecycle} WHEN ${reminders.completedAt} IS NULL THEN 'open' ELSE 'completed' END`;
           const unavailable = sql<boolean>`(${reminders.kind} = 'task' AND (
           ${taskLists.id} IS NULL OR ${taskLists.availability} <> 'active' OR ${taskLists.deletedAt} IS NOT NULL
@@ -309,7 +315,7 @@ export function createTaskWorkspaceService({
           return {
             items: page.map((row) => ({
               ...(row.record.kind === "task"
-                ? { kind: "task" as const, record: serializeTask(row.record) }
+                ? { kind: "task" as const, record: serializeTask(row.record, userId) }
                 : { kind: "reminder" as const, record: serializeReminder(row.record) }),
               deletedAt: row.record.deletedAt?.toISOString() ?? null,
               readOnly: row.readOnly,
@@ -319,7 +325,7 @@ export function createTaskWorkspaceService({
             nextCursor:
               rows.length > query.limit && last
                 ? encodeCursor({
-                    version: 2,
+                    version: cursorVersion,
                     fingerprint,
                     asOf,
                     group: last.group,

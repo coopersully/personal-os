@@ -1,6 +1,9 @@
+import { randomUUID } from "node:crypto";
+import type { CreateMailDraftInput, MailDraft } from "@personal-os/domain";
 import { expect, type Page, test } from "@playwright/test";
 import { qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
 import { immutableCacheControl } from "./export-host.js";
+import { exportUsesNativeShell } from "./release-shell.mjs";
 import { renderer } from "./renderer.js";
 
 // Runs under every renderer: PERSONAL_OS_E2E_RENDERER=vite (default) or expo-export.
@@ -12,9 +15,17 @@ const directLink = "/settings?page=security";
 // (NOH-158), whose sign-out asks with the browser's own confirmation.
 const expoSettings = renderer !== "vite";
 const signOutLabel = expoSettings ? "Sign out" : "Log out";
-// The Expo-native browser shell is opt-in until its auth screens and Mail header match the web
-// shell (EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1 at export time).
-const nativeShell = renderer !== "vite" && process.env.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL === "1";
+// A downloaded release was built in another job. Its shell need not match this runner's env.
+async function usesNativeShell(page: Page): Promise<boolean> {
+  if (renderer === "vite") return false;
+  const localNative = process.env.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL === "1";
+  if (renderer === "expo") return localNative;
+  const response = await page.request.get("/release.json");
+  return exportUsesNativeShell(response.status(), await response.text(), {
+    ciCandidate: process.env.PERSONAL_OS_E2E_CI_CANDIDATE === "1",
+    localNative,
+  });
+}
 
 async function signedIn(page: Page): Promise<boolean> {
   return (await page.request.get("/v1/me")).ok();
@@ -43,9 +54,20 @@ async function signIn(page: Page) {
   await page.getByRole("button", { name: /^(Log in|Sign in)$/ }).click();
 }
 
+test("opens signup on the candidate without submitting an invitation", async ({ page }) => {
+  await page.goto("/signup");
+  await expect(page.getByRole("button", { name: "Create account", exact: true })).toBeVisible({
+    timeout: 60_000,
+  });
+});
+
 test("signs in, opens Today, reloads a direct link and signs out", async ({ page }) => {
   test.setTimeout(120_000);
+  const nativeShell = await usesNativeShell(page);
   await page.goto("/login");
+  await expect(
+    page.getByRole("button", { name: nativeShell ? "Sign in" : "Log in", exact: true }),
+  ).toBeVisible({ timeout: 60_000 });
   await signIn(page);
   await expectToday(page);
   expect(await signedIn(page)).toBe(true);
@@ -104,6 +126,93 @@ test("returns to the requested page after signing in", async ({ page }) => {
   await expect(page).toHaveURL(/\/settings\?page=desktop$/);
   await page.reload();
   await expect(page).toHaveURL(/\/settings\?page=desktop$/);
+});
+
+test.describe("exported Mail recovery", () => {
+  // Browser routing must see and block every send, even after a navigation.
+  test.use({ serviceWorkers: "block" });
+
+  test("Check again retires only the unsettled draft revision without resending", async ({
+    page,
+  }) => {
+    test.skip(renderer !== "expo-export", "The Expo composer owns this recovery record.");
+    test.setTimeout(120_000);
+    let sends = 0;
+    await page.context().route(
+      (url) => url.pathname === "/v1/mail/send",
+      async (route) => {
+        sends++;
+        await route.abort();
+      },
+    );
+    await page.goto("/login");
+    await signIn(page);
+    await expectToday(page);
+    const listDrafts = async (): Promise<MailDraft[]> => {
+      const response = await page.request.get("/v1/mail/drafts");
+      expect(response.ok()).toBe(true);
+      return (await response.json()).drafts;
+    };
+    const other = (await listDrafts()).find(
+      (entry) => entry.subject === "Archived dinner invitation",
+    );
+    if (!other) throw new Error("The demo-full unsent draft is required.");
+    // Use a private draft in this test's loopback API. Never edit the shared seed.
+    const created = await page.request.post("/v1/mail/drafts", {
+      data: {
+        accountId: other.accountId,
+        subject: `Recovery ${randomUUID()}`,
+        body: "Keep this draft for review.",
+        to: [{ address: "review@example.test", name: null }],
+        cc: [],
+      } satisfies CreateMailDraftInput,
+    });
+    expect(created.status()).toBe(201);
+    const { draft }: { draft: MailDraft } = await created.json();
+    const path = `/v1/mail/drafts/${draft.id}`;
+    try {
+      const key = `personal-os.mail.unconfirmed-sends.v1.${account.id}`;
+      await page.evaluate(({ key, ids }) => localStorage.setItem(key, JSON.stringify(ids)), {
+        key,
+        ids: [draft.id, other.id],
+      });
+      await page.goto("/mail?view=drafts");
+      await page.getByText(draft.subject, { exact: true }).click();
+      // The desktop chat has its own Send message button alongside the composer.
+      const composer = page.getByRole("dialog", { name: "Draft", exact: true });
+      await expect(composer.getByText(draft.body, { exact: true })).toBeVisible();
+      const check = composer.getByRole("button", { name: "Check again", exact: true });
+      const review = composer.getByRole("button", { name: "Review and send", exact: true });
+      await expect(check).toBeVisible();
+      await expect(review).toHaveCount(0);
+      await expect(composer.getByRole("button", { name: "Send message", exact: true })).toHaveCount(
+        0,
+      );
+      const [saved] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === path && response.request().method() === "PATCH",
+        ),
+        check.click(),
+      ]);
+      expect(saved.request().postDataJSON().expectedUpdatedAt).toBe(draft.updatedAt);
+      expect(saved.ok()).toBe(true);
+      const { draft: retired }: { draft: MailDraft } = await saved.json();
+      expect(Date.parse(retired.updatedAt)).toBeGreaterThan(Date.parse(draft.updatedAt));
+      expect(retired).toEqual({ ...draft, updatedAt: retired.updatedAt });
+      await expect(review).toBeVisible();
+      await expect(composer.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
+        draft.body,
+      );
+      await expect
+        .poll(() => page.evaluate((key) => localStorage.getItem(key), key))
+        .toBe(JSON.stringify([other.id]));
+      expect(await listDrafts()).toEqual(expect.arrayContaining([retired, other]));
+      expect(sends).toBe(0);
+    } finally {
+      expect((await page.request.delete(path)).ok()).toBe(true);
+    }
+  });
 });
 
 test("export host applies production caching, MIME and missing-asset rules", async ({

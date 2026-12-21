@@ -189,15 +189,24 @@ hourly pack with `load_workspace_instructions` and answers the Calendar channel 
 `process_workspace_chat { workspace: "calendar" }`. Its label is "Calendar agent" and it speaks as
 `calendar`.
 
-- **Events from Mail.** `add_calendar_event_from_mail` adds one event for one Mail message that
-  shows an agreed or given time (ticket, booking, registration or explicit acceptance; `other` is
-  refused). The server checks the message is the person's, the agent's registration is live, and
-  the person's Calendar setup hasn't turned automatic events off or left out that evidence kind.
-  The event never carries attendees, conferencing or recurrence. `calendar_agent_events`
-  (migration 0230) records the source message, evidence and registration, keeps one event per
-  message, and holds Undo (`undo_calendar_agent_event`, `POST /v1/calendar/agent/events/:id/undo`).
-  An exact match already on the calendar is reported, not duplicated. Each added event is posted
-  in the Calendar channel.
+- **Events from Mail.** `add_calendar_event_from_mail` adds one private event per Mail message.
+  The registered agent supplies the agreed time and evidence kind (ticket, booking, registration
+  or explicit acceptance). Ask in the Calendar channel if the time or source is unclear. The server
+  checks the live grant, owned message, enabled Mail account and active Calendar setup at dispatch.
+  Setup must allow automatic additions for that evidence kind and name a writable local calendar
+  as the default. The event omits notes, attendees, conferencing and recurrence. It sends no
+  invitations and writes to no connected provider.
+  The event, Calendar channel post and `calendar_agent_events` receipt (migration 0230) commit
+  together. The receipt links the message, evidence, registration and Undo
+  (`undo_calendar_agent_event`, `POST /v1/calendar/agent/events/:id/undo`). A retry returns the
+  receipt. A second message matching the destination, title, start and end returns the existing event.
+  After a rename, reschedule, move, deletion or Undo, a retry of that second message returns a
+  conflict without revealing the first receipt.
+  Undo requires the original private local revision and no linked blocks. For an edited event,
+  published block or older receipt committed separately from its event, review the event in
+  Calendar. A separate receipt cannot prove the original event revision.
+  This action relies on the agent’s assessment. It does not verify organizer identity, booking
+  revisions or the time against attachments.
 - **Clashes.** `surface_calendar_conflict` asks about one clash between events, tasks, reminders
   and Mail messages once (keyed by the set of items) as a Calendar channel post linking them. With
   `move`, for an event the person owns on a nohmi calendar with no attendees, it is also a Calendar
@@ -224,18 +233,40 @@ hourly pack with `load_workspace_instructions` and answers the Tasks channel thr
   message as a yes/no card; nothing is added until the person says yes. The message must be the
   person's, one card per message, a retry is the same card. A yes adds the task with where it came
   from in its notes.
-- **Close-out on evidence (decision 1).** `close_out_task` completes an open task by itself when
-  a record shows it is done: the person's Mail message, a Calendar event that has ended, or a
-  reminder they completed. The task's revision must match. The close-out is posted in the Tasks
-  channel linking the task and the evidence, and has Undo (reopen). The same task and evidence is
-  recorded once, and a task the person reopened after a close-out is never closed again by the
-  agent. It never deletes.
+- **Close-out on evidence (decision 1).** The agent should call `close_out_task` only for a
+  direct Mail confirmation or completed reminder for the exact action. Ask if unsure. The
+  service checks the open task's revision and ownership, and requires assignment to the owner
+  in an actively shared Project. It checks record ownership and age, and reminder completion.
+  Matching the action, occurrence and remaining steps still requires agent judgment. An elapsed
+  Calendar event cannot close a task. Historical receipts still support replay and Undo.
+  Each close-out posts once in the Tasks channel with links to the task and evidence and Undo
+  (reopen). The agent never deletes a task. A reversed agent close-out or a recorded manual
+  reopen prevents another close-out, even with fresh evidence. The service checks only whether
+  a human `task.reopened` event exists for this owned, eligible task, including reopens by a
+  shared Project member. It reads no audit snapshots. A manual reopen without an agent receipt
+  can be detected only while its audit event survives. Deleting the actor’s account removes
+  their audit entries.
 - **Stale tasks.** `ask_about_stale_task` asks once per task revision, as a card and a channel
   post, either "Drop it?" (a yes cancels it) or "Move it to <date>?" (a yes moves the due date).
   No keeps it. A card whose task changed shows as expired and an answer to it writes nothing.
 - **Sunday plan (decision 6).** `plan_week_tasks` records up to 15 picks for a week and posts
   them in the Tasks channel; `list_week_task_picks` (Tasks read, so Calendar can call it) returns
-  them with each open task's due date, time and estimate.
+  the eligible picks in order with reasons, priority, deadlines and nullable estimates. Keep the
+  latest-week read for older clients. The coordinator requests an explicit Monday in the person's
+  planning zone. An unknown estimate stays unknown. Omit closed, reserved, unavailable and
+  blocked tasks. Include shared work only for its current assignee with active access. Keep
+  shared titles and links out of the persistent personal channel. A declined slot suppresses
+  that task revision for the slot's week in the assignee's planning zone.
+- **Reservation handoff.** The existing weekly item supplies `pickId` and `pickRevision`. Each
+  pick carries `taskId`, `taskRevision` and `readinessRevision`. Until the prerequisite reader is
+  connected, a null readiness revision permits manual review only. Before writing a hold, Calendar
+  must recheck authority and lock the List, Project and task in Tasks order. In that transaction
+  call `checkWeekPick` with the intended week and the selected preview. It locks the weekly item
+  and task, then locks existing proposals for the task and planner in ID order before rechecking
+  declines. New proposal creation must take the same task lock first. Calendar still needs to
+  integrate that lock and the hold check before enabling automatic reservations. The prerequisite
+  reader must lock the selected dependency set in reserve mode. A mismatch stops only that hold.
+  Calendar owns availability, the hold and its confirmation.
 - **Answers and Undo.** The person answers cards in the app (`POST
   /v1/tasks/agent/items/:id/answer`) or through `answer_tasks_agent_item`; the Tasks agent's own
   grant is refused. An answer is undone only by whoever gave it within `DECISION_UNDO_WINDOW_MS`,

@@ -351,10 +351,8 @@ it("opens the existing screen for a result and closes the search", async () => {
     params: { id: "t1", kind: "task" },
   });
   await open(/Dentist invoice/);
-  expect(h.navigate).toHaveBeenLastCalledWith({
-    pathname: "/mail",
-    params: { mailSearch: "Dentist invoice" },
-  });
+  // This legacy result has no valid thread ID. Keep the subject out of history.
+  expect(h.navigate).toHaveBeenLastCalledWith("/mail");
   await open(/Dental Group/);
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/finance-transaction",
@@ -733,14 +731,16 @@ it("routes Mail search to the server-backed list without a results list", async 
       </WorkspaceMotion>,
     );
     fireEvent.change(screen.getByLabelText("Search mail"), { target: { value: "Maya" } });
-    expect(h.setParams).toHaveBeenLastCalledWith({ mailSearch: "Maya" });
+    const saved = h.setParams.mock.calls.at(-1)?.[0]?.mailSearch;
+    expect(saved).toMatch(/^~mail-search-/u);
+    expect(saved).not.toContain("Maya");
     expect(screen.queryByRole("button", { name: "Include archive" })).toBeNull();
     expect(screen.queryByRole("heading")).toBeNull();
     await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
     expect(h.searchWorkspace).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Dismiss navigation menu or search" })).toBeNull();
-    // The field shows the route's search, so it survives a remount of the header.
-    h.params = { mailSearch: "Maya" };
+    // The header resolves the reference without placing any typed prefix in the route.
+    h.params = { mailSearch: saved };
     view.rerender(
       <WorkspaceMotion>
         <WorkspaceHeader />

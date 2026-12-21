@@ -44,6 +44,14 @@ import { FormSave } from "./form-save";
 import { useDraftField } from "./form-state";
 import { loadTrashedRecord } from "./logic";
 import { RecordIdentity } from "./record-identity";
+import {
+  type RepeatDraft,
+  repeatDraftFrom,
+  repeatIntervalInvalid,
+  repeatRuleFrom,
+  sameRepeat,
+} from "./repeat-draft";
+import { RepeatField } from "./repeat-field";
 import { SearchableChoice } from "./searchable-choice";
 import { TagsField } from "./tags-field";
 import { useTaskCompletion } from "./task-completion";
@@ -203,6 +211,20 @@ function TaskEditor({
   const [tags, setTags] = useDraftField<string[]>(task?.tags ?? [], markEdited);
   const { state: authState } = useAuth();
   const timezone = authState.user?.planningTimezone;
+  const [repeat, setRepeat] = useDraftField<RepeatDraft>(
+    repeatDraftFrom(task?.recurrence),
+    markEdited,
+  );
+  const repeatRule =
+    kind === "task" && timezone
+      ? repeatRuleFrom(repeat, {
+          dueAt,
+          existing: task?.recurrence,
+          now: new Date(),
+          timeZone: timezone,
+          workDay,
+        })
+      : null;
   const [listId, setListId, initializeListId] = useDraftField(
     task?.listId ?? params.listId ?? "",
     markEdited,
@@ -304,6 +326,7 @@ function TaskEditor({
     ...fields(),
     scheduledAt,
     workDay,
+    recurrence: repeatRule,
     why: why.trim() || null,
     estimateMinutes: estimate.trim() ? Number(estimate) : null,
     tags,
@@ -318,16 +341,22 @@ function TaskEditor({
     dueAt,
     timezone,
     workDay: plannedDay,
+    recurrence,
     ...content
   }: CreateTaskInput) => {
+    // Send a repeat only when it changed, so a save never rewrites one an agent set.
+    const repeats = sameRepeat(recurrence, task?.recurrence)
+      ? {}
+      : { recurrence: recurrence ?? null };
     // The work day is the planner's own, like reserved time; others never send it.
     const day =
       plansThisTask && plannedDay !== (task?.workDay ?? null) ? { workDay: plannedDay } : {};
     if (movedSeparately && scheduledAt === task?.scheduledAt && dueAt === task.dueAt)
-      return { ...content, ...day };
+      return { ...content, ...day, ...repeats };
     return {
       ...content,
       ...day,
+      ...repeats,
       ...(plansThisTask ? { scheduledAt } : {}),
       ...(plansThisTask || dueAt !== task?.dueAt ? { dueAt, timezone } : {}),
     };
@@ -357,6 +386,8 @@ function TaskEditor({
               })
             : api.createReminder(values);
         }
+        if (repeatIntervalInvalid(repeat))
+          throw new Error("Repeat every needs a whole number from 1 to 366.");
         const values = createTaskInputSchema.parse({
           ...taskFields(),
           listId: listId || undefined,
@@ -626,6 +657,12 @@ function TaskEditor({
               {plansThisTask && (
                 <DateField label="Reserved time" value={scheduledAt} onChange={setScheduledAt} />
               )}
+              <RepeatField
+                draft={repeat}
+                rule={repeatRule}
+                onChange={setRepeat}
+                disabled={busy || readOnly}
+              />
               <Field
                 label="Estimate (minutes)"
                 value={estimate}

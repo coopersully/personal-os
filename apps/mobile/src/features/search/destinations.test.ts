@@ -37,7 +37,7 @@ it.each([
       params: { title: "Name", view: "all", kind: "task", projectId: "r1" },
     },
   ],
-  ["mail", "Conversation", "navigate", { pathname: "/mail", params: { mailSearch: "Name" } }],
+  ["mail", "Conversation", "navigate", "/mail"],
   ["mail", "Mailbox", "navigate", "/mail/mailboxes"],
   ["mail", "Rule", "push", { pathname: "/settings/mail/rule", params: { id: "r1" } }],
   ["finances", "Transaction", "push", { pathname: "/finance-transaction", params: { id: "r1" } }],
@@ -63,10 +63,9 @@ it("shows every status inside a closed or archived container and opens Mail for 
     href: "/mail/mailboxes",
     open: "navigate",
   });
-  // The mail list accepts at most 200 characters of search.
   expect(
-    screenHref(searchDestination("mail", result("Conversation", null, ` ${"s".repeat(300)}`))),
-  ).toEqual({ pathname: "/mail", params: { mailSearch: "s".repeat(200) } });
+    screenHref(searchDestination("mail", result("Conversation", null, "from:confidential"))),
+  ).toEqual("/mail");
   expect(searchDestination("mail", result("Conversation", null, " "))).toEqual({
     kind: "screen",
     href: "/mail",
@@ -79,6 +78,10 @@ const linked = (kind: string, href: string, state: string | null = null) => ({
   ...result(kind, state),
   id,
   href,
+});
+it.each([null, "Archived"])("opens an unlinked Mail result by thread ID alone (%s)", (state) => {
+  const item = { ...result("Conversation", state, "from:confidential"), id };
+  expect(searchDestination("mail", item)).toEqual({ kind: "conversation", id });
 });
 // Server links from `apps/api/src/workspace-search/sources.ts` (inventory D-1 to D-5).
 it.each([

@@ -628,6 +628,13 @@ export const personalOsToolCatalog = {
   get_managed_mail_decision: read("mail", ["mail:read"]),
   remove_managed_mail_list_message: write("mail", ["mail:read", "mail:write"]),
   list_mail_inbox_statuses: read("mail", ["mail:read"]),
+  get_saved_mail_views: read("mail", ["mail:read"]),
+  change_mail_view: write("mail", ["mail:read", "mail:write"], {
+    policy: "approved_rule",
+    destructive: true,
+    idempotent: false,
+    openWorld: false,
+  }),
   get_managed_mail_state: read("mail", ["mail:read"]),
   get_managed_mail_host_setup: read("mail", ["mail:read"]),
   register_workspace_agent: workspaceHostTool,

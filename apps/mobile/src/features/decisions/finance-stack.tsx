@@ -109,7 +109,7 @@ function FinanceStack() {
     const { review } = row;
     const tx = review.transaction;
     return {
-      key: workspaceDecisionKey(row),
+      key: JSON.stringify([owner, workspaceDecisionKey(row), tx.revision]),
       workspace: "finances",
       question: `Use ${review.category}?`,
       detail: `${tx.merchant} · ${formatMoney(tx.amount, tx.currencyCode)}`,
@@ -120,7 +120,7 @@ function FinanceStack() {
             {tx.accountName} · {tx.date}
           </Text>
           {review.note && <Text style={{ color: t.secondary }}>Your note · {review.note}</Text>}
-          <FinanceChoiceEditor key={tx.revision} review={review} refresh={refresh} />
+          <FinanceChoiceEditor review={review} refresh={refresh} />
         </View>
       ),
       menu: (

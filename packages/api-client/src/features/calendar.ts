@@ -28,6 +28,29 @@ export type ApiRequest = <T>(path: string, init?: RequestInit) => Promise<T>;
 /** Calendar's typed HTTP surface; transport and authentication remain shared. */
 export function createCalendarApiClient(request: ApiRequest) {
   return {
+    async applyCalendarSelection(input: {
+      expected: Array<{ id: string; isSelected: boolean }>;
+      selectedIds: string[];
+    }): Promise<Calendar[]> {
+      const response = await request<{ calendars: Calendar[] }>("/v1/calendars/selection", {
+        method: "PUT",
+        body: JSON.stringify(input),
+      });
+      return response.calendars;
+    },
+    async checkCalendarTime(
+      input: { startsAt: string; endsAt: string; excludeEventId?: string },
+      signal?: AbortSignal,
+    ): Promise<{ state: "busy" | "free" | "unknown" }> {
+      const query = new URLSearchParams(input);
+      const response = await request<unknown>(
+        `/v1/calendars/time-check?${query}`,
+        signal ? { signal } : undefined,
+      );
+      const state =
+        response && typeof response === "object" && "state" in response ? response.state : null;
+      return { state: state === "free" || state === "busy" ? state : "unknown" };
+    },
     async createCalendar(input: CreateLocalCalendarInput): Promise<Calendar> {
       const response = await request<{ calendar: Calendar }>("/v1/calendars", {
         body: JSON.stringify(input),

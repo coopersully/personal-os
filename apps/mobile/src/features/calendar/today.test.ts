@@ -1,10 +1,18 @@
 import type { CalendarToday } from "@personal-os/domain";
 import { describe, expect, it } from "vitest";
-import { dayNotes, durationLabel, freeTimeCaveats, mustDoSummary, startsInLabel } from "./today";
+import {
+  dayNotes,
+  durationLabel,
+  freeTimeCaveats,
+  hasCompleteAvailability,
+  mustDoSummary,
+  startsInLabel,
+} from "./today";
 
 const freeTime = (values: Partial<CalendarToday["freeTime"]>) =>
   ({
     freeTime: {
+      coverage: { complete: true, reasons: [] },
       blocks: [],
       othersCalendars: [],
       unexpandedRepeatingEvents: 0,
@@ -35,10 +43,7 @@ describe("today labels", () => {
           unexpandedRepeatingEvents: 1,
         }),
       ),
-    ).toEqual([
-      "Sam belongs to someone else and doesn’t reduce free time.",
-      "One repeating event couldn’t be read, so free time may be shorter.",
-    ]);
+    ).toEqual(["Sam belongs to someone else and doesn’t reduce free time."]);
     expect(
       freeTimeCaveats(
         freeTime({
@@ -92,4 +97,18 @@ describe("day checks", () => {
       ),
     ).toEqual([]);
   });
+});
+
+it("withholds capacity conclusions for stale, incomplete and legacy coverage", () => {
+  for (const coverage of [
+    undefined,
+    { complete: false, reasons: ["stale"] as const },
+    { complete: false, reasons: ["disconnected"] as const },
+  ]) {
+    const today = freeTime({ coverage: coverage as CalendarToday["freeTime"]["coverage"] });
+    expect(hasCompleteAvailability(today)).toBe(false);
+    expect(freeTimeCaveats(today)).toHaveLength(1);
+  }
+  expect(hasCompleteAvailability(freeTime({}))).toBe(true);
+  expect(hasCompleteAvailability(freeTime({ unexpandedRepeatingEvents: 1 }))).toBe(true);
 });

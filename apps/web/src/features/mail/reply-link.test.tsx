@@ -103,6 +103,32 @@ function mount(url: string, messages: () => Promise<MailMessage[]> = async () =>
   );
 }
 
+it("rejects expired Mail search references before loading a linked reply", async () => {
+  mount(`/mail?account=${account}&q=~mail-search-${account}&thread=${thread.id}&compose=reply`);
+  expect(screen.getByText("Search expired. Enter your search again.")).toBeVisible();
+  expect(api.listMailThreads).not.toHaveBeenCalled();
+  expect(api.listMailMessages).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  await waitFor(() => expect(search).toBe(`?account=${account}`));
+  await waitFor(() =>
+    expect(api.listMailThreads).toHaveBeenCalledWith({
+      accountIds: [account],
+      mailboxRole: "inbox",
+    }),
+  );
+  expect(screen.queryByLabelText("To")).toBeNull();
+});
+
+it("honors typed legacy Mail search links", async () => {
+  mount("/mail?q=from%3Aada");
+  await waitFor(() =>
+    expect(api.listMailThreads).toHaveBeenCalledWith({
+      query: "from:ada",
+      mailboxRole: "inbox",
+    }),
+  );
+});
+
 it("opens a reply to the latest message's Reply-To from a desktop widget's reply link", async () => {
   mount(`/mail?thread=${thread.id}&compose=reply`);
   const to = await screen.findByLabelText("To");

@@ -38,6 +38,28 @@ struct TodayGlanceItem: Codable, Equatable, Identifiable {
   var path: String
   var action: String
   var reason: String?
+  var decisionRevision: String? = nil
+}
+
+extension TodayGlanceItem {
+  init(from decoder: Decoder) throws {
+    let fields = try decoder.container(keyedBy: CodingKeys.self)
+    id = try fields.decode(String.self, forKey: .id)
+    workspace = try fields.decode(String.self, forKey: .workspace)
+    kind = try fields.decode(String.self, forKey: .kind)
+    recordId = try fields.decode(String.self, forKey: .recordId)
+    title = try fields.decode(String.self, forKey: .title)
+    context = try fields.decodeIfPresent(String.self, forKey: .context)
+    urgency = try fields.decode(String.self, forKey: .urgency)
+    at = try fields.decodeIfPresent(String.self, forKey: .at)
+    path = try fields.decode(String.self, forKey: .path)
+    action = try fields.decode(String.self, forKey: .action)
+    reason = try fields.decodeIfPresent(String.self, forKey: .reason)
+    // Only an absent field is legacy. Keep malformed or null revisions read-only through caching.
+    if fields.contains(.decisionRevision) {
+      decisionRevision = (try? fields.decode(String.self, forKey: .decisionRevision)) ?? ""
+    }
+  }
 }
 struct TodayGlanceChecklistItem: Codable, Equatable, Identifiable {
   var id: String
@@ -174,40 +196,109 @@ extension TodayGlance {
   }
 }
 
-extension NativeSnapshot {
-  /// A widget entry can outlive its account. Scope record navigation to the owner
-  /// that supplied the row. The host decodes query pairs as form data.
-  func briefingURL(_ path: String) -> URL {
-    var link = URLComponents()
-    link.scheme = "nohmi"
-    link.host = "open"
-    link.queryItems = [
-      URLQueryItem(name: "path", value: path),
-      URLQueryItem(name: "serverUrl", value: serverUrl),
-      URLQueryItem(name: "accountId", value: accountId),
-    ]
-    link.percentEncodedQuery = link.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
-    return link.url!
+/// The exact schedule choice shown on a widget. A tap must never adopt a newer revision.
+struct TodayScheduleDecision: Equatable {
+  let workspace: String
+  let recordId: String
+  let expectedRevision: String
+
+  init?(workspace: String, recordId: String, expectedRevision: String?) {
+    // WidgetKit can restore a button created before revisions were carried in the intent.
+    let revision = expectedRevision ?? "1"
+    guard workspace == "tasks" || workspace == "calendar",
+      recordId.utf8.count == 36, UUID(uuidString: recordId) != nil,
+      revision.range(of: #"\A[1-9][0-9]{0,18}\z"#, options: .regularExpression) != nil
+    else { return nil }
+    self.workspace = workspace
+    self.recordId = recordId
+    self.expectedRevision = revision
   }
 
-  /// Apply only to the matching snapshot under the widget store lock. The server owns
-  /// the next verdict, so a local completion must never manufacture an all-clear.
-  mutating func applyBriefingCompletion(id: String, kind: String) {
-    guard var updated = glance else { return }
-    let before = updated.needsYou.count
-    updated.needsYou.removeAll { $0.kind == kind && $0.recordId == id }
-    let removed = before - updated.needsYou.count
-    if removed > 0 {
-      updated.verdict.count = max(0, updated.verdict.count - removed)
-      todayGlanceStale = true
+  var id: String { "decision:\(workspace):\(recordId)" }
+
+  func answerBody(accept: Bool) -> [String: String] {
+    ["choice": accept ? "accept" : "decline", "expectedRevision": expectedRevision]
+  }
+
+  /// Only the loader publishes a new glance. A late receipt for this answer
+  /// cannot replace a snapshot that already contains another device's Undo.
+  func answer(
+    accept: Bool, write: ([String: String]) async throws -> Data, reload: () -> Void
+  ) async throws -> Bool {
+    defer { reload() }
+    let receipt = try await write(answerBody(accept: accept))
+    return confirmed(by: receipt, accept: accept)
+  }
+
+  func confirmed(by data: Data, accept: Bool) -> Bool {
+    struct Receipt: Decodable {
+      var id, workspace, status, decisionRevision: String
     }
-    for index in updated.checklist.indices {
-      let item = updated.checklist[index]
-      if item.kind == kind && item.recordId == id { updated.checklist[index].done = true }
-    }
-    todayGlance = LenientTodayGlance(updated)
+    // The owner returns its latest read. Another client may already have undone our answer.
+    guard let result = try? JSONDecoder().decode(Receipt.self, from: data),
+      result.id.utf8.count == 36, let receivedID = UUID(uuidString: result.id),
+      let expectedID = UUID(uuidString: recordId), let revision = UInt64(expectedRevision)
+    else { return false }
+    return result.workspace == workspace && receivedID == expectedID
+      && result.status == (accept ? "accepted" : "declined")
+      && result.decisionRevision.count <= 19 && result.decisionRevision == String(revision + 1)
+  }
+
+  func isPending(in glance: TodayGlance) -> Bool {
+    glance.needsYou.contains { glance.scheduleDecision(for: $0) == self }
   }
 }
+
+extension TodayGlance {
+  func scheduleDecision(for row: TodayGlanceItem) -> TodayScheduleDecision? {
+    guard agentConnected, verdict.kind == .needsYou,
+      row.kind == "decision", row.action == "yes_no", row.path == "/reviews",
+      let decision = TodayScheduleDecision(
+        workspace: row.workspace, recordId: row.recordId, expectedRevision: row.decisionRevision),
+      row.id == decision.id, needsYou.filter({ $0.id == row.id }) == [row],
+      sources.filter({ $0.workspace == row.workspace }).map(\.coverage) == ["covered"]
+    else { return nil }
+    return decision
+  }
+}
+
+#if os(macOS)
+  extension NativeSnapshot {
+    /// A widget entry can outlive its account. Scope record navigation to the owner
+    /// that supplied the row. The host decodes query pairs as form data.
+    func briefingURL(_ path: String) -> URL {
+      var link = URLComponents()
+      link.scheme = "nohmi"
+      link.host = "open"
+      link.queryItems = [
+        URLQueryItem(name: "path", value: path),
+        URLQueryItem(name: "serverUrl", value: serverUrl),
+        URLQueryItem(name: "accountId", value: accountId),
+      ]
+      link.percentEncodedQuery = link.percentEncodedQuery?.replacingOccurrences(
+        of: "+", with: "%2B")
+      return link.url!
+    }
+
+    /// Apply only to the matching snapshot under the widget store lock. The server owns
+    /// the next verdict, so a local completion must never manufacture an all-clear.
+    mutating func applyBriefingCompletion(id: String, kind: String) {
+      guard var updated = glance else { return }
+      let before = updated.needsYou.count
+      updated.needsYou.removeAll { $0.kind == kind && $0.recordId == id }
+      let removed = before - updated.needsYou.count
+      if removed > 0 {
+        updated.verdict.count = max(0, updated.verdict.count - removed)
+        todayGlanceStale = true
+      }
+      for index in updated.checklist.indices {
+        let item = updated.checklist[index]
+        if item.kind == kind && item.recordId == id { updated.checklist[index].done = true }
+      }
+      todayGlance = LenientTodayGlance(updated)
+    }
+  }
+#endif
 
 /// Embeds an optional glance in the host snapshot. A malformed or unsupported glance decodes to an
 /// empty value instead of failing the whole snapshot, which also feeds notifications and the pet.

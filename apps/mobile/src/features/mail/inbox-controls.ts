@@ -14,6 +14,7 @@ export const conversationFolders = {
 export type ConversationFolder = keyof typeof conversationFolders;
 export const InboxControls = createContext<{
   accountIds: string[] | undefined;
+  unavailable?: boolean;
   title: string;
   heading: ReactNode;
   compose?: ReactNode;

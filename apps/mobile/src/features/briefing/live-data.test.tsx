@@ -113,6 +113,7 @@ function checklistItem(kind: "task" | "reminder", done = false): TodayGlanceChec
 }
 const decision: TodayGlanceItem = {
   id: "decision:calendar:proposal",
+  decisionRevision: "3",
   workspace: "calendar",
   kind: "decision",
   recordId: "00000000-0000-4000-8000-000000000003",
@@ -124,6 +125,8 @@ const decision: TodayGlanceItem = {
   action: "yes_no",
   reason: "Clears your morning",
 };
+
+const scheduleIdentity = { id: decision.recordId, workspace: decision.workspace };
 
 let current = glance();
 /** In-memory Tasks and reminder records with the server's compare-and-set writes. */
@@ -155,7 +158,11 @@ function server() {
     }),
     answerScheduleProposal: vi.fn(async () => ({})),
     undoScheduleProposal: vi.fn(async () => ({})),
-    getScheduleProposal: vi.fn(async () => ({ status: "accepted" })),
+    getScheduleProposal: vi.fn(async () => ({
+      ...scheduleIdentity,
+      status: "accepted",
+      decisionRevision: "4",
+    })),
     listConnectors: vi.fn(async () => [
       { id: "google", mailEnabled: true, calendarEnabled: true, health: { state: "retrying" } },
       { id: "work", mailEnabled: false, calendarEnabled: true, health: { state: "ready" } },
@@ -520,6 +527,7 @@ it("answers an agent decision and rereads the decision, task and calendar reads"
     "calendar",
     decision.recordId,
     "accept",
+    "3",
   );
   await waitFor(() =>
     expect(client.getQueryState(["decisions", "owner"])?.isInvalidated).toBe(true),
@@ -534,9 +542,13 @@ it("undoes an answered agent decision through the proposal's undo and rereads", 
   const result = await act(() => hook.decide(decision, "accept"));
   if (result.outcome !== "applied" || !result.undo) throw new Error("Expected an Undo");
   client.setQueryData(["decisions", "owner"], {});
-  h.api.getScheduleProposal.mockResolvedValueOnce({ status: "pending" });
+  h.api.getScheduleProposal.mockResolvedValueOnce({
+    ...scheduleIdentity,
+    status: "pending",
+    decisionRevision: "5",
+  });
   await expect(act(() => result.undo?.() as Promise<unknown>)).resolves.toBe("undone");
-  expect(h.api.undoScheduleProposal).toHaveBeenCalledWith("calendar", decision.recordId);
+  expect(h.api.undoScheduleProposal).toHaveBeenCalledWith("calendar", decision.recordId, "4");
   expect(client.getQueryState(["decisions", "owner"])?.isInvalidated).toBe(true);
   // A refused undo leaves the answer: the proposal still reads as accepted.
   h.api.undoScheduleProposal.mockRejectedValueOnce(
@@ -544,13 +556,28 @@ it("undoes an answered agent decision through the proposal's undo and rereads", 
   );
   await expect(act(() => result.undo?.() as Promise<unknown>)).resolves.toBe("refused");
   h.api.undoScheduleProposal.mockRejectedValueOnce(new Error("offline"));
-  h.api.getScheduleProposal.mockResolvedValueOnce({ status: "stale" });
+  h.api.getScheduleProposal.mockResolvedValueOnce({ ...scheduleIdentity, status: "stale" });
   await expect(act(() => result.undo?.() as Promise<unknown>)).resolves.toBe("changed");
   h.api.undoScheduleProposal.mockRejectedValueOnce(new Error("offline"));
   h.api.getScheduleProposal.mockRejectedValueOnce(new Error("offline"));
   await expect(act(() => result.undo?.() as Promise<unknown>)).resolves.toBe("failed");
   h.api.undoScheduleProposal.mockRejectedValueOnce(new Error("offline"));
   await expect(act(() => result.undo?.() as Promise<unknown>)).resolves.toBe("failed");
+});
+
+it("refuses a saved decision Undo before making a request after an account switch", async () => {
+  const view = mount();
+  await screen.findByText("Loaded");
+  const result = await act(() => hook.decide(decision, "accept"));
+  if (result.outcome !== "applied" || !result.undo) throw new Error("Expected an Undo");
+  h.owner = "other";
+  view.rerender(
+    <QueryClientProvider client={view.client}>
+      <Consumer />
+    </QueryClientProvider>,
+  );
+  await expect(result.undo()).resolves.toBe("refused");
+  expect(h.api.undoScheduleProposal).not.toHaveBeenCalled();
 });
 
 it("keeps a decision answered in one account out of the next account", async () => {
@@ -844,16 +871,24 @@ it("reports a stale or unconfirmed decision and ignores rows that are not schedu
   mount();
   await screen.findByText("Loaded");
   h.api.answerScheduleProposal.mockRejectedValue(new Error("Lost response"));
-  h.api.getScheduleProposal.mockResolvedValueOnce({ status: "stale" });
+  h.api.getScheduleProposal.mockResolvedValueOnce({ ...scheduleIdentity, status: "stale" });
   await act(async () =>
     expect(await hook.decide(decision, "decline")).toEqual({ outcome: "stale" }),
   );
-  h.api.getScheduleProposal.mockResolvedValueOnce({ status: "pending" });
+  h.api.getScheduleProposal.mockResolvedValueOnce({
+    ...scheduleIdentity,
+    status: "pending",
+    decisionRevision: "3",
+  });
   await act(async () =>
     expect(await hook.decide(decision, "decline")).toEqual({ outcome: "unconfirmed" }),
   );
   h.api.answerScheduleProposal.mockResolvedValue({});
-  h.api.getScheduleProposal.mockResolvedValueOnce({ status: "declined" });
+  h.api.getScheduleProposal.mockResolvedValueOnce({
+    ...scheduleIdentity,
+    status: "declined",
+    decisionRevision: "4",
+  });
   await act(async () =>
     expect(await hook.decide(decision, "decline")).toEqual({
       outcome: "applied",

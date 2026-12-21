@@ -1,6 +1,17 @@
 import type { Calendar, CalendarEvent, Task } from "@personal-os/domain";
 import { describe, expect, it, vi } from "vitest";
+import { readCalendarAvailability } from "./calendar-availability.js";
 import { createCalendarTodayService } from "./calendar-today-service.js";
+
+vi.mock("./calendar-availability.js", () => ({
+  readCalendarAvailability: vi.fn(async () => ({
+    conflicts: [{ from: new Date("2026-12-09T17:00:00Z"), to: new Date("2026-12-09T18:00:00Z") }],
+    timedConflicts: [
+      { from: new Date("2026-12-09T17:00:00Z"), to: new Date("2026-12-09T18:00:00Z") },
+    ],
+    coverage: { complete: true, reasons: [] },
+  })),
+}));
 
 vi.mock("./workspace-settings/service.js", () => ({
   createWorkspaceSettingsService: () => ({
@@ -91,6 +102,13 @@ function service(input: {
 }
 
 describe("calendar today service", () => {
+  it("uses separate occupancy while showing only selected events", async () => {
+    const today = await service({ events: [] }).today(userId);
+    expect(today.next).toBeNull();
+    expect(today.freeTime.totalMinutes).toEqual(360);
+    expect(JSON.stringify(today)).not.toContain(hiddenId);
+  });
+
   it("reads only shown calendars and leaves out invitations their account declined", async () => {
     const today = await service({
       db: fakeDb({
@@ -171,4 +189,33 @@ describe("calendar today service", () => {
       code: "not_found",
     });
   });
+});
+
+it("returns only coarse owner occupancy and refuses unbounded editor requests", async () => {
+  const service = createCalendarTodayService({
+    db: fakeDb({}),
+    listCalendars: vi.fn(),
+    listEvents: vi.fn(),
+    listTasks: vi.fn(),
+    now: () => now,
+  });
+  const input = { startsAt: "2026-12-09T17:00:00Z", endsAt: "2026-12-09T18:00:00Z" };
+  expect(await service.timeCheck(userId, input)).toEqual({ state: "busy" });
+  expect(readCalendarAvailability).toHaveBeenLastCalledWith(
+    expect.anything(),
+    expect.objectContaining({ userId, from: new Date(input.startsAt), to: new Date(input.endsAt) }),
+  );
+  vi.mocked(readCalendarAvailability).mockResolvedValueOnce({
+    conflicts: [],
+    coverage: { complete: false, reasons: ["stale"] },
+  } as never);
+  expect(await service.timeCheck(userId, input)).toEqual({ state: "unknown" });
+  vi.mocked(readCalendarAvailability).mockResolvedValueOnce({
+    conflicts: [],
+    coverage: { complete: true, reasons: [] },
+  } as never);
+  expect(await service.timeCheck(userId, input)).toEqual({ state: "free" });
+  await expect(
+    service.timeCheck(userId, { ...input, endsAt: "2027-12-09T18:00:00Z" }),
+  ).rejects.toMatchObject({ code: "invalid_request" });
 });

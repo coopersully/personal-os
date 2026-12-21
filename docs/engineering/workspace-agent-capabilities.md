@@ -11,7 +11,7 @@ The test compares it to actual MCP discovery, including explicit compatibility t
 | Operation class | Bypass disabled | Bypass enabled |
 | --- | --- | --- |
 | Workspace reads | Existing read scopes | Same |
-| Existing direct scoped writes, including Tasks, Reminders, editable Mail drafts and Calendar events | Existing API policy | Same |
+| Existing direct scoped writes, including Tasks, Reminders, editable Mail drafts, saved Mail searches and Calendar events | Existing API policy | Same |
 | Mail send/reconciliation, rule activation and explicit stewardship decisions | Owner action required | `mail:write` and opt-in `mail:execute` |
 | Finance bank sync, budget/guidance activation, explicit review execution and policy management | Existing proposal/review boundary | Relevant read/write grants and opt-in `finances:execute` |
 | Workspace preferences | Owner action required | Workspace write plus execute |

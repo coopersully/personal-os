@@ -53,6 +53,69 @@ beforeEach(() => {
   search.mockReset().mockResolvedValue(content);
 });
 describe("workspace search projection admission", () => {
+  it("reads private Mail JSON with an agent's read grant and the same review projection", async () => {
+    const { app, workItems, principal } = testApp();
+    principal.actorType = "agent";
+    const reviews = [{ id: "mail-rule:rule", title: "Review rule" }];
+    workItems.searchItems.mockResolvedValue({
+      items: reviews,
+      unavailableSources: ["mailQuestions"],
+    });
+    const response = await app.request("/v1/workspaces/mail/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        q: "  board packet  ",
+        offset: 20,
+        limit: 10,
+        includeArchived: "false",
+      }),
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    await expect(response.json()).resolves.toEqual({ ...content, unavailable: ["reviews"] });
+    expect(search).toHaveBeenCalledExactlyOnceWith(
+      "reader",
+      "mail",
+      { kind: "all", q: "board packet", offset: 20, limit: 10, includeArchived: false },
+      reviews,
+    );
+  });
+
+  it("rejects write-only grants before parsing and keeps the private read limited to Mail", async () => {
+    const { app, principal, workItems } = testApp();
+    principal.scopes = new Set(["mail:write"]);
+    const response = await app.request("/v1/workspaces/mail/search", { method: "POST", body: "{" });
+    expect(response.status).toBe(403);
+    principal.scopes = new Set(["mail:read", "calendar:read"]);
+    expect(
+      (
+        await app.request("/v1/workspaces/calendar/search", {
+          method: "POST",
+          body: JSON.stringify({ q: "board" }),
+        })
+      ).status,
+    ).toBe(403);
+    expect(workItems.searchItems).not.toHaveBeenCalled();
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "{",
+    "{}",
+    JSON.stringify({ q: "board", limit: 51 }),
+    JSON.stringify({ q: "a".repeat(201) }),
+  ])("rejects invalid private search bodies without using URL fallback (%#)", async (body) => {
+    const { app, workItems } = testApp();
+    const response = await app.request("/v1/workspaces/mail/search?q=fallback", {
+      method: "POST",
+      body,
+    });
+    expect(response.status).toBe(400);
+    expect(search).not.toHaveBeenCalled();
+    expect(workItems.searchItems).not.toHaveBeenCalled();
+  });
+
   it("returns content without invoking unavailable review sources or claiming partial coverage", async () => {
     const { app, workItems } = testApp();
     workItems.searchItems.mockRejectedValue(new Error("Slow review source unavailable"));
@@ -131,12 +194,17 @@ it("waits for superseded SQL and drops an aborted waiting query before searching
   await ready;
   oldController.abort();
   const staleController = new AbortController();
-  const stale = app.request("/v1/workspaces/mail/search?q=stale&kind=content", {
+  const stale = app.request("/v1/workspaces/mail/search", {
+    method: "POST",
+    body: JSON.stringify({ q: "stale", kind: "content" }),
     signal: staleController.signal,
   });
   staleController.abort();
   await stale;
-  const latest = app.request("/v1/workspaces/mail/search?q=latest&kind=content");
+  const latest = app.request("/v1/workspaces/mail/search", {
+    method: "POST",
+    body: JSON.stringify({ q: "latest", kind: "content" }),
+  });
   expect(search).toHaveBeenCalledTimes(1);
   finish();
   await first;
@@ -162,7 +230,9 @@ it("finishes active review SQL before admitting a replacement and skips abandone
     return { items: [], unavailableSources: [] };
   });
   const controller = new AbortController();
-  const abandoned = app.request("/v1/workspaces/mail/search?q=old&kind=all", {
+  const abandoned = app.request("/v1/workspaces/mail/search", {
+    method: "POST",
+    body: JSON.stringify({ q: "old", kind: "all" }),
     signal: controller.signal,
   });
   await ready;

@@ -14,8 +14,9 @@ import type {
   Task,
   TaskListQuery,
 } from "@personal-os/domain";
-import { localDateAt, localDateRange } from "@personal-os/domain";
+import { addLocalDays, localDateAt, localDateRange } from "@personal-os/domain";
 import { eq } from "drizzle-orm";
+import { readCalendarAvailability } from "./calendar-availability.js";
 import { applyCalendarTodayPrivacy, buildCalendarToday, nextWeekStart } from "./calendar-today.js";
 import { AppError } from "./errors.js";
 import { createWorkspaceSettingsService } from "./workspace-settings/service.js";
@@ -69,6 +70,34 @@ async function openTasksDue(
 export function createCalendarTodayService(options: CalendarTodayServiceOptions) {
   const settings = createWorkspaceSettingsService(options.db, options.now);
   return {
+    async timeCheck(
+      userId: string,
+      input: { startsAt: string; endsAt: string; excludeEventId?: string },
+    ): Promise<{ state: "busy" | "free" | "unknown" }> {
+      const from = new Date(input.startsAt),
+        to = new Date(input.endsAt);
+      if (
+        !Number.isFinite(from.getTime()) ||
+        !Number.isFinite(to.getTime()) ||
+        !(from < to) ||
+        to.getTime() - from.getTime() > 31 * 86_400_000
+      )
+        throw new AppError("invalid_request", "Choose a valid time range of at most 31 days.");
+      const occupancy = await readCalendarAvailability(options.db, {
+        userId,
+        from,
+        to,
+        now: options.now(),
+        ...(input.excludeEventId && { excludeEventId: input.excludeEventId }),
+      });
+      return {
+        state: occupancy.conflicts.length
+          ? "busy"
+          : occupancy.coverage.complete
+            ? "free"
+            : "unknown",
+      };
+    },
     async today(
       userId: string,
       scopes?: ReadonlySet<AccessScope>,
@@ -91,7 +120,8 @@ export function createCalendarTodayService(options: CalendarTodayServiceOptions)
       // Today through the last day of the week; `nextWeekStart` is always after today.
       const range = localDateRange(today, weekEnd, user.timeZone);
       const canReadTasks = scopes?.has("tasks:read") ?? true;
-      const [calendars, events, tasks, accountEmails] = await Promise.all([
+      const day = localDateRange(today, addLocalDays(today, 1), user.timeZone);
+      const [calendars, events, tasks, accountEmails, occupancy] = await Promise.all([
         options.listCalendars(userId),
         options.listEvents(userId, range, { includeRepeating: true }),
         canReadTasks ? openTasksDue(options, userId, range.from, range.to) : Promise.resolve(null),
@@ -100,6 +130,12 @@ export function createCalendarTodayService(options: CalendarTodayServiceOptions)
           .from(calendarRows)
           .innerJoin(calendarAccounts, eq(calendarAccounts.id, calendarRows.accountId))
           .where(eq(calendarRows.userId, userId)),
+        readCalendarAvailability(options.db, {
+          userId,
+          now,
+          from: new Date(day.from),
+          to: new Date(day.to),
+        }),
       ]);
       const calendarEmails = new Map(
         accountEmails.flatMap(({ calendarId, email }) => (email ? [[calendarId, email]] : [])),
@@ -113,6 +149,7 @@ export function createCalendarTodayService(options: CalendarTodayServiceOptions)
         events,
         tasks,
         calendarEmails,
+        occupancy,
       });
       return applyCalendarTodayPrivacy(answer, privacy);
     },

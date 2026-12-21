@@ -1,5 +1,6 @@
+import { QueryClientContext } from "@tanstack/react-query";
 import { router, usePathname } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { Dock, DockInsets } from "../../components/workspace-dock";
 import { WorkspaceTabs } from "../../components/workspace-tabs";
@@ -7,11 +8,13 @@ import { byDisplayName } from "../../lib/display-order";
 import { useTheme } from "../../theme";
 import { useMailQueue } from "../decisions/mail-queue";
 import { useSettingsResource } from "../settings/data";
+import { inboxName } from "./account-identity";
 import { MailComposer } from "./composer";
 import { useMail, useMailAccounts, useMailUpkeep } from "./data";
 import { newStart } from "./draft-logic";
 import { MailFilterMenu } from "./filter-menu";
 import { type ConversationFolder, conversationFolders, InboxControls } from "./inbox-controls";
+import { clearInboxSearch } from "./private-search";
 
 const folderIcons = {
   inbox: "inbox",
@@ -35,7 +38,9 @@ function MailPages() {
 
   const hosts = useMailUpkeep();
   const installed = hosts.data?.schedules.some((s) => s.state === "active") === true;
-  const queue = useMailQueue(useMail(), installed);
+  const mail = useMail();
+  const client = useContext(QueryClientContext);
+  const queue = useMailQueue(mail, installed);
   const pending = queue.deferrals.data ? queue.rows.length : 0;
   const path = usePathname();
   const accountQuery = useMailAccounts();
@@ -60,33 +65,43 @@ function MailPages() {
       ),
     [connectors.data],
   );
-  const [excluded, setExcluded] = useState<string[]>([]);
+  // Choosing All inboxes or deliberately rechecking the final inbox follows new accounts. Keep a
+  // subset by ID even if a temporary disconnect makes it equal to every visible inbox.
+  const [chosen, setChosen] = useState<string[]>();
+  const changeInboxes = (ids: string[] | undefined) => {
+    clearInboxSearch(client, mail.owner, mail.epoch);
+    router.setParams({ mailSearch: "" });
+    setChosen(ids);
+  };
   const previous = useRef<"/mail" | "/mail/review" | "/mail/chat">("/mail");
   useEffect(() => {
     if (path === "/mail" || path === "/mail/review" || path === "/mail/chat")
       previous.current = path;
   }, [path]);
-  const inboxName = (account: (typeof accounts)[number]) =>
-    accounts.some((other) => other.accountId !== account.accountId && other.label === account.label)
-      ? (account.email ?? account.label)
-      : account.label;
-  const selected = accounts.filter((a) => !excluded.includes(a.accountId));
-  const all = selected.length === accounts.length;
-  const title = all
-    ? "all inboxes"
-    : selected.length === 1 && selected[0]
-      ? inboxName(selected[0])
-      : selected.length
-        ? `${selected.length} inboxes`
-        : "no inboxes";
-  const sender = (selected[0] ?? accounts[0])?.accountId;
+  const name = (account: (typeof accounts)[number]) => inboxName(accounts, account);
+  const all = chosen === undefined;
+  const selected = accounts.filter((a) => !chosen || chosen.includes(a.accountId));
+  const missing = chosen !== undefined && selected.length !== chosen.length;
+  const title = missing
+    ? "inbox unavailable"
+    : all
+      ? "all inboxes"
+      : selected.length === 1 && selected[0]
+        ? name(selected[0])
+        : selected.length
+          ? `${selected.length} inboxes`
+          : "no inboxes";
+  const sender = missing ? undefined : selected[0]?.accountId;
   useEffect(() => {
     if (path === "/mail/compose" && !sender && (accountQuery.isSuccess || accountQuery.isError)) {
       router.replace(previous.current);
     }
   }, [path, sender, accountQuery.isSuccess, accountQuery.isError]);
-  const toggle = (id: string, checked: boolean) =>
-    setExcluded((ids) => (checked ? ids.filter((i) => i !== id) : [...new Set([...ids, id])]));
+  const toggle = (id: string) => {
+    const current = selected.map((account) => account.accountId);
+    const next = current.includes(id) ? current.filter((key) => key !== id) : [...current, id];
+    changeInboxes(!missing && next.length === accounts.length ? undefined : next);
+  };
   const scope =
     folder === "scheduled"
       ? {
@@ -130,15 +145,15 @@ function MailPages() {
             icon: "inbox",
             name: "All inboxes",
             checked: all,
-            toggle: () => setExcluded(all ? accounts.map((a) => a.accountId) : []),
+            toggle: () => changeInboxes(all ? [] : undefined),
           },
-          ...byDisplayName(accounts, inboxName).map((a) => ({
+          ...byDisplayName(accounts, name).map((a) => ({
             id: a.accountId,
             icon: "profile" as const,
-            name: inboxName(a),
+            name: name(a),
             photo: connectors.data?.find((c) => c.id === a.accountId)?.avatarUrl,
-            checked: !excluded.includes(a.accountId),
-            toggle: () => toggle(a.accountId, excluded.includes(a.accountId)),
+            checked: all || !!chosen?.includes(a.accountId),
+            toggle: () => toggle(a.accountId),
           })),
         ]}
       />
@@ -147,7 +162,8 @@ function MailPages() {
   return (
     <InboxControls.Provider
       value={{
-        accountIds: all ? undefined : selected.map((a) => a.accountId),
+        accountIds: missing ? [] : chosen,
+        unavailable: missing,
         title,
         photos,
         swipe: { left: prefs?.swipeLeft ?? "archive", right: prefs?.swipeRight ?? "unread" },

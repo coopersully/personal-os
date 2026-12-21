@@ -1,5 +1,5 @@
 {
-  "id": "1317444a-8ab1-410f-83bb-d627fcee5a9a",
+  "id": "16da8b82-2aa2-48a4-bcdb-db2dcd2c9652",
   "prevId": "8521683d-62dc-405a-96a4-48dd05441c4c",
   "version": "7",
   "dialect": "postgresql",
@@ -7050,6 +7050,77 @@
         "finance_budget_buckets_version_check": {
           "name": "finance_budget_buckets_version_check",
           "value": "\"finance_budget_buckets\".\"version\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.finance_budget_close_revisions": {
+      "name": "finance_budget_close_revisions",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "period_month": {
+          "name": "period_month",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cutoff": {
+          "name": "cutoff",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "snapshot": {
+          "name": "snapshot",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "finance_budget_close_revisions_user_id_users_id_fk": {
+          "name": "finance_budget_close_revisions_user_id_users_id_fk",
+          "tableFrom": "finance_budget_close_revisions",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "finance_budget_close_revisions_user_id_period_month_revision_pk": {
+          "name": "finance_budget_close_revisions_user_id_period_month_revision_pk",
+          "columns": [
+            "user_id",
+            "period_month",
+            "revision"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "finance_budget_close_revisions_revision_check": {
+          "name": "finance_budget_close_revisions_revision_check",
+          "value": "\"finance_budget_close_revisions\".\"revision\" > 0"
         }
       },
       "isRLSEnabled": false
@@ -34163,99 +34234,6 @@
           "value": "\"text_inbound_claims\".\"consent_epoch\" > 0"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.text_inbound_deliveries": {
-      "name": "text_inbound_deliveries",
-      "schema": "",
-      "columns": {
-        "provider_message_sid": {
-          "name": "provider_message_sid",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "phone_fingerprint": {
-          "name": "phone_fingerprint",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "connection_id": {
-          "name": "connection_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "consent_epoch": {
-          "name": "consent_epoch",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reserved_at": {
-          "name": "reserved_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "text_inbound_deliveries_user_idx": {
-          "name": "text_inbound_deliveries_user_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "text_inbound_deliveries_connection_id_texting_connections_id_fk": {
-          "name": "text_inbound_deliveries_connection_id_texting_connections_id_fk",
-          "tableFrom": "text_inbound_deliveries",
-          "tableTo": "texting_connections",
-          "columnsFrom": [
-            "connection_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "text_inbound_deliveries_user_id_users_id_fk": {
-          "name": "text_inbound_deliveries_user_id_users_id_fk",
-          "tableFrom": "text_inbound_deliveries",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.text_messages": {

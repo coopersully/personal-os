@@ -13,6 +13,7 @@ import {
   financeSpendingAccount,
   isFinanceExportProvider,
 } from "@personal-os/domain";
+import type { PendingReservations } from "./balance-reservations.js";
 import { type RecognitionInput, recognizeFinanceActivity } from "./recognition.js";
 
 export type PositionAccount = RecognitionInput["accounts"][number] & {
@@ -33,6 +34,10 @@ export type PositionInput = Omit<RecognitionInput, "accounts"> & {
   asOf: string;
   scope: FinancePositionEvidence["scope"];
   activitySource: FinanceRevisionRef;
+  /** Current cash holds, independent of period spending. Null means reflection could not be established. */
+  pendingReservations?: PendingReservations | null;
+  /** Independently confirmed floor on the spending accounts in this read. */
+  basisFloor?: { cents: number | null; revision: string };
   committed?: FinanceMoneyFact;
   protected?: FinanceMoneyFact;
   activityCoverageReasons?: FinanceMoneyFactReasonCode[];
@@ -190,7 +195,7 @@ export function buildFinancePosition(
     [...sourceReasons, ...activityReasons],
     activitySources,
   );
-  const pendingExposure = fact(
+  const grossPendingExposure = fact(
     accounts.length ? activity.pendingExposureCents : null,
     [
       ...sourceReasons,
@@ -199,12 +204,57 @@ export function buildFinancePosition(
     ],
     activitySources,
   );
-  const committed = input.committed
-    ? financeMoneyFactSchema.parse(input.committed)
-    : fact(null, ["missing_commitments"], []);
-  const protectedFact = input.protected
-    ? financeMoneyFactSchema.parse(input.protected)
-    : fact(null, ["missing_protection_policy"], []);
+  // Person facts cover the owner's entire spending pool. Never apply them
+  // to just the selected subset or expose owner-wide facts in a partial read.
+  const fullFunding =
+    split.spendingIds.length > 0 && split.spendingIds.every((id) => includedIds.has(id));
+  const committed =
+    fullFunding && input.committed
+      ? financeMoneyFactSchema.parse(input.committed)
+      : fact(null, ["missing_commitments"], []);
+  const suppliedFloor =
+    fullFunding && input.protected
+      ? financeMoneyFactSchema.parse(input.protected)
+      : fact(null, ["missing_protection_policy"], []);
+  const floorConflict =
+    input.basisFloor !== undefined &&
+    suppliedFloor.cents !== null &&
+    input.basisFloor.cents !== suppliedFloor.cents;
+  // A conflicting basis may tighten an advisory figure only. Preserve the supplied
+  // fact verbatim and qualify spendable so a policy cannot act on the comparison.
+  const protectedFact =
+    floorConflict && input.basisFloor && suppliedFloor.cents !== null
+      ? {
+          ...suppliedFloor,
+          cents:
+            input.basisFloor.cents === null
+              ? null
+              : Math.max(suppliedFloor.cents, input.basisFloor.cents),
+        }
+      : suppliedFloor;
+  // Gross pending activity remains observable even when it already reduced cash.
+  // Use only the separately evidenced reserve for funding, including unsettled credits.
+  const holds = input.pendingReservations;
+  const missingReflection =
+    holds === null ||
+    (holds === undefined &&
+      transactions.some((row) => row.pending && includedIds.has(row.accountId)));
+  const evidence = [...(holds ?? [])].sort(([a], [b]) => a.localeCompare(b));
+  // A current inclusion proves the exact cash adjustment. The result is still
+  // qualified by pending activity, so it can be displayed but cannot authorize action.
+  const hasPending =
+    evidence.length > 0 || grossPendingExposure.reasons.includes("pending_transactions");
+  const pendingExposure =
+    missingReflection || hasPending
+      ? fact(
+          missingReflection ? null : evidence.reduce((sum, [, row]) => sum + row.cents, 0),
+          [
+            ...grossPendingExposure.reasons.filter((reason) => reason !== "pending_transactions"),
+            ...(missingReflection ? ["incomplete_evidence" as const] : []),
+          ],
+          [{ id: input.userId, revision: positionRevision({ activitySources, evidence }) }],
+        )
+      : grossPendingExposure;
   const spendableDependencies = [spendingCash, pendingExposure, committed, protectedFact];
   const commitmentSourceIds = new Set(committed.sources.map((source) => source.id));
   const reservationOverlap = protectedFact.sources.some((source) =>
@@ -229,9 +279,20 @@ export function buildFinancePosition(
       : null,
     [
       ...spendableDependencies.flatMap((item) => item.reasons),
+      ...(hasPending ? ["pending_transactions" as const] : []),
+      ...(floorConflict ? ["incomplete_evidence" as const] : []),
       ...(reservationOverlap || reservationEvidenceMissing ? ["incomplete_evidence" as const] : []),
     ],
-    [{ id: input.userId, revision: positionRevision(spendableDependencies) }],
+    [
+      {
+        id: input.userId,
+        revision: positionRevision(
+          input.basisFloor
+            ? { spendableDependencies, basisFloor: input.basisFloor }
+            : spendableDependencies,
+        ),
+      },
+    ],
   );
   const wealthDependencies = [cash, debt, investments, other];
   const netWorth = fact(
@@ -248,9 +309,9 @@ export function buildFinancePosition(
     cash,
     spendingCash,
     postedSpend,
-    pendingExposure,
+    pendingExposure: grossPendingExposure,
     committed,
-    protected: protectedFact,
+    protected: suppliedFloor,
     spendable,
     debt,
     investments,
@@ -262,5 +323,5 @@ export function buildFinancePosition(
     revision: positionRevision({ scope, ...values }),
     scope: { ...scope, accountIds: [...accountIds].toSorted() },
   });
-  return { activity, position };
+  return { activity, position, pendingReserve: pendingExposure };
 }

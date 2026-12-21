@@ -4307,6 +4307,24 @@ export const financeBudgetVersions = pgTable(
   ],
 );
 
+/** Frozen month-end closes. Each revision is immutable; reopening a month appends one. */
+export const financeBudgetCloseRevisions = pgTable(
+  "finance_budget_close_revisions",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    periodMonth: text("period_month").notNull(),
+    revision: integer("revision").notNull(),
+    cutoff: timestamp("cutoff", { withTimezone: true }).notNull(),
+    snapshot: jsonb("snapshot").$type<Record<string, unknown>>().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.periodMonth, table.revision] }),
+    check("finance_budget_close_revisions_revision_check", sql`${table.revision} > 0`),
+  ],
+);
+
 export const financeBudgetAllocations = pgTable(
   "finance_budget_allocations",
   {

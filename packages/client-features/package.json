@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./calendar": "./src/calendar/index.ts",
+    "./finance": "./src/finance/index.ts",
     "./capabilities": "./src/capabilities/index.ts",
     "./navigation": "./src/navigation/index.ts",
     "./query": "./src/query/index.ts",

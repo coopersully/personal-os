@@ -52,12 +52,14 @@ const draft: MailDraft = {
 };
 
 function renderComposer({
+  client = new QueryClient(),
   accounts = [account],
   accountsState,
   intent,
   onIntentHandled,
   onRetryAccounts,
 }: {
+  client?: QueryClient;
   accounts?: MailSetupAccount[];
   accountsState?: Parameters<typeof FloatingMailComposer>[0]["accountsState"];
   intent?: Parameters<typeof FloatingMailComposer>[0]["intent"];
@@ -66,7 +68,7 @@ function renderComposer({
 } = {}) {
   return render(
     <MemoryRouter initialEntries={["/mail"]}>
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={client}>
         <FloatingMailComposer
           accounts={accounts}
           {...(accountsState === undefined ? {} : { accountsState })}
@@ -577,6 +579,62 @@ describe("FloatingMailComposer", () => {
     );
     expect(update).toHaveBeenCalledOnce();
   });
+  // Reopen the server's editable copy after an Expo tab lost its send acknowledgement.
+  // Vite must retire the old revision before confirmation, even with no local edits.
+  it.each(["conflict", "saved"] as const)(
+    "checks the Expo draft revision on Vite rollback before offering another send (%s)",
+    async (result) => {
+      const owner = "11111111-1111-4111-8111-111111111111";
+      const key = `personal-os.mail.unconfirmed-sends.v1.${owner}`;
+      const marks = JSON.stringify([draft.id, "another-unsettled-draft"]);
+      localStorage.setItem(key, marks);
+      const client = new QueryClient();
+      client.setQueryData(["me"], { id: owner });
+      const create = vi.spyOn(api, "createMailDraft").mockResolvedValue(draft);
+      const update = vi.spyOn(api, "updateMailDraft");
+      const send = vi.spyOn(api, "sendMailDraft").mockResolvedValue();
+      const nextRevision = "2026-08-28T12:00:02.000Z";
+      if (result === "conflict")
+        update.mockRejectedValue(
+          new ApiClientError({ code: "conflict", status: 409, message: "Claimed" }),
+        );
+      else update.mockResolvedValue({ ...draft, updatedAt: nextRevision });
+      try {
+        renderComposer({ client, intent: { draft } });
+        expect(await screen.findByLabelText("Message")).toHaveValue(draft.body);
+        await userEvent.click(screen.getByRole("button", { name: "Review and send" }));
+        await waitFor(() =>
+          expect(update).toHaveBeenCalledWith(
+            draft.id,
+            expect.objectContaining({ body: draft.body, expectedUpdatedAt: draft.updatedAt }),
+          ),
+        );
+        expect(create).not.toHaveBeenCalled();
+        expect(send).not.toHaveBeenCalled();
+        if (result === "conflict") {
+          // Sonner mounts the toast before it becomes visible; wait for the visible state.
+          await waitFor(() =>
+            expect(screen.getByText(/This item changed or is no longer available/)).toBeVisible(),
+          );
+          expect(screen.queryByRole("button", { name: "Send message" })).toBeNull();
+          expect(send).not.toHaveBeenCalled();
+        } else {
+          const confirm = await screen.findByRole("button", { name: "Send message" });
+          expect(send).not.toHaveBeenCalled();
+          await userEvent.click(confirm);
+          expect(send).toHaveBeenCalledExactlyOnceWith({
+            draftId: draft.id,
+            confirmedUpdatedAt: nextRevision,
+          });
+        }
+        // Vite cannot tell whether another tab replaced a mark for the same draft.
+        expect(localStorage.getItem(key)).toBe(marks);
+      } finally {
+        localStorage.removeItem(key);
+      }
+    },
+  );
+
   it("keeps a reopened reconciliation draft editable without allowing another save or send", async () => {
     const create = vi.spyOn(api, "createMailDraft");
     const update = vi.spyOn(api, "updateMailDraft");

@@ -260,11 +260,35 @@ export type FinanceResolvedSpendingEvidence = {
   excludedTransactionIds: ReadonlySet<string>;
   transferTransactionIds: ReadonlySet<string>;
   refundTransactionIds: ReadonlySet<string>;
+  /** Internal hold IDs. Provider identifiers are unique only within an account. */
   replacedPendingIds: ReadonlySet<string>;
   matchedByCredit: ReadonlyMap<string, number>;
   relationshipReimbursementByCredit: ReadonlyMap<string, number>;
   relationshipReimbursementByExpense: ReadonlyMap<string, number>;
 };
+
+/** Both lists must come from the same owner. Resolve account-local provider IDs
+ * once so callers always compare the same internal transaction IDs. */
+export function replacedPendingTransactionIds(
+  holds: readonly Pick<RecognitionTransaction, "accountId" | "providerTransactionId" | "id">[],
+  postings: readonly Pick<RecognitionTransaction, "accountId" | "pendingTransactionId">[],
+) {
+  const postedByAccount = new Map<string, Set<string>>();
+  for (const row of postings) {
+    if (!row.pendingTransactionId) continue;
+    const ids = postedByAccount.get(row.accountId) ?? new Set<string>();
+    ids.add(row.pendingTransactionId);
+    postedByAccount.set(row.accountId, ids);
+  }
+  return new Set(
+    holds.flatMap((row) =>
+      row.providerTransactionId &&
+      postedByAccount.get(row.accountId)?.has(row.providerTransactionId)
+        ? [row.id]
+        : [],
+    ),
+  );
+}
 
 /** Recognition receives calendar days in the owner’s planning zone. */
 export function inRecognitionPeriod(
@@ -330,13 +354,10 @@ function recognize(input: RecognitionInput): {
   const matchedByCredit = matchedReimbursementCentsByCredit(
     input.matches.filter((match) => validReimbursementIds.has(match.reimbursementId)),
   );
-  const replacedPendingIds = new Set(
-    transactions.flatMap((transaction) =>
-      !transaction.pending &&
-      transaction.pendingTransactionId &&
-      (!input.period || transaction.transactionDate <= input.period.through)
-        ? [transaction.pendingTransactionId]
-        : [],
+  const replacedPendingIds = replacedPendingTransactionIds(
+    transactions.filter((row) => row.pending),
+    transactions.filter(
+      (row) => !row.pending && (!input.period || row.transactionDate <= input.period.through),
     ),
   );
   const excludedTransactionIds = new Set<string>();
@@ -630,13 +651,7 @@ function recognize(input: RecognitionInput): {
     if (!inPeriod(transaction)) continue;
     const account = accountById.get(transaction.accountId);
     if (!account?.includeInPlanning || excludedTransactionIds.has(transaction.id)) continue;
-    if (
-      transaction.pending &&
-      transaction.providerTransactionId &&
-      replacedPendingIds.has(transaction.providerTransactionId)
-    ) {
-      continue;
-    }
+    if (replacedPendingIds.has(transaction.id)) continue;
     if (!recognizedCurrency(transaction, account)) {
       unsupportedCurrencyIds.add(transaction.id);
       continue;

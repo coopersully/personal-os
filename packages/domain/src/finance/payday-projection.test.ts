@@ -508,7 +508,7 @@ describe("projectPaydayCycle", () => {
     expect(reasons(input)).toContain("unpaired_transfer");
   });
 
-  it("aggregates same-day flows without asserting an intraday low", () => {
+  it("retains the end-of-day low alongside a lower intraday estimate", () => {
     const input = fixture();
     input.occurrences = [
       first(input.occurrences),
@@ -525,6 +525,7 @@ describe("projectPaydayCycle", () => {
       100,
     );
     expect(result.status === "estimated" && result.days).toHaveLength(1);
+    expect(result).toMatchObject({ lowestIntradayBalance: { amountMinorUnits: -900 } });
   });
 
   it("distinguishes absent floor from explicit confirmed zero and rejects unqualified floors", () => {
@@ -543,6 +544,8 @@ describe("projectPaydayCycle", () => {
     expect(result.status === "estimated" && result.protectedFloor).toEqual({
       status: "confirmed",
       amountMinorUnits: 0,
+      lowestIntradayMarginMinorUnits: -100,
+      firstBelowFloorLocalDate: "2026-10-20",
       lowestEndOfDayMarginMinorUnits: -100,
       belowFloorAtEndOfDay: true,
       sourceRevision: "floor:v1",
@@ -610,5 +613,126 @@ describe("projectPaydayCycle refusals", () => {
     const input = fixture();
     input.actualMovements = [actual({ postingStatus: "settling" as never })];
     expect(reasons(input)).toContain("unclassified_movement");
+  });
+});
+
+it("exposes a debit-first breach even when payday restores a positive closing balance", () => {
+  const input = fixture();
+  input.occurrences = input.occurrences.map((row) => ({ ...row, localDate: "2026-10-30" }));
+  input.protectedFloor = {
+    amountMinorUnits: 100,
+    currencyCode: "USD",
+    accountIds: ["cash"],
+    confirmed: true,
+    asOfLocalDate: input.asOfLocalDate,
+    sourceRevision: "floor:v1",
+  };
+  expect(projectPaydayCycle(input)).toMatchObject({
+    status: "estimated",
+    firstOverdraftLocalDate: "2026-10-30",
+    lowestIntradayBalance: { amountMinorUnits: -100, localDate: "2026-10-30" },
+    protectedFloor: {
+      lowestIntradayMarginMinorUnits: -200,
+      firstBelowFloorLocalDate: "2026-10-30",
+      belowFloorAtEndOfDay: false,
+    },
+    endingBalanceMinorUnits: 900,
+  });
+});
+
+it("distinguishes a positive low below protection from an overdraft and a later recovery", () => {
+  const input = fixture();
+  input.balances = [{ ...first(input.balances), amountMinorUnits: 50_000 }];
+  input.occurrences = input.occurrences.map((row) => {
+    const amount = row.direction === "incoming" ? 20_000 : 45_000;
+    return {
+      ...row,
+      localDate: "2026-10-30",
+      amountMinorUnits: amount,
+      remainingExpectedMinorUnits: amount,
+    };
+  });
+  input.protectedFloor = {
+    amountMinorUnits: 10_000,
+    currencyCode: "USD",
+    accountIds: ["cash"],
+    confirmed: true,
+    asOfLocalDate: input.asOfLocalDate,
+    sourceRevision: "floor:v1",
+  };
+  const result = projectPaydayCycle(input);
+  expect(result).toMatchObject({
+    status: "estimated",
+    firstOverdraftLocalDate: null,
+    lowestIntradayBalance: { amountMinorUnits: 5_000, localDate: "2026-10-30" },
+    protectedFloor: {
+      lowestIntradayMarginMinorUnits: -5_000,
+      firstBelowFloorLocalDate: "2026-10-30",
+      belowFloorAtEndOfDay: false,
+    },
+    days: [{ estimatedIntradayLowMinorUnits: 5_000, estimatedEndOfDayBalanceMinorUnits: 25_000 }],
+    endingBalanceMinorUnits: 25_000,
+  });
+  const scenario = { ...input, occurrences: [first(input.occurrences)] };
+  expect(projectPaydayCycle(scenario)).toMatchObject({
+    protectedFloor: { firstBelowFloorLocalDate: null },
+    endingBalanceMinorUnits: 70_000,
+  });
+  expect(projectPaydayCycle(input)).toEqual(result);
+});
+
+it("records the first breach before a later low, keeping all debit events first", () => {
+  const input = fixture();
+  input.protectedFloor = {
+    amountMinorUnits: 450,
+    currencyCode: "USD",
+    accountIds: ["cash"],
+    confirmed: true,
+    asOfLocalDate: input.asOfLocalDate,
+    sourceRevision: "floor:v1",
+  };
+  input.actualMovements = [
+    actual({
+      id: "a-credit",
+      localDate: "2026-10-19",
+      direction: "incoming",
+      classification: "external_income",
+    }),
+    actual({ id: "z-debit", localDate: "2026-10-19", amountMinorUnits: 100 }),
+  ];
+  expect(projectPaydayCycle(input)).toMatchObject({
+    firstOverdraftLocalDate: null,
+    protectedFloor: {
+      firstBelowFloorLocalDate: "2026-10-19",
+      lowestIntradayMarginMinorUnits: -450,
+    },
+    lowestIntradayBalance: { amountMinorUnits: 0, localDate: "2026-10-20" },
+    days: [
+      { estimatedIntradayLowMinorUnits: 400, events: [{ id: "z-debit" }, { id: "a-credit" }] },
+      { estimatedIntradayLowMinorUnits: 0 },
+      { estimatedIntradayLowMinorUnits: 0 },
+    ],
+  });
+});
+
+it.each([
+  ["included", 300],
+  ["not_included", 500],
+] as const)("never funds bills from an unsettled credit (%s)", (reflection, low) => {
+  const input = fixture();
+  input.occurrences = [first(input.occurrences)];
+  input.actualMovements = [
+    actual({
+      postingStatus: "pending",
+      direction: "incoming",
+      classification: "external_income",
+      balanceReflection: reflection,
+    }),
+  ];
+  expect(projectPaydayCycle(input)).toMatchObject({
+    status: "estimated",
+    lowestIntradayBalance: { amountMinorUnits: low },
+    endingBalanceMinorUnits: low + 1000,
+    evidence: { actualMovements: [{ postingStatus: "pending", balanceReflection: reflection }] },
   });
 });

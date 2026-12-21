@@ -6089,7 +6089,8 @@ export function createFinanceService({
         lowestProjectedDate: forecast?.lowestDate ?? null,
         projectedBalanceAtNextPayday:
           forecast?.projectedBalance == null ? null : forecast.projectedBalance / 100,
-        safeToSpend: forecast ? Math.max(0, forecast.lowestBalance) / 100 : null,
+        safeToSpend:
+          left.verdict.state === "estimate" ? Math.max(0, left.verdict.amountCents) / 100 : null,
         upcomingIncome: forecast ? forecast.upcomingIncome / 100 : null,
         upcomingObligations: forecast ? forecast.upcomingObligations / 100 : null,
         spendingAssumptions: split.assumptions.map(financeSpendingAssumptionText),

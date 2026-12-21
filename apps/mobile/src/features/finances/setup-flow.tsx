@@ -1430,6 +1430,13 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
     if (verdict.state === "unknown") return reasons[verdict.reason];
     if (verdict.billReviewRequired)
       return "Review the bills due by payday before relying on this estimate.";
+    if (verdict.protectedFloorCents) {
+      const low = verdict.amountCents + verdict.protectedFloorCents;
+      const floor = money(verdict.protectedFloorCents, currency);
+      if (low < 0)
+        return `Your balance could drop ${money(-low, currency)} below zero. That’s ${money(-verdict.amountCents, currency)} below your ${floor} protected minimum.`;
+      return `Your lowest projected balance is ${money(low, currency)}. Your protected minimum is ${floor}.`;
+    }
     const afterPayments =
       verdict.balanceCents - (verdict.pendingCents ?? 0) - verdict.billsBeforePaydayCents;
     if (verdict.spendingAccounts && verdict.amountCents !== afterPayments)

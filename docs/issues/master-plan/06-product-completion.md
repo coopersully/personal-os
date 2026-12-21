@@ -9,10 +9,12 @@
 ## F1 · One defensible Finance answer
 
 - [ ] Use one balance-reflection calculation for position and payday. A $100 pending debit against $500 already reflecting it or $600 excluding it leaves $500 before other reservations. Post the replacement and verify the same result in both views.
+  - **Finance and reconciliation** shares the balance reservation in position and payday. `glance-service.integration.test.ts` compares both balances through posting. Recheck owner-supplied commitments and protection against the persisted facts from `8e2876a57` after integration.
 - [ ] With upkeep off, search across a bank and a card, identify a recurring charge, correct its category and trace the change through spending, budget and forecast. Show the source of each number and verify a card payment never counts as new spending. Repeat with upkeep and compare the questions the person had to answer.
 
 - [ ] **Finances** use one position and verdict across setup, glance, account screens, forecasts and MCP. Show which accounts, ownership shares, currency, obligations, evidence dates and pending exclusions contribute. Compare a negative amount, zero, missing inputs and mixed currencies on every client.
 - [ ] Surface reconciliation gap, evidence window and forecast hits, misses and unmeasured periods in web and mobile ledger checks. Distinguish a broken account from insufficient settled history. Keep legacy manual-account forecasts unmeasured without independent evidence.
+  - Progress (December 18): Finance ledger worker owns the web/Expo evidence presenter and guarded account reads. Focused regressions passed before the latest single-toast repair: 115 ledger tests and six payday-view tests, with failing examples on `c193d15b4`. [Evidence and remaining checks](../finance-balance-reconciliation.md#client-evidence-follow-through--december-18). Latest repair, integrated adapter, independent review and released-client acceptance remain open.
 - [ ] Show one repair on the affected account. Verify ledger replay with delayed posting, interest, missing historical direction, reconnect and a duplicate provider account. Observe the rate of false mismatches and withheld verdicts after rollout.
 - [ ] Resolve the [transfer backlog](../finance-transfer-backlog.md) by previewing matched legs, conserving amounts and currency and proving one-to-one pairing. Recover missing evidence from the provider. Keep ambiguous one-sided movements reviewable. Enforce current standing consent, revision checks and Undo.
 - [ ] Reconcile recurring bills, pay changes, split deposits and payer identity. Emit one stable receipt to F12 with revisions for confirmation and reversal. Test a reversed deposit and a backfill. Never infer a new employer or budget approval from a label.
@@ -36,6 +38,30 @@
 - [ ] Produce a monthly close from reconciled postings, unresolved cases, subscription changes, goal progress and carry-over. Preserve a versioned snapshot. Reopen a corrected month explicitly and show its effect on subsequent balances.
 - [ ] Add historical wealth comparisons only over reliable observations with ownership, liabilities, investments, cost and missing coverage visible. Verify missing days create gaps rather than invented returns.
 - [ ] Compare the [Finance audit](sources/finance-rethink-audit.md) with implemented behavior. Validate grouped questions and merchant corrections, review backlog age, forecast calibration and seeded errors against independent evidence. Keep sampled assumptions distinct from facts. Never promote an audit suggestion to automatic authority.
+
+### Posted closes and rollover
+
+**Owner** — Finance and reconciliation. This increment covers [monthly rollover](../../product/finance-workspace-plan.md#monthly-rollover).
+Each close needs the approved budget, its complete authorized account selection, a planning
+timezone and verified statement coverage for the period.
+
+- **Local progress.** The rollover projection excludes pending purchases. The close service
+  stores the approved plan, priorities, evidence and carry in a revision. Explicit reopen
+  appends a correction and recalculates dependent carry using each later month’s frozen inputs.
+  Current source grants still govern history and retries. A cancelled bill makes its current
+  set-aside carry provisional even when every prior month is frozen.
+- **Evidence.** At `c193d15b4`, December’s pending $60 entered the close and $5 and $20 of
+  goal carry disappeared at the history boundary. The branch kept $60 live, closed December
+  at $0, recorded $45 in January after a $65 posting and $20 refund, and preserved both carries.
+  All 21 domain and 13 PostgreSQL tests passed locally. The first database setup exceeded 120s.
+  A temporary copy allowed 360s for setup. The committed timeout remains 120s.
+  Rebase onto `6455c5361` preserved the tested code and tests at `77772b25e`.
+- **Storage.** Migration 0242 adds `finance_budget_close_revisions` after the F8 entitlement
+  migration (0241). Nothing writes to it yet: no route or reader calls the close service.
+- **Still open.** The tests supply the access grants. Connect F8 entitlements and I1 source and operation grants,
+  and verify the existing readers against stored history. Repeat the tests with real adapters,
+  including authorization loss, concurrent reopen and lost-response replay. Client, export,
+  upgrade and deployment acceptance remain open.
 
 ## F4 · Finish the shared channel
 
@@ -105,6 +131,14 @@ Use forward repair after 0238.
 
 ## F5 · One application and a safe cutover
 
+**Clients and release · December 18 · [4fcf12195](https://github.com/coopersully/personal-os/commit/4fcf12195020ef3139e81ecfe81c90f1faf0f037).**
+[Release checks](../../engineering/expo-web-migration.md#release-wiring) passed for web identity
+(19 tests covering origins, stamps and filesystem entries), desktop packaging rules and metadata
+(13), and Vite draft revision recovery (2). Chromium exercised an old tab and a simulated write
+on fixture builds. Release integration still owns exported signup, deep link and **Check again**
+execution, signed Mac launch and artifact comparison, hands-on parity and rollback with a queued
+write on real candidate builds. Production web and signed Mac remain on Vite.
+
 - [ ] Record revision, channel, configuration digest, renderer, active shell and artifact digest separately. Check web and both signed Mac build overrides against the Expo parity gates. Open signup, an authenticated deep link and a recovered Mail draft on the actual candidate. Roll back with an old tab and a queued write.
 - [ ] Build new flows in Expo. Run the demo Mac hands-on pass before switching signed Mac releases and production web. Verify Settings, item reviews, File menu compose and unsaved edits on each applicable client. Retire Vite only after parity and rollback checks.
 - [ ] **Platform** reconcile the [route inventory](../../engineering/expo-route-inventory.md) with every legacy route, flag, connector action, tool and generated public asset. Assign gaps to a domain. Retain deep links, auth return, history and unsaved edits. Verify a new session, upgrade and sign-out.
@@ -114,16 +148,28 @@ Use forward repair after 0238.
 
 ## F6 · Device and design acceptance
 
+**Clients and release · iPhone dock.** At `fcb66dec7`, all 55 backdrop, navigation and token
+tests passed. The dock follows Reduce Transparency on launch and live changes, keeps the
+scrolling area clear and stays opaque if the initial read fails. White badge text on the solid
+fills measures 5.32:1 for Mail and 5.12:1 for Finances in both themes. On a signed iPhone,
+check rendered contrast, VoiceOver, tapping and scrolling. Widget disclosure and expiry depend on I6.
+
 - [ ] Toggle Reduce Transparency during scrolling on iPhone. Replace blur with an opaque theme-matched dock. Verify contrast, VoiceOver focus, selected-tab announcements and tap alternatives. Exercise I6 cached disclosure and expiry on the signed widget.
 - [ ] Review the desktop mockups, reconcile or retire missing redesign references and compare released clients to the brand kit. Use native system type, Geist on web and DM Mono for times and counts.
 - [ ] Use the [verified app and phone](../../knowledge/operations.md#apple). Provision the missing App Intents ID, refresh device profiles, check shared groups and signed entitlements, then compare the next build number to TestFlight. Inventory the [seven registered phrases](../../../apps/mobile/native/app-shortcuts/NohmiShortcuts.swift). Resolve eleven planned phrases against the ten-slot budget before adding Tasks and Finances. Verify the agreed set on-device with Calendar actions, widgets and Live Activity. Record any deferred phrase and its alternative.
 - [ ] **Client leads** compare shared tokens, reusable primitives, layout stability, keyboard alternatives, focus, accessible authentication, contrast, reduced motion, touch targets and screen readers against [design standards](../../design/system.md). Test populated and stale views at phone and narrow desktop widths.
 - [ ] Certify signed Mac upgrades, title bar, shortcuts, login, deep links, floating chat drafts, pet settings and save-work confirmation. Withdraw the confirmation if the ready version changes or cannot be read. Leave the superseded Vite rail out of Expo. Test active-card defaults, away fallback, return, drag, assignee changes and acknowledgment using the [native evidence limits](sources/active-reminders-native-evidence.md).
+  - Clients and release · `07e7f4be2` binds restart to the confirmed version without queuing offline. All 33 renderer tests passed, including stale status, reconnect, Downloads and distinct failed checks after an install failure. Rust formatting passed. Native tests and a signed Mac upgrade remain open.
 - [ ] On a provisioned iPhone test lock and account switch, Siri speech and Shortcuts results, Live Activity, cold launches, real push delivery, keyboard overlap and widget completion. Prove cached snapshots cannot clear a newer edit. Check Mail attribution on light and dark appearances.
 - [ ] Close outstanding Tasks lock-screen, quick capture, Siri completion, week-plan widget and Mac menu bar paths. Use distinct App Intent identities for the task checklist and Today briefing. Reconcile the drafts’ different same-day “late” labels against the actual deadline before release. Verify Finance glance, category selection, widgets, Siri and refresh behavior. Add optional private habit summaries after D3. Respect the shared shortcut budget and locked-screen policy.
 - [ ] Verify mobile dock masking, drag and scrolling with VoiceOver and Reduce Transparency. Run native compatibility checks for dependency batches. Keep held runtime upgrades separate until supported by the target Expo SDK.
 
 ## F7 · Security and recovery
+
+**Clients and release · synthetic restore.** At `69f0dbde6`, the PostgreSQL restore test
+passed. Replaying erasure and revocations denied stale access. Mail recorded one simulated
+delivery across reconciliation and a reopen on a new database pool (services only, no app boot). Repeat with the real I6 journal and I7 staged
+downloads when available. Production-derived rehearsals remain SQL-only.
 
 - [ ] Keep the SQL-only rehearsal. Separately boot an isolated synthetic restore with external dispatch disabled. Replay erasure and grant revocations newer than the snapshot, including a revoked download. Reconcile a lost provider acknowledgement against a simulator. Require denied access and one effect before reopening.
 - [ ] Before moving traffic to nohmi.xyz, verify [domain and host readiness](../../knowledge/operations.md#domain-and-host-readiness). Check public delegation, zone activation, edge certificates, ingress, auth callbacks, cookies, links, webhooks and mail records. Replace the temporary parking redirect and www target during cutover. Test the intended hosts and rollback with existing origins still working.
@@ -200,6 +246,7 @@ Browser, device, background delivery, MCP and export acceptance remain open.
 ## F10 · See when money runs short
 
 - [ ] Build the rolling timeline independently of steady pay or a month-end estimate. Replay late partial pay, split deposits, backfill and reversal across a budget boundary. Preserve the chosen period. Invalidate stale proposals and withhold unsupported verdicts.
+  - **Finance and reconciliation** tracks the debit-first low, floor breach and overdraft separately from the close. `payday-projection.test.ts` covers the $50 low and $250 close. Boundary replay, stale proposal checks and integration with the protection floor from `8e2876a57` remain open.
 - [ ] At rollover reset flexible lines, carry goals and set-asides and allocate surplus by priority. Simulate overspend through buffer, flexible lines and then lowest-priority goals. Never consume bills or next month. Explain an uncovered remainder and verify no bank transfer.
 - [ ] From Safe to spend, open a daily timeline through payday with an equivalent list. Mark pay, transfers, card payments, renewals and the first day below the protection floor. Open any point to its running arithmetic and source postings. Distinguish a positive balance below the floor from an overdraft.
 - [ ] Reuse the [commitments and protection floor inputs](standalone.md#what-counts-as-underway). Label estimated, agent-set and owner-set values with dates and basis. Let the person confirm or correct once. Recompute dependent views without overwriting a supplied value on refresh.

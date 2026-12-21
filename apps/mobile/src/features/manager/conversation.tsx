@@ -93,6 +93,7 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
   const { session, state } = useAuth();
   const theme = useTheme();
   const owner = state.user?.id;
+  const epoch = session.epoch();
   const timeZone = state.user?.planningTimezone ?? "UTC";
   const [active, setActive] = useState(AppState.currentState !== "background");
   useEffect(() => {
@@ -168,8 +169,8 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
   const follow = useRef(true);
   const currentDecision = useRef<FinanceDecisionReply>(null);
   const buffer = useMemo(
-    () => (workspace ? mailChatDraft : managerDraft).forOwner(owner),
-    [owner, workspace],
+    () => (workspace ? mailChatDraft.forOwner(owner) : managerDraft.forOwner(owner, epoch)),
+    [owner, workspace, epoch],
   );
   const draft = useSyncExternalStore(buffer.subscribe, buffer.read, buffer.read);
   const sending = buffer.busy();
@@ -228,8 +229,15 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
   function change(value: string) {
     buffer.change(value, draft.decision ?? (linked ? anchor() : null), proposals);
   }
+  const pendingNotice = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      if (session.epoch() !== epoch) pendingNotice.current?.();
+    },
+    [epoch, session],
+  );
   async function send() {
-    if (!ready) return;
+    if (!ready || session.epoch() !== epoch || draft !== buffer.read()) return;
     if (draft.decision && !draft.attempt && !linked) {
       actionToast(
         "The decision changed. Unlink your draft or link it to the current decision.",
@@ -248,7 +256,16 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
     let sent = false;
     let posting = false;
     let toastId: ToastId | undefined;
+    const current = () => session.epoch() === epoch && buffer.read().attempt === message;
+    const dismiss = () => {
+      if (toastId !== undefined) dismissToast(toastId);
+      toastId = undefined;
+    };
+    pendingNotice.current = dismiss;
     try {
+      // A decision can disappear during refresh. Keep the original authenticated
+      // client and attempt even when the visible card advances.
+      const api = session.api();
       if (!workspace && !message.applied && !draft.conversation) {
         const reply = draft.decision ? null : weeklyReply(message.text, draft.weekly, proposals);
         if (reply === "ambiguous" || reply === "stale") {
@@ -260,21 +277,22 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
           return;
         }
         if (reply) {
-          const api = session.api();
           toastId = actionToast("Creating follow-up…").loading();
-          const current = weeklyReply(
+          const followUp = weeklyReply(
             message.text,
             draft.weekly,
             weeklyProposals(await api.getWeeklyReview()),
           );
-          if (!current || typeof current === "string") {
+          if (!current()) return;
+          if (!followUp || typeof followUp === "string") {
             actionToast("The check-in changed. Clear your reply and choose again.").info({
               id: toastId,
             });
             await weekly.refetch();
             return;
           }
-          await api.acceptWeeklyFollowUp(current.periodStart, current.kind);
+          await api.acceptWeeklyFollowUp(followUp.periodStart, followUp.kind);
+          if (!current()) return;
           message.applied = true;
           void client.invalidateQueries({ queryKey: ["tasks"] });
         } else if (!draft.decision?.id.startsWith("managed-mail:")) {
@@ -283,24 +301,28 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
             draft.decision,
             currentDecision.current,
           );
+          if (!current()) return;
           if (result === "stale") {
             actionToast("The decision changed. Check the latest proposal.").info();
             return;
           }
-          if (result === "unconfirmed") return;
+          // The decision card owns the error toast. A rejected answer is never a chat message.
+          if (result === "unconfirmed" || result === "denied") return;
           message.applied = result === "applied";
         }
       }
+      if (!current()) return;
       toastId = actionToast("Sending message…").loading(
         toastId === undefined ? undefined : { id: toastId },
       );
       posting = true;
-      await session.api().postManagerMessage({
+      await api.postManagerMessage({
         id: message.id,
         text: payload,
         ...(workspace ? { workspace } : {}),
         ...(message.applied ? { recordOnly: true } : {}),
       });
+      if (!current()) return;
       sent = true;
       if (draft.conversation) void client.invalidateQueries({ queryKey: ["mail", owner] });
       follow.current = true;
@@ -311,10 +333,13 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
       ).success({ id: toastId });
       await history.refetch();
     } catch {
+      if (!current()) return;
       actionToast("Couldn’t confirm your message. Try sending it again.").error(
         toastId === undefined ? undefined : { id: toastId },
       );
     } finally {
+      if (pendingNotice.current === dismiss) pendingNotice.current = null;
+      if (!current()) dismiss();
       buffer.finish(message, sent, posting || message.applied);
     }
   }

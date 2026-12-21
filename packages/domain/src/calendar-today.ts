@@ -163,6 +163,13 @@ export const calendarTodaySchema = z.object({
     tasksIncluded: z.boolean(),
   }),
   freeTime: z.object({
+    /** Older answers predate occupancy coverage. Never identify hidden calendars. */
+    coverage: z
+      .object({
+        complete: z.boolean(),
+        reasons: z.array(z.enum(["no_source", "disconnected", "stale", "recurrence_unresolved"])),
+      })
+      .optional(),
     /** The rest of today's planning window (workday hours) that free time is measured in. */
     window: z.object({ startsAt: isoDateTimeSchema, endsAt: isoDateTimeSchema }),
     blocks: z.array(calendarFreeBlockSchema),

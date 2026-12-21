@@ -24,6 +24,7 @@ import { createMailService } from "./mail-service.js";
 import { loadQaFixtures, qaFixtureAccounts } from "./qa-fixtures.js";
 import { registerDecisionDeferrals } from "./routes/decision-deferrals.js";
 import { registerScheduleProposals } from "./routes/schedule-proposals.js";
+import { scheduleSessionFixture } from "./routes/schedule-session.fixture.js";
 import { createTaskService } from "./task-service.js";
 import type { AppEnv } from "./types.js";
 
@@ -67,8 +68,9 @@ it("applies owned workspace decisions, guards changing sources and recovers answ
     if (!rule) throw Error("Missing seeded Mail decision");
     let clock = new Date("2026-11-25T20:00:00Z");
     const app = new Hono<AppEnv>();
+    const withSession = scheduleSessionFixture(database.db);
     app.use("*", async (c, next) => {
-      c.set("principal", principal);
+      c.set("principal", await withSession(principal));
       c.set("requestId", "acceptance");
       await next();
     });

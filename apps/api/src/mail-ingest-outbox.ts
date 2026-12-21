@@ -3,6 +3,7 @@ import { type Database, mailIngestOutbox } from "@personal-os/database";
 import {
   MAIL_MESSAGE_INGESTED_SCHEMA_VERSION,
   type MailAddress,
+  type MailAuthenticationEvidence,
   type MailboxRole,
   type MailIngestProvider,
   type MailMessageIngestedConsumer,
@@ -29,6 +30,7 @@ const NON_INBOUND_ROLES = new Set<MailboxRole>(["sent", "drafts", "spam", "trash
 
 export type IngestCandidateMessage = {
   authenticationResults?: string[];
+  authenticationEvidence?: MailAuthenticationEvidence;
   bodyHtml?: string | null;
   bodyText: string;
   cc: MailAddress[];
@@ -89,7 +91,7 @@ export function buildMailMessageIngestedEvent(input: {
     accountId: input.accountId,
     authentication: mailProviderAuthentication(
       input.provider,
-      input.message.authenticationResults,
+      input.message.authenticationEvidence,
       input.authservIds,
     ),
     ...(deliveredTo ? { deliveredTo: deliveredTo.slice(0, 512) } : {}),

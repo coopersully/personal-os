@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  isPreparedManagedReply,
   MANAGED_MAIL_CALIBRATION_LIMIT,
   managedMailSegmentSchema,
   normalizeManagedMailProfile,
@@ -70,6 +71,33 @@ describe("Managed Mail reply choices", () => {
     id,
     label: id,
     segments,
+  });
+
+  it("recognizes a complete personal reply on an open card regardless of option order", () => {
+    const own = {
+      id: "write_my_own",
+      label: "Write my own",
+      segments: [{ kind: "freeform" as const, value: "Thank you, Jo." }],
+    };
+    const proposed = { ...own, id: "suggested" };
+    expect(isPreparedManagedReply({ state: "open", candidates: [own, proposed] })).toBe(true);
+    expect(isPreparedManagedReply({ state: "open", candidates: [proposed, own] })).toBe(true);
+    const updated = {
+      ...own,
+      segments: [...own.segments, { kind: "date" as const, value: "2026-12-18" }],
+    };
+    expect(isPreparedManagedReply({ state: "open", candidates: [updated] })).toBe(true);
+    expect(isPreparedManagedReply({ state: "open" })).toBe(false);
+    expect(isPreparedManagedReply({ state: "resolved", candidates: [own] })).toBe(false);
+    for (const candidates of [
+      [],
+      [proposed],
+
+      [{ ...own, segments: [{ kind: "freeform" as const, value: " " }] }],
+      [{ ...own, segments: [...own.segments, { kind: "date" as const, value: "" }] }],
+    ]) {
+      expect(isPreparedManagedReply({ state: "open", candidates })).toBe(false);
+    }
   });
 
   it("accepts blank or well-formed dates and times and rejects malformed ones", () => {

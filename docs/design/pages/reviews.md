@@ -13,6 +13,21 @@ single-workspace entry points and the current behavior documented below until th
 is verified. In the proposed flow, **Next** moves on for this pass. **Show later** explicitly
 defers the item across devices. Neither answers the question.
 
+## Schedule deferrals
+
+The [day-based deferral API](../../../apps/api/src/routes/decision-deferrals.ts) checks
+the signed-in person's planning date and workspace read access. For Tasks and Calendar,
+it accepts a deferral only for the current revision of a pending proposal whose source
+still qualifies. A stale revision or changed source returns a conflict. Reads omit
+superseded or inaccessible deferrals.
+
+The [shared queue](../../../packages/api-client/src/features/workspace-decisions.ts)
+matches a schedule deferral by workspace, choice ID and decision revision. Legacy
+proposals without a decision revision use `1`. Once Calendar records a new revision
+on Undo, an earlier deferral leaves the reopened choice visible. See
+[M3](../../issues/master-plan/04-communication.md#m3--one-decision-inbox) for the
+remaining schedule route and device checks.
+
 ## Mac chat decisions
 
 The Mac composer has one queue across workspaces. Its hand stays neutral. The

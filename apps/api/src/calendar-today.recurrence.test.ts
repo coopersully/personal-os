@@ -249,7 +249,7 @@ describe("calendar today details", () => {
     expect(redacted.ahead.items).toEqual(today.ahead.items);
   });
 
-  it("lists a linked block whose source is not loaded, and leaves cancelled all-day events out of ahead", () => {
+  it("shows only busy time for a linked block whose source is not loaded, and leaves cancelled all-day events out of ahead", () => {
     const block = event({
       title: "Focus block",
       startsAt: "2026-12-09T18:00:00.000Z",
@@ -265,7 +265,7 @@ describe("calendar today details", () => {
       endsAt: "2026-12-12T00:00:00.000Z",
     });
     const today = buildCalendarToday({ ...base, events: [block, cancelled] });
-    expect(today.next?.occurrence.event.title).toBe("Focus block");
+    expect(today.next?.occurrence.event.title).toBe("Busy");
     expect(today.ahead.items).toEqual([]);
   });
 });

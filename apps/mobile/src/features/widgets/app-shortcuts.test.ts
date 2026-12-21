@@ -68,6 +68,27 @@ describe("App Shortcuts", () => {
     expect(today).not.toMatch(/decisions\/schedule/);
   });
 
+  it("refreshes schedule buttons without overwriting a newer glance published during the answer", () => {
+    const widgets = join(root, "targets/widgets");
+    const today = readFileSync(join(widgets, "TodayWidget.swift"), "utf8");
+    const actions = readFileSync(join(widgets, "_shared/TodayWidgetSession.swift"), "utf8");
+    expect(today).toContain("!stale && entry.generation != nil && glance.isCurrent");
+    expect(today).toContain("glance.scheduleDecision(for: item)");
+    for (const side of ["true", "false"]) {
+      expect(today).toContain(`generation: generation, decision: decision, accept: ${side}`);
+    }
+    expect(actions).toContain("try session.requireCurrent(current, rendered: rendered)");
+    expect(actions).toContain("!decision.isPending(in: glance)");
+    const intent = actions.slice(actions.indexOf("struct AnswerTodayDecisionIntent"));
+    expect(intent).toContain("self.expectedRevision = decision.expectedRevision");
+    expect(intent).toContain("expectedRevision: expectedRevision");
+    expect(intent).not.toMatch(/TodayWidgetSettings\.cache|removeAnswered|acted\(on:|cache\.write/);
+    expect(intent).toContain("try await decision.answer(");
+    expect(intent).toContain("rendered: generation, decision: decision");
+    expect(intent).toContain("try session.requireCurrent(NohmiWidgetAPI.current)");
+    expect(intent).toContain("WidgetCenter.shared.reloadAllTimelines()");
+  });
+
   it("registers Today's widget in the one shared widget bundle", () => {
     const widgets = join(root, "targets/widgets");
     const bundles = readdirSync(widgets)

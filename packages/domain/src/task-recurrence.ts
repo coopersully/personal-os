@@ -260,3 +260,55 @@ export function describeTaskRecurrence(input: TaskRecurrenceRuleInput): string {
   }
   return base;
 }
+
+/**
+ * The occurrence that follows one planned for `currentDate` and completed at `completedAt`.
+ * A calendar repeat moves to its next date after both that date and yesterday, so finishing
+ * late never leaves a pile of overdue copies. A completion repeat counts from the local day it
+ * was done. Null once the repeat has ended.
+ */
+export function nextTaskOccurrence(
+  input: TaskRecurrenceRuleInput,
+  currentDate: string | null,
+  completedAt: Date,
+): TaskOccurrence | null {
+  const rule = taskRecurrenceRuleSchema.parse(input);
+  const today = localDateToIso(localDateAt(completedAt, rule.timeZone));
+  if (rule.basis === "completion") return completionTaskOccurrences(rule, today, 1)[0] ?? null;
+  const dayAfter = localDateToIso(addLocalDays(parseLocalDate(currentDate ?? rule.startsOn), 1));
+  return calendarTaskOccurrences(rule, dayAfter > today ? dayAfter : today, 1)[0] ?? null;
+}
+
+function localMinuteAt(instant: Date, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    hour: "2-digit",
+    hour12: false,
+    minute: "2-digit",
+    timeZone,
+  }).formatToParts(instant);
+  const value = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return (Number(value.hour) % 24) * 60 + Number(value.minute);
+}
+
+/**
+ * The next occurrence's deadline: the same local time, moved by as many days as the occurrence
+ * moved. A timed repeat without a deadline gets none, because a time alone is not a deadline.
+ */
+export function nextTaskDeadline(
+  dueAt: Date | null,
+  fromDate: string | null,
+  toDate: string,
+  input: TaskRecurrenceRuleInput,
+): Date | null {
+  if (!dueAt) return null;
+  const rule = taskRecurrenceRuleSchema.parse(input);
+  const dueDate = localDateAt(dueAt, rule.timeZone);
+  const shift = fromDate
+    ? dayNumber(parseLocalDate(toDate)) - dayNumber(parseLocalDate(fromDate))
+    : dayNumber(parseLocalDate(toDate)) - dayNumber(dueDate);
+  return localDateTimeToUtc(
+    addLocalDays(dueDate, shift),
+    localMinuteAt(dueAt, rule.timeZone),
+    rule.timeZone,
+  );
+}

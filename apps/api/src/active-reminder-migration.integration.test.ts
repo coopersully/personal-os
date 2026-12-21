@@ -66,7 +66,14 @@ it.each(["main", "feature", "active-settings"])(
         (await database.pool.query("SELECT * FROM reminders WHERE user_id=$1", [owner])).rows,
       ).toEqual(
         // Later additive columns start empty on existing rows.
-        before.map((row) => ({ active_reminder: false, task_work_day: null, ...row })),
+        before.map((row) => ({
+          active_reminder: false,
+          task_occurrence_date: null,
+          task_recurrence: null,
+          task_series_id: null,
+          task_work_day: null,
+          ...row,
+        })),
       );
       expect(
         (

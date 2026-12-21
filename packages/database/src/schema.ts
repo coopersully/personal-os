@@ -71,6 +71,7 @@ import type {
   TaskLifecycle,
   TaskListIcon,
   TaskListKind,
+  TaskRecurrenceRule,
   TextContentKind,
   TextingConnectionState,
   TextingCountry,
@@ -2660,6 +2661,12 @@ export const reminders = pgTable(
     taskWhy: text("task_why"),
     /** The planner's chosen work day (YYYY-MM-DD). Never a deadline, alert or reservation. */
     taskWorkDay: date("task_work_day", { mode: "string" }),
+    /** How a Task repeats (TaskRecurrenceRule); null for a one-off. */
+    taskRecurrence: jsonb("task_recurrence").$type<TaskRecurrenceRule>(),
+    /** The first Task of a repeat series. Null on that first Task and on one-offs. */
+    taskSeriesId: uuid("task_series_id"),
+    /** The local date this occurrence was planned for (YYYY-MM-DD). */
+    taskOccurrenceDate: date("task_occurrence_date", { mode: "string" }),
     taskLifecycle: text("task_lifecycle").$type<TaskLifecycle>(),
     taskRevision: integer("task_revision"),
     taskCancelledAt: timestamp("task_cancelled_at", { withTimezone: true }),
@@ -2698,6 +2705,9 @@ export const reminders = pgTable(
     index("reminders_task_project_idx")
       .on(table.userId, table.taskProjectId, table.taskLifecycle)
       .where(sql`${table.kind} = 'task'`),
+    uniqueIndex("reminders_task_series_occurrence_idx")
+      .on(table.userId, table.taskSeriesId, table.taskOccurrenceDate)
+      .where(sql`${table.taskSeriesId} is not null`),
     uniqueIndex("reminders_task_create_idempotency_idx")
       .on(table.userId, table.taskCreateIdempotencyKey)
       .where(sql`${table.taskCreateIdempotencyKey} is not null`),

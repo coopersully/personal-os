@@ -127,7 +127,7 @@ Use forward repair after 0238.
 
 **Clients and release · synthetic restore.** At `69f0dbde6`, the PostgreSQL restore test
 passed. Replaying erasure and revocations denied stale access. Mail recorded one simulated
-delivery across reconciliation and restart. Repeat with the real I6 journal and I7 staged
+delivery across reconciliation and a reopen on a new database pool (services only, no app boot). Repeat with the real I6 journal and I7 staged
 downloads when available. Production-derived rehearsals remain SQL-only.
 
 - [ ] Keep the SQL-only rehearsal. Separately boot an isolated synthetic restore with external dispatch disabled. Replay erasure and grant revocations newer than the snapshot, including a revoked download. Reconcile a lost provider acknowledgement against a simulator. Require denied access and one effect before reopening.

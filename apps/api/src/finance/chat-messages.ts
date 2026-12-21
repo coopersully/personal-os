@@ -25,6 +25,8 @@ export type FinanceChatMessageInsert = {
   caseId?: string | null;
   caseOwnerId?: string | null;
   recordRefs?: FinanceConversationSendInput["recordRefs"];
+  /** Supplied only by a verified turn or run at reply commit, never by the message sender. */
+  replyScheduleId?: string;
   sourceMessageIds?: string[];
   runId?: string | null;
   sourceOperationId?: string | null;
@@ -86,6 +88,7 @@ export async function insertFinanceChatMessages(
       id: row.id,
       body: row.text,
       authorKind: channelAuthor(row.authorKind),
+      deliveryHostId: row.authorKind === "agent" ? (row.replyScheduleId ?? null) : null,
       recordRefs: row.recordRefs ?? [],
       createdAt: row.createdAt,
     })),

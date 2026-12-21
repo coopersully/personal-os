@@ -21,7 +21,8 @@ final class CalendarNowTests: XCTestCase {
         CalendarNow.Span(startsAt: "2026-12-07T15:15:00Z", endsAt: "2026-12-07T15:30:00Z", minutes: 15),
         CalendarNow.Span(startsAt: "2026-12-07T16:00:00Z", endsAt: "2026-12-07T19:00:00Z", minutes: 180),
         CalendarNow.Span(startsAt: "2026-12-07T20:00:00Z", endsAt: "2026-12-07T22:00:00Z", minutes: 120),
-      ], meals: meals, overload: overload, nothingLeft: false)
+      ], meals: meals, overload: overload, nothingLeft: false,
+      coverage: .init(complete: true, reasons: []))
   }
 
   func testShowsTheApisNextThenTheRestOfTodayWithFreeBlocks() {
@@ -37,6 +38,43 @@ final class CalendarNowTests: XCTestCase {
         .free(until: at("22:00"), minutes: 120),
       ])
     XCTAssertNil(m.flag)
+  }
+
+  func testUnconfirmedSnapshotsRetainEventsWithoutFreeRowsOrFlags() throws {
+    let lunch = CalendarNow.Meal(meal: "lunch", endsAt: "2026-12-07T18:00:00Z", hasRoom: false)
+    let overload = CalendarNow.Span(
+      startsAt: "2026-12-07T19:00:00Z", endsAt: "2026-12-07T22:30:00Z", minutes: 210)
+    let complete = today(meals: [lunch], overload: overload)
+    for coverage in [nil, CalendarNow.Coverage(complete: false, reasons: ["stale"])] {
+      var payload = complete
+      payload.coverage = coverage
+      let cached = try JSONDecoder().decode(
+        CalendarNow.self, from: JSONEncoder().encode(payload))
+      XCTAssertEqual(cached.coverage, coverage)
+      let m = cached.at(at("15:00"))
+      XCTAssertEqual(m.next?.id, "standup")
+      XCTAssertEqual(m.rows, [.event(event("review", "19:00", "20:00"))])
+      XCTAssertNil(m.flag)
+      XCTAssertNil(cached.at(at("18:30")).flag)
+      XCTAssertEqual(m.noNextLabel, "availability unconfirmed")
+    }
+    let failed = complete.at(at("15:00"), stale: true)
+    XCTAssertEqual(failed.rows, [.event(event("review", "19:00", "20:00"))])
+    XCTAssertNil(failed.flag)
+    XCTAssertEqual(failed.noNextLabel, "availability unconfirmed")
+  }
+
+  func testNoShownCommitmentsDoesNotClaimAnEmptyDay() {
+    var hiddenOnly = today()
+    hiddenOnly.next = nil
+    hiddenOnly.happeningNow = []
+    hiddenOnly.later = []
+    hiddenOnly.freeBlocks = []
+    hiddenOnly.nothingLeft = true
+    let m = hiddenOnly.at(at("15:00"))
+    XCTAssertEqual(m.noNextLabel, "no upcoming commitments shown")
+    XCTAssertTrue(m.hasCompleteAvailability)
+    XCTAssertTrue(m.rows.isEmpty)
   }
 
   func testLaterEntriesMoveOnWithoutARefresh() {
@@ -96,6 +134,31 @@ final class CalendarNowTests: XCTestCase {
     XCTAssertFalse(edges.contains(at("15:15")))
     XCTAssertEqual(edges, edges.sorted())
     XCTAssertEqual(Set(edges).count, edges.count)
+  }
+
+  func testDenseTimelineKeepsBothExpiriesAndPlanningMidnight() {
+    let now = at("15:00")
+    let formatter = ISO8601DateFormatter()
+    var dense = today()
+    dense.timeZone = "America/New_York"
+    dense.later = (1...40).map { index in
+      let start = now.addingTimeInterval(Double(index * 15))
+      return CalendarNow.Event(
+        id: String(index), title: "Busy", startsAt: formatter.string(from: start),
+        endsAt: formatter.string(from: start.addingTimeInterval(5)))
+    }
+    let snapshot = NativeSnapshot(
+      schemaVersion: 1, serverUrl: "https://api.example.com", accountId: "a",
+      generatedAt: "2026-12-07T14:58:00Z", timeZone: dense.timeZone, tasks: [], reminders: [],
+      events: [], financeSummary: nil, stale: false, calendarToday: dense)
+    let dates = snapshot.calendarWidgetDates(from: now)
+    XCTAssertEqual(dates.count, 60)
+    XCTAssertEqual(dates, Set(dates).sorted())
+    XCTAssertEqual(dates.first, now)
+    XCTAssertEqual(dates[1], now.addingTimeInterval(15))
+    XCTAssertTrue(dates.contains(at("15:13")))
+    XCTAssertTrue(dates.contains(at("15:15")))
+    XCTAssertEqual(dates.last, parseDate("2026-12-08T05:00:00Z"))
   }
 
   func testDurationText() {

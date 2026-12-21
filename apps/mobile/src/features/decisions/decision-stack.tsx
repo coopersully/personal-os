@@ -1,5 +1,5 @@
 import type { WorkspaceDecisionRef } from "@personal-os/domain";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Animated, PanResponder, Pressable, Text, View } from "react-native";
 import {
   actionToast,
@@ -43,7 +43,7 @@ export type DecisionResult =
       title: string;
       undo?: (() => Promise<UndoOutcome>) | undefined;
     }
-  | { outcome: "stale" | "unconfirmed" | "abandoned" };
+  | { outcome: "stale" | "denied" | "unconfirmed" | "abandoned" };
 
 const workspaceName: Record<DecisionWorkspace, string> = {
   tasks: "Tasks",
@@ -91,7 +91,20 @@ export function DecisionStack<T extends StackDecision>({
     });
   }, [keys]);
   const waiting = decisions.filter((decision) => !answered.has(decision.key));
+  // A refresh may change the order while the person reads or edits a card.
+  // Keep that exact revision at the front only while the owner still offers it.
+  const [activeKey, setActiveKey] = useState<string>();
+  const index = waiting.findIndex((decision) => decision.key === activeKey);
+  if (index > 0) waiting.unshift(...waiting.splice(index, 1));
   const top = waiting[0];
+  const presented = useRef<T | undefined>(undefined);
+  useLayoutEffect(() => {
+    presented.current = top;
+    setActiveKey(top?.key);
+    return () => {
+      presented.current = undefined;
+    };
+  }, [top]);
   const behind = waiting.length - 1;
   const [drag] = useState(() => new Animated.Value(0));
   const width = useRef(320);
@@ -111,7 +124,19 @@ export function DecisionStack<T extends StackDecision>({
   }
 
   async function answer(decision: T, side: DecisionSide) {
-    if (busy.current || (side === "yes" && decision.canYes === false)) return restore();
+    // Animation callbacks can arrive after a refresh or an account change.
+    if (
+      presented.current?.key !== decision.key ||
+      presented.current.workspace !== decision.workspace ||
+      presented.current.question !== decision.question ||
+      presented.current.detail !== decision.detail ||
+      presented.current.reason !== decision.reason ||
+      presented.current.yesLabel !== decision.yesLabel ||
+      presented.current.noLabel !== decision.noLabel ||
+      busy.current ||
+      (side === "yes" && presented.current.canYes === false)
+    )
+      return restore();
     busy.current = true;
     setPending(true);
     const id = actionToast("Saving decision…").loading();
@@ -140,7 +165,10 @@ export function DecisionStack<T extends StackDecision>({
             current: () => mounted.current,
             revert: async () => {
               const outcome = await revert();
-              if (outcome === "undone") hide(decision.key, false);
+              if (outcome === "undone" && mounted.current) {
+                hide(decision.key, false);
+                setActiveKey(decision.key);
+              }
               return outcome;
             },
           },
@@ -148,13 +176,19 @@ export function DecisionStack<T extends StackDecision>({
       return;
     }
     restore();
-    if (result.outcome === "stale")
+    if (result.outcome === "denied")
+      actionToast("Decision access required").error({
+        id,
+        description: "Check your signed-in account and workspace permissions.",
+      });
+    else if (result.outcome === "stale")
       actionToast("The decision changed. Check the latest proposal.").info({ id });
     else actionToast("Couldn’t confirm this decision. You can retry.").error({ id });
   }
 
   if (!top) return null;
   const color = workspaceColor(t, top.workspace);
+  const fill = t[top.workspace];
   const yes = top.yesLabel ?? "Yes";
   const no = top.noLabel ?? "No";
   const canYes = top.canYes !== false;
@@ -180,11 +214,7 @@ export function DecisionStack<T extends StackDecision>({
   // The tint is a layer over an opaque card so the waiting cards never show through it.
   const tint = drag.interpolate({
     inputRange: [-90, 0, 90],
-    outputRange: [
-      withAlpha(t.destructive, 0.14),
-      withAlpha(t.surface, 0),
-      withAlpha(t.success, 0.14),
-    ],
+    outputRange: [withAlpha(t.destructive, 0.14), withAlpha(t.surface, 0), withAlpha(fill, 0.14)],
     extrapolate: "clamp",
   });
   return (
@@ -223,6 +253,7 @@ export function DecisionStack<T extends StackDecision>({
             />
           ))}
         <Animated.View
+          key={top.key}
           {...pan.panHandlers}
           style={{
             padding: spacing.lg,
@@ -289,11 +320,11 @@ export function DecisionStack<T extends StackDecision>({
                     alignItems: "center",
                     justifyContent: "center",
                     borderRadius: 99,
-                    backgroundColor: side === "yes" ? t.ink : t.canvas,
+                    backgroundColor: side === "yes" ? fill : t.canvas,
                     opacity: side === "yes" && !canYes ? 0.5 : 1,
                   }}
                 >
-                  <Text style={{ color: side === "yes" ? t.canvas : t.ink, fontWeight: "600" }}>
+                  <Text style={{ color: side === "yes" ? t.white : t.ink, fontWeight: "600" }}>
                     {label}
                   </Text>
                 </Pressable>

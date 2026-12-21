@@ -42,6 +42,34 @@ describe("Calendar agent pack", () => {
     expect(calendarAgentWorkflow).not.toMatch(/\bNohmi\b/);
   });
 
+  it("defers weekly publication to the coordinator without inventing slots", () => {
+    const week = calendarAgentSteps.find((step) => step.id === "week")?.text;
+    expect(calendarAgentHostConfig.instructionVersion).toBe(3);
+    expect(week).toContain("coordinator alone");
+    expect(week).toContain("weekOf set to the next Monday");
+    expect(week).toContain("week was skipped");
+    expect(week).toContain("Never guess a missing duration");
+    expect(week).toContain("allowed windows and protect meals and buffers");
+    expect(week).toContain(
+      "For Sunday planning only, do not create events, publish a plan or prompt",
+    );
+    expect(week).not.toMatch(/or an hour|run report|Calendar channel/);
+  });
+
+  it("preserves accepted Mail additions and clash questions in the full workflow", () => {
+    expect(calendarAgentWorkflow).toContain("an explicit acceptance");
+    expect(calendarAgentWorkflow).toContain("Then call add_calendar_event_from_mail");
+    expect(calendarAgentWorkflow).toContain("For each clash call surface_calendar_conflict once");
+    expect(calendarAgentWorkflow).toContain("Otherwise ask without a move.");
+    expect(calendarAgentWorkflow).toContain("the week was skipped, skip the Sunday plan.");
+    expect(calendarAgentWorkflow).toContain(
+      "For Sunday planning only, do not create events, publish a plan or prompt",
+    );
+    expect(calendarAgentWorkflow).not.toMatch(
+      /\. Do not create events|the week was skipped, do nothing/,
+    );
+  });
+
   it("binds every load to the registered schedule", () => {
     const id = "00000000-0000-4000-8000-000000000001";
     expect(calendarAgentBootstrap(id, 3)).toContain(

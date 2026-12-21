@@ -9,18 +9,30 @@ import type {
   ManagedMailList,
 } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import InboxRoute from "../../app/(workspaces)/mail/index";
 import MailboxesRoute from "../../app/(workspaces)/mail/mailboxes";
+import { WorkspaceHeader } from "../../components/workspace-header";
 import { InboxReview } from "../decisions/inbox-review";
+import { BrowserMailWorkspace } from "./browser-workspace.web";
 import { forgetUnconfirmedSends } from "./drafts";
 import { InboxControls } from "./inbox-controls";
 import { InboxStatus } from "./inbox-status";
 import { MailListFilters } from "./list-controls";
 import { MAIL_PAGE_SIZE, MAIL_SELECTION_LIMIT, snoozeChoices, snoozeTime } from "./logic";
 import { ManagedMailScreen } from "./managed-screen";
+import { clearInboxSearch, readMailSearch, usePrivateMailSearch } from "./private-search";
 import { MailReader } from "./reader";
 import { MailThreadList } from "./thread-list";
 import { UNCONFIRMED_RECHECK_MS } from "./triage";
@@ -34,6 +46,7 @@ vi.mock("@tanstack/react-query", async () => {
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
 const h = vi.hoisted(() => ({
+  href: "/mail",
   owner: "owner" as string | undefined,
   /** The device's record of unsettled sends cannot be read. */
   marksFail: false,
@@ -56,6 +69,8 @@ const h = vi.hoisted(() => ({
   hosts: vi.fn(),
   calibration: vi.fn(),
   saveProfile: vi.fn(),
+  views: vi.fn(),
+  saveView: vi.fn(),
   createList: vi.fn(),
   updateList: vi.fn(),
   statuses: vi.fn(),
@@ -131,7 +146,25 @@ vi.mock("expo-secure-store", () => ({
   setItemAsync: async () => {},
   deleteItemAsync: async () => {},
 }));
+// Vitest resolves the native default. Exercise the Expo web binding here.
+vi.mock("./header-search", () => import("./header-search.web"));
+vi.mock("expo-image", () => ({ Image: () => null }));
+vi.mock("expo-haptics", () => ({ selectionAsync: vi.fn() }));
+vi.mock("../../navigation/workspace-motion", () => ({
+  workspaceOrder: ["mail"],
+  useWorkspaceMotion: () => null,
+}));
+vi.mock("../../components/workspace-picker", () => ({ WorkspacePicker: () => null }));
+vi.mock("../search/data", () => ({ searchWorkspaces: ["mail"] }));
+vi.mock("../search/results", () => ({ WorkspaceSearchResults: () => null }));
+vi.mock("@personal-os/web/renderer", () => ({
+  useRendererLocation: () => new URL(h.href, "https://example.test"),
+  useRendererNavigate: () => (href: string, options?: { replace?: boolean }) =>
+    options?.replace ? h.replace(href) : h.push(href),
+}));
 vi.mock("expo-router", () => ({
+  usePathname: () => "/mail",
+  useUnstableGlobalHref: () => h.href,
   Stack: { Screen: () => null },
   router: { canGoBack: () => false, setParams: h.setParams, push: h.push, replace: h.replace },
   useLocalSearchParams: () => h.params,
@@ -152,6 +185,9 @@ vi.mock("../auth/context", () => ({
     session: {
       epoch: () => h.epoch,
       api: () => ({
+        getWorkspaceSettings: async () => ({ workspace: "mail", preferences: {} }),
+        getSavedMailViews: h.views,
+        changeMailView: h.saveView,
         listMailThreadSummaries: h.summaries,
         getManagedMailHostSetup: h.hosts,
         getManagedMailCalibration: h.calibration,
@@ -253,6 +289,8 @@ const accounts = [
 let client: QueryClient;
 beforeEach(() => {
   vi.clearAllMocks();
+  h.views.mockReset().mockResolvedValue({ revision: 0, views: [] });
+  h.saveView.mockReset();
   h.update.mockReset();
   h.snooze.mockReset();
   h.unsnooze.mockReset();
@@ -385,6 +423,476 @@ it("pages with the last row's cursor and shows each conversation once", async ()
   expect(h.summaries).toHaveBeenCalledTimes(2);
 });
 
+const sources = [
+  "f1000000-0000-4000-8000-0000000000c1",
+  "f1000000-0000-4000-8000-0000000000c2",
+].map((accountId) => ({
+  ...accounts[0],
+  accountId,
+  label: "Work",
+  provider: "google",
+  email: "same@example.test",
+  health: { state: "ready" },
+  historyCoverage: "partial",
+  capabilities: {
+    read: "available",
+    send: "reconnect",
+    drafts: "local",
+    unsubscribe: "unavailable",
+  },
+}));
+const inboxIds = sources.map((row) => row.accountId);
+const savedView = {
+  id: "f1000000-0000-4000-8000-0000000000d1",
+  accountIds: inboxIds,
+  name: "Invoices",
+  query: "from:billing intent:receipt",
+};
+const clickButton = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+function renderMailBrowser() {
+  const shell = () =>
+    wrap(
+      <>
+        <WorkspaceHeader />
+        <BrowserMailWorkspace />
+      </>,
+    );
+  const view = render(shell());
+  return (href: string) => {
+    h.href = href;
+    view.rerender(shell());
+  };
+}
+
+it("binds the browser Mail header to scoped private results across typing, Back, expiry and account changes", async () => {
+  const account = sources[0]?.accountId ?? "";
+  h.href = `/mail?account=${account}&view=starred`;
+  h.accounts.mockResolvedValue({ accounts: sources });
+  h.summaries.mockImplementation(async ({ query }) =>
+    query ? [summary("one", { accountId: account, subject: "Scoped result", starred: true })] : [],
+  );
+  const visit = renderMailBrowser();
+  const input = () => screen.getByLabelText("Search mail");
+  await screen.findByRole("button", { name: "Search filters" });
+  const type = (value: string) => {
+    fireEvent.change(input(), { target: { value } });
+    expect(h.setParams).not.toHaveBeenCalled();
+    const href = h.replace.mock.calls.at(-1)?.[0];
+    expect(href).toMatch(/^\/mail\?/);
+    const url = new URL(href, "https://example.test");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      account,
+      view: "starred",
+      q: expect.stringMatching(/^~mail-search-/u),
+    });
+    visit(href);
+    expect(input()).toHaveValue(value);
+    return href;
+  };
+  const first = type("from:private");
+  const next = type("from:private filename:invoice.pdf");
+  expect(next).not.toBe(first);
+  expect(await screen.findByText("Scoped result")).toBeVisible();
+  await waitFor(() =>
+    expect(h.summaries).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        query: "from:private filename:invoice.pdf",
+        accountIds: [account],
+        starred: true,
+      }),
+    ),
+  );
+  expect(JSON.stringify(h.replace.mock.calls)).not.toMatch(/private|invoice|filename/);
+  visit(first);
+  expect(input()).toHaveValue("from:private");
+  await waitFor(() =>
+    expect(h.summaries).toHaveBeenLastCalledWith(
+      expect.objectContaining({ query: "from:private", accountIds: [account] }),
+    ),
+  );
+  const reads = h.summaries.mock.calls.length;
+  visit(next.replace(String(account), String(inboxIds[1])));
+  expect(input()).toHaveValue("");
+  expect(screen.getByText(/Search expired/)).toBeVisible();
+  expect(screen.queryByText("Scoped result")).toBeNull();
+  expect(h.summaries).toHaveBeenCalledTimes(reads);
+  visit(next);
+  expect(input()).toHaveValue("from:private filename:invoice.pdf");
+  const restored = h.summaries.mock.calls.length;
+  h.epoch++;
+  visit(next);
+  expect(input()).toHaveValue("");
+  expect(screen.getByText(/Search expired/)).toBeVisible();
+  expect(input()).toBeDisabled();
+  expect(h.summaries).toHaveBeenCalledTimes(restored);
+  clickButton("Clear search");
+  expect(h.replace).toHaveBeenLastCalledWith(`/mail?account=${account}&view=starred`);
+});
+
+it("keeps a saved browser Mail view pinned when editing in the header and returning from a thread", async () => {
+  h.href = "/mail";
+  h.accounts.mockResolvedValue({ accounts: sources });
+  const account = sources[0]?.accountId ?? "";
+  const thread = summary("f1000000-0000-4000-8000-0000000000e1", {
+    accountId: account,
+    mailboxIds: [],
+  });
+  h.views.mockResolvedValue({ revision: 1, views: [{ ...savedView, accountIds: [account] }] });
+  h.summaries.mockImplementation(async ({ query }) => (query ? [thread] : []));
+  h.getThread.mockResolvedValueOnce(thread);
+  const visit = renderMailBrowser();
+  fireEvent.click(await screen.findByRole("button", { name: "Search filters" }));
+  clickButton("Saved views");
+  fireEvent.click(await screen.findByRole("button", { name: "Open Invoices" }));
+  visit(h.push.mock.calls.at(-1)?.[0]);
+  const field = () => screen.getByLabelText("Search mail");
+  expect(field()).toHaveValue(savedView.query);
+  const query = "filename:private-invoice.pdf";
+  fireEvent.change(field(), { target: { value: query } });
+  const list = h.replace.mock.calls.at(-1)?.[0];
+  visit(list);
+  await waitFor(() =>
+    expect(h.summaries).toHaveBeenLastCalledWith(
+      expect.objectContaining({ query, accountIds: [account] }),
+    ),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: /^Maya Chen\. Board packet/ }));
+  const opened = h.push.mock.calls.at(-1)?.[0];
+  expect(opened).toContain(`thread=${thread.id}`);
+  expect(JSON.stringify([h.push.mock.calls, h.replace.mock.calls])).not.toMatch(
+    /private-invoice|billing|receipt/,
+  );
+  visit(opened);
+  await waitFor(() => expect(h.getThread).toHaveBeenCalledWith(thread.id));
+  expect(field()).toHaveValue(query);
+  visit(list);
+  expect(field()).toHaveValue(query);
+  expect(await screen.findByText("Board packet")).toBeVisible();
+  expect(h.summaries).toHaveBeenLastCalledWith(
+    expect.objectContaining({ query, accountIds: [account] }),
+  );
+});
+it("shows per-account capabilities without claiming unknown or stale provider access", async () => {
+  h.accounts.mockResolvedValue({
+    accounts: [sources[0], { ...sources[1], health: { state: "reconnect" } }],
+  });
+  render(wrap(<InboxRoute />));
+  await screen.findByRole("button", { name: "Search filters" });
+  clickButton("Search filters");
+  clickButton("Account capabilities");
+  expect(await screen.findByRole("heading", { name: /same@example.test.*00c1/ })).toBeVisible();
+  expect(screen.getByRole("heading", { name: /same@example.test.*00c2/ })).toBeVisible();
+  expect(screen.getByLabelText("Read, Available")).toBeVisible();
+  expect(screen.getByLabelText("Read, Reconnect")).toBeVisible();
+  expect(screen.getAllByLabelText("Star, Unknown")).toHaveLength(2);
+  expect(screen.getAllByLabelText("Drafts, In nohmi")).toHaveLength(2);
+  expect(screen.getAllByLabelText("Unsubscribe, Unavailable")).toHaveLength(2);
+});
+
+it("saves and corrects a named Mail view with both stable accounts, intent and reply state", async () => {
+  h.accounts.mockResolvedValue({ accounts: sources });
+  h.params = { mailSearch: "from:billing" };
+  h.saveView.mockImplementation(async ({ view, expectedRevision }) => ({
+    revision: expectedRevision + 1,
+    views: [view],
+  }));
+  render(wrap(<InboxRoute />));
+  await screen.findByText(/Results for/);
+  clickButton("Search filters");
+  clickButton("Message intent, Any");
+  fireEvent.click(screen.getByRole("radio", { name: "Receipt" }));
+  clickButton("Reply state, Any");
+  fireEvent.click(screen.getByRole("radio", { name: "Needs a reply" }));
+  clickButton("Saved views");
+  fireEvent.change(await screen.findByLabelText("View name"), { target: { value: "Invoices" } });
+  clickButton("Save view");
+  const saved = {
+    ...savedView,
+    id: expect.any(String),
+    query: "from:billing intent:receipt reply:needed",
+  };
+  expect(h.saveView).toHaveBeenCalledExactlyOnceWith({ expectedRevision: 0, view: saved });
+  await screen.findByRole("button", { name: "Edit Invoices" });
+  clickButton("Edit Invoices");
+  fireEvent.change(screen.getByLabelText("Filename"), { target: { value: "invoice.pdf" } });
+  clickButton("Update view");
+  expect(h.saveView).toHaveBeenLastCalledWith({
+    expectedRevision: 1,
+    view: {
+      ...saved,
+      id: h.saveView.mock.calls[0]?.[0].view.id,
+      query: "from:billing filename:invoice.pdf intent:receipt reply:needed",
+    },
+  });
+  await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(2));
+  const undo = h.toast.success.mock.calls[1][1];
+  expect(undo.duration).toBe(10000);
+  await act(async () => {
+    undo.action.onClick();
+    undo.action.onClick();
+  });
+  expect(h.saveView).toHaveBeenCalledTimes(3);
+  expect(h.saveView).toHaveBeenLastCalledWith({
+    expectedRevision: 2,
+    view: h.saveView.mock.calls[0][0].view,
+  });
+  h.epoch++;
+  h.toast.success.mock.calls[0][1].action.onClick();
+  expect(h.saveView).toHaveBeenCalledTimes(3);
+});
+
+it("opens reply:waiting through a saved two-inbox view in the sorted Inbox", async () => {
+  h.accounts.mockResolvedValue({ accounts: sources });
+  h.views.mockResolvedValue({
+    revision: 1,
+    views: [{ ...savedView, name: "Replies", query: "reply:waiting" }],
+  });
+  h.summaries.mockImplementation(async ({ query }) =>
+    query === "reply:waiting"
+      ? [summary("waiting", { accountId: inboxIds[0], subject: "Waiting on an answer" })]
+      : [],
+  );
+  const renderInbox = () =>
+    wrap(
+      <InboxControls.Provider
+        value={{ title: "All inboxes", heading: "All inboxes", accountIds: undefined }}
+      >
+        <InboxRoute />
+      </InboxControls.Provider>,
+    );
+  const view = render(renderInbox());
+  fireEvent.click(await screen.findByRole("button", { name: "Search filters" }));
+  clickButton("Saved views");
+  fireEvent.click(await screen.findByRole("button", { name: "Open Replies" }));
+  h.params = { mailSearch: expectPrivateSearch("reply:waiting") };
+  view.rerender(renderInbox());
+  expect(await screen.findByText("Waiting on an answer")).toBeVisible();
+  expect(h.summaries).toHaveBeenLastCalledWith({
+    mailboxRole: "inbox",
+    rules: "sorted",
+    query: "reply:waiting",
+    accountIds: inboxIds,
+    limit: MAIL_PAGE_SIZE,
+  });
+});
+
+it("narrows a saved two-inbox view to this folder while checking both inboxes", async () => {
+  const rows = sources.map((row, index) => ({ ...row, mailboxes: [{ id: `folder-${index}` }] }));
+  h.accounts.mockResolvedValue({ accounts: rows });
+  h.views.mockResolvedValue({ revision: 1, views: [savedView] });
+  h.summaries.mockImplementation(async ({ query }) =>
+    query
+      ? [
+          summary("one", { accountId: inboxIds[0], subject: "Invoice in A" }),
+          summary("two", { accountId: inboxIds[1], subject: "Invoice in B" }),
+        ]
+      : [],
+  );
+  const folder = () =>
+    wrap(
+      <MailThreadList
+        scope={{
+          kind: "mailbox",
+          mailboxId: "folder-0",
+          title: "Invoices folder",
+          account: "Work",
+        }}
+        onBack={() => {}}
+      />,
+    );
+  const view = render(folder());
+  fireEvent.click(await screen.findByRole("button", { name: "Search filters" }));
+  clickButton("Saved views");
+  const open = await screen.findByRole("button", { name: "Open Invoices" });
+  expect(open).toBeEnabled();
+  fireEvent.click(open);
+  h.params = { mailSearch: expectPrivateSearch(savedView.query) };
+  view.rerender(folder());
+  expect(await screen.findByText("Invoice in A")).toBeVisible();
+  expect(screen.queryByText("Invoice in B")).toBeNull();
+  expect(h.summaries).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      query: savedView.query,
+      mailboxId: "folder-0",
+      accountIds: [inboxIds[0]],
+    }),
+  );
+  h.summaries.mockClear();
+  for (const unavailable of [
+    [rows[1]],
+    [rows[0], { ...rows[1], health: { state: "reconnect" } }],
+  ]) {
+    act(() => client.setQueryData(["mail", h.owner, "accounts"], unavailable));
+    expect(await screen.findByText(/A selected inbox is unavailable/)).toBeVisible();
+    expect(screen.queryByText("Invoice in A")).toBeNull();
+    expect(screen.queryByText("Invoice in B")).toBeNull();
+    expect(h.summaries).not.toHaveBeenCalled();
+  }
+  clickButton("Search filters");
+  clickButton("Saved views");
+  expect(await screen.findByRole("button", { name: "Open Invoices" })).toBeDisabled();
+});
+
+it("restores a private saved Mail view across pages, pins both inboxes and stops on revoked access", async () => {
+  h.accounts.mockResolvedValue({ accounts: sources });
+  h.views.mockResolvedValue({ revision: 3, views: [savedView] });
+  h.summaries.mockImplementation(async ({ query, beforeId }) =>
+    !query
+      ? []
+      : beforeId
+        ? [summary("older", { accountId: inboxIds[1], subject: "Earlier invoice" })]
+        : Array.from({ length: MAIL_PAGE_SIZE }, (_, i) =>
+            summary(String(i), { accountId: inboxIds[0], subject: `Receipt ${i}` }),
+          ),
+  );
+  const view = render(wrap(<InboxRoute />));
+  await screen.findByRole("button", { name: "Search filters" });
+  clickButton("Search filters");
+  clickButton("Saved views");
+  fireEvent.click(await screen.findByRole("button", { name: "Open Invoices" }));
+  h.params = { mailSearch: expectPrivateSearch(savedView.query) };
+  view.rerender(wrap(<InboxRoute />));
+  await screen.findByText("Receipt 49");
+  act(() => client.setQueryData(["mail", h.owner, "accounts"], [...sources, accounts[1]]));
+  await act(async () => h.endReached?.());
+  expect(await screen.findByText("Earlier invoice")).toBeVisible();
+  expect(h.summaries).toHaveBeenLastCalledWith(
+    expect.objectContaining({ query: savedView.query, accountIds: inboxIds, beforeId: "49" }),
+  );
+  clickButton("Search filters");
+  fireEvent.change(screen.getByLabelText("Keywords"), { target: { value: "April" } });
+  clickButton("Apply");
+  const query = `April ${savedView.query}`;
+  h.params = { mailSearch: expectPrivateSearch(query) };
+  view.rerender(wrap(<InboxRoute />));
+  await waitFor(() =>
+    expect(h.summaries).toHaveBeenLastCalledWith(
+      expect.objectContaining({ query, accountIds: inboxIds }),
+    ),
+  );
+  act(() =>
+    client.setQueryData(
+      ["mail", h.owner, "accounts"],
+      [sources[0], { ...sources[1], capabilities: { read: "reconnect" } }],
+    ),
+  );
+  expect(await screen.findByText(/A selected inbox is unavailable/)).toBeVisible();
+  expect(screen.queryByText("Earlier invoice")).toBeNull();
+  clickButton("Search filters");
+  clickButton("Saved views");
+  expect(await screen.findByRole("button", { name: "Open Invoices" })).toBeDisabled();
+});
+
+it("keeps Mail search filters, the visible conversation and selection across paging and partial sync", async () => {
+  const accountId = "f1000000-0000-4000-8000-0000000000c2";
+  const selected = { ...accounts[1], accountId, historyCoverage: "partial" };
+  h.accounts.mockResolvedValue({ accounts: [selected] });
+  const first = Array.from({ length: MAIL_PAGE_SIZE }, (_, index) =>
+    summary(`receipt-${index}`, { accountId, subject: `Receipt ${index}` }),
+  );
+  h.summaries
+    .mockResolvedValueOnce(first)
+    .mockResolvedValueOnce([
+      summary("receipt-49", { accountId, subject: "Stale duplicate" }),
+      summary("older", { accountId, subject: "Older invoice" }),
+    ]);
+  const query = `invoice filename:older.pdf account:${accountId}`;
+  h.params = { mailSearch: query };
+  const page = (title: string) =>
+    wrap(
+      <InboxControls.Provider value={{ accountIds: [accountId], title, heading: title }}>
+        <InboxRoute />
+      </InboxControls.Provider>,
+    );
+  const view = render(page("Work"));
+  const original = await screen.findByText("Receipt 49");
+  expect(screen.getByText("Results cover synced mail only.")).toBeVisible();
+  hold(/^Maya Chen\. Receipt 49/);
+  await act(async () => h.endReached?.());
+  expect(await screen.findByText("Older invoice")).toBeVisible();
+  expect(screen.getByText("Receipt 49")).toBe(original);
+  expect(screen.getByText("1 selected")).toBeVisible();
+  expect(h.summaries).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      accountIds: [accountId],
+      beforeId: "receipt-49",
+      query,
+    }),
+  );
+  act(() => {
+    client.setQueryData(
+      ["mail", h.owner, "accounts"],
+      [{ ...selected, label: "Office", historyCoverage: "traversed" }],
+    );
+  });
+  view.rerender(page("Office"));
+  await waitFor(() => expect(screen.queryByText("Results cover synced mail only.")).toBeNull());
+  expect(screen.getByText("1 selected")).toBeVisible();
+  expect(screen.getByText("Receipt 49")).toBe(original);
+  expect(h.summaries).toHaveBeenCalledTimes(2);
+});
+
+it("drops the previous Mail search results immediately on an account filter switch", async () => {
+  h.params = { mailSearch: "invoice account:work" };
+  h.summaries
+    .mockResolvedValueOnce([summary("office", { accountId: "work", subject: "Office invoice" })])
+    .mockResolvedValueOnce([summary("home", { subject: "Home invoice" })]);
+  const view = render(wrap(<InboxRoute />));
+  expect(await screen.findByText("Office invoice")).toBeVisible();
+  h.params = { mailSearch: "invoice account:personal" };
+  view.rerender(wrap(<InboxRoute />));
+  expect(screen.queryByText("Office invoice")).toBeNull();
+  expect(await screen.findByText("Home invoice")).toBeVisible();
+  expect(h.summaries).toHaveBeenLastCalledWith(
+    expect.objectContaining({ query: "invoice account:personal" }),
+  );
+});
+
+it("hides a cached native reader and stale rows when the selected inbox changes", async () => {
+  const page = (account: string) =>
+    wrap(
+      <InboxControls.Provider value={{ accountIds: [account], title: account, heading: account }}>
+        <InboxRoute />
+      </InboxControls.Provider>,
+    );
+  h.summaries.mockResolvedValue([summary("one")]);
+  const view = render(page("personal"));
+  fireEvent.click(await screen.findByRole("button", { name: /^Maya Chen\. Board packet/ }));
+  expect(await screen.findByText("Please review before Thursday.")).toBeVisible();
+  view.rerender(page("work"));
+  expect(screen.queryByText("Please review before Thursday.")).toBeNull();
+  expect(await screen.findByText("Nothing needs you")).toBeVisible();
+  expect(screen.queryByText("Board packet")).toBeNull();
+});
+
+it("does not retarget a typed Mail account when its label is reused", async () => {
+  const accountId = "f1000000-0000-4000-8000-0000000000c2";
+  h.params = { mailSearch: "invoice account:Work" };
+  h.accounts.mockResolvedValue({ accounts: [{ ...accounts[1], accountId }] });
+  h.summaries.mockResolvedValue([summary("invoice", { accountId, subject: "Work invoice" })]);
+  render(wrap(<InboxRoute />));
+  expect(await screen.findByText("Work invoice")).toBeVisible();
+  expect(h.summaries).toHaveBeenCalledWith(
+    expect.objectContaining({ query: `invoice account:${accountId}` }),
+  );
+  act(() => {
+    client.setQueryData(["mail", h.owner, "accounts"], [{ ...accounts[0], label: "Work" }]);
+  });
+  expect(
+    await screen.findByText(
+      "The search account is unavailable. Choose another account in Search filters.",
+    ),
+  ).toBeVisible();
+  expect(screen.queryByText("Work invoice")).toBeNull();
+  expect(screen.queryByText(new RegExp(accountId))).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Search filters" }));
+  expect(screen.getByLabelText("Keywords")).toHaveValue("invoice");
+  expect(screen.getByLabelText("Account")).toHaveValue("Unavailable account");
+  expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+  expect(h.summaries).toHaveBeenCalledTimes(1);
+});
+
 it("offers Load more only after a page fails, and retries it with one toast", async () => {
   const first = Array.from({ length: MAIL_PAGE_SIZE }, (_, index) => summary(`thread-${index}`));
   h.summaries
@@ -448,6 +956,9 @@ it("tells an empty inbox, an unconnected account and a failed read apart", async
 });
 
 it("searches on the server after a pause and keeps results apart from the inbox", async () => {
+  h.accounts.mockResolvedValue({
+    accounts: accounts.map((row) => ({ ...row, historyCoverage: "traversed" })),
+  });
   const view = render(wrap(<InboxRoute />));
   await screen.findByRole("button", { name: /Unread. Maya Chen/ });
   h.summaries.mockResolvedValue([summary("match", { subject: "Venue contract" })]);
@@ -486,6 +997,208 @@ it("searches on the server after a pause and keeps results apart from the inbox"
   view.rerender(wrap(<InboxRoute />));
   expect(await screen.findByText("Board packet · 2")).toBeTruthy();
   expect(screen.queryByText(/Results for/)).toBeNull();
+});
+
+function expectPrivateSearch(expected: string) {
+  const token = h.setParams.mock.calls.at(-1)?.[0]?.mailSearch;
+  expect(token).toMatch(/^~mail-search-/u);
+  expect(token).not.toContain(expected);
+  expect(readMailSearch(client, h.owner, h.epoch, token)).toBe(expected);
+  expect(readMailSearch(client, "another-owner", h.epoch, token)).toBeUndefined();
+  expect(readMailSearch(client, h.owner, h.epoch + 1, token)).toBeUndefined();
+  return token as string;
+}
+
+it("keeps a private Mail search while reading and expires it after leaving", () => {
+  vi.useFakeTimers();
+  const view = renderHook(() => usePrivateMailSearch(h.owner, h.epoch), {
+    wrapper: ({ children }) => wrap(children),
+  });
+  const first = view.result.current.save("from:ada");
+  act(() => {
+    vi.advanceTimersByTime(31 * 60_000);
+  });
+  expect(view.result.current.read(first)).toBe("from:ada");
+  clearInboxSearch(client, h.owner, h.epoch);
+  expect(view.result.current.read(first)).toBeUndefined();
+  const second = view.result.current.save("filename:plan.pdf");
+  view.unmount();
+  expect(readMailSearch(client, h.owner, h.epoch, second)).toBe("filename:plan.pdf");
+  act(() => {
+    vi.advanceTimersByTime(31 * 60_000);
+  });
+  expect(readMailSearch(client, h.owner, h.epoch, second)).toBeUndefined();
+});
+
+it("never debounces a private Mail search into a different inbox", async () => {
+  const page = (account: string) =>
+    wrap(
+      <InboxControls.Provider value={{ accountIds: [account], title: account, heading: account }}>
+        <InboxRoute />
+      </InboxControls.Provider>,
+    );
+  h.params = { mailSearch: "from:ada" };
+  const view = render(page("work"));
+  await waitFor(() =>
+    expect(h.summaries).toHaveBeenCalledWith(
+      expect.objectContaining({ query: "from:ada", accountIds: ["work"] }),
+    ),
+  );
+  h.summaries.mockClear();
+  h.params = {};
+  view.rerender(page("personal"));
+  await waitFor(() =>
+    expect(h.summaries).toHaveBeenCalledWith(expect.objectContaining({ accountIds: ["personal"] })),
+  );
+  expect(h.summaries).not.toHaveBeenCalledWith(expect.objectContaining({ query: "from:ada" }));
+});
+
+it("edits typed Mail search filters and previews the matching message without reading bodies", async () => {
+  h.params = {
+    mailSearch:
+      'invoice from:ada filename:"April bill.pdf" after:2026-04-01 before:2026-05-01 has:attachment',
+  };
+  h.summaries.mockResolvedValue([
+    summary("one", {
+      match: {
+        from: { name: "Ada Smith", address: "ada@example.test" },
+        receivedAt: "2026-04-05T10:00:00.000Z",
+        filename: "April bill.pdf",
+      },
+    }),
+  ]);
+  render(wrap(<InboxRoute />));
+  expect(await screen.findByText(/Ada Smith.*April bill.pdf/)).toBeTruthy();
+  expect(h.messages).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Search filters" }));
+  expect(screen.getByLabelText("From")).toHaveValue("ada");
+  expect(screen.getByLabelText("Filename")).toHaveValue("April bill.pdf");
+  expect(screen.getByLabelText("On or after")).toHaveValue("2026-04-01");
+  expect(screen.getByLabelText("Before")).toHaveValue("2026-05-01");
+  fireEvent.change(screen.getByLabelText("From"), { target: { value: "Ada Smith" } });
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  expectPrivateSearch(
+    'invoice from:"Ada Smith" filename:"April bill.pdf" after:2026-04-01 before:2026-05-01 has:attachment',
+  );
+});
+
+it.each(["partial", "unknown", undefined])(
+  "distinguishes partial Mail history from a completed search (%s)",
+  async (coverage) => {
+    h.params = { mailSearch: "invoice" };
+    h.summaries.mockResolvedValue([]);
+    h.accounts.mockResolvedValue({
+      accounts: [{ ...accounts[0], ...(coverage ? { historyCoverage: coverage } : {}) }],
+    });
+    render(wrap(<InboxRoute />));
+    expect(await screen.findByText("No matches in synced mail")).toBeTruthy();
+    expect(screen.queryByText("No matching messages")).toBeNull();
+  },
+);
+
+it("requires a stable choice for a shared label in Mail search filters", async () => {
+  h.params = { mailSearch: "account:Shared" };
+  h.accounts.mockResolvedValue({ accounts: accounts.map((row) => ({ ...row, label: "Shared" })) });
+  h.summaries.mockResolvedValue([]);
+  render(wrap(<InboxRoute />));
+  fireEvent.click(await screen.findByRole("button", { name: "Search filters" }));
+  expect(await screen.findByText("Choose an account from the list.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "work@example.test" }));
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  expectPrivateSearch("account:work");
+});
+
+it("distinguishes identical addresses in Mail search filters and expires the saved search across sessions", async () => {
+  h.accounts.mockResolvedValue({
+    accounts: accounts.map((row, i) => ({
+      ...row,
+      accountId: `00000000-0000-4000-8000-00000000000${i}`,
+      provider: "imap",
+      label: "Shared",
+      email: "same@example.test",
+    })),
+  });
+  const view = render(wrap(<InboxRoute />));
+  fireEvent.click(await screen.findByRole("button", { name: "Search filters" }));
+  expect(
+    await screen.findByRole("button", { name: "same@example.test · IMAP · …0000" }),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "same@example.test · IMAP · …0001" }));
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  const expected = "account:00000000-0000-4000-8000-000000000001";
+  const token = expectPrivateSearch(expected);
+  h.params = { mailSearch: token };
+  view.rerender(wrap(<InboxRoute />));
+  await waitFor(() =>
+    expect(h.summaries).toHaveBeenCalledWith(expect.objectContaining({ query: expected })),
+  );
+  h.summaries.mockClear();
+  h.epoch++;
+  view.rerender(wrap(<InboxRoute />));
+  expect(await screen.findByText("Search expired. Enter your search again.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  expect(h.setParams).toHaveBeenLastCalledWith({ mailSearch: "" });
+  expect(h.summaries).not.toHaveBeenCalled();
+});
+
+it("clears duplicate Mail search filters without activating leftover keywords", async () => {
+  h.params = { mailSearch: "account:work account:personal from:ada from:bob" };
+  h.summaries.mockResolvedValue([]);
+  render(wrap(<InboxRoute />));
+  fireEvent.click(await screen.findByRole("button", { name: "Search filters" }));
+  expect(screen.getByRole("button", { name: "Keywords, account:personal from:bob" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+  expect(screen.getByLabelText("Account")).toHaveValue("");
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  expectPrivateSearch('keywords:"account:personal from:bob"');
+});
+
+it("displays a readable account in Mail search filters while applying a stable ID and literal keywords", async () => {
+  const id = "f1000000-0000-4000-8000-0000000000c2";
+  h.params = { mailSearch: `invoice account:${id}` };
+  h.accounts.mockResolvedValue({
+    accounts: accounts.map((row) => (row.accountId === "work" ? { ...row, accountId: id } : row)),
+  });
+  h.summaries.mockResolvedValue([]);
+  render(wrap(<InboxRoute />));
+  expect(await screen.findByText("Results for “invoice account:work@example.test”")).toBeTruthy();
+  expect(h.summaries).toHaveBeenCalledWith(
+    expect.objectContaining({ query: `invoice account:${id}` }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Search filters" }));
+  expect(screen.getByLabelText("Account")).toHaveValue("work@example.test");
+  fireEvent.change(screen.getByLabelText("Keywords"), {
+    target: { value: "account:personal has:attachment" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  expectPrivateSearch(`keywords:"account:personal has:attachment" account:${id}`);
+});
+
+it("limits Mail search filters and coverage to the selected inbox", async () => {
+  h.params = { mailSearch: "invoice" };
+  h.accounts.mockResolvedValue({
+    accounts: accounts.map((account) => ({
+      ...account,
+      historyCoverage: account.accountId === "work" ? "traversed" : "partial",
+    })),
+  });
+  h.summaries.mockResolvedValue([]);
+  render(
+    wrap(
+      <InboxControls.Provider value={{ accountIds: ["work"], title: "Work", heading: "Work" }}>
+        <InboxRoute />
+      </InboxControls.Provider>,
+    ),
+  );
+  expect(await screen.findByText("No matching messages")).toBeTruthy();
+  expect(h.summaries).toHaveBeenCalledWith(
+    expect.objectContaining({ query: "invoice", accountIds: ["work"] }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Search filters" }));
+  expect(screen.queryByRole("button", { name: "me@example.test" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "work@example.test" }));
+  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+  expectPrivateSearch("invoice account:work");
 });
 
 it("opens a conversation, reads its messages on demand and discards them on close", async () => {
@@ -3209,6 +3922,9 @@ it("keeps browser selection and compose in the route and displays the selected c
 });
 
 it("explains an empty search, an empty snooze list and an unchosen split reader", async () => {
+  h.accounts.mockResolvedValue({
+    accounts: accounts.map((account) => ({ ...account, historyCoverage: "traversed" })),
+  });
   h.summaries.mockResolvedValue([]);
   const browser = {
     accountIds: ["personal"],
@@ -3223,12 +3939,116 @@ it("explains an empty search, an empty snooze list and an unchosen split reader"
   expect(await screen.findByText("No matching messages")).toBeVisible();
   expect(screen.getByText("Try another search.")).toBeVisible();
   expect(screen.getByText("Select a conversation")).toBeVisible();
-  expect(screen.getByText("Use j and k to move between conversations.")).toBeVisible();
+  expect(
+    screen.getByText("Use j and k to move between conversations. Press l to reply later."),
+  ).toBeVisible();
   view.unmount();
   client.clear();
   render(wrap(<MailThreadList scope={{ kind: "snoozed" }} />));
   expect(await screen.findByText("Nothing is snoozed")).toBeVisible();
   expect(screen.getByText("Conversations you snooze wait here until they return.")).toBeVisible();
+});
+
+it("opens Reply later from the row and leaves the ordinary snooze available", async () => {
+  render(wrap(<InboxRoute />));
+  await screen.findByRole("button", unreadRow);
+  choose("Actions for Board packet", "Reply later");
+  const sheet = await screen.findByRole("dialog");
+  expect(within(sheet).getByRole("heading", { name: "Reply later" })).toBeVisible();
+  expect(within(sheet).getByRole("button", { name: "Remind me at this time" })).toBeVisible();
+  fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
+  expect(h.snooze).not.toHaveBeenCalled();
+  choose("Actions for Board packet", "Snooze");
+  expect(screen.getByRole("heading", { name: "Snooze" })).toBeVisible();
+});
+
+it("keeps Reply later feedback on Retry and clears it on an owner switch", async () => {
+  h.snooze.mockRejectedValueOnce(rejection(429)).mockResolvedValueOnce(undefined);
+  render(wrap(<InboxRoute />));
+  await screen.findByRole("button", unreadRow);
+  choose("Actions for Board packet", "Reply later");
+  const sheet = await screen.findByRole("dialog");
+  fireEvent.click(within(sheet).getByRole("button", { name: /Tomorrow morning/ }));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith(
+      "Couldn’t set reply reminder",
+      expect.objectContaining({
+        id: "toast-1",
+        action: expect.objectContaining({ label: "Retry" }),
+      }),
+    ),
+  );
+  expect(screen.queryByText(/reply reminder/i)).toBeNull();
+  await act(async () => undoOf(h.toast.error.mock.calls)?.onClick());
+  expect(h.snooze).toHaveBeenCalledTimes(2);
+  expect(h.toast.loading).toHaveBeenLastCalledWith("Setting reply reminder…");
+  expect(h.toast.success).toHaveBeenCalledWith(
+    "Reply reminder set",
+    expect.objectContaining({ duration: 10000 }),
+  );
+  h.epoch++;
+  undoOf(h.toast.success.mock.calls)?.onClick();
+  expect(h.unsnooze).not.toHaveBeenCalled();
+  expect(screen.queryByText(/reply reminder/i)).toBeNull();
+});
+
+it("uses Reply later only for the open browser thread and submits one hold after choosing a time", async () => {
+  const open = vi.fn();
+  const browser = {
+    accountIds: ["personal"],
+    query: "",
+    open,
+    writing: false,
+    compose: vi.fn(),
+    sender: "personal",
+  };
+  const show = (thread: MailThreadSummary | null, replying = false) =>
+    wrap(<MailThreadList scope={{ kind: "inbox" }} browser={{ ...browser, thread, replying }} />);
+  const view = render(show(null));
+  const later = () => fireEvent.keyDown(document.body, { key: "l" });
+  await screen.findByRole("button", unreadRow);
+  later();
+  expect(screen.queryByRole("heading", { name: "Reply later" })).toBeNull();
+  view.rerender(show(summary("two"), true));
+  later();
+  expect(screen.queryByRole("heading", { name: "Reply later" })).toBeNull();
+  view.rerender(show(summary("two")));
+  let done = () => {};
+  h.snooze.mockReturnValue(
+    new Promise<void>((resolve) => {
+      done = resolve;
+    }),
+  );
+  later();
+  const sheet = await screen.findByRole("dialog");
+  expect(within(sheet).getByRole("heading", { name: "Reply later" })).toBeVisible();
+  expect(h.snooze).not.toHaveBeenCalled();
+  fireEvent.click(within(sheet).getByRole("button", { name: /Tomorrow morning/ }));
+  expect(h.snooze).toHaveBeenCalledExactlyOnceWith("two", expect.any(String));
+  later();
+  expect(screen.queryByRole("heading", { name: "Reply later" })).toBeNull();
+  expect(open).toHaveBeenCalledExactlyOnceWith(null);
+  await act(async () => done());
+  expect(h.snooze).toHaveBeenCalledTimes(1);
+  expect(h.toast.success).toHaveBeenCalledWith(
+    "Reply reminder set",
+    expect.objectContaining({
+      duration: 10000,
+      id: "toast-1",
+      description: snoozeTime(new Date(h.snooze.mock.calls[0][1]), new Date(), h.zone),
+    }),
+  );
+  expect(h.toast.loading).toHaveBeenCalledExactlyOnceWith("Setting reply reminder…");
+  expect(screen.queryByText(/reply reminder/i)).toBeNull();
+  const undo = undoOf(h.toast.success.mock.calls);
+  await act(async () => {
+    undo?.onClick();
+    undo?.onClick();
+  });
+  expect(h.unsnooze).toHaveBeenCalledExactlyOnceWith("two");
+  expect(h.toast.loading).toHaveBeenLastCalledWith("Removing reply reminder…");
+  expect(h.toast.success).toHaveBeenLastCalledWith("Reply reminder removed", { id: "toast-1" });
+  expect(screen.queryByText(/reply reminder/i)).toBeNull();
 });
 
 it("moves the browser reader with j, k and Escape only while nothing else owns the keys", async () => {

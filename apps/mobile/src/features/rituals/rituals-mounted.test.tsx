@@ -21,12 +21,13 @@ const h = vi.hoisted(() => ({
   rowCallbacks: {} as Record<string, () => void>,
   push: vi.fn(),
   back: vi.fn(),
-  params: { kind: "morning" },
+  params: { kind: "morning" } as { kind?: string | string[] },
   close: undefined as undefined | (() => void),
   history: vi.fn(),
   definitions: vi.fn(),
   exportData: vi.fn(),
   remove: vi.fn(),
+  save: vi.fn(),
   share: vi.fn(),
   write: vi.fn(),
   deleteFile: vi.fn(),
@@ -46,6 +47,7 @@ vi.mock("../auth/context", () => ({
         listRituals: h.definitions,
         exportRitualData: h.exportData,
         deleteRitualData: h.remove,
+        saveRitual: h.save,
       }),
     },
   }),
@@ -244,6 +246,35 @@ it("refreshes definitions from the authority and allows cancelling named deletio
   expect(screen.queryByLabelText("Ritual name")).toBeNull();
   expect(h.remove).not.toHaveBeenCalled();
 });
+it.each([
+  { params: {}, title: "Morning" },
+  { params: { kind: "morning" }, title: "Morning" },
+  { params: { kind: "evening" }, title: "Evening" },
+])("opens the expected ritual editor for $params", async ({ params, title }) => {
+  h.params = params;
+  render(wrap(<RitualEditorScreen />));
+  expect(await screen.findByLabelText("Title")).toHaveValue(title);
+  expect(h.save).not.toHaveBeenCalled();
+});
+
+it.each([
+  { kind: "sunday_plan" },
+  { kind: "payday" },
+  { kind: "" },
+  { kind: "morning " },
+  { kind: ["morning"] },
+  { kind: ["morning", "evening"] },
+])("shows the ritual overview without editing for an unsupported kind $kind", async ({ kind }) => {
+  h.params = { kind };
+  render(wrap(<RitualEditorScreen />));
+  expect(await screen.findByRole("button", { name: /^Morning/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Evening/ })).toBeVisible();
+  expect(screen.getByText("History")).toBeVisible();
+  expect(screen.queryByLabelText("Title")).toBeNull();
+  expect(h.save).not.toHaveBeenCalled();
+  expect(h.remove).not.toHaveBeenCalled();
+});
+
 it("loads an editor only after retry succeeds and closes the untouched reviewed form", async () => {
   h.definitions.mockRejectedValueOnce(new Error("Offline"));
   render(wrap(<RitualEditorScreen />));

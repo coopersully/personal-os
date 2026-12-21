@@ -32,6 +32,7 @@ const event = (id: string, change: Partial<CalendarEvent>) =>
     status: "confirmed",
     recurrence: [],
     attendees: [],
+    sourceCalendarIds: [work],
     blocks: [],
     blockSourceEventId: null,
     updatedAt: "2026-11-12T10:00:00.000Z",
@@ -42,6 +43,8 @@ const h = vi.hoisted(() => ({
   events: [] as unknown[],
   calendars: [] as unknown[] | undefined,
   pending: false,
+  readError: false,
+  resizeError: vi.fn(),
   move: vi.fn(),
   push: vi.fn(),
   refetch: vi.fn(),
@@ -52,6 +55,11 @@ const h = vi.hoisted(() => ({
   ready: true,
 }));
 
+vi.mock("../../components/action-toast", () => ({
+  actionToast: (title: string) => ({
+    error: (description: string) => h.resizeError(title, description),
+  }),
+}));
 vi.mock("expo-router", () => ({ router: { push: h.push } }));
 vi.mock("../../theme", () => ({
   useTheme: () => ({
@@ -97,12 +105,13 @@ vi.mock("./data", () => ({
     return {
       data: h.pending ? undefined : h.events,
       isPending: h.pending,
+      isError: h.readError,
       isPlaceholderData: false,
       dataUpdatedAt: 1,
       refetch: h.refetch,
     };
   },
-  useEventWrites: () => ({ move: h.move }),
+  useEventWrites: () => ({ move: h.move, isBusy: () => false }),
 }));
 
 const open = vi.fn();
@@ -133,6 +142,7 @@ if (!("PointerEvent" in window)) Object.assign(window, { PointerEvent: TestPoint
 
 beforeEach(() => {
   h.pending = false;
+  h.readError = false;
   h.autoFollowToday = true;
   h.timeZone = "America/Chicago";
   h.ready = true;
@@ -735,4 +745,249 @@ it("creates an event on the half hour when the lower half of an hour is picked",
     pathname: "/calendar-event-edit",
     params: { day: "2026-11-18", time: "14:30" },
   });
+});
+
+it("adds a named removable companion rail without changing home slots or events", () => {
+  h.timeZone = "America/New_York";
+  grid("Week", "view=week&date=2026-03-15");
+  const slots = screen
+    .getAllByRole("button", { name: /^New event / })
+    .map((node) => node.getAttribute("aria-label"));
+  fireEvent.click(screen.getByRole("button", { name: "Add comparison zone" }));
+  fireEvent.change(screen.getByLabelText("Comparison rail zone"), {
+    target: { value: "Asia/Tokyo" },
+  });
+  const rail = screen.getByRole("complementary", {
+    name: "Tokyo comparison for home date 2026-03-15",
+  });
+  expect(
+    within(rail).getByRole("note", {
+      name: "2026-03-15 23:00 America/New_York. 2026-03-16 12:00 GMT+9 Asia/Tokyo",
+    }),
+  ).toBeVisible();
+  const comparedSlots = screen
+    .getAllByRole("button", { name: /^New event / })
+    .map((node) => node.getAttribute("aria-label"));
+  expect(comparedSlots).toHaveLength(slots.length * 2);
+  expect(
+    comparedSlots
+      .filter((_, index) => index % 2 === 0)
+      .every((label, index) => label?.startsWith(`${slots[index]}. `)),
+  ).toBe(true);
+  expect(
+    screen.getByRole("button", {
+      name: /^New event Sunday, March 15 at 11 PM\. 2026-03-15 23:00 America\/New_York\. 2026-03-16 12:00 GMT\+9 Asia\/Tokyo$/,
+    }),
+  ).toBeVisible();
+  expect(rail.style.width).toBe("150px");
+  expect(screen.getByRole("region", { name: "Sunday, March 15 timeline" }).style.marginLeft).toBe(
+    "150px",
+  );
+  expect(
+    screen.getByText("Home zone: America/New_York. Event times stay in the home zone."),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Remove comparison" }));
+  expect(screen.queryByRole("complementary", { name: /comparison for home date/ })).toBeNull();
+  expect(
+    screen
+      .getAllByRole("button", { name: /^New event / })
+      .map((node) => node.getAttribute("aria-label")),
+  ).toEqual(slots);
+  expect(h.move).not.toHaveBeenCalled();
+  expect(h.push).not.toHaveBeenCalled();
+});
+it.each([
+  [
+    "2026-03-08",
+    "2026-03-08 02:00 America/New_York. Skipped home time. No corresponding comparison instant.",
+  ],
+  [
+    "2026-11-01",
+    "2026-11-01 01:00 America/New_York. First occurrence: 2026-11-01 05:00 GMT Europe/London. Second occurrence: 2026-11-01 06:00 GMT Europe/London",
+  ],
+])("exposes accessible home DST context for %s", (day, label) => {
+  h.timeZone = "America/New_York";
+  grid("Week", `view=week&date=${day}`);
+  fireEvent.click(screen.getByRole("button", { name: "Add comparison zone" }));
+  expect(screen.getByRole("note", { name: label })).toBeVisible();
+});
+it("keeps all-day ownership and timed event labels intact when comparing zones", () => {
+  grid("Week", "view=week&date=2026-11-17");
+  const allDay = screen.getByLabelText("Thursday, November 19 all-day events").textContent;
+  const timedLabels = screen
+    .getAllByTestId("calendar-timeline-event")
+    .map((node) => node.getAttribute("aria-label"));
+  fireEvent.click(screen.getByRole("button", { name: "Add comparison zone" }));
+  expect(screen.getByLabelText("Thursday, November 19 all-day events").textContent).toBe(allDay);
+  expect(
+    screen.getAllByTestId("calendar-timeline-event").map((node) => node.getAttribute("aria-label")),
+  ).toEqual(timedLabels);
+  expect(h.move).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["2026-10-04", 2, 1],
+  ["2026-04-05", 1, 2],
+])("exposes each valid Lord Howe half-hour on %s", (date, hour, count) => {
+  h.timeZone = "Australia/Lord_Howe";
+  grid("Week", `view=week&date=${date}`);
+  fireEvent.click(screen.getByRole("button", { name: "Add comparison zone" }));
+  const half = screen.getByRole("button", {
+    name: new RegExp(
+      `^New event .* at ${hour}:30 AM\\. ${date} 0${hour}:30 Australia/Lord_Howe\\.`,
+    ),
+  });
+  expect(half.getAttribute("aria-label")).not.toContain("Skipped");
+  expect(half.getAttribute("aria-label")?.includes("Second occurrence")).toBe(count === 2);
+  fireEvent.click(half);
+  expect(h.push).toHaveBeenCalledWith({
+    pathname: "/calendar-event-edit",
+    params: { day: date, time: `0${hour}:30` },
+  });
+});
+
+it("preserves the scrolled home hour when comparison spacing changes", () => {
+  const view = grid("Week", "view=week&date=2026-11-17");
+  const scroller = view.container.querySelector<HTMLElement>("[data-workspace-scroll]");
+  if (!scroller) throw new Error("Missing timed scroller");
+  scroller.scrollTop = 600;
+  fireEvent.click(screen.getByRole("button", { name: "Add comparison zone" }));
+  expect(scroller.scrollTop).toBe(1200);
+  expect(
+    screen.getByRole("button", { name: /^New event Sunday, November 15 at 1:30 AM/ }).style.height,
+  ).toBe("48px");
+  scroller.scrollTop = 1440;
+  fireEvent.click(screen.getByRole("button", { name: "Remove comparison" }));
+  expect(scroller.scrollTop).toBe(720);
+});
+
+it("resizes only with explicit duration keys and preserves focus with comparison enabled", async () => {
+  grid("Week", "view=week&date=2026-11-17");
+  fireEvent.click(screen.getByRole("button", { name: "Add comparison zone" }));
+  const event = screen.getByLabelText(/^Planning,/);
+  event.focus();
+  await act(async () =>
+    fireEvent.keyDown(event, { key: "ArrowDown", altKey: true, shiftKey: true }),
+  );
+  expect(h.move).toHaveBeenCalledWith(
+    expect.objectContaining({ id: meeting }),
+    { startsAt: "2026-11-17T15:00:00.000Z", endsAt: "2026-11-17T16:15:00.000Z" },
+    expect.any(Function),
+  );
+  expect(document.activeElement).toBe(event);
+  const count = h.move.mock.calls.length;
+  fireEvent.keyDown(event, { key: "ArrowRight", altKey: true, shiftKey: true });
+  fireEvent.keyDown(event, { key: "ArrowUp", shiftKey: true });
+  fireEvent.keyDown(event, { key: "ArrowDown", altKey: true, shiftKey: true, repeat: true });
+  expect(h.move).toHaveBeenCalledTimes(count);
+  expect(event.getAttribute("aria-keyshortcuts")).toContain("Alt+Shift+ArrowDown");
+});
+it("refuses duration keys on recurring and read-only events with Sonner only", () => {
+  grid("Week", "view=week&date=2026-11-17");
+  for (const name of [/^Standup,/, /^Shared review,/])
+    fireEvent.keyDown(screen.getByLabelText(name), {
+      key: "ArrowDown",
+      altKey: true,
+      shiftKey: true,
+    });
+  expect(h.move).not.toHaveBeenCalled();
+  expect(h.resizeError).toHaveBeenCalledWith("Resize in the editor.", expect.any(String));
+  expect(screen.queryByText("Resize in the editor.")).toBeNull();
+});
+
+it("keeps continuation-day focus by requiring duration changes from the start-day segment", () => {
+  h.events = [
+    event(meeting, {
+      title: "Midnight",
+      startsAt: "2026-11-18T05:45:00.000Z",
+      endsAt: "2026-11-18T06:15:00.000Z",
+    }),
+  ];
+  grid("Week", "view=week&date=2026-11-17");
+  const continuation = within(
+    screen.getByRole("region", { name: "Wednesday, November 18 timeline" }),
+  ).getByLabelText(/^Midnight,/);
+  continuation.focus();
+  fireEvent.keyDown(continuation, { key: "ArrowUp", altKey: true, shiftKey: true });
+  expect(h.move).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(continuation);
+  expect(continuation.getAttribute("aria-keyshortcuts")).not.toContain("Alt+Shift");
+});
+
+it.each([true, false])(
+  "retains focused resized event when three-way overlap exceeds lanes and settles %s",
+  async (ok) => {
+    const deferred = Promise.withResolvers<{ ok: boolean; reason?: string }>();
+    h.move.mockReturnValue(deferred.promise);
+    h.events = [
+      event(meeting, { title: "Long" }),
+      event(standup, {
+        title: "Middle",
+        startsAt: "2026-11-17T15:15:00.000Z",
+        endsAt: "2026-11-17T15:30:00.000Z",
+      }),
+      event(readOnly, {
+        title: "Late",
+        startsAt: "2026-11-17T15:30:00.000Z",
+        endsAt: "2026-11-17T16:00:00.000Z",
+      }),
+    ];
+    grid("Week", "view=week&date=2026-11-17");
+    const middle = screen.getByLabelText(/^Middle,/);
+    await act(async () => {
+      middle.focus();
+    });
+    await act(async () =>
+      fireEvent.keyDown(middle, { key: "ArrowDown", altKey: true, shiftKey: true }),
+    );
+    expect(screen.getByLabelText(/^Middle,/)).toBe(middle);
+    expect(document.activeElement).toBe(middle);
+    expect(screen.getByRole("button", { name: /2 more/ })).toBeVisible();
+    await act(async () => {
+      deferred.resolve(ok ? { ok: true } : { ok: false, reason: "rejected" });
+    });
+    expect(screen.getByLabelText(/^Middle,/)).toBe(middle);
+    expect(document.activeElement).toBe(middle);
+    expect(h.move).toHaveBeenCalledOnce();
+  },
+);
+it("ignores a second resize before replacing the first pending preview", async () => {
+  const deferred = Promise.withResolvers<{ ok: true }>();
+  h.move.mockReturnValue(deferred.promise);
+  const view = grid("Week", "view=week&date=2026-11-17");
+  const target = screen.getByLabelText(/^Planning,/);
+  await act(async () => {
+    target.focus();
+    fireEvent.keyDown(target, { key: "ArrowDown", altKey: true, shiftKey: true });
+  });
+  expect(target.getAttribute("aria-label")).toContain("10:15 AM");
+  await act(async () =>
+    fireEvent.keyDown(target, { key: "ArrowDown", altKey: true, shiftKey: true }),
+  );
+  expect(h.move).toHaveBeenCalledOnce();
+  expect(target.getAttribute("aria-label")).toContain("10:15 AM");
+  await act(async () => {
+    deferred.resolve({ ok: true });
+  });
+  h.readError = true;
+  h.refetch.mockRejectedValue(new Error("reread offline"));
+  const route = parseCalendarDestination(
+    "/calendar",
+    new URLSearchParams("view=week&date=2026-11-17"),
+  );
+  if (route?.status !== "valid") throw new Error("Invalid fixture");
+  view.rerender(
+    <CalendarEventNavigation.Provider value={open}>
+      <BrowserCalendarGrid
+        view="Week"
+        destination={route.destination}
+        includeWeekends
+        navigate={navigate}
+      />
+    </CalendarEventNavigation.Provider>,
+  );
+  await expect(h.refetch()).rejects.toThrow("reread offline");
+  // A failed reread retains the same older source snapshot and its confirmed preview.
+  expect(target.getAttribute("aria-label")).toContain("10:15 AM");
+  expect(document.activeElement).toBe(target);
 });

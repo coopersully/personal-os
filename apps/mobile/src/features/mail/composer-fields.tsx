@@ -6,7 +6,7 @@ import type {
   MailThreadSummary,
 } from "@personal-os/domain";
 import { type InfiniteData, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { GlassButton } from "../../components/glass-button";
@@ -25,7 +25,11 @@ import {
   sendProblem,
 } from "./draft-logic";
 
+import type { BodySelection } from "./private-snippets";
+
 type Props = {
+  select: (next: BodySelection) => void;
+  snippets: ReactNode;
   title: string;
   form: DraftForm;
   edit: (change: Partial<DraftForm>) => void;
@@ -40,6 +44,8 @@ type Props = {
 };
 
 export function CompactComposer({
+  snippets,
+  select,
   title,
   form,
   edit,
@@ -290,7 +296,9 @@ export function CompactComposer({
           style={{ ...input, minHeight: 200, paddingTop: spacing.lg, lineHeight: 24 }}
           value={form.body}
           onChangeText={(body) => edit({ body })}
+          onSelectionChange={({ nativeEvent }) => select(nativeEvent.selection)}
         />
+        {snippets}
       </KeyboardScrollView>
     </>
   );

@@ -13,6 +13,7 @@ import {
   type ReactNode,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -206,23 +207,52 @@ function NeedsYou({ glance, data }: { glance: TodayGlance; data: Data }) {
  */
 function Decisions({ glance, data }: { glance: TodayGlance; data: Data }) {
   const t = useTheme();
-  const decisions = glance.needsYou.filter((item) => item.action === "yes_no");
-  if (!glance.agentConnected || !decisions.length) return null;
+  const decisions = (glance.agentConnected ? glance.needsYou : [])
+    .filter(
+      (item) =>
+        item.action === "yes_no" &&
+        item.kind === "decision" &&
+        (item.workspace === "calendar" || item.workspace === "tasks") &&
+        item.path === "/reviews",
+    )
+    .map((item) => ({
+      key: JSON.stringify([
+        data.owner,
+        item.workspace,
+        item.id,
+        item.recordId,
+        item.decisionRevision ?? "1",
+      ]),
+      workspace: item.workspace,
+      question: item.title,
+      detail: item.context,
+      reason: item.reason,
+      item,
+    }));
+  // A gesture may finish after a refresh has removed or reopened this choice.
+  const offered = useRef<Set<string>>(new Set());
+  useLayoutEffect(() => {
+    offered.current = new Set(decisions.map((card) => card.key));
+    return () => {
+      offered.current.clear();
+    };
+  }, [decisions]);
+  // A refresh can empty the queue or lose agent access while a human answer settles.
+  // Hide all offers but keep the same account's Undo alive.
   return (
-    <View style={{ gap: spacing.xs }}>
-      <Text accessibilityRole="header" style={{ color: t.secondary, fontSize: 13 }}>
-        {decisions.length > 1 ? `Decide · 1 of ${decisions.length}` : "Decide"}
-      </Text>
+    <View style={decisions.length ? { gap: spacing.xs } : { display: "none" }}>
+      {decisions.length > 0 && (
+        <Text accessibilityRole="header" style={{ color: t.secondary, fontSize: 13 }}>
+          {decisions.length > 1 ? `Decide · 1 of ${decisions.length}` : "Decide"}
+        </Text>
+      )}
       <DecisionStack
-        decisions={decisions.map((item) => ({
-          key: item.id,
-          workspace: item.workspace,
-          question: item.title,
-          detail: item.context,
-          reason: item.reason,
-          item,
-        }))}
-        decide={(card, side) => data.decide(card.item, side === "yes" ? "accept" : "decline")}
+        key={data.owner}
+        decisions={decisions}
+        decide={async (card, side) => {
+          if (!offered.current.has(card.key)) return { outcome: "abandoned" };
+          return data.decide(card.item, side === "yes" ? "accept" : "decline");
+        }}
       />
     </View>
   );

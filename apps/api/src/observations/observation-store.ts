@@ -1,5 +1,5 @@
 import { type Database, observationRecords, trackerDefinitions } from "@personal-os/database";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
   applyObservation,
   type ObservationCommand,
@@ -64,7 +64,12 @@ async function loadRecords(tx: Transaction, ownerId: string, trackerIds?: readon
 export async function createTrackerDefinition(
   db: Database,
   ownerId: string,
-  input: { name: string; kind: TrackerKind; unit?: string | null; sensitive?: boolean },
+  input: {
+    name: string;
+    kind: TrackerKind;
+    unit?: string | null | undefined;
+    sensitive?: boolean | undefined;
+  },
 ): Promise<ObservationDefinition> {
   const unit = input.unit?.trim() || null;
   if ((input.kind === "quantity" || input.kind === "duration") && !unit)
@@ -85,6 +90,33 @@ export async function createTrackerDefinition(
     .returning();
   if (!row) throw new ObservationStoreError("Tracker was not created.");
   return definition(row);
+}
+
+export type TrackerSummary = ObservationDefinition & {
+  name: string;
+  revision: number;
+  archived: boolean;
+};
+
+/** Lists an owner's trackers. Callers without a sensitive grant never see sensitive trackers. */
+export async function listTrackerDefinitions(
+  db: Database,
+  ownerId: string,
+  options: { includeSensitive: boolean },
+): Promise<TrackerSummary[]> {
+  const rows = await db
+    .select()
+    .from(trackerDefinitions)
+    .where(eq(trackerDefinitions.userId, ownerId))
+    .orderBy(asc(trackerDefinitions.createdAt), asc(trackerDefinitions.id));
+  return rows
+    .filter((row) => options.includeSensitive || !(row.sensitive || row.historicalSensitive))
+    .map((row) => ({
+      ...definition(row),
+      name: row.name,
+      revision: row.revision,
+      archived: row.archivedAt !== null,
+    }));
 }
 
 /** Archive hides a tracker from new logging; history, erasure and reads still use its definition. */

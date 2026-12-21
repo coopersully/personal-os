@@ -257,6 +257,50 @@ describe.sequential("shared task workspace PostgreSQL projection", () => {
     ]);
   });
 
+  it("surfaces a chosen work day on Today from that day on without making it a deadline", async () => {
+    await insert("Due-only task 08:00", {
+      kind: "task",
+      dueAt: new Date("2026-09-02T08:00:00-04:00"),
+    });
+    await insert("Work today", { kind: "task", taskWorkDay: "2026-09-02" });
+    await insert("Rolled over", { kind: "task", taskWorkDay: "2026-08-30" });
+    await insert("Work today, due Friday", {
+      kind: "task",
+      taskWorkDay: "2026-09-02",
+      dueAt: new Date("2026-09-04T17:00:00-04:00"),
+    });
+    await insert("Work Thursday", { kind: "task", taskWorkDay: "2026-09-03" });
+    await insert("Done on its day", {
+      kind: "task",
+      taskWorkDay: "2026-09-02",
+      taskLifecycle: "completed",
+      completedAt: instant,
+    });
+
+    const today = await list({ view: "today", sort: "default", group: "none" });
+    const titles = today.items.map((item) => item.record.title);
+    // Chosen days, including ones quietly rolled over, come before due-only work.
+    expect(titles[3]).toBe("Due-only task 08:00");
+    expect(titles.slice(0, 3).sort()).toEqual(
+      ["Rolled over", "Work today", "Work today, due Friday"].sort(),
+    );
+    // The day groups under today; the deadline is untouched.
+    const dueFriday = today.items.find((item) => item.record.title === "Work today, due Friday");
+    expect(dueFriday).toMatchObject({
+      relevantAt: "2026-09-02T04:00:00.000Z",
+      record: { dueAt: "2026-09-04T21:00:00.000Z", workDay: "2026-09-02" },
+    });
+    expect((await list({ due: "overdue" })).items.map((item) => item.record.title)).toEqual([
+      "Due-only task 08:00",
+    ]);
+
+    const upcoming = await list({ view: "upcoming", group: "date" });
+    expect(upcoming.items.map((item) => [item.record.title, item.groupKey])).toEqual([
+      ["Work Thursday", "2026-09-03"],
+      ["Work today, due Friday", "2026-09-04"],
+    ]);
+  });
+
   it("separates active, History, archived context and recoverable trash", async () => {
     await insert("Open task", { kind: "task" });
     await insert("Done", { completedAt: instant });

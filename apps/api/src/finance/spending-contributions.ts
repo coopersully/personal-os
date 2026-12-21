@@ -159,9 +159,7 @@ export function projectFinanceSpending(
       continue;
     if (
       transaction.pending &&
-      (!scope.includePending ||
-        (transaction.providerTransactionId !== null &&
-          evidence.replacedPendingIds.has(transaction.providerTransactionId)))
+      (!scope.includePending || evidence.replacedPendingIds.has(transaction.id))
     )
       continue;
     const date = transaction.transactionDate;

@@ -238,11 +238,15 @@ export function projectFinanceGlanceVerdict(
       leftToSpend,
     };
   const short = financeGlanceMoneyWords(verdict.amountCents, currencyCode, "up");
+  const low = verdict.amountCents + (verdict.protectedFloorCents ?? 0);
   return {
     state: "heads_up",
     headline: headlines.heads_up,
-    reason:
-      verdict.billsBeforePaydayCount > 0
+    reason: verdict.protectedFloorCents
+      ? low < 0
+        ? `You could go ${financeGlanceMoneyWords(low, currencyCode, "up")} below zero, ${short} below your protected minimum`
+        : `You’re ${short} below your protected minimum by ${when}`
+      : verdict.billsBeforePaydayCount > 0
         ? `Bills before ${when} leave you ${short} short`
         : `You’re ${short} short until ${when}`,
     reasonCode: "short_before_payday",

@@ -42,6 +42,7 @@ export function ActivityPage() {
   const [page, setPage] = useState(0);
   const [opened, setOpened] = useState<ActivityRecord | null>(null);
   const activity = useQuery({ queryFn: () => api.listActivity(100), queryKey: ["activity"] });
+  const includesReads = activity.data?.some((entry) => entry.entityType === "disclosure");
   const change =
     <T,>(setter: (value: T) => void) =>
     (value: T) => {
@@ -66,10 +67,10 @@ export function ActivityPage() {
       label: "Change",
       primary: true,
       width: 220,
-      value: (row) => humanizeAction(row.first.action),
+      value: (row) => eventTitle(row.first),
       mobileCell: (row) => (
         <span className="flex min-w-0 flex-col">
-          <span>{humanizeAction(row.first.action)}</span>
+          <span>{eventTitle(row.first)}</span>
           <span className="text-xs text-muted-foreground">
             {formatRelativeTime(row.first.createdAt)}
           </span>
@@ -83,7 +84,12 @@ export function ActivityPage() {
       width: 130,
       value: (row) => humanizeAction(row.first.entityType),
     },
-    { id: "count", label: "Changes", width: 80, value: (row) => row.entries.length },
+    {
+      id: "count",
+      label: includesReads ? "Count" : "Changes",
+      width: 80,
+      value: (row) => row.entries.length,
+    },
     {
       id: "date",
       label: "When",
@@ -92,7 +98,12 @@ export function ActivityPage() {
       cell: (row) => formatRelativeTime(row.first.createdAt),
       mobileHidden: true,
     },
-    { id: "request", label: "Request", defaultHidden: true, value: (row) => row.first.requestId },
+    {
+      id: "request",
+      label: "Request",
+      defaultHidden: true,
+      value: (row) => (row.first.entityType === "disclosure" ? "" : row.first.requestId),
+    },
   ];
   const bubbles = useDesktopFilters();
   const bubbleControls = (
@@ -198,7 +209,7 @@ export function ActivityPage() {
               columns={columns}
               rowId={(row) => row.first.id}
               rowLabel={(row) =>
-                `${humanizeAction(row.first.action)} · ${formatRelativeTime(row.first.createdAt)}`
+                `${eventTitle(row.first)} · ${formatRelativeTime(row.first.createdAt)}`
               }
               onOpen={setOpened}
               storageKey="activity"
@@ -206,7 +217,9 @@ export function ActivityPage() {
               fileName="activity.csv"
               caption={
                 activity.data.length >= 100
-                  ? "Latest 100 changes; search and filters apply to these changes."
+                  ? includesReads
+                    ? "Search and filters apply to the latest 100 events."
+                    : "Latest 100 changes; search and filters apply to these changes."
                   : undefined
               }
             />
@@ -274,12 +287,10 @@ export function ActivityPage() {
           showCloseButton={false}
         >
           <DialogHeader className="shrink-0">
-            <DialogTitle>
-              {opened ? humanizeAction(opened.first.action) : "Activity details"}
-            </DialogTitle>
+            <DialogTitle>{opened ? eventTitle(opened.first) : "Activity details"}</DialogTitle>
             <DialogDescription>
               {opened
-                ? `${actorLabel(opened.first.actorType)} · ${opened.entries.length} changes · ${formatRelativeTime(opened.first.createdAt)}`
+                ? `${actorLabel(opened.first.actorType)} · ${activityCount(opened)} · ${formatRelativeTime(opened.first.createdAt)}`
                 : null}
             </DialogDescription>
           </DialogHeader>
@@ -288,26 +299,34 @@ export function ActivityPage() {
               {opened?.entries.map((entry) => (
                 <section key={entry.id} className="flex min-w-0 flex-col gap-2">
                   <p className="text-sm font-medium">{humanizeAction(entry.entityType)}</p>
-                  <p className="text-xs text-muted-foreground">{changedFields(entry)}</p>
-                  <details>
-                    <summary className="cursor-pointer text-xs text-muted-foreground">
-                      Recorded values
-                    </summary>
-                    <p className="break-all py-2 text-xs text-muted-foreground">{entry.entityId}</p>
-                    {[
-                      ["Before", entry.before],
-                      ["After", entry.after],
-                    ]
-                      .filter(([, value]) => value !== null && value !== undefined)
-                      .map(([label, value]) => (
-                        <div key={String(label)}>
-                          <p className="text-xs text-muted-foreground">{String(label)}</p>
-                          <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs">
-                            {JSON.stringify(value, null, 2)}
-                          </pre>
-                        </div>
-                      ))}
-                  </details>
+                  {entry.entityType === "disclosure" ? (
+                    <p className="text-sm">Outcome · {disclosureOutcome(entry)}</p>
+                  ) : (
+                    <>
+                      <p className="text-xs text-muted-foreground">{changedFields(entry)}</p>
+                      <details>
+                        <summary className="cursor-pointer text-xs text-muted-foreground">
+                          Recorded values
+                        </summary>
+                        <p className="break-all py-2 text-xs text-muted-foreground">
+                          {entry.entityId}
+                        </p>
+                        {[
+                          ["Before", entry.before],
+                          ["After", entry.after],
+                        ]
+                          .filter(([, value]) => value !== null && value !== undefined)
+                          .map(([label, value]) => (
+                            <div key={String(label)}>
+                              <p className="text-xs text-muted-foreground">{String(label)}</p>
+                              <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs">
+                                {JSON.stringify(value, null, 2)}
+                              </pre>
+                            </div>
+                          ))}
+                      </details>
+                    </>
+                  )}
                 </section>
               ))}
             </div>
@@ -321,13 +340,57 @@ export function ActivityPage() {
   );
 }
 
+function activityCount(group: ActivityRecord) {
+  const count = group.entries.length;
+  if (group.first.entityType === "disclosure")
+    return count === 1 ? "1 attempt" : `${count} attempts`;
+  return `${count} changes`;
+}
+
+// Receipt payloads include private manifests. Only these labels may reach the UI or search.
+function disclosureOutcome(entry: AuditEvent) {
+  if (entry.entityType !== "disclosure") return null;
+  switch (entry.after?.outcome) {
+    case "allowed":
+      return "Allowed";
+    case "denied":
+      return "Denied";
+    case "failed":
+      return "Failed";
+    default:
+      return "Outcome unknown";
+  }
+}
+
+function disclosureAction(action: string) {
+  switch (action) {
+    case "activity.read":
+      return "Activity history";
+    case "activity.volume":
+      return "Activity summary";
+    case "finance.balance.export.create":
+      return "Balance export";
+    case "finance.balance.export.resume":
+      return "Resume balance export";
+    case "finance.balance.export.retrieve":
+      return "Balance download";
+    default:
+      return "Data access";
+  }
+}
+
+function eventTitle(entry: AuditEvent) {
+  const outcome = disclosureOutcome(entry);
+  return outcome ? `${disclosureAction(entry.action)} · ${outcome}` : humanizeAction(entry.action);
+}
+
 export function filterActivityEvents(entries: AuditEvent[], search: string): AuditEvent[] {
   const query = search.toLocaleLowerCase();
   if (!query) return entries;
   return entries.filter((entry) =>
     [
-      entry.action,
-      humanizeAction(entry.action),
+      entry.entityType === "disclosure" ? "" : entry.action,
+      eventTitle(entry),
       actorLabel(entry.actorType),
       entry.entityType,
     ].some((value) => value.toLocaleLowerCase().includes(query)),
@@ -336,7 +399,12 @@ export function filterActivityEvents(entries: AuditEvent[], search: string): Aud
 
 function groupActivityEvents(entries: AuditEvent[]): Map<string, AuditEvent[]> {
   return entries.reduce<Map<string, AuditEvent[]>>((groups, entry) => {
-    const key = `${entry.requestId}:${entry.actorType}:${entry.action}`;
+    const key = JSON.stringify([
+      entry.requestId,
+      entry.actorType,
+      entry.action,
+      disclosureOutcome(entry),
+    ]);
     const group = groups.get(key);
     if (group) group.push(entry);
     else groups.set(key, [entry]);

@@ -168,7 +168,8 @@ export async function checkFinanceFixtures(db: Database, at: Date, strict: boole
         (balance, [offset, cost]) => balance - (day(offset) <= untilDate ? cost : 0),
         842534,
       );
-      checkAmount(remaining, untilDate);
+      // Left to spend stays above the checking balance basis's $500 protected minimum.
+      checkAmount(remaining - 50_000, untilDate);
       const profile = await db.query.financeProfiles.findFirst({
         where: (row, { eq }) => eq(row.userId, id),
       });

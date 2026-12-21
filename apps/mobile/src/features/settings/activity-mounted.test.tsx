@@ -225,3 +225,59 @@ it("chooses a resource icon, names system actors and marks missing metadata", as
   expect(screen.queryByText("Email archived")).toBeNull();
   expect(screen.getByText("Transaction updated")).toBeVisible();
 });
+
+it("names each disclosure outcome and never displays or searches private metadata", async () => {
+  h.list.mockResolvedValue(
+    ["allowed", "denied", "failed", { secret: "secret-unknown" }].map((outcome, index) => ({
+      ...event,
+      id: `receipt-${index}`,
+      entityId: "secret-entity",
+      requestId: "secret-request",
+      entityType: "disclosure",
+      action: "activity.read",
+      before: { outcome: "secret-before" },
+      after: {
+        outcome,
+        recordIds: ["secret-record"],
+        fields: ["secret-field"],
+        resultDigest: "secret-hash",
+      },
+    })),
+  );
+  render(wrap());
+  await screen.findByText("Activity history · Allowed");
+  expect(screen.getByText("Account activity · Latest 100 events")).toBeVisible();
+  for (const outcome of ["Allowed", "Denied", "Failed", "Outcome unknown"]) {
+    const button = screen.getByRole("button", {
+      name: new RegExp(`^Activity history · ${outcome}, You`),
+    });
+    expect(button).toHaveTextContent(`Activity history · ${outcome}`);
+    fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Outcome")).toBeVisible();
+    expect(screen.getByText(outcome)).toBeVisible();
+    expect(document.body).not.toHaveTextContent(/secret-|recordIds|resultDigest|fields/);
+  }
+  const search = screen.getByLabelText("Search activity");
+  fireEvent.change(search, { target: { value: "DENIED" } });
+  expect(screen.getByText("Activity history · Denied")).toBeVisible();
+  expect(screen.queryByText("Activity history · Allowed")).toBeNull();
+  fireEvent.change(search, { target: { value: "secret" } });
+  expect(screen.getByText("No matching events in this history.")).toBeVisible();
+});
+
+it("keeps unknown receipt actions private and names failed balance downloads", async () => {
+  h.list.mockResolvedValue([
+    { ...event, entityType: "disclosure", action: "secret-operation", after: null },
+    {
+      ...agentEvent,
+      entityType: "disclosure",
+      action: "finance.balance.export.retrieve",
+      after: { outcome: "failed" },
+    },
+  ]);
+  render(wrap());
+  fireEvent.click(await screen.findByText("Data access · Outcome unknown"));
+  expect(screen.queryByText(/secret-operation/)).toBeNull();
+  expect(screen.getByRole("button", { name: /^Balance download · Failed, Agent/ })).toBeVisible();
+});

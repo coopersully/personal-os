@@ -371,6 +371,9 @@ export const financeBudgetRolloverMonthSchema = z.object({
   month: financeMonthSchema,
   state: z.enum(["closed", "no_budget"]),
   verification: z.enum(["confirmed", "provisional", "no_budget"]).optional(),
+  /** Present only for an explicitly recorded, posted-only close. */
+  revision: z.number().int().positive().optional(),
+  cutoff: z.iso.datetime().optional(),
   budget: z.object({ id: z.string(), version: z.number().int().positive() }).nullable(),
   /** Null when the month had no approved budget; carried money then could not be placed. */
   close: financeRolloverCloseSchema.nullable(),
@@ -488,6 +491,16 @@ export function financeRolloverCarryIn<T extends LineShape & { key: string }>(
 
 const emptyCarry = (): FinanceRolloverCarry => ({ lines: new Map(), goalLeftover: new Map() });
 
+function carryFromClose(close: FinanceRolloverClose) {
+  const carry = emptyCarry();
+  for (const line of close.lines)
+    if (line.carryOutCents > 0)
+      carry.lines.set(line.identity, (carry.lines.get(line.identity) ?? 0) + line.carryOutCents);
+  if (close.leftover.destination === "goal" && close.leftover.goalId && close.leftover.cents)
+    carry.goalLeftover.set(`goal:${close.leftover.goalId}`, close.leftover.cents);
+  return carry;
+}
+
 /**
  * Closes consecutive months in order, each starting with what the one before carried out.
  * Leftover sent to a goal joins that goal's line next month when it has one. A month with no
@@ -495,12 +508,23 @@ const emptyCarry = (): FinanceRolloverCarry => ({ lines: new Map(), goalLeftover
  */
 export function projectFinanceRolloverChain(input: {
   months: readonly FinanceRolloverChainMonth[];
+  /** Last close before this window. Never reconstruct its priorities from current settings. */
+  openingClose?: FinanceRolloverClose | undefined;
+  recorded?: ReadonlyMap<string, FinanceBudgetRolloverMonth> | undefined;
   settings: FinanceRolloverSettings;
   activeGoalIds: readonly string[];
 }) {
-  let carry = emptyCarry();
+  let carry = input.openingClose ? carryFromClose(input.openingClose) : emptyCarry();
   const months: FinanceBudgetRolloverMonth[] = [];
   for (const month of input.months) {
+    const frozen = input.recorded?.get(month.month);
+    if (frozen) {
+      if (frozen.month !== month.month || !frozen.close || frozen.verification !== "confirmed")
+        throw new RangeError("Expected a confirmed close for the same month.");
+      months.push({ ...frozen });
+      carry = carryFromClose(frozen.close);
+      continue;
+    }
     if (!month.lines) {
       months.push({
         month: month.month,
@@ -528,12 +552,7 @@ export function projectFinanceRolloverChain(input: {
       close,
       unplacedCarryInCents: placed.unplacedCarryInCents,
     });
-    carry = emptyCarry();
-    for (const line of close.lines)
-      if (line.carryOutCents > 0)
-        carry.lines.set(line.identity, (carry.lines.get(line.identity) ?? 0) + line.carryOutCents);
-    if (close.leftover.destination === "goal" && close.leftover.goalId && close.leftover.cents)
-      carry.goalLeftover.set(`goal:${close.leftover.goalId}`, close.leftover.cents);
+    carry = carryFromClose(close);
   }
   return { months, carry };
 }

@@ -5773,7 +5773,7 @@ Create or refresh one open important, upcoming, or follow-up item for an owned a
 
 ## create_task
 
-Create one executable Task, optionally organized in a List and Project with due or scheduled timing. Reuse the idempotencyKey only for an exact replay of this create payload.
+Create one executable Task, optionally organized in a List and Project with due or scheduled timing. workDay (YYYY-MM-DD) is the day the person means to work on it: it shows the Task on Today from that day and is not a deadline. recurrence makes it repeat: basis calendar (every N days, weeks on chosen weekdays, months or years from startsOn) or completion (N after it was done), with timeZone and optional endsOn and skippedDates; completing it adds the next occurrence once. Reuse the idempotencyKey only for an exact replay of this create payload.
 
 - Domain: tasks; stage: commit; policy: approve_each.
 - Grants (all): tasks:write.
@@ -5842,6 +5842,107 @@ Create one executable Task, optionally organized in a List and Project with due 
         "high"
       ]
     },
+    "recurrence": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "basis": {
+              "type": "string",
+              "enum": [
+                "calendar",
+                "completion"
+              ]
+            },
+            "endsOn": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "frequency": {
+              "type": "string",
+              "enum": [
+                "daily",
+                "weekly",
+                "monthly",
+                "yearly"
+              ]
+            },
+            "interval": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 366
+            },
+            "minuteOfDay": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1439
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "skippedDates": {
+              "default": [],
+              "maxItems": 366,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              }
+            },
+            "startsOn": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "timeZone": {
+              "type": "string",
+              "minLength": 1
+            },
+            "weekdays": {
+              "default": null,
+              "anyOf": [
+                {
+                  "minItems": 1,
+                  "maxItems": 7,
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 6
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "basis",
+            "frequency",
+            "interval",
+            "startsOn",
+            "timeZone"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "scheduledAt": {
       "default": null,
       "anyOf": [
@@ -5896,6 +5997,17 @@ Create one executable Task, optionally organized in a List and Project with due 
         {
           "type": "string",
           "maxLength": 10000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "workDay": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
         },
         {
           "type": "null"
@@ -11238,6 +11350,41 @@ List active and paused motives that may guide planning recommendations.
 }
 ```
 
+## list_observation_history
+
+Read the latest recorded entry for each observation on up to 20 trackers, with a total when exactly one numeric tracker is requested. If coverage is "restricted", at least one tracker was withheld and total is null: never describe withheld or missing data as zero, and never infer a missed day from a missing entry.
+
+- Domain: tracking; stage: inspect; policy: read_only.
+- Grants (all): tracking:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/observations.ts); typed API methods: `listObservationHistory`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "trackerIds": {
+      "minItems": 1,
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      }
+    },
+    "search": {
+      "type": "string",
+      "maxLength": 200
+    }
+  },
+  "required": [
+    "trackerIds"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## list_reminders
 
 List a bounded page of the user's reminders. Pass a returned nextCursor as cursor to continue. Use dueAfter/dueBefore as exact instant bounds; dueAt is the reminder's due or attention time, not proof that a notification will be delivered.
@@ -11745,6 +11892,23 @@ Read every waiting Tasks agent card (to-dos from Mail, stale-task questions) and
 - Grants (all): tasks:read.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
 - [Adapter source](../../apps/mcp/src/tools/tasks-agent.ts); typed API methods: `listTasksAgentItems`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## list_trackers
+
+List the person's trackers (habits and check-ins) with each one's kind, unit and archive state. Sensitive trackers are never listed to agents. Use a tracker's id with list_observation_history.
+
+- Domain: tracking; stage: inspect; policy: read_only.
+- Grants (all): tracking:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/observations.ts); typed API methods: `listTrackers`.
 
 ```json
 {
@@ -26364,7 +26528,7 @@ Change one reminder after reading it. Pass expectedUpdatedAt from get_reminder s
 
 ## update_task
 
-Update one loaded Task's executable content or timing. Lifecycle changes use complete_task, reopen_task, or cancel_task; organization moves use preview_task_move then move_task.
+Update one loaded Task's executable content or timing. Set workDay to a YYYY-MM-DD day to work on it, separate from dueAt; null clears it. Set recurrence to make it repeat or null to stop repeating; past and already added occurrences stay. Only the planner of a shared Task sets workDay or scheduledAt. Lifecycle changes use complete_task, reopen_task, or cancel_task; organization moves use preview_task_move then move_task.
 
 - Domain: tasks; stage: commit; policy: approve_each.
 - Grants (all): tasks:write.
@@ -26429,6 +26593,107 @@ Update one loaded Task's executable content or timing. Lifecycle changes use com
         "high"
       ]
     },
+    "recurrence": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "basis": {
+              "type": "string",
+              "enum": [
+                "calendar",
+                "completion"
+              ]
+            },
+            "endsOn": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "frequency": {
+              "type": "string",
+              "enum": [
+                "daily",
+                "weekly",
+                "monthly",
+                "yearly"
+              ]
+            },
+            "interval": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 366
+            },
+            "minuteOfDay": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1439
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "skippedDates": {
+              "default": [],
+              "maxItems": 366,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              }
+            },
+            "startsOn": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "timeZone": {
+              "type": "string",
+              "minLength": 1
+            },
+            "weekdays": {
+              "default": null,
+              "anyOf": [
+                {
+                  "minItems": 1,
+                  "maxItems": 7,
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 6
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "basis",
+            "frequency",
+            "interval",
+            "startsOn",
+            "timeZone"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "scheduledAt": {
       "anyOf": [
         {
@@ -26480,6 +26745,17 @@ Update one loaded Task's executable content or timing. Lifecycle changes use com
         {
           "type": "string",
           "maxLength": 10000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "workDay": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
         },
         {
           "type": "null"

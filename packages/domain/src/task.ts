@@ -6,6 +6,7 @@ import {
   taskLifecycleSchema,
   taskSystemViewSchema,
 } from "./task-organization.js";
+import { taskRecurrenceRuleSchema } from "./task-recurrence.js";
 
 /** Compatibility-only metadata retained while legacy Task rows are reviewed. */
 export const taskStatusSchema = z.enum(["inbox", "next", "scheduled", "completed", "cancelled"]);
@@ -24,6 +25,14 @@ const tagsSchema = z
   .transform((tags) => [...new Set(tags)]);
 const nullableTaskTextSchema = z.string().trim().max(10_000).nullable();
 const revisionSchema = z.number().int().positive();
+/** A real calendar date, YYYY-MM-DD, in the planner's own day. */
+export const taskWorkDaySchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((value) => {
+    const date = new Date(`${value}T00:00:00Z`);
+    return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value);
+  }, "Use a real calendar date.");
 const taskSourceSchema = localTaskMaterialSourceSchema("task");
 
 const taskContentFieldsSchema = z.object({
@@ -32,11 +41,21 @@ const taskContentFieldsSchema = z.object({
   estimateMinutes: nullableEstimateMinutesSchema,
   notes: nullableTaskTextSchema,
   priority: reminderPrioritySchema,
+  /**
+   * How the Task repeats. Completing it creates the next occurrence once; null for a one-off.
+   * Shared with everyone who can see the Task, like its title.
+   */
+  recurrence: taskRecurrenceRuleSchema.nullable(),
   scheduledAt: isoDateTimeSchema.nullable(),
   tags: tagsSchema,
   timezone: timeZoneSchema.nullable(),
   title: z.string().trim().min(1).max(240),
   why: nullableTaskTextSchema,
+  /**
+   * The day the planner means to work on it. It surfaces the Task on Today from that day on and is
+   * independent of the deadline, alerts and reserved time. Private to the planner, like reserved time.
+   */
+  workDay: taskWorkDaySchema.nullable(),
 });
 
 export const createTaskInputSchema = taskContentFieldsSchema
@@ -50,10 +69,12 @@ export const createTaskInputSchema = taskContentFieldsSchema
     notes: nullableTaskTextSchema.default(null),
     priority: reminderPrioritySchema.default("medium"),
     projectId: idSchema.optional(),
+    recurrence: taskRecurrenceRuleSchema.nullable().optional(),
     scheduledAt: isoDateTimeSchema.nullable().default(null),
     tags: tagsSchema.default([]),
     timezone: timeZoneSchema.nullable().default(null),
     why: nullableTaskTextSchema.default(null),
+    workDay: taskWorkDaySchema.nullable().optional(),
   })
   .strict();
 export type CreateTaskInput = z.infer<typeof createTaskInputSchema>;
@@ -91,6 +112,17 @@ export const taskSchema = taskContentFieldsSchema.extend({
   completedByUserId: idSchema.nullable().optional(),
   /** Who added it; null for Tasks created before sharing existed. */
   createdByUserId: idSchema.nullable().optional(),
+  /** Absent from clients and fixtures that predate work days; null when unset or not yours. */
+  workDay: taskWorkDaySchema.nullable().optional(),
+  /** Absent from clients and fixtures that predate repeats; null for a one-off. */
+  recurrence: taskRecurrenceRuleSchema.nullable().optional(),
+  /**
+   * The local date this occurrence of a repeating Task was planned for. Its first Task's ID plus
+   * this date identify the occurrence; null for a one-off.
+   */
+  occurrenceDate: taskWorkDaySchema.nullable().optional(),
+  /** The ID of the first Task in its repeat series; null for a one-off. */
+  seriesId: idSchema.nullable().optional(),
 });
 export type Task = z.infer<typeof taskSchema>;
 

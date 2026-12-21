@@ -22,6 +22,7 @@ const h = vi.hoisted(() => ({
   liveQueries: false,
   headerOptions: {} as { headerLeft?: () => ReactNode; headerRight?: () => ReactNode },
   timezone: "America/New_York" as string | undefined,
+  userId: "user-a",
   back: vi.fn(),
   replace: vi.fn(),
   canGoBack: vi.fn(() => true),
@@ -184,13 +185,19 @@ vi.mock("expo-router", () => ({
   },
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "00000000-0000-4000-8000-000000000099" }));
+const focusStore = vi.hoisted(() => new Map<string, string>());
+vi.mock("expo-secure-store", () => ({
+  getItemAsync: async (key: string) => focusStore.get(key) ?? null,
+  setItemAsync: async (key: string, value: string) => void focusStore.set(key, value),
+  deleteItemAsync: async (key: string) => void focusStore.delete(key),
+}));
 vi.mock("../../components/icons", () => ({
   Icon: ({ name }: { name: string }) => <span data-icon={name} />,
 }));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({
-    state: { status: "signedIn", user: { id: "user-a", planningTimezone: h.timezone } },
+    state: { status: "signedIn", user: { id: h.userId, planningTimezone: h.timezone } },
   }),
 }));
 vi.mock("sonner-native", () => ({
@@ -1320,4 +1327,172 @@ it("keeps the editor open on a completion conflict and shows the current lifecyc
   ).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Record actions" }));
   expect(screen.getByRole("button", { name: "Reopen" })).toBeDisabled();
+});
+it("starts focus from the task, offers its estimate first and stops without completing it", async () => {
+  h.userId = "00000000-0000-4000-8000-0000000000aa";
+  h.params = { kind: "task", id: garden.id };
+  h.record = { ...existingTask(), estimateMinutes: 30 };
+  try {
+    render(<TaskEditorScreen />);
+    expect(screen.queryByText("Focus")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Record actions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start focus" }));
+    const choices = ["30 min, your estimate", "25 min with 5 min breaks", "No timer", "Not now"];
+    for (const label of choices) expect(screen.getByRole("button", { name: label })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "30 min, your estimate" }));
+    expect(screen.getByText("Focusing")).toBeVisible();
+    expect(screen.getByText(/^(30:00|29:5\d)$/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    expect(screen.getByText("Paused")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(focusStore.size).toBe(0));
+    expect(screen.queryByText("Focusing")).not.toBeInTheDocument();
+    expect(h.success).toHaveBeenCalledWith("Focus ended", {
+      description: "The task is still open.",
+    });
+    expect(h.api.completeTask).not.toHaveBeenCalled();
+    expect(h.back).not.toHaveBeenCalled();
+  } finally {
+    h.userId = "user-a";
+  }
+});
+it("keeps a chosen work day separate from the deadline and sends it only when it changes", async () => {
+  h.params = { kind: "task", id: garden.id };
+  h.record = { ...existingTask(), dueAt: "2026-12-18T22:00:00.000Z", workDay: "2026-12-15" };
+  render(<TaskEditorScreen />);
+  const field = screen.getByLabelText("Work day (ISO date/time)");
+  expect(field).toHaveValue("2026-12-15");
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Renamed" } });
+  fireEvent.click(save());
+  await waitFor(() => expect(h.api.updateTask).toHaveBeenCalledTimes(1));
+  expect(h.api.updateTask.mock.calls[0]?.[1]).not.toHaveProperty("workDay");
+  expect(h.api.updateTask.mock.calls[0]?.[1]).toMatchObject({ dueAt: "2026-12-18T22:00:00.000Z" });
+});
+it("saves a new work day without touching the deadline", async () => {
+  h.params = { kind: "task", id: garden.id };
+  h.record = { ...existingTask(), dueAt: "2026-12-18T22:00:00.000Z", workDay: null };
+  render(<TaskEditorScreen />);
+  fireEvent.change(screen.getByLabelText("Work day (ISO date/time)"), {
+    target: { value: "2026-12-16" },
+  });
+  fireEvent.click(save());
+  await waitFor(() =>
+    expect(h.api.updateTask).toHaveBeenCalledWith(
+      garden.id,
+      expect.objectContaining({
+        workDay: "2026-12-16",
+        dueAt: "2026-12-18T22:00:00.000Z",
+        expectedRevision: 4,
+      }),
+    ),
+  );
+});
+it("reads a new title for a work day, a deadline and a List, one yes or no at a time", async () => {
+  render(<TaskEditorScreen />);
+  fireEvent.change(screen.getByLabelText("Title"), {
+    target: { value: "Prune roses tomorrow due Friday list:garden" },
+  });
+  expect(screen.getByText("From your title")).toBeVisible();
+  const work = screen.getByRole("button", { name: /^Use: Work on it/ });
+  const list = screen.getByRole("button", { name: "Use: In Garden" });
+  fireEvent.click(screen.getByRole("button", { name: /^Not this: Due/ }));
+  expect(screen.queryByRole("button", { name: /^Use: Due/ })).not.toBeInTheDocument();
+  fireEvent.click(work);
+  fireEvent.click(list);
+  expect(screen.getByLabelText("Title")).toHaveValue("Prune roses due Friday");
+  // The dismissed deadline stays dismissed even though its words remain.
+  expect(screen.queryByText("From your title")).not.toBeInTheDocument();
+  fireEvent.click(save());
+  await waitFor(() => expect(h.api.createTask).toHaveBeenCalledTimes(1));
+  const input = h.api.createTask.mock.calls[0]?.[0];
+  expect(input).toMatchObject({
+    title: "Prune roses due Friday",
+    listId: garden.id,
+    dueAt: null,
+  });
+  expect(input.workDay).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+});
+it("saves a title as typed when its suggestions are left open", async () => {
+  render(<TaskEditorScreen />);
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Call Sam Friday" } });
+  expect(screen.getByRole("button", { name: /^Use: Work on it/ })).toBeVisible();
+  fireEvent.click(save());
+  await waitFor(() =>
+    expect(h.api.createTask).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Call Sam Friday", workDay: null, dueAt: null }),
+    ),
+  );
+});
+it("previews the next three dates of a new repeat and saves it", async () => {
+  h.params = { kind: "task", id: garden.id };
+  h.record = { ...existingTask(), workDay: "2027-01-31", recurrence: null };
+  render(<TaskEditorScreen />);
+  fireEvent.click(screen.getByRole("button", { name: "Repeat, Never" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Every month" }));
+  expect(
+    screen.getByText("Every month. Next: Sun, Jan 31; Sun, Feb 28; Wed, Mar 31."),
+  ).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Repeat every"), { target: { value: "0" } });
+  fireEvent.click(save());
+  await waitFor(() => expect(h.error).toHaveBeenCalled());
+  expect(h.api.updateTask).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("Repeat every"), { target: { value: "1" } });
+  fireEvent.click(save());
+  await waitFor(() => expect(h.api.updateTask).toHaveBeenCalledTimes(1));
+  expect(h.api.updateTask.mock.calls[0]?.[1]).toMatchObject({
+    recurrence: {
+      basis: "calendar",
+      frequency: "monthly",
+      interval: 1,
+      startsOn: "2027-01-31",
+      timeZone: h.timezone,
+    },
+  });
+});
+it("leaves an unchanged repeat out of a save", async () => {
+  h.params = { kind: "task", id: garden.id };
+  const recurrence = {
+    // Key order as JSONB returns it.
+    endsOn: null,
+    basis: "completion" as const,
+    interval: 3,
+    timeZone: h.timezone,
+    weekdays: null,
+    frequency: "daily" as const,
+    startsOn: "2026-12-01",
+    minuteOfDay: null,
+    skippedDates: [],
+  };
+  h.record = { ...existingTask(), recurrence };
+  render(<TaskEditorScreen />);
+  expect(screen.getByRole("button", { name: "Repeat, Days after done" })).toBeVisible();
+  expect(screen.getByLabelText("Repeat every")).toHaveValue("3");
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Renamed" } });
+  fireEvent.click(save());
+  await waitFor(() => expect(h.api.updateTask).toHaveBeenCalledTimes(1));
+  expect(h.api.updateTask.mock.calls[0]?.[1]).not.toHaveProperty("recurrence");
+});
+it("stops a repeat with Never", async () => {
+  h.params = { kind: "task", id: garden.id };
+  h.record = {
+    ...existingTask(),
+    recurrence: {
+      basis: "calendar",
+      endsOn: null,
+      frequency: "weekly",
+      interval: 1,
+      minuteOfDay: null,
+      skippedDates: [],
+      startsOn: "2026-12-01",
+      timeZone: "America/New_York",
+      weekdays: [1, 4],
+    },
+  };
+  render(<TaskEditorScreen />);
+  fireEvent.click(screen.getByRole("button", { name: "Repeat, Custom" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Never" }));
+  fireEvent.click(save());
+  await waitFor(() => expect(h.api.updateTask).toHaveBeenCalledTimes(1));
+  expect(h.api.updateTask.mock.calls[0]?.[1]).toMatchObject({ recurrence: null });
 });

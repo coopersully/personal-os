@@ -1364,6 +1364,10 @@ same header inset; scrolling content and decorative backgrounds can pass behind 
 Native pages scroll under the workspace dock. The page inset includes the icon row and the
 physical safe area once. At the end of a list, the last row must clear the fade and any floating
 Tasks capture button. Keep that extra space in the list so it does not move the controls.
+When Reduce Transparency is on, the iPhone dock uses the opaque page color behind the
+icon row and bottom inset. Leave the fade area above the icons clear. Apply changes live
+and stay opaque until the setting is known. In both themes, use the solid workspace fill
+behind white badge counts and the navigation tint for the selected icon.
 The five Finances pages reserve at least 100 points on iPhone.
 Mail on iPhone owns a single dock so it can show the selected inboxes’ unread count, pending
 Decisions when enabled, Chat and New message. Disable New message without a sender.

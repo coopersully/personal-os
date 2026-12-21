@@ -42,7 +42,11 @@ import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
 import { executeFinanceIdempotently, type FinanceMutationContext } from "./context.js";
 import { requirePlanningConfirmation } from "./planning-evidence-service.js";
-import { resolveFinanceSpendingEvidence } from "./recognition.js";
+import {
+  movementDirection,
+  replacedPendingTransactionIds,
+  resolveFinanceSpendingEvidence,
+} from "./recognition.js";
 import { type CashflowTransaction, cashflowResult } from "./recurring-schedule-service.js";
 import { financeScopedLedgerReadLimit, readScopedFinanceLedger } from "./scoped-ledger-reader.js";
 import { financeSpendingLocalDate, localPostingDates } from "./spending-local-date.js";
@@ -823,12 +827,17 @@ export function createFinanceBalanceBasisService({
               return id ? [id] : [];
             }),
           );
+          const replacedHolds = replacedPendingTransactionIds(
+            data.transactions.filter((row) => row.pending),
+            data.transactions.filter((row) => !row.pending && row.transactionDate <= today),
+          );
           const movements: PaydayActualMovement[] = [];
           // Validate all known reflection revisions before filtering the calculation horizon.
           // Unexplained historical/new/changed actuals never disappear from the basis check.
           for (const row of data.transactions.filter((entry) =>
             selected.some((account) => account.id === entry.accountId),
           )) {
+            if (replacedHolds.has(row.id) && !requiredActualIds.has(row.id)) continue;
             const basis = bases.find((entry) => entry.accountId === row.accountId);
             const reflection = basis?.reflections.find(
               (ref) =>
@@ -838,6 +847,54 @@ export function createFinanceBalanceBasisService({
                   row.reimbursementRelationshipRevision.toString(),
             );
             if (!reflection) return unavailable("actual_review_required");
+            // Balance-only syncs do not advance the account contextual revision.
+            // Validate the replacement against today's amount even for older postings.
+            const account = selected.find((account) => account.id === row.accountId);
+            if (
+              !basis ||
+              !account ||
+              ((row.pending || row.pendingTransactionId) &&
+                (basis.amountCents !== account.balance ||
+                  Date.parse(basis.recordedAt) > asOf.getTime()))
+            )
+              return unavailable("actual_review_required");
+            if (row.pending) {
+              // A reviewed hold can reserve cash without ever qualifying as settlement.
+              // Consume the bank amount once, not its category splits or expected matches.
+              // A future credit can already inflate opening cash, even on a transfer leg.
+              // Only known outflows may be ignored beyond the payday horizon.
+              const direction = movementDirection(row);
+              if (!direction) return unavailable("actual_review_required");
+              if (
+                direction === "expense" &&
+                row.transactionDate > paydayRow.localDate &&
+                !requiredActualIds.has(row.id)
+              )
+                continue;
+              const eligibility = data.eligibility(row, direction);
+              if (
+                requiredActualIds.has(row.id) ||
+                eligibility.reasons.length !== 1 ||
+                eligibility.reasons[0] !== "pending"
+              )
+                return unavailable("actual_review_required");
+              movements.push({
+                id: `transaction:${row.id}`,
+                version: `${row.contextualRevision}:${row.reimbursementRelationshipRevision}`,
+                accountId: row.accountId,
+                localDate: today,
+                amountMinorUnits: row.amount,
+                currencyCode: row.currencyCode ?? account.currencyCode ?? "",
+                direction: direction === "income" ? "incoming" : "outgoing",
+                classification: direction === "income" ? "external_income" : "external_expense",
+                pairedMovementId: null,
+                postingStatus: "pending",
+                balanceReflection: reflection.reflection,
+              });
+              continue;
+            }
+            if (row.pendingTransactionId && reflection.reflection !== "included")
+              return unavailable("actual_review_required");
             if (row.transactionDate < query.from) {
               if (reflection.reflection !== "included")
                 return unavailable("actual_review_required");
@@ -877,7 +934,7 @@ export function createFinanceBalanceBasisService({
                   ? ("external_income" as const)
                   : ("external_expense" as const),
               pairedMovementId: null,
-              postingStatus: row.pending ? ("pending" as const) : ("posted" as const),
+              postingStatus: "posted" as const,
               balanceReflection: reflection.reflection,
             };
             const allocations = data.allocations.filter(

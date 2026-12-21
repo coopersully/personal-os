@@ -124,6 +124,9 @@ describe.sequential("texting service", () => {
       Body: "Do not route",
     });
     expect((await service.conversation(owner, "UTC", { limit: 50 })).messages).toEqual([]);
+    vi.mocked(provider.getMessageOccurredAt).mockResolvedValueOnce(
+      new Date(current.getTime() + 1000),
+    );
     await service.inbound({
       From: "+12125550777",
       MessageSid: "SMboundary-message",
@@ -439,6 +442,7 @@ describe.sequential("texting service", () => {
     });
 
     expect(await service.getConnection(userId)).toMatchObject({ id: null, providerReady: true });
+    current = new Date(current.getTime() - 1000);
     const challenge = await service.startVerification(userId, {
       consentAccepted: true,
       consentVersion: textingConsentVersion,
@@ -473,6 +477,7 @@ describe.sequential("texting service", () => {
       .set({ consentVersion: "2026-08-28-v1" })
       .where(eq(textingVerificationChallenges.id, approvedChallenge.id));
     const connection = await service.checkVerification(userId, approvedChallenge.id, "123456");
+    current = new Date(current.getTime() + 1000);
     expect(
       await database.db.query.textingConnections.findFirst({
         where: eq(textingConnections.userId, userId),
@@ -1002,6 +1007,7 @@ describe.sequential("texting service", () => {
         "123456",
       ),
     ).toMatchObject({ state: "active" });
+    current = new Date(current.getTime() + 1000);
     await service.inbound({ Body: "New owner", From: "+12125550123", MessageSid: "SMreassigned" });
     expect(
       await database.db.query.textMessages.findFirst({

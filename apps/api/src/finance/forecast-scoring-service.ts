@@ -4,7 +4,7 @@ import {
   financeForecastPredictions,
 } from "@personal-os/database";
 import { scoreFinanceForecast } from "@personal-os/domain";
-import { and, asc, eq, gte, inArray, isNull, lt, lte } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lte } from "drizzle-orm";
 import type { createFinanceService } from "../finance-service.js";
 
 type SafeToSpendReader = Pick<ReturnType<typeof createFinanceService>, "getSafeToSpendBasis">;
@@ -17,8 +17,6 @@ const shiftDay = (date: string, days: number) =>
 export const financeForecastScoreAfterDays = 2;
 /** Each maintenance pass scores at most this many forecasts; the rest wait for the next pass. */
 const scoreBatch = 50;
-/** Balance snapshots older than this are no longer needed by any check or score. */
-const snapshotRetentionDays = 400;
 
 /**
  * Records what today's Safe to spend forecast predicts and scores earlier forecasts whose
@@ -119,14 +117,7 @@ export function createFinanceForecastScoringService({
     async recordAndScoreFinanceForecasts(userId: string, at: Date) {
       const { today, recorded } = await recordPrediction(userId);
       const scored = await scoreDue(userId, today, at);
-      await db
-        .delete(financeBalanceSnapshots)
-        .where(
-          and(
-            eq(financeBalanceSnapshots.userId, userId),
-            lt(financeBalanceSnapshots.observedOn, shiftDay(today, -snapshotRetentionDays)),
-          ),
-        );
+      // Forecast windows limit scoring reads. Historical bank observations remain evidence.
       return { recorded, scored };
     },
   };

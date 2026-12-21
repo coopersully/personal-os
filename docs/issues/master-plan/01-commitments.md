@@ -10,7 +10,7 @@
 
 **Tasks and commitments · December 18 · In progress.** The create retry key alone reused one Task across two source accounts on `c193d15b4`. The [import service](../../../apps/api/src/task-import-service.ts) now preserves Task and occurrence IDs across reordered retries. All 10 PostgreSQL fixture tests passed on `6a027dbb7` (identical code after rebase at `0dce630c1`), including local conflicts and revoked access. Reproduce with `node_modules/.bin/vitest run --maxWorkers=1 apps/api/src/task-import-service.integration.test.ts`.
 
-**Group B · source heads.** The original import pull request will carry these changes.
+**Group B · source heads.** All four landed on main through [#661](https://github.com/coopersully/personal-os/pull/661) on December 21. The remaining work below is still open.
 
 | Source | Head | Remaining work |
 | --- | --- | --- |
@@ -69,6 +69,24 @@ Other surfaces and caches, live membership changes, bulk move, defer, tag and Un
 
 **Tasks and commitments · December 18 · In progress.** The [read-only rehearsal](../../../packages/domain/src/task-occurrences.ts) preserves C1 occurrence IDs across moves, completion and reopening. It leaves unverified Reminders and ambiguous alerts untouched. After Reminder access is revoked, the rehearsal withholds a replacement for the linked Task and keeps unrelated Tasks eligible. It defers late and quiet-hour prompts to the Mac planner. All 12 cases passed at `3c3a99468` with `node_modules/.bin/vitest run --maxWorkers=1 packages/domain/src/task-occurrences.test.ts`, including [iPhone](../../../apps/mobile/src/features/notifications/plan.test.ts) and [Mac](../../../apps/desktop/macos/Tests/PersonalOsNativeTests/NativeTests.swift) identifier fixtures, revoked scopes and replay. Focused TypeScript and Biome checks passed. Live source authorization, persisted mappings, recurrence, rollback and device delivery checks remain open. No client reads or alerts changed.
 
+**Repeat rules · December 21.** The [rule model](../../../packages/domain/src/task-recurrence.ts)
+covers calendar repeats (daily, weekly on chosen weekdays, monthly, yearly, every N) and repeats
+counted from completion, in local dates and an IANA time zone, with skipped dates and an end date.
+Each occurrence is identified by the local date it was planned for. A monthly calendar repeat on
+the 31st lands on each month's last day without drifting (a completion repeat counts from each
+completion date instead), and a timed repeat keeps one occurrence a day
+across the spring gap and the repeated fall hour. `previewTaskRecurrence` returns the next three
+from today. Ten cases pass in `packages/domain/src/task-recurrence.test.ts`. Nothing stores or
+shows a rule yet; storage, the editor preview and successor creation come next.
+
+**Stored repeats · December 21.** Migration `0246_task_recurrence` stores the rule, the series
+(the first Task's ID) and each occurrence's planned date. Completing a repeating Task adds the next
+occurrence in the same transaction, guarded by a unique index on owner, series and date, so
+completing, reopening and completing again adds nothing new. The task editor's **Repeat** choice
+(every day, week, month or year, or days or weeks after done, every N) shows the next three dates
+before saving; a rule an agent set with weekdays or an end date shows as Custom and is kept.
+Editing one occurrence versus the series and explicit skips remain open.
+
 - [ ] **Tasks** define stable series, occurrence and exception identities. Support calendar-based and completion-relative rules, local dates, time zones and skipped dates. Preview the next three occurrences before saving.
 - [ ] Let a person edit one occurrence or the series. Default to “just this one” because series edits affect future work. Keep completed history, explicit skips and detached exceptions. Prove two completions create only one successor.
 - [ ] Model a reminder as a time on a task. Share delivery mechanics with optional D2 check-in cues without manufacturing a task for a habit. Preserve standalone Reminder reads, links, scopes and IDs until migration acceptance. Map each current reminder to one proposed target or an explicit unresolved decision.
@@ -78,8 +96,20 @@ Other surfaces and caches, live membership changes, bulk move, defer, tag and Un
 
 ## C4 · Focus and return
 
-- [ ] **Tasks** offer a quiet “start focus” action for the selected task. Use its estimate if known, allow an open session or work and break intervals, and preserve a manual start without a recommendation.
-- [ ] Capture pause, interruption, break and actual duration independently of completion. Restore after sleep and restart, reject duplicate session closes and ask before updating a future estimate.
+**Tasks and commitments · December 21 · In progress.** The task editor's Record actions offer
+**Start focus** for an open task. The person picks their estimate (listed first when set), 25 minutes
+with 5-minute breaks, or no timer. The [focus hook](../../../apps/mobile/src/features/tasks/task-focus.ts)
+stores one snapshot of IDs and transition times per account on the device (Secure Store, or
+`localStorage` on web) and recomputes the clock from it, so a session survives sleep and restart.
+Stop never completes the task. A second Stop changes nothing. Completion on another device ends the
+session with one Sonner notice. When the worked minutes differ from the estimate, the Focus ended
+toast offers **Set estimate to N min**, which writes against the task revision the person saw and
+reports a conflict instead of overwriting. Nine tests cover this in `task-focus.test.tsx` and
+`editors.test.tsx`. Still open: keyboard and reduced-motion checks on device, the Mac menu, and
+the Today entry point.
+
+- [x] **Tasks** offer a quiet “start focus” action for the selected task. Use its estimate if known, allow an open session or work and break intervals, and preserve a manual start without a recommendation.
+- [x] Capture pause, interruption, break and actual duration independently of completion. Restore after sleep and restart, reject duplicate session closes and ask before updating a future estimate.
 - [ ] Verify keyboard start and stop, reduced motion, hidden previews, an expired timer and return after a second device completes the task. A timer ending never marks the work done.
   - All 10 fake-clock cases in `packages/client-features/src/tasks/focus.test.ts` passed, including expired intervals, scoped restore, duplicate stops and both orders of local stop and remote completion. Biome and targeted TypeScript passed. Client exports, device persistence, estimate confirmation and UI acceptance remain open.
 
@@ -214,6 +244,29 @@ integration tests, five dependency tests and seven membership races passed toget
 **Tasks and commitments · December 18 · In progress.** The [capture helper](../../../packages/client-features/src/tasks/capture.ts) preserves the original title and offers removable English hints for dates, duration, list and recurrence. A bare weekday suggests today or later. “Next Friday” suggests the first Friday strictly after the local day. Only “due” or “by” suggests a deadline. The Tasks module rejects stale edits, field changes and invalid corrections without resolving the hint.
 
 At `2e4a2c748`, `node_modules/.bin/vitest run --maxWorkers=1 packages/client-features/src/tasks/capture.test.ts` passed all 15 cases through the Tasks module, including Los Angeles and Tokyo at the same instant. Duration matching uses one to four digits and a complete unit. The tests cover five minutes through 24 hours and preserve the title and later date hint after 10,000 digits. Focused TypeScript and Biome checks passed for the helper, tests and Tasks index. Client wiring, review controls, authorized list selection and separate work-day storage remain open.
+
+**Tasks and commitments · December 21 · Capture review.** A new Task's editor reads its title with
+the capture helper and lists what it found under **From your title**: a work day, a deadline (the
+end of that local day), a length, or an active List the person already has. Each row is a yes or
+no. **Use** fills the field and removes those words from the title. **Not this** dismisses that
+reading while the same words remain. Saving with rows still open keeps the title as typed. Repeat
+rules are not offered until repeating Tasks have storage. A typed List name never creates or reveals
+a List. Covered by `capture-review.test.ts` (two time zones, List authority, dismissal, title
+cleanup) and two editor tests. Desktop and keyboard capture, the Mac Quick Entry window and the
+underline treatment in the title remain open.
+
+**Tasks and commitments · December 21 · Work day stored.** Migration `0244_task_work_day` adds a
+nullable `reminders.task_work_day` date. `workDay` (YYYY-MM-DD) is on the Task, the create and
+update inputs, OpenAPI and the `create_task`/`update_task` MCP tools. Like reserved time it belongs
+to the planner: only they read or set it, and assignment or detachment clears it. Today's default
+view shows a Task from its work day on, rolled over quietly, between reserved work and due-only work.
+Upcoming groups it under that day. The deadline is never changed and overdue still only means a
+missed deadline. Existing rows keep a null work day, so undated Tasks and deadlines are unchanged.
+The task editor shows a **Work day** field to the planner and sends it only when changed. Today's
+cursor version is now 4, so a cursor from before the change is rejected and the client reloads.
+PostgreSQL checks cover Today, Upcoming, overdue, planner-only writes and reads, and clearing on
+reassignment. Still open: the capture review controls that turn “work on it Tuesday, due Friday”
+into both fields, the deadline clash notice, and evening and Upcoming-by-day moves.
 
 - [ ] Accept a shared link or selection on iPhone and offer Mac Quick Entry over the current app. Show title and removable source preview, default to the private Inbox and restore the previous app on save or cancel. Keep title-only capture available when link access fails.
 - [ ] Deduplicate a replayed share, retain an offline draft for its owner and strip sensitive preview text before a shared move. Require separate permission to open a source. Test a signed-out share, account switch and deleted message.

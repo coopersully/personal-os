@@ -129,6 +129,34 @@ describe("createTodayGlanceWiring", () => {
     });
   });
 
+  it("follows Mail's own read capability before its last sync time", async () => {
+    const synced = "2026-12-07T14:30:00.000Z";
+    const coverageFor = async (read: "available" | "reconnect" | "unavailable") => {
+      const mail = {
+        glance: vi.fn(async () => ({
+          counts: { handledToday: 0, needReply: 0 },
+          needsReply: [],
+        })),
+        listSetupContext: vi.fn(async () => ({
+          accounts: [{ capabilities: { read }, health: { state: "ready" }, lastSyncedAt: synced }],
+        })),
+      };
+      const result = await createTodayGlanceWiring(dependencies({ mail } as never)).glance(
+        caller,
+        "UTC",
+        "request-4",
+      );
+      return {
+        coverage: result.sources.find((source) => source.workspace === "mail")?.coverage,
+        verdict: result.verdict.kind,
+      };
+    };
+    expect(await coverageFor("available")).toEqual({ coverage: "covered", verdict: "clear" });
+    // A recent sync cannot support "you're clear" once Mail can no longer read the account.
+    expect(await coverageFor("unavailable")).toEqual({ coverage: "stale", verdict: "stale" });
+    expect(await coverageFor("reconnect")).toEqual({ coverage: "failed", verdict: "stale" });
+  });
+
   it("logs a failed source as a source outcome on a successful response", async () => {
     const log = vi.fn();
     const financeGlance = {

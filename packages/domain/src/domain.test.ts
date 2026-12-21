@@ -1607,6 +1607,14 @@ describe("domain schemas", () => {
     expect(createTaskInputSchema.parse({ tags: ["work", "work"], title: "Tag task" }).tags).toEqual(
       ["work"],
     );
+    // A work day is a real calendar date, separate from the deadline, and clearable.
+    expect(createTaskInputSchema.parse({ title: "Draft" }).workDay).toBeUndefined();
+    expect(createTaskInputSchema.parse({ title: "Draft", workDay: "2026-02-28" }).workDay).toBe(
+      "2026-02-28",
+    );
+    for (const workDay of ["2026-02-30", "2026-2-3", "2026-02-28T09:00:00Z", ""])
+      expect(createTaskInputSchema.safeParse({ title: "Draft", workDay }).success).toBe(false);
+    expect(updateTaskInputSchema.parse({ workDay: null })).toEqual({ workDay: null });
     expect(taskProjectCompletionResolutionSchema.options).toEqual([
       "complete_open_tasks",
       "cancel_open_tasks",

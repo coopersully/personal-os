@@ -70,10 +70,49 @@ export function activityTitle(action: string, entityType?: string) {
   const words = parts.join(" ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
+// Receipt payloads include private manifests. Only these labels may reach the UI or search.
+function disclosureOutcome(entry: AuditEvent) {
+  if (entry.entityType !== "disclosure") return null;
+  switch (entry.after?.outcome) {
+    case "allowed":
+      return "Allowed";
+    case "denied":
+      return "Denied";
+    case "failed":
+      return "Failed";
+    default:
+      return "Outcome unknown";
+  }
+}
+
+function disclosureAction(action: string) {
+  switch (action) {
+    case "activity.read":
+      return "Activity history";
+    case "activity.volume":
+      return "Activity summary";
+    case "finance.balance.export.create":
+      return "Balance export";
+    case "finance.balance.export.resume":
+      return "Resume balance export";
+    case "finance.balance.export.retrieve":
+      return "Balance download";
+    default:
+      return "Data access";
+  }
+}
+
+function eventTitle(entry: AuditEvent) {
+  const outcome = disclosureOutcome(entry);
+  return outcome
+    ? `${disclosureAction(entry.action)} · ${outcome}`
+    : activityTitle(entry.action, entry.entityType);
+}
+
 export function activityMatches(event: AuditEvent, search: string, actor: string) {
   return (
     (actor === "all" || event.actorType === actor) &&
-    `${event.action} ${event.entityType} ${event.actorType} ${activityTitle(event.action, event.entityType)} ${actorLabel(event.actorType)}`
+    `${event.entityType === "disclosure" ? "" : event.action} ${event.entityType} ${event.actorType} ${eventTitle(event)} ${actorLabel(event.actorType)}`
       .toLowerCase()
       .includes(search.trim().toLowerCase())
   );
@@ -82,6 +121,23 @@ export function ActivitySettingsScreen() {
   const { state, session } = useAuth();
   return state.user ? <Activity key={`${state.user.id}:${session.epoch()}`} /> : null;
 }
+function eventDetails(event: AuditEvent) {
+  const outcome = disclosureOutcome(event);
+  if (outcome)
+    return [
+      ["Action", disclosureAction(event.action)],
+      ["Outcome", outcome],
+      ["Actor", actorLabel(event.actorType)],
+    ];
+  return [
+    ["Action", event.action],
+    ["Resource type", event.entityType],
+    ["Actor", event.actorType],
+    ["Entity", event.entityId],
+    ["Request", event.requestId],
+  ];
+}
+
 function Activity() {
   const t = useTheme();
   const { state, session } = useAuth();
@@ -98,7 +154,10 @@ function Activity() {
   return (
     <Screen onRefresh={refresh}>
       <Text style={{ color: t.secondary, marginBottom: 16 }}>
-        Recent changes to your account · Latest 100 events
+        {events.data?.some((event) => event.entityType === "disclosure")
+          ? "Account activity"
+          : "Recent changes to your account"}{" "}
+        · Latest 100 events
       </Text>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
         <Icon name="search" color={t.secondary} />
@@ -140,6 +199,11 @@ function Activity() {
             <View key={event.id}>
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel={
+                  event.entityType === "disclosure"
+                    ? `${eventTitle(event)}, ${actorLabel(event.actorType)}, ${new Date(event.createdAt).toLocaleString()}`
+                    : undefined
+                }
                 accessibilityState={{ expanded: selected === event.id }}
                 onPress={() => setSelected(selected === event.id ? null : event.id)}
                 style={({ pressed }) => [
@@ -165,9 +229,7 @@ function Activity() {
                   />
                 </View>
                 <View style={{ flex: 1, gap: 4 }}>
-                  <Text style={{ color: t.ink, fontSize: 16 }}>
-                    {activityTitle(event.action, event.entityType)}
-                  </Text>
+                  <Text style={{ color: t.ink, fontSize: 16 }}>{eventTitle(event)}</Text>
                   <Text style={{ color: t.secondary, fontSize: 13 }}>
                     {actorLabel(event.actorType)} · {resourceLabel(event.entityType)}
                   </Text>
@@ -185,13 +247,7 @@ function Activity() {
               </Pressable>
               {selected === event.id && (
                 <View style={formBlock}>
-                  {[
-                    ["Action", event.action],
-                    ["Resource type", event.entityType],
-                    ["Actor", event.actorType],
-                    ["Entity", event.entityId],
-                    ["Request", event.requestId],
-                  ].map(([label, value]) => (
+                  {eventDetails(event).map(([label, value]) => (
                     <View
                       key={label}
                       style={{ flexDirection: "row", alignItems: "center", gap: 16, minHeight: 44 }}

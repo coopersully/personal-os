@@ -403,7 +403,11 @@ PERSONAL_OS_E2E_RENDERER=expo-export \
 
 Set `PERSONAL_OS_E2E_EXPORT_DIR=<dir>` to serve an existing export without rebuilding.
 That export must have been built with `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_APP_URL` set
-to the harness origin. Any other spec can run with the same variable. Specs that branch on
+to the harness origin. For an unstamped local `export:web`, set the shell flag as it was
+at build time. Only a local 404 for `/release.json` allows that fallback. A present stamp
+must be valid and identifies the shell even when the local flag differs. CI sets
+`PERSONAL_OS_E2E_CI_CANDIDATE=1` to require the stamp.
+Any other spec can run with the same variable. Specs that branch on
 `renderer !== "vite"` treat the export like Metro.
 
 The host answers static requests by the delivery contract in
@@ -458,44 +462,43 @@ pointing into `node_modules`.
 
 ### Vite worker handoff and critical precache (NOH-160)
 
-An installed Vite PWA runs a Workbox worker registered as `/sw.js` that answers every navigation
-from its precached `index.html`. Without help, the first Expo release would strand it: the
-browser re-fetches `/sw.js` to check for an update, production nginx answers the missing file
-with the HTML shell (`try_files $uri $uri/ /index.html`, status 200), the script update fails,
-and the tab keeps the old Vite shell indefinitely. `e2e/check-pwa-upgrade.mjs` reproduces that
-stuck shell as its control step.
+The Vite PWA registers a Workbox worker at `/sw.js` and serves app navigations from
+its precached `index.html`. If an Expo deployment omits `/sw.js`, `deploy/nginx.conf`
+returns HTTP 404 for that missing asset. Legacy hosts could return an HTML shell with
+HTTP 200 instead. Both responses fail the browser's script update and leave Vite in
+control. `e2e/check-pwa-upgrade.mjs` checks both cases.
 
-**Choice: a retiring `/sw.js`.** The export writes `apps/mobile/web-host/retire-vite-worker.js`
-to `/sw.js`. It skips waiting, deletes only `workbox-*` caches, unregisters, then reloads the
-window tabs it controls; their reload reaches the network document, which registers
-`/expo-sw.js`. It has no fetch handler and installs without network work. The alternative, an
-Expo worker served at `/sw.js`, was rejected:
+**When the update takes effect.** The export writes `apps/mobile/web-host/retire-vite-worker.js`
+to `/sw.js`. It lets the browser wait until every tab and installed app window controlled by
+the old worker has closed. This matters because the Vite `autoUpdate` client reloads a tab
+when an updated or external worker activates. Even without an explicit navigation, immediate
+activation could discard changes typed while a save was in flight.
 
-- its install must download the precache, so a failed or interrupted download leaves the Vite
-  worker in charge (the same stuck shell), while the retiring worker cannot fail to install;
-- the Expo worker deliberately waits for tabs to close before activating, which suits
-  Expo-to-Expo updates but would leave open Vite tabs on old code;
-- one script URL for both renderers would couple the Vite rollback and the Expo release to
-  the same file.
+While the update waits, Vite keeps its cached shell and open documents. A reload can still
+open Vite. Save outstanding work and close all controlled tabs and windows to finish the
+handoff. On activation the retiring worker removes only `workbox-*` caches and unregisters.
+It has no fetch handler or network install step. The next online visit loads the Expo
+document and registers `/expo-sw.js`. An interrupted update leaves the old shell in place
+for a later retry. An interrupted Expo install retries on the next online load.
 
-The handoff does not depend on old page code: the browser's own update check after each
-navigation installs the retiring worker even if the Vite bundle never runs. A tab with an
-interrupted download keeps the complete Vite shell and retries on its next navigation or load.
-Offline tabs keep the Vite shell and upgrade on the first navigation after reconnecting.
-An Expo page can load beside an open Vite tab (for example through a public document the Vite
-worker does not answer). Registering `/expo-sw.js` there would leave the Expo worker waiting
-behind the Vite worker and point later update checks at `/expo-sw.js`, so the Vite tab would
-never fetch the retiring worker. `apps/mobile/web-host/register-pwa.js` therefore first checks
-the origin's registration: when its active script is `/sw.js`, it registers `/sw.js` (the
-retiring worker, which also replaces a waiting Expo worker), waits for it to activate, which
-reloads every tab it controls, and only then registers `/expo-sw.js`. If that update fails, it
-registers nothing, so the next load retries. The Expo worker also deletes `workbox-*` caches on
-activation, so cleanup holds on every path.
+An Expo document can open beside an existing Vite tab.
+`apps/mobile/web-host/register-pwa.js` leaves an installing or waiting `/sw.js` alone.
+When Vite is active it requests the retiring `/sw.js`, replacing a waiting
+`/expo-sw.js` from an earlier attempt. That page never overwrites the retirement with
+an Expo registration, even if the update fails, becomes redundant or takes longer than
+ten seconds. A pending retirement is quiet. Failed registration lookups, registration
+attempts and cache cleanup produce fixed warnings without URLs or cache names.
+Cleanup failure still allows unregistration. If unregistration fails, the activation
+handler reports a redacted error.
 
-**Domain state survives.** Neither worker touches Web Storage (queued mail sends in
-`send-storage.web.ts`, edit recovery in `app-recovery.tsx`), IndexedDB or any Cache Storage
-entry outside `workbox-*` and earlier `nohmi-expo-shell-*` caches. The rehearsal seeds all
-three and asserts them after the handoff.
+**What the rehearsal covers.** `e2e/check-pwa-upgrade.mjs` uses fixture shells with
+the installed Vite registration client and the export's worker scripts. The fixture
+serves a synthetic Expo document at `/about` to bypass the Vite navigation fallback.
+The real `/about` is generated static HTML. The rehearsal holds a save
+open, types a newer change, advances the browser clock past the former deadline
+and checks that the first tab kept its edit and completed just one save. It also verifies
+Web Storage, IndexedDB and unrelated caches across the handoff. Closing a tab does not
+save its in-memory changes. Real client journeys and rollback remain cutover gates.
 
 **Private responses.** The Expo worker answers only exact, query-free paths in the export's
 file list and never stores documents; navigations are network-only with the offline page as
@@ -540,26 +543,32 @@ measured; WebKit and Firefox HTTP cache reuse by the worker is unverified.
 ### Release wiring
 
 `pnpm build:web-release --target <e2e|production|local> [--output <dir>] [--env-file <path>]...`
-(`scripts/build-web-release.mjs`) builds the web release candidate from source: the Expo web
-export with only `EXPO_PUBLIC_API_BASE_URL`, `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_APP_URL`
-in the bundler environment and `.env` loading off. Only the `e2e` target has defaults (the
-export test host); a production build must set all three variables in its environment, and
-the build fails if any is unset. A production build also needs a full commit SHA
-(`--revision`, `PERSONAL_OS_RELEASE_SHA` or the checkout's `HEAD`); only a non-production
-target, such as the local Compose image, may record the explicit identity `local`. The script
-writes `/release.json` (revision, target, renderer, public configuration and its digest),
-describes the output again so `/static-output.json` lists the stamp, and runs
-`scripts/check-web-release.mjs` with every `--env-file` it was given. The check fails on:
+(`scripts/build-web-release.mjs`) builds an Expo web export with `.env` loading off. Only
+`e2e` defaults the three public settings `EXPO_PUBLIC_API_BASE_URL`, `EXPO_PUBLIC_API_URL`
+and `EXPO_PUBLIC_APP_URL` to the export test host. The API base can be empty for same-origin
+requests. For a non-production parity build, set `EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1` to
+select the native shell. Production rejects this opt-in and requires a full commit SHA from
+`--revision`, `PERSONAL_OS_RELEASE_SHA` or the checkout's `HEAD`. Other builds can use `local`.
 
-- a stamp without a full revision (or `local` outside production), target or digest, or with
-  a non-`EXPO_PUBLIC_*` key;
-- a value of any non-public key from a `--env-file`, URLs included (a webhook URL is a
+The version 2 `/release.json` records the revision, target, channel (`web`), renderer
+(`expo-export`), shell (`web-compat` by default or `expo-native`), public configuration and
+two SHA-256 digests. The configuration digest covers sorted entries. The artifact digest
+covers sorted relative paths and their file hashes, including binary assets. It excludes
+`release.json` and `static-output.json` to avoid circular hashes. The public generator then
+lists the stamp in `static-output.json`. The build runs `scripts/check-web-release.mjs` with
+each `--env-file` and fails on any of the following.
+
+- An invalid stamp, unexpected configuration key, missing required setting, shell mismatch
+  or digest that disagrees with the configuration or payload.
+- A symlink or another entry outside regular files and directories. The digest and scan
+  use the same file list so the host cannot serve a linked file that escaped inspection.
+- A value of any non-public key from a `--env-file`, URLs included (a webhook URL is a
   credential), or a recognizable credential, in any text file. Only `EXPO_PUBLIC_*`,
   `VITE_*`, `*_ORIGIN(S)` and the listed public origins and OAuth redirect addresses are
-  exempt, along with short values and plain paths;
-- a literal native-only module load (`requireNativeModule("…")`, `requireNativeView("…")`,
-  `getEnforcing("…")`, the Plaid SDK) in a script;
-- a Tauri plugin other than the IPC bridge (`app`, `event`, `image`, `resources`, `webview`,
+  exempt, along with short values and plain paths.
+- A literal native-only module load (`requireNativeModule("…")`, `requireNativeView("…")`,
+  `getEnforcing("…")`, the Plaid SDK) in a script.
+- A Tauri plugin other than the IPC bridge (`app`, `event`, `image`, `resources`, `webview`,
   `window`) and `opener`. The shared web UI loads those behind `isTauri()`, and the desktop shell
   packages this same output, so they belong to its target; anything else is a wrong-platform
   module.
@@ -575,30 +584,34 @@ The Dockerfile `web` image serves the stamped export by default (`WEB_OUTPUT=exp
 `--build-context web-export=<dir>`. `deploy/mac-mini/build.mjs` pins `WEB_OUTPUT=vite` and
 passes the revision, so production keeps the Vite output until the cutover is approved.
 
-CI builds one candidate per run in **Web release candidate** (`--target e2e`, the export test
-host's origin), checks nginx against it, builds the web image from those bytes and confirms the
-image's `/release.json` matches, then uploads it. Browser acceptance needs that job: shard 1 of
-each project runs `release-host-journey` and `public-documentation` on the downloaded
-candidate (`PERSONAL_OS_E2E_EXPORT_DIR`); the rest of the matrix stays on Vite until phase 4
-moves it. **macOS package (Intel, unsigned)** packages the same candidate with
-`tauri build --bundles app --no-sign` on the GitHub-hosted `macos-15-intel` runner (approved by
-Cooper); distribution signing and notarization stay in `release.yml`. Since NOH-300 it packages the
-Expo desktop export rather than this browser candidate (see "Mac app renderer"). It is reported, not yet a
-required context: promote it by adding it to `jobIds` in `.github/scripts/ci-scope.mjs` and the
-ship-it `FULL_SOURCE_JOBS` once it has a green history.
+CI builds one export per run in **Web release candidate**, checks nginx delivery and compares
+the image's stamp with the uploaded candidate. Shard 1 of each browser project downloads that
+output and runs `node scripts/check-web-release.mjs <output-dir> --ci-candidate`. It requires
+target `e2e`, revision `GITHUB_SHA`, an empty `EXPO_PUBLIC_API_BASE_URL` for same-origin
+requests and exactly `http://127.0.0.1:5184` for both public URLs. Then `release-host-journey`
+and `public-documentation` run against `PERSONAL_OS_E2E_EXPORT_DIR`. The browser compares
+the served shell identity with the sign-in control and exercises signup and an authenticated
+deep link. The Mail journey creates a temporary draft on the isolated API, restores two
+pending markers and clicks **Check again**. It blocks and counts send attempts, requires a
+new revision with the same content and checks that the other draft and marker survived.
+This tests recovery within the export. The old-tab rollback uses a simulated write on fixture
+builds. Rollback across identified candidates remains open. The standard matrix runs on Vite.
 
-The candidate's bytes carry its public origins, so the e2e candidate and a production build of
-the same revision differ in those values and in the stamp's `target` (`e2e` or `production`);
-`/release.json` records both, with the configuration digest.
-A single build for every target needs origins resolved at runtime instead.
+**macOS package (Intel, unsigned)** packages the separate Expo desktop export with
+`tauri build --bundles app --no-sign`. It remains a reporting job. Promotion requires
+a green history and adding the job to `jobIds` in `.github/scripts/ci-scope.mjs` and
+the ship-it `FULL_SOURCE_JOBS`. Signed packaging stays in `release.yml`.
 
 **Windows disposition: deferred.** `release-windows.yml` (manual dispatch, signed NSIS) keeps
 building from the Vite output. It moves to the candidate with the cutover, when it can consume
 the same export as the macOS job; until then no Windows artifact is built from the Expo export
 and the CI desktop matrix still compiles the Windows shell against Vite.
 
-`pnpm test:pwa-upgrade` (`e2e/check-pwa-upgrade.mjs`) arrives with the NOH-160 worker
-retirement (merged alongside).
+`pnpm test:pwa-upgrade` runs the Chromium rehearsal on fixture builds in the first desktop
+shard. It holds an Expo tab open during rollback to Vite, simulates a queued write whose
+acknowledgment is lost, checks its receipt and verifies one submission. The Vite composer
+tests separately cover a reopened draft's revision conflict and successful save before send
+confirmation. Repeat the rollback on identified builds before cutover.
 
 ### Expo-native browser shell (NOH-140)
 
@@ -739,16 +752,22 @@ What the Vite renderer gave the Mac app, and where it lives now:
 | `/dev/*` pages | `/dev/errors` is a public web page in the web host; the Vite-only design library is not in the export |
 | Injected `VITE_*` globals | The web host's Metro `import.meta.env` bridge; `VITE_API_BASE_URL` still seeds the debug host's first server at Rust compile time |
 
-`src-tauri/tauri.vite.conf.json` restores the Vite renderer. `macos/scripts/release.sh` uses it by
-default (`release.yml` also names it through `PERSONAL_OS_TAURI_CONFIG`, which overrides it), and `release-windows.yml` and the Windows
-leg of the CI desktop job use it, so signed releases and Windows stay on Vite until the cutover
-(phase 5) is approved. The CI desktop job on macOS builds the Expo export and checks it; the
-unsigned Intel package job packages it. `.github/scripts/ci-scope.mjs` now selects the desktop jobs
-for `apps/mobile` changes too. `pnpm --filter @personal-os/desktop build:expo-demo` packages the same
-renderer under the demo identity with the worktree's local API.
+Signed Mac builds pin `src-tauri/tauri.vite.conf.json` in both the `release.yml` workflow
+and the `macos/scripts/release.sh` fallback. `scripts/signed-renderer.mjs` under
+`apps/desktop` checks the overlay before keychain setup and checks the built Vite entry
+before recording evidence. For each final DMG and updater archive it records the release
+checkout revision, channel `mac-signed`, renderer `vite`, shell `web`, a digest of the base
+and overlay configuration plus API origin, and the file name and SHA-256 digest. CI stores
+the JSON files separately in `macos-provenance-<arch>` outside the updater signing inputs.
+A receipt alone cannot verify what a person sees when launching the signed app.
 
-Before signed releases switch: hands-on checks in the packaged app (listed in
-`mac-liquid-glass.md`, "Expo renderer"), then drop the override from `release.yml` and add
+Windows stays on Vite. The macOS CI desktop job checks the Expo desktop export and the
+unsigned Intel job packages it. `pnpm --filter @personal-os/desktop build:expo-demo`
+uses that renderer under the demo identity with the worktree's local API.
+
+Before changing the signed channel, complete the packaged app checks in
+`mac-liquid-glass.md` under “Expo renderer”. At an approved cutover, change both signed
+selectors and their validation together, update the receipt to describe the new build and add
 `apps/mobile/` to `affectsDesktop` in `apps/desktop/scripts/automatic-release.mjs`.
 
 Capture the shell with `e2e/expo-native-shell.spec.ts`: set `PERSONAL_OS_E2E_SHELL_SHOTS=<dir>`,
@@ -793,7 +812,7 @@ Each phase is its own PR and keeps Vite working until the cutover phase.
   consolidate React and TypeScript at the root.
 - A browser Expo export includes the shared installation manifest, content-versioned static assets and an offline page with a retry link. OAuth callbacks and API requests use the network. Metro skips registration and removes an earlier Expo worker on the same origin. The Tauri build excludes the worker.
 - Run `pnpm --filter @personal-os/mobile export:web` followed by `pnpm test:expo-pwa` to verify installation, offline navigation, reconnection and private API isolation against the local export in Chromium.
-- Run `node e2e/check-pwa-upgrade.mjs` (no build needed) to rehearse the Vite `/sw.js` handoff: stuck-shell control, interrupted handoff, offline and reconnect, preserved Web Storage, IndexedDB and app caches, private API isolation, an interrupted Expo install, and an open Vite tab beside an Expo tab whose Expo worker is already waiting.
+- Run `node e2e/check-pwa-upgrade.mjs` (no build needed) to rehearse the Vite `/sw.js` handoff: stuck-shell control, interrupted handoff, offline and reconnect, preserved Web Storage, IndexedDB and app caches, private API isolation, an interrupted Expo install, and an in-flight Vite edit beside an Expo tab. The rehearsal checks the upgrade after closing both tabs.
 
 ### Local manager host
 

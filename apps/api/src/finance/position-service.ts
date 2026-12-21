@@ -12,17 +12,20 @@ import {
   users,
 } from "@personal-os/database";
 import {
+  classifyFinanceSpendingAccounts,
   type FinanceMoneyFact,
   type FinancePersonFactId,
   type FinancePositionEvidence,
   type FinancePositionReadScope,
   financePositionEvidenceSchema,
   financeProvenanceSchema,
+  financeSpendingAccount,
   isFinanceExportProvider,
 } from "@personal-os/domain";
 import { and, eq, gte, inArray, lte } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import { effectiveFinanceAccountSync } from "./account-source-current.js";
+import { protectedCashFloor, readBalanceReservations } from "./balance-reservations.js";
 import { budgetPlanningDate } from "./budget-plan-projection.js";
 import type { FinanceTransaction } from "./context.js";
 import {
@@ -198,6 +201,28 @@ export function createFinancePositionService(input: { db: Database; now: () => D
           (account) => account.includeInPlanning && scope.accountIds.includes(account.id),
         );
         const planningIds = new Set(planningAccounts.map((account) => account.id));
+        const { spendingIds } = classifyFinanceSpendingAccounts(
+          accounts.map(financeSpendingAccount),
+        );
+        const spending = accountRows.filter(
+          (row) => planningIds.has(row.id) && spendingIds.includes(row.id),
+        );
+        const reservations = await readBalanceReservations(
+          tx,
+          userId,
+          at,
+          spending,
+          spending.map((row) => row.id),
+          today,
+        );
+        const basisFloor =
+          "reason" in reservations
+            ? undefined
+            : protectedCashFloor(spending, reservations.basisByAccount, at);
+        const basisIds =
+          "reason" in reservations
+            ? []
+            : [...reservations.basisByAccount.values()].map((basis) => basis.id).sort();
         const coverage = coverageRows.filter(
           (row) =>
             planningIds.has(row.accountId) &&
@@ -338,6 +363,10 @@ export function createFinancePositionService(input: { db: Database; now: () => D
             asOf,
             scope,
             period: { from: scope.from, through: observedThrough },
+            pendingReservations: "reason" in reservations ? null : reservations.pendingReservations,
+            ...(basisFloor !== undefined
+              ? { basisFloor: { cents: basisFloor, revision: positionRevision(basisIds) } }
+              : {}),
             activitySource: { id: userId, revision: activityRevision },
             activityCoverageReasons: completeCoverage ? [] : ["incomplete_evidence"],
           },

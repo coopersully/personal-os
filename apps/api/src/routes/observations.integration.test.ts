@@ -171,4 +171,60 @@ describe("tracker and observation routes", () => {
     });
     expect((await stranger.post(`/v1/trackers/${steps}/archive`)).status).toBe(404);
   });
+
+  it("undoes into Trash, restores, exports full history and keeps sensitive data from agents", async () => {
+    const api = session(other);
+    const walk = await createTracker(api, { name: "Walk", kind: "duration", unit: "minutes" });
+    const mood = await createTracker(api, { name: "Mood", kind: "rating", sensitive: true });
+    await api.post("/v1/observations", entry(mood, 1, 4, "mood-trash"));
+    const logged = (await (await api.post("/v1/observations", entry(walk, 1, 18, "w"))).json()) as {
+      observation: { id: string };
+    };
+    await api.post("/v1/observations", entry(walk, 2, 15, "w"));
+    const read = async (view = "active") =>
+      (await (await api.get(`/v1/observations?trackerId=${walk}&view=${view}`)).json()) as {
+        total: number | null;
+        entries: { id: string; value: number }[];
+      };
+    const move = (kind: string, expectedRevision: number) =>
+      api.post(`/v1/observations/${kind}`, {
+        id: logged.observation.id,
+        requestId: `${kind}-${expectedRevision}`,
+        expectedRevision,
+      });
+
+    const trashed = await move("trash", 2);
+    expect(await trashed.json()).toMatchObject({ observation: { trashed: true, value: 15 } });
+    expect((await move("trash", 2)).status).toBe(200);
+    expect(await read()).toMatchObject({ total: 0, entries: [] });
+    expect(await read("trash")).toMatchObject({ total: null, entries: [{ value: 15 }] });
+    expect((await move("restore", 2)).status).toBe(409);
+    expect((await move("restore", 3)).status).toBe(200);
+    expect(await read()).toMatchObject({ total: 15, entries: [{ value: 15 }] });
+
+    const exported = (await (await api.get("/v1/observations/export")).json()) as {
+      trackers: { id: string }[];
+      observations: { trackerId: string; trashed: boolean; history: { value: number }[] }[];
+    };
+    expect(exported.trackers.map((tracker) => tracker.id)).toEqual([walk, mood]);
+    expect(exported.observations.find((entry) => entry.trackerId === walk)).toMatchObject({
+      trashed: false,
+      history: [{ value: 18 }, { value: 15 }],
+    });
+    expect(exported.observations.some((entry) => entry.trackerId === mood)).toBe(true);
+
+    const agent = session(other, "agent", new Set(["tracking:read", "tracking:write"]));
+    expect(
+      (
+        await agent.post("/v1/observations/trash", {
+          id: logged.observation.id,
+          requestId: "a",
+          expectedRevision: 4,
+        })
+      ).status,
+    ).toBe(403);
+    const agentExport = JSON.stringify(await (await agent.get("/v1/observations/export")).json());
+    expect(agentExport).not.toContain(mood);
+    expect(agentExport).toContain(walk);
+  });
 });

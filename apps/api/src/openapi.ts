@@ -3224,10 +3224,11 @@ export function createOpenApiDocument(apiBaseUrl: string) {
               schema: { type: "array", items: { type: "string", format: "uuid" }, maxItems: 20 },
             },
             queryParameter("search", { type: "string", maxLength: 200 }),
+            queryParameter("view", { type: "string", enum: ["active", "trash"] }),
           ],
           "x-required-scopes": ["tracking:read"],
           description:
-            "Latest permitted entry per observation. Filtering precedes search and totals; an unreadable or sensitive tracker returns restricted coverage and a null total, never zero.",
+            "view=trash lists trashed entries with a null total; trashed entries never count. Latest permitted entry per observation. Filtering precedes search and totals; an unreadable or sensitive tracker returns restricted coverage and a null total, never zero.",
           responses: { 200: { description: "Observation history with coverage" } },
         },
         post: {
@@ -3256,6 +3257,43 @@ export function createOpenApiDocument(apiBaseUrl: string) {
             404: { description: "Observation unavailable" },
             409: { description: "Revision conflict" },
           },
+        },
+      },
+      "/v1/observations/trash": {
+        post: {
+          security,
+          requestBody: jsonRequest("EraseObservationInput"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description:
+            "Human-only Undo. Moves an observation to Trash so it leaves history and totals; a retry is a no-op.",
+          responses: {
+            200: { description: "Trashed observation" },
+            404: { description: "Observation unavailable" },
+            409: { description: "Revision conflict" },
+          },
+        },
+      },
+      "/v1/observations/restore": {
+        post: {
+          security,
+          requestBody: jsonRequest("EraseObservationInput"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description: "Human-only. Returns a trashed observation with its latest value.",
+          responses: {
+            200: { description: "Restored observation" },
+            404: { description: "Observation unavailable" },
+            409: { description: "Revision conflict" },
+          },
+        },
+      },
+      "/v1/observations/export": {
+        get: {
+          security,
+          parameters: [],
+          "x-required-scopes": ["tracking:read"],
+          description:
+            "Every readable, unerased observation with full revision history and Trash state. Agent sessions never receive sensitive trackers.",
+          responses: { 200: { description: "Tracker and observation export" } },
         },
       },
       "/v1/rituals/{id}": {

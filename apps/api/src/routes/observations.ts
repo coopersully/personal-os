@@ -10,7 +10,7 @@ import {
   ObservationStoreError,
   readStoredObservationHistory,
 } from "../observations/observation-store.js";
-import type { ObservationRecord } from "../observations/observations.js";
+import type { ObservationRecord, readObservationHistory } from "../observations/observations.js";
 import type { AppEnv } from "../types.js";
 import { parseBody, requireHuman, requireScope } from "./support.js";
 
@@ -33,10 +33,23 @@ export const observationInputSchema = z.object({
   expectedRevision: z.number().int().min(1).optional(),
 });
 
+/** Erase, Trash and restore all name one observation at the revision the client last saw. */
 export const eraseObservationInputSchema = z.object({
   id: z.string().min(1).max(500),
   requestId: z.string().trim().min(1).max(200),
   expectedRevision: z.number().int().min(1),
+});
+
+const historyEntry = (entry: ReturnType<typeof readObservationHistory>["entries"][number]) => ({
+  id: entry.id,
+  trackerId: entry.trackerId,
+  revision: entry.revision,
+  value: entry.value,
+  unit: entry.unit,
+  observedAt: entry.observedAt,
+  recordedAt: entry.recordedAt,
+  timeZone: entry.timeZone,
+  source: entry.source.kind,
 });
 
 /** Adapter errors are plain messages; map them to stable API errors without echoing state. */
@@ -75,6 +88,7 @@ function present(record: ObservationRecord | null) {
     trackerId: record.definition.id,
     revision: record.revision,
     erased: record.erased,
+    trashed: Boolean(record.trashed),
     value: latest?.value ?? null,
     unit: record.definition.unit,
     observedAt: latest?.observedAt ?? null,
@@ -140,8 +154,13 @@ export function registerObservationRoutes(app: Hono<AppEnv>, db: Database) {
       .object({
         trackerId: z.union([z.uuid(), z.array(z.uuid()).min(1).max(20)]),
         search: z.string().trim().max(200).optional(),
+        view: z.enum(["active", "trash"]).optional(),
       })
-      .parse({ trackerId: c.req.queries("trackerId"), search: c.req.query("search") });
+      .parse({
+        trackerId: c.req.queries("trackerId"),
+        search: c.req.query("search"),
+        view: c.req.query("view"),
+      });
     const trackerIds = [query.trackerId].flat();
     const access = await grants(c);
     const history = await readStoredObservationHistory(db, {
@@ -150,21 +169,44 @@ export function registerObservationRoutes(app: Hono<AppEnv>, db: Database) {
       readableTrackerIds: access.trackerIds,
       sensitiveTrackerIds: access.sensitiveTrackerIds,
       ...(query.search ? { search: query.search } : {}),
+      ...(query.view ? { view: query.view } : {}),
     });
     // Unreadable trackers yield "restricted" coverage and a null total, never a zero.
+    // Trash has no total: trashed entries never count toward a goal or habit.
     return c.json({
       coverage: history.coverage,
       total: history.total,
-      entries: history.entries.map((entry) => ({
-        id: entry.id,
-        trackerId: entry.trackerId,
-        revision: entry.revision,
-        value: entry.value,
-        unit: entry.unit,
-        observedAt: entry.observedAt,
-        recordedAt: entry.recordedAt,
-        timeZone: entry.timeZone,
-        source: entry.source.kind,
+      entries: history.entries.map(historyEntry),
+    });
+  });
+  // Export carries every readable, unerased record with its full revision history and Trash state.
+  app.get("/v1/observations/export", async (c) => {
+    const access = await grants(c);
+    const trackers = await listTrackerDefinitions(db, access.ownerId, {
+      includeSensitive: human(c),
+    });
+    const history = await readStoredObservationHistory(db, {
+      ownerId: access.ownerId,
+      trackerIds: access.trackerIds,
+      readableTrackerIds: access.trackerIds,
+      sensitiveTrackerIds: access.sensitiveTrackerIds,
+      view: "all",
+    });
+    return c.json({
+      exportedAt: new Date().toISOString(),
+      trackers,
+      observations: history.entries.map((entry) => ({
+        ...historyEntry(entry),
+        trashed: entry.trashed,
+        history: entry.history.map((revision) => ({
+          revision: revision.revision,
+          value: revision.value,
+          observedAt: revision.observedAt,
+          recordedAt: revision.recordedAt,
+          timeZone: revision.timeZone,
+          source: revision.source.kind,
+          actor: revision.actorId === access.ownerId ? "owner" : "agent",
+        })),
       })),
     });
   });
@@ -206,13 +248,21 @@ export function registerObservationRoutes(app: Hono<AppEnv>, db: Database) {
       apiError(error);
     }
   });
-  app.post("/v1/observations/erase", requireScope("tracking:write"), requireHuman, async (c) => {
-    const input = await parseBody(c, eraseObservationInputSchema);
-    try {
-      const record = await applyStoredObservation(db, { kind: "erase", ...input }, await grants(c));
-      return c.json({ observation: present(record) });
-    } catch (error) {
-      apiError(error);
-    }
-  });
+  // Undo of a new entry moves it to Trash; restore brings it back. Erase is permanent.
+  for (const kind of ["erase", "trash", "restore"] as const) {
+    app.post(
+      `/v1/observations/${kind}`,
+      requireScope("tracking:write"),
+      requireHuman,
+      async (c) => {
+        const input = await parseBody(c, eraseObservationInputSchema);
+        try {
+          const record = await applyStoredObservation(db, { kind, ...input }, await grants(c));
+          return c.json({ observation: present(record) });
+        } catch (error) {
+          apiError(error);
+        }
+      },
+    );
+  }
 }

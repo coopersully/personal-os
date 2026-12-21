@@ -6,8 +6,8 @@ import {
   type DatabaseClient,
   migrateDatabase,
   textInboundDeliveries,
-  textMessages,
   textingVerificationChallenges,
+  textMessages,
   users,
 } from "@personal-os/database";
 import { textingConsentVersion } from "@personal-os/domain";

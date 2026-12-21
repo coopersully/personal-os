@@ -64,7 +64,10 @@ it.each(["main", "feature", "active-settings"])(
       await migrateDatabase(database.db, folder);
       expect(
         (await database.pool.query("SELECT * FROM reminders WHERE user_id=$1", [owner])).rows,
-      ).toEqual(before.map((row) => ({ active_reminder: false, ...row })));
+      ).toEqual(
+        // Later additive columns start empty on existing rows.
+        before.map((row) => ({ active_reminder: false, task_work_day: null, ...row })),
+      );
       expect(
         (
           await database.pool.query(

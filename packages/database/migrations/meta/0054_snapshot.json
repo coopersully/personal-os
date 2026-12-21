@@ -1,5 +1,5 @@
 {
-  "id": "5591b9e4-b89f-477f-b754-7d63cd66a438",
+  "id": "0f674a5b-fe7f-4dde-9a2c-9632220392d2",
   "prevId": "17d2a3ab-2312-442a-a913-9a6571145304",
   "version": "7",
   "dialect": "postgresql",
@@ -31305,134 +31305,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.observation_records": {
-      "name": "observation_records",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tracker_id": {
-          "name": "tracker_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "revision": {
-          "name": "revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "erased": {
-          "name": "erased",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "record": {
-          "name": "record",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "observation_records_user_tracker_idx": {
-          "name": "observation_records_user_tracker_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "tracker_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "observation_records_user_id_users_id_fk": {
-          "name": "observation_records_user_id_users_id_fk",
-          "tableFrom": "observation_records",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "observation_records_owner_tracker_fk": {
-          "name": "observation_records_owner_tracker_fk",
-          "tableFrom": "observation_records",
-          "tableTo": "tracker_definitions",
-          "columnsFrom": [
-            "user_id",
-            "tracker_id"
-          ],
-          "columnsTo": [
-            "user_id",
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "observation_records_user_id_id_pk": {
-          "name": "observation_records_user_id_id_pk",
-          "columns": [
-            "user_id",
-            "id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "observation_records_revision_check": {
-          "name": "observation_records_revision_check",
-          "value": "\"observation_records\".\"revision\" >= 1"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.pinterest_connections": {
       "name": "pinterest_connections",
       "schema": "",
@@ -32050,6 +31922,12 @@
         "task_why": {
           "name": "task_why",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "task_work_day": {
+          "name": "task_work_day",
+          "type": "date",
           "primaryKey": false,
           "notNull": false
         },
@@ -36496,153 +36374,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.tracker_definitions": {
-      "name": "tracker_definitions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "unit": {
-          "name": "unit",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sensitive": {
-          "name": "sensitive",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "historical_sensitive": {
-          "name": "historical_sensitive",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "revision": {
-          "name": "revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "archived_at": {
-          "name": "archived_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "tracker_definitions_user_idx": {
-          "name": "tracker_definitions_user_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "archived_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "tracker_definitions_user_id_users_id_fk": {
-          "name": "tracker_definitions_user_id_users_id_fk",
-          "tableFrom": "tracker_definitions",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "tracker_definitions_user_id_unique": {
-          "name": "tracker_definitions_user_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "user_id",
-            "id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "tracker_definitions_kind_check": {
-          "name": "tracker_definitions_kind_check",
-          "value": "\"tracker_definitions\".\"kind\" in ('yes_no','count','duration','rating','quantity','text')"
-        },
-        "tracker_definitions_unit_check": {
-          "name": "tracker_definitions_unit_check",
-          "value": "case when \"tracker_definitions\".\"kind\" in ('quantity','duration') then nullif(btrim(\"tracker_definitions\".\"unit\"), '') is not null when \"tracker_definitions\".\"kind\" in ('yes_no','text') then \"tracker_definitions\".\"unit\" is null else true end"
-        },
-        "tracker_definitions_name_check": {
-          "name": "tracker_definitions_name_check",
-          "value": "length(btrim(\"tracker_definitions\".\"name\")) between 1 and 200"
-        },
-        "tracker_definitions_revision_check": {
-          "name": "tracker_definitions_revision_check",
-          "value": "\"tracker_definitions\".\"revision\" >= 1"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.users": {

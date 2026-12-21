@@ -227,6 +227,19 @@ integration tests, five dependency tests and seven membership races passed toget
 
 At `2e4a2c748`, `node_modules/.bin/vitest run --maxWorkers=1 packages/client-features/src/tasks/capture.test.ts` passed all 15 cases through the Tasks module, including Los Angeles and Tokyo at the same instant. Duration matching uses one to four digits and a complete unit. The tests cover five minutes through 24 hours and preserve the title and later date hint after 10,000 digits. Focused TypeScript and Biome checks passed for the helper, tests and Tasks index. Client wiring, review controls, authorized list selection and separate work-day storage remain open.
 
+**Tasks and commitments · December 21 · Work day stored.** Migration `0244_task_work_day` adds a
+nullable `reminders.task_work_day` date. `workDay` (YYYY-MM-DD) is on the Task, the create and
+update inputs, OpenAPI and the `create_task`/`update_task` MCP tools. Like reserved time it belongs
+to the planner: only they read or set it, and assignment or detachment clears it. Today's default
+view shows a Task from its work day on, rolled over quietly, between reserved work and due-only work.
+Upcoming groups it under that day. The deadline is never changed and overdue still only means a
+missed deadline. Existing rows keep a null work day, so undated Tasks and deadlines are unchanged.
+The task editor shows a **Work day** field to the planner and sends it only when changed. Today's
+cursor version is now 4, so a cursor from before the change is rejected and the client reloads.
+PostgreSQL checks cover Today, Upcoming, overdue, planner-only writes and reads, and clearing on
+reassignment. Still open: the capture review controls that turn “work on it Tuesday, due Friday”
+into both fields, the deadline clash notice, and evening and Upcoming-by-day moves.
+
 - [ ] Accept a shared link or selection on iPhone and offer Mac Quick Entry over the current app. Show title and removable source preview, default to the private Inbox and restore the previous app on save or cancel. Keep title-only capture available when link access fails.
 - [ ] Deduplicate a replayed share, retain an offline draft for its owner and strip sensitive preview text before a shared move. Require separate permission to open a source. Test a signed-out share, account switch and deleted message.
 - [ ] Add an optional day to surface a task. Keep it independent of the hard deadline, prompt and C5 block. Parse “work on it Tuesday, due Friday” into two correctable values. Preserve undated tasks and existing deadlines during migration.

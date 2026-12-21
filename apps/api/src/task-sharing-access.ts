@@ -50,6 +50,7 @@ export async function projectIsShared(db: Reader, projectId: string): Promise<bo
 export function clearTaskReservation(when: SQL = sql`true`) {
   return {
     scheduledAt: sql`CASE WHEN ${when} THEN NULL ELSE ${reminders.scheduledAt} END`,
+    taskWorkDay: sql`CASE WHEN ${when} THEN NULL ELSE ${reminders.taskWorkDay} END`,
     timezone: sql`CASE WHEN ${when} AND ${reminders.dueAt} IS NULL THEN NULL ELSE ${reminders.timezone} END`,
     status: sql`CASE WHEN ${when} AND ${reminders.status} = 'scheduled'
       THEN 'inbox' ELSE ${reminders.status} END`,
@@ -69,6 +70,13 @@ export function visibleTaskSchedule(userId: string): SQL<Date | null> {
   return sql<Date | null>`CASE WHEN ${reminders.kind} = 'task'
     AND COALESCE(${reminders.assigneeUserId}, ${reminders.userId}) = ${userId}
     THEN ${reminders.scheduledAt} END`.mapWith(reminders.scheduledAt);
+}
+
+/** SQL: the planner's work day; null for anyone else, like reserved time. */
+export function visibleTaskWorkDay(userId: string): SQL<string | null> {
+  return sql<string | null>`CASE WHEN ${reminders.kind} = 'task'
+    AND COALESCE(${reminders.assigneeUserId}, ${reminders.userId}) = ${userId}
+    THEN ${reminders.taskWorkDay} END`.mapWith(reminders.taskWorkDay);
 }
 
 /** SQL: the Project ids `userId` is an active member of (not the ones they own). */

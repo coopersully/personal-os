@@ -5773,7 +5773,7 @@ Create or refresh one open important, upcoming, or follow-up item for an owned a
 
 ## create_task
 
-Create one executable Task, optionally organized in a List and Project with due or scheduled timing. Reuse the idempotencyKey only for an exact replay of this create payload.
+Create one executable Task, optionally organized in a List and Project with due or scheduled timing. workDay (YYYY-MM-DD) is the day the person means to work on it: it shows the Task on Today from that day and is not a deadline. Reuse the idempotencyKey only for an exact replay of this create payload.
 
 - Domain: tasks; stage: commit; policy: approve_each.
 - Grants (all): tasks:write.
@@ -5896,6 +5896,17 @@ Create one executable Task, optionally organized in a List and Project with due 
         {
           "type": "string",
           "maxLength": 10000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "workDay": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
         },
         {
           "type": "null"
@@ -26364,7 +26375,7 @@ Change one reminder after reading it. Pass expectedUpdatedAt from get_reminder s
 
 ## update_task
 
-Update one loaded Task's executable content or timing. Lifecycle changes use complete_task, reopen_task, or cancel_task; organization moves use preview_task_move then move_task.
+Update one loaded Task's executable content or timing. Set workDay to a YYYY-MM-DD day to work on it, separate from dueAt; null clears it. Only the planner of a shared Task sets workDay or scheduledAt. Lifecycle changes use complete_task, reopen_task, or cancel_task; organization moves use preview_task_move then move_task.
 
 - Domain: tasks; stage: commit; policy: approve_each.
 - Grants (all): tasks:write.
@@ -26480,6 +26491,17 @@ Update one loaded Task's executable content or timing. Lifecycle changes use com
         {
           "type": "string",
           "maxLength": 10000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "workDay": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
         },
         {
           "type": "null"

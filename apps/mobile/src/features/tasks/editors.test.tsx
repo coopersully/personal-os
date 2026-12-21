@@ -1357,3 +1357,34 @@ it("starts focus from the task, offers its estimate first and stops without comp
     h.userId = "user-a";
   }
 });
+it("keeps a chosen work day separate from the deadline and sends it only when it changes", async () => {
+  h.params = { kind: "task", id: garden.id };
+  h.record = { ...existingTask(), dueAt: "2026-12-18T22:00:00.000Z", workDay: "2026-12-15" };
+  render(<TaskEditorScreen />);
+  const field = screen.getByLabelText("Work day (ISO date/time)");
+  expect(field).toHaveValue("2026-12-15");
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Renamed" } });
+  fireEvent.click(save());
+  await waitFor(() => expect(h.api.updateTask).toHaveBeenCalledTimes(1));
+  expect(h.api.updateTask.mock.calls[0]?.[1]).not.toHaveProperty("workDay");
+  expect(h.api.updateTask.mock.calls[0]?.[1]).toMatchObject({ dueAt: "2026-12-18T22:00:00.000Z" });
+});
+it("saves a new work day without touching the deadline", async () => {
+  h.params = { kind: "task", id: garden.id };
+  h.record = { ...existingTask(), dueAt: "2026-12-18T22:00:00.000Z", workDay: null };
+  render(<TaskEditorScreen />);
+  fireEvent.change(screen.getByLabelText("Work day (ISO date/time)"), {
+    target: { value: "2026-12-16" },
+  });
+  fireEvent.click(save());
+  await waitFor(() =>
+    expect(h.api.updateTask).toHaveBeenCalledWith(
+      garden.id,
+      expect.objectContaining({
+        workDay: "2026-12-16",
+        dueAt: "2026-12-18T22:00:00.000Z",
+        expectedRevision: 4,
+      }),
+    ),
+  );
+});

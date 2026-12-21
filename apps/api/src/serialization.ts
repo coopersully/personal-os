@@ -113,13 +113,14 @@ export function taskTimezoneForViewer(
 export function taskTimingForViewer(
   row: ReminderRow,
   viewerId: string,
-): Pick<Task, "scheduledAt" | "legacyStatus" | "timezone"> {
+): Pick<Task, "scheduledAt" | "legacyStatus" | "timezone" | "workDay"> {
   const planner = (row.assigneeUserId ?? row.userId) === viewerId;
   const scheduledAt = planner ? row.scheduledAt : null;
   return {
     timezone: taskTimezoneForViewer(row, viewerId),
     legacyStatus: row.status === "scheduled" && !scheduledAt ? "inbox" : row.status,
     scheduledAt: scheduledAt?.toISOString() ?? null,
+    workDay: planner ? row.taskWorkDay : null,
   };
 }
 

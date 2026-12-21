@@ -190,6 +190,10 @@ function TaskEditor({
     markEdited,
   );
   const [why, setWhy] = useDraftField(task?.why ?? "", markEdited);
+  const [workDay, setWorkDay, initializeWorkDay] = useDraftField<string | null>(
+    task?.workDay ?? null,
+    markEdited,
+  );
   const [estimate, setEstimate, initializeEstimate] = useDraftField(
     task?.estimateMinutes?.toString() ?? "",
     markEdited,
@@ -279,6 +283,7 @@ function TaskEditor({
   const taskFields = () => ({
     ...fields(),
     scheduledAt,
+    workDay,
     why: why.trim() || null,
     estimateMinutes: estimate.trim() ? Number(estimate) : null,
     tags,
@@ -292,12 +297,17 @@ function TaskEditor({
     scheduledAt,
     dueAt,
     timezone,
+    workDay: plannedDay,
     ...content
   }: CreateTaskInput) => {
+    // The work day is the planner's own, like reserved time; others never send it.
+    const day =
+      plansThisTask && plannedDay !== (task?.workDay ?? null) ? { workDay: plannedDay } : {};
     if (movedSeparately && scheduledAt === task?.scheduledAt && dueAt === task.dueAt)
-      return content;
+      return { ...content, ...day };
     return {
       ...content,
+      ...day,
       ...(plansThisTask ? { scheduledAt } : {}),
       ...(plansThisTask || dueAt !== task?.dueAt ? { dueAt, timezone } : {}),
     };
@@ -373,6 +383,7 @@ function TaskEditor({
           initializeListId(moved.listId);
           initializeProjectId(moved.projectId ?? "");
           initializeScheduledAt(moved.scheduledAt);
+          initializeWorkDay(moved.workDay ?? null);
           setMovedSeparately(true);
           return null;
         }
@@ -574,12 +585,16 @@ function TaskEditor({
                 if (move) setMove(null);
                 setPersisted(assigned);
                 initializeScheduledAt(assigned.scheduledAt);
+                initializeWorkDay(assigned.workDay ?? null);
               }}
               onError={handleError}
             />
           )}
           {kind === "task" && (
             <Section title="Schedule & effort">
+              {plansThisTask && (
+                <DateField dateOnly label="Work day" value={workDay} onChange={setWorkDay} />
+              )}
               {plansThisTask && (
                 <DateField label="Reserved time" value={scheduledAt} onChange={setScheduledAt} />
               )}

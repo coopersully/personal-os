@@ -42,7 +42,10 @@ import { and, asc, desc, eq, gt, gte, lt, lte, or, sql } from "drizzle-orm";
 import { readActiveReminderPreferences } from "./active-reminder-preferences.js";
 import { auditValues } from "./audit.js";
 import { AppError } from "./errors.js";
-import { applyStoredObservation } from "./observations/observation-store.js";
+import {
+  applyStoredObservation,
+  deleteChartObservations,
+} from "./observations/observation-store.js";
 import { chartObservation } from "./observations/observations.js";
 import type { Principal } from "./types.js";
 
@@ -1058,6 +1061,21 @@ export function createRitualService({ db, now }: { db: Database; now: () => Date
             });
           }
         }
+        // Answers logged to trackers are copies of this ritual's answers; delete them too.
+        const removed = await tx
+          .select({ id: ritualOccurrences.id })
+          .from(ritualOccurrences)
+          .where(
+            and(
+              eq(ritualOccurrences.userId, context.principal.userId),
+              eq(ritualOccurrences.ritualId, def.id),
+            ),
+          );
+        await deleteChartObservations(
+          tx,
+          context.principal.userId,
+          removed.map((row) => row.id),
+        );
         await tx
           .delete(ritualDefinitions)
           .where(

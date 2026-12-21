@@ -233,3 +233,33 @@ export async function readStoredObservationHistory(
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
 }
+
+/**
+ * Permanently removes chart observations logged from the given ritual occurrences. Deleting a
+ * ritual deletes its answers everywhere, and removing the rows (not tombstoning them) lets a
+ * recreated occurrence with the same ID log afresh.
+ */
+export async function deleteChartObservations(
+  tx: Transaction,
+  ownerId: string,
+  occurrenceIds: readonly string[],
+) {
+  if (!occurrenceIds.length) return 0;
+  await lockOwner(tx, ownerId);
+  const occurrences = new Set(occurrenceIds);
+  const records = await loadRecords(tx, ownerId);
+  const ids = records
+    .filter((record) =>
+      record.sources.some((source) => {
+        if (source.kind !== "chart") return false;
+        const [occurrenceId] = JSON.parse(source.id) as [string, string];
+        return occurrences.has(occurrenceId);
+      }),
+    )
+    .map((record) => record.id);
+  if (!ids.length) return 0;
+  await tx
+    .delete(observationRecords)
+    .where(and(eq(observationRecords.userId, ownerId), inArray(observationRecords.id, ids)));
+  return ids.length;
+}

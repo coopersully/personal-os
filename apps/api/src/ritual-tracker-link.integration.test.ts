@@ -79,8 +79,9 @@ describe.sequential("ritual answers logged to trackers", () => {
       name: "Stretched",
       kind: "yes_no",
     });
+    const ritualId = crypto.randomUUID();
     await service.saveDefinition(
-      crypto.randomUUID(),
+      ritualId,
       {
         ...mutation(0),
         owner: "today",
@@ -137,6 +138,14 @@ describe.sequential("ritual answers logged to trackers", () => {
     await answer("walk", "30", true);
     expect(state.current?.responses.find((r) => r.stepId === "walk")?.value).toBe("30");
     expect(await total(walk.id)).toBe(15);
+    // Deleting the ritual deletes the logged copies of its answers too.
+    await service.deleteData(ritualId, context());
+    expect(
+      await database.db
+        .select()
+        .from(observationRecords)
+        .where(eq(observationRecords.userId, userId)),
+    ).toEqual([]);
   });
 
   it("rejects links to a missing, archived or mismatched tracker", async () => {

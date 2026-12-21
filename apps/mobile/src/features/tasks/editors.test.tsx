@@ -1424,3 +1424,75 @@ it("saves a title as typed when its suggestions are left open", async () => {
     ),
   );
 });
+it("previews the next three dates of a new repeat and saves it", async () => {
+  h.params = { kind: "task", id: garden.id };
+  h.record = { ...existingTask(), workDay: "2027-01-31", recurrence: null };
+  render(<TaskEditorScreen />);
+  fireEvent.click(screen.getByRole("button", { name: "Repeat, Never" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Every month" }));
+  expect(
+    screen.getByText("Every month. Next: Sun, Jan 31; Sun, Feb 28; Wed, Mar 31."),
+  ).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Repeat every"), { target: { value: "0" } });
+  fireEvent.click(save());
+  await waitFor(() => expect(h.error).toHaveBeenCalled());
+  expect(h.api.updateTask).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("Repeat every"), { target: { value: "1" } });
+  fireEvent.click(save());
+  await waitFor(() => expect(h.api.updateTask).toHaveBeenCalledTimes(1));
+  expect(h.api.updateTask.mock.calls[0]?.[1]).toMatchObject({
+    recurrence: {
+      basis: "calendar",
+      frequency: "monthly",
+      interval: 1,
+      startsOn: "2027-01-31",
+      timeZone: h.timezone,
+    },
+  });
+});
+it("leaves an unchanged repeat out of a save", async () => {
+  h.params = { kind: "task", id: garden.id };
+  const recurrence = {
+    // Key order as JSONB returns it.
+    endsOn: null,
+    basis: "completion" as const,
+    interval: 3,
+    timeZone: h.timezone,
+    weekdays: null,
+    frequency: "daily" as const,
+    startsOn: "2026-12-01",
+    minuteOfDay: null,
+    skippedDates: [],
+  };
+  h.record = { ...existingTask(), recurrence };
+  render(<TaskEditorScreen />);
+  expect(screen.getByRole("button", { name: "Repeat, Days after done" })).toBeVisible();
+  expect(screen.getByLabelText("Repeat every")).toHaveValue("3");
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Renamed" } });
+  fireEvent.click(save());
+  await waitFor(() => expect(h.api.updateTask).toHaveBeenCalledTimes(1));
+  expect(h.api.updateTask.mock.calls[0]?.[1]).not.toHaveProperty("recurrence");
+});
+it("stops a repeat with Never", async () => {
+  h.params = { kind: "task", id: garden.id };
+  h.record = {
+    ...existingTask(),
+    recurrence: {
+      basis: "calendar",
+      endsOn: null,
+      frequency: "weekly",
+      interval: 1,
+      minuteOfDay: null,
+      skippedDates: [],
+      startsOn: "2026-12-01",
+      timeZone: "America/New_York",
+      weekdays: [1, 4],
+    },
+  };
+  render(<TaskEditorScreen />);
+  fireEvent.click(screen.getByRole("button", { name: "Repeat, Custom" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Never" }));
+  fireEvent.click(save());
+  await waitFor(() => expect(h.api.updateTask).toHaveBeenCalledTimes(1));
+  expect(h.api.updateTask.mock.calls[0]?.[1]).toMatchObject({ recurrence: null });
+});

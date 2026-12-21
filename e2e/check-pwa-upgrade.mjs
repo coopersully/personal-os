@@ -154,7 +154,10 @@ await new Promise((done) => server.listen(0, "127.0.0.1", done));
 const origin = `http://127.0.0.1:${server.address().port}`;
 
 async function eventually(page, check, label) {
-  await expect.poll(() => page.evaluate(check), { timeout: 30_000, message: label }).toBeTruthy();
+  // A navigation can destroy the execution context mid-poll; treat that as "not yet".
+  await expect
+    .poll(() => page.evaluate(check).catch(() => false), { timeout: 30_000, message: label })
+    .toBeTruthy();
 }
 
 const retirementWaiting = async () => {
@@ -321,6 +324,16 @@ try {
     rollback,
     () => navigator.serviceWorker.controller?.scriptURL.endsWith("/sw.js"),
     "the restored Vite worker",
+  );
+  // The tab started under /expo-sw.js, so the autoUpdate client treats /sw.js as an update and
+  // reloads once it activates. Wait for that reload before evaluating in the tab.
+  await eventually(
+    rollback,
+    () =>
+      performance.getEntriesByType("navigation")[0]?.type === "reload" &&
+      document.documentElement.dataset.registered === "yes" &&
+      navigator.serviceWorker.controller?.scriptURL.endsWith("/sw.js"),
+    "the restored Vite tab after its update reload",
   );
   assert.equal(await rollback.evaluate(shell), "vite");
   assert.equal(await page.evaluate(shell), "expo", "rollback kept the old tab alive");

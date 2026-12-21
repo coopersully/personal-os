@@ -27,6 +27,8 @@ import { useAuth } from "../auth/context";
 import { SharedTaskSection } from "../sharing/assign";
 import { useSharedProject } from "../sharing/data";
 import { useLeaveGuard } from "../shell/leave-guard";
+import { type CaptureSuggestion, captureSuggestions, titleWithoutHint } from "./capture-review";
+import { CaptureSuggestions } from "./capture-suggestions";
 import {
   actWithUndo,
   errorMessage,
@@ -273,6 +275,24 @@ function TaskEditor({
     resources.settings.data,
     initializeListId,
   ]);
+  // Only a brand-new Task reads its title for dates, a length and a List.
+  const [dismissedHints, setDismissedHints] = useState<ReadonlySet<string>>(() => new Set());
+  const suggestions =
+    !persisted && kind === "task" && timezone
+      ? captureSuggestions(title, {
+          now: new Date(),
+          timeZone: timezone,
+          lists: resources.lists.data ?? [],
+          dismissed: dismissedHints,
+        }).filter((suggestion) => suggestion.change.field !== "listId" || !projectId)
+      : [];
+  const applySuggestion = ({ change, hint }: CaptureSuggestion) => {
+    if (change.field === "dueAt") setDueAt(change.value);
+    else if (change.field === "workDay") setWorkDay(change.value);
+    else if (change.field === "estimate") setEstimate(change.value);
+    else setListId(change.value);
+    setTitle(titleWithoutHint(title, hint));
+  };
   const fields = () => ({
     title,
     notes: notes.trim() || null,
@@ -562,6 +582,14 @@ function TaskEditor({
                 ? "Choose three dinners and make a grocery list."
                 : "Check the soil and water each pot if it feels dry."
             }
+          />
+          <CaptureSuggestions
+            suggestions={suggestions}
+            onUse={applySuggestion}
+            onDismiss={(suggestion) =>
+              setDismissedHints((current) => new Set([...current, suggestion.key]))
+            }
+            disabled={busy}
           />
           <Section title="Due & priority">
             <DateField due label="Due date" value={dueAt} onChange={setDueAt} />

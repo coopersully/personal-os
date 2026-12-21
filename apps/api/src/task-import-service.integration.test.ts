@@ -279,6 +279,12 @@ describe.sequential("Apple Reminders copy", { timeout: 30_000 }, () => {
         [lock],
       );
       const pending = guarded.copy(input, owner);
+      // The copy can reject while COMMIT is still returning; observe it now so the
+      // rejection is never reported as unhandled before the assertion below awaits it.
+      const outcome = pending.then(
+        () => undefined,
+        (error: unknown) => error,
+      );
       await vi.waitFor(
         async () => {
           const blocked = await database.pool.query(
@@ -291,7 +297,7 @@ describe.sequential("Apple Reminders copy", { timeout: 30_000 }, () => {
       );
       await database.pool.query("UPDATE task_import_test_grant SET revision=2");
       await blocker.query("COMMIT");
-      await expect(pending).rejects.toMatchObject({ code: "forbidden" });
+      await expect(outcome).resolves.toMatchObject({ code: "forbidden" });
       const run = await database.pool.query("SELECT cursor FROM task_import_runs WHERE run_id=$1", [
         input.runId,
       ]);

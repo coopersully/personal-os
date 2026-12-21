@@ -37,6 +37,7 @@ import {
 } from "./data";
 import { DateField } from "./date-field";
 import { leaveTaskEditor, taskEditorDestination } from "./editor-return";
+import { FocusPanel } from "./focus-panel";
 import { FormSave } from "./form-save";
 import { useDraftField } from "./form-state";
 import { loadTrashedRecord } from "./logic";
@@ -44,6 +45,7 @@ import { RecordIdentity } from "./record-identity";
 import { SearchableChoice } from "./searchable-choice";
 import { TagsField } from "./tags-field";
 import { useTaskCompletion } from "./task-completion";
+import { useTaskFocus } from "./task-focus";
 import { useTaskQueryScope } from "./task-query";
 import { Action, Choice, confirm, Field, FormBody, Section, State } from "./ui";
 
@@ -188,7 +190,7 @@ function TaskEditor({
     markEdited,
   );
   const [why, setWhy] = useDraftField(task?.why ?? "", markEdited);
-  const [estimate, setEstimate] = useDraftField(
+  const [estimate, setEstimate, initializeEstimate] = useDraftField(
     task?.estimateMinutes?.toString() ?? "",
     markEdited,
   );
@@ -238,6 +240,19 @@ function TaskEditor({
             ownerProject.lifecycle !== "open" ||
             !!ownerProject.deletedAt))));
   const writable = !readOnly && !deleted;
+  const focusScope = useTaskQueryScope();
+  const [choosingFocus, setChoosingFocus] = useState(false);
+  const focus = useTaskFocus({
+    task: task && !deleted ? task : undefined,
+    scope: focusScope.scope,
+    currentScope: focusScope.currentScope,
+    updateEstimate: (current, minutes) =>
+      api.updateTask(current.id, { estimateMinutes: minutes, expectedRevision: current.revision }),
+    onTaskUpdated: (updated) => {
+      setPersisted(updated);
+      initializeEstimate(updated.estimateMinutes?.toString() ?? "");
+    },
+  });
   useEffect(() => {
     if (listId || !resources.lists.data || !resources.settings.data) return;
     const project = resources.projects.data?.find((row) => row.id === projectId);
@@ -467,6 +482,17 @@ function TaskEditor({
                             : "complete",
                         ),
                     },
+                    ...(task?.lifecycle === "open" && !focus.timer
+                      ? [
+                          {
+                            id: "focus",
+                            label: "Start focus",
+                            icon: "clock" as const,
+                            disabled: busy || readOnly || conflict,
+                            onPress: () => setChoosingFocus(true),
+                          },
+                        ]
+                      : []),
                     ...(task?.lifecycle === "open"
                       ? [
                           {
@@ -493,6 +519,15 @@ function TaskEditor({
         }}
       />
       <FormBody>
+        {task && !deleted && (
+          <FocusPanel
+            focus={focus}
+            estimateMinutes={task.estimateMinutes}
+            choosing={choosingFocus && task.lifecycle === "open" && !readOnly}
+            onChoose={setChoosingFocus}
+            disabled={busy || conflict}
+          />
+        )}
         {(resources.lists.isError || resources.projects.isError || resources.settings.isError) && (
           <Action
             label="Retry task organization"

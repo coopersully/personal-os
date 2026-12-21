@@ -9,5 +9,6 @@ Two high advisories published on 2026-12-21 failed `pnpm audit --prod` in every 
   Override `hast-util-raw` to 9.2.2, which depends on `parse5@^8.1.0`. `jsdom` already used
   `parse5@8.1.1`.
 - [x] `pnpm audit --prod` reports no known vulnerabilities; the rich event notes tests pass.
+- [x] Raise `engines.node` to `>=22.12`: `plist@5` is ESM-only and `simple-plist` loads it with `require`, which Node enables by default from 22.12. CI (22.x latest), the Dockerfile (22.18) and local Node are already newer.
 - [ ] Hosted Desktop and macOS package builds confirm Expo prebuild with `plist@5.0.1`.
 - [ ] Remove both overrides once upstream ranges include the fixed releases.

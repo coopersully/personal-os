@@ -378,7 +378,11 @@ export function useTodayData() {
     const started = owner;
     setDeciding(true);
     try {
-      const card = { workspace: item.workspace, id: item.recordId };
+      const card = {
+        workspace: item.workspace,
+        id: item.recordId,
+        revision: item.decisionRevision,
+      };
       const outcome = await applyScheduleDecision(api, card, side);
       if (scope.current !== started) return { outcome: "abandoned" };
       // The answer changes the decision queue, the proposal's record and its calendar.
@@ -390,11 +394,13 @@ export function useTodayData() {
           client.invalidateQueries({ queryKey: ["tasks"] }),
         ]);
       await settle();
+      if (scope.current !== started) return { outcome: "abandoned" };
       if (outcome !== "applied") return { outcome };
       return {
         outcome,
         title: side === "accept" ? "Schedule updated" : "Proposal declined",
         undo: async () => {
+          if (scope.current !== started) return "refused";
           const undone = await undoScheduleDecision(api, card);
           if (scope.current === started) await settle();
           return undone;

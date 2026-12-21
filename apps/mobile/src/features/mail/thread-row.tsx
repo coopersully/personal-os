@@ -36,7 +36,11 @@ export function ThreadRow({
   const accent = workspaceColor(t, "mail");
   const sender = senderName(thread.from);
   const subject = decodeHTMLStrict(thread.subject) || "No subject";
-  const preview = decodeMailPreview(thread.snippet);
+  const preview = thread.match
+    ? [senderName(thread.match.from), messageTime(thread.match.receivedAt), thread.match.filename]
+        .filter(Boolean)
+        .join(" · ")
+    : decodeMailPreview(thread.snippet);
   const time = messageTime(thread.receivedAt);
   const star = actions.find((action) => action.id === "star");
   const remaining = actions.filter((action) => action.id !== "star");

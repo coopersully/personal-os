@@ -2446,8 +2446,8 @@ it("shows a running look's progress, adds finds as they arrive and names a faile
     });
     await held.poll();
     await screen.findByText("Leave one for now and nohmi asks again next time.");
-    screen.getByText("Gmail · Reconnect in Settings");
-    screen.getByText("Check Mail again");
+    screen.getByText("Gmail (me@gmail.com) · Reconnect in Settings");
+    expect(screen.queryByRole("button", { name: "Check Mail again" })).toBeNull();
     expect(screen.queryByText(/Looked through/)).toBeNull();
     expect(h.error).toHaveBeenCalledTimes(1);
     // A finished look isn't read again.
@@ -2501,7 +2501,7 @@ it("tells a lone mailbox's failure once, not again when the whole look then fail
   }
 });
 
-it("lets setup continue while the look runs and offers Try again when every mailbox failed", async () => {
+it("lets setup continue while the look runs and retains all unavailable mailbox states", async () => {
   const held = heldPolls();
   try {
     const both = [mailbox(90, "google"), mailbox(91, "google", { address: "work@gmail.com" })];
@@ -2536,17 +2536,157 @@ it("lets setup continue while the look runs and offers Try again when every mail
     await screen.findByText("Look in Mail for accounts you haven’t linked?");
     expect(h.error).toHaveBeenCalledTimes(1);
     expect(h.error).toHaveBeenCalledWith(
-      "Couldn’t look in Mail. Check the connection in Settings and try again.",
+      "Mail check incomplete",
+      expect.objectContaining({ description: expect.stringContaining("Check each account") }),
     );
-    press("Try again");
-    await screen.findByText("Starting on Gmail (me@gmail.com)…");
-    press("Continue");
+    screen.getByText("Gmail (me@gmail.com) · Verification or Mail access unavailable");
+    screen.getByText("Gmail (work@gmail.com) · Verification or Mail access unavailable");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Check Mail again" })).toBeNull();
+    press("Skip");
     await screen.findByText("Draft");
-    expect(h.api.scanFinanceMailAccounts).toHaveBeenCalledTimes(2);
+    expect(h.api.scanFinanceMailAccounts).toHaveBeenCalledTimes(1);
     expectNoInlineResult();
   } finally {
     held.restore();
   }
+});
+
+it.each(["reconnect", "unavailable"] as const)(
+  "retains account-specific Mail recovery for all-failed %s plus unavailable",
+  async (failure) => {
+    h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+      mailConnected: true,
+      finds: [],
+      scan: null,
+    });
+    h.api.scanFinanceMailAccounts.mockResolvedValueOnce({
+      mailConnected: true,
+      finds: [],
+      scan: look("failed", [
+        mailbox(90, "google", { state: "failed", failure }),
+        mailbox(91, "icloud", {
+          state: "failed",
+          failure: "unavailable",
+          address: "work@icloud.com",
+        }),
+      ]),
+    });
+    mount();
+    await screen.findByText("Check Mail");
+    press("Check Mail");
+    await screen.findByText(
+      `Gmail (me@gmail.com) · ${failure === "reconnect" ? "Reconnect in Settings" : "Verification or Mail access unavailable"}`,
+    );
+    screen.getByText("iCloud Mail (work@icloud.com) · Verification or Mail access unavailable");
+    expect(h.error).toHaveBeenCalledTimes(1);
+    expect(h.error).toHaveBeenCalledWith(
+      "Mail check incomplete",
+      expect.objectContaining({ description: expect.stringContaining("Check each account") }),
+    );
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Check Mail again" })).toBeNull();
+    expectNoInlineResult();
+    const backs = h.back.mock.calls.length;
+    press("Finish later");
+    expect(h.back).toHaveBeenCalledTimes(backs + 1);
+    expect(screen.queryByText("Draft")).toBeNull();
+    press("Skip");
+    await screen.findByText("Draft");
+  },
+);
+
+it("answers and undoes retained verified finds after a failed Mail scan without losing recovery state", async () => {
+  const card = mailFind(80),
+    other = mailFind(81, { institution: "Ally", kind: "savings" });
+  const failed = look("failed", [
+    mailbox(90, "google", { state: "failed", failure: "reconnect" }),
+    mailbox(91, "icloud", { state: "failed", failure: "unavailable", address: "work@icloud.com" }),
+  ]);
+  h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+    mailConnected: true,
+    finds: [],
+    scan: null,
+  });
+  h.api.scanFinanceMailAccounts.mockResolvedValueOnce({
+    mailConnected: true,
+    finds: [card, other],
+    scan: failed,
+  });
+  mount();
+  await screen.findByText("Check Mail");
+  press("Check Mail");
+  await screen.findByText("2 possible accounts to check.");
+  screen.getByText("Gmail (me@gmail.com) · Reconnect in Settings");
+  screen.getByText("iCloud Mail (work@icloud.com) · Verification or Mail access unavailable");
+  expect(h.error).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  h.api.answerFinanceMailAccount.mockResolvedValueOnce({
+    find: { ...card, revision: 2, answer: "not_mine" },
+  });
+  fireEvent.click(screen.getAllByRole("button", { name: "Not mine" })[1] as HTMLElement);
+  await screen.findByText("1 possible account to check.");
+  expect(screen.queryByText("Chase ••9911")).toBeNull();
+  screen.getByText("Ally ••9911");
+  const options = h.success.mock.calls.at(-1)?.[1];
+  expect(options).toMatchObject({ duration: 10000, action: { label: "Undo" } });
+  h.api.answerFinanceMailAccount.mockResolvedValueOnce({
+    find: { ...card, revision: 3, answer: null },
+  });
+  h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+    mailConnected: true,
+    finds: [{ ...card, revision: 3 }, other],
+    scan: failed,
+  });
+  await act(async () => {
+    options.action.onClick();
+    options.action.onClick();
+  });
+  await screen.findByText("2 possible accounts to check.");
+  expect(h.api.answerFinanceMailAccount.mock.calls).toEqual([
+    [card.id, { revision: 1, answer: "not_mine" }],
+    [card.id, { revision: 2, answer: null }],
+  ]);
+  expect(h.api.scanFinanceMailAccounts).toHaveBeenCalledTimes(1);
+  expect(h.error).toHaveBeenCalledTimes(1);
+  screen.getByText("Gmail (me@gmail.com) · Reconnect in Settings");
+  expectNoInlineResult();
+  const backs = h.back.mock.calls.length;
+  press("Finish later");
+  expect(h.back).toHaveBeenCalledTimes(backs + 1);
+  expect(screen.queryByText("Draft")).toBeNull();
+  press("Done");
+  await screen.findByText("Draft");
+});
+
+it("ignores a stale Mail scan response after setup leaves the page", async () => {
+  let finish!: (value: unknown) => void;
+  h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+    mailConnected: true,
+    finds: [],
+    scan: null,
+  });
+  h.api.scanFinanceMailAccounts.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  mount();
+  await screen.findByText("Check Mail");
+  press("Check Mail");
+  await screen.findByText("Looking in Mail…");
+  cleanup();
+  await act(async () =>
+    finish({
+      mailConnected: true,
+      finds: [],
+      scan: look("failed", [mailbox(90, "google", { state: "failed", failure: "reconnect" })]),
+    }),
+  );
+  expect(h.error).not.toHaveBeenCalled();
+  expect(screen.queryByText(/Reconnect in Settings/)).toBeNull();
+  expectNoInlineResult();
 });
 
 const withSetAside: FinanceSetupDraft = {
@@ -3911,10 +4051,16 @@ it("names a mailbox that couldn't be read right now", async () => {
   mount();
   await checkMail();
   await screen.findByText("No more accounts found in the mail we checked.");
-  expect(h.error).toHaveBeenCalledWith("Couldn’t look in Gmail right now.");
-  // The mailbox that wasn't read is named, and can be looked in again.
-  screen.getByText(/· Not checked/);
-  expect(button("Check Mail again")).toBeTruthy();
+  expect(h.error).toHaveBeenCalledWith(
+    "Mail check incomplete",
+    expect.objectContaining({
+      description: expect.stringContaining("Mail access or sender verification may be unavailable"),
+    }),
+  );
+  expect(screen.queryByText("Mail check incomplete")).toBeNull();
+  // Coverage state names the affected account without promising a repeat scan can fix it.
+  screen.getByText(/· Verification or Mail access unavailable/);
+  expect(screen.queryByRole("button", { name: "Check Mail again" })).toBeNull();
 });
 
 it("answers one find at a time and gives the server's reason for a refusal", async () => {

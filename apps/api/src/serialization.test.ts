@@ -102,11 +102,14 @@ describe("auditSnapshot", () => {
   it("preserves lifecycle metadata while rejecting noncanonical Task material", () => {
     const timestamp = new Date("2026-08-13T04:00:00.000Z");
     expect(() =>
-      serializeTask({
-        taskLifecycle: null,
-        taskListId: "list-1",
-        taskRevision: 1,
-      } as Parameters<typeof serializeTask>[0]),
+      serializeTask(
+        {
+          taskLifecycle: null,
+          taskListId: "list-1",
+          taskRevision: 1,
+        } as Parameters<typeof serializeTask>[0],
+        "viewer",
+      ),
     ).toThrow("Cannot serialize a Task without canonical lifecycle, List, and revision.");
     expect(
       serializeTaskList({

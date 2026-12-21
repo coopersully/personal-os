@@ -96,6 +96,24 @@ it("keeps specialist claims and decision answers attached to their original work
   await check(c.answerScheduleProposal("calendar", id, "decline"), `${path}/${id}/answer`, "POST", {
     choice: "decline",
   });
+  await check(c.undoScheduleProposal("calendar", id), `${path}/${id}/undo`, "POST");
+  await check(
+    c.answerScheduleProposal("tasks", id, "accept", "3"),
+    `/v1/decisions/schedule/tasks/${id}/answer`,
+    "POST",
+    {
+      choice: "accept",
+      expectedRevision: "3",
+    },
+  );
+  await check(
+    c.undoScheduleProposal("tasks", id, "4"),
+    `/v1/decisions/schedule/tasks/${id}/undo`,
+    "POST",
+    {
+      expectedRevision: "4",
+    },
+  );
   const deferred = "/v1/decisions/deferred";
   const ref = { id, workspace: "calendar" as const, date, revision: "2" };
   await check(c.listDecisionDeferrals(), deferred);

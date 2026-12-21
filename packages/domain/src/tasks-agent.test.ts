@@ -36,7 +36,7 @@ describe("Tasks agent contracts", () => {
     );
   });
 
-  it("closes out only on evidence from Mail, an ended event or a completed reminder", () => {
+  it("parses evidence references including historical Calendar close-outs", () => {
     const input = {
       host,
       taskId: id(3),

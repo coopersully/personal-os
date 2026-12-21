@@ -40,8 +40,66 @@
 
 ## F4 · Finish the shared channel
 
+**Intelligence and audit** owns F4. [PR #653 — Verify Finance channel archive parity](https://github.com/coopersully/personal-os/pull/653)
+published the [read-only parity check](../../../scripts/finance-channel-parity.sql) at `56b7ab46c`.
+The PostgreSQL regression passed (1/1) for ordered reply sources, owner isolation and held
+conflicts. The script and test were unchanged after the docs-only rebase.
+
+```sh
+CI=1 pnpm exec vitest run --maxWorkers=1 apps/api/src/finance/channel-parity.integration.test.ts
+```
+
+Intelligence and audit still owns responder bylines, live parity and Claude and Codex continuation.
+Live SMS and provider checks require separate authorization. Clients and release owns deployment
+and rollback evidence for the [archive retirement gates](../pr-finance-chat-retire.md#contract-step-follow-up-gated-not-in-this-release).
+Use forward repair after 0238.
+
 - [ ] Persist verified responder identity on direct and deferred writes. Race Claude and Codex with equal timestamps, rotate credentials and restart. Preserve Finance sequence, multiple source links and the original byline for one accepted reply. Leave unknown historical authors unattributed. Use forward repair after migration 0238.
+
+  [PR #679 — Record the verified host on Finance channel replies](https://github.com/coopersully/personal-os/pull/679)
+  records the answering schedule on new turn and batch replies. Independent review checked
+  responder evidence. All 117 focused tests passed at published revision `a4eae6f32`, including
+  the Claude and Codex race and replay after a run changed hosts.
+
+  ```sh
+  CI=1 node_modules/.bin/vitest run --maxWorkers=1 apps/api/src/automation-host-service.fences.integration.test.ts apps/api/src/finance/{conversation-service.integration.test.ts,channel-outbox.integration.test.ts,conversation-persistence.test.ts}
+  ```
+
+  **Intelligence and audit** will verify attribution and replay after release. No migration is
+  required. **Clients and release** can revert the writer change while retaining stored host IDs
+  and migration 0238. Shared chat uses the current schedule label. Original bylines still need
+  an immutable label and Finance client support. Unverified history and automated deferred
+  results remain unattributed. Live host checks and archive retirement remain open.
+
 - [ ] **Finances** verify the migrated message sequence, multiple source replies, runs, cases, batches, read marks and receipts against I4. Compare owner-by-owner counts, ordering and causal links after history copy. Hold conflicts for recovery.
+  - Intelligence and audit verified batch and owner receipt replay across migration 0238 at `51b3df5e6`.
+    Both PostgreSQL tests passed (2/2 in 88.93s), covering ordered sources, read marks, case deletion,
+    held conflicts and a verified reply alongside unattributed history. TypeScript 5.9.3 reported
+    zero syntax or semantic diagnostics on the new test. Biome passed and independent read-only
+    review accepted the fixture.
+
+    ```sh
+    CI=1 node_modules/.bin/vitest run --maxWorkers=1 apps/api/src/finance/{channel-cutover,channel-parity}.integration.test.ts
+    ```
+
+    At `a667730dd` both cutover and parity fixtures passed (2/2). The pre-0238 insert uses
+    historical user columns. Only the bound host resumed a partially answered turn. The archived
+    reply stayed unattributed and the new reply kept its verified byline on retry.
+
+    **Instruction history (I3, I5 and I9).** At `715dd4293` the second page was empty despite
+    another receipt at the same microsecond. At `d6092c8af`, PostgreSQL compares the exact
+    timestamp and ID within the authorized owner and schedule. Both selected tests passed (2/2)
+    with page size one, tied receipts, a one-microsecond difference and a rejected sibling
+    schedule cursor. These checks cover history reads only. They grant no authority to run
+    historical instructions. TypeScript and Biome reported no errors in the three changed files.
+
+    ```sh
+    CI=1 GOMAXPROCS=1 node_modules/.bin/vitest run --maxWorkers=1 --testTimeout=45000 apps/api/src/finance/{channel-cutover,channel-parity}.integration.test.ts
+    CI=1 GOMAXPROCS=1 node_modules/.bin/vitest run --maxWorkers=1 --testTimeout=45000 apps/api/src/finance/conversation-service.integration.test.ts -t 'instruction'
+    ```
+
+    Production parity, proof of the archive freeze, original bylines and end-to-end effect settlement
+    remain open. Retain the archive until all retirement gates pass.
 - [ ] Verify API, tools and clients read the same shared turn and show the actual answering agent. Test lag, lock contention, duplicate drain and restart. A delayed channel copy must not roll back a terminal Finance approval.
 - [ ] Prove the frozen archive receives no writes. Check read parity, outbox drain, deployed versions and rollback before the [gated removal](../pr-finance-chat-retire.md#contract-step-follow-up-gated-not-in-this-release).
 - [ ] Demonstrate a bounded Finance question, reply, host wake, continuation and visible result independently on Claude and Codex, including a later SMS reply after terminating the session and an overlapping invocation on each host. Require separate authorization for live SMS and provider tests. Record sanitized evidence. Keep delivery consent and M4 general texting acceptance separate.

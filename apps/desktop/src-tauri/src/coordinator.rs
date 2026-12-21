@@ -183,11 +183,16 @@ fn declined_by_calendar_account(event: &Value, emails: &HashMap<String, String>)
 pub fn calendar_now(response: &Value) -> Option<Value> {
     let today = response.get("today")?;
     let text = |value: &Value| value.as_str().map(|s| json!(s));
+    let busy_only = |event: &Value| {
+        event["visibility"] == "private"
+            || !event["blockSourceEventId"].is_null()
+            || !event["blockMode"].is_null()
+    };
     let occurrence = |item: &Value| -> Option<Value> {
         let event = &item["event"];
         let starts = item["startsAt"].as_str()?;
         // Fail closed if a server returns full details despite the redacted request.
-        let title = if event["visibility"] == "private" {
+        let title = if busy_only(event) {
             "Busy"
         } else {
             event["title"].as_str()?
@@ -212,7 +217,7 @@ pub fn calendar_now(response: &Value) -> Option<Value> {
         Value::Null => Value::Null,
         next => {
             let mut value = occurrence(&next["occurrence"])?;
-            if next["occurrence"]["event"]["visibility"] != "private" {
+            if !busy_only(&next["occurrence"]["event"]) {
                 value["joinUrl"] = next["joinUrl"]
                     .as_str()
                     .map_or(Value::Null, |url| json!(url));
@@ -220,36 +225,60 @@ pub fn calendar_now(response: &Value) -> Option<Value> {
             value
         }
     };
-    let free_blocks = today["freeTime"]["blocks"]
-        .as_array()?
-        .iter()
-        .take(50)
-        .map(|block| {
-            Some(json!({
-                "startsAt": text(&block["startsAt"])?,
-                "endsAt": text(&block["endsAt"])?,
-                "minutes": block["minutes"].as_i64()?,
-            }))
-        })
-        .collect::<Option<Vec<_>>>()?;
-    let meals = today["checks"]["meals"]
-        .as_array()?
-        .iter()
-        .map(|meal| {
-            Some(json!({
-                "meal": text(&meal["meal"])?,
-                "endsAt": text(&meal["window"]["endsAt"])?,
-                "hasRoom": meal["hasRoom"].as_bool()?,
-            }))
-        })
-        .collect::<Option<Vec<_>>>()?;
-    let overload = match &today["checks"]["overload"] {
-        Value::Null => Value::Null,
-        span => json!({
-            "startsAt": text(&span["startsAt"])?,
-            "endsAt": text(&span["endsAt"])?,
-            "minutes": span["minutes"].as_i64()?,
-        }),
+    // Older servers have no coverage. Keep events, but never publish their capacity
+    // or day checks to widget versions that don't know how to gate them.
+    let evidence = &today["freeTime"]["coverage"];
+    let complete = evidence["complete"].as_bool();
+    let coverage = complete.map(|complete| {
+        let reasons: Vec<_> = evidence["reasons"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .filter(|reason| {
+                matches!(
+                    *reason,
+                    "no_source" | "disconnected" | "stale" | "recurrence_unresolved"
+                )
+            })
+            .collect();
+        json!({"complete": complete, "reasons": reasons})
+    });
+    let (free_blocks, meals, overload) = if complete == Some(true) {
+        let free_blocks = today["freeTime"]["blocks"]
+            .as_array()?
+            .iter()
+            .take(50)
+            .map(|block| {
+                Some(json!({
+                    "startsAt": text(&block["startsAt"])?,
+                    "endsAt": text(&block["endsAt"])?,
+                    "minutes": block["minutes"].as_i64()?,
+                }))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let meals = today["checks"]["meals"]
+            .as_array()?
+            .iter()
+            .map(|meal| {
+                Some(json!({
+                    "meal": text(&meal["meal"])?,
+                    "endsAt": text(&meal["window"]["endsAt"])?,
+                    "hasRoom": meal["hasRoom"].as_bool()?,
+                }))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let overload = match &today["checks"]["overload"] {
+            Value::Null => Value::Null,
+            span => json!({
+                "startsAt": text(&span["startsAt"])?,
+                "endsAt": text(&span["endsAt"])?,
+                "minutes": span["minutes"].as_i64()?,
+            }),
+        };
+        (free_blocks, meals, overload)
+    } else {
+        (Vec::new(), Vec::new(), Value::Null)
     };
     Some(json!({
         "generatedAt": text(&today["generatedAt"])?,
@@ -258,6 +287,7 @@ pub fn calendar_now(response: &Value) -> Option<Value> {
         "next": next,
         "happeningNow": occurrences("happeningNow")?,
         "later": occurrences("later")?,
+        "coverage": coverage,
         "freeBlocks": free_blocks,
         "meals": meals,
         "overload": overload,
@@ -700,7 +730,7 @@ mod tests {
             "later":[occurrence("review","Review","2026-12-07T19:00:00Z","2026-12-07T20:00:00Z")],
             "allDay":[],"nothingLeft":false,
             "ahead":{"from":"2026-12-08","through":"2026-12-12","items":[],"tasksIncluded":true},
-            "freeTime":{"window":{"startsAt":"2026-12-07T15:00:00Z","endsAt":"2026-12-07T22:00:00Z"},"blocks":[{"startsAt":"2026-12-07T16:00:00Z","endsAt":"2026-12-07T19:00:00Z","minutes":180}],"totalMinutes":180,"minimumBlockMinutes":15,"countedCalendarIds":[],"othersCalendars":[],"unexpandedRepeatingEvents":0},
+            "freeTime":{"coverage":{"complete":true,"reasons":[]},"window":{"startsAt":"2026-12-07T15:00:00Z","endsAt":"2026-12-07T22:00:00Z"},"blocks":[{"startsAt":"2026-12-07T16:00:00Z","endsAt":"2026-12-07T19:00:00Z","minutes":180}],"totalMinutes":180,"minimumBlockMinutes":15,"countedCalendarIds":[],"othersCalendars":[],"unexpandedRepeatingEvents":0},
             "checks":{"meals":[{"meal":"lunch","window":{"startsAt":"2026-12-07T16:30:00Z","endsAt":"2026-12-07T19:00:00Z"},"hasRoom":false}],"overload":null,"mustDos":{"included":true,"tasks":[],"estimatedMinutes":0,"unestimated":0,"freeMinutes":180}}
         }});
         let value = calendar_now(&response).unwrap();
@@ -710,7 +740,35 @@ mod tests {
         assert_eq!(value["happeningNow"][0]["title"], "Focus");
         assert_eq!(value["later"][0]["endsAt"], "2026-12-07T20:00:00Z");
         assert_eq!(value["later"][0]["countsAsNext"], true);
+        assert_eq!(value["coverage"], json!({"complete":true,"reasons":[]}));
         assert_eq!(value["freeBlocks"][0]["minutes"], 180);
+        let mut uncertain = response.clone();
+        let event = &mut uncertain["today"]["next"]["occurrence"]["event"];
+        event["title"] = json!("Private booking");
+        event["blockSourceEventId"] = json!("secret");
+        uncertain["today"]["checks"]["overload"] =
+            response["today"]["freeTime"]["blocks"][0].clone();
+        uncertain["today"]["freeTime"]
+            .as_object_mut()
+            .unwrap()
+            .remove("coverage");
+        let legacy = calendar_now(&uncertain).unwrap();
+        assert!(legacy["coverage"].is_null());
+        uncertain["today"]["freeTime"]["coverage"] =
+            json!({"complete":false, "reasons":["stale"], "calendarId":"secret"});
+        let stale = calendar_now(&uncertain).unwrap();
+        assert_eq!(
+            stale["coverage"],
+            json!({"complete":false,"reasons":["stale"]})
+        );
+        for answer in [legacy, stale] {
+            assert_eq!(answer["freeBlocks"], json!([]));
+            assert_eq!(answer["meals"], json!([]));
+            assert!(answer["overload"].is_null());
+            assert_eq!(answer["next"]["title"], "Busy");
+            assert!(answer["next"]["joinUrl"].is_null());
+            assert!(!answer.to_string().contains("secret"));
+        }
         assert_eq!(
             value["meals"][0],
             json!({"meal":"lunch","endsAt":"2026-12-07T19:00:00Z","hasRoom":false})

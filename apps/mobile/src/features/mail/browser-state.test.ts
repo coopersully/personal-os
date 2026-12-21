@@ -144,6 +144,12 @@ describe("keyboard selection", () => {
     expect(key("j")).toBe("next");
     expect(key("k")).toBe("previous");
     expect(key("Escape")).toBe("close");
+    expect(key("l")).toBe("replyLater");
+    expect(key("l", { repeat: true })).toBeNull();
+    expect(key("l", { ctrlKey: true })).toBeNull();
+    expect(key("l", { isComposing: true })).toBeNull();
+    expect(key("l", { target: { tagName: "INPUT" } })).toBeNull();
+    expect(key("l", { target: { isContentEditable: true } })).toBeNull();
     expect(key("x")).toBeNull();
     expect(key("j", { metaKey: true })).toBeNull();
     expect(key("j", { ctrlKey: true })).toBeNull();

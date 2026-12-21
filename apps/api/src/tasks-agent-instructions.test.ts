@@ -34,6 +34,8 @@ describe("Tasks agent pack", () => {
     expect(tasksAgentWorkflow).toContain("Never answer your own cards");
     expect(tasksAgentWorkflow).toContain("suggest_task_from_mail once");
     expect(tasksAgentWorkflow).toContain("Never close on a guess");
+    expect(tasksAgentWorkflow).toContain("A Calendar event ending does not prove completion");
+    expect(tasksAgentWorkflow).toContain("In a shared Project it must also be assigned to them");
     expect(tasksAgentWorkflow).toContain("plan_week_tasks");
     expect(tasksAgentWorkflow).toContain("calendar owns");
     expect(tasksAgentWorkflow).not.toMatch(/\bNohmi\b/);

@@ -16,6 +16,10 @@ their owners. The ranking examples and interaction tests are proposals.
 Today answers **"what needs me today, and is everything else fine?"** It is the home screen and owns
 no records.
 
+**December 22 wins where it differs from the lists below:** the title says what the day needs and is
+never a check time, check times are gone from the page, and the due ritual is a glass card last in
+the header. See the [iPhone page](../../design/pages/today.md#iphone-page-approved-december-22-2026).
+
 Decided Dec 7 (all 20 as recommended), with later changes marked:
 
 1. It owns only the briefing order, the morning and evening chart cards and the morning

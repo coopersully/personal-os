@@ -64,6 +64,7 @@ export const Text = ({ children, accessibilityRole }: Props) =>
   accessibilityRole === "header" ? <h2>{children}</h2> : <span>{children}</span>;
 export const ScrollView = View;
 export const KeyboardAvoidingView = View;
+export const StatusBar = () => null;
 export const ActivityIndicator = () => <span role="progressbar" />;
 export const Image = ({ accessibilityLabel }: Props) => (
   <span role="img" aria-label={accessibilityLabel ?? "Image"} />

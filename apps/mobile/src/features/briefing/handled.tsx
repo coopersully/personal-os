@@ -1,0 +1,182 @@
+import {
+  type CalendarAgentEvent,
+  isLocalToday,
+  type MailRecap,
+  mailRecapLine,
+  type TasksAgentItem,
+  type TodayGlance,
+} from "@personal-os/domain";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import { actionToast } from "../../components/action-toast";
+import { useTheme } from "../../theme";
+import { useAuth } from "../auth/context";
+import { RecapSheet } from "../mail/recap-sheet";
+import { openGlancePath } from "./live-data";
+import { TodayRow, TodaySection } from "./today-list";
+
+/** Closed tasks and added events shown before the rest is left to their workspaces. */
+const ROWS_PER_SOURCE = 3;
+
+const handledMail = (counts: MailRecap["counts"]) =>
+  counts.filed + counts.archived + counts.snoozed + counts.drafted;
+
+/** What the agents did today and the person has not already taken back, newest first. */
+export function handledRows(
+  events: readonly CalendarAgentEvent[],
+  items: readonly TasksAgentItem[],
+  now: Date,
+  timeZone: string,
+) {
+  const newest = <T extends { createdAt: string }>(rows: T[]) =>
+    rows
+      .filter((row) => isLocalToday(row.createdAt, now, timeZone))
+      .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))
+      .slice(0, ROWS_PER_SOURCE);
+  return {
+    closed: newest(items.filter((item) => item.status === "closed")),
+    added: newest(events.filter((event) => event.status === "added")),
+  };
+}
+
+/**
+ * What was handled today, as real rows: Mail's work opens its recap, and each task an agent closed
+ * or event it added has its own Undo. With nothing to list there is no section at all.
+ */
+export function HandledForYou({ glance }: { glance: TodayGlance }) {
+  const t = useTheme();
+  const { session, state } = useAuth();
+  const api = session.api();
+  const owner = state.user?.id;
+  const client = useQueryClient();
+  const [recapOpen, setRecapOpen] = useState(false);
+  const read = { staleTime: 60_000, meta: { scopedReadFeedback: true } };
+  const recap = useQuery({
+    ...read,
+    queryKey: ["mail", owner, "recap"],
+    queryFn: () => api.getMailRecap(),
+    enabled: !!owner && glance.handledCount > 0,
+  });
+  const events = useQuery({
+    ...read,
+    queryKey: ["calendar", owner, "agent-events"],
+    queryFn: () => api.listCalendarAgentEvents(),
+    enabled: !!owner && glance.agentConnected,
+  });
+  const items = useQuery({
+    ...read,
+    queryKey: ["tasks-agent", owner, "items"],
+    queryFn: () => api.listTasksAgentItems(),
+    enabled: !!owner && glance.agentConnected,
+  });
+  // One Undo per row at a time.
+  const undoing = useRef(new Set<string>());
+  const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
+  async function undo(id: string, done: string, revert: () => Promise<unknown>) {
+    if (undoing.current.has(id)) return;
+    undoing.current.add(id);
+    setPending(new Set(undoing.current));
+    const toast = actionToast("Undoing…").loading();
+    try {
+      await revert();
+      actionToast(done).success({ id: toast });
+    } catch {
+      actionToast("Couldn’t undo").error({
+        id: toast,
+        description: "It may have changed. Refresh and try again.",
+      });
+    } finally {
+      undoing.current.delete(id);
+      setPending(new Set(undoing.current));
+      void Promise.all(
+        [["tasks-agent", owner], ["calendar", owner], ["today", owner], ["tasks"]].map((queryKey) =>
+          client.invalidateQueries({ queryKey }),
+        ),
+      );
+    }
+  }
+  const counts = recap.data?.counts;
+  const mail = counts ? handledMail(counts) : 0;
+  const { closed, added } = handledRows(
+    events.data?.events ?? [],
+    items.data?.items ?? [],
+    new Date(),
+    glance.timeZone,
+  );
+  if (!mail && !closed.length && !added.length) return null;
+  return (
+    <>
+      <TodaySection title="Handled for you">
+        {closed.map((item) => (
+          <TodayRow
+            key={item.id}
+            icon="tasks"
+            color={t.tasks}
+            title={`Closed “${item.title}”`}
+            context={item.evidence?.summary ?? item.reason}
+            onPress={
+              item.taskId
+                ? () => openGlancePath(`/tasks?task=${encodeURIComponent(item.taskId ?? "")}`)
+                : undefined
+            }
+            action={{
+              label: "Undo",
+              name: `Undo closing ${item.title}`,
+              disabled: pending.has(item.id),
+              onPress: () =>
+                void undo(item.id, `Reopened ${item.title}`, () => api.undoTasksAgentItem(item.id)),
+            }}
+          />
+        ))}
+        {added.map((event) => (
+          <TodayRow
+            key={event.id}
+            icon="calendar"
+            color={t.calendar}
+            title={`Added “${event.title}”`}
+            context={new Intl.DateTimeFormat("en-US", {
+              weekday: "short",
+              month: "short",
+              day: "numeric",
+              hour: "numeric",
+              minute: "2-digit",
+              timeZone: glance.timeZone,
+            }).format(new Date(event.startsAt))}
+            onPress={
+              event.eventId
+                ? () => openGlancePath(`/calendar?event=${encodeURIComponent(event.eventId ?? "")}`)
+                : undefined
+            }
+            action={{
+              label: "Undo",
+              name: `Undo adding ${event.title}`,
+              disabled: pending.has(event.id),
+              onPress: () =>
+                void undo(event.id, `Removed ${event.title}`, () =>
+                  api.undoCalendarAgentEvent(event.id),
+                ),
+            }}
+          />
+        ))}
+        {counts && mail > 0 && (
+          <TodayRow
+            icon="mail"
+            color={t.mail}
+            title={mail === 1 ? "1 email handled" : `${mail} emails handled`}
+            context={mailRecapLine(counts)}
+            onPress={() => setRecapOpen(true)}
+          />
+        )}
+      </TodaySection>
+      {recapOpen && (
+        <RecapSheet
+          close={() => setRecapOpen(false)}
+          open={(threadId) => {
+            setRecapOpen(false);
+            openGlancePath(`/mail?thread=${encodeURIComponent(threadId)}`);
+          }}
+        />
+      )}
+    </>
+  );
+}

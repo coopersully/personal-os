@@ -40,6 +40,10 @@ export const ritualStepSchema = z
     source: ritualStepSourceSchema.optional(),
     /** Confirmed answers to this Ask step are also logged once to this owner tracker. */
     trackerId: z.uuid().optional(),
+    /** A checkbox step that runs a countdown. Clients without one show the checkbox. */
+    timerMinutes: z.number().int().min(1).max(180).optional(),
+    /** A short-text step answered by picking one of today's tasks. Others show the text field. */
+    suggest: z.enum(["today.tasks"]).optional(),
   })
   .refine(
     (step) =>
@@ -363,6 +367,18 @@ export function ritualAnswerIsValid(step: RitualStep, value: string | boolean): 
 }
 export function ritualStepType(step: Pick<RitualStep, "type">): RitualStepType {
   return step.type ?? "ask";
+}
+/** The countdown an Ask checkbox runs, or null. Other answer kinds ignore a leftover setting. */
+export function ritualStepTimer(step: RitualStep): number | null {
+  return ritualStepType(step) === "ask" && step.kind === "checkbox"
+    ? (step.timerMinutes ?? null)
+    : null;
+}
+/** Whether an Ask step offers today's tasks as its answers. */
+export function ritualStepPicksTask(step: RitualStep): boolean {
+  return (
+    ritualStepType(step) === "ask" && step.kind === "short_text" && step.suggest === "today.tasks"
+  );
 }
 /** A Show step is always answered; Ask and Decide steps need a submitted, valid answer. */
 export function ritualStepAnswered(

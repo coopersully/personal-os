@@ -22,6 +22,7 @@ import {
   dayClock,
   financeAccountDropped,
   financeAccountFeedsSpending,
+  isTodayEvening,
   localDayRange,
   scheduleActBy,
   TODAY_GLANCE_CHECKLIST_LIMIT,
@@ -172,6 +173,10 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     const current = now();
     const generatedAt = current.toISOString();
     const today = localDayRange(current, timeZone);
+    // Once the day winds down, Today also says how tomorrow starts.
+    const tomorrow = isTodayEvening(current, timeZone)
+      ? localDayRange(new Date(today.to), timeZone)
+      : null;
     const { userId, scopes } = principal;
     // A workspace the grant can only partly read is `no_access` and contributes no rows: a
     // partial view could neither speak for the workspace nor be counted without it.
@@ -206,7 +211,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
         ? read("tasks", () => readTasks(userId, today.to, signal))
         : skip<TodayGlanceCommitment[]>(),
       readable("calendar")
-        ? read("calendar", () => readCalendar(userId, today))
+        ? read("calendar", () => readCalendar(userId, today, tomorrow))
         : skip<Awaited<ReturnType<typeof readCalendar>>>(),
       readable("mail")
         ? read("mail", () => readMail(userId, signal))
@@ -224,6 +229,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     // Rows found beyond the ones returned, so the verdict counts everything (Mail is capped).
     let uncountedItems = 0;
     let nextEvent: TodayGlanceNextEvent | null = null;
+    let tomorrowEvent: TodayGlanceNextEvent | null = null;
     let money: TodayGlanceMoney | null = null;
     let handledCount = 0;
 
@@ -240,6 +246,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     else {
       sources.push(calendarCoverage(calendar.value.calendars, current, generatedAt));
       nextEvent = nextTimedEvent(calendar.value.events, current, today);
+      if (tomorrow) tomorrowEvent = nextTimedEvent(calendar.value.upcoming, current, tomorrow);
     }
 
     if (!mail) sources.push(noAccess("mail"));
@@ -360,6 +367,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
         : {}),
       needsYou,
       nextEvent,
+      ...(tomorrowEvent ? { tomorrowEvent } : {}),
       sources,
       timeZone,
       verdict: todayGlanceVerdict(
@@ -379,12 +387,17 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     return [...tasks, ...reminders];
   }
 
-  async function readCalendar(userId: string, today: TodayGlanceRange) {
-    const [calendars, events] = await Promise.all([
+  async function readCalendar(
+    userId: string,
+    today: TodayGlanceRange,
+    tomorrow: TodayGlanceRange | null,
+  ) {
+    const [calendars, events, upcoming] = await Promise.all([
       options.listCalendars(userId),
       options.listEvents(userId, today),
+      tomorrow ? options.listEvents(userId, tomorrow) : [],
     ]);
-    return { calendars, events };
+    return { calendars, events, upcoming };
   }
 
   async function readMail(userId: string, signal?: AbortSignal) {
@@ -651,11 +664,11 @@ function commitmentPath(commitment: TodayGlanceCommitment) {
   return `/tasks?${commitment.kind}=${encodeURIComponent(commitment.id)}`;
 }
 
-/** The next timed, uncancelled event that starts later today. No travel estimate exists yet. */
+/** The next timed, uncancelled event that starts within the range and after now. No travel estimate exists yet. */
 function nextTimedEvent(
   events: readonly CalendarEvent[],
   current: Date,
-  today: TodayGlanceRange,
+  range: TodayGlanceRange,
 ): TodayGlanceNextEvent | null {
   const next = events
     .filter(
@@ -663,7 +676,8 @@ function nextTimedEvent(
         !event.allDay &&
         event.status !== "cancelled" &&
         Date.parse(event.startsAt) > current.getTime() &&
-        Date.parse(event.startsAt) < Date.parse(today.to),
+        Date.parse(event.startsAt) >= Date.parse(range.from) &&
+        Date.parse(event.startsAt) < Date.parse(range.to),
     )
     .sort((left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt))[0];
   if (!next) return null;

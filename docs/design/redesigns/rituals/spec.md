@@ -113,6 +113,24 @@ one-tap extras you can add.
 - Not a reminder. A reminder pings you about one thing. A ritual rests until you're ready.
 - Not a habit tracker. Answers are kept as quiet history, never scored.
 
+## Card and opened ritual on iPhone (Cooper, December 22, 2026)
+
+These replace the older card and step descriptions below for iPhone
+([design](https://claude.ai/artifact/ENGKjo3wfVk6ecb9jyzJxj)).
+
+- **The card** is the last thing in Today's header. It is semi-transparent glass over the sky, never
+  a list: the sun or moon on an arc with a dot per step, “Morning · 1 of 5”, the current step's name,
+  and what comes after it. Tapping anywhere on it opens the ritual.
+- **Up to five steps** open one at a time: the arc, the step's name in large type, and two buttons.
+- **Six steps or more** open as the whole path: every step named on a winding climb, tappable in any
+  order. A step that needs more than a tap takes the screen while it is the current one.
+- **Step kinds:** a check, a timer (`timerMinutes`), one choice, a typed answer, one of today's tasks
+  (`suggest: "today.tasks"`), something to read, and something to decide or reply to.
+- **Buttons:** the way out is on the left (Later, Skip today, Skip the rest, or the timer's Start and
+  Pause) and Done or Next is on the right. Undo reopens the step finished last.
+- **The end** says “Morning done” with what the day needs next, and any waiting choices below it.
+- Closing keeps every answer. Nothing opens by itself, and a missed or skipped ritual stays quiet.
+
 ## How a ritual behaves
 
 - **It is offered, never imposed, and it looks special.** A due ritual is not one more row in

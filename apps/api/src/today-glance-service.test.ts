@@ -355,6 +355,31 @@ describe("createTodayGlanceService", () => {
     });
   });
 
+  it("adds how tomorrow starts once the day winds down, and only then", async () => {
+    const listEvents = vi.fn(async (_user: string, range: { from: string; to: string }) =>
+      range.from === today.from
+        ? [event(40, "2026-12-07T18:00:00.000Z")]
+        : [
+            event(41, "2026-12-08T16:00:00.000Z"),
+            event(42, "2026-12-08T14:00:00.000Z"),
+            // Already running at midnight: it belongs to today.
+            event(43, "2026-12-08T04:30:00.000Z"),
+          ],
+    );
+    const daytime = await glance({ listEvents });
+    expect(daytime).not.toHaveProperty("tomorrowEvent");
+    expect(listEvents).toHaveBeenCalledOnce();
+    const evening = await glance({ listEvents, now: () => new Date("2026-12-07T23:30:00.000Z") });
+    expect(evening.nextEvent).toBeNull();
+    expect(evening.tomorrowEvent?.recordId).toBe(uuid(42));
+    expect(listEvents).toHaveBeenLastCalledWith(expect.any(String), {
+      from: "2026-12-08T05:00:00.000Z",
+      to: "2026-12-09T05:00:00.000Z",
+    });
+    const free = await glance({ now: () => new Date("2026-12-07T23:30:00.000Z") });
+    expect(free).not.toHaveProperty("tomorrowEvent");
+  });
+
   it("calls stale provider data stale, failed connectors failed, and never clear", async () => {
     const old = new Date(current.getTime() - TODAY_GLANCE_STALE_AFTER_MS.mail - 1).toISOString();
     const result = await glance({

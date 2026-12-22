@@ -53,10 +53,17 @@ enum NohmiWidgetAPI {
       else { throw Failure.unavailable }
       if let decision, !decision.isPending(in: glance) { throw Failure.unavailable }
     }
+    return (session, try await request("POST", path, body: body, as: session))
+  }
+
+  /// One request as `owner`, by default the person signed in now.
+  static func request(
+    _ method: String, _ path: String, body: [String: Any]? = nil, as owner: TodaySession? = nil
+  ) async throws -> Data {
+    guard let session = owner ?? current else { throw Failure.signedOut }
     switch MailWidgetSession.read(expecting: session.identity) {
     case .signedIn(let credentials):
-      let data = try await send("POST", path, body: body, owner: session, credentials: credentials)
-      return (session, data)
+      return try await send(method, path, body: body, owner: session, credentials: credentials)
     case .signedOut: throw Failure.signedOut
     case .locked: throw Failure.locked
     case .unavailable: throw Failure.unavailable

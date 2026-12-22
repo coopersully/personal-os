@@ -108,12 +108,15 @@ can leave the outcome uncertain, so open the app to confirm or reopen from Histo
 refusal clears the matching cache. WidgetKit controls refresh timing, normally requested after
 30 minutes and at local midnight when it falls inside the timeline.
 
-A due ritual whose Live Activity setting is on shows as a Live Activity ("Morning check-in · ready ·
-3 steps"). The widget target draws it (`RitualLiveActivity.swift`); the local module
-`modules/ritual-activity` starts, updates and ends it. The Today ritual card calls
+A due ritual whose Live Activity setting is on shows as a Live Activity: the current step, what comes
+after it and a check button. The widget target draws it (`RitualLiveActivity.swift`); the local
+module `modules/ritual-activity` starts, updates and ends it. The Today ritual card calls
 `syncRitualLiveActivity(ritual | null)` from `src/features/widgets/ritual-live-activity.ios.ts`
-whenever the due ritual changes, and with null once it is done, skipped or over. Both sides build one attributes type through
-symlinks to `apps/desktop/macos/Sources/PersonalOsNative/RitualActivityModel.swift`.
+whenever the due ritual changes, and with null once it is done, skipped or over. The check button is
+`_shared/RitualTickIntent.swift`, a `LiveActivityIntent` that runs in the app's process and saves
+with the shared widget session. The app, the module and the widget build one attributes type, and
+its wording and save rules, from symlinks to
+`apps/desktop/macos/Sources/PersonalOsNative/RitualActivityModel.swift`, which `swift test` covers.
 
 Signing needs the `app.personal-os.mobile.widgets` App ID. Both App IDs need the
 `group.app.personal-os.mobile` App Group. The Keychain group `$(AppIdentifierPrefix)app.personal-os.mobile`

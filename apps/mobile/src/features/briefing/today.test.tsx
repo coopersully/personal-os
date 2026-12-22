@@ -54,6 +54,7 @@ vi.mock("react-native", async () => {
   return { ...native, AppState: { addEventListener: () => ({ remove: () => {} }) } };
 });
 vi.mock("expo-router", () => ({
+  useLocalSearchParams: () => ({}),
   router: { push: h.push, navigate: h.navigate },
   Stack: { Screen: () => null },
   useFocusEffect: () => {},

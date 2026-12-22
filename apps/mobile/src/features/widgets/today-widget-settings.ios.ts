@@ -37,3 +37,29 @@ export function setShowTitlesOnLockScreen(show: boolean): boolean {
     return false;
   }
 }
+
+// Only JavaScript reads this one: hidden step names never reach the Live Activity at all.
+const hideRitualStepsKey = "ritualHideStepsOnLockScreen";
+
+/** Whether the ritual Live Activity names its steps. On until the person turns it off. */
+export function showRitualStepsOnLockScreen(): boolean {
+  try {
+    return storage()?.get(hideRitualStepsKey) !== "1";
+  } catch {
+    // Unreadable settings may be holding a "hide", so nothing is named.
+    return false;
+  }
+}
+
+/** Returns false when the App Group is not provisioned, so the caller can say it did not save. */
+export function setShowRitualStepsOnLockScreen(show: boolean): boolean {
+  const shared = storage();
+  if (!shared) return false;
+  try {
+    if (show) shared.remove(hideRitualStepsKey);
+    else shared.set(hideRitualStepsKey, "1");
+    return (shared.get(hideRitualStepsKey) !== "1") === show;
+  } catch {
+    return false;
+  }
+}

@@ -5,12 +5,23 @@ import Foundation
 // Starts, updates and ends the due ritual's Live Activity. JavaScript calls `sync` with the due
 // ritual or null (src/features/widgets/ritual-live-activity.ios.ts); at most one runs at a time.
 
+struct RitualActivityStepInput: Record {
+  @Field var id: String = ""
+  @Field var name: String = ""
+  /// `check`, `answer`, `decide` or `show`.
+  @Field var kind: String = "answer"
+}
+
 struct RitualActivityInput: Record {
   @Field var ritualId: String = ""
   @Field var title: String = ""
-  /// `morning` or `evening`, for the icon.
+  /// `morning` or `evening`, for the sky.
   @Field var phase: String = "morning"
-  @Field var stepCount: Int = 0
+  @Field var total: Int = 0
+  @Field var done: Int = 0
+  /// The next unfinished steps, or none when the person hides step names.
+  @Field var next: [RitualActivityStepInput] = []
+  @Field var after: String? = nil
   /// ISO 8601; when the ritual stops being due.
   @Field var endsAt: String? = nil
 }
@@ -32,7 +43,10 @@ public final class RitualActivityModule: Module {
 
   @available(iOS 16.2, *)
   private static func sync(_ input: RitualActivityInput?) async throws -> String? {
-    let running = Activity<RitualActivityAttributes>.activities
+    // "Morning done" stays for its few minutes: an activity that already ended is left alone.
+    let running = Activity<RitualActivityAttributes>.activities.filter {
+      $0.activityState == .active || $0.activityState == .stale
+    }
     guard let input, !input.ritualId.isEmpty,
       !input.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
       RitualActivityText.phases.contains(input.phase)
@@ -49,7 +63,12 @@ public final class RitualActivityModule: Module {
       return f.date(from: raw)
     }
     let state = RitualActivityAttributes.ContentState(
-      stepCount: max(0, input.stepCount), endsAt: endsAt)
+      total: max(0, input.total), done: min(max(0, input.done), max(0, input.total)),
+      next: input.next.map {
+        RitualActivityStep(
+          id: $0.id, name: $0.name, kind: RitualActivityStep.Kind(rawValue: $0.kind) ?? .answer)
+      },
+      after: input.after, endsAt: endsAt)
     let content = ActivityContent(state: state, staleDate: endsAt)
     // Already showing this ritual: update it in place. Any other ritual's activity ends.
     var current: Activity<RitualActivityAttributes>?

@@ -16,9 +16,11 @@ The rules are in [Today](../design/pages/today.md#iphone-page-approved-december-
 
 ## Live Activity
 
-- [ ] Shows the current step and what is left, with names hidden by a setting.
-- [ ] A check button finishes the current step without opening the app.
-- [ ] One design for morning, evening and any ritual that turns it on, and in the Dynamic Island.
+- [x] Shows the current step and what is left, with names hidden by a setting.
+- [x] A check button finishes the current step without opening the app. A step that did not save
+      comes back and says so.
+- [x] One design for morning, evening and any ritual that turns it on, and in the Dynamic Island.
+- [x] Tapping it opens the ritual itself, not only Today.
 - [ ] Checked on the Lock Screen in the simulator. It needs a new iPhone build.
 
 ## Acceptance

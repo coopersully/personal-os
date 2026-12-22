@@ -2,8 +2,11 @@ import { useState } from "react";
 import { actionToast } from "../../components/action-toast";
 import { SectionNote } from "../../components/forms/section-content";
 import { FormBody, Section, ToggleRow } from "../tasks/ui";
+import { redrawRitualLiveActivity } from "../widgets/ritual-live-activity";
 import {
+  setShowRitualStepsOnLockScreen,
   setShowTitlesOnLockScreen,
+  showRitualStepsOnLockScreen,
   showTitlesOnLockScreen,
 } from "../widgets/today-widget-settings";
 
@@ -27,6 +30,7 @@ export const briefingAutomations = [
 /** Widgets and Siri on iPhone: who may see titles on a locked phone, and briefing automations. */
 export function WidgetsSettingsScreen() {
   const [showTitles, setShowTitles] = useState(showTitlesOnLockScreen);
+  const [showSteps, setShowSteps] = useState(showRitualStepsOnLockScreen);
   return (
     <FormBody>
       <Section title="Lock Screen">
@@ -38,6 +42,20 @@ export function WidgetsSettingsScreen() {
             if (setShowTitlesOnLockScreen(value)) setShowTitles(value);
             else
               actionToast("Couldn’t change lock screen titles").error(
+                "Open nohmi again after it finishes setting up widgets.",
+              );
+          }}
+        />
+        <ToggleRow
+          label="Show ritual steps on lock screen"
+          detail="Off: your ritual shows only how many steps are left."
+          value={showSteps}
+          onChange={(value) => {
+            if (setShowRitualStepsOnLockScreen(value)) {
+              setShowSteps(value);
+              void redrawRitualLiveActivity();
+            } else
+              actionToast("Couldn’t change ritual steps").error(
                 "Open nohmi again after it finishes setting up widgets.",
               );
           }}

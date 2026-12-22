@@ -27,6 +27,8 @@ type Action = { label: string; onClick: () => void };
 const h = vi.hoisted(() => ({
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
   open: vi.fn(),
+  params: {} as { ritual?: string },
+  setParams: vi.fn(),
   live: vi.fn(async (_ritual: unknown) => null),
   toast: {
     loading: vi.fn(() => "toast-1"),
@@ -36,6 +38,10 @@ const h = vi.hoisted(() => ({
   },
 }));
 vi.mock("react-native", () => import("../../../test/native"));
+vi.mock("expo-router", () => ({
+  router: { setParams: h.setParams },
+  useLocalSearchParams: () => h.params,
+}));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "00000000-0000-4000-8000-0000000000aa" }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("../rituals/device", () => ({ ritualDeviceId: async () => "device" }));
@@ -194,6 +200,8 @@ const saved = (index: number) =>
   h.api.saveRitualResponse.mock.calls[index] as [string, string, Record<string, unknown>];
 
 beforeEach(() => {
+  h.params = {};
+  h.setParams.mockClear();
   vi.clearAllMocks();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-07T08:00:00Z"));
@@ -844,7 +852,13 @@ it("shows the due ritual as a Live Activity and ends it once the ritual is skipp
       ritualId: "occurrence",
       title: "Morning",
       phase: "morning",
-      stepCount: 2,
+      total: 2,
+      done: 0,
+      next: [
+        { id: "water", name: "Drink water", kind: "check" },
+        { id: "plan", name: "Pick one thing", kind: "check" },
+      ],
+      after: null,
       endsAt: "2026-12-07T23:00:00Z",
     }),
   );
@@ -859,5 +873,48 @@ it("keeps the Live Activity off for a ritual whose setting is off", () => {
   expect(ritualLiveActivity(quiet)).toBeNull();
   expect(ritualLiveActivity(null)).toBeNull();
   const evening = occurrence([checkbox("water", "Drink water")], {}, "evening");
-  expect(ritualLiveActivity(evening)).toMatchObject({ phase: "evening", stepCount: 1 });
+  expect(ritualLiveActivity(evening)).toMatchObject({ phase: "evening", total: 1 });
+});
+
+it("tells the Live Activity what is done, what each step takes and what the day still needs", () => {
+  const steps: RitualStep[] = [
+    checkbox("water", "Drink water"),
+    { id: "sleep", label: "How did you sleep?", kind: "short_text" },
+    { ...checkbox("day", "Your day"), type: "show", source: "today.glance" },
+    { ...checkbox("needs", "What needs you"), type: "decide", source: "today.needs_you" },
+  ];
+  const started = occurrence(steps, { responses: [response("water", true)] });
+  const line = (verdict: object) =>
+    ritualLiveActivity(started, { glance: today({ verdict }) as never })?.after;
+  expect(ritualLiveActivity(started)).toMatchObject({
+    total: 4,
+    done: 1,
+    next: [
+      { id: "sleep", kind: "answer" },
+      { id: "day", kind: "show" },
+      { id: "needs", kind: "decide" },
+    ],
+    after: null,
+  });
+  expect(ritualLiveActivity(started, { later: ["sleep"] })?.next[0]).toMatchObject({ id: "day" });
+  expect(line({ kind: "needs_you", count: 1 })).toBe("1 thing needs you");
+  expect(line({ kind: "needs_you", count: 3 })).toBe("3 things need you");
+  expect(line({ kind: "clear", count: 0 })).toBe("Nothing else needs you");
+  // Something is unchecked, so this is not an all-clear.
+  expect(line({ kind: "stale", count: 0 })).toBeNull();
+});
+
+it("opens the due ritual from the Live Activity's link, once", async () => {
+  h.params = { ritual: "due" };
+  mount();
+  expect(await screen.findByRole("dialog")).toBeVisible();
+  expect(h.setParams).toHaveBeenCalledWith({ ritual: undefined });
+});
+
+it("opens nothing from the link when no ritual is due", async () => {
+  h.params = { ritual: "due" };
+  h.api.getCurrentRitual?.mockResolvedValue(state(null));
+  mount();
+  await waitFor(() => expect(h.setParams).toHaveBeenCalledWith({ ritual: undefined }));
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

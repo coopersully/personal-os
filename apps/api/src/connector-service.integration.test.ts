@@ -1543,6 +1543,26 @@ describe.sequential("connector service", () => {
     stored = await read();
     expect(stored?.lastSyncedAt).toEqual(previousSuccess);
     clock = new Date(clock.getTime() + 5 * 60_000);
+    // Older history still importing must not make a caught-up inbox look stopped.
+    vi.mocked(provider.syncMail).mockResolvedValueOnce({
+      credentials: grant,
+      value: { ...pending, threads: [], continuation: { ...pending.continuation, caughtUp: true } },
+    });
+    await expect(local.syncAccount(userId, account.id)).resolves.toMatchObject({ pending: true });
+    stored = await read();
+    expect(stored?.lastSyncedAt).toEqual(clock);
+    expect(stored?.syncCapabilities?.mail).toMatchObject({
+      lastSyncedAt: clock.toISOString(),
+      health: {
+        state: "syncing",
+        message: "New mail is up to date. Older conversations are still importing.",
+      },
+    });
+    expect(await setup()).toMatchObject({
+      historyCoverage: "partial",
+      lastSyncedAt: clock.toISOString(),
+    });
+    clock = new Date(clock.getTime() + 5 * 60_000);
     vi.mocked(provider.syncMail).mockResolvedValueOnce({
       credentials: grant,
       value: {

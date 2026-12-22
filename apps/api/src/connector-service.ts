@@ -1213,6 +1213,7 @@ export function createConnectorService({
     const blockedCapabilityErrors = new Set<unknown>();
     let changed = 0;
     let pendingMailState: ConnectorCapabilitySync | undefined;
+    let mailCaughtUp = false;
     let googleMailAttemptStarted = false;
     const provider = mailProviderOf(claimedAccount.provider);
     const runCapability = async (capability: "calendar" | "mail", work: () => Promise<void>) => {
@@ -1337,7 +1338,9 @@ export function createConnectorService({
       capabilityStates[capability] = {
         lastAttemptAt: capabilityAttemptedAt.toISOString(),
         lastSyncedAt:
-          failure || partial ? (previous?.lastSyncedAt ?? null) : settledAt.toISOString(),
+          failure || partial
+            ? ((partial ?? previous)?.lastSyncedAt ?? null)
+            : settledAt.toISOString(),
         failureCount,
         errorCode: failure?.code ?? null,
         errorCategory: failure?.category ?? null,
@@ -1539,12 +1542,16 @@ export function createConnectorService({
           }
           throwIfQuiescing();
           if (mail.continuation) {
+            mailCaughtUp = mail.continuation.caughtUp === true;
             const nextSyncAt = new Date(
               Math.max(now().getTime() + 5 * 60_000, Date.parse(mail.continuation.notBefore)),
             );
             pendingMailState = {
               lastAttemptAt: capabilityStates.mail?.lastAttemptAt ?? attemptedAt.toISOString(),
-              lastSyncedAt: capabilityStates.mail?.lastSyncedAt ?? null,
+              // Importing older mail does not make the inbox out of date.
+              lastSyncedAt: mail.continuation.caughtUp
+                ? now().toISOString()
+                : (capabilityStates.mail?.lastSyncedAt ?? null),
               failureCount: 0,
               errorCode: null,
               errorCategory: null,
@@ -1554,7 +1561,9 @@ export function createConnectorService({
                 recovery: null,
                 message: mail.continuation.deferred
                   ? "Mail synchronization is waiting for its next permitted batch."
-                  : "Mail synchronization continues in batches; more conversations remain.",
+                  : mail.continuation.caughtUp
+                    ? "New mail is up to date. Older conversations are still importing."
+                    : "Mail synchronization continues in batches; more conversations remain.",
                 nextSyncAt: nextSyncAt.toISOString(),
               },
             };
@@ -1611,7 +1620,7 @@ export function createConnectorService({
           ...(googleCredentials && !mailCredentialsPersisted
             ? { encryptedCredentials: encryptJson(googleCredentials, encryptionKey) }
             : {}),
-          lastSyncedAt: mailPending ? claimedAccount.lastSyncedAt : completedAt,
+          lastSyncedAt: mailPending && !mailCaughtUp ? claimedAccount.lastSyncedAt : completedAt,
           nextSyncAt,
           syncClaimId: null,
           syncError: null,

@@ -284,8 +284,11 @@ export type MailScanPage<Cursor> = {
 };
 
 export type MailSyncResult = CredentialResult<{
-  /** More work, or a quota cooldown, remains; this pass does not establish freshness. */
-  continuation?: { notBefore: string; deferred?: boolean };
+  /**
+   * More work, or a quota cooldown, remains. The pass establishes freshness only when it is
+   * `caughtUp`: every new message was read and only older history is left to import.
+   */
+  continuation?: { notBefore: string; deferred?: boolean; caughtUp?: true };
   deletedThreadIds: string[];
   mailboxes: RemoteMailbox[];
   nextSyncToken: string | null;

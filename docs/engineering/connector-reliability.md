@@ -142,8 +142,10 @@ unsupported or malformed reports fall back to a controlled full reconciliation. 
 are opaque, bounded, and committed inside the same fenced projection transaction as their changes.
 Gmail's [current quota contract](https://developers.google.com/workspace/gmail/api/reference/quota)
 charges 120 units for each full-thread read against a 6,000-unit per-user-per-project minute.
-Bootstrap lists up to 100 conversations at a time, including spam and trash, and retains the
-next page token. Bootstrap and incremental bursts fetch at most 25 full threads per pass.
+Bootstrap lists up to 100 conversations first, then 25 at a time, including spam and trash, and
+retains the next page token. An older page is one batch, so history is checked for new mail at
+least every second pass, not after 100 older ones. Bootstrap and incremental bursts fetch at most
+25 full threads per pass.
 A bounded, versioned opaque cursor retains the history fence, remaining IDs, recent page hashes
 for cycle detection, confirmed arrivals and a 65-second not-before time. The terminal batch retains that
 cooldown too, so manual or push requests cannot immediately start another expensive batch.
@@ -157,8 +159,10 @@ failure, projection rollback, or process interruption. Failed attempts retain th
 deadline for every caller, including a provider's longer rate-limit deadline. Shutdown renews the
 cooldown from interruption time before releasing the claim, even after a long Mail attempt.
 Each projected batch and continuation then commit together under that same fence. Pending Mail
-health remains `syncing`, retains its previous success timestamp, and schedules
-the next ordinary five-minute pass; it emits progress rather than completion. A cooldown-only pass
+health remains `syncing` and schedules the next ordinary five-minute pass; it emits progress rather
+than completion. It retains its previous success timestamp unless the pass is `caughtUp`: every new
+message was read and only older history is left. A caught-up pass records success, so a long import
+never reports the inbox as stopped; `historyCoverage` stays `partial` until the import ends. A cooldown-only pass
 performs no provider reads and does not reconcile mailbox membership. Partial bootstrap never
 clears previously imported conversations. After draining a listing page, Gmail checks history before starting the next one. A live burst
 keeps the older page token until every queued live ID commits. A message first cached by a

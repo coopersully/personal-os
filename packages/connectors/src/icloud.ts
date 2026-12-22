@@ -785,6 +785,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
       const previousMailboxes = parseMailboxCursor(syncToken);
       const nextMailboxes = new Map<string, MailboxProgress>();
       let pending = false;
+      let caughtUp = true;
       throwIfProviderOperationCancelled(operation);
       const client = await imapClient(credentials);
       let connected = false;
@@ -1027,13 +1028,9 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
             const backfillEnd =
               historical || !progress ? (start > 1 ? start - 1 : null) : progress.backfillEnd;
             const head = refresh ? fingerprint : (progress?.fingerprint ?? null);
-            pending ||= Boolean(
-              refreshHead ||
-                nextEnd ||
-                backfillEnd ||
-                head !== fingerprint ||
-                (!refresh && headChanged),
-            );
+            const newMailWaiting = Boolean(refreshHead || nextEnd || (!refresh && headChanged));
+            caughtUp &&= !newMailWaiting;
+            pending ||= Boolean(newMailWaiting || backfillEnd || head !== fingerprint);
             nextMailboxes.set(mailbox.path, {
               epoch: mailboxRevision,
               fingerprint: head,
@@ -1055,7 +1052,14 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
           deletedThreadIds: [],
           mailboxes,
           nextSyncToken: JSON.stringify({ mailboxes: [...nextMailboxes], version: 2 }),
-          ...(pending ? { continuation: { notBefore: new Date().toISOString() } } : {}),
+          ...(pending
+            ? {
+                continuation: {
+                  notBefore: new Date().toISOString(),
+                  ...(caughtUp ? { caughtUp: true as const } : {}),
+                },
+              }
+            : {}),
           reset: previousMailboxes === null && !pending,
           threads,
         };

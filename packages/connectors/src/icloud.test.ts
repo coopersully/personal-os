@@ -1987,6 +1987,10 @@ describe("iCloud incremental Mail sync", () => {
     base.state.uidNext = 53;
     const fresh = await sync(first.nextSyncToken);
     const last = await sync(fresh.nextSyncToken);
+    // Only the pass that leaves nothing but older history can vouch for new mail.
+    expect(first.continuation?.caughtUp).toBe(true);
+    expect(fresh.continuation?.caughtUp).toBeUndefined();
+    expect(last.continuation?.caughtUp).toBe(true);
     const arrivals = [...fresh.threads, ...last.threads].filter((thread) => !thread.historical);
     expect(arrivals.map((thread) => thread.remoteThreadId).sort()).toEqual(
       Array.from({ length: 26 }, (_, i) => `INBOX:100:${27 + i}`).sort(),
@@ -1997,6 +2001,7 @@ describe("iCloud incremental Mail sync", () => {
     const older = await sync(last.nextSyncToken);
     expect(older.threads).toMatchObject([{ historical: true, remoteThreadId: "INBOX:100:1" }]);
     expect(older.continuation).toBeDefined();
+    expect(older.continuation?.caughtUp).toBeUndefined();
     const caughtUp = await sync(older.nextSyncToken);
     expect(
       caughtUp.threads.some(

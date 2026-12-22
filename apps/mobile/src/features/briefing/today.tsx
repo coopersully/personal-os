@@ -11,7 +11,7 @@ import {
 } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import { Icon, type IconName } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
@@ -23,6 +23,7 @@ import {
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { DecisionStack } from "../decisions/decision-stack";
+import { scheduleAnswers } from "../decisions/schedule-answers";
 import { BriefingBoard } from "./board";
 import { HandledForYou, handledKeys } from "./handled";
 import {
@@ -167,6 +168,7 @@ function Decisions({ glance, data }: { glance: TodayGlance; data: Data }) {
     question: item.title,
     detail: item.context,
     reason: item.reason,
+    ...scheduleAnswers(item.workspace),
     item,
   }));
   // A gesture may finish after a refresh has removed or reopened this choice.
@@ -272,8 +274,19 @@ function ComingUp({
 /** Alerts the person put away, for as long as the app runs. New trouble has a new key. */
 const dismissedAlerts = new Set<string>();
 
-/** One source that fell behind at a time, as an alert with its own repair. */
-function SourceAlert({ glance, data }: { glance: TodayGlance; data: Data }) {
+/**
+ * One source that fell behind at a time, as an alert with its own repair. Today shows one alert at
+ * a time, so `otherwise` waits until every source is fine or put away.
+ */
+function SourceAlert({
+  glance,
+  data,
+  otherwise,
+}: {
+  glance: TodayGlance;
+  data: Data;
+  otherwise: ReactNode;
+}) {
   const [, redraw] = useState(0);
   // Once a source recovers, its next failure is new trouble even if it was never checked before.
   useEffect(() => {
@@ -285,7 +298,7 @@ function SourceAlert({ glance, data }: { glance: TodayGlance; data: Data }) {
   const alert = todaySourceAlerts(glance.sources, glance.timeZone, new Date()).find(
     ({ key }) => !dismissedAlerts.has(`${data.owner}:${key}`),
   );
-  if (!alert) return null;
+  if (!alert) return otherwise;
   return (
     <TodayAlert
       key={alert.key}
@@ -477,19 +490,25 @@ export default function TodayHome() {
           )}
           {glance && (
             <>
-              {setupFlow.step && setupFlow.setup && (
+              {setupFlow.step && setupFlow.setup ? (
                 <TodaySetupPanel
                   glance={glance}
                   setup={setupFlow.setup}
                   step={setupFlow.step}
                   onStep={setupFlow.onStep}
                 />
-              )}
-              <SourceAlert glance={glance} data={data} />
-              {setupFlow.askOrder && (
-                <AgentOrderQuestion
-                  first={glance.needsYou.find((item) => item.kind !== "decision")?.title}
-                  onAnswer={setupFlow.answerOrder}
+              ) : (
+                <SourceAlert
+                  glance={glance}
+                  data={data}
+                  otherwise={
+                    setupFlow.askOrder ? (
+                      <AgentOrderQuestion
+                        first={glance.needsYou.find((item) => item.kind !== "decision")?.title}
+                        onAnswer={setupFlow.answerOrder}
+                      />
+                    ) : null
+                  }
                 />
               )}
               <Decisions glance={glance} data={data} />

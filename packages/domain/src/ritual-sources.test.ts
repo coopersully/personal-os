@@ -168,7 +168,7 @@ describe("ritual sources", () => {
       ["Standup", "Leave by 10:10 AM"],
     ]);
     for (const [kind, title] of [
-      ["stale", "Not checked lately"],
+      ["stale", "Nothing needs you so far"],
       ["not_set_up", "Today isn’t set up yet"],
       ["no_access", "Some workspaces can’t be read"],
     ] as const)

@@ -12,7 +12,13 @@ The rules are in [Today](../design/pages/today.md#iphone-page-approved-december-
 - [x] Empty sections and check-time lines are gone. Handled for you lists real work with Undo.
 - [x] Short rituals open one step at a time, longer ones as a path.
 - [x] Timer, choice, typed, task-pick, read and decide steps each have their own screen.
-- [ ] Checked in the iPhone simulator, light and dark, with large text.
+- [x] Checked in the iPhone simulator, light and dark, with large text (December 22).
+- [x] Fixed from that check: the sun keeps to its dot, one alert at a time, alert buttons stack at
+      large text sizes, waiting evening choices are in view, lists fade above the buttons, the
+      buttons clear the keyboard, long names wrap, and a proposed time is answered with the same
+      words in both places. Needs one more look in the simulator.
+- [ ] Dark appearance under a light sky: the search bar looks muddy and a grey band sits behind the
+      status bar. The bar's glass follows the app's appearance, not the sky.
 
 ## Live Activity
 

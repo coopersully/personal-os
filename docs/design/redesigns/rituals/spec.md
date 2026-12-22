@@ -127,7 +127,8 @@ These replace the older card and step descriptions below for iPhone
 - **Step kinds:** a check, a timer (`timerMinutes`), one choice, a typed answer, one of today's tasks
   (`suggest: "today.tasks"`), something to read, and something to decide or reply to.
 - **Buttons:** the way out is on the left (Later, Skip today, Skip the rest, or the timer's Start and
-  Pause) and Done or Next is on the right. Undo reopens the step finished last.
+  Pause) and Done or Next is on the right. Undo reopens the step finished last. When the left
+  button does something else, Skip today sits at the top.
 - **The end** says “Morning done” with what the day needs next, and any waiting choices below it.
 - Closing keeps every answer. Nothing opens by itself, and a missed or skipped ritual stays quiet.
 

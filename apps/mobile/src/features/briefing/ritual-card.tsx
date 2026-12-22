@@ -370,6 +370,11 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
       answer(target, false);
     setFocus(target.id);
   }
+  /** It opens again where the card says it is, not on a step that was only looked at again. */
+  function close() {
+    setOpen(false);
+    setFocus(null);
+  }
   const last = progress.steps.find((row) => row.step.id === trail.at(-1))?.step;
   // The answer that settles the ritual cannot be taken back, even while something is left to read.
   const values = latestRitualResponses(shown);
@@ -423,7 +428,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
                 {progress.current.label}
               </Text>
               <Text
-                numberOfLines={1}
+                numberOfLines={2}
                 style={{ color: palette.secondary, fontSize: 14, marginTop: 2 }}
               >
                 {then}
@@ -436,7 +441,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
         visible={open}
         animationType="slide"
         presentationStyle="fullScreen"
-        onRequestClose={() => setOpen(false)}
+        onRequestClose={close}
       >
         <RitualScreen
           name={name}
@@ -482,7 +487,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
                 }
               : undefined
           }
-          onClose={() => setOpen(false)}
+          onClose={close}
         />
       </Modal>
     </>

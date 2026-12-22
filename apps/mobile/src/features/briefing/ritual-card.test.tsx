@@ -301,6 +301,10 @@ it("answers a question with one choice", async () => {
   // Undo brings the question back with its answer in place.
   press(sheet, "Undo");
   expect(sheet.getByRole("radio", { name: "Good" })).toHaveAttribute("aria-checked", "true");
+  // Closing drops that second look: it opens again on the step the card names.
+  press(sheet, "Close");
+  const again = await openSheet("Evening");
+  expect(again.getByRole("heading", { name: "Brush teeth" })).toBeVisible();
 });
 
 it("takes only a valid typed answer, and a time the way people write it", async () => {
@@ -337,7 +341,7 @@ it("takes only a valid typed answer, and a time the way people write it", async 
   expect(h.toast.success).toHaveBeenCalledWith("Morning complete", { id: "toast-1" });
 });
 
-it("runs a timer step on its own clock and can put it off", async () => {
+it("runs a timer step on its own clock and keeps Skip in reach", async () => {
   serve(
     occurrence([{ ...checkbox("stretch", "Stretch"), timerMinutes: 5 }, checkbox("eat", "Eat")]),
   );
@@ -349,13 +353,10 @@ it("runs a timer step on its own clock and can put it off", async () => {
   press(sheet, "Pause");
   expect(sheet.getByRole("timer", { name: "4:00 left" })).toBeVisible();
   expect(sheet.getByRole("button", { name: "Resume" })).toBeVisible();
-  press(sheet, "Later");
-  expect(sheet.getByRole("heading", { name: "Eat" })).toBeVisible();
-  press(sheet, "Done");
-  // The put-off step comes back last, and is the only one left.
-  expect(sheet.getByRole("heading", { name: "Stretch" })).toBeVisible();
   // Start holds the left button, so skipping sits at the top.
   expect(sheet.getByRole("button", { name: "Skip today" })).toBeVisible();
+  press(sheet, "Done");
+  expect(sheet.getByRole("heading", { name: "Eat" })).toBeVisible();
   press(sheet, "Done");
   expect(await sheet.findByRole("heading", { name: "Morning done" })).toBeVisible();
 });
@@ -387,7 +388,7 @@ it("offers today's open tasks as the one thing, or the person's own words", asyn
   expect(sheet.getByText("Checking your tasks…")).toBeVisible();
   expect(sheet.getByRole("button", { name: "None today" })).toBeDisabled();
   fireEvent.click(await sheet.findByRole("radio", { name: "Sign the lease, Due today" }));
-  expect(sheet.getByRole("button", { name: "Later" })).toBeVisible();
+  expect(sheet.getByRole("button", { name: "Skip today" })).toBeVisible();
   expect(sheet.getAllByRole("radio")).toHaveLength(2);
   press(sheet, "Choose");
   await waitFor(() =>

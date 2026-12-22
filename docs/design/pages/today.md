@@ -21,7 +21,8 @@ the arrangeable cards for the checklist, schedule and weather.
   10:30”, “2 quick decisions, then the dentist”, “You’re clear until 4:00”, “That’s everything for
   today”. It is never a time something was checked. When a source fell behind and nothing is
   known to need the person, it says “Nothing needs you so far”, which is not an all-clear.
-- **Alerts:** one at a time, for a connected source that fell behind or for the agent's order.
+- **Alerts:** one at a time: setup first, then a connected source that fell behind, then the agent's
+  order.
   Each has a title, one line on what it means, an X at the top right, and at most two buttons with
   the likelier one at the bottom right. A dismissed alert returns only for new trouble.
 - **Sections, in order:** Decide (with “1 of 2”), Needs you, Coming up (the next event, checkable

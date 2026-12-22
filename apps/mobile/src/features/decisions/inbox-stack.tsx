@@ -23,6 +23,7 @@ import {
 } from "./decision-stack";
 import { decideFinanceCard, type FinanceCard, useFinanceCards } from "./finance-cards";
 import { decidePaydayCard, type PaydayCard, paydayCards } from "./payday-cards";
+import { scheduleAnswers } from "./schedule-answers";
 import { type DecisionSource, decisionSourceFailure, sourceSettled } from "./source-feedback";
 
 type ScheduleRow = Extract<WorkspaceDecision, { schedule: unknown }>;
@@ -53,8 +54,7 @@ function scheduleCard(owner: string | undefined, row: ScheduleRow) {
     body: schedule.previousAt ? (
       <CurrentTime value={at(schedule.previousAt, schedule.timezone)} />
     ) : undefined,
-    yesLabel: move ? "Move" : "Schedule",
-    noLabel: "Keep",
+    ...scheduleAnswers(row.workspace),
     row,
   };
 }

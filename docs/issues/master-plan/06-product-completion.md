@@ -196,6 +196,23 @@ downloads when available. Production-derived rehearsals remain SQL-only.
 
 ## F8 · Release and research
 
+**Clients and release · Dec 21 cloud resume** — #656, #663, #666, #682 and #687 merged after
+independent review and full hosted CI on current main. #663 also fixed a composer test that
+checked a Sonner toast before it was visible. #700 fixed a Reminders import race test whose
+unobserved rejection failed coverage with every test passing. With #663's rollback stage and
+#687's real autoUpdate client together, the rollback tab reloads once the restored Vite worker
+activates. The rehearsal now waits for that reload; it passed three times locally on the merged
+tree. Signed Mac, provisioned iPhone, live provider and production checks stay open here.
+
+Follow-ups found in review, none blocking:
+
+- [ ] Retiring worker: if `unregister()` fails after activation, the inactive `/sw.js` stays
+  registered and Expo never registers `/expo-sw.js`. Add a marked retry path that cannot remove
+  the original Vite worker while editors are open.
+- [ ] Mac restart: report a poisoned update session as an internal error, not `stale_update`, and
+  dismiss a restart error toast once a newer check supersedes it.
+- [ ] Release script: check the Vite entry right after `tauri build`, before notarization.
+
 **Clients and release · F8 auth** — On `c193d15b4`, an old session retained Calendar read after a
 Finances-only downgrade. The server integration carried the original `de1952376` access checks,
 `6bcc720ee` user revision, `b1b2266af` atomic login and verification, and `4e4a978ed` F7

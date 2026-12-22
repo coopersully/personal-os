@@ -184,7 +184,7 @@ describe("tracker and observation routes", () => {
     const read = async (view = "active") =>
       (await (await api.get(`/v1/observations?trackerId=${walk}&view=${view}`)).json()) as {
         total: number | null;
-        entries: { id: string; value: number }[];
+        entries: { id: string; value: number; revision: number }[];
       };
     const move = (kind: string, expectedRevision: number) =>
       api.post(`/v1/observations/${kind}`, {
@@ -199,7 +199,10 @@ describe("tracker and observation routes", () => {
     expect(await read()).toMatchObject({ total: 0, entries: [] });
     expect(await read("trash")).toMatchObject({ total: null, entries: [{ value: 15 }] });
     expect((await move("restore", 2)).status).toBe(409);
-    expect((await move("restore", 3)).status).toBe(200);
+    // A fresh Trash read supplies the revision a restore needs.
+    const [inTrash] = (await read("trash")).entries;
+    expect(inTrash?.revision).toBe(3);
+    expect((await move("restore", inTrash?.revision ?? 0)).status).toBe(200);
     expect(await read()).toMatchObject({ total: 15, entries: [{ value: 15 }] });
 
     const exported = (await (await api.get("/v1/observations/export")).json()) as {

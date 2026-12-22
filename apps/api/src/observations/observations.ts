@@ -490,6 +490,8 @@ export function readObservationHistory(
     return [
       {
         ...latest,
+        // Trash and restore advance the record without a new value revision; clients send this.
+        revision: entry.revision,
         source: { ...latest.source },
         id: entry.id,
         trackerId: entry.definition.id,

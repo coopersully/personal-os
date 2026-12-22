@@ -1,6 +1,11 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import * as elsewhere from "./today-widget-settings";
-import { setShowTitlesOnLockScreen, showTitlesOnLockScreen } from "./today-widget-settings.ios";
+import {
+  setShowRitualStepsOnLockScreen,
+  setShowTitlesOnLockScreen,
+  showRitualStepsOnLockScreen,
+  showTitlesOnLockScreen,
+} from "./today-widget-settings.ios";
 
 const h = vi.hoisted(() => ({
   ios: { bundleIdentifier: "app.personal-os.mobile" } as { bundleIdentifier?: string } | undefined,
@@ -68,9 +73,28 @@ it("reports a change that could not be saved and reads off without the App Group
   expect(showTitlesOnLockScreen()).toBe(false);
 });
 
+it("names ritual steps until the person hides them", () => {
+  expect(showRitualStepsOnLockScreen()).toBe(true);
+  expect(setShowRitualStepsOnLockScreen(false)).toBe(true);
+  expect(showRitualStepsOnLockScreen()).toBe(false);
+  h.ignoreRemoval = true;
+  expect(setShowRitualStepsOnLockScreen(true)).toBe(false);
+  h.ignoreRemoval = false;
+  expect(setShowRitualStepsOnLockScreen(true)).toBe(true);
+  expect(showRitualStepsOnLockScreen()).toBe(true);
+  // Unreadable settings may hold a "hide", so nothing is named.
+  h.fail = true;
+  expect(showRitualStepsOnLockScreen()).toBe(false);
+  expect(setShowRitualStepsOnLockScreen(false)).toBe(false);
+  h.ios = undefined;
+  expect(setShowRitualStepsOnLockScreen(false)).toBe(false);
+});
+
 it("keeps nothing on platforms without widgets", () => {
   expect(elsewhere.showTitlesOnLockScreen()).toBe(false);
   expect(elsewhere.setShowTitlesOnLockScreen(true)).toBe(false);
+  expect(elsewhere.showRitualStepsOnLockScreen()).toBe(false);
+  expect(elsewhere.setShowRitualStepsOnLockScreen(true)).toBe(false);
 });
 
 it("does not confirm disabling titles if the shared preference is still enabled", () => {

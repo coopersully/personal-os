@@ -1,11 +1,22 @@
 import { type ComponentRef, type PropsWithChildren, useEffect, useRef } from "react";
-import { AccessibilityInfo, Pressable, Text, View } from "react-native";
+import { AccessibilityInfo, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
 
 export type AlertChoice = { label: string; disabled?: boolean; onPress: () => void };
 
-function AlertButton({ choice, primary }: { choice: AlertChoice; primary: boolean }) {
+/** Past this text size two labels no longer fit side by side, so the likelier one goes below. */
+const STACK_FONT_SCALE = 1.2;
+
+function AlertButton({
+  choice,
+  primary,
+  stacked,
+}: {
+  choice: AlertChoice;
+  primary: boolean;
+  stacked: boolean;
+}) {
   const t = useTheme();
   const disabled = !!choice.disabled;
   return (
@@ -15,17 +26,25 @@ function AlertButton({ choice, primary }: { choice: AlertChoice; primary: boolea
       disabled={disabled}
       onPress={choice.onPress}
       style={({ pressed }) => ({
-        flex: 1,
+        ...(stacked ? {} : { flex: 1 }),
         minHeight: 48,
         borderRadius: 24,
         alignItems: "center",
         justifyContent: "center",
         paddingHorizontal: spacing.md,
+        paddingVertical: spacing.sm,
         backgroundColor: primary ? t.ink : t.canvas,
         opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
       })}
     >
-      <Text style={{ color: primary ? t.canvas : t.ink, fontSize: 16, fontWeight: "600" }}>
+      <Text
+        style={{
+          color: primary ? t.canvas : t.ink,
+          fontSize: 16,
+          fontWeight: "600",
+          textAlign: "center",
+        }}
+      >
         {choice.label}
       </Text>
     </Pressable>
@@ -55,6 +74,7 @@ export function TodayAlert({
   onDismiss?: (() => void) | undefined;
 }>) {
   const t = useTheme();
+  const stacked = useWindowDimensions().fontScale > STACK_FONT_SCALE;
   const heading = useRef<ComponentRef<typeof Text>>(null);
   const shown = useRef(title);
   useEffect(() => {
@@ -84,9 +104,9 @@ export function TodayAlert({
       </View>
       {children}
       {(secondary || primary) && (
-        <View style={{ flexDirection: "row", gap: 10, marginTop: spacing.md }}>
-          {secondary && <AlertButton choice={secondary} primary={false} />}
-          {primary && <AlertButton choice={primary} primary />}
+        <View style={{ flexDirection: stacked ? "column" : "row", gap: 10, marginTop: spacing.md }}>
+          {secondary && <AlertButton choice={secondary} primary={false} stacked={stacked} />}
+          {primary && <AlertButton choice={primary} primary stacked={stacked} />}
         </View>
       )}
       {onDismiss && (

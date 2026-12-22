@@ -37,8 +37,13 @@ const closing = {
  */
 export function KeyboardAvoidingPage({
   style,
+  gap = 0,
   children,
-}: PropsWithChildren<{ style?: StyleProp<ViewStyle> }>) {
+}: PropsWithChildren<{
+  style?: StyleProp<ViewStyle>;
+  /** Space kept between the footer and an open keyboard. */
+  gap?: number;
+}>) {
   const page = useRef<ViewInstance>(null);
   const keyboardTop = useRef<number | null>(null);
   const target = useRef(0);
@@ -51,7 +56,8 @@ export function KeyboardAvoidingPage({
     (event?: KeyboardEvent) => {
       page.current?.measureInWindow((_x, y, _width, height) => {
         const top = keyboardTop.current;
-        const next = top === null ? 0 : Math.max(0, y + height - top);
+        const under = top === null ? 0 : Math.max(0, y + height - top);
+        const next = under && under + gap;
         // The keyboard reports the same position again once shown; leave a running move alone.
         if (next === target.current) return;
         const curve = next > target.current ? opening : closing;
@@ -59,7 +65,7 @@ export function KeyboardAvoidingPage({
         covered.value = event?.duration ? withTiming(next, curve) : next;
       });
     },
-    [covered],
+    [covered, gap],
   );
   useEffect(() => {
     if (!ios) return;

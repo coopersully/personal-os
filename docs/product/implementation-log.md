@@ -1,5 +1,19 @@
 # nohmi — Implementation Log
 
+## 2026-12-22 — Ritual Live Activity shows what is left
+
+- The Live Activity shows the current step, the steps after it and the day's arc, on the same dawn or
+  night sky as the opened ritual. The Dynamic Island shows the count, and the step when held open.
+- A check button ticks a checkbox step through the rituals API without opening nohmi. A locked
+  iPhone asks for Face ID first. The activity moves on at once; a step that did not save comes back
+  and says so. Questions, decisions and reading steps open nohmi instead.
+- After the last step it says the ritual is done and how many things still need the person, then
+  leaves within 15 minutes.
+- Settings, Widgets has "Show ritual steps on lock screen", on by default. Off, step names never
+  leave the app and the activity shows only how many are left.
+- `personal-os://today?ritual=due` now opens the due ritual, not only Today.
+- Needs a new iPhone build. No migration. See the [checklist](../issues/today-ritual-redesign.md).
+
 ## 2026-12-22 — Mail stays current while older history imports
 
 - A Mail account that has read all new mail counts as synced even while older conversations import,

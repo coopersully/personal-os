@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { arcPoints, climbingPath } from "./ritual-geometry";
-import { cardPalette, ritualPalette } from "./ritual-palette";
+import { cardPalette, ritualPalette, skyAt } from "./ritual-palette";
 import { timerClock, timerLeft } from "./ritual-timer";
 
 vi.mock("react-native", () => import("../../../test/native"));
@@ -38,6 +38,19 @@ it("counts down from the clock, not from ticks", () => {
 it("draws the card in Today's own sky with the ritual's sun or moon", () => {
   const card = cardPalette("evening", { ink: "ink", secondary: "quiet", dark: false });
   expect(card).toMatchObject({ ink: "ink", secondary: "quiet", dark: false });
-  expect(card.orb).toBe(ritualPalette("evening").orb);
+  // A pale moon would vanish in a light sky.
+  expect(card.orb).not.toBe(ritualPalette("evening").orb);
+  expect(cardPalette("evening", { ink: "i", secondary: "s", dark: true }).orb).toBe(
+    ritualPalette("evening").orb,
+  );
   expect(cardPalette("morning", { ink: "i", secondary: "s", dark: true }).dark).toBe(true);
+});
+
+it("knows the sky's color at any height, so a fading edge matches it", () => {
+  const sky = { top: "#000000", bottom: "#ff8000" };
+  expect([skyAt(sky, -1), skyAt(sky, 0.5), skyAt(sky, 2)]).toEqual([
+    "#000000",
+    "#804000",
+    "#ff8000",
+  ]);
 });

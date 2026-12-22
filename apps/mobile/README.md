@@ -68,7 +68,9 @@ and `TodayGlanceWidget.swift` there are symlinks to the Mac package's copies, so
 decode each glance the same way. `TodayGlance.swift` matches the Mac briefing decoder and
 iPhone-only wording, links and the cache live in `TodayGlanceWidget.swift`. `TodayChecklist.swift`
 and `TodayChecklistRequest.swift` link to the Mac package for the Tasks checklist's model and
-session tests. `swift test` in `apps/desktop/macos` covers all of them.
+session tests. `swift test` in `apps/desktop/macos` covers all of them, and
+`bash apps/mobile/scripts/typecheck-widgets.sh` type-checks the whole extension on a Mac without a
+build.
 `plugins/with-app-shortcuts.cjs` builds `native/app-shortcuts` into the app, because App Shortcuts
 must be registered by the app, and an app has one provider (`NohmiShortcuts`). Mail and Calendar
 may each use at most their two phrases. Today adds three for seven of the ten available.
@@ -108,12 +110,15 @@ can leave the outcome uncertain, so open the app to confirm or reopen from Histo
 refusal clears the matching cache. WidgetKit controls refresh timing, normally requested after
 30 minutes and at local midnight when it falls inside the timeline.
 
-A due ritual whose Live Activity setting is on shows as a Live Activity ("Morning check-in · ready ·
-3 steps"). The widget target draws it (`RitualLiveActivity.swift`); the local module
-`modules/ritual-activity` starts, updates and ends it. The Today ritual card calls
+A due ritual whose Live Activity setting is on shows as a Live Activity: the current step, what comes
+after it and a check button. The widget target draws it (`RitualLiveActivity.swift`); the local
+module `modules/ritual-activity` starts, updates and ends it. The Today ritual card calls
 `syncRitualLiveActivity(ritual | null)` from `src/features/widgets/ritual-live-activity.ios.ts`
-whenever the due ritual changes, and with null once it is done, skipped or over. Both sides build one attributes type through
-symlinks to `apps/desktop/macos/Sources/PersonalOsNative/RitualActivityModel.swift`.
+whenever the due ritual changes, and with null once it is done, skipped or over. The check button is
+`_shared/RitualTickIntent.swift`, a `LiveActivityIntent` that runs in the app's process and saves
+with the shared widget session. The app, the module and the widget build one attributes type, and
+its wording and save rules, from symlinks to
+`apps/desktop/macos/Sources/PersonalOsNative/RitualActivityModel.swift`, which `swift test` covers.
 
 Signing needs the `app.personal-os.mobile.widgets` App ID. Both App IDs need the
 `group.app.personal-os.mobile` App Group. The Keychain group `$(AppIdentifierPrefix)app.personal-os.mobile`

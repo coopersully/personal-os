@@ -619,6 +619,25 @@ it("asks the agent order question once after an agent is added", async () => {
   expect(h.api.recordTodaySetupStep).toHaveBeenCalledWith("agent_order_asked");
 });
 
+it("holds the order question back while a source alert shows", async () => {
+  saved = setup({ status: "completed" });
+  h.data = {
+    ...h.data,
+    owner: "one-alert",
+    glance: glance({
+      agentConnected: true,
+      needsYou: [item(1), item(2)],
+      sources: [{ workspace: "mail", coverage: "stale", checkedAt: "2026-12-07T06:10:00Z" }],
+      verdict: { kind: "needs_you", count: 2, lastCheckedAt: null, uncheckedWorkspace: null },
+    }),
+  };
+  mount();
+  const mail = await screen.findByRole("button", { name: /^Dismiss: Mail stopped updating/ });
+  expect(screen.queryByRole("heading", { name: "Is this the right order?" })).toBeNull();
+  fireEvent.click(mail);
+  expect(await screen.findByRole("heading", { name: "Is this the right order?" })).toBeVisible();
+});
+
 it("does not ask the order question again after it was answered, even if saving failed", async () => {
   saved = setup({ status: "completed" });
   h.api.recordTodaySetupStep = vi.fn(async () => {

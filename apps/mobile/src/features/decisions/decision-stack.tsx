@@ -67,6 +67,7 @@ export function DecisionStack<T extends StackDecision>({
   decisions,
   decide,
   current,
+  captionColor,
 }: {
   decisions: readonly T[];
   /**
@@ -75,6 +76,8 @@ export function DecisionStack<T extends StackDecision>({
    * stack.
    */
   current?: () => boolean;
+  /** The quiet text color of what the stack rests on, when that is not the page. */
+  captionColor?: string | undefined;
   decide: (decision: T, side: DecisionSide) => Promise<DecisionResult>;
 }) {
   const t = useTheme();
@@ -349,7 +352,7 @@ export function DecisionStack<T extends StackDecision>({
         </Animated.View>
       </View>
       {behind > 0 && (
-        <Text style={{ color: t.secondary, fontSize: 13, textAlign: "center" }}>
+        <Text style={{ color: captionColor ?? t.secondary, fontSize: 13, textAlign: "center" }}>
           {behind} more waiting
         </Text>
       )}

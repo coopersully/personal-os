@@ -15,11 +15,19 @@ const h = vi.hoisted(() => ({
   saves: true,
   set: vi.fn(),
   error: vi.fn(),
+  setSteps: vi.fn(),
+  redraw: vi.fn(async () => true),
 }));
+vi.mock("../widgets/ritual-live-activity", () => ({ redrawRitualLiveActivity: h.redraw }));
 vi.mock("../widgets/today-widget-settings", () => ({
   showTitlesOnLockScreen: () => h.shown,
   setShowTitlesOnLockScreen: (value: boolean) => {
     h.set(value);
+    return h.saves;
+  },
+  showRitualStepsOnLockScreen: () => true,
+  setShowRitualStepsOnLockScreen: (value: boolean) => {
+    h.setSteps(value);
     return h.saves;
   },
 }));
@@ -66,6 +74,8 @@ beforeEach(() => {
   h.saves = true;
   h.set.mockClear();
   h.error.mockClear();
+  h.setSteps.mockClear();
+  h.redraw.mockClear();
 });
 afterEach(cleanup);
 
@@ -95,6 +105,37 @@ it("reports a change that did not save with one Sonner error and no inline copy"
     description: "Open nohmi again after it finishes setting up widgets.",
   });
   expect(screen.queryByText(/Couldn’t change/)).toBeNull();
+});
+
+it("names ritual steps by default, and hiding them redraws the Live Activity", () => {
+  render(<WidgetsSettingsScreen />);
+  const toggle = screen.getByRole("switch", { name: "Show ritual steps on lock screen" });
+  expect(toggle).toBeChecked();
+  h.saves = false;
+  fireEvent.click(toggle);
+  expect(toggle).toBeChecked();
+  expect(h.redraw).not.toHaveBeenCalled();
+  expect(h.error).toHaveBeenCalledWith("Couldn’t change ritual steps", {
+    description: "Open nohmi again after it finishes setting up widgets.",
+  });
+  expect(screen.queryByText(/Couldn’t change/)).toBeNull();
+  h.saves = true;
+  fireEvent.click(toggle);
+  expect(h.setSteps).toHaveBeenLastCalledWith(false);
+  expect(toggle).not.toBeChecked();
+  expect(h.redraw).toHaveBeenCalledOnce();
+});
+
+it("says when hidden steps may still be on the Lock Screen", async () => {
+  h.redraw.mockResolvedValueOnce(false);
+  render(<WidgetsSettingsScreen />);
+  fireEvent.click(screen.getByRole("switch", { name: "Show ritual steps on lock screen" }));
+  await vi.waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Steps may still show on your lock screen", {
+      description: "Swipe the ritual away there to hide them now.",
+    }),
+  );
+  expect(screen.queryByText(/may still show/)).toBeNull();
 });
 
 it("explains both briefing automations with the nohmi shortcut instead of faking them", () => {

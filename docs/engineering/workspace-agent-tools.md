@@ -9835,6 +9835,29 @@ Read the shared Today glance: the verdict, up to five rows that need the person,
 }
 ```
 
+## get_week_plan
+
+Read the plan for the week ahead, or this week until Thursday: the yes/no cards already asked with their answers, the times nohmi would suggest next, and every task left out with the reason. due is true when the registered coordinator should prepare it. pickedBy says whether the Tasks agent or nohmi’s fixed order chose the tasks. For needs_estimate, ask the person how long the task takes and save it with update_task; never guess.
+
+- Domain: today; stage: inspect; policy: read_only.
+- Grants (all): today:read, tasks:read, calendar:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/activity.ts); typed API methods: `getWeekPlan`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "weekOf": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## get_weekly_check_in
 
 Review the previous complete Sunday through Saturday in the planning timezone, or read a saved week. Unavailable domains return null.
@@ -13640,6 +13663,68 @@ Persist an exact-source refresh request using the existing provider scheduler. R
     "sourceRefs",
     "period",
     "idempotencyKey"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
+## prepare_week_plan
+
+Turn the current suggestions into yes/no cards on Today. Nothing is scheduled until the person says yes. Read get_week_plan first and pass its revision. picks optionally narrows and reorders the suggested tasks, most important first, each with a short plain reason; times are worked out again in that order. The registered coordinator must pass its scheduleId and can prepare a week only once, when it is due. Anyone else leaves scheduleId out and prepares only when the person asks.
+
+- Domain: today; stage: commit; policy: approved_rule.
+- Grants (all): today:read, tasks:read, calendar:read, today:publish.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/activity.ts); typed API methods: `prepareWeekPlan`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "weekOf": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+    },
+    "expectedRevision": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "scheduleId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "picks": {
+      "minItems": 1,
+      "maxItems": 7,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "taskId"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "weekOf",
+    "expectedRevision"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false
@@ -21847,6 +21932,31 @@ Set the conversation disposition using the current version and cited evidence. R
 }
 ```
 
+## set_week_plan_automatic
+
+Choose whether the coordinator prepares the plan on Sundays, when the person asks. Planning by hand always works. Not available to the coordinator’s hourly run.
+
+- Domain: today; stage: commit; policy: approved_rule.
+- Grants (all): today:read, tasks:read, calendar:read, today:publish.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/activity.ts); typed API methods: `setWeekPlanAutomatic`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "automatic": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "automatic"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## setup_finances
 
 Use this when the user asks to set up their finances, create or finish a financial profile, or make their first budget. Read get_finance_playbook first, then inspect existing state, return one question at a time, persist each answer, preserve unknowns or record an explicit skip, and show the first plan with its missing evidence. Budget activation binds the current profile and proposal. Agents can activate with finances:write, finances:execute and enabled review bypass using agent_self_approval; otherwise the owner approves in nohmi. Do not ask the user to name a tool.
@@ -22038,6 +22148,43 @@ Use this when the user asks to set up their finances, create or finish a financi
       ]
     }
   ]
+}
+```
+
+## skip_week_plan
+
+Skip one week when the person asks: its unanswered cards are hidden and nothing is prepared. skipped false resumes it and brings back the cards that still fit. Not available to the coordinator’s hourly run.
+
+- Domain: today; stage: commit; policy: approved_rule.
+- Grants (all): today:read, tasks:read, calendar:read, today:publish.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/activity.ts); typed API methods: `skipWeekPlan`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "weekOf": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+    },
+    "expectedRevision": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "skipped": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "weekOf",
+    "expectedRevision",
+    "skipped"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 

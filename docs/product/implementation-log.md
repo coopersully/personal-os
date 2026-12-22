@@ -12,6 +12,17 @@
 - Months without a balance from before they began need a checked statement. See the
   [checklist](../issues/finance-monthly-close.md). Not yet released.
 
+## 2026-12-22 — The Sunday plan
+
+- "Plan your week" in Tasks suggests a free time for up to seven tasks as yes/no cards, using at
+  most half of the week's free time. It works with no agent; with the coordinator connected the
+  same cards are prepared once on Sunday and appear on Today.
+- The plan uses the Tasks agent's picks for the week, or due dates, priority and age. It never
+  guesses how long a task takes: it asks. Yes schedules the task with Undo and is refused when the
+  time has filled up. A week can be skipped and Sunday preparation turned off.
+- It sends no notification. Migration `0250_week_plans`. See the
+  [checklist](../issues/pr-week-plan.md). Not yet released or tried on a device.
+
 ## 2026-12-17 — Finance balances must reconcile before Safe to spend shows an amount
 
 - Every bank sync records each account's reported balance in the same transaction that projects

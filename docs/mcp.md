@@ -17,6 +17,15 @@ versioned `nohmi-setup` skill for optional setup guidance. Tool results include 
 metadata. The Mac production target is `https://nohmi-mcp.coopersully.me/mcp`. Reconnect
 clients after an origin change so discovery and audience-bound authorization use the new deployment.
 
+## Week plan
+
+`get_week_plan` reads the plan for this week or the next: its yes/no cards with answers, the next
+suggested times, and each task left out with the reason. It needs `today:read`, `tasks:read` and
+`calendar:read`. `prepare_week_plan`, `skip_week_plan` and `set_week_plan_automatic` also need
+`today:publish`. Preparing only asks; the person's yes schedules the task. The registered
+coordinator must pass its `scheduleId`, can prepare a week once while it is due, and cannot skip a
+week or change the setting.
+
 ## Weekly review API sources
 
 `POST /v1/today/weekly-review` saves the latest completed Sunday–Saturday period in the
@@ -63,6 +72,12 @@ no MCP write tools until agent grants exist.
   older request after a correction keeps the correction.
 - Erasure removes the payload and keeps only the source identity, so replaying the entry cannot
   recreate it. Archived trackers reject new entries but stay readable and erasable.
+- Undo moves an entry to Trash (`POST /v1/observations/trash`) and `restore` brings it back, both
+  at the revision the client last saw; a repeat from another device is a no-op. Trashed entries
+  leave history and totals, a correction to one stays in Trash, and `view=trash` lists them with a
+  `null` total. Undoing a correction re-logs the earlier value with `expectedRevision`.
+- `GET /v1/observations/export` returns every readable tracker and unerased entry with its full
+  revision history and Trash state. Agent sessions get the same export without sensitive trackers.
 
 ## Transports
 

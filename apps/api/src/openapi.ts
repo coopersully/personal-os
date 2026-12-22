@@ -1587,6 +1587,49 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           },
         },
       },
+      "/v1/today/week-plan": {
+        get: {
+          security,
+          summary: "Read this week’s plan, its yes/no cards and what was left out",
+          description:
+            "Needs today:read, tasks:read and calendar:read. weekOf is the Monday of this week or next week and defaults to the one being planned.",
+          parameters: [queryParameter("weekOf", { type: "string", format: "date" })],
+          responses: {
+            200: { description: "The week’s plan" },
+            400: { description: "Not this week or next week" },
+          },
+        },
+      },
+      "/v1/today/week-plan/prepare": {
+        post: {
+          security,
+          summary: "Ask the plan’s suggested times as yes/no cards",
+          description:
+            "At most seven cards a week and half of its free time. The registered coordinator passes its scheduleId and may prepare a week once, when it is due.",
+          responses: {
+            200: { description: "The prepared plan" },
+            403: { description: "Not the registered coordinator" },
+            409: { description: "The plan, a task or a calendar changed, or the week is skipped" },
+          },
+        },
+      },
+      "/v1/today/week-plan/skip": {
+        post: {
+          security,
+          summary: "Skip a week’s plan or resume it",
+          responses: {
+            200: { description: "The week’s plan" },
+            409: { description: "The plan changed" },
+          },
+        },
+      },
+      "/v1/today/week-plan/automatic": {
+        patch: {
+          security,
+          summary: "Choose whether the coordinator prepares the plan on Sundays",
+          responses: { 200: { description: "The week’s plan" } },
+        },
+      },
       "/v1/today/weekly-review": {
         get: {
           security,
@@ -3248,10 +3291,11 @@ export function createOpenApiDocument(apiBaseUrl: string) {
               schema: { type: "array", items: { type: "string", format: "uuid" }, maxItems: 20 },
             },
             queryParameter("search", { type: "string", maxLength: 200 }),
+            queryParameter("view", { type: "string", enum: ["active", "trash"] }),
           ],
           "x-required-scopes": ["tracking:read"],
           description:
-            "Latest permitted entry per observation. Filtering precedes search and totals; an unreadable or sensitive tracker returns restricted coverage and a null total, never zero.",
+            "view=trash lists trashed entries with a null total; trashed entries never count. Latest permitted entry per observation. Filtering precedes search and totals; an unreadable or sensitive tracker returns restricted coverage and a null total, never zero.",
           responses: { 200: { description: "Observation history with coverage" } },
         },
         post: {
@@ -3280,6 +3324,43 @@ export function createOpenApiDocument(apiBaseUrl: string) {
             404: { description: "Observation unavailable" },
             409: { description: "Revision conflict" },
           },
+        },
+      },
+      "/v1/observations/trash": {
+        post: {
+          security,
+          requestBody: jsonRequest("EraseObservationInput"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description:
+            "Human-only Undo. Moves an observation to Trash so it leaves history and totals; a retry is a no-op.",
+          responses: {
+            200: { description: "Trashed observation" },
+            404: { description: "Observation unavailable" },
+            409: { description: "Revision conflict" },
+          },
+        },
+      },
+      "/v1/observations/restore": {
+        post: {
+          security,
+          requestBody: jsonRequest("EraseObservationInput"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description: "Human-only. Returns a trashed observation with its latest value.",
+          responses: {
+            200: { description: "Restored observation" },
+            404: { description: "Observation unavailable" },
+            409: { description: "Revision conflict" },
+          },
+        },
+      },
+      "/v1/observations/export": {
+        get: {
+          security,
+          parameters: [],
+          "x-required-scopes": ["tracking:read"],
+          description:
+            "Every readable, unerased observation with full revision history and Trash state. Agent sessions never receive sensitive trackers.",
+          responses: { 200: { description: "Tracker and observation export" } },
         },
       },
       "/v1/rituals/{id}": {

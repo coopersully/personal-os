@@ -218,6 +218,7 @@ import { registerTextingRecoveryRoutes } from "./routes/texting-recovery.js";
 import { registerTodayDashboard } from "./routes/today-dashboard.js";
 import { registerTodayGlance } from "./routes/today-glance.js";
 import { registerTodaySetup, workspaceSetUpSignal } from "./routes/today-setup.js";
+import { registerWeekPlanRoutes } from "./routes/week-plan.js";
 import { registerWeeklyReview } from "./routes/weekly-review.js";
 import { registerWorkspaceAgentChatRoutes } from "./routes/workspace-agent-chat.js";
 import { registerWorkspaceSearchRoutes } from "./routes/workspace-search.js";
@@ -241,6 +242,7 @@ import { createTodayBriefingBody } from "./today-morning-briefing.js";
 import type { AppDependencies, AppEnv } from "./types.js";
 import { createWaitlist, waitlistConfirmInput, waitlistInput } from "./waitlist.js";
 import { createWeatherService } from "./weather-service.js";
+import { createWeekPlanService } from "./week-plan-service.js";
 import { requireWorkspaceSourceExecution } from "./workspace-execution.js";
 import { createWorkspaceMaintenanceService } from "./workspace-maintenance-service.js";
 import { createXBookmarksService } from "./x-bookmarks-service.js";
@@ -1973,9 +1975,19 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     calendar: { hosts: calendarAgentHosts, scope: "calendar:write" },
     tasks: { hosts: tasksAgentHosts, scope: "tasks:write" },
   });
-  registerTasksAgentRoutes(app, {
+  const tasksAgent = createTasksAgentService({
+    db: dependencies.db,
+    tasks,
     hosts: tasksAgentHosts,
-    agent: createTasksAgentService({ db: dependencies.db, tasks, hosts: tasksAgentHosts, now }),
+    now,
+  });
+  registerTasksAgentRoutes(app, { hosts: tasksAgentHosts, agent: tasksAgent, mutationContext });
+  registerWeekPlanRoutes(app, {
+    plans: createWeekPlanService({
+      db: dependencies.db,
+      now,
+      weekPicks: tasksAgent.weekPicks,
+    }),
     mutationContext,
   });
   registerCalendarAgentRoutes(app, {

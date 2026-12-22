@@ -123,9 +123,14 @@ function wakingSpans(intervals: Interval[], days: Span[]) {
 
 const duration = (spans: Span[]) => spans.reduce((sum, span) => sum + span.to - span.from, 0);
 
+/** People book on the quarter hour, so a gap that opens at 10:10 is offered from 10:15. */
+const quarter = 15 * minute;
+const onQuarter = (at: number) => Math.ceil(at / quarter) * quarter;
+
 /**
- * P4 Calendar preview only. No host, route or write path until C9, the capacity
- * reader and coordinator are connected. P2 must revalidate every revision on yes.
+ * Pure slot finding for one week: Tasks' picks in order against Calendar's free time. It reads
+ * through the caller's snapshot and never writes. The week plan turns the result into cards, and
+ * each yes revalidates its own task and time.
  */
 export async function calendarWeekCandidates(
   request: WeekRequest,
@@ -142,8 +147,12 @@ export async function calendarWeekCandidates(
     return { status: "skipped" } as const;
   const today = localDateAt(now, zone);
   const weekday = new Date(Date.UTC(today.year, today.month - 1, today.day)).getUTCDay();
-  const monday = addLocalDays(today, weekday === 0 ? 1 : 8 - weekday);
-  if (weekOf !== localDateToIso(monday)) return { status: "wrong_week" } as const;
+  // The week ahead, or what is left of this one.
+  const nextMonday = addLocalDays(today, weekday === 0 ? 1 : 8 - weekday);
+  const monday = [addLocalDays(nextMonday, -7), nextMonday].find(
+    (day) => localDateToIso(day) === weekOf,
+  );
+  if (!monday) return { status: "wrong_week" } as const;
 
   const range = localDateRange(monday, addLocalDays(monday, 7), zone);
   const from = new Date(range.from);
@@ -210,13 +219,15 @@ export async function calendarWeekCandidates(
   if (coverage.reasons.length) return { status: "stale" } as const;
   // The incoming weekly cap uses 08:00–20:00 local. Owner policy can only
   // narrow that envelope. P1 windows already exclude any protected time it knows.
+  // Time that has already gone is not free time.
+  const earliest = onQuarter(now.getTime());
   const waking = Array.from({ length: 7 }, (_, i) => {
     const day = addLocalDays(monday, i);
     return {
-      from: localDateTimeToUtc(day, 8 * 60, zone).getTime(),
+      from: Math.max(earliest, localDateTimeToUtc(day, 8 * 60, zone).getTime()),
       to: localDateTimeToUtc(day, 20 * 60, zone).getTime(),
     };
-  });
+  }).filter((day) => day.to > day.from);
   const days = ownerWindows === undefined ? waking : wakingSpans(ownerWindows, waking);
   let windows = wakingSpans(availability.windows, days);
   // Only this week's cards consume its quota. Actual busy time from an older
@@ -268,6 +279,10 @@ export async function calendarWeekCandidates(
   const candidates: Candidate[] = [];
   const missing: Missing[] = [];
   const reserved = new Set(reservations.map((item) => item.taskId));
+  // Spread the week: each task goes to the least planned day that still meets its deadline,
+  // rather than filling Monday first.
+  const planned = waking.map((day) => duration(wakingSpans(reservations, [day])));
+  const dayOf = (at: number) => waking.findIndex((day) => at >= day.from && at < day.to);
   for (const { taskId, taskRevision, readinessRevision, estimateMinutes, dueAt } of batch.picks) {
     if (reserved.has(taskId)) continue;
     if (readinessRevision === null) {
@@ -284,15 +299,30 @@ export async function calendarWeekCandidates(
       continue;
     }
     const deadline = dueAt === null ? Infinity : Date.parse(dueAt);
-    const slot = windows.find((w) => w.from + length <= Math.min(w.to, deadline));
-    if (!slot) {
+    let best: { window: Span; start: number; day: number; load: number } | undefined;
+    for (const window of windows) {
+      const start = onQuarter(window.from);
+      if (start + length > Math.min(window.to, deadline)) continue;
+      const day = dayOf(start);
+      const load = planned[day] ?? 0;
+      // Windows are in time order, so an equal load keeps the earlier one.
+      if (!best || load < best.load) best = { window, start, day, load };
+    }
+    if (!best) {
       missing.push({ taskId, reason: "no_window" });
       continue;
     }
-    const from = new Date(slot.from);
-    slot.from += length;
+    const end = best.start + length;
+    best.window.from = end;
+    planned[best.day] = best.load + length;
     budget -= length;
-    candidates.push({ taskId, taskRevision, readinessRevision, from, to: new Date(slot.from) });
+    candidates.push({
+      taskId,
+      taskRevision,
+      readinessRevision,
+      from: new Date(best.start),
+      to: new Date(end),
+    });
   }
   return {
     status: "ready",

@@ -29,6 +29,8 @@ export type ObservationRecord = {
   sources: SourceBinding[];
   history: Revision[];
   erased: boolean;
+  /** Trash hides a record from history and totals until restored; absent on older rows. */
+  trashed?: boolean;
 };
 /** Caller must load and persist this state in one owner-locked transaction. No in-memory singleton. */
 export type ObservationState = { records: ObservationRecord[] };
@@ -50,7 +52,15 @@ type RecordCommand = {
 export type ObservationCommand =
   | RecordCommand
   | { kind: "draft"; ownerId: string }
-  | { kind: "erase"; id: string; requestId: string; expectedRevision: number };
+  | RevisionCommand<"erase">
+  | RevisionCommand<"trash">
+  | RevisionCommand<"restore">;
+type RevisionCommand<Kind extends string> = {
+  kind: Kind;
+  id: string;
+  requestId: string;
+  expectedRevision: number;
+};
 
 /** A chart answer's response ID changes on edits; the owner/occurrence/step binding does not. */
 export function chartObservation(input: {
@@ -216,7 +226,7 @@ export function applyObservation(
   const related = state.records.filter(
     (entry) =>
       entry.ownerId === context.ownerId &&
-      (command.kind === "erase"
+      (command.kind !== "record"
         ? entry.id === command.id
         : entry.sources.some(
             (source) => source.kind === command.source.kind && source.id === command.source.id,
@@ -236,7 +246,7 @@ export function applyObservation(
     };
   }
   const record =
-    command.kind === "erase"
+    command.kind !== "record"
       ? state.records.find((entry) => entry.id === command.id && entry.ownerId === context.ownerId)
       : state.records.find(
           (entry) =>
@@ -297,6 +307,16 @@ export function applyObservation(
       sources: target.sources.map((source) => ({ ...source, fingerprint: "", requestId: "" })),
     };
     return { records: state.records.map((entry) => (entry === target ? erased : entry)) };
+  }
+  if (command.kind === "trash" || command.kind === "restore") {
+    if (!target || target.erased) throw new Error("Observation unavailable");
+    const trashed = command.kind === "trash";
+    // A retried trash or restore that already took effect is a no-op on every device.
+    if (Boolean(target.trashed) === trashed) return state;
+    if (target.revision !== command.expectedRevision)
+      throw new Error("Observation revision conflict");
+    const moved = { ...target, revision: target.revision + 1, trashed };
+    return { records: state.records.map((entry) => (entry === target ? moved : entry)) };
   }
   if (target?.erased) {
     if (!record) throw new Error("Observation unavailable");
@@ -395,6 +415,8 @@ export function applyObservation(
       },
     ],
     erased: false,
+    // A correction to a trashed record stays in Trash; restore shows the latest value.
+    ...(target?.trashed ? { trashed: true } : {}),
   };
   return {
     records: target
@@ -414,8 +436,11 @@ export function readObservationHistory(
     trackerDefinitions: readonly ObservationDefinition[];
     sensitiveTrackerIds: readonly string[];
     search?: string;
+    /** active (default) excludes Trash; trash lists only trashed records; all is for export. */
+    view?: "active" | "trash" | "all";
   },
 ) {
+  const view = context.view ?? "active";
   const allowedDefinitions = context.trackerDefinitions.filter(
     (definition) =>
       context.trackerIds.includes(definition.id) &&
@@ -436,7 +461,9 @@ export function readObservationHistory(
       ),
     },
     context.ownerId,
-  ).filter((entry) => !entry.erased);
+  ).filter(
+    (entry) => !entry.erased && (view === "all" || Boolean(entry.trashed) === (view === "trash")),
+  );
   for (const entry of permitted) {
     const definition = allowedDefinitions.find(
       (definition) => definition.id === entry.definition.id,
@@ -463,10 +490,13 @@ export function readObservationHistory(
     return [
       {
         ...latest,
+        // Trash and restore advance the record without a new value revision; clients send this.
+        revision: entry.revision,
         source: { ...latest.source },
         id: entry.id,
         trackerId: entry.definition.id,
         unit: entry.definition.unit,
+        trashed: Boolean(entry.trashed),
         history: entry.history.map((revision) => ({ ...revision, source: { ...revision.source } })),
       },
     ];
@@ -474,6 +504,7 @@ export function readObservationHistory(
   // Numeric totals are only meaningful for a single tracker/unit, never mixed measures.
   const total =
     restricted ||
+    view !== "active" ||
     context.trackerIds.length !== 1 ||
     allowedDefinitions.some(
       (definition) => definition.kind === "text" || definition.kind === "yes_no",

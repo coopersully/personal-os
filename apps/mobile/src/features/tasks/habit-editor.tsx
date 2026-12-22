@@ -22,6 +22,7 @@ import {
   newHabit,
   parseAmount,
 } from "./habit-logic";
+import { HabitTimer } from "./habit-timer";
 import { Action, Choice, Field, FormBody, Section, State, TitleField, ToggleRow } from "./ui";
 
 const kinds = [
@@ -150,6 +151,7 @@ function HabitForm({ habit }: { habit?: TrackedHabit | undefined }) {
             maxLength={240}
           />
         </Section>
+        {habit && <HabitTimer habit={habit} />}
         {habit && !habit.archived && <WeekSection habit={habit} />}
         <Section title="Target">
           <Choice

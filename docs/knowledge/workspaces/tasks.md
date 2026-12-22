@@ -59,7 +59,7 @@ Rules:
   ([checklist](../../issues/pr-week-plan.md)).
 
 - Habits view (December 22): weekly targets, one-tap logging with Undo, and at most one suggested
-  free time per habit and week. Lists, Projects and Browse now share one page.
+  free time per habit and week. A habit in minutes can be timed; stopping asks before it logs. Lists, Projects and Browse now share one page.
 - Goals view (December 22): goals with an optional measure, linked to projects, habits, tasks,
   motives, a parent goal and Finance goals. Money amounts stay in Finances.
 

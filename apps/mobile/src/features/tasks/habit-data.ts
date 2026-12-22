@@ -8,6 +8,18 @@ export function useHabits() {
   return useQuery({ queryKey: ["tasks", "habits"], queryFn: () => api.listHabits() });
 }
 
+/** Open timers and stopped ones still waiting for an answer. Nothing here is logged yet. */
+export function useHabitTimers(enabled: boolean) {
+  const api = useTaskApi();
+  return useQuery({
+    queryKey: ["tasks", "habit-timers"],
+    enabled,
+    // The elapsed time is only as good as the last read, so a reopened page reads it again.
+    staleTime: 0,
+    queryFn: () => api.listTrackerSessions(),
+  });
+}
+
 /** Logging and its inverse. Both leave one toast, and both can be undone from it. */
 export function useHabitLog() {
   const api = useTaskApi();

@@ -11,8 +11,15 @@ import {
   type StackDecision,
 } from "../decisions/decision-stack";
 import { refreshTaskReads, useTaskAction, useTaskApi, useTaskSearch } from "./data";
-import { useHabitLog, useHabits } from "./habit-data";
-import { habitDetail, habitProgress, habitToday, suggestionCopy } from "./habit-logic";
+import { useHabitLog, useHabits, useHabitTimers } from "./habit-data";
+import {
+  canTime,
+  habitDetail,
+  habitProgress,
+  habitToday,
+  suggestionCopy,
+  timerDetail,
+} from "./habit-logic";
 import { Action, Group, Heading, Section, State } from "./ui";
 
 type Suggested = StackDecision & { suggestion: HabitSuggestion };
@@ -23,6 +30,8 @@ export function HabitsScreen() {
   const api = useTaskApi();
   const client = useQueryClient();
   const query = useHabits();
+  const timed = !!query.data?.habits.some(canTime);
+  const timers = useHabitTimers(timed);
   const { search } = useTaskSearch();
   const term = search.trim().toLocaleLowerCase();
   const matching = (query.data?.habits ?? []).filter((habit) =>
@@ -64,7 +73,11 @@ export function HabitsScreen() {
     };
   }
   return (
-    <Screen chrome tabBar onRefresh={() => query.refetch()}>
+    <Screen
+      chrome
+      tabBar
+      onRefresh={() => Promise.all([query.refetch(), timed && timers.refetch()])}
+    >
       <Heading compact>habits</Heading>
       <Text style={{ color: t.secondary, fontSize: 13, marginBottom: spacing.lg }}>
         This week, starting Monday
@@ -77,7 +90,11 @@ export function HabitsScreen() {
       {active.length > 0 ? (
         <Group>
           {active.map((habit) => (
-            <HabitRow key={habit.id} habit={habit} />
+            <HabitRow
+              key={habit.id}
+              habit={habit}
+              timer={timerDetail(timers.data?.sessions ?? [], habit.trackerId)}
+            />
           ))}
         </Group>
       ) : (
@@ -104,14 +121,14 @@ export function HabitsScreen() {
   );
 }
 
-function HabitRow({ habit }: { habit: TrackedHabit }) {
+function HabitRow({ habit, timer }: { habit: TrackedHabit; timer?: string | undefined }) {
   const t = useTheme();
   const entries = useHabitLog();
   const color = workspaceColor(t, "tasks");
   const today = habitToday(habit);
   const [entry] = today?.entries ?? [];
   const checked = !!entry;
-  const detail = habitDetail(habit);
+  const detail = timer ?? habitDetail(habit);
   const open = () => router.push({ pathname: "/task-habit", params: { id: habit.id } });
   const press = () => {
     if (!today) return;

@@ -27,6 +27,9 @@ test("Expo Finances keeps a single page title and usable controls at phone and d
   page.setDefaultTimeout(30_000);
   await login(page, "demo-full");
   const workspace = page.locator(".expo-workspace-content");
+  // Opened directly, the overview gets past the Finance setup check to its own content.
+  await page.goto("/finances");
+  await expect(workspace.getByText("Spent this month", { exact: true })).toBeVisible();
   await page.goto("/finances/accounts");
   const bar = page.getByRole("navigation", { name: "Top navigation" });
   const detailed = bar.getByRole("link", { name: "Detailed view" });

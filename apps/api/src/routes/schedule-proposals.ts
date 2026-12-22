@@ -9,6 +9,7 @@ import {
   sessions,
   taskProjects,
   users,
+  weekPlans,
   workspaceChatMessages,
 } from "@personal-os/database";
 import {
@@ -30,6 +31,7 @@ import {
   accountEntitlements,
   unrestricted,
 } from "../account-entitlements.js";
+import { readCalendarAvailability } from "../calendar-availability.js";
 import {
   bindCalendarProposal,
   fixedRepairReason,
@@ -200,12 +202,16 @@ async function sourceRevision(tx: Tx, userId: string, w: "tasks" | "calendar", s
 }
 
 // Read the current source generation in the same snapshot as the pending queue.
+// A week the person skipped asks nothing until they resume it.
 const sourceCurrent = (w: "tasks" | "calendar") =>
   w === "tasks"
     ? sql<boolean>`EXISTS (
     SELECT 1 FROM ${reminders} r WHERE r.id=${proposals}.source_id AND r.user_id=${proposals}.user_id
     AND r.kind='task' AND r.deleted_at IS NULL AND r.task_lifecycle='open'
-    AND (r.task_revision - CASE WHEN ${proposals}.status='accepted' THEN 1 ELSE 0 END)::text = ${proposals}.proposal->>'expectedSourceRevision')`
+    AND (r.task_revision - CASE WHEN ${proposals}.status='accepted' THEN 1 ELSE 0 END)::text = ${proposals}.proposal->>'expectedSourceRevision')
+    AND NOT (${proposals}.status='pending' AND EXISTS (SELECT 1 FROM ${weekPlans} w
+      WHERE w.user_id=${proposals}.user_id AND w.skipped_at IS NOT NULL
+      AND w.week_of::text = ${proposals}.proposal->>'weekOf'))`
     : sql<boolean>`EXISTS (SELECT 1 FROM ${calendarEvents} e JOIN ${calendars} c ON c.id=e.calendar_id AND c.user_id=e.user_id
       WHERE e.id=${proposals}.source_id AND e.user_id=${proposals}.user_id
       AND (${proposals}.proposal ? 'repair' OR NOT EXISTS (
@@ -372,6 +378,18 @@ export function registerScheduleProposals(
     return result;
   };
   const prepare = scheduleProposalPreparer({ db, calendar, tasks });
+  /** A week's plan offered this time because it was free. A meeting may have taken it since. */
+  async function guardPlannedTime(tx: Tx, userId: string, proposal: StoredProposal) {
+    if (!proposal.weekOf || !proposal.endsAt) return;
+    const { conflicts } = await readCalendarAvailability(tx, {
+      userId,
+      from: new Date(proposal.scheduledAt),
+      to: new Date(proposal.endsAt),
+      now: now(),
+    });
+    if (conflicts.length)
+      throw new AppError("conflict", "That time is no longer free. Plan the week again.");
+  }
   app.use(root + "/*", async (c, next) => {
     const workspace = workspaces.parse(c.req.path.split("/")[4]);
     if (!c.get("principal").scopes.has(`${workspace}:read`))
@@ -493,6 +511,8 @@ export function registerScheduleProposals(
       if (!locked) throw new AppError("conflict", "This decision was already handled.");
       await requireScheduleAuthority(tx, principal, now);
       // An unrelated appointment can move into the slot while we wait for this lock.
+      if (w === "tasks" && choice === "accept")
+        await guardPlannedTime(tx, principal.userId, stored);
       if (w === "calendar" && choice === "accept")
         await guardRepairDestination(tx, principal.userId, stored, now());
       if (w === "calendar" && choice === "decline") {

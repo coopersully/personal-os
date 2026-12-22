@@ -17,6 +17,15 @@ versioned `nohmi-setup` skill for optional setup guidance. Tool results include 
 metadata. The Mac production target is `https://nohmi-mcp.coopersully.me/mcp`. Reconnect
 clients after an origin change so discovery and audience-bound authorization use the new deployment.
 
+## Week plan
+
+`get_week_plan` reads the plan for this week or the next: its yes/no cards with answers, the next
+suggested times, and each task left out with the reason. It needs `today:read`, `tasks:read` and
+`calendar:read`. `prepare_week_plan`, `skip_week_plan` and `set_week_plan_automatic` also need
+`today:publish`. Preparing only asks; the person's yes schedules the task. The registered
+coordinator must pass its `scheduleId`, can prepare a week once while it is due, and cannot skip a
+week or change the setting.
+
 ## Weekly review API sources
 
 `POST /v1/today/weekly-review` saves the latest completed Sunday–Saturday period in the

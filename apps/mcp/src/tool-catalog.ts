@@ -508,6 +508,26 @@ export const personalOsToolCatalog = {
   save_weekly_check_in: write("today", ["today:read", "today:publish"], {
     policy: "approved_rule",
   }),
+  get_week_plan: read("today", ["today:read", "tasks:read", "calendar:read"]),
+  prepare_week_plan: write(
+    "today",
+    ["today:read", "tasks:read", "calendar:read", "today:publish"],
+    {
+      policy: "approved_rule",
+    },
+  ),
+  skip_week_plan: write("today", ["today:read", "tasks:read", "calendar:read", "today:publish"], {
+    policy: "approved_rule",
+    idempotent: true,
+  }),
+  set_week_plan_automatic: write(
+    "today",
+    ["today:read", "tasks:read", "calendar:read", "today:publish"],
+    {
+      policy: "approved_rule",
+      idempotent: true,
+    },
+  ),
   get_today_dashboard: read("today", ["today:read"]),
   get_today_glance: read("today", ["today:read"]),
   propose_schedule_decision: write("today", ["today:publish"], { policy: "approved_rule" }),

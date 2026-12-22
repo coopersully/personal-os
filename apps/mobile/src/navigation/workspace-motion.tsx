@@ -9,14 +9,14 @@ import {
   useState,
 } from "react";
 import { AccessibilityInfo, Animated, Easing, Platform } from "react-native";
-import { workspacePages } from "./workspace-pages";
+import { selectedPage, workspacePages } from "./workspace-pages";
 
 export const workspaceOrder = ["index", "tasks", "mail", "finances", "calendar"] as const;
 const ownerOf = (path: string) =>
   path.startsWith("/finance-") ? "finances" : path.split("/")[1] || "index";
 const pageIndex = (path: string) =>
   workspacePages[ownerOf(path) as keyof typeof workspacePages]?.findIndex(
-    (page) => page.name === (path.split("/")[2] || "index"),
+    (page) => page.name === selectedPage(path),
   ) ?? 0;
 // Shared-axis motion: accelerate away, then gently decelerate into the destination.
 const arrivalCurve = Easing.bezier(0.2, 0.8, 0.2, 1);

@@ -1185,6 +1185,78 @@ export const observationRecords = pgTable(
   ],
 );
 
+/** One change to a habit's weekly target or planning zone, in effect from a Monday onward. */
+export type HabitScheduleEntry = {
+  effectiveFromWeek: string;
+  sessions: number;
+  timeZone: string;
+  revision: number;
+};
+
+/** A tracker the person wants to repeat, with a prospective weekly target. */
+export const habits = pgTable(
+  "habits",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    trackerId: uuid("tracker_id").notNull(),
+    name: text("name").notNull(),
+    cue: text("cue"),
+    /** Every past target stays here, so an earlier week keeps the target it had. */
+    schedule: jsonb("schedule").$type<HabitScheduleEntry[]>().notNull(),
+    sessionMinutes: integer("session_minutes").notNull().default(30),
+    pausedAt: timestamp("paused_at", { withTimezone: true }),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    revision: integer("revision").notNull().default(1),
+    ...timestamps,
+  },
+  (table) => [
+    unique("habits_user_id_unique").on(table.userId, table.id),
+    uniqueIndex("habits_user_tracker_unique").on(table.userId, table.trackerId),
+    foreignKey({
+      name: "habits_owner_tracker_fk",
+      columns: [table.userId, table.trackerId],
+      foreignColumns: [trackerDefinitions.userId, trackerDefinitions.id],
+    }).onDelete("cascade"),
+    check("habits_name_check", sql`length(btrim(${table.name})) between 1 and 200`),
+    check(
+      "habits_schedule_check",
+      sql`jsonb_typeof(${table.schedule}) = 'array' and jsonb_array_length(${table.schedule}) > 0`,
+    ),
+    check("habits_session_minutes_check", sql`${table.sessionMinutes} between 5 and 480`),
+    check("habits_revision_check", sql`${table.revision} >= 1`),
+  ],
+);
+
+/** The person's one answer to a habit's suggestion; the key allows one per habit and week. */
+export const habitAdjustments = pgTable(
+  "habit_adjustments",
+  {
+    userId: uuid("user_id").notNull(),
+    habitId: uuid("habit_id").notNull(),
+    weekStart: date("week_start").notNull(),
+    status: text("status").$type<"dismissed" | "accepted">().notNull(),
+    /** A digest of the progress it was based on; never the entries themselves. */
+    evidence: text("evidence").notNull(),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    /** The planned Task an accepted suggestion made. Finishing it does not log the habit. */
+    taskId: uuid("task_id"),
+    ...timestamps,
+  },
+  (table) => [
+    primaryKey({ columns: [table.habitId, table.weekStart] }),
+    foreignKey({
+      name: "habit_adjustments_owner_habit_fk",
+      columns: [table.userId, table.habitId],
+      foreignColumns: [habits.userId, habits.id],
+    }).onDelete("cascade"),
+    check("habit_adjustments_status_check", sql`${table.status} in ('dismissed','accepted')`),
+  ],
+);
+
 export const oauthStates = pgTable(
   "oauth_states",
   {

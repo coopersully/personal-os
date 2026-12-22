@@ -5,6 +5,7 @@ import { useCallback, useRef, useState } from "react";
 import { FlatList, Pressable, ScrollView, Text, View } from "react-native";
 import { FilterChip } from "../../components/filter-chip";
 import { Icon, type IconName } from "../../components/icons";
+import { Segments } from "../../components/segments";
 import { SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { useWorkspaceListPadding } from "../../components/workspace-clearance";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
@@ -27,8 +28,11 @@ import { Group, Heading, NavigationRow, SearchField, State, styles } from "./ui"
 export function TasksHub({
   mode,
   browser,
+  switcher = false,
 }: {
   mode: "views" | "lists" | "projects" | "archive";
+  /** The Lists & Projects page switches between its three directories in place. */
+  switcher?: boolean;
   browser?: {
     params: URLSearchParams;
     onStatus: (status: string) => void;
@@ -176,6 +180,23 @@ export function TasksHub({
         ListHeaderComponent={
           <>
             <Heading>{mode === "views" ? "browse" : mode}</Heading>
+            {switcher && (
+              <View style={{ marginBottom: spacing.lg }}>
+                <Segments
+                  value={mode === "projects" ? "Projects" : mode === "views" ? "Browse" : "Lists"}
+                  options={["Lists", "Projects", "Browse"] as const}
+                  onChange={(next) =>
+                    router.navigate(
+                      next === "Lists"
+                        ? "/tasks/lists"
+                        : next === "Projects"
+                          ? "/tasks/projects"
+                          : "/tasks/views",
+                    )
+                  }
+                />
+              </View>
+            )}
             {mode === "archive" && (
               <SearchField
                 accessibilityLabel="Search containers"

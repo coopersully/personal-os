@@ -11103,6 +11103,23 @@ List the user's outcome goals, progress, targets, and status.
 }
 ```
 
+## list_habits
+
+List the person's habits with each one's weekly target in days, this week's days and entries, pause and archive state, and any suggested time for a habit that is behind. An open day has nothing recorded: never call it missed, never mention streaks, and never treat a planned Task or calendar event as a logged day. Private habits are never listed. Only the person creates habits, changes targets, logs days or answers a suggestion.
+
+- Domain: tracking; stage: inspect; policy: read_only.
+- Grants (all): tracking:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/observations.ts); typed API methods: `listHabits`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## list_mail
 
 List or search cached conversations across connected accounts, newest first. When a page returns limit conversations, pass the last one's receivedAt and id as beforeReceivedAt and beforeId to read the next page; stop when a page is shorter. Preserve each conversation's accountId and use accountIds to keep work inside the inbox scope the user selected.

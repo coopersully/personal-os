@@ -234,7 +234,8 @@ describe("addresses", () => {
       view: "snoozed",
       q: expect.stringMatching(/^~mail-search-/u),
     });
-    expect(url.href).not.toMatch(/invoice|ada/);
+    // The address holds a random hex id, which can spell “ada” but never “from”.
+    expect(url.href).not.toMatch(/invoice|from/);
     h.search = url.search;
     view.rerender(<BrowserMailWorkspace />);
     expect(list().browser.query).toBe("invoice from:ada");

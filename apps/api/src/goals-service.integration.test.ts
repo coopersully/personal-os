@@ -56,7 +56,7 @@ describe.sequential("goals service", () => {
       { description: null, progress: 0, targetDate: null, title: "Protect focus" },
       context(),
     );
-    expect(await service.listGoals(userId)).toEqual([goal]);
+    expect(await service.listGoals(context().principal)).toEqual([goal]);
     await expect(
       service.updateGoal(
         goal.id,

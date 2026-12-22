@@ -44,6 +44,7 @@ import { leaveTaskEditor, taskEditorDestination } from "./editor-return";
 import { FocusPanel } from "./focus-panel";
 import { FormSave } from "./form-save";
 import { useDraftField } from "./form-state";
+import { TaskGoalLine } from "./goal-line";
 import { loadTrashedRecord } from "./logic";
 import { RecordIdentity } from "./record-identity";
 import {
@@ -786,6 +787,7 @@ function TaskEditor({
               />
             </Section>
           )}
+          {task && kind === "task" && !deleted && <TaskGoalLine task={task} disabled={busy} />}
           {!persisted && (
             <Section>
               <Choice

@@ -1089,6 +1089,14 @@ export const attentionItems = pgTable(
   ],
 );
 
+type GoalMeasureRecord = {
+  name: string | null;
+  unit: string | null;
+  baseline: number;
+  current: number;
+  target: number;
+};
+
 export const goals = pgTable(
   "goals",
   {
@@ -1101,9 +1109,29 @@ export const goals = pgTable(
     status: text("status").$type<"active" | "paused" | "completed">().notNull().default("active"),
     progress: integer("progress").notNull().default(0),
     targetDate: text("target_date"),
+    horizon: text("horizon").$type<"month" | "quarter" | "year" | "longer">(),
+    priority: text("priority").$type<"low" | "medium" | "high">().notNull().default("medium"),
+    reviewCadence: text("review_cadence").$type<"weekly" | "monthly" | "quarterly">(),
+    measure: jsonb("measure").$type<GoalMeasureRecord>(),
     ...timestamps,
   },
-  (table) => [index("goals_user_status_idx").on(table.userId, table.status, table.targetDate)],
+  (table) => [
+    index("goals_user_status_idx").on(table.userId, table.status, table.targetDate),
+    unique("goals_user_id_unique").on(table.userId, table.id),
+    check(
+      "goals_horizon_check",
+      sql`${table.horizon} is null or ${table.horizon} in ('month', 'quarter', 'year', 'longer')`,
+    ),
+    check("goals_priority_check", sql`${table.priority} in ('low', 'medium', 'high')`),
+    check(
+      "goals_review_cadence_check",
+      sql`${table.reviewCadence} is null or ${table.reviewCadence} in ('weekly', 'monthly', 'quarterly')`,
+    ),
+    check(
+      "goals_measure_check",
+      sql`${table.measure} is null or jsonb_typeof(${table.measure}) = 'object'`,
+    ),
+  ],
 );
 
 export const motives = pgTable(
@@ -1118,7 +1146,10 @@ export const motives = pgTable(
     isActive: boolean("is_active").notNull().default(true),
     ...timestamps,
   },
-  (table) => [index("motives_user_active_idx").on(table.userId, table.isActive)],
+  (table) => [
+    index("motives_user_active_idx").on(table.userId, table.isActive),
+    unique("motives_user_id_unique").on(table.userId, table.id),
+  ],
 );
 
 /** Owner-scoped Tasks tracker definitions. Kind, unit and privacy are authoritative for observations. */
@@ -1284,6 +1315,81 @@ export const habits = pgTable(
     ),
     check("habits_session_minutes_check", sql`${table.sessionMinutes} between 5 and 480`),
     check("habits_revision_check", sql`${table.revision} >= 1`),
+  ],
+);
+
+/**
+ * What a goal is connected to. Each row names exactly one record, by its own typed key, so a
+ * link can never cross owners and goes away with the record it names.
+ */
+export const goalLinks = pgTable(
+  "goal_links",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    goalId: uuid("goal_id").notNull(),
+    parentGoalId: uuid("parent_goal_id"),
+    projectId: uuid("project_id"),
+    taskId: uuid("task_id"),
+    habitId: uuid("habit_id"),
+    motiveId: uuid("motive_id"),
+    financeGoalId: uuid("finance_goal_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: "goal_links_goal_fk",
+      columns: [table.userId, table.goalId],
+      foreignColumns: [goals.userId, goals.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "goal_links_parent_fk",
+      columns: [table.userId, table.parentGoalId],
+      foreignColumns: [goals.userId, goals.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "goal_links_project_fk",
+      columns: [table.projectId, table.userId],
+      foreignColumns: [taskProjects.id, taskProjects.userId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "goal_links_task_fk",
+      columns: [table.userId, table.taskId],
+      foreignColumns: [reminders.userId, reminders.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "goal_links_habit_fk",
+      columns: [table.userId, table.habitId],
+      foreignColumns: [habits.userId, habits.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "goal_links_motive_fk",
+      columns: [table.userId, table.motiveId],
+      foreignColumns: [motives.userId, motives.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "goal_links_finance_goal_fk",
+      columns: [table.userId, table.financeGoalId],
+      foreignColumns: [financeGoals.userId, financeGoals.id],
+    }).onDelete("cascade"),
+    // One parent for each goal, and one link for each connected record.
+    uniqueIndex("goal_links_parent_unique")
+      .on(table.goalId)
+      .where(sql`${table.parentGoalId} is not null`),
+    unique("goal_links_project_unique").on(table.goalId, table.projectId),
+    unique("goal_links_task_unique").on(table.goalId, table.taskId),
+    unique("goal_links_habit_unique").on(table.goalId, table.habitId),
+    unique("goal_links_motive_unique").on(table.goalId, table.motiveId),
+    unique("goal_links_finance_goal_unique").on(table.goalId, table.financeGoalId),
+    index("goal_links_user_goal_idx").on(table.userId, table.goalId),
+    check(
+      "goal_links_one_target_check",
+      sql`num_nonnulls(${table.parentGoalId}, ${table.projectId}, ${table.taskId}, ${table.habitId}, ${table.motiveId}, ${table.financeGoalId}) = 1`,
+    ),
+    check(
+      "goal_links_not_self_check",
+      sql`${table.parentGoalId} is null or ${table.parentGoalId} <> ${table.goalId}`,
+    ),
   ],
 );
 
@@ -2853,6 +2959,7 @@ export const reminders = pgTable(
     ...timestamps,
   },
   (table) => [
+    unique("reminders_user_id_unique").on(table.userId, table.id),
     index("reminders_active_owner_due_idx")
       .on(table.userId, table.dueAt, table.id)
       .where(

@@ -1774,6 +1774,21 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         delete: { security, responses: { 204: { description: "Goal deleted" } } },
         patch: { security, responses: { 200: { description: "Goal updated" } } },
       },
+      "/v1/goals/{id}/links": {
+        post: {
+          security,
+          description:
+            "Connect a parent goal, project, task, habit, motive or Finance goal. Repeating a link changes nothing, a new parent replaces the old one, and a loop of parents is refused.",
+          responses: { 200: { description: "Goal with its links" } },
+        },
+      },
+      "/v1/goals/{id}/links/{kind}/{targetId}": {
+        delete: {
+          security,
+          description: "Disconnect one record. The record itself does not change.",
+          responses: { 200: { description: "Goal with its links" } },
+        },
+      },
       "/v1/motives": {
         get: { security, responses: { 200: { description: "Motives" } } },
         post: { security, responses: { 201: { description: "Motive created" } } },

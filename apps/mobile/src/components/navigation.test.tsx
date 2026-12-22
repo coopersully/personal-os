@@ -634,6 +634,7 @@ it("offers workspace-specific tabs and contextual capture while leaving previews
     "to-do",
     "lists & projects",
     "habits",
+    "goals",
   ]);
   fireEvent.click(screen.getByRole("tab", { name: "habits" }));
   expect(h.navigate).toHaveBeenLastCalledWith("/tasks/habits");
@@ -654,6 +655,10 @@ it("offers workspace-specific tabs and contextual capture while leaving previews
   rerender(<Shell />);
   fireEvent.click(screen.getByRole("button", { name: "Add habit" }));
   expect(h.push).toHaveBeenLastCalledWith("/task-habit");
+  h.path = "/tasks/goals";
+  rerender(<Shell />);
+  fireEvent.click(screen.getByRole("button", { name: "Add goal" }));
+  expect(h.push).toHaveBeenLastCalledWith("/task-goal");
   h.path = "/tasks/views";
   rerender(<Shell />);
   expect(screen.queryByRole("button", { name: /Add/ })).not.toBeInTheDocument();
@@ -674,11 +679,11 @@ it("routes dock dragging to a page and ignores a release outside its bounds", as
   render(<Shell />);
   await act(async () => {});
   const dock = h.responders[2];
-  expect(dock.onMoveShouldSetPanResponderCapture?.(event(), gesture(140, 80, 10))).toBe(true);
+  expect(dock.onMoveShouldSetPanResponderCapture?.(event(), gesture(100, 80, 10))).toBe(true);
   await act(async () => {
-    dock.onPanResponderGrant?.(event(), gesture(140, 80));
-    dock.onPanResponderMove?.(event(), gesture(140, 80));
-    dock.onPanResponderRelease?.(event(), gesture(140, 80));
+    dock.onPanResponderGrant?.(event(), gesture(100, 80));
+    dock.onPanResponderMove?.(event(), gesture(100, 80));
+    dock.onPanResponderRelease?.(event(), gesture(100, 80));
   });
   expect(h.navigate).toHaveBeenLastCalledWith("/tasks/lists");
   h.navigate.mockClear();

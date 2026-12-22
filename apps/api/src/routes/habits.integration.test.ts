@@ -285,6 +285,86 @@ describe.sequential("habits", { timeout: 30_000 }, () => {
     expect((await own.list()).suggestions).toEqual([]);
   });
 
+  it("offers behind habits different times, near when each was last done", async () => {
+    const userId = await person("two-behind");
+    const own = session(userId);
+    await localCalendar(userId);
+    clock = new Date("2026-12-08T15:00:00.000Z"); // Tuesday 10 AM in New York.
+    const morning = await own.create({ name: "Stretch" });
+    const evening = await own.create({ name: "Read" });
+    const late = await own.create({ name: "Draw" });
+    await own.log(morning.id, "2026-12-08");
+    clock = new Date("2026-12-17T10:00:00.000Z");
+    const { suggestions } = await own.list();
+    const at = (id: string) => suggestions.find((item) => item.habitId === id)?.startsAt;
+    expect(at(morning.id)).toBe("2026-12-17T15:00:00.000Z");
+    expect(at(evening.id)).toBeDefined();
+    expect(at(late.id)).toBeDefined();
+    expect(new Set(suggestions.map((item) => item.startsAt)).size).toBe(3);
+    // A suggested time says when the calendar is open, so an agent needs to read it.
+    expect((await session(userId, "agent").list()).suggestions).toHaveLength(3);
+    expect((await session(userId, "agent", ["tracking:read"]).list()).suggestions).toEqual([]);
+  });
+
+  it("refuses a suggestion once its week is over, and has nothing to undo", async () => {
+    const own = session(await person("late-answer"));
+    clock = new Date("2026-12-08T15:00:00.000Z");
+    const habit = await own.create();
+    clock = new Date("2026-12-22T15:00:00.000Z");
+    const late = await own.send("POST", `/v1/habits/${habit.id}/suggestion`, {
+      weekStart: "2026-12-14",
+      evidence: "old",
+      startsAt: "2026-12-17T23:00:00.000Z",
+      answer: "accepted",
+    });
+    expect(late.status).toBe(409);
+    const undo = await own.send("POST", `/v1/habits/${habit.id}/suggestion/undo`, {
+      weekStart: "2026-12-14",
+    });
+    expect(undo.status).toBeLessThan(300);
+  });
+
+  it("builds one habit on an existing tracker, and only on one that can repeat", async () => {
+    const own = session(await person("tracker"));
+    clock = new Date("2026-12-15T15:00:00.000Z");
+    const tracker = async (name: string, kind: string, unit: string | null) =>
+      (await own.send("POST", "/v1/trackers", { name, kind, unit, sensitive: false })).body.tracker
+        .id as string;
+    const miles = await tracker("Miles", "quantity", "miles");
+    const habit = await own.create({ name: "Run", trackerId: miles });
+    expect(habit).toMatchObject({ trackerId: miles, kind: "quantity", unit: "miles" });
+    const attempt = async (trackerId: string) =>
+      (
+        await own.send("POST", "/v1/habits", {
+          id: randomUUID(),
+          name: "Again",
+          daysPerWeek: 1,
+          trackerId,
+        })
+      ).status;
+    expect(await attempt(miles)).toBe(409);
+    expect(await attempt(await tracker("Mood", "rating", null))).toBe(400);
+    expect(await attempt(randomUUID())).toBe(404);
+  });
+
+  it("changes only the fields it is sent", async () => {
+    const own = session(await person("edits"));
+    clock = new Date("2026-12-15T15:00:00.000Z");
+    const habit = await own.create({ cue: "After lunch" });
+    const edit = async (change: Record<string, unknown>, expectedRevision: number) =>
+      (await own.send("PATCH", `/v1/habits/${habit.id}`, { expectedRevision, ...change })).body
+        .habit;
+    expect(await edit({ name: "Long walk", sessionMinutes: 45 }, 1)).toMatchObject({
+      name: "Long walk",
+      cue: "After lunch",
+      sessionMinutes: 45,
+      daysPerWeek: 3,
+    });
+    expect(await edit({ cue: null }, 2)).toMatchObject({ name: "Long walk", cue: null });
+    expect(await edit({ paused: true }, 3)).toMatchObject({ paused: true });
+    expect(await edit({ paused: false }, 4)).toMatchObject({ paused: false });
+  });
+
   it("keeps private habits and all changes away from agents and other people", async () => {
     const userId = await person("private");
     const own = session(userId);

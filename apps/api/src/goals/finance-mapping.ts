@@ -80,6 +80,11 @@ export function planFinanceGoalMapping(
         status: source.status,
         progress: 0,
         targetDate: source.deadline,
+        horizon: null,
+        // Finance keeps its own priority; only identity and lifecycle cross over.
+        priority: "medium",
+        reviewCadence: null,
+        measure: null,
         createdAt: source.createdAt,
         updatedAt: source.updatedAt,
       });

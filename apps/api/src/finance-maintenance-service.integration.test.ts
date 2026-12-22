@@ -355,6 +355,7 @@ describe.sequential("Finance maintenance service", () => {
     return {
       asOf: now.toISOString(),
       details: {
+        accounts: { items: [] },
         budget: { approved: true, month: "2026-08", total: 1_000 },
         health: { confidence: options.blocked ? "insufficient" : "reliable" },
         questions: [],

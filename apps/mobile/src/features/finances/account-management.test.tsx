@@ -259,7 +259,10 @@ beforeEach(() => {
   h.api.listFinanceAccounts.mockResolvedValue(accounts([manual, linked]));
   h.api.listFinanceTransactions.mockResolvedValue({ items: [], nextCursor: null });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 it("opens the manual account form from the Accounts tab", async () => {
   mount(<FinanceAccountsScreen />);
@@ -780,6 +783,128 @@ it("stops tracking an account only after explicit confirmation", async () => {
   });
   expect(h.loading).toHaveBeenCalledOnce();
   expectNoInlineResult();
+});
+
+const droppedAccount = {
+  ...linked,
+  name: "Closing",
+  accountMask: "2065",
+  institution: "Morgan Stanley",
+  balance: null,
+  kind: "investment",
+  status: "needs_reauth",
+  synchronization: {
+    ...synchronization,
+    failureCode: "plaid_account_missing_from_item",
+    state: "blocked",
+  },
+};
+
+it("asks whether an account the bank stopped sharing is closed and records the answer", async () => {
+  h.params = { id: linked.id };
+  h.api.listFinanceAccounts.mockResolvedValue(accounts([droppedAccount]));
+  h.api.disconnectFinanceAccount
+    .mockRejectedValueOnce(new Error("timeout"))
+    .mockRejectedValueOnce(rejection(409))
+    .mockResolvedValueOnce({ outcome: "failed", communication: { headline: "Already closed" } })
+    .mockResolvedValueOnce({ outcome: "pending", communication: { headline: "Still saving" } })
+    .mockResolvedValueOnce(completed(droppedAccount));
+  mount(<FinanceAccountScreen />);
+  await screen.findByText("Morgan Stanley stopped sharing Closing ••2065. Is it closed?");
+  expect(screen.getByText("Not shared")).toBeTruthy();
+  // Reconnecting needs the iPhone build; this one says where to do it.
+  expect(screen.queryByRole("button", { name: "Reconnect Closing ••2065" })).toBeNull();
+  expect(screen.getByText(/To reconnect it, open nohmi on your iPhone/)).toBeTruthy();
+  // The browser build's Alert does nothing, so the browser's own confirmation asks.
+  const ask = vi.fn(() => false);
+  vi.stubGlobal("confirm", ask);
+  press("Closing ••2065 is closed");
+  expect(ask).toHaveBeenCalledWith(expect.stringMatching(/^Is Closing ••2065 closed\?/));
+  ask.mockReturnValue(true);
+  expect(h.api.disconnectFinanceAccount).not.toHaveBeenCalled();
+  const answer = async () => {
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Closing ••2065 is closed" })).toHaveProperty(
+        "disabled",
+        false,
+      ),
+    );
+    press("Closing ••2065 is closed");
+  };
+  await answer();
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "Couldn’t confirm the account was closed. Check its status before retrying.",
+      { id: "feedback" },
+    ),
+  );
+  await answer();
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t mark this account closed. Nothing changed.", {
+      id: "feedback",
+    }),
+  );
+  await answer();
+  await waitFor(() => expect(h.error).toHaveBeenCalledWith("Already closed", { id: "feedback" }));
+  await answer();
+  await waitFor(() => expect(h.info).toHaveBeenCalledWith("Still saving", { id: "feedback" }));
+  await answer();
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Account closed. History preserved.", {
+      id: "feedback",
+    }),
+  );
+  const calls = h.api.disconnectFinanceAccount.mock.calls;
+  expect(calls.every((call) => call[0] === linked.id && call[1].closed === true)).toBe(true);
+  // The key is kept only while the outcome is unknown.
+  expect(calls[1]?.[1].idempotencyKey).toBe(calls[0]?.[1].idempotencyKey);
+  expect(calls[2]?.[1].idempotencyKey).not.toBe(calls[1]?.[1].idempotencyKey);
+  expectNoInlineResult();
+});
+
+it("drops the answer's feedback after the screen closes", async () => {
+  h.params = { id: linked.id };
+  vi.stubGlobal(
+    "confirm",
+    vi.fn(() => true),
+  );
+  h.api.listFinanceAccounts.mockResolvedValue(accounts([droppedAccount]));
+  for (const settle of ["resolve", "reject"] as const) {
+    h.dismiss.mockClear();
+    const provider = Promise.withResolvers<unknown>();
+    h.api.disconnectFinanceAccount.mockReturnValueOnce(provider.promise);
+    const view = mount(<FinanceAccountScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: "Closing ••2065 is closed" }));
+    view.unmount();
+    await act(async () =>
+      settle === "resolve"
+        ? provider.resolve(completed(droppedAccount))
+        : provider.reject(new Error("timeout")),
+    );
+    expect(h.dismiss).toHaveBeenCalledWith("feedback");
+  }
+  expect(h.success).not.toHaveBeenCalled();
+  expect(h.error).not.toHaveBeenCalled();
+});
+
+it("lists a dropped account as a question and a closed one as not tracked", async () => {
+  h.api.listFinanceAccounts.mockResolvedValue(
+    accounts([
+      { ...droppedAccount, kind: "cash" },
+      {
+        ...linked,
+        id: "closed",
+        name: "Old checking",
+        includeInPlanning: false,
+        status: "needs_reauth",
+        synchronization: { ...synchronization, failureCode: "finance_account_disconnected" },
+      },
+    ]),
+  );
+  mount(<FinanceAccountsScreen />);
+  await screen.findByText(/Closed or reconnect\?/);
+  expect(screen.getByText(/Not tracked · Excluded from planning/)).toBeTruthy();
+  expect(screen.queryByText(/Reconnect needed/)).toBeNull();
 });
 
 it("reuses the stop-tracking key until the outcome is known", async () => {

@@ -494,13 +494,22 @@ describe("Plaid connector", () => {
     await plaid.createLinkToken({ ...linkInput, redirectUri });
     await plaid.createLinkToken({ ...linkInput, accessToken: "access-token" });
     await plaid.createLinkToken({ ...linkInput, accessToken: "access-token", redirectUri });
+    await plaid.createLinkToken({
+      ...linkInput,
+      accessToken: "access-token",
+      accountSelection: true,
+    });
+    await plaid.createLinkToken({ ...linkInput, accountSelection: true });
 
-    const [plain, withRedirect, update, updateWithRedirect] = bodies;
+    const [plain, withRedirect, update, updateWithRedirect, reselect, newItem] = bodies;
     expect(plain).not.toHaveProperty("redirect_uri");
     expect(withRedirect).toEqual({ ...plain, redirect_uri: redirectUri });
     expect(update).not.toHaveProperty("redirect_uri");
     expect(update).toMatchObject({ access_token: "access-token" });
     expect(updateWithRedirect).toEqual({ ...update, redirect_uri: redirectUri });
+    // Only an existing Item can offer its accounts again.
+    expect(reselect).toEqual({ ...update, update: { account_selection_enabled: true } });
+    expect(newItem).toEqual(plain);
   });
 
   it("adds the webhook only to new-Item Link tokens, hosted Link included", async () => {

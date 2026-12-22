@@ -6,7 +6,7 @@ import {
   financeTransactions,
 } from "@personal-os/database";
 import type { AgentAccessWorkItem } from "@personal-os/domain";
-import { and, eq, isNull, lte, or } from "drizzle-orm";
+import { and, eq, isNull, lte, ne, or } from "drizzle-orm";
 import type { ProjectionInput, SourceReaders } from "../review-projections/contract.js";
 import {
   humanize,
@@ -42,6 +42,12 @@ export function createFinanceWorkReaders(
                   eq(financeAccounts.status, "needs_reauth"),
                   isNull(financeAccounts.syncRecovery),
                 ),
+              ),
+              // An account the person closed or stopped planning with needs no new sign-in.
+              or(
+                eq(financeAccounts.includeInPlanning, true),
+                isNull(financeAccounts.syncErrorCode),
+                ne(financeAccounts.syncErrorCode, "finance_account_disconnected"),
               ),
               lte(financeAccounts.updatedAt, snapshotAt),
             ),

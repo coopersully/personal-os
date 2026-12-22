@@ -1002,7 +1002,9 @@ describe.sequential("private native Finance delivery", () => {
       dispatch: service().dispatch,
       now: outsideMorning,
     });
-    async function publish(status: "awaiting_approval" | "failed_terminal") {
+    async function publish(
+      status: "awaiting_approval" | "completed_with_questions" | "failed_terminal",
+    ) {
       const [run] = await database.db
         .insert(workspaceMaintenanceRuns)
         .values({
@@ -1022,7 +1024,33 @@ describe.sequential("private native Finance delivery", () => {
     // Later news, outside the first alert's burst.
     clock = new Date(clock.getTime() + 60 * 60_000);
     const failure = await publish("failed_terminal");
+    clock = new Date(clock.getTime() + 60 * 60_000);
+    const asked = await publish("completed_with_questions");
+    // A run an earlier release announced as activity is not announced again as attention.
+    const sent = transport.mock.calls.length;
+    await database.db
+      .update(nativePushEvents)
+      .set({ kind: "activity" })
+      .where(eq(nativePushEvents.sourceId, asked?.id ?? ""));
+    clock = new Date(clock.getTime() + 60 * 60_000);
+    await runtime.run();
+    expect(transport).toHaveBeenCalledTimes(sent);
+    await database.db
+      .update(nativePushEvents)
+      .set({ kind: "attention" })
+      .where(eq(nativePushEvents.sourceId, asked?.id ?? ""));
     const events = await database.db.select().from(nativePushEvents);
+    expect(events.filter((row) => row.sourceId === asked?.id)).toHaveLength(1);
+    const askedEvent = events.find((row) => row.sourceId === asked?.id);
+    if (!askedEvent) throw new Error("missing question notification");
+    expect(await service().resolve(principal, askedEvent.id, input.installationId)).toMatchObject({
+      destination: "finance_attention",
+      detail: {
+        status: "completed_with_questions",
+        title: "Finance has questions for you",
+        webPath: "/finances/review",
+      },
+    });
     const approvalEvent = events.find((row) => row.sourceId === approval?.id);
     const failureEvent = events.find((row) => row.sourceId === failure?.id);
     if (!approvalEvent || !failureEvent) throw new Error("missing maintenance notifications");
@@ -1137,6 +1165,35 @@ describe.sequential("private native Finance delivery", () => {
       issueMaintenanceReviewQuestion(tx, principal.userId, created.question.reviewCaseId),
     );
     await runtime.run();
+    // The run that asked is announced once; its questions never push one by one.
+    const announced = await database.db.select().from(nativePushEvents);
+    expect(announced.map((row) => row.sourceId).sort()).toEqual(
+      [created.question.id, run.id].sort(),
+    );
+    // One pushed before this rule still opens its own answer form.
+    const [asked] = await database.db
+      .select()
+      .from(financeReviewCases)
+      .where(eq(financeReviewCases.id, created.question.reviewCaseId));
+    if (asked?.humanAction.state !== "open") throw new Error("missing open review question");
+    const { actionRevision } = asked.humanAction.request.work;
+    await database.db.transaction((tx) =>
+      enqueueNativePushEvent(tx, {
+        userId: principal.userId,
+        sourceId: created.question.reviewCaseId,
+        sourceType: "review_case",
+        kind: "attention",
+        sourceRevision: actionRevision,
+        createdAt: clock,
+      }),
+    );
+    // Outside the earlier alert's hour, or that alert would cover it.
+    clock = new Date(clock.getTime() + 60 * 60_000);
+    await database.db
+      .update(nativePushEvents)
+      .set({ createdAt: clock })
+      .where(eq(nativePushEvents.sourceId, created.question.reviewCaseId));
+    await service().dispatch();
     const reviewEvent = (await database.db.select().from(nativePushEvents)).find(
       (row) => row.sourceId === created.question.reviewCaseId,
     );
@@ -1148,6 +1205,52 @@ describe.sequential("private native Finance delivery", () => {
         webPath: `/finances/review?case=${created.question.reviewCaseId}`,
       },
     });
+  });
+  it("sends one push for a batch of Finance questions", async () => {
+    const principal = await owner();
+    await service().register(principal, deviceInput());
+    const [account] = await database.db
+      .insert(financeAccounts)
+      .values({ userId: principal.userId, provider: "manual", institution: "Manual", name: "Cash" })
+      .returning();
+    if (!account) throw new Error("missing account");
+    const transactions = await database.db
+      .insert(financeTransactions)
+      .values(
+        Array.from({ length: 5 }, (_, index) => ({
+          userId: principal.userId,
+          accountId: account.id,
+          amount: 1200,
+          merchant: `Lunch ${index}`,
+          direction: "expense" as const,
+          transactionDate: "2026-09-21",
+        })),
+      )
+      .returning();
+    const questions = createFinanceContextualQuestionService({ db: database.db, now: () => clock });
+    for (const transaction of transactions)
+      await questions.createQuestion(
+        transaction.id,
+        { operationId: randomUUID() },
+        {
+          principal: {
+            ...principal,
+            scopes: new Set(["finances:read", "finances:write"] as const),
+          },
+          requestId: randomUUID(),
+        },
+      );
+    const runtime = createNativePushRuntime({
+      db: database.db,
+      enabled: () => true,
+      dispatch: service().dispatch,
+      now: outsideMorning,
+    });
+    await runtime.run();
+    await runtime.run();
+    // Each ask is on record, but one alert covers everything already waiting.
+    expect(await database.db.select().from(nativePushEvents)).toHaveLength(5);
+    expect(transport).toHaveBeenCalledTimes(1);
   });
   it("quiesces while reading discovery and leaves work for the next runtime", async () => {
     const principal = await owner();

@@ -870,6 +870,32 @@ describe.sequential("Finances glance", () => {
     };
     await db.insert(financeTransactions).values(pending);
     expect(await read()).toMatchObject({ amountCents: 130000, pendingCents: 0 });
+    // An investment the bank stopped sharing doesn't hold up Safe to spend; a card does.
+    const [dropped] = await db
+      .insert(financeAccounts)
+      .values({
+        userId: person.id,
+        provider: "plaid",
+        kind: "investment",
+        name: "Closing",
+        institution: "Fixture Bank",
+        currencyCode: "USD",
+        providerAccountId: crypto.randomUUID(),
+        lastSyncedAt: lastSynced,
+        status: "needs_reauth",
+        syncError: "Missing account",
+        syncErrorCategory: "not_found",
+        syncErrorCode: "plaid_account_missing_from_item",
+        syncFailureCount: 1,
+        syncRecovery: "operator",
+        syncState: "blocked",
+      })
+      .returning();
+    const droppedRow = eq(financeAccounts.id, required(dropped).id);
+    expect(await read()).toMatchObject({ amountCents: 130000 });
+    await db.update(financeAccounts).set({ kind: "debt" }).where(droppedRow);
+    expect(await read()).toEqual({ state: "unknown", reason: "missing_source" });
+    await db.delete(financeAccounts).where(droppedRow);
     const rows = await db
       .insert(financeTransactions)
       .values(

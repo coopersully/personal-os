@@ -222,6 +222,87 @@ describe.sequential("durable notifications", () => {
     },
   );
 
+  it("texts three upkeep questions and holds the rest until they are answered", async () => {
+    const [account] = await database.db
+      .insert(financeAccounts)
+      .values({ userId: owner, provider: "manual", institution: "Manual", name: "Cash" })
+      .returning();
+    const [run] = await database.db
+      .insert(workspaceMaintenanceRuns)
+      .values({
+        userId: owner,
+        domain: "finances",
+        scope: { type: "all_outstanding" },
+        status: "completed_with_questions",
+        rulebookVersion: "test",
+      })
+      .returning();
+    if (!account || !run) throw new Error("fixture");
+    const [candidate] = await database.db
+      .insert(financeMaintenanceCandidates)
+      .values({ userId: owner, runId: run.id, revision: "texts", state: "challenged" })
+      .returning();
+    if (!candidate) throw new Error("candidate");
+    const ids: string[] = [];
+    for (let index = 0; index < 5; index++) {
+      const [transaction] = await database.db
+        .insert(financeTransactions)
+        .values({
+          userId: owner,
+          accountId: account.id,
+          merchant: `Shop ${index}`,
+          transactionDate: "2026-03-07",
+          direction: "expense",
+          amount: 1200,
+        })
+        .returning();
+      if (!transaction) throw new Error("transaction");
+      const [review] = await database.db
+        .insert(financeReviewCases)
+        .values({
+          userId: owner,
+          transactionId: transaction.id,
+          reasonCode: "category_ambiguity",
+          stableKey: `texts:${index}`,
+          evidence: {
+            prompt: "What was this for?",
+            maintenanceRunId: run.id,
+            candidateId: candidate.id,
+            candidateRevision: candidate.revision,
+          },
+        })
+        .returning();
+      if (!review) throw new Error("review");
+      await database.db.transaction((tx) => issueMaintenanceReviewQuestion(tx, owner, review.id));
+      ids.push(review.id);
+    }
+    service = makeService(resolveFinanceWorks);
+    const dispatch = createFinanceNotificationDispatcher({
+      db: database.db,
+      enabled: () => true,
+      notifications: service,
+    });
+    const texted = async () =>
+      new Set(
+        (await database.db.select().from(notificationAttemptItems)).map((item) => item.work.id),
+      );
+    for (let pass = 0; pass < 4; pass++) await dispatch();
+    expect(send).toHaveBeenCalledTimes(1);
+    const first = await texted();
+    expect(first.size).toBe(3);
+
+    // One answer frees one place, not the whole backlog.
+    const [answered] = first;
+    await database.db
+      .update(financeReviewCases)
+      .set({ resolvedAt: current, status: "resolved" })
+      .where(eq(financeReviewCases.id, answered ?? ""));
+    for (let pass = 0; pass < 4; pass++) await dispatch();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect((await texted()).size).toBe(4);
+    expect(ids).toEqual(expect.arrayContaining([...(await texted())]));
+  });
+
   async function attentionFixture(id?: string) {
     const [run] = await database.db
       .insert(workspaceMaintenanceRuns)

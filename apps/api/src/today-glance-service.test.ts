@@ -441,6 +441,37 @@ describe("createTodayGlanceService", () => {
     }
   });
 
+  it("stays covered while an investment the bank stopped sharing waits for an answer", async () => {
+    const dropped = {
+      ...financeAccount(
+        "needs_reauth",
+        "2026-12-01T00:00:00.000Z",
+        "blocked",
+        "plaid_account_missing_from_item",
+      ),
+      kind: "investment" as const,
+    };
+    const result = await glance({
+      listFinanceAccounts: async () => [
+        dropped,
+        financeAccount("connected", "2026-12-07T14:00:00.000Z"),
+      ],
+    });
+    expect(coverage(result).finances).toBe("covered");
+    // A checking account or card feeds what Today shows, so Today can't call this clear.
+    const spending = await glance({
+      listFinanceAccounts: async () => [
+        { ...dropped, kind: "cash" },
+        financeAccount("connected", "2026-12-07T14:00:00.000Z"),
+      ],
+    });
+    expect(coverage(spending).finances).toBe("failed");
+    expect(spending.verdict.kind).not.toBe("clear");
+    // With no other bank account there is nothing current to vouch for.
+    const only = await glance({ listFinanceAccounts: async () => [dropped] });
+    expect(coverage(only).finances).toBe("failed");
+  });
+
   it("ignores bank accounts the person disconnected on purpose", async () => {
     const disconnected = financeAccount(
       "needs_reauth",

@@ -162,19 +162,21 @@ export function createNativePushRuntime(options: {
       userId: string;
       sourceId: string;
       kind: "attention" | "activity";
-      sourceType: "maintenance_run" | "contextual_question" | "review_case" | "action_review";
+      sourceType: "maintenance_run" | "contextual_question" | "action_review";
       sourceRevision: string;
       createdAt: Date;
       key: string;
     }>(sql`
+      -- Upkeep's review questions never push one by one: the run that asked them notifies once and
+      -- opens Review. Dispatch then lets one alert cover every other ask already waiting.
       -- A pending action review notifies once. Its revision used to be updated_at, so every touch
       -- of the row (a sweep, a refresh) sent another push for the same unanswered review. A review
       -- already notified under an older revision is not notified again.
+      -- A run also notifies once per status, whichever kind an earlier release recorded it as.
       WITH sources AS (
         SELECT user_id,id AS source_id,'contextual_question'::text AS source_type,'attention'::text AS kind,action_revision::text AS revision,updated_at AS changed_at FROM finance_contextual_questions WHERE state='open'
-        UNION ALL SELECT user_id,id,'review_case','attention',human_action->'request'->'work'->>'actionRevision',updated_at FROM finance_review_cases WHERE status='open' AND human_action->>'state'='open'
         UNION ALL SELECT r.user_id,r.id,'action_review','attention','pending',r.created_at FROM finance_agent_action_reviews r WHERE r.status='pending' AND NOT EXISTS(SELECT 1 FROM native_push_events e WHERE e.user_id=r.user_id AND e.source_type='action_review' AND e.source_id=r.id)
-        UNION ALL SELECT user_id,id,'maintenance_run',CASE WHEN status IN ('completed','completed_with_questions') THEN 'activity' ELSE 'attention' END,status,updated_at FROM workspace_maintenance_runs WHERE domain='finances' AND status IN ('awaiting_approval','blocked','failed_recoverable','failed_terminal','completed','completed_with_questions')
+        UNION ALL SELECT r.user_id,r.id,'maintenance_run',CASE WHEN r.status='completed' THEN 'activity' ELSE 'attention' END,r.status,r.updated_at FROM workspace_maintenance_runs r WHERE r.domain='finances' AND r.status IN ('awaiting_approval','blocked','failed_recoverable','failed_terminal','completed','completed_with_questions') AND NOT EXISTS(SELECT 1 FROM native_push_events e WHERE e.user_id=r.user_id AND e.source_type='maintenance_run' AND e.source_id=r.id AND e.source_revision=r.status)
       ), eligible AS (
         SELECT s.*,s.user_id::text||':'||s.source_id::text||':'||s.source_type||':'||s.kind AS key FROM sources s
         WHERE s.revision IS NOT NULL

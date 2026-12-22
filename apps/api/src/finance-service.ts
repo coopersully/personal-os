@@ -234,9 +234,10 @@ import {
 } from "./finance/posting-day.js";
 import { createProfileBudgetService } from "./finance/profile-budget-service.js";
 import { appendFinanceProfile } from "./finance/profile-writer.js";
-import { rememberLegacyGaps } from "./finance/provider-history-gaps.js";
+import { missingAccountCode, rememberLegacyGaps } from "./finance/provider-history-gaps.js";
 import { retireSettlementLinks } from "./finance/provider-removal.js";
 import { createFinanceProviderTransactionEvidenceService } from "./finance/provider-transaction-evidence-service.js";
+import { freeUpkeepQuestionSlots, nextUpkeepQuestions } from "./finance/question-limit.js";
 import { receiptAccess } from "./finance/receipt-access.js";
 import {
   netPostedSpendCents,
@@ -864,6 +865,90 @@ function accountAuditSnapshot(value: FinanceAccount) {
     updatedAt: value.updatedAt,
   };
 }
+/** The review reason a candidate question is filed under; with its transaction, its identity. */
+function candidateReviewReason(payload: { reviewReason?: unknown; underlyingAction?: unknown }) {
+  const canonical = financeReviewReasonSchema.safeParse(payload.reviewReason);
+  if (canonical.success) return canonical.data;
+  const { reviewReason, underlyingAction } = payload;
+  if (reviewReason === "possible_reimbursement" || underlyingAction === "reimbursement")
+    return "reimbursement" as const;
+  return typeof underlyingAction !== "string" || underlyingAction === "transaction"
+    ? ("missing_provenance" as const)
+    : ("category_ambiguity" as const);
+}
+
+/**
+ * The candidate items upkeep may put to the person now. A question already asked, or one with a
+ * saved clarification, keeps its place; new ones only fill what is left of the limit.
+ */
+async function upkeepQuestionsToAsk(
+  tx: Pick<Database, "select" | "selectDistinct">,
+  userId: string,
+  candidateId: string,
+  items: Array<typeof financeMaintenanceCandidateItems.$inferSelect>,
+): Promise<ReadonlySet<string>> {
+  const rows = items.flatMap((item) => {
+    const payload = item.privatePayload as {
+      reviewReason?: unknown;
+      transactionId?: unknown;
+      underlyingAction?: unknown;
+    };
+    const { transactionId } = payload;
+    if (typeof transactionId !== "string") return [];
+    const question = `${transactionId}:${candidateReviewReason(payload)}`;
+    return [{ id: item.id, question, transactionId }];
+  });
+  if (!rows.length) return new Set();
+  const transactionIds = [...new Set(rows.map((row) => row.transactionId))];
+  const transactions = await tx
+    .select({
+      amount: financeTransactions.amount,
+      id: financeTransactions.id,
+      merchant: financeTransactions.merchant,
+    })
+    .from(financeTransactions)
+    .where(
+      and(eq(financeTransactions.userId, userId), inArray(financeTransactions.id, transactionIds)),
+    );
+  const waiting = await tx
+    .selectDistinct({
+      reason: financeReviewCases.reasonCode,
+      transactionId: financeReviewCases.transactionId,
+    })
+    .from(financeReviewCases)
+    .where(
+      and(
+        eq(financeReviewCases.userId, userId),
+        inArray(financeReviewCases.transactionId, transactionIds),
+        inArray(financeReviewCases.status, ["open", "deferred"]),
+        or(
+          sql`${financeReviewCases.humanAction}->>'state' = 'open'`,
+          sql`${financeReviewCases.evidence}->>'candidateId' = ${candidateId}`,
+          sql`${financeReviewCases.resolution}->>'type' = 'clarify'`,
+          sql`jsonb_typeof(${financeReviewCases.evidence}->'clarification') = 'string'`,
+        ),
+      ),
+    );
+  const transactionById = new Map(transactions.map((row) => [row.id, row]));
+  const waitingQuestions = new Set(waiting.map((row) => `${row.transactionId}:${row.reason}`));
+  const fresh = rows
+    .filter((row) => !waitingQuestions.has(row.question))
+    .map((row) => ({
+      id: row.id,
+      impactAmount: transactionById.get(row.transactionId)?.amount ?? 0,
+      merchant: transactionById.get(row.transactionId)?.merchant ?? "",
+    }));
+  const next = nextUpkeepQuestions(
+    fresh,
+    (row) => row.merchant,
+    await freeUpkeepQuestionSlots(tx, userId),
+  );
+  return new Set([
+    ...rows.filter((row) => waitingQuestions.has(row.question)).map((row) => row.id),
+    ...next.map((row) => row.id),
+  ]);
+}
+
 function transactionAuditSnapshot(value: FinanceTransaction) {
   return {
     categoryConfidence: value.categoryConfidence,
@@ -6127,6 +6212,7 @@ export function createFinanceService({
       requireLinkSession(principal);
       const { userId } = principal;
       let accessToken: string | undefined;
+      let accountSelection = false;
       if (accountId) {
         const item = await providerItems.resolveItemForAccount(userId, accountId);
         if (!encryptionKey || !item.providerItemId)
@@ -6147,12 +6233,20 @@ export function createFinanceService({
             "This bank connection needs recovery before reconnecting.",
           );
         accessToken = credentials.accessToken;
+        // Signing in again cannot bring back an account the bank stopped sharing; the person has
+        // to be able to choose it again.
+        const [target] = await db
+          .select({ code: financeAccounts.syncErrorCode })
+          .from(financeAccounts)
+          .where(and(eq(financeAccounts.id, accountId), eq(financeAccounts.userId, userId)));
+        accountSelection = target?.code === missingAccountCode;
       }
       const provider = getPlaid();
       if (!encryptionKey)
         throw new AppError("service_unavailable", "Bank credential storage is unavailable.");
       const linkToken = await provider.createLinkToken({
         ...(accessToken ? { accessToken } : {}),
+        ...(accountSelection ? { accountSelection } : {}),
         clientName: "nohmi",
         countryCodes: ["US"],
         language: "en",
@@ -6265,7 +6359,7 @@ export function createFinanceService({
           if (!snapshot)
             throw new AppError(
               "conflict",
-              "The selected account is unavailable in this bank authorization.",
+              "The bank didn’t share this account. Reconnect and select it in the bank’s list, or mark it closed.",
             );
           await requireFinanceExecution(tx, context, now());
           // Reconnect clears errors on all attached siblings before their next sync.
@@ -7469,6 +7563,8 @@ export function createFinanceService({
           )
           .orderBy(financeMaintenanceCandidateItems.ordinal);
         const activeReviewIds = new Set<string>();
+        const askable = await upkeepQuestionsToAsk(tx, input.userId, candidate.id, items);
+        let deferred = 0;
         for (const item of items) {
           const payload = item.privatePayload as {
             choices?: unknown;
@@ -7557,6 +7653,11 @@ export function createFinanceService({
               item.expectedRevision !== transaction.updatedAt.toISOString())
           )
             return supersedeAndRebuild();
+          // Over the limit: the transaction keeps its review flag and a later run asks about it.
+          if (!askable.has(item.id)) {
+            deferred += 1;
+            continue;
+          }
           let [eventLink] = await tx
             .select({ economicEventId: financeEventTransactions.economicEventId })
             .from(financeEventTransactions)
@@ -7624,8 +7725,6 @@ export function createFinanceService({
           }
           if (!eventLink)
             throw new AppError("internal_error", "The Finance event link could not be prepared.");
-          const underlyingAction =
-            typeof payload.underlyingAction === "string" ? payload.underlyingAction : "transaction";
           const why =
             typeof payload.why === "string"
               ? payload.why.slice(0, 1_000)
@@ -7634,15 +7733,7 @@ export function createFinanceService({
             typeof payload.prompt === "string"
               ? payload.prompt.slice(0, 1_000)
               : "How should this transaction be handled?";
-          const canonicalReason = financeReviewReasonSchema.safeParse(payload.reviewReason);
-          const reason = canonicalReason.success
-            ? canonicalReason.data
-            : payload.reviewReason === "possible_reimbursement" ||
-                underlyingAction === "reimbursement"
-              ? ("reimbursement" as const)
-              : underlyingAction === "transaction"
-                ? ("missing_provenance" as const)
-                : ("category_ambiguity" as const);
+          const reason = candidateReviewReason(payload);
           const stableKey = `${eventLink.economicEventId}:${reason}`;
           const [canonical] = await tx
             .select()
@@ -7746,7 +7837,11 @@ export function createFinanceService({
             claimId: input.context.maintenanceClaim.claimId,
             financeExecution: input.context.financeExecution,
           });
-        return { created: items.length, total: activeReviewIds.size };
+        return {
+          created: items.length - deferred,
+          ...(deferred ? { deferred } : {}),
+          total: activeReviewIds.size,
+        };
       });
     },
     async beginMaintenanceCandidatePreparation(input: { runId: string; userId: string }) {

@@ -744,7 +744,10 @@ describe.sequential("Finance Provider Item synchronization", () => {
       synchronization: {
         state: "blocked",
         failureCode: "plaid_account_missing_from_item",
-        recovery: "operator",
+        message: expect.stringMatching(
+          /stopped sharing .+ closed, or should it be reconnected\?$/u,
+        ),
+        recovery: "reconnect",
       },
     });
     expect(overview.accounts.find((account) => account.id === present.id)).toMatchObject({

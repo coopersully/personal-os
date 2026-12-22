@@ -5,7 +5,7 @@ nohmi, on texts that cost money. He ordered production taken down; it was stoppe
 at 8:25 PM ET (containers stopped with restart policy `no`, deploy controller disabled, Postgres
 volume kept) and Texting was disconnected. This effort makes a repeat impossible.
 
-## Likely cause (from code; production logs not yet read)
+## Likely cause (from code; confirmed Dec 22, see below)
 
 - The Finance push sweep in `apps/api/src/native-push-runtime.ts` pushes for every open
   question, open review case, pending action review and upkeep run changed in the last 24 hours,
@@ -15,6 +15,10 @@ volume kept) and Texting was disconnected. This effort makes a repeat impossible
 - No per-person ceiling existed for native push at all. One test already showed 26 pushes in a
   single pass.
 - SMS had 5 per minute and 100 segments per day, enough for dozens of paid texts a day.
+
+PR 694 capped pushes and texts per person. The
+[Dec 22 health check fixes](health-check-2026-12-22.md) removed the source: upkeep now asks at most
+25 questions at a time and never sends a push per question.
 
 ## Changes
 
@@ -26,9 +30,8 @@ volume kept) and Texting was disconnected. This effort makes a repeat impossible
   day, 40 segments per day.
 - [x] Kill switch documented: `NATIVE_PUSH_ENABLED` / `TEXTING_ENABLED`, plus
   `disconnect_texting` for one person, in `docs/engineering/external-boundary-reliability.md`.
-- [ ] Confirm the cause from production data once the Mac Mini is reachable:
-  `native_push_events` and `native_push_deliveries` by source type per hour, and `text_messages`
-  outbound counts for Dec 18.
+- [x] Confirm the cause from production data: 298 pushes in two seconds, one per review question of
+  a single upkeep run. Counts are in the [health check checklist](health-check-2026-12-22.md).
 - [x] Push budget charges live in a per-person ledger (`native_push_charges`, migration 0240), so
   logging out and enrolling again does not reset either window.
 - [ ] Finance SMS acknowledgements: contain a quota refusal to its row instead of ending the batch.

@@ -1,6 +1,7 @@
 import type { financeAccounts, financeProviderItems } from "@personal-os/database";
 import {
   type FinanceAccount,
+  financeAccountDroppedCode,
   isFinanceExportProvider,
   projectFinanceInstitutionBranding,
 } from "@personal-os/domain";
@@ -42,6 +43,10 @@ const supersededSynchronization = {
   message:
     "A current connection replaced this account. Resolve the duplicate to keep or remove its history.",
 };
+
+function droppedMessage(row: Pick<typeof financeAccounts.$inferSelect, "institution" | "name">) {
+  return `${row.institution} stopped sharing ${row.name}. Is it closed, or should it be reconnected?`;
+}
 
 export function synchronization(source: SynchronizationSource) {
   return {
@@ -109,7 +114,10 @@ export function effectiveFinanceAccountSync(
     return migrationBlockedSynchronization;
   const parent = effectiveSynchronization(item, at);
   if (parent.state === "blocked") return parent;
-  if (own.state === "blocked") return own;
+  if (own.state === "blocked")
+    return own.failureCode === financeAccountDroppedCode
+      ? { ...own, message: droppedMessage(row), recovery: "reconnect" as const }
+      : own;
   if (row.status !== "connected")
     return { ...own, state: "blocked" as const, recovery: "reconnect" as const };
   if (parent.state !== "current") return parent;

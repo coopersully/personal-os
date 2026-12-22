@@ -1,5 +1,22 @@
 # nohmi — Implementation Log
 
+## 2026-12-22 — Fixes from the production health check
+
+- Finance upkeep keeps at most 25 review questions waiting on a person: one per merchant first, by
+  amount. The rest keep their review flag and a later run asks them. The run reports how many it
+  held back in `questions.deferred`.
+- A review question never sends its own push. The run that asked sends one, which opens
+  Finance review, and one alert an hour covers every other Finance ask already waiting. At most three upkeep
+  questions are texted before an answer.
+- When a bank stops sharing an account, Finances asks "Is it closed?" for that account, on Overview
+  and on the account's page. Upkeep keeps running for everything else, and only the totals that
+  account feeds stay unavailable. "It's closed" keeps the history and leaves the account out of
+  planning and totals. "Reconnect" opens the bank's account picker. Agents answer with
+  `disconnect_finance_account` and `closed: true`.
+- Calendar sync no longer records a change when a provider sends a new revision of an event with
+  nothing different in it. The new revision is stored for later conditional writes.
+- No migration. See the [checklist](../issues/health-check-2026-12-22.md). Not yet released.
+
 ## 2026-12-22 — Payday questions
 
 - When a confirmed paycheck posts, Finances asks one yes/no question per goal about holding part

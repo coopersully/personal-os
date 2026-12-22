@@ -15,6 +15,8 @@ import {
   type FinanceLeftToSpend,
   type FinanceRecurringOccurrencesView,
   type FinanceSetupVerdict,
+  financeAccountDroppedCode,
+  financeAccountFeedsSpending,
   financeOwnedBalanceCents,
   financeSetupOccurrencesBetween,
   financeSpendingAccount,
@@ -97,7 +99,9 @@ export async function readFinanceLeftToSpendRows(
         row.balance === null
       ) &&
       row.syncErrorCode !== "finance_account_disconnected" &&
-      row.syncErrorCode !== "finance_account_legacy_disconnected",
+      row.syncErrorCode !== "finance_account_legacy_disconnected" &&
+      // An investment the bank stopped sharing holds nothing Safe to spend counts.
+      (row.syncErrorCode !== financeAccountDroppedCode || financeAccountFeedsSpending(row)),
   );
   const duplicates = new Set(
     financeProviderDuplicateGroups(relevant.filter((row) => row.includeInPlanning)).flat(),

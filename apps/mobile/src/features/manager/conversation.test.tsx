@@ -45,6 +45,11 @@ const h = vi.hoisted(() => ({
   scrollToEnd: vi.fn(),
   activation: undefined as ((state: string) => void) | undefined,
 }));
+vi.mock("../../components/keyboard-avoiding-page", () => ({
+  KeyboardAvoidingPage: ({ children }: PropsWithChildren) => (
+    <div data-testid="keyboard-avoiding">{children}</div>
+  ),
+}));
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
   const { useImperativeHandle } = await import("react");
@@ -98,11 +103,6 @@ vi.mock("react-native", async () => {
   return {
     ...native,
     ScrollView,
-    KeyboardAvoidingView: ({ behavior, children }: PropsWithChildren<{ behavior?: string }>) => (
-      <div data-testid="keyboard-avoiding" data-behavior={behavior}>
-        {children}
-      </div>
-    ),
     Animated: { Value: class {}, View: native.View },
     AppState: {
       currentState: "active",
@@ -589,7 +589,7 @@ it("keeps the native iOS composer above the keyboard and unlocks it after setup"
     h.history.mockResolvedValueOnce({ ...page, ready: false });
     const { client } = mount(false);
     await screen.findByText("Connect your agent");
-    expect(screen.getByTestId("keyboard-avoiding").getAttribute("data-behavior")).toBe("padding");
+    expect(screen.getByTestId("keyboard-avoiding").contains(input())).toBe(true);
     expect(input().disabled).toBe(true);
     await act(() => client.invalidateQueries({ queryKey: ["manager-conversation"] }));
     await ready();

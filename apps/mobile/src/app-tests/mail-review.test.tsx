@@ -22,6 +22,9 @@ vi.mock("expo-router", () => ({
 vi.mock("../components/screen", () => ({
   Screen: ({ children }: PropsWithChildren) => <main>{children}</main>,
 }));
+vi.mock("../components/keyboard-avoiding-page", () => ({
+  KeyboardAvoidingPage: ({ children }: PropsWithChildren) => <div>{children}</div>,
+}));
 vi.mock("../components/settings-accent", () => ({
   SettingsAccentProvider: ({ children }: PropsWithChildren) => <>{children}</>,
 }));

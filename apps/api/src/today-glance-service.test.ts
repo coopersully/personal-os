@@ -256,6 +256,8 @@ describe("createTodayGlanceService", () => {
     ]);
     // Four task rows plus Mail's full total of four, not only the two rows returned.
     expect(result.verdict).toMatchObject({ count: 8, kind: "needs_you" });
+    // The three rows past the cap are all Mail: one returned and two only counted.
+    expect(result.more).toEqual([{ workspace: "mail", count: 3 }]);
     expect(result.handledCount).toBe(12);
     expect(result.needsYou[0]).toMatchObject({
       action: "complete",

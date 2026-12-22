@@ -167,8 +167,12 @@ function NeedsYou({ glance, data }: { glance: TodayGlance; data: Data }) {
   const rows = glance.needsYou
     .filter((item) => item.kind !== "decision")
     .slice(0, TODAY_GLANCE_NEEDS_YOU_LIMIT);
-  if (!rows.length) return null;
-  const more = glance.verdict.count - rows.length - todayDecisions(glance).length;
+  const more = glance.more ?? [];
+  if (!rows.length && !more.length) return null;
+  // Older servers send only a total, which cannot say where the rest are.
+  const uncounted = glance.more
+    ? 0
+    : glance.verdict.count - rows.length - todayDecisions(glance).length;
   return (
     <Section title="Needs you">
       {rows.map((item) => (
@@ -192,9 +196,28 @@ function NeedsYou({ glance, data }: { glance: TodayGlance; data: Data }) {
           }
         />
       ))}
-      {more > 0 && (
+      {more.map(({ workspace, count }) => (
+        <Pressable
+          key={workspace}
+          accessibilityRole="button"
+          onPress={() => router.navigate(`/${workspace}`)}
+          style={{
+            minHeight: 44,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: spacing.sm,
+            paddingHorizontal: spacing.md,
+          }}
+        >
+          <Text style={{ flex: 1, color: t.secondary, fontSize: 13 }}>
+            {count} more in {workspaceName[workspace]}
+          </Text>
+          <Icon name="chevron" color={t.secondary} size={14} />
+        </Pressable>
+      ))}
+      {uncounted > 0 && (
         <Text style={{ color: t.secondary, fontSize: 13, padding: spacing.md, paddingTop: 0 }}>
-          {more} more in your workspaces
+          {uncounted} more in your workspaces
         </Text>
       )}
     </Section>

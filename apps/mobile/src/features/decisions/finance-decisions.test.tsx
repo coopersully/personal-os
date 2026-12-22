@@ -147,6 +147,11 @@ vi.mock("expo-router", async () => {
 });
 vi.mock("expo-crypto", () => ({ randomUUID: () => "request-id" }));
 vi.mock("react-native-reanimated", () => ({ useReducedMotion: () => true }));
+vi.mock("../../components/keyboard-avoiding-page", () => ({
+  KeyboardAvoidingPage: ({ children }: PropsWithChildren) => (
+    <div data-testid="keyboard-avoiding">{children}</div>
+  ),
+}));
 vi.mock("../../components/dashboard-ui", async (load) => ({
   ...(await load<typeof import("../../components/dashboard-ui")>()),
   Collapsible: ({ children }: PropsWithChildren) => children,

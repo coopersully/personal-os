@@ -145,6 +145,7 @@ export function serializeTask(row: ReminderRow, viewerId: string): Task {
     listId: row.taskListId,
     notes: row.notes,
     occurrenceDate: row.taskOccurrenceDate,
+    occurrenceEdited: row.taskSeriesContent !== null,
     priority: row.priority,
     projectId: row.taskProjectId,
     recurrence: row.taskRecurrence ?? null,

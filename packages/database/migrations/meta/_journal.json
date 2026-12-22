@@ -407,6 +407,13 @@
       "when": 1797903766231,
       "tag": "0250_week_plans",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1797905876707,
+      "tag": "0247_task_series_content",
+      "breakpoints": true
     }
   ]
 }

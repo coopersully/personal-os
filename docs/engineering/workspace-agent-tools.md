@@ -22062,6 +22062,41 @@ Use this when the user asks to set up their finances, create or finish a financi
 }
 ```
 
+## skip_task_occurrence
+
+Skip this one occurrence of a loaded repeating Task and add the next one. Returns the skipped Task and next, which is null when the repeat has ended. reopen_task undoes the skip. Use cancel_task to drop a Task without continuing its repeat.
+
+- Domain: tasks; stage: commit; policy: approve_each.
+- Grants (all): tasks:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/planning.ts); typed API methods: `skipTask`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "expectedRevision": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Revision returned by the latest source-by-ID read or move preview"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "nohmi object identifier"
+    }
+  },
+  "required": [
+    "expectedRevision",
+    "id"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## skip_week_plan
 
 Skip one week when the person asks: its unanswered cards are hidden and nothing is prepared. skipped false resumes it and brings back the cards that still fit. Not available to the coordinator’s hourly run.
@@ -26675,7 +26710,7 @@ Change one reminder after reading it. Pass expectedUpdatedAt from get_reminder s
 
 ## update_task
 
-Update one loaded Task's executable content or timing. Set workDay to a YYYY-MM-DD day to work on it, separate from dueAt; null clears it. Set recurrence to make it repeat or null to stop repeating; past and already added occurrences stay. Only the planner of a shared Task sets workDay or scheduledAt. Lifecycle changes use complete_task, reopen_task, or cancel_task; organization moves use preview_task_move then move_task.
+Update one loaded Task's executable content or timing. Set workDay to a YYYY-MM-DD day to work on it, separate from dueAt; null clears it. Set recurrence to make it repeat or null to stop repeating; past and already added occurrences stay. On a repeating Task, applyTo decides what the other edits reach: occurrence (the default) changes just this one, and series also changes later ones; use series only when the person asked for that. Only the planner of a shared Task sets workDay or scheduledAt. Lifecycle changes use complete_task, reopen_task, or cancel_task; organization moves use preview_task_move then move_task.
 
 - Domain: tasks; stage: commit; policy: approve_each.
 - Grants (all): tasks:write.
@@ -26907,6 +26942,13 @@ Update one loaded Task's executable content or timing. Set workDay to a YYYY-MM-
         {
           "type": "null"
         }
+      ]
+    },
+    "applyTo": {
+      "type": "string",
+      "enum": [
+        "occurrence",
+        "series"
       ]
     },
     "expectedRevision": {

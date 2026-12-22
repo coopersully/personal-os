@@ -464,6 +464,7 @@ export const personalOsToolCatalog = {
   assign_task: write("tasks", ["tasks:write"]),
   reopen_task: write("tasks", ["tasks:write"]),
   cancel_task: write("tasks", ["tasks:write"]),
+  skip_task_occurrence: write("tasks", ["tasks:write"]),
   trash_task: write("tasks", ["tasks:write"], { destructive: true }),
   restore_task: write("tasks", ["tasks:write"]),
   preview_task_move: preview("tasks", ["tasks:read"]),

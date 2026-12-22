@@ -175,8 +175,8 @@ export async function readFinanceLeftToSpendRows(
     rawAccounts: relevant,
     accounts: setupAccounts,
     incomeStreams,
-    /** How far a paycheck may differ from its schedule, by schedule. */
-    payTolerance: new Map(streams.map((row) => [row.id, row.amountTolerance])),
+    /** Each stored schedule's payer and tolerance, to recognize its own deposit. */
+    paySchedules: new Map(streams.map((row) => [row.id, row])),
     obligations: obligationRows,
     obligationRecords: obligations.map((row) => row.bill),
   };

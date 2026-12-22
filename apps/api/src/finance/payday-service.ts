@@ -22,13 +22,19 @@ import { AppError } from "../errors.js";
 import { transactionWithRetry } from "../transaction-retry.js";
 import type { Principal } from "../types.js";
 import { selectApplicableBudgetVersion } from "./applicable-budget.js";
-import { readPaydayHolds } from "./payday-holds.js";
+import { isPayrollDeposit } from "./merchant-identity.js";
+import { postedPaycheck, readPaydayHolds } from "./payday-holds.js";
 import { readPaydayBasis } from "./payday-read.js";
+import { ownerPostingDay } from "./posting-day.js";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Context = { principal: Principal; requestId: string };
 type Basis = Awaited<ReturnType<typeof readPaydayBasis>>;
 type Choice = typeof financePaydayChoices.$inferSelect;
+
+/** The owner's local posting day, which is what the schedule records. */
+const paidOn = (userId: string) =>
+  ownerPostingDay(userId, financeActiveTransactions.transactionDate);
 
 /** One question per paycheck and goal, whoever reads it and however often. */
 function choiceId(userId: string, transactionId: string, goalId: string) {
@@ -66,26 +72,30 @@ async function readPaycheck(tx: Transaction, userId: string, basis: Basis) {
         a.id.localeCompare(b.id),
     );
   if (!latest?.lastDate) return null;
-  const tolerance = basis.facts.payTolerance.get(latest.id) ?? 0;
+  const schedule = basis.facts.paySchedules.get(latest.id);
+  if (!schedule) return null;
   const deposits = (
     await tx
       .select({
         id: financeActiveTransactions.id,
         amount: financeActiveTransactions.amount,
+        merchant: financeActiveTransactions.merchant,
       })
       .from(financeActiveTransactions)
       .where(
         and(
-          eq(financeActiveTransactions.userId, userId),
+          postedPaycheck(userId),
           eq(financeActiveTransactions.accountId, latest.accountId),
-          eq(financeActiveTransactions.transactionDate, latest.lastDate),
-          eq(financeActiveTransactions.direction, "income"),
-          eq(financeActiveTransactions.pending, false),
-          eq(financeActiveTransactions.reconciliationStatus, "not_applicable"),
+          eq(paidOn(userId), latest.lastDate),
           eq(financeActiveTransactions.currencyCode, "USD"),
         ),
       )
-  ).filter((row) => row.amount > 0 && Math.abs(row.amount - latest.amountCents) <= tolerance);
+  ).filter(
+    (row) =>
+      row.amount > 0 &&
+      Math.abs(row.amount - latest.amountCents) <= schedule.amountTolerance &&
+      isPayrollDeposit(schedule, row.merchant),
+  );
   const [deposit] = deposits;
   if (!deposit || deposits.length > 1) return null;
   return {
@@ -252,7 +262,7 @@ export function createFinancePaydayService({
     const month = receivedDate.slice(0, 7);
     const budget = await readGoalBudget(tx, userId, month);
     const active = goals.filter((goal) => goal.status === "active");
-    // Every hold from a paycheck that arrived this month counts toward the month's budget line,
+    // Every hold from a paycheck that arrived this month and still stands counts toward the month's budget line,
     // and every unexpired one toward the target, so no goal is asked for twice.
     const earlier = active.length
       ? await tx
@@ -270,7 +280,8 @@ export function createFinancePaydayService({
             and(
               eq(financePaydayChoices.userId, userId),
               inArray(financePaydayChoices.status, ["held", "moved"]),
-              like(financeActiveTransactions.transactionDate, `${month}-%`),
+              postedPaycheck(userId),
+              like(paidOn(userId), `${month}-%`),
             ),
           )
       : [];

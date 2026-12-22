@@ -11,6 +11,7 @@ import {
   type FinanceBudgetLineGroup,
   financeMonthSchema,
 } from "./budget.js";
+import { financeForecastScorecardSchema } from "./forecast-scorecard.js";
 
 /** The person's rollover settings, as the month-close engine reads them. */
 export const financeRolloverSettingsSchema = z.object({
@@ -601,3 +602,76 @@ export const financeBudgetRolloverResponseSchema = financeBudgetRolloverReadSche
   close: financeBudgetRolloverMonthSchema.nullable(),
 });
 export type FinanceBudgetRolloverResponse = z.infer<typeof financeBudgetRolloverResponseSchema>;
+
+/** Why a finished month can't close yet. Clients must tolerate codes added later. */
+export const financeMonthCloseBlockerSchema = z.object({
+  code: z.string(),
+  message: z.string(),
+  accounts: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
+  /** Ledger records that need a decision first. */
+  sourceIds: z.array(z.string()).optional(),
+});
+export type FinanceMonthCloseBlocker = z.infer<typeof financeMonthCloseBlockerSchema>;
+
+export const financeMonthCloseRevisionSchema = z.object({
+  revision: z.number().int().positive(),
+  operation: z.enum(["close", "reopen", "rebase"]),
+  closedAt: z.iso.datetime(),
+  closedBy: z.enum(["user", "agent", "system"]),
+  /** The earlier month's revision whose carry this close started with; null started fresh. */
+  priorMonthRevision: z.number().int().positive().nullable(),
+  close: financeRolloverCloseSchema,
+});
+
+export const financeMonthCloseSchema = z.object({
+  month: financeMonthSchema,
+  /**
+   * `open` has not finished, `waiting` has blockers, `ready` can close now and `closed` is
+   * recorded. `no_budget` had no approved budget, so there is nothing to close.
+   */
+  state: z.enum(["open", "no_budget", "waiting", "ready", "closed"]),
+  /** The recorded close, or what closing now would record. Null while it can't be calculated. */
+  result: financeBudgetRolloverMonthSchema.nullable(),
+  blockers: z.array(financeMonthCloseBlockerSchema),
+  /** Posted purchases without a category. They count as unbudgeted spending in the close. */
+  uncategorized: z.object({ count: z.number().int().nonnegative(), netCents: cents }),
+  /** An earlier budgeted month that isn't closed; closing now would leave its carry behind. */
+  priorUnclosedMonth: financeMonthSchema.nullable(),
+  /** Whether posted records changed after the close; null when they can't be verified now. */
+  changedSinceClose: z.boolean().nullable(),
+  /** How Safe to spend forecasts that ended this month held up. */
+  forecasts: financeForecastScorecardSchema,
+  /** Newest first. */
+  revisions: z.array(financeMonthCloseRevisionSchema),
+  /** Send these back unchanged to close or reopen exactly what was shown. */
+  selection: z.object({
+    accountIds: z.array(z.string()),
+    entitlementRevision: z.number().int(),
+    expectedRevision: z.number().int().nonnegative(),
+  }),
+});
+export type FinanceMonthClose = z.infer<typeof financeMonthCloseSchema>;
+
+export const recordFinanceMonthCloseInputSchema = z
+  .object({
+    month: financeMonthSchema,
+    operation: z.enum(["close", "reopen"]),
+    accountIds: z.array(z.uuid()).min(1),
+    entitlementRevision: z.number().int().positive(),
+    expectedRevision: z.number().int().nonnegative(),
+    /** Close without an earlier unclosed month's carry. Nothing carries in from it. */
+    startFresh: z.boolean().default(false),
+    idempotencyKey: z.string().trim().min(1).max(200),
+  })
+  .strict()
+  .refine((input) => (input.operation === "close") === (input.expectedRevision === 0), {
+    message: "Close a month that has no close yet, or reopen its latest revision.",
+    path: ["expectedRevision"],
+  });
+export type RecordFinanceMonthCloseInput = z.input<typeof recordFinanceMonthCloseInputSchema>;
+
+export const financeMonthCloseReceiptSchema = z.object({
+  /** The month itself, then any later closes whose carry changed with it. */
+  affected: z.array(financeBudgetRolloverMonthSchema),
+});
+export type FinanceMonthCloseReceipt = z.infer<typeof financeMonthCloseReceiptSchema>;

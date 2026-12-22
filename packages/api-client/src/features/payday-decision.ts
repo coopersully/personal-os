@@ -4,6 +4,7 @@ import type { DecisionUndoOutcome, ScheduleDecisionOutcome } from "./finance-dec
 
 type Side = "accept" | "decline";
 type Choice = { id: string; revision: number };
+type Card = Pick<FinancePaydayDecision, "id" | "revision" | "amountCents">;
 type Writer = Pick<PersonalOsApiClient, "answerFinancePayday" | "getFinancePayday">;
 type Undoer = Pick<PersonalOsApiClient, "undoFinancePaydayAnswer" | "getFinancePayday">;
 
@@ -11,16 +12,21 @@ const status = (error: unknown) =>
   typeof error === "object" && error !== null && "status" in error ? Number(error.status) : null;
 
 /** Whether a read shows exactly the answer that was sent, one revision after the card. */
-function shows(payday: FinancePayday, card: Choice, side: Side) {
-  const rows: Choice[] =
+function shows(payday: FinancePayday, card: Card, side: Side) {
+  const rows: Card[] =
     side === "accept" ? payday.holds : payday.settled.filter((row) => row.status === "declined");
-  return rows.some((row) => row.id === card.id && row.revision === card.revision + 1);
+  return rows.some(
+    (row) =>
+      row.id === card.id &&
+      row.revision === card.revision + 1 &&
+      row.amountCents === card.amountCents,
+  );
 }
 
 /** Answers one payday question. After a lost response, a fresh read decides whether it landed. */
 export async function answerPaydayDecision(
   api: Writer,
-  card: Pick<FinancePaydayDecision, "id" | "revision" | "amountCents">,
+  card: Card,
   side: Side,
 ): Promise<ScheduleDecisionOutcome> {
   try {
@@ -47,10 +53,13 @@ export async function answerPaydayDecision(
   }
 }
 
-/** Takes back the answer recorded at `revision`, one of the stack's undo outcomes. */
+/**
+ * Takes back the answer recorded at `revision`. `to` is what that leaves: an open question after a
+ * hold or a skip, a hold after "I moved it". A lost response only counts when a read shows it.
+ */
 export async function undoPaydayDecision(
   api: Undoer,
-  choice: Choice,
+  choice: Choice & { to: "open" | "held" },
 ): Promise<DecisionUndoOutcome> {
   try {
     await api.undoFinancePaydayAnswer({ id: choice.id, expectedRevision: choice.revision });
@@ -64,7 +73,10 @@ export async function undoPaydayDecision(
     const { decisions, holds, settled } = await api.getFinancePayday();
     const row = [...decisions, ...holds, ...settled].find(({ id }) => id === choice.id);
     if (!row || row.revision === choice.revision) return "failed";
-    return row.revision === choice.revision + 1 ? "undone" : "changed";
+    const left: Choice[] = choice.to === "open" ? decisions : holds;
+    return row.revision === choice.revision + 1 && left.some(({ id }) => id === choice.id)
+      ? "undone"
+      : "changed";
   } catch {
     return "failed";
   }

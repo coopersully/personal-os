@@ -190,13 +190,23 @@ it("says plainly when it is waiting, can't tell or has nothing to ask", async ()
   expect(screen.getByText(/No goal needs part of this paycheck/)).toBeTruthy();
 });
 
-it("shows on Overview only while a paycheck has questions", async () => {
+it("stays on Overview while a paycheck has questions, a hold or a skipped goal", async () => {
   open({ decisions: [card] }, <PaydayRow />);
   fireEvent.click(await screen.findByText("Harbor payroll arrived"));
   expect(screen.getByText("1 goal could use some of it")).toBeTruthy();
   expect(h.navigate).toHaveBeenCalledWith("/finances/payday");
   cleanup();
-  open({}, <PaydayRow />);
-  await waitFor(() => expect(h.api.getFinancePayday).toHaveBeenCalledTimes(2));
+  // The hold outlives its paycheck's questions, and stays reachable.
+  open({ holds: [hold], paycheck: null, state: "waiting" }, <PaydayRow />);
+  fireEvent.click(await screen.findByText("Holding for 1 goal"));
+  expect(screen.getByText("$200.00")).toBeTruthy();
+  expect(h.navigate).toHaveBeenCalledTimes(2);
+  cleanup();
+  open({ settled: [{ ...card, revision: 1, status: "declined" }] }, <PaydayRow />);
+  await screen.findByText("1 goal skipped");
+  cleanup();
+  open({ settled: [{ ...card, revision: 2, status: "moved" }] }, <PaydayRow />);
+  await waitFor(() => expect(h.api.getFinancePayday).toHaveBeenCalledTimes(4));
+  expect(screen.queryByText("Payday")).toBeNull();
   expect(screen.queryByText("Harbor payroll arrived")).toBeNull();
 });

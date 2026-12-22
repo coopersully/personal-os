@@ -5,6 +5,15 @@ import {
 } from "@personal-os/database";
 import { and, eq, gt, inArray } from "drizzle-orm";
 
+/** Posted income that nothing has reversed, matched away or removed since. */
+export const postedPaycheck = (userId: string) =>
+  and(
+    eq(financeActiveTransactions.userId, userId),
+    eq(financeActiveTransactions.direction, "income"),
+    eq(financeActiveTransactions.pending, false),
+    eq(financeActiveTransactions.reconciliationStatus, "not_applicable"),
+  );
+
 /**
  * Holds that still count against Safe to spend. A hold ends on the payday it was answered for, and
  * stops at once when its paycheck is reversed, removed or no longer posted income.
@@ -27,19 +36,14 @@ export async function readPaydayHolds(
     .from(financePaydayChoices)
     .innerJoin(
       financeActiveTransactions,
-      and(
-        eq(financeActiveTransactions.id, financePaydayChoices.transactionId),
-        eq(financeActiveTransactions.userId, userId),
-      ),
+      eq(financeActiveTransactions.id, financePaydayChoices.transactionId),
     )
     .where(
       and(
         eq(financePaydayChoices.userId, userId),
         eq(financePaydayChoices.status, "held"),
         gt(financePaydayChoices.holdUntil, today),
-        eq(financeActiveTransactions.direction, "income"),
-        eq(financeActiveTransactions.pending, false),
-        eq(financeActiveTransactions.reconciliationStatus, "not_applicable"),
+        postedPaycheck(userId),
         inArray(financeActiveTransactions.accountId, spendingAccountIds),
       ),
     )

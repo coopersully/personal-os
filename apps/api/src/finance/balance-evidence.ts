@@ -8,10 +8,13 @@ import {
   type FinanceAccountReconciliation,
   financeBalanceMovementEffect,
   financeBalanceReconciliationStart,
+  financePeriodBalanceWindow,
   reconcileFinanceAccountBalance,
+  reconcileFinanceBalancePeriod,
 } from "@personal-os/domain";
-import { and, eq, gt, gte, inArray } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, lte } from "drizzle-orm";
 import { ownerPostingDay, readFinancePlanningDate } from "./posting-day.js";
+import type { SpendingCoverageInterval } from "./spending-coverage.js";
 
 type Reader = Pick<Database, "select">;
 type Writer = Pick<Database, "insert" | "select">;
@@ -39,23 +42,29 @@ type ReconcilableAccount = Pick<
   "id" | "kind" | "currencyCode" | "provider"
 >;
 
-/**
- * Whether each bank account's posted transactions explain the bank's own balance change over
- * the last 35 days. Accounts without a bank feed are not checked. Runs in the caller's snapshot.
- */
-export async function readFinanceBalanceReconciliation(
+function byAccount<T extends { accountId: string }>(rows: readonly T[]) {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const group = groups.get(row.accountId);
+    if (group) group.push(row);
+    else groups.set(row.accountId, [row]);
+  }
+  return groups;
+}
+
+/** Reported balances and posted movements per account, since a day and optionally up to one. */
+async function readBalanceEvidence(
   tx: Reader,
   userId: string,
-  today: string,
   accounts: readonly ReconcilableAccount[],
-): Promise<FinanceAccountReconciliation[]> {
-  const checked = accounts.filter((account) => account.provider === "plaid");
-  if (!checked.length) return [];
-  const ids = checked.map((account) => account.id);
-  const since = financeBalanceReconciliationStart(today);
+  since: string,
+  through?: string,
+) {
+  const ids = accounts.map((account) => account.id);
   // A transaction holds one connection: read one after another, never concurrently.
-  const snapshots = await tx
+  const snapshotRows = await tx
     .select({
+      id: financeBalanceSnapshots.id,
       accountId: financeBalanceSnapshots.accountId,
       balanceCents: financeBalanceSnapshots.balanceCents,
       currencyCode: financeBalanceSnapshots.currencyCode,
@@ -68,10 +77,11 @@ export async function readFinanceBalanceReconciliation(
         eq(financeBalanceSnapshots.userId, userId),
         inArray(financeBalanceSnapshots.accountId, ids),
         gte(financeBalanceSnapshots.observedOn, since),
+        through ? lte(financeBalanceSnapshots.observedOn, through) : undefined,
       ),
     );
   const postingDay = ownerPostingDay(userId);
-  const movements = await tx
+  const movementRows = await tx
     .select({
       accountId: financeTransactions.accountId,
       amount: financeTransactions.amount,
@@ -87,28 +97,109 @@ export async function readFinanceBalanceReconciliation(
         inArray(financeTransactions.accountId, ids),
         eq(financeTransactions.pending, false),
         gt(postingDay, since),
+        through ? lte(postingDay, through) : undefined,
       ),
     );
+  const kinds = new Map(accounts.map((account) => [account.id, account.kind]));
+  return {
+    snapshots: byAccount(
+      snapshotRows.map((row) => ({ ...row, observedAt: row.observedAt.toISOString() })),
+    ),
+    movements: byAccount(
+      movementRows.map((row) => ({
+        accountId: row.accountId,
+        date: row.date,
+        pending: row.pending,
+        effectCents: financeBalanceMovementEffect(kinds.get(row.accountId) ?? "", {
+          amountCents: row.amount,
+          direction: row.direction,
+          providerDirection: row.providerDirection,
+        }),
+      })),
+    ),
+  };
+}
+
+/**
+ * Finished periods whose bank balances prove that every posted transaction arrived, in the shape
+ * of a checked statement. Nothing is stored: a later posting that breaks the balance removes the
+ * proof on the next read. Accounts without a bank feed still need a checked statement.
+ */
+export async function readBalanceProvenPeriods(
+  tx: Reader,
+  owner: { userId: string; timezone: string; today: string },
+  accounts: readonly ReconcilableAccount[],
+  periods: readonly { from: string; through: string }[],
+): Promise<SpendingCoverageInterval[]> {
+  const checked = accounts.filter((account) => account.provider === "plaid");
+  const windows = periods.map(financePeriodBalanceWindow);
+  const since = windows.map((row) => row.from).sort()[0];
+  const until = windows
+    .map((row) => row.through)
+    .sort()
+    .at(-1);
+  if (!checked.length || !since || !until) return [];
+  const { snapshots, movements } = await readBalanceEvidence(
+    tx,
+    owner.userId,
+    checked,
+    since,
+    until,
+  );
+  return checked.flatMap((account) =>
+    periods.flatMap((period) => {
+      const check = reconcileFinanceBalancePeriod({
+        ...period,
+        accountKind: account.kind,
+        currencyCode: account.currencyCode,
+        today: owner.today,
+        snapshots: snapshots.get(account.id) ?? [],
+        movements: movements.get(account.id) ?? [],
+      });
+      if (check.state !== "reconciled") return [];
+      return [
+        {
+          id: check.closing.id,
+          userId: owner.userId,
+          accountId: account.id,
+          fromDate: period.from,
+          throughDate: period.through,
+          timezone: owner.timezone,
+          currencyCode: account.currencyCode ?? "",
+          evidenceRef: `bank_balance:${check.opening.id}:${check.closing.id}`,
+          recordedAt: new Date(check.closing.observedAt),
+        },
+      ];
+    }),
+  );
+}
+
+/**
+ * Whether each bank account's posted transactions explain the bank's own balance change over
+ * the last 35 days. Accounts without a bank feed are not checked. Runs in the caller's snapshot.
+ */
+export async function readFinanceBalanceReconciliation(
+  tx: Reader,
+  userId: string,
+  today: string,
+  accounts: readonly ReconcilableAccount[],
+): Promise<FinanceAccountReconciliation[]> {
+  const checked = accounts.filter((account) => account.provider === "plaid");
+  if (!checked.length) return [];
+  const { snapshots, movements } = await readBalanceEvidence(
+    tx,
+    userId,
+    checked,
+    financeBalanceReconciliationStart(today),
+  );
   return checked.map((account) =>
     reconcileFinanceAccountBalance({
       accountId: account.id,
       accountKind: account.kind,
       currencyCode: account.currencyCode,
       today,
-      snapshots: snapshots
-        .filter((row) => row.accountId === account.id)
-        .map((row) => ({ ...row, observedAt: row.observedAt.toISOString() })),
-      movements: movements
-        .filter((row) => row.accountId === account.id)
-        .map((row) => ({
-          date: row.date,
-          pending: row.pending,
-          effectCents: financeBalanceMovementEffect(account.kind, {
-            amountCents: row.amount,
-            direction: row.direction,
-            providerDirection: row.providerDirection,
-          }),
-        })),
+      snapshots: snapshots.get(account.id) ?? [],
+      movements: movements.get(account.id) ?? [],
     }),
   );
 }

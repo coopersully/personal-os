@@ -313,6 +313,13 @@ export const personalOsToolCatalog = {
     idempotent: true,
     policy: "approved_rule",
   }),
+  get_finance_month_close: read("finances", ["finances:read"]),
+  // Bookkeeping only: it freezes a finished month and never moves money.
+  record_finance_month_close: write(
+    "finances",
+    ["finances:read", "finances:write", "finances:execute"],
+    { idempotent: true, policy: "approved_rule" },
+  ),
   get_finance_budget_start: read("finances", ["finances:read"]),
   get_finance_budget_start_preview: read("finances", ["finances:read"]),
   get_finance_opening_position: read("finances", ["finances:read"]),

@@ -9,6 +9,7 @@ import {
   prepareFinanceEvidenceRefreshInputSchema,
   previewFinanceBudgetStartInputSchema,
   previewFinanceReviewBatchUndoInputSchema,
+  recordFinanceMonthCloseInputSchema,
   recordFinanceStatedDecisionsInputSchema,
   setFinancePersonFactsInputSchema,
   undoFinanceStatedDecisionInputSchema,
@@ -70,6 +71,26 @@ export function registerFinanceAttentionTools(server: McpServer, api: PersonalOs
       inputSchema: setFinancePersonFactsInputSchema,
     },
     async (input) => apiResult(() => api.setFinancePersonFacts(input)),
+  );
+  server.registerTool(
+    "get_finance_month_close",
+    {
+      title: "Read a month's close",
+      description:
+        "Read one month's budget close; omit month for last month. Returns its state (open, no_budget, waiting, ready or closed), every blocker with the accounts or records behind it, uncategorized purchases, the recorded or projected result with each line's carry in cents, any earlier unclosed month, whether posted records changed since the close, how that month's Safe to spend forecasts held up, all revisions and the selection to send back. nohmi closes finished months by itself about four days after they end, once bank balances or checked statements prove every posted transaction arrived and every purchase has a category. Resolve blockers through the normal Finance tools; a waiting month is not a reason to message the person. Requires finances:read.",
+      inputSchema: z.strictObject({ month: financeMonthSchema.optional() }),
+    },
+    async ({ month }) => apiResult(() => api.getFinanceMonthClose(month)),
+  );
+  server.registerTool(
+    "record_finance_month_close",
+    {
+      title: "Close or reopen a month",
+      description:
+        "Record a finished month's close, or reopen a closed month to correct it from current posted records. Read get_finance_month_close first and send its selection back unchanged. Use expectedRevision 0 to close. Reopening adds a revision, keeps the earlier one and recalculates the carry of later closed months from their own saved evidence. startFresh closes without an earlier unclosed month's carry; use it only when the person chose that. Reopen when changedSinceClose is true and the change is a real correction. Never moves money. Requires finances:read, finances:write and finances:execute, and the owner's review bypass.",
+      inputSchema: recordFinanceMonthCloseInputSchema,
+    },
+    async (input) => apiResult(() => api.recordFinanceMonthClose(input)),
   );
   server.registerTool(
     "get_finance_attention",

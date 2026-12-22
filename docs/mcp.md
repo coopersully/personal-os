@@ -529,7 +529,9 @@ approval applies to every Finance application approval gate; agent provenance is
 the setup session version. Changed profiles and superseding proposals require fresh inspection.
 
 `get_finance_snapshot` provides the ownership-qualified position; `get_finance_budget` returns
-the latest plan, including an explicit incomplete draft, and `get_finance_budget_status` the active plan. Creation and revision
+the latest plan, including an explicit incomplete draft, and `get_finance_budget_status` the active plan. `get_finance_month_close`
+returns a month's recorded close or every blocker at once, and `record_finance_month_close` closes or
+reopens it; finished months normally close by themselves without a notification. Creation and revision
 retain resource/allocation identities and relationships, balance to the cent, and create
 versioned proposals. `get_finance_inbox` returns transaction-backed cases and the exact next
 question. `answer_finance_review` submits a typed classification, relationship, profile update,
@@ -844,9 +846,10 @@ question per goal, current holds and settled choices. `state` is `waiting` until
 paycheck posts and `unavailable`, with a reason, when Safe to spend can't be worked out.
 
 `answer_finance_payday`, `mark_finance_payday_moved` and `undo_finance_payday_answer` need
-`finances:read` and `finances:write`. They record the person's own choice, never the agent's. Copy
-the question's `id`, `revision` as `expectedRevision` and `amountCents`; a changed question returns
-a conflict, so read again. None of them moves money or changes a budget or goal.
+`finances:read` and `finances:write`. They record the person's own choice, never the agent's. Every
+one takes the row's `id` and its `revision` as `expectedRevision`; only `answer_finance_payday` also
+takes `answer` (`hold` or `skip`) and the question's `amountCents`. A changed row returns a
+conflict, so read again. None of them moves money or changes a budget or goal.
 
 ## Commitments and protection floor
 

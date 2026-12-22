@@ -509,6 +509,62 @@ describe.sequential("Payday", () => {
     });
   });
 
+  it("reads the owner's posting day and only the schedule's own payer", async () => {
+    const { userId, account, deposit } = await person();
+    await budget(userId, [{ goalId: (await goal(userId)).id, amount: 40_000 }]);
+    // 11 PM on December 11 in New York is already the 12th in UTC.
+    const id = required(deposit).id;
+    await database.db
+      .update(financeTransactions)
+      .set({ transactionDate: "2026-12-12T04:00:00Z" })
+      .where(eq(financeTransactions.id, id));
+    await expect(service().read(userId)).resolves.toMatchObject({
+      paycheck: { transactionId: id, receivedDate: "2026-12-11" },
+      decisions: [{ amountCents: 20_000 }],
+    });
+    // Another credit of the same amount on the day is not a second paycheck, or the paycheck.
+    await paycheck(userId, account.id, { merchant: "RIVER REFUNDS" });
+    await expect(service().read(userId)).resolves.toMatchObject({
+      paycheck: { transactionId: id },
+    });
+    await database.db
+      .update(financeTransactions)
+      .set({ reconciliationStatus: "matched" })
+      .where(eq(financeTransactions.id, id));
+    await expect(service().read(userId)).resolves.toMatchObject({ paycheck: null, decisions: [] });
+  });
+
+  it("counts earlier holds toward the month unless their paycheck was reversed", async () => {
+    const { userId, account } = await person();
+    const fund = await goal(userId);
+    await budget(userId, [{ goalId: fund.id, amount: 40_000 }]);
+    // Two earlier checks this month; the first posted at 11 PM on November 30 in New York.
+    const earlier = async (transactionDate: string) => {
+      const row = await paycheck(userId, account.id, { transactionDate });
+      await database.db.insert(financePaydayChoices).values({
+        id: crypto.randomUUID(),
+        userId,
+        transactionId: row.id,
+        goalId: fund.id,
+        status: "held",
+        amount: 30_000,
+        holdUntil: "2026-12-11",
+        revision: 1,
+        updatedAt: payFriday,
+      });
+      return row;
+    };
+    await earlier("2026-12-01T04:00:00Z");
+    expect(only(await service().read(userId)).amountCents).toBe(20_000);
+    const counted = await earlier("2026-12-04");
+    expect(only(await service().read(userId)).amountCents).toBe(10_000);
+    await database.db
+      .update(financeTransactions)
+      .set({ reconciliationStatus: "matched" })
+      .where(eq(financeTransactions.id, counted.id));
+    expect(only(await service().read(userId)).amountCents).toBe(20_000);
+  });
+
   it("asks nothing while Safe to spend can't be worked out", async () => {
     const { userId, account } = await person();
     await budget(userId, [{ goalId: (await goal(userId)).id, amount: 40_000 }]);

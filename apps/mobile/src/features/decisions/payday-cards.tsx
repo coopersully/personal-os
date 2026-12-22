@@ -53,6 +53,7 @@ export async function decidePaydayCard(
       const undone = await undoPaydayDecision(api, {
         id: payday.id,
         revision: payday.revision + 1,
+        to: "open",
       });
       if (current()) await refresh();
       return undone;

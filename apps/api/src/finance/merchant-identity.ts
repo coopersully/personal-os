@@ -14,6 +14,20 @@ export function payrollDescriptor(label: string) {
   return normalizedMerchant(label.normalize("NFKC").replace(/[*#](?=\d)/gu, " "));
 }
 
+/** A pay source the person typed in keeps its exact punctuation. */
+export function exactPayerName(name: string) {
+  return name.normalize("NFKC").toLowerCase().trim().replace(/\s+/gu, " ");
+}
+
+/** Whether a deposit's bank description is this pay source's own, by the schedule refresh's rules. */
+export function isPayrollDeposit(row: Parameters<typeof payrollSourceLabel>[0], merchant: string) {
+  return (
+    payrollDescriptor(merchant) === payrollDescriptor(payrollSourceLabel(row)) &&
+    (!row.payer.startsWith("manual:") ||
+      exactPayerName(merchant) === exactPayerName(row.displayName))
+  );
+}
+
 export function payrollSourceLabel(row: {
   payer: string;
   accountId: string | null;

@@ -38,9 +38,13 @@ describe("payday answers", () => {
     const answerFinancePayday = vi.fn().mockRejectedValue(failure());
     const after = (values: object, side: "accept" | "decline" = "accept") =>
       answerPaydayDecision({ answerFinancePayday, getFinancePayday: read(values) }, card, side);
-    await expect(after({ holds: [{ id: "card", revision: 1 }] })).resolves.toBe("applied");
+    await expect(after({ holds: [{ ...card, revision: 1 }] })).resolves.toBe("applied");
+    // Another device held a newly worked out amount for the same goal.
+    await expect(after({ holds: [{ ...card, revision: 1, amountCents: 6_000 }] })).resolves.toBe(
+      "stale",
+    );
     await expect(
-      after({ settled: [{ id: "card", revision: 1, status: "declined" }] }, "decline"),
+      after({ settled: [{ ...card, revision: 1, status: "declined" }] }, "decline"),
     ).resolves.toBe("applied");
     await expect(after({ holds: [{ id: "card", revision: 1 }] }, "decline")).resolves.toBe("stale");
     await expect(after({ decisions: [card] })).resolves.toBe("unconfirmed");
@@ -55,7 +59,7 @@ describe("payday answers", () => {
 });
 
 describe("payday undo", () => {
-  const choice = { id: "card", revision: 1 };
+  const choice = { id: "card", revision: 1, to: "open" as const };
   it.each([
     [409, "changed"],
     [404, "refused"],
@@ -80,6 +84,15 @@ describe("payday undo", () => {
     await expect(after({ decisions: [{ id: "card", revision: 2 }] })).resolves.toBe("undone");
     await expect(after({ holds: [choice] })).resolves.toBe("failed");
     await expect(after({ settled: [{ id: "card", revision: 4 }] })).resolves.toBe("changed");
+    // Marked as moved elsewhere at the revision this undo would have used.
+    await expect(after({ settled: [{ id: "card", revision: 2 }] })).resolves.toBe("changed");
+    const unmoved = (values: object) =>
+      undoPaydayDecision(
+        { undoFinancePaydayAnswer, getFinancePayday: read(values) },
+        { ...choice, to: "held" },
+      );
+    await expect(unmoved({ holds: [{ id: "card", revision: 2 }] })).resolves.toBe("undone");
+    await expect(unmoved({ decisions: [{ id: "card", revision: 2 }] })).resolves.toBe("changed");
     await expect(
       undoPaydayDecision(
         { undoFinancePaydayAnswer, getFinancePayday: vi.fn().mockRejectedValue(failure()) },

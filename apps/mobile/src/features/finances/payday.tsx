@@ -16,10 +16,36 @@ export const usePayday = () => useFinanceRead(["payday"], (api) => api.getFinanc
 
 const count = (total: number, one: string) => `${total} ${one}${total === 1 ? "" : "s"}`;
 
-/** Overview's way in. It shows only while a paycheck has questions, so a quiet day stays quiet. */
+const skippedGoals = (data: FinancePayday) =>
+  data.settled.filter((row) => row.status === "declined");
+
+/**
+ * Overview's way in. Questions come first; after that it stays only while a hold can be ended or a
+ * skipped goal asked again, so a quiet day stays quiet.
+ */
 export function PaydayRow() {
   const { data } = usePayday();
-  if (!data?.paycheck || !data.decisions.length) return null;
+  if (!data) return null;
+  if (!data.paycheck || !data.decisions.length) {
+    const held = data.holds.reduce((sum, row) => sum + row.amountCents, 0);
+    const skipped = skippedGoals(data).length;
+    if (!held && !skipped) return null;
+    return (
+      <Card rows>
+        <FinanceRow
+          title="Payday"
+          subtitle={
+            held
+              ? `Holding for ${count(data.holds.length, "goal")}`
+              : `${count(skipped, "goal")} skipped`
+          }
+          value={held ? paydayMoney(held) : undefined}
+          icon="finances"
+          onPress={() => router.navigate("/finances/payday")}
+        />
+      </Card>
+    );
+  }
   return (
     <Card rows>
       <FinanceRow
@@ -75,7 +101,7 @@ export function FinancePaydayScreen() {
           {
             current,
             revert: async () => {
-              const outcome = await undoPaydayDecision(api, undo);
+              const outcome = await undoPaydayDecision(api, { ...undo, to: "held" });
               await refresh();
               return outcome;
             },
@@ -106,7 +132,7 @@ export function FinancePaydayScreen() {
 
   const data = query.data;
   const next = data?.nextPayday ? formatLocalDate(data.nextPayday) : null;
-  const skipped = data?.settled.filter((row) => row.status === "declined") ?? [];
+  const skipped = data ? skippedGoals(data) : [];
   return (
     <FinanceScreen title="Payday">
       <ReadState query={query}>

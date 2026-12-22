@@ -1,5 +1,6 @@
 import { colorRoles } from "@personal-os/design-tokens/native";
 import { usePathname } from "expo-router";
+import { Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Toaster } from "sonner-native";
 import { radius, spacing, useTheme } from "../theme";
@@ -27,6 +28,8 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
       }
       theme={t.dark ? "light" : "dark"}
       position="top-center"
+      // Across a desktop window a notice stays the width of its words, clear of the page title.
+      style={Platform.OS === "web" ? { maxWidth: 480, marginHorizontal: "auto" } : undefined}
       offset={insets.top + spacing.md}
       enableStacking
       visibleToasts={3}

@@ -198,7 +198,7 @@ it("draws the ledger as columns on a wide window and asks the API for the writte
   // The account column and the account filter's chip both name the account.
   expect(await screen.findAllByText("Everyday checking")).toHaveLength(2);
   expect(screen.getAllByText("Needs review")).toHaveLength(2);
-  expect(screen.getByLabelText("Search transactions")).toHaveValue("market");
+  expect(screen.getByRole("textbox", { name: "Search transactions" })).toHaveValue("market");
   expect(h.api.listFinanceTransactions).toHaveBeenCalledWith({
     search: "market",
     pending: false,
@@ -254,8 +254,13 @@ it("sorts from the column headers and the posting state from its segments", asyn
 it("writes the search after a pause, replacing the entry", async () => {
   mount();
   await screen.findByText("Corner market");
+  // The field stays away until it is asked for.
+  expect(screen.queryByRole("textbox", { name: "Search transactions" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Search transactions" }));
   vi.useFakeTimers();
-  fireEvent.change(screen.getByLabelText("Search transactions"), { target: { value: "rent " } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Search transactions" }), {
+    target: { value: "rent " },
+  });
   expect(h.navigate).not.toHaveBeenCalled();
   act(() => vi.advanceTimersByTime(300));
   expect(h.navigate).toHaveBeenLastCalledWith("/finances/transactions?search=rent", {

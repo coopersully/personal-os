@@ -145,6 +145,7 @@ function SidebarGroup({ title, id, children }: PropsWithChildren<{ title: string
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={title}
+          accessibilityState={{ expanded: !hidden }}
           aria-expanded={!hidden}
           onPress={toggle}
           style={styles.groupHeader}

@@ -1,6 +1,7 @@
 import type { PropsWithChildren, ReactNode } from "react";
 import { Children, useState } from "react";
 import {
+  Platform,
   Pressable,
   StyleSheet,
   Switch,
@@ -89,7 +90,10 @@ export function Actions({ children, inset = true }: PropsWithChildren<{ inset?: 
     </View>
   );
 }
-/** A single rounded group: rows own their padding; the group owns its surface and seams. */
+/**
+ * A single rounded group: rows own their padding; the group owns its surface. The phone keeps the
+ * platform's seams between rows; the browser and Mac separate rows by spacing alone.
+ */
 export function Group({ children }: PropsWithChildren) {
   const t = useTheme();
   return (
@@ -104,7 +108,7 @@ export function Group({ children }: PropsWithChildren) {
     >
       {Children.toArray(children).map((child, index) => (
         <View key={(child as { key?: string }).key ?? index}>
-          {index > 0 && (
+          {index > 0 && Platform.OS !== "web" && (
             <View
               style={{
                 height: StyleSheet.hairlineWidth,

@@ -41,7 +41,7 @@ export function GoalsScreen() {
   );
   return (
     <Screen chrome tabBar onRefresh={() => Promise.all([query.refetch(), money.refetch()])}>
-      <PageHeading compact>Goals</PageHeading>
+      <PageHeading title="Goals" />
       <View style={{ height: spacing.md }} />
       {current.map((goal) => (
         <View key={goal.id} style={{ marginBottom: spacing.lg }}>

@@ -78,12 +78,12 @@ it("routes notification reminder links to the exact record and generic links to 
   rerender(<Reminders />);
   expect(h.redirect).toEqual({
     pathname: "/task-browser",
-    params: { view: "all", kind: "reminder", title: "reminders" },
+    params: { view: "all", kind: "reminder", title: "Reminders" },
   });
 });
 it("defaults To-do to today and auto sorting and keeps projects/lists/browse separate", () => {
   const { rerender } = render(<ToDo />);
-  expect(h.list).toMatchObject({ title: "to-do", scope: { view: "all" } });
+  expect(h.list).toMatchObject({ title: "To-do", scope: { view: "all" } });
   expect(h.list).toMatchObject({
     initialFilters: { due: "today" },
     scope: { sort: "auto", status: "open" },

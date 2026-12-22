@@ -407,7 +407,6 @@ function DecisionQueue({
               ) : (
                 <DecisionCard
                   card={card}
-                  joined={!!joined}
                   replyRef={replyRef}
                   refresh={refresh}
                   moreActions={
@@ -496,13 +495,11 @@ function DecisionQueue({
 
 function DecisionCard({
   card,
-  joined,
   replyRef,
   moreActions,
   refresh,
 }: {
   card: Exclude<Decision, { managed: ManagedMailDecision }>;
-  joined: boolean;
   moreActions: React.ReactNode;
   replyRef: Ref<FinanceDecisionReply> | undefined;
   refresh: () => Promise<void>;

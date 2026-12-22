@@ -1,4 +1,4 @@
-import type { ComponentProps, PropsWithChildren } from "react";
+import type { PropsWithChildren } from "react";
 import { ActivityIndicator, Alert, Platform, Text, View } from "react-native";
 import { Action } from "../../components/forms/form-rows";
 import { Icon, type IconName } from "../../components/icons";
@@ -50,8 +50,8 @@ export function Heading({
   );
 }
 /** A page's own name, left out where the browser frame already shows it. */
-export function PageHeading(props: ComponentProps<typeof Heading>) {
-  return useShellTitle() ? null : <Heading {...props} />;
+export function PageHeading({ title }: { title: string }) {
+  return useShellTitle() ? null : <Heading compact>{title}</Heading>;
 }
 export type Option = {
   value: string;

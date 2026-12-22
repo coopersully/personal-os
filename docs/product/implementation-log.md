@@ -1,5 +1,17 @@
 # nohmi — Implementation Log
 
+## 2026-12-22 — Expo Mac and web shell closer to the earlier desktop design
+
+- Labels, titles and status words use sentence case; only `nohmi` stays lowercase. Cards, rows and
+  panes lose their outlines and divider lines in the browser and Mac app.
+- Search opens on request from the app bar or Find. There is no standing search bar.
+- Tasks, Mail and Finances have their sidebar cards, counts, projects and lists again, Mail and
+  Finances show their own conversation beside the page, and Calendar opens on the week when wide.
+- Habits, trackers, tracker sessions and observations failed with a server error for everyone,
+  because their routes were registered without the sign-in step. They now require and accept a
+  session, and a test calls every documented route without one.
+- No migration. See the [checklist](../issues/pr-expo-desktop-polish.md). Not yet released.
+
 ## 2026-12-22 — Fixes from the production health check
 
 - Finance upkeep keeps at most 25 review questions waiting on a person: one per merchant first, by

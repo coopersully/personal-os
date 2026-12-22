@@ -238,7 +238,7 @@ it("offers Add event on the agenda for the chosen day, only when a calendar can 
 
 it("creates a timed event on the default calendar once the API confirms it", async () => {
   await openNewEvent();
-  expect(screen.getByRole("navigation", { name: "new event" })).toBeVisible();
+  expect(screen.getByRole("navigation", { name: "New event" })).toBeVisible();
   expect(button("Close")).toBeEnabled();
   expect(button("Create event")).toBeDisabled();
   expect(button("Calendar, Personal")).toBeEnabled();
@@ -571,7 +571,7 @@ it("lets the person leave an unconfirmed create to review the calendar instead",
 
 it("edits an event, sending only the change and the revision it was read at", async () => {
   await openStandup();
-  expect(screen.getByRole("navigation", { name: "edit event" })).toBeVisible();
+  expect(screen.getByRole("navigation", { name: "Edit event" })).toBeVisible();
   expect(field("Event title").value).toBe("Standup");
   expect(field("Starts").value).toBe("2026-11-13");
   expect(field("Start time").value).toBe("09:00");

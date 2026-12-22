@@ -36,11 +36,11 @@ it("changes the preview scenario without reading accounts and returns to the bri
     { wrapper },
   );
   expect(screen.getAllByText("Example check · 9:39 am")).toHaveLength(3);
-  fireEvent.click(screen.getByRole("radio", { name: "monitoring interrupted" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Monitoring interrupted" }));
   expect(screen.getByText(/Paused · example connection expired/)).toBeVisible();
-  fireEvent.click(screen.getByRole("radio", { name: "needs attention" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Needs attention" }));
   expect(screen.queryByText(/Paused · example connection expired/)).not.toBeInTheDocument();
-  for (const button of screen.getAllByRole("button", { name: "back to briefing" }))
+  for (const button of screen.getAllByRole("button", { name: "Back to briefing" }))
     fireEvent.click(button);
   expect(h.back).toHaveBeenCalledTimes(2);
 });

@@ -891,11 +891,11 @@ it("resolves list archival only after explicitly choosing how to handle active c
   );
   render(<ContainerEditorScreen />);
   fireEvent.click(screen.getByRole("button", { name: "Archive" }));
-  await screen.findByText("resolve open contents");
-  expect(screen.getByRole("button", { name: "move active contents" })).toBeDisabled();
+  await screen.findByText("Resolve open contents");
+  expect(screen.getByRole("button", { name: "Move active contents" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Destination list, None" }));
   fireEvent.click(screen.getByRole("button", { name: "Inbox" }));
-  fireEvent.click(screen.getByRole("button", { name: "move active contents" }));
+  fireEvent.click(screen.getByRole("button", { name: "Move active contents" }));
   await waitFor(() =>
     expect(h.api.archiveTaskList).toHaveBeenLastCalledWith(garden.id, {
       expectedRevision: 1,
@@ -943,7 +943,7 @@ it("does not invent a task timezone when account configuration is unavailable", 
   expect(h.api.createTask).not.toHaveBeenCalled();
   expect(h.back).not.toHaveBeenCalled();
 });
-it.each(["complete open tasks", "cancel open tasks", "move open tasks"])(
+it.each(["Complete open tasks", "Cancel open tasks", "Move open tasks"])(
   "resolves project completion using %s only after confirmation",
   async (resolution) => {
     h.params = { kind: "project", id: garden.id };
@@ -965,8 +965,8 @@ it.each(["complete open tasks", "cancel open tasks", "move open tasks"])(
     render(<ContainerEditorScreen />);
     fireEvent.click(screen.getByRole("button", { name: "Record actions" }));
     fireEvent.click(screen.getByRole("button", { name: "Complete project" }));
-    await screen.findByText("resolve open contents");
-    if (resolution === "move open tasks") {
+    await screen.findByText("Resolve open contents");
+    if (resolution === "Move open tasks") {
       expect(screen.getByRole("button", { name: resolution })).toBeDisabled();
       fireEvent.click(screen.getByRole("button", { name: "Destination list, None" }));
       fireEvent.click(screen.getByRole("button", { name: "Inbox" }));
@@ -983,7 +983,7 @@ it.each(["complete open tasks", "cancel open tasks", "move open tasks"])(
         garden.id,
         expect.objectContaining({
           expectedRevision: 1,
-          resolution: resolution.replaceAll(" ", "_"),
+          resolution: resolution.toLowerCase().replaceAll(" ", "_"),
         }),
       ),
     );
@@ -1011,7 +1011,7 @@ it("lets the user leave a conflicted project unchanged and exit a stale containe
   fireEvent.click(screen.getByRole("button", { name: "Record actions" }));
   fireEvent.click(screen.getByRole("button", { name: "Complete project" }));
   fireEvent.click(await screen.findByRole("button", { name: "Keep unchanged" }));
-  expect(screen.queryByText("resolve open contents")).not.toBeInTheDocument();
+  expect(screen.queryByText("Resolve open contents")).not.toBeInTheDocument();
   expect(h.back).not.toHaveBeenCalled();
   h.api.updateTaskProject.mockRejectedValueOnce(
     new ApiClientError({ status: 409, code: "CONFLICT", message: "Stale" }),

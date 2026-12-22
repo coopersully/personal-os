@@ -560,7 +560,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
   },
-  compactLayer: { marginHorizontal: 0, marginTop: 0, marginBottom: 0, maxWidth: undefined },
+  compactLayer: { marginHorizontal: 0, marginTop: 0, marginBottom: 0, maxWidth: "100%" },
   compactBar: { height: 56, flexDirection: "row", alignItems: "center", gap: 4 },
   compactSpace: { flex: 1 },
   compactField: {

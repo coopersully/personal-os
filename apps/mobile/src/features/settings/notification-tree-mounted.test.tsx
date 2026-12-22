@@ -345,7 +345,7 @@ it("keeps the connected phone and consent inspectable during outage and requires
   render(wrap(<TextingSettingsScreen />));
   await screen.findByText("••••1234");
   expect(screen.getByText("Granted")).toBeVisible();
-  expect(screen.getByText("active")).toBeVisible();
+  expect(screen.getByText("Active")).toBeVisible();
   expect(screen.queryByLabelText("Mobile number")).toBeNull();
   expect(screen.queryByLabelText("Verification code")).toBeNull();
   fireEvent.click(screen.getByText("Disconnect texting"));

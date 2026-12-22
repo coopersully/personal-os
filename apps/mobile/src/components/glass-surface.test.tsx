@@ -58,7 +58,7 @@ it.each([false, true])("keeps a legible material fallback with dark mode %s", (d
   const style = (h.props.style as Record<string, unknown>[])[0];
   expect(style.backgroundColor).toBe(dark ? "rgba(45,45,52,0.62)" : "rgba(255,255,255,0.64)");
   expect(style.backdropFilter).toBe("blur(24px) saturate(180%)");
-  expect(style.borderColor).toBe(dark ? "#ffffff30" : "#ffffffcc");
+  expect(style).not.toHaveProperty("borderColor");
   h.platform.OS = "ios";
   rerender(
     <GlassSurface>

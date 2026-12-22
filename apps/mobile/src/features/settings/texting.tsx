@@ -14,6 +14,7 @@ import { editorDismissOptions } from "../../components/editor-header";
 import { SectionNote } from "../../components/forms/section-content";
 import { holdReadFeedback } from "../../components/read-feedback-scope";
 import { publicDocumentUrl } from "../../lib/public-documents";
+import { wordLabel } from "../../presentation-words";
 import { useAuth } from "../auth/context";
 import { Choice, confirm, Field, FormBody, Section, State, ToggleRow } from "../tasks/ui";
 import { useSettingsAction, useSettingsResource } from "./data";
@@ -123,7 +124,7 @@ function Texting() {
               />
               <SettingsDetailRow
                 label="Connection"
-                value={connection.data.state?.replaceAll("_", " ") ?? "Not connected"}
+                value={connection.data.state ? wordLabel(connection.data.state) : "Not connected"}
               />
               <SettingsDetailRow
                 label="Consent"
@@ -201,7 +202,7 @@ function Texting() {
               value={connection.data.maskedPhoneNumber ?? "No phone connected"}
             />
             <SectionNote warning={connection.data.state !== "active"}>
-              {connection.data.state?.replaceAll("_", " ") ?? "Not connected"}
+              {connection.data.state ? wordLabel(connection.data.state) : "Not connected"}
               {!connection.data.providerReady
                 ? " · Texting is unavailable on this deployment."
                 : ""}

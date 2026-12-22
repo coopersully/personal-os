@@ -78,7 +78,7 @@ export function HabitsScreen() {
       tabBar
       onRefresh={() => Promise.all([query.refetch(), timed && timers.refetch()])}
     >
-      <PageHeading compact>Habits</PageHeading>
+      <PageHeading title="Habits" />
       <Text style={{ color: t.secondary, fontSize: 13, marginBottom: spacing.lg }}>
         This week, starting Monday
       </Text>

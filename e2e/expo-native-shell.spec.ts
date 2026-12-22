@@ -38,13 +38,13 @@ test("captures the signed-in shell at 1280 and 390 wide", async ({ page }, info)
     // The shell's own workspace navigation reaches another Expo route without a reload.
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.reload();
-    await page.getByRole("link", { name: "tasks", exact: true }).first().click();
+    await page.getByRole("link", { name: "Tasks", exact: true }).first().click();
     await expect(page).toHaveURL(/\/tasks$/);
     await page.waitForTimeout(2_000);
     await page.screenshot({ path: join(directory, `${label}-tasks-1280.png`) });
 
     // The docked manager pane stays mounted across routes, so an unsent draft survives.
-    await page.getByRole("link", { name: "today", exact: true }).first().click();
+    await page.getByRole("link", { name: "Today", exact: true }).first().click();
     await expect(page).toHaveURL(/\/today$/);
     const pane = page.getByRole("complementary", { name: "Agent chat" });
     await expect(pane).toBeVisible({ timeout: 30_000 });
@@ -52,11 +52,22 @@ test("captures the signed-in shell at 1280 and 390 wide", async ({ page }, info)
     await composer.fill("Draft kept across workspaces");
     await page.waitForTimeout(1_500);
     await page.screenshot({ path: join(directory, `${label}-pane-1280.png`) });
-    await page.getByRole("link", { name: "mail", exact: true }).first().click();
+    // Mail has its own conversation and draft; nohmi's draft waits for the next shared page.
+    await page.getByRole("link", { name: "Mail", exact: true }).first().click();
     await expect(page).toHaveURL(/\/mail/);
-    await expect(pane.getByRole("textbox").first()).toHaveValue("Draft kept across workspaces");
+    await expect(pane.getByRole("heading", { name: "Mail" })).toBeVisible();
+    await expect(pane.getByRole("textbox").first()).toHaveValue("");
     await page.waitForTimeout(1_500);
     await page.screenshot({ path: join(directory, `${label}-pane-mail-1280.png`) });
+    await page.getByRole("link", { name: "Calendar", exact: true }).first().click();
+    await expect(page).toHaveURL(/\/calendar/);
+    await expect(pane.getByRole("textbox").first()).toHaveValue("Draft kept across workspaces");
+    // Search opens on request and leaves with Escape.
+    await expect(page.locator("#nohmi-search")).toHaveCount(0);
+    await page.getByRole("button", { name: "Search Calendar" }).click();
+    await expect(page.locator("#nohmi-search")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#nohmi-search")).toHaveCount(0);
     // The app bar toggle hides the pane and remembers it.
     await page.getByRole("button", { name: "Hide agent chat" }).click();
     await expect(pane).toBeHidden();

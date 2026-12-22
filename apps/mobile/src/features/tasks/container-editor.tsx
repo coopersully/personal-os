@@ -17,6 +17,7 @@ import { Text, View } from "react-native";
 import { AppToaster } from "../../components/app-toaster";
 import { editorActionsOptions, editorDismissOptions } from "../../components/editor-header";
 import { Icon } from "../../components/icons";
+import { wordLabel } from "../../presentation-words";
 import { useTheme } from "../../theme";
 import { useTaskAction, useTaskApi, useTaskResources } from "./data";
 import { DateField } from "./date-field";
@@ -464,12 +465,12 @@ function ContainerForm({
               .map((value) => (
                 <Action
                   key={value}
-                  label={value.replaceAll("_", " ")}
+                  label={wordLabel(value)}
                   disabled={action.pending || (value.startsWith("move_") && !destination)}
                   onPress={() =>
                     confirm(
                       "Apply to open contents?",
-                      value.replaceAll("_", " "),
+                      wordLabel(value),
                       () => lifecycle(list ? "archive" : "complete", value),
                       true,
                     )

@@ -473,8 +473,8 @@ it("binds the browser Mail header to scoped private results across typing, Back,
     query ? [summary("one", { accountId: account, subject: "Scoped result", starred: true })] : [],
   );
   const visit = renderMailBrowser();
-  const input = () => screen.getByLabelText("Search mail");
-  await screen.findByRole("button", { name: "Search filters" });
+  const input = () => screen.getByLabelText("Search Mail");
+  await screen.findByRole("button", { name: "Inbox options" });
   const type = (value: string) => {
     fireEvent.change(input(), { target: { value } });
     expect(h.setParams).not.toHaveBeenCalled();
@@ -542,11 +542,13 @@ it("keeps a saved browser Mail view pinned when editing in the header and return
   h.summaries.mockImplementation(async ({ query }) => (query ? [thread] : []));
   h.getThread.mockResolvedValueOnce(thread);
   const visit = renderMailBrowser();
-  fireEvent.click(await screen.findByRole("button", { name: "Search filters" }));
+  // Without a query the filters wait in the list's options menu.
+  fireEvent.click(await screen.findByRole("button", { name: "Inbox options" }));
+  clickButton("Search filters");
   clickButton("Saved views");
   fireEvent.click(await screen.findByRole("button", { name: "Open Invoices" }));
   visit(h.push.mock.calls.at(-1)?.[0]);
-  const field = () => screen.getByLabelText("Search mail");
+  const field = () => screen.getByLabelText("Search Mail");
   expect(field()).toHaveValue(savedView.query);
   const query = "filename:private-invoice.pdf";
   fireEvent.change(field(), { target: { value: query } });
@@ -662,7 +664,9 @@ it("opens reply:waiting through a saved two-inbox view in the sorted Inbox", asy
       </InboxControls.Provider>,
     );
   const view = render(renderInbox());
-  fireEvent.click(await screen.findByRole("button", { name: "Search filters" }));
+  // Without a query the filters wait in the list's options menu.
+  fireEvent.click(await screen.findByRole("button", { name: "Inbox options" }));
+  clickButton("Search filters");
   clickButton("Saved views");
   fireEvent.click(await screen.findByRole("button", { name: "Open Replies" }));
   h.params = { mailSearch: expectPrivateSearch("reply:waiting") };

@@ -69,6 +69,7 @@ import { createFinanceActivityService } from "./finance/activity-service.js";
 import { createFinanceAgentStepsService } from "./finance/agent-steps-service.js";
 import { createFinanceAttentionService } from "./finance/attention-service.js";
 import { createFinanceBudgetBaselineQualificationService } from "./finance/baseline-qualification-service.js";
+import { createFinanceBudgetCloseService } from "./finance/budget-close-service.js";
 import { createFinanceBudgetPolicyService } from "./finance/budget-policy-service.js";
 import {
   drainFinanceChannelOutbox,
@@ -174,6 +175,7 @@ import { registerFinanceConversationEvidenceRoutes } from "./routes/finance-conv
 import { registerFinanceConversationUnreadRoutes } from "./routes/finance-conversation-unread.js";
 import { registerFinanceGlanceRoutes } from "./routes/finance-glance.js";
 import { registerFinanceMaintenanceExecutionRoutes } from "./routes/finance-maintenance-execution.js";
+import { registerFinanceMonthCloseRoutes } from "./routes/finance-month-close.js";
 import { registerFinanceOnboardingRoutes } from "./routes/finance-onboarding.js";
 import { registerFinancePersonFactRoutes } from "./routes/finance-person-facts.js";
 import { registerFinanceSetupDraftRoutes } from "./routes/finance-setup-draft.js";
@@ -253,6 +255,7 @@ export type PersonalOsApp = Hono<AppEnv> & {
   }>;
   backfillFinanceCashflowInsights: () => Promise<{ processed: number }>;
   runFinanceAccountRepairs: () => Promise<{ processed: number }>;
+  closeDueFinanceMonths: () => Promise<{ closed: number; failed: number }>;
   backfillFinanceLedgerIntegrity: () => Promise<{
     confirmedMovements: number;
     paired: number;
@@ -1041,6 +1044,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   };
   // Built before the push service: the morning briefing reads the same glance Today shows.
   const agentAccounts = createAgentAccountService({ db: dependencies.db, now });
+  const financeCloses = createFinanceBudgetCloseService({ db: dependencies.db, now });
   const financeGlance = createFinanceGlanceService({ db: dependencies.db, now, budgets: finances });
   const todayGlance = createTodayGlanceWiring({
     agentAccounts,
@@ -2031,6 +2035,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     now,
     getFinanceStatus: (userId, scope) => financeStatus.getFinanceStatus(userId, scope),
   });
+  registerFinanceMonthCloseRoutes({ app, db: dependencies.db, service: financeCloses });
   registerFinancePersonFactRoutes({ app, service: financePersonFacts });
   registerFinanceStatedDecisionRoutes({
     app,
@@ -2383,6 +2388,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     /** Advance queued "Repair account" bank reads; each tick is bounded and resumable. */
     runFinanceAccountRepairs() {
       return finances.accountRepairs.runDue();
+    },
+    /** Records finished months whose posted records are proven. Never notifies anyone. */
+    closeDueFinanceMonths() {
+      return financeCloses.closeDue();
     },
     async syncDueFinances() {
       const startedAt = Date.now();

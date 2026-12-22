@@ -149,10 +149,11 @@ month it posts. Deduct each refund in the month the credit posts.
 **Current read path.** NOH-256 — Monthly rollover added Finance workspace preferences
 (`financeRollover*`, `financeCheckInDay`) on iPhone Settings › Finances and
 `update_finance_settings`. The [F3 branch](../issues/master-plan/06-product-completion.md#posted-closes-and-rollover)
-uses posted spending in `GET /v1/finances/budget/rollover?month=YYYY-MM`. The route still
-rebuilds up to 12 months of projections from approved budgets and observed activity.
-The domain function `projectFinanceRollover` calculates one month. A corrected payment,
-category or account statement can change a projection. Reads never record a close.
+uses posted spending in `GET /v1/finances/budget/rollover?month=YYYY-MM`. The route starts from
+recorded closes and projects any other month, up to 12 back, from approved budgets and observed
+activity. The domain function `projectFinanceRollover` calculates one month. A corrected payment,
+category or account statement can change a projection, never a recorded close. Reads never record
+a close.
 
 Budget status (`get_finance_budget_status`) includes confirmed carry in remaining room.
 Web and mobile use that response for personal spending, provisional carry, currency exclusions
@@ -160,17 +161,37 @@ and the observation date. The iPhone Budget card and category page identify the 
 month carried forward. Monthly maintenance reports the settings and carry. Pace weeks start
 on the chosen check-in day.
 
-**Recorded closes under test.** The F3 service freezes the approved version, approver,
-account selection, priorities, statement evidence, postings and carry. Explicit reopen
-preserves earlier revisions and recalculates subsequent carry with each month’s saved inputs.
-Current access governs every read and retry. A change in planning accounts or timezone can
-block carry while the original authorized history remains readable.
+**Recorded closes.** nohmi closes a finished month by itself. It checks for finished months when
+it starts and once a minute, and looks again at a waiting owner at most every six hours, up to
+three months back. A month closes when:
 
-Writes are not enabled. Migration 0242 creates the revision table, but no route calls the
-service and its access grants are still supplied by tests. Before enabling writes, verify
-live entitlements and source permissions, and connect the existing rollover readers to
-the same recorded revisions. A missing approved month resets the chain. Incomplete coverage
-or ambiguous bill matches keep affected carry provisional even without observed purchases.
+- It has an approved budget, and no other blocker remains (below).
+- Every account in its scope is proven for the whole month, by a checked statement or by the
+  bank's own balances. A balance reported in the ten days before the month, plus every posted
+  movement, must equal one reported two to ten days after it, within a cent. The later balance
+  must itself be two days old, so the fourth day after month end is the earliest. Manual and
+  investment accounts always need a checked statement.
+- Every posted purchase has a category. An uncategorized one would count as unbudgeted spending
+  and eat into other lines. A person can still close the month with it.
+- The month before it is closed. Only the very first close may start fresh, because balances from
+  before nohmi connected can't be recovered.
+
+Closing is silent: one activity entry, never a push or a text. The close freezes the approved
+version, approver, account selection, priorities, evidence, postings and carry. Later changes to
+planning accounts or the timezone never alter it. Records that change afterwards show as changed
+since the close, and only an explicit reopen corrects it. Reopening keeps earlier revisions and
+recalculates later months' carry with each month's saved inputs.
+
+`GET /v1/finances/budget/close?month=YYYY-MM` (`get_finance_month_close`) returns the state, the
+result, every blocker at once, the revisions and how that month's Safe to spend forecasts held up.
+`POST` on the same path (`record_finance_month_close`) closes or reopens. An agent needs
+`finances:execute` and the owner's review bypass. `startFresh` closes without an earlier unclosed
+month's carry.
+
+Budget room, category status, monthly maintenance and the rollover route all read recorded
+closes. A month without one stays a projection, and its carry stays provisional while coverage is
+incomplete or bill matches are ambiguous. A missing approved month resets the chain. Safe to
+spend is cash-based and never adds carry.
 
 Carry follows the goal, recurring obligation or category and its role. A legacy set-aside without
 a bill link stays unverified. Legacy category labels alone cannot grant carry to a spending limit.

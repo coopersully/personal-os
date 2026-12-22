@@ -85,3 +85,16 @@ test("captures the signed-in shell at 1280 and 390 wide", async ({ page }, info)
     await page.screenshot({ path: join(directory, `${label}-settings-1280.png`) });
   }
 });
+
+test("centers account recovery in the window when the account can't be checked", async ({
+  page,
+}, info) => {
+  test.skip(!flagged, "The Expo-native shell draws this screen.");
+  test.skip(info.project.name !== "desktop-chromium", "One width is enough.");
+  await page.route("**/v1/me", (route) => route.fulfill({ status: 503, json: {} }));
+  await page.goto("/today");
+  const heading = page.getByRole("heading", { name: "Reconnect to your account" });
+  await expect(heading).toBeInViewport({ ratio: 1, timeout: 60_000 });
+  const height = page.viewportSize()?.height ?? 0;
+  expect((await heading.boundingBox())?.y).toBeGreaterThan(height / 5);
+});

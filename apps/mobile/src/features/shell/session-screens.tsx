@@ -284,15 +284,24 @@ export function ResetPasswordScreen({
   );
 }
 
+/**
+ * Fills the browser window. These screens open before the shell frame gives the page a height, so
+ * an absolute fill would collapse onto the top edge. React Native Web draws `fixed`, which React
+ * Native's types leave out.
+ */
+const fillWindow = {
+  position: "fixed" as "absolute",
+  top: 0,
+  right: 0,
+  bottom: 0,
+  left: 0,
+};
+
 const styles = StyleSheet.create({
   container: { flexGrow: 1, justifyContent: "center", padding: spacing.xl },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.page },
+  center: { ...fillWindow, alignItems: "center", justifyContent: "center", gap: spacing.page },
   overlay: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
+    ...fillWindow,
     zIndex: 100,
     alignItems: "center",
     justifyContent: "center",

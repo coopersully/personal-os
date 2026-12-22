@@ -1,1 +1,1 @@
-../../../targets/widgets/RitualActivityModel.swift
+../../../targets/widgets/_shared/RitualActivityModel.swift

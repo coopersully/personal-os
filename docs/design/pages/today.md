@@ -21,7 +21,8 @@ the arrangeable cards for the checklist, schedule and weather.
   10:30”, “2 quick decisions, then the dentist”, “You’re clear until 4:00”, “That’s everything for
   today”. It is never a time something was checked. When a source fell behind and nothing is
   known to need the person, it says “Nothing needs you so far”, which is not an all-clear.
-- **Alerts:** one at a time, for a connected source that fell behind or for the agent's order.
+- **Alerts:** one at a time: setup first, then a connected source that fell behind, then the agent's
+  order.
   Each has a title, one line on what it means, an X at the top right, and at most two buttons with
   the likelier one at the bottom right. A dismissed alert returns only for new trouble.
 - **Sections, in order:** Decide (with “1 of 2”), Needs you, Coming up (the next event, checkable
@@ -153,7 +154,7 @@ rituals spec cite them. The onboarding flow above is recorded separately and has
 | 10 | Without an agent, fixed order. Ranking with reasons, the decision stack and ritual pre-fill appear only after an agent is added. |
 | 11 | iPhone widgets, with the medium widget able to check off a task or answer a yes/no without opening the app. |
 | 12 | First widget families: lock screen inline and rectangular, home small and medium. Large and circular come later. |
-| 13 | A locked phone (widgets, Siri, Live Activity) shows counts only; titles are an opt-in setting. |
+| 13 | A locked phone (widgets, Siri, Live Activity) shows counts only; titles are an opt-in setting. Changed December 22 for the ritual Live Activity: it names its steps, with a setting to hide them. |
 | 14 | Siri phrases, each containing “nohmi”: “What needs me today in nohmi?”, “Play my nohmi briefing”, “Add to nohmi: …” (Tasks inbox without an agent). |
 | 15 | Mac: the “Today at a Glance” desktop widget becomes verdict-first, and a menu bar count drops down the briefing. “Tasks & Reminders Today” is unchanged. |
 | 16 | The December 8 Live Activity defaults now apply to morning and evening only. Respect each switch and combine the morning prompt with the briefing. The enabled morning briefing can cross quiet hours at its chosen time. Other proactive alerts retain their own limits. |

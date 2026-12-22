@@ -12,14 +12,26 @@ The rules are in [Today](../design/pages/today.md#iphone-page-approved-december-
 - [x] Empty sections and check-time lines are gone. Handled for you lists real work with Undo.
 - [x] Short rituals open one step at a time, longer ones as a path.
 - [x] Timer, choice, typed, task-pick, read and decide steps each have their own screen.
-- [ ] Checked in the iPhone simulator, light and dark, with large text.
+- [x] Checked in the iPhone simulator, light and dark, with large text (December 22).
+- [x] Fixed from that check: the sun keeps to its dot, one alert at a time, alert buttons stack at
+      large text sizes, waiting evening choices are in view, lists fade above the buttons, the
+      buttons clear the keyboard, long names wrap, and a proposed time is answered with the same
+      words in both places. Rechecked in the simulator the same day.
+- [ ] Dark appearance under a light sky: the search bar looks muddy and a grey band sits behind the
+      status bar. The bar's glass follows the app's appearance, not the sky.
 
 ## Live Activity
 
-- [ ] Shows the current step and what is left, with names hidden by a setting.
-- [ ] A check button finishes the current step without opening the app.
-- [ ] One design for morning, evening and any ritual that turns it on, and in the Dynamic Island.
-- [ ] Checked on the Lock Screen in the simulator. It needs a new iPhone build.
+- [x] Shows the current step and what is left, with names hidden by a setting.
+- [x] A check button finishes the current step without opening the app. A step that did not save
+      comes back and says so.
+- [x] One design for morning, evening and any ritual that turns it on, and in the Dynamic Island.
+- [x] Tapping it opens the ritual itself, not only Today.
+- [x] Checked on the Lock Screen and Dynamic Island in the simulator (December 22). It needs a new
+      iPhone build.
+- [x] Rechecked after the fixes from that check: long names, long lists, hidden names, a swiped-away
+      activity and signing out.
+- [ ] Tried on a locked iPhone with Face ID.
 
 ## Acceptance
 

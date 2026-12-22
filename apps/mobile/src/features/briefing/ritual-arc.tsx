@@ -70,8 +70,8 @@ export function RitualArc({
   orb: number;
   dot: number;
 }) {
-  const [width, setWidth] = useState(320);
-  const points = arcPoints(width, height, count);
+  const [width, setWidth] = useState<number | null>(null);
+  const points = arcPoints(width ?? 0, height, count);
   const finished = done >= count;
   const at = Math.min(done, count - 1);
   const reduceMotion = useReduceMotion();
@@ -101,10 +101,12 @@ export function RitualArc({
       onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
       style={{ height, alignSelf: "stretch" }}
     >
-      <Svg width={width} height={height} style={{ position: "absolute", overflow: "visible" }}>
-        <Path d={arcPath(width, height)} stroke={palette.track} strokeWidth={2} fill="none" />
-      </Svg>
-      {points.map((point, index) =>
+      {width !== null && (
+        <Svg width={width} height={height} style={{ position: "absolute", overflow: "visible" }}>
+          <Path d={arcPath(width, height)} stroke={palette.track} strokeWidth={2} fill="none" />
+        </Svg>
+      )}
+      {(width === null ? [] : points).map((point, index) =>
         !finished && index === at ? null : (
           <RitualDot
             // Steps never reorder on the arc: it counts how many are done.
@@ -115,8 +117,11 @@ export function RitualArc({
           />
         ),
       )}
-      {!finished && (
+      {width !== null && !finished && (
         <Animated.View
+          // The native driver keeps the positions it was first given, so a new width or step count
+          // needs a new view, or the orb stays on the old arc.
+          key={`${width}-${count}`}
           style={{
             position: "absolute",
             left: -halo / 2,

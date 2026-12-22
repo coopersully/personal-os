@@ -102,8 +102,8 @@ export function RitualPath({
             }}
           >
             <Text
-              numberOfLines={active ? 2 : 1}
-              adjustsFontSizeToFit={active}
+              numberOfLines={2}
+              adjustsFontSizeToFit
               maxFontSizeMultiplier={1.3}
               style={
                 active

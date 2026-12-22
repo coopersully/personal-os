@@ -9,7 +9,7 @@ import {
   ritualSkipUndoMs,
   type TodayGlance,
 } from "@personal-os/domain";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { errorMessage } from "../tasks/data";
@@ -27,6 +27,8 @@ type Action = { label: string; onClick: () => void };
 const h = vi.hoisted(() => ({
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
   open: vi.fn(),
+  params: {} as { ritual?: string },
+  setParams: vi.fn(),
   live: vi.fn(async (_ritual: unknown) => null),
   toast: {
     loading: vi.fn(() => "toast-1"),
@@ -36,6 +38,10 @@ const h = vi.hoisted(() => ({
   },
 }));
 vi.mock("react-native", () => import("../../../test/native"));
+vi.mock("expo-router", () => ({
+  router: { setParams: h.setParams },
+  useLocalSearchParams: () => h.params,
+}));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "00000000-0000-4000-8000-0000000000aa" }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("../rituals/device", () => ({ ritualDeviceId: async () => "device" }));
@@ -150,7 +156,10 @@ const today = (parts: object = {}) => ({
 
 const clients: QueryClient[] = [];
 function mount() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    // As the app sets it (tasks/data.tsx).
+    defaultOptions: { queries: { retry: false, staleTime: 30_000 } },
+  });
   clients.push(client);
   return render(
     <QueryClientProvider client={client}>
@@ -194,6 +203,8 @@ const saved = (index: number) =>
   h.api.saveRitualResponse.mock.calls[index] as [string, string, Record<string, unknown>];
 
 beforeEach(() => {
+  h.params = {};
+  h.setParams.mockClear();
   vi.clearAllMocks();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-07T08:00:00Z"));
@@ -211,6 +222,20 @@ afterEach(() => {
   vi.useRealTimers();
   cleanup();
   for (const client of clients.splice(0)) client.clear();
+});
+
+it("catches up with a step checked on the Lock Screen as soon as nohmi opens", async () => {
+  mount();
+  expect(await card()).toHaveAccessibleName(/^Morning · 0 of 2\. Drink water/);
+  act(() => focusManager.setFocused(false));
+  h.api.getCurrentRitual.mockResolvedValue(
+    state({ ...morning, revision: 3, responses: [response("water", true)] }),
+  );
+  act(() => focusManager.setFocused(true));
+  await waitFor(async () =>
+    expect(await card()).toHaveAccessibleName(/^Morning · 1 of 2\. Pick one thing/),
+  );
+  focusManager.setFocused(undefined);
 });
 
 it("says where the ritual stands on the card, and the whole card opens it", async () => {
@@ -293,6 +318,10 @@ it("answers a question with one choice", async () => {
   // Undo brings the question back with its answer in place.
   press(sheet, "Undo");
   expect(sheet.getByRole("radio", { name: "Good" })).toHaveAttribute("aria-checked", "true");
+  // Closing drops that second look: it opens again on the step the card names.
+  press(sheet, "Close");
+  const again = await openSheet("Evening");
+  expect(again.getByRole("heading", { name: "Brush teeth" })).toBeVisible();
 });
 
 it("takes only a valid typed answer, and a time the way people write it", async () => {
@@ -329,7 +358,7 @@ it("takes only a valid typed answer, and a time the way people write it", async 
   expect(h.toast.success).toHaveBeenCalledWith("Morning complete", { id: "toast-1" });
 });
 
-it("runs a timer step on its own clock and can put it off", async () => {
+it("runs a timer step on its own clock and keeps Skip in reach", async () => {
   serve(
     occurrence([{ ...checkbox("stretch", "Stretch"), timerMinutes: 5 }, checkbox("eat", "Eat")]),
   );
@@ -341,13 +370,10 @@ it("runs a timer step on its own clock and can put it off", async () => {
   press(sheet, "Pause");
   expect(sheet.getByRole("timer", { name: "4:00 left" })).toBeVisible();
   expect(sheet.getByRole("button", { name: "Resume" })).toBeVisible();
-  press(sheet, "Later");
-  expect(sheet.getByRole("heading", { name: "Eat" })).toBeVisible();
-  press(sheet, "Done");
-  // The put-off step comes back last, and is the only one left.
-  expect(sheet.getByRole("heading", { name: "Stretch" })).toBeVisible();
   // Start holds the left button, so skipping sits at the top.
   expect(sheet.getByRole("button", { name: "Skip today" })).toBeVisible();
+  press(sheet, "Done");
+  expect(sheet.getByRole("heading", { name: "Eat" })).toBeVisible();
   press(sheet, "Done");
   expect(await sheet.findByRole("heading", { name: "Morning done" })).toBeVisible();
 });
@@ -379,7 +405,7 @@ it("offers today's open tasks as the one thing, or the person's own words", asyn
   expect(sheet.getByText("Checking your tasks…")).toBeVisible();
   expect(sheet.getByRole("button", { name: "None today" })).toBeDisabled();
   fireEvent.click(await sheet.findByRole("radio", { name: "Sign the lease, Due today" }));
-  expect(sheet.getByRole("button", { name: "Later" })).toBeVisible();
+  expect(sheet.getByRole("button", { name: "Skip today" })).toBeVisible();
   expect(sheet.getAllByRole("radio")).toHaveLength(2);
   press(sheet, "Choose");
   await waitFor(() =>
@@ -844,7 +870,13 @@ it("shows the due ritual as a Live Activity and ends it once the ritual is skipp
       ritualId: "occurrence",
       title: "Morning",
       phase: "morning",
-      stepCount: 2,
+      total: 2,
+      done: 0,
+      next: [
+        { id: "water", name: "Drink water", kind: "check" },
+        { id: "plan", name: "Pick one thing", kind: "check" },
+      ],
+      after: null,
       endsAt: "2026-12-07T23:00:00Z",
     }),
   );
@@ -859,5 +891,48 @@ it("keeps the Live Activity off for a ritual whose setting is off", () => {
   expect(ritualLiveActivity(quiet)).toBeNull();
   expect(ritualLiveActivity(null)).toBeNull();
   const evening = occurrence([checkbox("water", "Drink water")], {}, "evening");
-  expect(ritualLiveActivity(evening)).toMatchObject({ phase: "evening", stepCount: 1 });
+  expect(ritualLiveActivity(evening)).toMatchObject({ phase: "evening", total: 1 });
+});
+
+it("tells the Live Activity what is done, what each step takes and what the day still needs", () => {
+  const steps: RitualStep[] = [
+    checkbox("water", "Drink water"),
+    { id: "sleep", label: "How did you sleep?", kind: "short_text" },
+    { ...checkbox("day", "Your day"), type: "show", source: "today.glance" },
+    { ...checkbox("needs", "What needs you"), type: "decide", source: "today.needs_you" },
+  ];
+  const started = occurrence(steps, { responses: [response("water", true)] });
+  const line = (verdict: object) =>
+    ritualLiveActivity(started, { glance: today({ verdict }) as never })?.after;
+  expect(ritualLiveActivity(started)).toMatchObject({
+    total: 4,
+    done: 1,
+    next: [
+      { id: "sleep", kind: "answer" },
+      { id: "day", kind: "show" },
+      { id: "needs", kind: "decide" },
+    ],
+    after: null,
+  });
+  expect(ritualLiveActivity(started, { later: ["sleep"] })?.next[0]).toMatchObject({ id: "day" });
+  expect(line({ kind: "needs_you", count: 1 })).toBe("1 thing needs you");
+  expect(line({ kind: "needs_you", count: 3 })).toBe("3 things need you");
+  expect(line({ kind: "clear", count: 0 })).toBe("Nothing else needs you");
+  // Something is unchecked, so this is not an all-clear.
+  expect(line({ kind: "stale", count: 0 })).toBeNull();
+});
+
+it("opens the due ritual from the Live Activity's link, once", async () => {
+  h.params = { ritual: "due" };
+  mount();
+  expect(await screen.findByRole("dialog")).toBeVisible();
+  expect(h.setParams).toHaveBeenCalledWith({ ritual: undefined });
+});
+
+it("opens nothing from the link when no ritual is due", async () => {
+  h.params = { ritual: "due" };
+  h.api.getCurrentRitual?.mockResolvedValue(state(null));
+  mount();
+  await waitFor(() => expect(h.setParams).toHaveBeenCalledWith({ ritual: undefined }));
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

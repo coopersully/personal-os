@@ -127,9 +127,28 @@ These replace the older card and step descriptions below for iPhone
 - **Step kinds:** a check, a timer (`timerMinutes`), one choice, a typed answer, one of today's tasks
   (`suggest: "today.tasks"`), something to read, and something to decide or reply to.
 - **Buttons:** the way out is on the left (Later, Skip today, Skip the rest, or the timer's Start and
-  Pause) and Done or Next is on the right. Undo reopens the step finished last.
+  Pause) and Done or Next is on the right. Undo reopens the step finished last. When the left
+  button does something else, Skip today sits at the top.
 - **The end** says “Morning done” with what the day needs next, and any waiting choices below it.
 - Closing keeps every answer. Nothing opens by itself, and a missed or skipped ritual stays quiet.
+
+## Live Activity (Cooper, December 22, 2026)
+
+One layout for every ritual that has a Live Activity ([design](https://claude.ai/artifact/ENGKjo3wfVk6ecb9jyzJxj)).
+
+- **It says what is left:** the arc, “Morning · 1 of 5”, the current step in large type, and the
+  steps after it, on the ritual's dawn or night sky.
+- **A check finishes the step in place.** The next step shows at once. If the save fails, the step
+  comes back and says so. On a locked iPhone, iOS asks for Face ID first.
+- **Steps that need more than a check** show one word instead: Answer, Review or Read. Tapping
+  anywhere opens the ritual.
+- **Long names** take a second line. A long list drops names before it drops “and 2 more”.
+- **Swiped away** means gone for that ritual. A new ritual replaces the last one's “Morning done”.
+- **Hidden names:** with “Show ritual steps on lock screen” off it says “4 steps left” and Open.
+- **The end:** “Morning done” and how many things still need the person, gone within 15 minutes.
+- **Dynamic Island:** sun or moon and “1/5” at rest; the step and its check when held open.
+- **No pressure:** no countdown, streak or missed-day words. Past its window it says “Whenever
+  you're ready.”
 
 ## How a ritual behaves
 
@@ -246,8 +265,9 @@ it on all of them.
 ### iPhone
 
 - **Due:** a notification, and for the four default rituals (or any you turn it on for) a Live
-  Activity on the Lock Screen and in the Dynamic Island: "Morning check-in · ready · 3 steps."
-  Tapping either opens the ritual. It ends when the ritual is done, skipped or over (PR 518).
+  Activity on the Lock Screen and in the Dynamic Island: the current step, what comes after it and
+  a check button ([design](#live-activity-cooper-december-22-2026)). Tapping either opens the
+  ritual. It ends when the ritual is done, skipped or over.
 - **In the app:** the ritual card at the top of Today and of the owning workspace. Start opens the
   ritual full height, with Close, the step ("Step 2 of 3"), a progress bar and the streak at the top.
 - **Steps:** one step per page. Ask steps show the suggestion in place with Confirm. Decide steps
@@ -341,8 +361,9 @@ its own rituals only.
 - Answers stay private to the person and their agents. Agents can read past answers by default
   (`rituals:read` is granted with the agent); agent setup and agent settings have one switch,
   "Let agents read my ritual answers", to turn it off.
-- Locked iPhone (Live Activity, widgets) shows the ritual's name and step count only, never
-  answers or suggestions (Today decision 13).
+- The ritual Live Activity names its steps on a locked iPhone unless the person turns off "Show
+  ritual steps on lock screen" (Cooper, December 22, 2026). Widgets keep to counts (Today decision
+  13). Neither ever shows answers or suggestions.
 - Export and delete keep working as today and include suggestions.
 
 ## Build order

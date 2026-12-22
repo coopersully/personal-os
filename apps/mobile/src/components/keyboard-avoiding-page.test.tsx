@@ -90,6 +90,15 @@ it("counts the header above the page, so the keyboard cannot cover its footer", 
   expect(bottom()).toBe("12");
 });
 
+it("keeps the asked gap above the keyboard only while it is open", () => {
+  render(<KeyboardAvoidingPage gap={10}>Message box</KeyboardAvoidingPage>);
+  expect(bottom()).toBe("0");
+  keyboard("keyboardWillShow", 538);
+  expect(bottom()).toBe("346");
+  keyboard("keyboardWillHide", 874);
+  expect(bottom()).toBe("0");
+});
+
 it("follows a rotation whichever of the page and the keyboard settles last", () => {
   render(<KeyboardAvoidingPage>Message box</KeyboardAvoidingPage>);
   keyboard("keyboardWillShow", 538);

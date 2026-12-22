@@ -5,3 +5,9 @@ export function showTitlesOnLockScreen(): boolean {
 export function setShowTitlesOnLockScreen(_show: boolean): boolean {
   return false;
 }
+export function showRitualStepsOnLockScreen(): boolean {
+  return false;
+}
+export function setShowRitualStepsOnLockScreen(_show: boolean): boolean {
+  return false;
+}

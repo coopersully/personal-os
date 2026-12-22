@@ -15,6 +15,13 @@ enum TodayWidgetSettings {
     MailWidgetSession.appGroup
       .flatMap { UserDefaults(suiteName: $0)?.string(forKey: showTitlesKey) } == "1"
   }
+  static let hideRitualStepsKey = "ritualHideStepsOnLockScreen"
+  /// "Show ritual steps on lock screen": on unless the person turned it off, or it can't be read.
+  static var showRitualSteps: Bool {
+    guard let defaults = MailWidgetSession.appGroup.flatMap({ UserDefaults(suiteName: $0) })
+    else { return false }
+    return defaults.string(forKey: hideRitualStepsKey) != "1"
+  }
   static var cache: TodayGlanceCache? {
     MailWidgetSession.appGroup
       .flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
@@ -53,10 +60,17 @@ enum NohmiWidgetAPI {
       else { throw Failure.unavailable }
       if let decision, !decision.isPending(in: glance) { throw Failure.unavailable }
     }
+    return (session, try await request("POST", path, body: body, as: session))
+  }
+
+  /// One request as `owner`, by default the person signed in now.
+  static func request(
+    _ method: String, _ path: String, body: [String: Any]? = nil, as owner: TodaySession? = nil
+  ) async throws -> Data {
+    guard let session = owner ?? current else { throw Failure.signedOut }
     switch MailWidgetSession.read(expecting: session.identity) {
     case .signedIn(let credentials):
-      let data = try await send("POST", path, body: body, owner: session, credentials: credentials)
-      return (session, data)
+      return try await send(method, path, body: body, owner: session, credentials: credentials)
     case .signedOut: throw Failure.signedOut
     case .locked: throw Failure.locked
     case .unavailable: throw Failure.unavailable

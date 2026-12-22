@@ -69,6 +69,7 @@ vi.mock("react-native", async () => {
   return { ...native, View, AppState: { addEventListener: () => ({ remove: () => {} }) } };
 });
 vi.mock("expo-router", () => ({
+  useLocalSearchParams: () => ({}),
   router: { push: h.push, navigate: h.navigate },
   Stack: { Screen: () => null },
   useFocusEffect: () => {},
@@ -445,7 +446,7 @@ it("hides agent-only reasons and the decision stack until an agent is connected"
   );
   expect(screen.getByRole("heading", { name: "Decide" })).toBeVisible();
   expect(screen.getByText("Clears your morning")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Yes: Dentist" }));
+  fireEvent.click(screen.getByRole("button", { name: "Move: Dentist" }));
   expect(h.data.decide).toHaveBeenCalledWith(decision, "accept");
   // An unconfirmed answer is one Sonner error and the card comes back.
   await waitFor(() =>
@@ -454,14 +455,14 @@ it("hides agent-only reasons and the decision stack until an agent is connected"
     }),
   );
   expect(screen.queryByText(/Couldn’t confirm/)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "No: Dentist" }));
+  fireEvent.click(screen.getByRole("button", { name: "Keep: Dentist" }));
   expect(h.data.decide).toHaveBeenLastCalledWith(decision, "decline");
   (h.data.decide as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
     outcome: "applied",
     title: "Schedule updated",
   });
-  await waitFor(() => expect(screen.getByRole("button", { name: "Yes: Dentist" })).toBeEnabled());
-  fireEvent.click(screen.getByRole("button", { name: "Yes: Dentist" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Move: Dentist" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "Move: Dentist" }));
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith("Schedule updated", { id: "toast-1" }),
   );
@@ -980,13 +981,13 @@ it.each([
       view.rerender(display([reopened]));
       return "undone" as const;
     });
-    fireEvent.click(screen.getByRole("button", { name: "Yes: Dentist" }));
+    fireEvent.click(screen.getByRole("button", { name: "Schedule: Dentist" }));
     // The answer waits for the glance reread, which can remove the last card first.
     // An unreadable agent directory must hide even a proposal still present in the response.
     view.rerender(display(agentConnected ? [] : [proposal], "owner", agentConnected));
     expect(screen.queryByText("Decide")).toBeNull();
     expect(screen.queryByText("Dentist")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Yes: Dentist" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Schedule: Dentist" })).toBeNull();
     await act(async () => pending.resolve({ outcome: "applied", title: "Schedule updated", undo }));
     expect(h.toast.success).toHaveBeenCalledWith("Schedule updated", {
       id: "toast-1",
@@ -1002,11 +1003,11 @@ it.each([
     await act(async () => toast.action.onClick());
     if (owner === "other") {
       expect(undo).not.toHaveBeenCalled();
-      expect(screen.getByRole("button", { name: "Yes: Dentist" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Schedule: Dentist" })).toBeEnabled();
       return;
     }
     expect(undo).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole("button", { name: "No: Dentist" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keep: Dentist" }));
     expect(decide).toHaveBeenLastCalledWith(reopened, "decline");
     await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
   },
@@ -1043,13 +1044,13 @@ it("keeps the reopened proposal visible when the previous revision settles late"
   const release = gestures.mock.calls.at(-1)?.[0].onPanResponderRelease;
   gestures.mockRestore();
   if (!release) throw Error("Missing schedule swipe");
-  fireEvent.click(screen.getByRole("button", { name: "Yes: Dentist" }));
+  fireEvent.click(screen.getByRole("button", { name: "Move: Dentist" }));
   view.rerender(display(reopened));
   await act(async () => pending.resolve({ outcome: "applied", title: "Schedule updated" }));
   await act(async () => release({} as never, { dx: 120, dy: 0 } as never));
   expect(decide).toHaveBeenCalledExactlyOnceWith(proposal, "accept");
-  expect(screen.getByRole("button", { name: "No: Dentist" })).toBeEnabled();
-  fireEvent.click(screen.getByRole("button", { name: "No: Dentist" }));
+  expect(screen.getByRole("button", { name: "Keep: Dentist" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Keep: Dentist" }));
   expect(decide).toHaveBeenLastCalledWith(reopened, "decline");
 });
 
@@ -1069,8 +1070,8 @@ it("counts a stack of decisions and shows only the top one's own words", () => {
   mount();
   expect(screen.getByRole("heading", { name: "Decide" })).toBeVisible();
   expect(screen.getByText("1 of 2")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Yes: Proposal 1" })).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Yes: Proposal 2" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Move: Proposal 1" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Move: Proposal 2" })).toBeNull();
 });
 
 it("stacks decisions beyond the first five needs and counts only what is left out", () => {
@@ -1094,7 +1095,7 @@ it("stacks decisions beyond the first five needs and counts only what is left ou
   mount();
   expect(screen.getByRole("heading", { name: "Decide" })).toBeVisible();
   expect(screen.getByText("1 of 2")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Yes: Proposal 6" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Schedule: Proposal 6" })).toBeVisible();
   expect(screen.getByText("2 more in your workspaces")).toBeVisible();
 });
 

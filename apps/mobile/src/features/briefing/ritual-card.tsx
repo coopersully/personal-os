@@ -6,7 +6,6 @@ import {
   type RitualState,
   type RitualStep,
   ritualAnswerIsValid,
-  ritualDefinitionForDate,
   ritualIsAnswered,
   ritualPhase,
   ritualProgress,
@@ -21,6 +20,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import * as Haptics from "expo-haptics";
+import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Modal, Pressable, type StyleProp, Text, View, type ViewStyle } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
@@ -30,7 +30,11 @@ import { useAuth } from "../auth/context";
 import { InboxStack } from "../decisions/inbox-stack";
 import { ritualDeviceId } from "../rituals/device";
 import { errorMessage } from "../tasks/data";
-import { type RitualLiveActivity, syncRitualLiveActivity } from "../widgets/ritual-live-activity";
+import {
+  type RitualLiveActivity,
+  type RitualLiveActivityStep,
+  syncRitualLiveActivity,
+} from "../widgets/ritual-live-activity";
 import { glanceKey } from "./live-data";
 import { RitualArc } from "./ritual-arc";
 import { cardPalette, ritualPalette } from "./ritual-palette";
@@ -83,6 +87,8 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
     }),
     enabled: !!owner,
     refetchInterval: 60_000,
+    // A step checked on the Lock Screen is newer than any read, so opening nohmi always rereads.
+    refetchOnWindowFocus: "always",
     meta: { scopedReadFeedback: true },
   });
   // A failed read never hides the card silently: one deduplicated, retryable Sonner error.
@@ -125,7 +131,13 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
     setFocus(null);
     setTrail([]);
   }, [occurrenceId]);
-  const live = snapshot ? ritualLiveActivity(due ? occurrence : null) : undefined;
+  const live = snapshot
+    ? ritualLiveActivity(due ? occurrence : null, {
+        seen,
+        later,
+        glance: client.getQueryData<TodayGlance>(glanceKey(owner)),
+      })
+    : undefined;
   const liveKey = live === undefined ? undefined : JSON.stringify(live);
   // The Live Activity follows the card: shown while the ritual is due (if its setting is on) and
   // ended once it is done, skipped or over. Nothing changes until the first read arrives.
@@ -133,6 +145,13 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
     if (liveKey === undefined) return;
     void syncRitualLiveActivity(JSON.parse(liveKey) as RitualLiveActivity | null);
   }, [liveKey]);
+  // Tapping the Live Activity, or the Start check-in shortcut, asks for the due ritual by link.
+  const asked = useLocalSearchParams<{ ritual?: string }>().ritual === "due";
+  useEffect(() => {
+    if (!asked || !snapshot) return;
+    if (due) setOpen(true);
+    router.setParams({ ritual: undefined });
+  }, [asked, due, snapshot]);
   const { template, steps: defined } = occurrence?.definition ?? { template: null, steps: [] };
   // A morning or evening chart with no Decide step of its own offers what waits once it is done.
   // It is never a step, so it cannot hold up the chart.
@@ -353,6 +372,11 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
       answer(target, false);
     setFocus(target.id);
   }
+  /** It opens again where the card says it is, not on a step that was only looked at again. */
+  function close() {
+    setOpen(false);
+    setFocus(null);
+  }
   const last = progress.steps.find((row) => row.step.id === trail.at(-1))?.step;
   // The answer that settles the ritual cannot be taken back, even while something is left to read.
   const values = latestRitualResponses(shown);
@@ -406,7 +430,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
                 {progress.current.label}
               </Text>
               <Text
-                numberOfLines={1}
+                numberOfLines={2}
                 style={{ color: palette.secondary, fontSize: 14, marginTop: 2 }}
               >
                 {then}
@@ -419,7 +443,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
         visible={open}
         animationType="slide"
         presentationStyle="fullScreen"
-        onRequestClose={() => setOpen(false)}
+        onRequestClose={close}
       >
         <RitualScreen
           name={name}
@@ -432,7 +456,14 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
           }
           palette={ritualPalette(phase)}
           after={afterRitual(client.getQueryData<TodayGlance>(glanceKey(owner)), now)}
-          choices={choices ? <InboxStack workspaces={chartWorkspaces(template)} /> : null}
+          choices={
+            choices ? (
+              <InboxStack
+                workspaces={chartWorkspaces(template)}
+                captionColor={ritualPalette(phase).secondary}
+              />
+            ) : null
+          }
           busy={busy}
           onUndo={undoable ? () => reopen(last) : undefined}
           onAnswer={(done, value) => finish(done, () => answer(done, value))}
@@ -465,7 +496,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
                 }
               : undefined
           }
-          onClose={() => setOpen(false)}
+          onClose={close}
         />
       </Modal>
     </>
@@ -479,15 +510,42 @@ export function afterRitual(glance: TodayGlance | undefined, now: Date): string 
   return glance.tomorrowEvent && !glance.verdict.count && detail ? detail : `${title}.`;
 }
 
+/** What the day still needs once the ritual is over. The Lock Screen gets a count, never a title. */
+function afterOnLockScreen(glance: TodayGlance | undefined): string | null {
+  if (!glance) return null;
+  const { count, kind } = glance.verdict;
+  if (count > 0) return count === 1 ? "1 thing needs you" : `${count} things need you`;
+  return kind === "clear" ? "Nothing else needs you" : null;
+}
+
+const liveKind = (step: RitualStep): RitualLiveActivityStep["kind"] => {
+  const type = ritualStepType(step);
+  if (type !== "ask") return type;
+  return step.kind === "checkbox" ? "check" : "answer";
+};
+
 /** The Live Activity for a due ritual, or null when none should show. */
-export function ritualLiveActivity(occurrence: RitualOccurrence | null): RitualLiveActivity | null {
+export function ritualLiveActivity(
+  occurrence: RitualOccurrence | null,
+  {
+    glance,
+    ...visit
+  }: { seen?: ReadonlySet<string>; later?: readonly string[]; glance?: TodayGlance } = {},
+): RitualLiveActivity | null {
   if (!occurrence?.definition.liveActivity) return null;
-  const { steps } = ritualDefinitionForDate(occurrence.definition, occurrence.scheduledLocalDate);
+  const { steps, doneCount, current, upcoming } = ritualProgress(occurrence, visit);
   return {
     ritualId: occurrence.id,
     title: ritualName(occurrence),
     phase: ritualPhase(occurrence.definition),
-    stepCount: steps.length,
+    total: steps.length,
+    done: doneCount,
+    next: (current ? [current, ...upcoming] : []).map((step) => ({
+      id: step.id,
+      name: step.label,
+      kind: liveKind(step),
+    })),
+    after: afterOnLockScreen(glance),
     endsAt: occurrence.expiresAt,
   };
 }

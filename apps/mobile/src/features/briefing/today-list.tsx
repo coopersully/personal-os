@@ -1,5 +1,5 @@
 import { Children, type PropsWithChildren, type ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, useWindowDimensions, View } from "react-native";
 import { Icon, type IconName } from "../../components/icons";
 import { separatorWidth } from "../../components/separator";
 import { spacing, tabular, useTheme } from "../../theme";
@@ -85,6 +85,8 @@ export function TodayRow({
   onPress?: (() => void) | undefined;
 }) {
   const t = useTheme();
+  // Accessibility text sizes fit a word or two per line, so a name gets the lines it needs.
+  const large = useWindowDimensions().fontScale > 1.4;
   return (
     <View
       style={{
@@ -127,11 +129,14 @@ export function TodayRow({
           </View>
         )}
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text numberOfLines={2} style={{ color: t.ink, fontSize: 16, fontWeight: "500" }}>
+          <Text
+            {...(large ? {} : { numberOfLines: 2 })}
+            style={{ color: t.ink, fontSize: 16, fontWeight: "500" }}
+          >
             {title}
           </Text>
           {!!context && (
-            <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 14 }}>
+            <Text numberOfLines={large ? 3 : 1} style={{ color: t.secondary, fontSize: 14 }}>
               {context}
             </Text>
           )}

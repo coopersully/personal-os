@@ -8,8 +8,8 @@ import {
   ritualStepType,
   ritualThenLine,
 } from "@personal-os/domain";
-import { type ReactNode, useState } from "react";
-import { ScrollView, StatusBar, Text, TextInput, View } from "react-native";
+import { type PropsWithChildren, type ReactNode, useState } from "react";
+import { ScrollView, StatusBar, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { GlassButton } from "../../components/glass-button";
@@ -19,7 +19,7 @@ import { tabular } from "../../theme";
 import { RitualAnswerList, type RitualAnswerOption } from "./ritual-answers";
 import { RitualArc } from "./ritual-arc";
 import { type RitualButton, RitualButtons } from "./ritual-buttons";
-import type { RitualPalette } from "./ritual-palette";
+import { type RitualPalette, skyAt } from "./ritual-palette";
 import { RitualPath } from "./ritual-path";
 import { RitualSourceItems, useRitualSource, useTaskPicks } from "./ritual-source-step";
 import { RitualTimerRing, useRitualTimer } from "./ritual-timer";
@@ -29,6 +29,8 @@ export const RITUAL_PATH_STEPS = 6;
 
 /** The scrolling part reaches the screen's edges, so the sun's glow is never cut off. */
 const GUTTER = 22;
+/** How far above the buttons a list starts to fade; its last row still scrolls clear of it. */
+const FADE = 24;
 
 /** A step one tap finishes; every other kind needs room for its own content. */
 const isPlain = (step: RitualStep) =>
@@ -70,20 +72,25 @@ export type RitualScreenProps = {
  * than a tap takes the screen while it is the current one.
  */
 export function RitualScreen(props: RitualScreenProps) {
-  const { name, progress, current, palette, onUndo, onClose, onSkip } = props;
+  const { name, progress, current, palette, onUndo, onClose } = props;
   const insets = useSafeAreaInsets();
   const total = progress.steps.length;
+  const more = progress.upcoming.length > 0;
   // A timer's Start and a task pick's "None today" take the left button, so leaving sits up here.
   const picking = !!current && ritualStepPicksTask(current);
   const picks = useTaskPicks(picking);
   const leaveOnTop = !!current && (ritualStepTimer(current) !== null || (picking && !typed(picks)));
-  const top = current && leaveOnTop ? leave(props, current) : null;
   const path = total >= RITUAL_PATH_STEPS && !!current && isPlain(current);
+  // Skipping stays one tap: it sits up here whenever the bottom bar has no room for it. Undo
+  // takes the place once there is an answer to take back, except where nothing else would leave.
+  const bottomPutsOff = !!current && !isPlain(current) && !props.onFinish && more;
+  const top = path || leaveOnTop || (bottomPutsOff && !onUndo) ? skip(props) : null;
   return (
     <View style={{ flex: 1, backgroundColor: palette.top }}>
       <StatusBar barStyle={palette.dark ? "light-content" : "dark-content"} animated />
       <Sky palette={palette} />
       <KeyboardAvoidingPage
+        gap={10}
         style={{
           flex: 1,
           paddingTop: insets.top + 10,
@@ -94,14 +101,15 @@ export function RitualScreen(props: RitualScreenProps) {
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 }}>
           <Text
             numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.6}
+            maxFontSizeMultiplier={1.3}
             style={[tabular, { flex: 1, color: palette.ink, fontSize: 16, fontWeight: "600" }]}
           >
             {name} · {progress.doneCount} of {total}
           </Text>
           {/* The bottom bar holds the two likeliest answers; the third way out sits up here. */}
-          {!current ? null : path ? (
-            <GlassButton label="Skip today" on={palette} onPress={onSkip} disabled={props.busy} />
-          ) : top ? (
+          {!current ? null : top ? (
             <GlassButton
               label={top.label}
               on={palette}
@@ -117,16 +125,18 @@ export function RitualScreen(props: RitualScreenProps) {
           <Finished {...props} />
         ) : path ? (
           <>
-            <RitualPath
-              steps={progress.steps}
-              current={current}
-              palette={palette}
-              onStep={(step, done) => {
-                if (done) props.onReopen(step);
-                else if (isPlain(step)) props.onAnswer(step, true);
-                else props.onReopen(step);
-              }}
-            />
+            <FadingEdge palette={palette}>
+              <RitualPath
+                steps={progress.steps}
+                current={current}
+                palette={palette}
+                onStep={(step, done) => {
+                  if (done) props.onReopen(step);
+                  else if (isPlain(step)) props.onAnswer(step, true);
+                  else props.onReopen(step);
+                }}
+              />
+            </FadingEdge>
             <RitualButtons
               palette={palette}
               secondary={leave(props, current)}
@@ -163,17 +173,53 @@ function Sky({ palette }: { palette: RitualPalette }) {
   );
 }
 
+/** Leaves the whole ritual: only its optional rest once nothing required is left. */
+function skip({ onFinish, onSkip, busy }: RitualScreenProps): RitualButton {
+  return onFinish
+    ? { label: "Skip the rest", onPress: onFinish, disabled: busy }
+    : { label: "Skip today", onPress: onSkip, disabled: busy };
+}
+
 /**
  * The left button: put the step off while others wait, leave the optional rest once only those are
  * left, otherwise skip today.
  */
-function leave(
-  { progress, onFinish, onLater, onSkip, busy }: RitualScreenProps,
-  step: RitualStep,
-): RitualButton {
-  if (onFinish) return { label: "Skip the rest", onPress: onFinish, disabled: busy };
-  if (progress.upcoming.length) return { label: "Later", onPress: () => onLater(step) };
-  return { label: "Skip today", onPress: onSkip, disabled: busy };
+function leave(props: RitualScreenProps, step: RitualStep): RitualButton {
+  if (!props.onFinish && props.progress.upcoming.length)
+    return { label: "Later", onPress: () => props.onLater(step) };
+  return skip(props);
+}
+
+/** Lets a list melt into the sky above the buttons instead of being cut off by them. */
+function FadingEdge({ palette, children }: PropsWithChildren<{ palette: RitualPalette }>) {
+  const screen = useWindowDimensions().height;
+  const [edge, setEdge] = useState(screen);
+  const sky = skyAt(palette, edge / screen);
+  return (
+    <View
+      style={{ flex: 1, marginHorizontal: -GUTTER, paddingHorizontal: GUTTER }}
+      // The page fills the screen, so this is where on the sky the list ends, keyboard or not.
+      onLayout={({ nativeEvent: { layout } }) => setEdge(layout.y + layout.height)}
+    >
+      {children}
+      <View
+        pointerEvents="none"
+        style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: FADE }}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        <Svg width="100%" height="100%">
+          <Defs>
+            <LinearGradient id="ritual-edge" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0" stopColor={sky} stopOpacity={0} />
+              <Stop offset="1" stopColor={sky} stopOpacity={1} />
+            </LinearGradient>
+          </Defs>
+          <Rect width="100%" height="100%" fill="url(#ritual-edge)" />
+        </Svg>
+      </View>
+    </View>
+  );
 }
 
 function Heading({
@@ -212,22 +258,32 @@ function Finished({ name, progress, palette, after, choices, onClose }: RitualSc
   const total = progress.steps.length;
   return (
     <>
-      <ScrollView
-        style={{ flex: 1, marginHorizontal: -GUTTER }}
-        contentContainerStyle={{
-          flexGrow: 1,
-          gap: 24,
-          paddingBottom: 24,
-          paddingHorizontal: GUTTER,
-        }}
-      >
-        <View style={{ marginTop: 60 }}>
-          <RitualArc height={200} count={total} done={total} palette={palette} orb={52} dot={12} />
-        </View>
-        <View style={{ flexGrow: 1 }} />
-        <Heading palette={palette} title={`${name} done`} detail={after} />
-        {choices}
-      </ScrollView>
+      <FadingEdge palette={palette}>
+        <ScrollView
+          style={{ flex: 1, marginHorizontal: -GUTTER }}
+          contentContainerStyle={{
+            flexGrow: 1,
+            gap: 24,
+            paddingBottom: 24,
+            paddingHorizontal: GUTTER,
+          }}
+        >
+          {/* Waiting choices need the room, so the sky steps back and the first card is in view. */}
+          <View style={{ marginTop: choices ? 12 : 60 }}>
+            <RitualArc
+              height={choices ? 44 : 200}
+              count={total}
+              done={total}
+              palette={palette}
+              orb={choices ? 24 : 52}
+              dot={choices ? 8 : 12}
+            />
+          </View>
+          {!choices && <View style={{ flexGrow: 1 }} />}
+          <Heading palette={palette} title={`${name} done`} detail={after} />
+          {choices}
+        </ScrollView>
+      </FadingEdge>
       <RitualButtons palette={palette} primary={{ label: "Back to today", onPress: onClose }} />
     </>
   );
@@ -252,11 +308,7 @@ function Step(props: RitualScreenProps & { step: RitualStep; picks: Picks }) {
       {...props}
       big
       primary={{ label: "Done", onPress: () => props.onAnswer(step, true) }}
-      secondary={
-        props.onFinish
-          ? leave(props, step)
-          : { label: "Skip today", onPress: props.onSkip, disabled: props.busy }
-      }
+      secondary={skip(props)}
     />
   );
 }
@@ -288,38 +340,40 @@ function Frame({
   };
   return (
     <>
-      <ScrollView
-        style={{ flex: 1, marginHorizontal: -GUTTER }}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{
-          flexGrow: 1,
-          gap: 18,
-          paddingBottom: 24,
-          paddingHorizontal: GUTTER,
-        }}
-      >
-        <View style={{ marginTop: big ? 70 : 12 }}>
-          {big ? (
-            <RitualArc {...arc} height={230} orb={52} dot={12} />
-          ) : (
-            <RitualArc {...arc} height={44} orb={24} dot={8} />
-          )}
-        </View>
-        <View style={{ flexGrow: 1 }} />
-        {above}
-        <Heading
-          palette={palette}
-          title={step.label}
-          detail={
-            children
-              ? step.optional
-                ? "Optional"
-                : null
-              : `${ritualThenLine(progress.upcoming)}${step.optional ? " · Optional" : ""}`
-          }
-        />
-        {children}
-      </ScrollView>
+      <FadingEdge palette={palette}>
+        <ScrollView
+          style={{ flex: 1, marginHorizontal: -GUTTER }}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{
+            flexGrow: 1,
+            gap: 18,
+            paddingBottom: 24,
+            paddingHorizontal: GUTTER,
+          }}
+        >
+          <View style={{ marginTop: big ? 70 : 12 }}>
+            {big ? (
+              <RitualArc {...arc} height={230} orb={52} dot={12} />
+            ) : (
+              <RitualArc {...arc} height={44} orb={24} dot={8} />
+            )}
+          </View>
+          <View style={{ flexGrow: 1 }} />
+          {above}
+          <Heading
+            palette={palette}
+            title={step.label}
+            detail={
+              children
+                ? step.optional
+                  ? "Optional"
+                  : null
+                : `${ritualThenLine(progress.upcoming)}${step.optional ? " · Optional" : ""}`
+            }
+          />
+          {children}
+        </ScrollView>
+      </FadingEdge>
       <RitualButtons palette={palette} secondary={secondary} primary={primary} />
     </>
   );

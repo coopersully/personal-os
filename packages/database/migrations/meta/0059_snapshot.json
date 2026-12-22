@@ -1,5 +1,5 @@
 {
-  "id": "d337f28b-84e2-4aa7-802d-998c6eb09fa1",
+  "id": "46f90670-e648-4d03-9e2e-26ac86f38760",
   "prevId": "36bc9b86-c0f7-44b4-885d-6d20bc831841",
   "version": "7",
   "dialect": "postgresql",
@@ -12110,252 +12110,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.finance_conversation_messages": {
-      "name": "finance_conversation_messages",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sequence": {
-          "name": "sequence",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "author_kind": {
-          "name": "author_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "text": {
-          "name": "text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "case_id": {
-          "name": "case_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "case_owner_id": {
-          "name": "case_owner_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "record_refs": {
-          "name": "record_refs",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "source_message_ids": {
-          "name": "source_message_ids",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "run_id": {
-          "name": "run_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source_operation_id": {
-          "name": "source_operation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "idempotency_key": {
-          "name": "idempotency_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "finance_conversation_messages_owner_id_idx": {
-          "name": "finance_conversation_messages_owner_id_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "finance_conversation_messages_sequence_idx": {
-          "name": "finance_conversation_messages_sequence_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "sequence",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "finance_conversation_messages_idempotency_idx": {
-          "name": "finance_conversation_messages_idempotency_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "author_kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "idempotency_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "finance_conversation_messages_operation_idx": {
-          "name": "finance_conversation_messages_operation_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "source_operation_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "finance_conversation_messages_user_id_users_id_fk": {
-          "name": "finance_conversation_messages_user_id_users_id_fk",
-          "tableFrom": "finance_conversation_messages",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "finance_conversation_messages_case_fk": {
-          "name": "finance_conversation_messages_case_fk",
-          "tableFrom": "finance_conversation_messages",
-          "tableTo": "finance_review_cases",
-          "columnsFrom": [
-            "case_owner_id",
-            "case_id"
-          ],
-          "columnsTo": [
-            "user_id",
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "finance_conversation_messages_run_fk": {
-          "name": "finance_conversation_messages_run_fk",
-          "tableFrom": "finance_conversation_messages",
-          "tableTo": "workspace_maintenance_runs",
-          "columnsFrom": [
-            "run_id",
-            "user_id"
-          ],
-          "columnsTo": [
-            "id",
-            "user_id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "finance_conversation_messages_case_owner_check": {
-          "name": "finance_conversation_messages_case_owner_check",
-          "value": "(\"finance_conversation_messages\".\"case_id\" IS NULL AND \"finance_conversation_messages\".\"case_owner_id\" IS NULL) OR (\"finance_conversation_messages\".\"case_id\" IS NOT NULL AND \"finance_conversation_messages\".\"case_owner_id\" IS NOT NULL AND \"finance_conversation_messages\".\"case_owner_id\" = \"finance_conversation_messages\".\"user_id\")"
-        },
-        "finance_conversation_messages_sequence_check": {
-          "name": "finance_conversation_messages_sequence_check",
-          "value": "\"finance_conversation_messages\".\"sequence\" > 0"
-        },
-        "finance_conversation_messages_author_check": {
-          "name": "finance_conversation_messages_author_check",
-          "value": "\"finance_conversation_messages\".\"author_kind\" IN ('user', 'agent')"
-        },
-        "finance_conversation_messages_text_check": {
-          "name": "finance_conversation_messages_text_check",
-          "value": "length(btrim(\"finance_conversation_messages\".\"text\")) BETWEEN 1 AND 10000"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.finance_conversation_read_cursors": {
       "name": "finance_conversation_read_cursors",
       "schema": "",
@@ -16839,189 +16593,6 @@
         "finance_opening_statement_positive_revision": {
           "name": "finance_opening_statement_positive_revision",
           "value": "\"finance_opening_statements\".\"revision\" > 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.finance_payday_choices": {
-      "name": "finance_payday_choices",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "transaction_id": {
-          "name": "transaction_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "goal_id": {
-          "name": "goal_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount_cents": {
-          "name": "amount_cents",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "hold_until": {
-          "name": "hold_until",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "revision": {
-          "name": "revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "finance_payday_choices_paycheck_goal_idx": {
-          "name": "finance_payday_choices_paycheck_goal_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "transaction_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "goal_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "finance_payday_choices_held_idx": {
-          "name": "finance_payday_choices_held_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "hold_until",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"finance_payday_choices\".\"status\" = 'held'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "finance_payday_choices_user_id_users_id_fk": {
-          "name": "finance_payday_choices_user_id_users_id_fk",
-          "tableFrom": "finance_payday_choices",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "finance_payday_choices_transaction_fk": {
-          "name": "finance_payday_choices_transaction_fk",
-          "tableFrom": "finance_payday_choices",
-          "tableTo": "finance_transactions",
-          "columnsFrom": [
-            "transaction_id",
-            "user_id"
-          ],
-          "columnsTo": [
-            "id",
-            "user_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "finance_payday_choices_goal_fk": {
-          "name": "finance_payday_choices_goal_fk",
-          "tableFrom": "finance_payday_choices",
-          "tableTo": "finance_goals",
-          "columnsFrom": [
-            "user_id",
-            "goal_id"
-          ],
-          "columnsTo": [
-            "user_id",
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "finance_payday_choices_status_check": {
-          "name": "finance_payday_choices_status_check",
-          "value": "\"finance_payday_choices\".\"status\" IN ('open', 'held', 'declined', 'moved')"
-        },
-        "finance_payday_choices_amount_check": {
-          "name": "finance_payday_choices_amount_check",
-          "value": "\"finance_payday_choices\".\"amount_cents\" > 0"
-        },
-        "finance_payday_choices_revision_check": {
-          "name": "finance_payday_choices_revision_check",
-          "value": "\"finance_payday_choices\".\"revision\" > 0"
         }
       },
       "isRLSEnabled": false
@@ -23293,6 +22864,277 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.habit_adjustments": {
+      "name": "habit_adjustments",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "habit_id": {
+          "name": "habit_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "week_start": {
+          "name": "week_start",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evidence": {
+          "name": "evidence",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "starts_at": {
+          "name": "starts_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ends_at": {
+          "name": "ends_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "task_id": {
+          "name": "task_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "habit_adjustments_owner_habit_fk": {
+          "name": "habit_adjustments_owner_habit_fk",
+          "tableFrom": "habit_adjustments",
+          "tableTo": "habits",
+          "columnsFrom": [
+            "user_id",
+            "habit_id"
+          ],
+          "columnsTo": [
+            "user_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "habit_adjustments_habit_id_week_start_pk": {
+          "name": "habit_adjustments_habit_id_week_start_pk",
+          "columns": [
+            "habit_id",
+            "week_start"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "habit_adjustments_status_check": {
+          "name": "habit_adjustments_status_check",
+          "value": "\"habit_adjustments\".\"status\" in ('dismissed','accepted')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.habits": {
+      "name": "habits",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tracker_id": {
+          "name": "tracker_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cue": {
+          "name": "cue",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "schedule": {
+          "name": "schedule",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "session_minutes": {
+          "name": "session_minutes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 30
+        },
+        "paused_at": {
+          "name": "paused_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "habits_user_tracker_unique": {
+          "name": "habits_user_tracker_unique",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "tracker_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "habits_user_id_users_id_fk": {
+          "name": "habits_user_id_users_id_fk",
+          "tableFrom": "habits",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "habits_owner_tracker_fk": {
+          "name": "habits_owner_tracker_fk",
+          "tableFrom": "habits",
+          "tableTo": "tracker_definitions",
+          "columnsFrom": [
+            "user_id",
+            "tracker_id"
+          ],
+          "columnsTo": [
+            "user_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "habits_user_id_unique": {
+          "name": "habits_user_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "user_id",
+            "id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "habits_name_check": {
+          "name": "habits_name_check",
+          "value": "length(btrim(\"habits\".\"name\")) between 1 and 200"
+        },
+        "habits_schedule_check": {
+          "name": "habits_schedule_check",
+          "value": "jsonb_typeof(\"habits\".\"schedule\") = 'array' and jsonb_array_length(\"habits\".\"schedule\") > 0"
+        },
+        "habits_session_minutes_check": {
+          "name": "habits_session_minutes_check",
+          "value": "\"habits\".\"session_minutes\" between 5 and 480"
+        },
+        "habits_revision_check": {
+          "name": "habits_revision_check",
+          "value": "\"habits\".\"revision\" >= 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.invitations": {
       "name": "invitations",
       "schema": "",
@@ -24957,6 +24799,252 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.finance_conversation_messages": {
+      "name": "finance_conversation_messages",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sequence": {
+          "name": "sequence",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "author_kind": {
+          "name": "author_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "case_id": {
+          "name": "case_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "case_owner_id": {
+          "name": "case_owner_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "record_refs": {
+          "name": "record_refs",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "source_message_ids": {
+          "name": "source_message_ids",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_operation_id": {
+          "name": "source_operation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "idempotency_key": {
+          "name": "idempotency_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "finance_conversation_messages_owner_id_idx": {
+          "name": "finance_conversation_messages_owner_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "finance_conversation_messages_sequence_idx": {
+          "name": "finance_conversation_messages_sequence_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "sequence",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "finance_conversation_messages_idempotency_idx": {
+          "name": "finance_conversation_messages_idempotency_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "author_kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "idempotency_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "finance_conversation_messages_operation_idx": {
+          "name": "finance_conversation_messages_operation_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "source_operation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "finance_conversation_messages_user_id_users_id_fk": {
+          "name": "finance_conversation_messages_user_id_users_id_fk",
+          "tableFrom": "finance_conversation_messages",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "finance_conversation_messages_case_fk": {
+          "name": "finance_conversation_messages_case_fk",
+          "tableFrom": "finance_conversation_messages",
+          "tableTo": "finance_review_cases",
+          "columnsFrom": [
+            "case_owner_id",
+            "case_id"
+          ],
+          "columnsTo": [
+            "user_id",
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "finance_conversation_messages_run_fk": {
+          "name": "finance_conversation_messages_run_fk",
+          "tableFrom": "finance_conversation_messages",
+          "tableTo": "workspace_maintenance_runs",
+          "columnsFrom": [
+            "run_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "id",
+            "user_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "finance_conversation_messages_case_owner_check": {
+          "name": "finance_conversation_messages_case_owner_check",
+          "value": "(\"finance_conversation_messages\".\"case_id\" IS NULL AND \"finance_conversation_messages\".\"case_owner_id\" IS NULL) OR (\"finance_conversation_messages\".\"case_id\" IS NOT NULL AND \"finance_conversation_messages\".\"case_owner_id\" IS NOT NULL AND \"finance_conversation_messages\".\"case_owner_id\" = \"finance_conversation_messages\".\"user_id\")"
+        },
+        "finance_conversation_messages_sequence_check": {
+          "name": "finance_conversation_messages_sequence_check",
+          "value": "\"finance_conversation_messages\".\"sequence\" > 0"
+        },
+        "finance_conversation_messages_author_check": {
+          "name": "finance_conversation_messages_author_check",
+          "value": "\"finance_conversation_messages\".\"author_kind\" IN ('user', 'agent')"
+        },
+        "finance_conversation_messages_text_check": {
+          "name": "finance_conversation_messages_text_check",
+          "value": "length(btrim(\"finance_conversation_messages\".\"text\")) BETWEEN 1 AND 10000"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.mail_calendar_commitment_intakes": {

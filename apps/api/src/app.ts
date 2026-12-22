@@ -129,6 +129,7 @@ import { createFinanceSmsAcknowledgementDispatcher } from "./finance-sms-acknowl
 import { createFinanceStatusService } from "./finance-status-service.js";
 import { createGoalsService } from "./goals-service.js";
 import { createGooglePubSubAuth, GooglePubSubAuthError } from "./google-pubsub-auth.js";
+import { createHabitService } from "./habit-service.js";
 import { invitationPhoneInput, invitationPhoneVerification } from "./invitation-phone.js";
 import { createKnowledgeContextService } from "./knowledge/context-service.js";
 import { createKnowledgeCoreService } from "./knowledge/core-service.js";
@@ -185,6 +186,7 @@ import { registerFinanceSetupMailAccountRoutes } from "./routes/finance-setup-ma
 import { registerFinanceStatedDecisionRoutes } from "./routes/finance-stated-decisions.js";
 import { registerFinanceRoutes } from "./routes/finances.js";
 import { registerGoalsRoutes } from "./routes/goals.js";
+import { registerHabitRoutes } from "./routes/habits.js";
 import { registerKnowledgeRoutes } from "./routes/knowledge.js";
 import { registerMailRoutes } from "./routes/mail.js";
 import { registerManagedMailHostRoutes } from "./routes/mail-hosts.js";
@@ -2034,6 +2036,11 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   registerGoalsRoutes({ app, goals: goalService, mutationContext });
   registerObservationRoutes(app, dependencies.db);
+  registerHabitRoutes({
+    app,
+    habits: createHabitService({ db: dependencies.db, now, tasks }),
+    mutationContext,
+  });
   registerRitualRoutes({
     app,
     rituals: createRitualService({ db: dependencies.db, now }),

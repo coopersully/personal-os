@@ -68,7 +68,7 @@ describe.sequential("schema baseline migration", () => {
         // text_inbound_deliveries (0243), and tracker_definitions and
         // observation_records (0245), week_plans (0250), and
         // finance_payday_choices (0251).
-      ).toEqual([{ count: 239 }]);
+      ).toEqual([{ count: 241 }]);
       await migrateDatabase(client.db, current);
       expect((await client.pool.query(ledger)).rows).toEqual(firstLedger);
     } finally {

@@ -70,6 +70,7 @@ import { createFinancePaydayApi } from "./features/finance-payday.js";
 import { createFinanceReviewBacklogApi } from "./features/finance-review-backlog.js";
 import { createFinanceApi } from "./features/finances.js";
 import { createGoalsApiClient } from "./features/goals.js";
+import { createHabitsApiClient } from "./features/habits.js";
 import { createKnowledgeApiClient } from "./features/knowledge.js";
 import { createMailApiClient } from "./features/mail.js";
 import { createManagedMailApiClient } from "./features/mail-managed.js";
@@ -271,6 +272,7 @@ export function createApiClient(options: ClientOptions) {
     ...createGoalsApiClient(request),
     ...createKnowledgeApiClient(request),
     ...createRitualsApiClient(request),
+    ...createHabitsApiClient(request),
     ...createObservationsApiClient(request),
     ...createDesktopReleaseApiClient(request),
     ...createMailApiClient(request, toQuery),

@@ -580,7 +580,7 @@ it("draws the rail and the workspace's page sidebar on a wide window", async () 
     "true",
   );
   expect(screen.getByRole("navigation", { name: "tasks pages" })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "projects" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "lists & projects" })).toBeInTheDocument();
   expect(screen.getByText("workspace header")).toBeInTheDocument();
   expect(screen.queryByText("page dock")).toBeNull();
   // One page title above the content, named plainly outside the Mac app.
@@ -589,8 +589,8 @@ it("draws the rail and the workspace's page sidebar on a wide window", async () 
   expect(h.push).toHaveBeenCalledWith("/mail");
   fireEvent.click(screen.getByRole("link", { name: "today" }));
   expect(h.push).toHaveBeenLastCalledWith("/today");
-  fireEvent.click(screen.getByRole("link", { name: "projects" }));
-  expect(h.push).toHaveBeenLastCalledWith("/tasks/projects");
+  fireEvent.click(screen.getByRole("link", { name: "lists & projects" }));
+  expect(h.push).toHaveBeenLastCalledWith("/tasks/lists");
   // Settings opens through the central dispatch, which canonicalizes the bare address.
   fireEvent.click(screen.getByRole("link", { name: "Settings" }));
   expect(h.replace).toHaveBeenCalledWith(expect.stringMatching(/^\/settings\?page=/));

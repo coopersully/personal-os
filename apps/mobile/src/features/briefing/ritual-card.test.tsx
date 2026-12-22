@@ -9,7 +9,7 @@ import {
   ritualSkipUndoMs,
   type TodayGlance,
 } from "@personal-os/domain";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { errorMessage } from "../tasks/data";
@@ -156,7 +156,10 @@ const today = (parts: object = {}) => ({
 
 const clients: QueryClient[] = [];
 function mount() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    // As the app sets it (tasks/data.tsx).
+    defaultOptions: { queries: { retry: false, staleTime: 30_000 } },
+  });
   clients.push(client);
   return render(
     <QueryClientProvider client={client}>
@@ -219,6 +222,20 @@ afterEach(() => {
   vi.useRealTimers();
   cleanup();
   for (const client of clients.splice(0)) client.clear();
+});
+
+it("catches up with a step checked on the Lock Screen as soon as nohmi opens", async () => {
+  mount();
+  expect(await card()).toHaveAccessibleName(/^Morning · 0 of 2\. Drink water/);
+  act(() => focusManager.setFocused(false));
+  h.api.getCurrentRitual.mockResolvedValue(
+    state({ ...morning, revision: 3, responses: [response("water", true)] }),
+  );
+  act(() => focusManager.setFocused(true));
+  await waitFor(async () =>
+    expect(await card()).toHaveAccessibleName(/^Morning · 1 of 2\. Pick one thing/),
+  );
+  focusManager.setFocused(undefined);
 });
 
 it("says where the ritual stands on the card, and the whole card opens it", async () => {

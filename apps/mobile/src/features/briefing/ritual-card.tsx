@@ -87,6 +87,8 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
     }),
     enabled: !!owner,
     refetchInterval: 60_000,
+    // A step checked on the Lock Screen is newer than any read, so opening nohmi always rereads.
+    refetchOnWindowFocus: "always",
     meta: { scopedReadFeedback: true },
   });
   // A failed read never hides the card silently: one deduplicated, retryable Sonner error.

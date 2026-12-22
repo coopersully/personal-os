@@ -29,7 +29,9 @@ The rules are in [Today](../design/pages/today.md#iphone-page-approved-december-
 - [x] Tapping it opens the ritual itself, not only Today.
 - [x] Checked on the Lock Screen and Dynamic Island in the simulator (December 22). It needs a new
       iPhone build.
-- [ ] Rechecked after the fixes from that check: long names, long lists and a swiped-away activity.
+- [x] Rechecked after the fixes from that check: long names, long lists, hidden names, a swiped-away
+      activity and signing out.
+- [ ] Tried on a locked iPhone with Face ID.
 
 ## Acceptance
 

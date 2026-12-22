@@ -1046,6 +1046,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   // Built before the push service: the morning briefing reads the same glance Today shows.
   const agentAccounts = createAgentAccountService({ db: dependencies.db, now });
   const financeGlance = createFinanceGlanceService({ db: dependencies.db, now, budgets: finances });
+  const financePayday = createFinancePaydayService({ db: dependencies.db, now });
   const todayGlance = createTodayGlanceWiring({
     agentAccounts,
     calendar,
@@ -1055,6 +1056,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     log: dependencies.log,
     mail,
     now,
+    payday: financePayday,
     reminders,
     tasks,
   });
@@ -2103,7 +2105,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   registerFinancePaydayRoutes({
     app,
-    payday: createFinancePaydayService({ db: dependencies.db, now }),
+    payday: financePayday,
   });
   registerFinanceSetupMailAccountRoutes({
     app,

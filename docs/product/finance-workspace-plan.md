@@ -421,6 +421,9 @@ Emergency fund?" It works by hand and needs no agent.
 | Reversal | When the deposit is removed, matched as a transfer or refund, or its schedule goes back to review, its questions and holds stop counting at once. |
 | Shortfall | A hold never makes Safe to spend negative, so it can't cause a heads up. |
 
+Today shows one row for the paycheck, without its amount, for three days and needs no agent. The
+questions also sit in the Finances decision stack and the evening chart, ahead of category choices.
+
 Payday sends no notification. Agents read the same view with `get_finance_payday` and record an
 answer only when the person gives it.
 

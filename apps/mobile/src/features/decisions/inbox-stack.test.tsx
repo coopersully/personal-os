@@ -32,6 +32,9 @@ vi.mock("../finances/ui", () => ({
 const h = vi.hoisted(() => ({
   owner: "demo",
   getFinanceInbox: vi.fn(),
+  answerFinancePayday: vi.fn(),
+  undoFinancePaydayAnswer: vi.fn(),
+  getFinancePayday: vi.fn(async (): Promise<unknown> => ({ paycheck: null, decisions: [] })),
   getFinanceCategories: vi.fn(),
   answerFinanceReview: vi.fn(),
   getFinanceReviewHistoryItem: vi.fn(),
@@ -128,6 +131,63 @@ it("stacks every workspace's choices, the soonest to close on top, and undoes an
   await waitFor(() =>
     expect(h.undoScheduleProposal).toHaveBeenCalledWith("calendar", "event", "2"),
   );
+});
+
+const payday = (...goals: string[]) => ({
+  paycheck: { name: "Harbor payroll", amountCents: 200_000, receivedDate: "2026-12-18" },
+  decisions: goals.map((goalName, index) => ({
+    id: `payday-${index}`,
+    revision: 0,
+    goalId: `goal-${index}`,
+    goalName,
+    amountCents: 20_000,
+    reason: "Bills are covered.",
+  })),
+});
+
+it("asks what a paycheck is for ahead of filing and later choices, with no way to put it off", async () => {
+  h.getFinancePayday.mockResolvedValue(payday("Emergency fund"));
+  h.answerFinancePayday.mockImplementation(async () => {
+    h.getFinancePayday.mockResolvedValue(payday());
+    return { decisions: [] };
+  });
+  mount({ workspaces: ["finances"], heading: "Decide" });
+  const hold = await screen.findByRole("button", {
+    name: "Hold: Hold $200.00 of this paycheck for Emergency fund?",
+  });
+  expect(screen.queryByRole("button", { name: "Remind me tomorrow" })).toBeNull();
+  fireEvent.click(hold);
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith(
+      "Holding $200.00 for Emergency fund",
+      expect.anything(),
+    ),
+  );
+  expect(h.answerFinancePayday).toHaveBeenCalledWith({
+    id: "payday-0",
+    expectedRevision: 0,
+    amountCents: 20_000,
+    answer: "hold",
+  });
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "Decide" })).toBeNull());
+});
+
+it("reads payday only where Finances is asked, and reports its failure once", async () => {
+  mount({ workspaces: ["tasks"] });
+  await waitFor(() => expect(h.listScheduleProposals).toHaveBeenCalled());
+  expect(h.getFinancePayday).not.toHaveBeenCalled();
+  cleanup();
+  h.getFinancePayday.mockRejectedValue(new Error("offline"));
+  const onWaiting = vi.fn();
+  mount({ workspaces: ["finances"], onWaiting });
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith(
+      "Couldn’t load finances decisions.",
+      expect.anything(),
+    ),
+  );
+  expect(onWaiting).not.toHaveBeenCalled();
+  h.getFinancePayday.mockResolvedValue({ paycheck: null, decisions: [] });
 });
 
 it("keeps a choice the server refused and defers one by its exact revision", async () => {

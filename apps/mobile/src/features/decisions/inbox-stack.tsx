@@ -22,10 +22,11 @@ import {
   type StackDecision,
 } from "./decision-stack";
 import { decideFinanceCard, type FinanceCard, useFinanceCards } from "./finance-cards";
-import { decisionSourceFailure, sourceSettled } from "./source-feedback";
+import { decidePaydayCard, type PaydayCard, paydayCards } from "./payday-cards";
+import { type DecisionSource, decisionSourceFailure, sourceSettled } from "./source-feedback";
 
 type ScheduleRow = Extract<WorkspaceDecision, { schedule: unknown }>;
-type InboxCard = FinanceCard | (StackDecision & { row: ScheduleRow });
+type InboxCard = FinanceCard | PaydayCard | (StackDecision & { row: ScheduleRow });
 /** The workspaces whose choices one swipe can answer. Mail's need its own editor. */
 export type InboxWorkspace = "calendar" | "tasks" | "finances";
 
@@ -94,6 +95,13 @@ function Inbox({ workspaces, heading, empty, onWaiting }: Props) {
     ...reads("finances"),
     queryFn: () => readFinanceDecisions(api),
   });
+  // A paycheck lands at most every few days, so its questions are read less often.
+  const payday = useQuery({
+    ...reads("finances"),
+    refetchInterval: 60_000,
+    queryKey: ["decisions", owner, "payday"],
+    queryFn: () => api.getFinancePayday(),
+  });
   const calendar = useQuery({
     ...reads("calendar"),
     queryFn: () => api.listScheduleProposals("calendar"),
@@ -110,13 +118,22 @@ function Inbox({ workspaces, heading, empty, onWaiting }: Props) {
     queryKey: ["decisions", owner, "deferred"],
     queryFn: () => api.listDecisionDeferrals(),
   });
-  const queries = { calendar, tasks, finances };
+  // Finances asks from two reads; one failure speaks for the workspace, and Retry asks both.
+  const queries = {
+    calendar: [calendar],
+    tasks: [tasks],
+    finances: [finances, payday],
+  };
   const failure = decisionSourceFailure(
-    workspaces.map((workspace) => ({ workspace, ...queries[workspace] })),
+    workspaces.map((workspace) => ({
+      workspace,
+      ...(queries[workspace].find((query) => query.isError) ?? queries[workspace][0]),
+    })) as DecisionSource[],
   );
   const retry = useRef<() => void>(() => {});
   retry.current = () => {
-    for (const workspace of failure.retryable) void queries[workspace].refetch();
+    for (const workspace of failure.retryable)
+      for (const query of queries[workspace]) void query.refetch();
   };
   useEffect(() => {
     const id = `decisions-sources-${owner}`;
@@ -184,34 +201,44 @@ function Inbox({ workspaces, heading, empty, onWaiting }: Props) {
     // A batch takes the place of its first record.
     return financeCards.filter((card) => "review" in row && card.reviews[0] === row.review);
   });
+  // What this paycheck is for comes before how past spending is filed.
+  const filing = cards.findIndex((card) => "reviews" in card);
+  cards.splice(
+    filing < 0 ? cards.length : filing,
+    0,
+    ...(workspaces.includes("finances") ? paydayCards(owner, payday.data) : []),
+  );
   const decisions = cards.map((card) => ({
     ...card,
-    menu: (
-      <CardActionsDropdown
-        label="More decision actions"
-        actions={[
-          {
-            id: "tomorrow",
-            label: "Remind me tomorrow",
-            icon: "clock",
-            disabled: deferring,
-            onPress: () =>
-              void defer(
-                "row" in card
-                  ? [card.row]
-                  : card.included.map(({ id, revision }) => ({
-                      workspace: "finances",
-                      id,
-                      revision,
-                    })),
-              ),
-          },
-        ]}
-      />
-    ),
+    // A payday question can't be put off: it closes by itself when the next paycheck arrives.
+    menu:
+      "payday" in card ? undefined : (
+        <CardActionsDropdown
+          label="More decision actions"
+          actions={[
+            {
+              id: "tomorrow",
+              label: "Remind me tomorrow",
+              icon: "clock",
+              disabled: deferring,
+              onPress: () =>
+                void defer(
+                  "row" in card
+                    ? [card.row]
+                    : card.included.map(({ id, revision }) => ({
+                        workspace: "finances",
+                        id,
+                        revision,
+                      })),
+                ),
+            },
+          ]}
+        />
+      ),
   }));
 
   async function decide(card: InboxCard, side: DecisionSide): Promise<DecisionResult> {
+    if ("payday" in card) return decidePaydayCard(card, side, { api, current, refresh });
     if (!("row" in card)) return decideFinanceCard(card, side, { api, current, refresh });
     const outcome = await applyScheduleDecision(
       api,
@@ -234,9 +261,9 @@ function Inbox({ workspaces, heading, empty, onWaiting }: Props) {
   }
 
   const settled =
-    !rows.length &&
+    !cards.length &&
     deferrals.isSuccess &&
-    workspaces.every((workspace) => sourceSettled(queries[workspace]));
+    workspaces.every((workspace) => queries[workspace].every(sourceSettled));
   const waiting = decisions.length || (settled ? 0 : undefined);
   useEffect(() => {
     if (waiting !== undefined) onWaiting?.(waiting);

@@ -32,6 +32,7 @@ vi.mock("../finances/ui", () => ({
 const h = vi.hoisted(() => ({
   owner: "demo",
   getFinanceInbox: vi.fn(),
+  getFinancePayday: vi.fn(async (): Promise<unknown> => ({ paycheck: null, decisions: [] })),
   getFinanceCategories: vi.fn(),
   answerFinanceReview: vi.fn(),
   getFinanceReviewHistoryItem: vi.fn(),

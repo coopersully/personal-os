@@ -8,6 +8,10 @@
 - A hold lowers Safe to spend until the next payday. It moves no money and leaves the budget and
   goal progress alone. "I moved it" ends it early, and every answer can be undone. A reversed
   paycheck withdraws its questions and holds.
+- Today says a paycheck arrived for three days, with no amount and no agent needed, and the shared
+  decision stack asks its questions ahead of category choices.
+- In the browser and Mac app, the Finances overview, Plan your week, Tasks agent and Calendar agent
+  open directly again. The first stayed on its placeholders and the others opened Today.
 - Payday is a screen in Finances, linked from Overview while a paycheck has questions. It works
   with no agent and sends no notification. Finance host instructions are version 6. Migration
   `0251_payday_holds`. See the [checklist](../issues/pr-payday.md). Not yet released or tried on a

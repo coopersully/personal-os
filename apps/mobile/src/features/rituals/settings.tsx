@@ -53,6 +53,17 @@ export function trackerChoices(step: RitualStep, trackers: readonly Tracker[]) {
       (!tracker.archived && !tracker.sensitive && !tracker.historicalSensitive && fits(tracker)),
   );
 }
+/** Common lengths, plus the saved one when it is something else. */
+export function timerChoices(current?: number) {
+  const minutes = [1, 2, 5, 10, 15, 20, 30, 45, 60];
+  if (current && !minutes.includes(current)) minutes.push(current);
+  return [
+    { label: "None", value: "" },
+    ...minutes
+      .sort((left, right) => left - right)
+      .map((value) => ({ label: `${value} min`, value: String(value) })),
+  ];
+}
 function initialDraft(kind: RitualTemplateKind, definition?: RitualDefinition) {
   return {
     owner: definition?.owner ?? ("today" as const),
@@ -487,6 +498,25 @@ function RitualEditor({
                   // A link only fits one answer kind, so changing the kind clears it.
                   stepChange(index, { kind: value as RitualStep["kind"], trackerId: undefined })
                 }
+              />
+            )}
+            {ritualStepType(step) === "ask" && step.kind === "checkbox" && (
+              <EnumChoice
+                disabled={pending}
+                label={`Step ${index + 1} timer`}
+                value={String(step.timerMinutes ?? "")}
+                options={timerChoices(step.timerMinutes)}
+                onChange={(value) =>
+                  stepChange(index, { timerMinutes: value ? Number(value) : undefined })
+                }
+              />
+            )}
+            {ritualStepType(step) === "ask" && step.kind === "short_text" && (
+              <ToggleRow
+                label={`Step ${index + 1} picks from today’s tasks`}
+                value={step.suggest === "today.tasks"}
+                onChange={(on) => stepChange(index, { suggest: on ? "today.tasks" : undefined })}
+                disabled={pending}
               />
             )}
             {ritualStepType(step) === "ask" &&

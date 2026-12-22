@@ -1,11 +1,11 @@
 import { formatMorningMinute, type TodayGlance, type TodaySetup } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { type ComponentRef, type PropsWithChildren, useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Pressable, Share, Text, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Share, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
-import { radius, spacing, useTheme } from "../../theme";
+import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { ProfileTime } from "../settings/profile-time";
 import {
@@ -18,6 +18,7 @@ import {
   useTodaySetup,
   useTodaySetupStep,
 } from "./setup-data";
+import { TodayAlert } from "./today-alert";
 
 export type SetupStep = "day" | "agent" | "briefing" | "morning" | "evening";
 
@@ -27,77 +28,6 @@ export type SetupStep = "day" | "agent" | "briefing" | "morning" | "evening";
  */
 export const stepAfterDay = (setup: TodaySetup): SetupStep =>
   setup.agents.coordinator ? "briefing" : "agent";
-
-function Card({ title, children }: PropsWithChildren<{ title: string }>) {
-  const t = useTheme();
-  const heading = useRef<ComponentRef<typeof Text>>(null);
-  const shown = useRef(title);
-  useEffect(() => {
-    // A new step replaces the card's content in place; move VoiceOver to its question.
-    if (shown.current === title) return;
-    shown.current = title;
-    if (heading.current) AccessibilityInfo.sendAccessibilityEvent(heading.current, "focus");
-  }, [title]);
-  return (
-    <View
-      accessibilityLabel="Today setup"
-      style={{
-        backgroundColor: t.surface,
-        borderRadius: radius.panel,
-        padding: spacing.md,
-        gap: spacing.sm,
-      }}
-    >
-      <Text
-        ref={heading}
-        accessibilityRole="header"
-        style={{ color: t.ink, fontSize: 17, fontWeight: "600" }}
-      >
-        {title}
-      </Text>
-      {children}
-    </View>
-  );
-}
-
-function Choice({
-  label,
-  primary,
-  disabled,
-  onPress,
-}: {
-  label: string;
-  primary?: boolean;
-  disabled?: boolean;
-  onPress: () => void;
-}) {
-  const t = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ disabled: !!disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        flex: 1,
-        minHeight: 44,
-        borderRadius: 22,
-        alignItems: "center",
-        justifyContent: "center",
-        backgroundColor: primary ? t.ink : t.pressed,
-        opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
-      })}
-    >
-      <Text style={{ color: primary ? t.canvas : t.ink, fontSize: 15, fontWeight: "600" }}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
-function Row({ children }: PropsWithChildren) {
-  return <View style={{ flexDirection: "row", gap: spacing.sm }}>{children}</View>;
-}
 
 /**
  * The one-time setup sequence, shown on top of the real briefing the first time the person lands
@@ -170,14 +100,12 @@ export function TodaySetupPanel({
 
   if (step === "day")
     return (
-      <Card title="Here's your day">
-        <Text style={{ color: t.secondary, fontSize: 15 }}>
-          This is your real briefing. Add any workspace you haven't set up from the bottom.
-        </Text>
-        <Row>
-          <Choice primary label="Next" onPress={() => onStep(stepAfterDay(setup))} />
-        </Row>
-      </Card>
+      <TodayAlert
+        label="Today setup"
+        title="Here's your day"
+        detail="This is your real briefing. Add any workspace you haven't set up at the end."
+        primary={{ label: "Next", onPress: () => void onStep(stepAfterDay(setup)) }}
+      />
     );
 
   if (step === "agent") {
@@ -197,16 +125,13 @@ export function TodaySetupPanel({
       }
     };
     return (
-      <Card title="Add nohmi to your Claude or Codex?">
-        <Text style={{ color: t.secondary, fontSize: 15 }}>
-          Paste one message into a new chat. Every hour nohmi puts what needs you first and brings
-          you yes or no questions. It never changes mail, tasks, events or money itself.
-        </Text>
-        <Row>
-          <Choice primary label="Share message" disabled={busy} onPress={() => void share()} />
-          <Choice label="Not now" disabled={busy} onPress={() => onStep("briefing")} />
-        </Row>
-      </Card>
+      <TodayAlert
+        label="Today setup"
+        title="Add nohmi to your Claude or Codex?"
+        detail="Paste one message into a new chat. Every hour nohmi puts what needs you first and brings you yes or no questions. It never changes mail, tasks, events or money itself."
+        secondary={{ label: "Not now", disabled: busy, onPress: () => void onStep("briefing") }}
+        primary={{ label: "Share message", disabled: busy, onPress: () => void share() }}
+      />
     );
   }
 
@@ -214,40 +139,38 @@ export function TodaySetupPanel({
     const valid = Number.isInteger(minute) && minute >= 0 && minute <= 1439;
 
     return (
-      <Card
+      <TodayAlert
+        label="Today setup"
         title={`Send your morning briefing at ${formatMorningMinute(setup.morningBriefing.minute)}?`}
+        detail="One notification each morning, quiet days included. You can turn it off in Settings."
+        secondary={
+          choosing ? undefined : { label: "Change time", onPress: () => setChoosing(true) }
+        }
+        primary={
+          choosing
+            ? {
+                label: valid ? `Use ${formatMorningMinute(minute)}` : "Choose a time",
+                disabled: morning.isPending || !valid,
+                onPress: () => void onStep("morning"),
+              }
+            : {
+                label: "Yes",
+                disabled: morning.isPending,
+                onPress: () => void onStep("morning"),
+              }
+        }
       >
-        <Text style={{ color: t.secondary, fontSize: 15 }}>
-          One notification each morning, quiet days included. You can turn it off in Settings.
-        </Text>
         {choosing && <ProfileTime label="Briefing time" value={minute} onChange={setMinute} />}
-        <Row>
-          {choosing ? (
-            <Choice
-              primary
-              label={valid ? `Use ${formatMorningMinute(minute)}` : "Choose a time"}
-              disabled={morning.isPending || !valid}
-              onPress={() => onStep("morning")}
-            />
-          ) : (
-            <>
-              <Choice
-                primary
-                label="Yes"
-                disabled={morning.isPending}
-                onPress={() => onStep("morning")}
-              />
-              <Choice label="Change time" onPress={() => setChoosing(true)} />
-            </>
-          )}
-        </Row>
-      </Card>
+      </TodayAlert>
     );
   }
 
   const kind = step === "morning" ? "morning" : "night";
   return (
-    <Card
+    <TodayAlert
+      label="Today setup"
+      secondary={{ label: "No", disabled: busy, onPress: () => void answerRitual(kind, false) }}
+      primary={{ label: "Yes", disabled: busy, onPress: () => void answerRitual(kind, true) }}
       title={
         kind === "morning"
           ? "Want a one-minute morning check-in?"
@@ -265,30 +188,29 @@ export function TodaySetupPanel({
           </View>
         ))}
       </View>
-      <Row>
-        <Choice primary label="Yes" disabled={busy} onPress={() => void answerRitual(kind, true)} />
-        <Choice label="No" disabled={busy} onPress={() => void answerRitual(kind, false)} />
-      </Row>
-    </Card>
+    </TodayAlert>
   );
 }
 
 /**
  * After an agent is connected, Today asks once whether the agent's order is right, on the real
- * briefing. "Not quite" opens the agent chat to say what should come first.
+ * briefing. "Change it" opens the agent chat to say what should come first; the X keeps the order.
  */
-export function AgentOrderQuestion({ onAnswer }: { onAnswer: (right: boolean) => void }) {
-  const t = useTheme();
+export function AgentOrderQuestion({
+  first,
+  onAnswer,
+}: {
+  first: string | undefined;
+  onAnswer: (right: boolean) => void;
+}) {
   return (
-    <Card title="Is this the right order for today?">
-      <Text style={{ color: t.secondary, fontSize: 15 }}>
-        Your agent ranked what needs you. Tell it if something should come first.
-      </Text>
-      <Row>
-        <Choice primary label="Yes" onPress={() => onAnswer(true)} />
-        <Choice label="Not quite" onPress={() => onAnswer(false)} />
-      </Row>
-    </Card>
+    <TodayAlert
+      title="Is this the right order?"
+      detail={first ? `Your agent put “${first}” first.` : "Your agent ranked what needs you."}
+      secondary={{ label: "Change it", onPress: () => onAnswer(false) }}
+      primary={{ label: "Looks right", onPress: () => onAnswer(true) }}
+      onDismiss={() => onAnswer(true)}
+    />
   );
 }
 

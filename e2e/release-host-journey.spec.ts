@@ -40,7 +40,7 @@ async function expectToday(page: Page) {
       ? page.getByRole("heading", { name: "up next" })
       : page
           .getByRole("heading", {
-            name: /things? needs? you|You're clear|Last checked|Not checked yet|Couldn't check|Set up a workspace|can't see your workspaces/,
+            name: /things? needs? you|quick decisions?|You’re clear|Nothing needs you so far|That’s everything for today|Set up a workspace|can't see your workspaces/,
           })
           .first(),
   ).toBeVisible({ timeout: 30_000 });

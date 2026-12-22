@@ -37,8 +37,15 @@ const h = vi.hoisted(() => ({
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
   toast: { loading: vi.fn(() => "toast-1"), success: vi.fn(), error: vi.fn(), dismiss: vi.fn() },
   sky: {} as {
-    sky: { source: string; chromeDark: boolean; ink: string; secondary: string };
+    sky: {
+      source: string;
+      chromeDark: boolean;
+      ink: string;
+      secondary: string;
+      inkOnDark: boolean;
+    };
     label: string;
+    weather?: { temperatureF: number; condition: string };
     busy: boolean;
     requestLocation: ReturnType<typeof vi.fn>;
   },
@@ -56,11 +63,8 @@ vi.mock("react-native", async () => {
     if (onLayout)
       h.measures.push((width) => onLayout({ nativeEvent: { layout: { width, height: 200 } } }));
     const flat = Object.assign({}, ...[style].flat());
-    return (
-      <div data-width={flat.maxWidth}>
-        <native.View {...props} />
-      </div>
-    );
+    const view = <native.View {...props} />;
+    return flat.maxWidth ? <div data-width={flat.maxWidth}>{view}</div> : view;
   };
   return { ...native, View, AppState: { addEventListener: () => ({ remove: () => {} }) } };
 });
@@ -133,6 +137,34 @@ vi.mock("../../components/workspace-header-inset", async () => {
 vi.mock("../decisions/inbox-stack", () => ({
   InboxStack: ({ workspaces, heading }: { workspaces: string[]; heading?: string }) => (
     <p>{[heading, "stack", ...workspaces].filter(Boolean).join(" ")}</p>
+  ),
+}));
+vi.mock("react-native-svg", () => import("../../../test/svg"));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+vi.mock("expo-haptics", () => ({
+  impactAsync: vi.fn(async () => {}),
+  notificationAsync: vi.fn(async () => {}),
+  ImpactFeedbackStyle: { Light: "light" },
+  NotificationFeedbackType: { Success: "success" },
+}));
+vi.mock("../../components/glass-surface", async () => ({
+  GlassSurface: (await import("../../../test/native")).View,
+}));
+vi.mock("../../components/keyboard-avoiding-page", async () => ({
+  KeyboardAvoidingPage: (await import("../../../test/native")).View,
+}));
+vi.mock("../mail/recap-sheet", () => ({
+  RecapSheet: ({ close, open }: { close: () => void; open: (id: string) => void }) => (
+    <div role="dialog">
+      <button type="button" onClick={close}>
+        Close recap
+      </button>
+      <button type="button" onClick={() => open("thread")}>
+        Open thread
+      </button>
+    </div>
   ),
 }));
 vi.mock("./today-hero", () => ({ TodayHeroBackdrop: () => null }));
@@ -236,6 +268,7 @@ const ritual = (current: RitualOccurrence | null): RitualState => ({
   syncStatus: "saved",
 });
 
+const noMail = { filed: 0, archived: 0, snoozed: 0, drafted: 0 };
 const clients: QueryClient[] = [];
 function mount() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -254,7 +287,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-12-07T08:00:00Z"));
   h.timezone = "UTC";
   h.sky = {
-    sky: { source: "time", chromeDark: true, ink: "white", secondary: "white" },
+    sky: { source: "time", chromeDark: true, ink: "white", secondary: "white", inkOnDark: true },
     label: "Time-based sky",
     busy: false,
     requestLocation: vi.fn(),
@@ -271,6 +304,11 @@ beforeEach(() => {
       state: ritual({ ...occurrence, status: "skipped" }),
     })),
     saveRitualResponse: vi.fn(async () => ritual(occurrence)),
+    getMailRecap: vi.fn(async () => ({ counts: { ...noMail } })),
+    listTasksAgentItems: vi.fn(async () => ({ items: [] })),
+    listCalendarAgentEvents: vi.fn(async () => ({ events: [] })),
+    undoTasksAgentItem: vi.fn(async () => ({})),
+    undoCalendarAgentEvent: vi.fn(async () => ({})),
   };
 });
 afterEach(() => {
@@ -294,11 +332,15 @@ it.each([
   ],
   [
     { kind: "clear", count: 0, lastCheckedAt: "2026-12-07T06:10:00Z", uncheckedWorkspace: null },
-    "You're clear",
+    "You’re clear today",
   ],
   [
     { kind: "stale", count: 1, lastCheckedAt: "2026-12-07T06:10:00Z", uncheckedWorkspace: null },
-    "Last checked 6:10",
+    "1 thing needs you",
+  ],
+  [
+    { kind: "stale", count: 0, lastCheckedAt: "2026-12-06T06:10:00Z", uncheckedWorkspace: null },
+    "Nothing needs you so far",
   ],
   [
     { kind: "not_set_up", count: 0, lastCheckedAt: null, uncheckedWorkspace: null },
@@ -308,19 +350,11 @@ it.each([
     { kind: "no_access", count: 0, lastCheckedAt: null, uncheckedWorkspace: null },
     "nohmi can't see your workspaces from here",
   ],
-  [
-    { kind: "stale", count: 0, lastCheckedAt: null, uncheckedWorkspace: "mail" },
-    "Couldn't check Mail",
-  ],
-  [{ kind: "stale", count: 0, lastCheckedAt: null, uncheckedWorkspace: null }, "Not checked yet"],
-  [
-    { kind: "stale", count: 0, lastCheckedAt: "2026-12-06T06:10:00Z", uncheckedWorkspace: null },
-    "Last checked yesterday 6:10",
-  ],
-] as const)("shows the server verdict %j as one line", (verdict, line) => {
+] as const)("titles %j with what the day needs, never a check time", (verdict, line) => {
   h.data = data(glance({ verdict }));
   mount();
   expect(screen.getByRole("heading", { name: line })).toBeVisible();
+  expect(screen.queryByText(/last checked/i)).toBeNull();
 });
 
 it("sets the page in a centered column with its date once it is wide enough", async () => {
@@ -329,13 +363,13 @@ it("sets the page in a centered column with its date once it is wide enough", as
   await act(async () => {});
   const column = () => container.querySelector('[data-width="1040"]');
   expect(column()).toBeNull();
-  expect(screen.queryByText("Monday, December 7")).toBeNull();
+  expect(screen.queryByText(/Monday, December 7/)).toBeNull();
   // Both the page and its hero report their size; only the page's decides the layout.
   act(() => {
     for (const measure of h.measures.slice()) measure(1000);
   });
   expect(column()).not.toBeNull();
-  expect(screen.getByText("Monday, December 7")).toBeVisible();
+  expect(screen.getByText(/Monday, December 7/)).toBeVisible();
   act(() => {
     for (const measure of h.measures.slice()) measure(600);
   });
@@ -495,8 +529,8 @@ it("shows a record once: Needs you wins over the daily checklist", () => {
   );
   mount();
   expect(screen.getAllByRole("checkbox", { name: "Complete Task 1" })).toHaveLength(1);
-  const list = screen.getByRole("heading", { name: "Daily checklist" })
-    .parentElement as HTMLElement;
+  const list = screen.getByRole("heading", { name: "Daily checklist" }).parentElement?.parentElement
+    ?.parentElement as HTMLElement;
   expect(within(list).queryByText("Task 1")).toBeNull();
   expect(within(list).getByText("Stretch")).toBeVisible();
   // A checklist made only of Needs you records is not shown at all.
@@ -522,21 +556,119 @@ it("shows only the next event with its leave-by time and links to Calendar", () 
     leaveBy: "2026-12-07T11:40:00Z",
     path: "/calendar?event=event",
   };
-  h.data = data(glance({ nextEvent: event, handledCount: 3 }));
+  h.data = data(glance({ nextEvent: event }));
   const view = mount();
+  expect(screen.getByRole("heading", { name: "You’re clear until 12:00" })).toBeVisible();
   fireEvent.click(
-    screen.getByRole("button", { name: "Lunch with Dana, Leave by 11:40 AM · Cafe" }),
+    screen.getByRole("button", { name: "Lunch with Dana, Cafe · leave by 11:40, 12:00" }),
   );
   expect(h.open).toHaveBeenCalledWith("/calendar?event=event");
-  expect(screen.getByText("Handled for you · 3 today")).toBeVisible();
   view.unmount();
-  h.data = data(glance({ nextEvent: { ...event, leaveBy: null, location: null } }));
+  h.data = data(
+    glance({
+      tomorrowEvent: { ...event, title: "Standup", leaveBy: null, location: null },
+    }),
+  );
   mount();
-  expect(screen.getByRole("button", { name: "Lunch with Dana, Starts 12:00 PM" })).toBeVisible();
-  expect(screen.queryByText(/Handled for you/)).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Coming up" })).toBeNull();
+  expect(screen.getByRole("heading", { name: "Tomorrow" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Standup, 12:00" })).toBeVisible();
 });
 
-it("shows honest coverage with one-tap setup and retry for unconnected or lagging sources", () => {
+it("lists what was handled as real rows, with Undo where it can be taken back", async () => {
+  h.api.getMailRecap.mockResolvedValue({ counts: { ...noMail, filed: 9, archived: 3 } });
+  h.api.listTasksAgentItems.mockResolvedValue({
+    items: [
+      {
+        id: "closed",
+        kind: "close_out",
+        status: "closed",
+        taskId: "t1",
+        title: "Book the vet",
+        reason: "Done",
+        evidence: { summary: "The vet confirmed Thursday" },
+        createdAt: "2026-12-07T07:00:00Z",
+      },
+      {
+        id: "old",
+        kind: "close_out",
+        status: "closed",
+        taskId: null,
+        title: "Yesterday’s",
+        reason: "",
+        evidence: null,
+        createdAt: "2026-12-06T07:00:00Z",
+      },
+    ],
+  });
+  h.api.listCalendarAgentEvents.mockResolvedValue({
+    events: [
+      {
+        id: "added",
+        eventId: "e1",
+        status: "added",
+        title: "Vet",
+        startsAt: "2026-12-10T15:00:00Z",
+        createdAt: "2026-12-07T07:30:00Z",
+      },
+      {
+        id: "gone",
+        eventId: null,
+        status: "undone",
+        title: "Undone",
+        startsAt: "2026-12-10T15:00:00Z",
+        createdAt: "2026-12-07T07:30:00Z",
+      },
+    ],
+  });
+  h.data = data(glance({ handledCount: 14, agentConnected: true }));
+  mount();
+  expect(await screen.findByRole("heading", { name: "Handled for you" })).toBeVisible();
+  expect(screen.queryByText(/Yesterday’s|Undone/)).toBeNull();
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Closed “Book the vet”, The vet confirmed Thursday",
+    }),
+  );
+  expect(h.open).toHaveBeenLastCalledWith("/tasks?task=t1");
+  fireEvent.click(await screen.findByRole("button", { name: "Added “Vet”, Thu, Dec 10, 3:00 PM" }));
+  expect(h.open).toHaveBeenLastCalledWith("/calendar?event=e1");
+
+  // Mail’s work opens its recap in place.
+  fireEvent.click(await screen.findByRole("button", { name: /^12 emails handled, / }));
+  fireEvent.click(screen.getByRole("button", { name: "Close recap" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /^12 emails handled, / }));
+  fireEvent.click(screen.getByRole("button", { name: "Open thread" }));
+  expect(h.open).toHaveBeenLastCalledWith("/mail?thread=thread");
+
+  fireEvent.click(screen.getByRole("button", { name: "Undo closing Book the vet" }));
+  expect(screen.getByRole("button", { name: "Undo closing Book the vet" })).toBeDisabled();
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith("Reopened Book the vet", { id: "toast-1" }),
+  );
+  expect(h.api.undoTasksAgentItem).toHaveBeenCalledExactlyOnceWith("closed");
+  h.api.undoCalendarAgentEvent.mockRejectedValueOnce(new Error("offline"));
+  fireEvent.click(screen.getByRole("button", { name: "Undo adding Vet" }));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t undo", {
+      id: "toast-1",
+      description: "It may have changed. Refresh and try again.",
+    }),
+  );
+  expect(screen.queryByText(/Couldn’t undo|Reopened/)).toBeNull();
+});
+
+it("leaves out Handled for you when there is nothing to list", async () => {
+  h.data = data(glance({ handledCount: 2 }));
+  mount();
+  await waitFor(() => expect(h.api.getMailRecap).toHaveBeenCalled());
+  expect(screen.queryByText(/Handled for you/)).toBeNull();
+  // Agents’ work is only asked for once one is connected.
+  expect(h.api.listTasksAgentItems).not.toHaveBeenCalled();
+});
+
+it("raises one alert at a time for a source that fell behind, and the X puts it away", () => {
   h.data = data(
     glance({
       verdict: {
@@ -548,56 +680,78 @@ it("shows honest coverage with one-tap setup and retry for unconnected or laggin
       sources: [
         { workspace: "tasks", coverage: "covered", checkedAt: "2026-12-07T06:10:00Z" },
         { workspace: "mail", coverage: "not_connected", checkedAt: null },
-        { workspace: "finances", coverage: "failed", checkedAt: "2026-12-07T05:00:00Z" },
+        { workspace: "finances", coverage: "failed", checkedAt: null },
         { workspace: "calendar", coverage: "stale", checkedAt: "2026-12-07T06:10:00Z" },
       ],
     }),
   );
-  mount();
-  const coverage = screen.getByRole("group", { name: "Coverage" });
-  expect(within(coverage).getByText("Tasks · Checked 6:10")).toBeVisible();
-  expect(within(coverage).getByText("Mail · Not connected · Add Mail")).toBeVisible();
-  expect(within(coverage).getByText("Finances · Couldn’t check · Retry")).toBeVisible();
-  // A stale source is still syncing: no failure or reconnect wording.
+  const view = mount();
+  expect(screen.getByRole("heading", { name: "Nothing needs you so far" })).toBeVisible();
+  const alert = screen.getByRole("group", { name: "Couldn’t check Finances" });
+  expect(within(alert).getByText("New charges may be missing from today.")).toBeVisible();
+  // The likelier answer sits at the bottom right, after the other one.
   expect(
-    within(coverage).getByText("Calendar · Still syncing · last checked 6:10 · Retry"),
-  ).toBeVisible();
-  expect(screen.queryByText(/reconnect/i)).toBeNull();
-  expect(screen.queryByText("You're clear")).toBeNull();
-  // The label carries the whole line; the repair is the hint.
-  const add = screen.getByRole("button", { name: "Mail, Not connected" });
-  expect(add).toHaveAttribute("aria-description", "Add Mail");
-  fireEvent.click(add);
-  expect(h.push).toHaveBeenCalledWith("/settings/mail");
-  const retry = screen.getByRole("button", { name: "Finances, Couldn’t check" });
-  expect(retry).toHaveAttribute("aria-description", "Retry");
-  fireEvent.click(retry);
+    within(alert)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label") ?? button.textContent),
+  ).toEqual(["Open Finances", "Try again", "Dismiss: Couldn’t check Finances"]);
+  fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
   expect(h.data.retrySource).toHaveBeenCalledWith("finances");
-  fireEvent.click(
-    screen.getByRole("button", { name: "Calendar, Still syncing, last checked 6:10" }),
+  fireEvent.click(within(alert).getByRole("button", { name: "Open Finances" }));
+  expect(h.navigate).toHaveBeenCalledWith("/finances");
+  expect(screen.queryByText(/Calendar stopped/)).toBeNull();
+  fireEvent.click(within(alert).getByRole("button", { name: /^Dismiss/ }));
+  expect(screen.queryByText("Couldn’t check Finances")).toBeNull();
+  const next = screen.getByRole("group", { name: "Calendar stopped updating at 6:10" });
+  fireEvent.click(within(next).getByRole("button", { name: /^Dismiss/ }));
+  expect(screen.queryByText(/stopped updating/)).toBeNull();
+  view.unmount();
+  // It stays away for this trouble after a revisit. Nothing nags about a workspace not in use.
+  mount();
+  expect(screen.queryByText(/stopped updating|Couldn’t check|Add Mail/)).toBeNull();
+  // Once the source recovers, its next failure is new trouble.
+  cleanup();
+  h.data = data(
+    glance({ sources: [{ workspace: "finances", coverage: "covered", checkedAt: null }] }),
   );
-  expect(h.data.retrySource).toHaveBeenLastCalledWith("calendar");
+  mount();
+  cleanup();
+  h.data = data(
+    glance({ sources: [{ workspace: "finances", coverage: "failed", checkedAt: null }] }),
+  );
+  mount();
+  expect(screen.getByRole("group", { name: "Couldn’t check Finances" })).toBeVisible();
 });
 
-it("names the day on a coverage line checked before today", () => {
+it("says when what was handled could not be read, and reads it again on request", async () => {
+  h.api.getMailRecap.mockRejectedValueOnce(new Error("offline"));
+  h.data = data(glance({ handledCount: 2 }));
+  mount();
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t check everything that was handled", {
+      id: "today-handled-owner",
+      action: { label: "Retry", onClick: expect.any(Function) },
+    }),
+  );
+  h.api.getMailRecap.mockResolvedValue({ counts: { ...noMail, filed: 2 } });
+  await act(async () => h.toast.error.mock.lastCall?.[1]?.action?.onClick());
+  expect(await screen.findByRole("button", { name: /^2 emails handled, / })).toBeVisible();
+  // Pulling to refresh reads it again too.
+  h.api.getMailRecap.mockResolvedValue({ counts: { ...noMail, filed: 5 } });
+  fireEvent.click(screen.getByText("Pull to refresh"));
+  expect(await screen.findByRole("button", { name: /^5 emails handled, / })).toBeVisible();
+});
+
+it("offers the workspaces to add only while nothing is set up", () => {
   h.data = data(
     glance({
-      sources: [
-        { workspace: "tasks", coverage: "covered", checkedAt: "2026-12-06T06:10:00Z" },
-        { workspace: "calendar", coverage: "stale", checkedAt: "2026-12-06T06:10:00Z" },
-        { workspace: "mail", coverage: "stale", checkedAt: "2026-12-04T06:10:00Z" },
-      ],
+      verdict: { kind: "not_set_up", count: 0, lastCheckedAt: null, uncheckedWorkspace: null },
+      sources: [{ workspace: "mail", coverage: "not_connected", checkedAt: null }],
     }),
   );
   mount();
-  const coverage = screen.getByRole("group", { name: "Coverage" });
-  expect(within(coverage).getByText("Tasks · Checked yesterday 6:10")).toBeVisible();
-  expect(
-    within(coverage).getByText("Calendar · Still syncing · last checked yesterday 6:10 · Retry"),
-  ).toBeVisible();
-  expect(
-    within(coverage).getByText("Mail · Still syncing · last checked Dec 4 6:10 · Retry"),
-  ).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Add Mail" }));
+  expect(h.push).toHaveBeenCalledWith("/settings/mail");
 });
 
 it("pulls to refresh through the glance and keeps an initial failure bounded and honest", () => {
@@ -608,14 +762,16 @@ it("pulls to refresh through the glance and keeps an initial failure bounded and
   h.data = { ...data(undefined), loadFailed: true };
   mount();
   expect(screen.getByRole("heading", { name: "Today couldn’t load" })).toBeVisible();
-  expect(screen.getByText(/so this is not an all-clear/)).toBeVisible();
+  expect(screen.getByText("This is not an all-clear.")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(h.data.retryLoad).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByText("Scroll past hero"));
   expect(h.hero).toHaveBeenLastCalledWith(false);
 });
 
-it("rests a due ritual as a card that never covers Today, opens on request and skips in one tap", async () => {
+const ritualCard = () => screen.findByRole("button", { name: /^Morning · / });
+
+it("rests a due ritual as a card that never opens by itself, and skips in one tap", async () => {
   h.api.getCurrentRitual.mockResolvedValue(ritual(occurrence));
   h.data = data(
     glance({
@@ -624,40 +780,23 @@ it("rests a due ritual as a card that never covers Today, opens on request and s
     }),
   );
   mount();
-  const card = await screen.findByRole("group", { name: "Morning" });
+  const card = await ritualCard();
   // The streak is a quiet number: no warnings and no week strip.
-  expect(within(card).getByText("2 steps · 4-day streak")).toBeVisible();
-  // The briefing stays on screen and nothing opens by itself.
+  expect(screen.getByText("Morning · 0 of 2 · 4-day streak")).toBeVisible();
   expect(screen.getByRole("heading", { name: "1 thing needs you" })).toBeVisible();
   expect(screen.getByText("Task 1")).toBeVisible();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByText(/lose|break|warning/i)).toBeNull();
 
-  fireEvent.click(within(card).getByRole("button", { name: "Open morning" }));
-  const sheet = screen.getByRole("dialog");
-  fireEvent.click(within(sheet).getByRole("checkbox", { name: "Drink water" }));
-  await waitFor(() =>
-    expect(h.api.saveRitualResponse).toHaveBeenCalledWith(
-      "occurrence",
-      "water",
-      expect.objectContaining({ value: true, submitted: true, expectedRevision: 2 }),
-    ),
-  );
-  // Every step is required, so the ritual finishes on its last answer and offers no Done.
-  expect(within(sheet).queryByRole("button", { name: "Done" })).toBeNull();
-  fireEvent.click(within(sheet).getByRole("button", { name: "Close Morning" }));
-  expect(screen.queryByRole("dialog")).toBeNull();
-
+  fireEvent.click(card);
   // Skip is one tap: no confirmation, one Sonner result with a ten-second Undo.
-  fireEvent.click(within(card).getByRole("button", { name: "Skip morning" }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Skip today" }));
   await waitFor(() =>
-    expect(h.api.recordRitualAction).toHaveBeenCalledWith(
+    expect(h.api.recordRitualAction).toHaveBeenCalledExactlyOnceWith(
       "occurrence",
       expect.objectContaining({ kind: "skip", deviceId: "device", expectedRevision: 2 }),
     ),
   );
-  expect(h.api.recordRitualAction).toHaveBeenCalledOnce();
-  expect(h.toast.loading).toHaveBeenCalledWith("Skipping check-in…");
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith("Morning skipped", {
       id: "toast-1",
@@ -665,12 +804,12 @@ it("rests a due ritual as a card that never covers Today, opens on request and s
       action: { label: "Undo", onClick: expect.any(Function) },
     }),
   );
-  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByText(/skipped/)).toBeNull();
-  await waitFor(() => expect(screen.queryByRole("group", { name: "Morning" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("button", { name: /^Morning · / })).toBeNull());
 });
 
-it("rests the due ritual above the verdict line, the decision stack and Needs you", async () => {
+it("rests the due ritual last in the header: under the title, above everything else", async () => {
   h.api.getCurrentRitual.mockResolvedValue(ritual(occurrence));
   const decision = item(9, {
     kind: "decision",
@@ -684,36 +823,24 @@ it("rests the due ritual above the verdict line, the decision stack and Needs yo
     glance({
       verdict: { kind: "needs_you", count: 2, lastCheckedAt: null, uncheckedWorkspace: null },
       needsYou: [item(1), decision],
-      handledCount: 3,
       agentConnected: true,
     }),
   );
   mount();
-  const card = await screen.findByRole("group", { name: "Morning" });
-  // The date (page chrome) may stay above the card; the verdict text comes after it.
-  const after = [
-    screen.getByRole("heading", { name: "2 things need you" }),
-    screen.getByRole("heading", { name: "Decide" }),
-    screen.getByRole("heading", { name: "Needs you" }),
-    screen.getByText("Task 1"),
-    screen.getByText("Handled for you · 3 today"),
-    screen.getByRole("group", { name: "Coverage" }),
-  ];
-  for (const node of after)
-    expect(card.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const card = await ritualCard();
+  const follows = (first: Node, second: Node) =>
+    first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING;
+  expect(follows(screen.getByRole("heading", { name: "2 things need you" }), card)).toBeTruthy();
+  for (const name of ["Decide", "Needs you"])
+    expect(follows(card, screen.getByRole("heading", { name }))).toBeTruthy();
 });
 
 it("still rests the due ritual when the glance fails to load", async () => {
   h.api.getCurrentRitual.mockResolvedValue(ritual(occurrence));
   h.data = { ...data(undefined), loadFailed: true };
   mount();
-  const card = await screen.findByRole("group", { name: "Morning" });
-  for (const node of [
-    screen.getByRole("heading", { name: "Today couldn’t load" }),
-    screen.getByText(/so this is not an all-clear/),
-  ])
-    expect(card.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(within(card).getByRole("button", { name: "Open morning" })).toBeVisible();
+  expect(await ritualCard()).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Today couldn’t load" })).toBeVisible();
 });
 
 it("saves ritual answers one at a time at the latest revision and reapplies once after a conflict", async () => {
@@ -733,10 +860,10 @@ it("saves ritual answers one at a time at the latest revision and reapplies once
     )
     .mockResolvedValueOnce(at(6));
   mount();
-  fireEvent.click(await screen.findByRole("button", { name: "Open morning" }));
+  fireEvent.click(await ritualCard());
   const sheet = screen.getByRole("dialog");
-  fireEvent.click(within(sheet).getByRole("checkbox", { name: "Drink water" }));
-  fireEvent.click(within(sheet).getByRole("checkbox", { name: "Pick one thing" }));
+  fireEvent.click(within(sheet).getByRole("button", { name: "Done" }));
+  fireEvent.click(within(sheet).getByRole("button", { name: "Done" }));
   await waitFor(() => expect(h.api.saveRitualResponse).toHaveBeenCalledOnce());
   // Another device moved the occurrence on before the second answer reached the server.
   h.api.getCurrentRitual.mockResolvedValue(at(5));
@@ -750,8 +877,7 @@ it("saves ritual answers one at a time at the latest revision and reapplies once
   expect(h.toast.error).not.toHaveBeenCalled();
 });
 
-it("reapplies Done once at the reread revision after a conflict", async () => {
-  // Done is offered only when a step is optional.
+it("reapplies finishing early once at the reread revision after a conflict", async () => {
   const definition = {
     ...occurrence.definition,
     steps: [
@@ -780,8 +906,10 @@ it("reapplies Done once at the reread revision after a conflict", async () => {
       state: ritual({ ...answered, revision: 5, status: "completed" }),
     });
   mount();
-  fireEvent.click(await screen.findByRole("button", { name: "Open morning" }));
-  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Done" }));
+  fireEvent.click(await ritualCard());
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", { name: "Skip the rest" }),
+  );
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith("Morning complete", { id: "toast-1" }),
   );
@@ -807,7 +935,7 @@ it("raises one Sonner error when the ritual cannot be read", async () => {
 it("shows no ritual card when nothing is due", async () => {
   mount();
   await waitFor(() => expect(h.api.getCurrentRitual).toHaveBeenCalled());
-  expect(screen.queryByRole("group", { name: "Morning" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Morning · / })).toBeNull();
   expect(screen.queryByText(/check-in/)).toBeNull();
 });
 
@@ -939,7 +1067,8 @@ it("counts a stack of decisions and shows only the top one's own words", () => {
     });
   h.data = data(glance({ needsYou: [decision(1), decision(2)], agentConnected: true }));
   mount();
-  expect(screen.getByRole("heading", { name: "Decide · 1 of 2" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Decide" })).toBeVisible();
+  expect(screen.getByText("1 of 2")).toBeVisible();
   expect(screen.getByRole("button", { name: "Yes: Proposal 1" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Yes: Proposal 2" })).toBeNull();
 });
@@ -963,7 +1092,8 @@ it("stacks decisions beyond the first five needs and counts only what is left ou
     }),
   );
   mount();
-  expect(screen.getByRole("heading", { name: "Decide · 1 of 2" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Decide" })).toBeVisible();
+  expect(screen.getByText("1 of 2")).toBeVisible();
   expect(screen.getByRole("button", { name: "Yes: Proposal 6" })).toBeVisible();
   expect(screen.getByText("2 more in your workspaces")).toBeVisible();
 });
@@ -974,7 +1104,7 @@ it("shows the money line under Coming up and names an untitled event", () => {
   expect(screen.getByRole("heading", { name: "Coming up" })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "$420 left to spend this month" }));
   expect(h.open).toHaveBeenCalledWith("/finances");
-  expect(screen.queryByText(/Starts|Leave by/)).toBeNull();
+  expect(screen.queryByText(/leave by/i)).toBeNull();
   view.unmount();
 
   h.data = data(
@@ -991,28 +1121,35 @@ it("shows the money line under Coming up and names an untitled event", () => {
     }),
   );
   mount();
-  expect(screen.getByRole("button", { name: "Untitled event, Starts 12:00 PM" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Untitled event, 12:00" })).toBeVisible();
 });
 
-it("says a covered source with no check time is checked, and offers no repair for no access", () => {
-  h.data = data(
-    glance({
-      sources: [
-        { workspace: "tasks", coverage: "covered", checkedAt: null },
-        { workspace: "mail", coverage: "no_access", checkedAt: null },
-      ],
-    }),
-  );
-  const view = mount();
-  const coverage = screen.getByRole("group", { name: "Coverage" });
-  expect(within(coverage).getByText("Tasks · Checked")).toBeVisible();
-  expect(within(coverage).getByText("Mail · No access")).toBeVisible();
-  expect(within(coverage).queryByRole("button")).toBeNull();
-  view.unmount();
-
-  h.data = data(glance({ sources: [] }));
-  mount();
-  expect(screen.queryByRole("group", { name: "Coverage" })).toBeNull();
+it("keeps the iPhone briefing in one column: the checklist sits under the next event", () => {
+  Platform.OS = "ios";
+  try {
+    h.data = data(
+      glance({
+        checklist: [
+          {
+            id: "task:a",
+            recordId: "a",
+            kind: "task",
+            title: "Water plants",
+            done: false,
+            path: "/tasks?task=a",
+          },
+        ],
+      }),
+    );
+    mount();
+    expect(screen.getByRole("heading", { name: "Coming up" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Water plants" }));
+    expect(h.open).toHaveBeenCalledWith("/tasks?task=a");
+    expect(screen.queryByRole("heading", { name: "Daily checklist" })).toBeNull();
+    expect(h.api.getTodayDashboard).not.toHaveBeenCalled();
+  } finally {
+    Platform.OS = "web";
+  }
 });
 
 it("says it is checking the day while the first glance loads", () => {
@@ -1024,10 +1161,10 @@ it("says it is checking the day while the first glance loads", () => {
 
 it("dates the iPhone briefing and offers local weather only for a time-based sky", () => {
   const view = mount();
-  expect(screen.queryByText("Monday, December 7")).toBeNull();
+  expect(screen.queryByText(/Monday, December 7/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Use current location for the Today sky" }));
   expect(h.sky.requestLocation).toHaveBeenCalledOnce();
-  expect(screen.getByText("Time-based sky · Use local weather")).toBeVisible();
+  expect(screen.getByText("Use local weather")).toBeVisible();
   view.unmount();
 
   Platform.OS = "ios";
@@ -1035,11 +1172,11 @@ it("dates the iPhone briefing and offers local weather only for a time-based sky
     h.sky = {
       ...h.sky,
       sky: { ...h.sky.sky, source: "weather" },
+      weather: { temperatureF: 33.6, condition: "Clear" },
       label: "Local weather",
     };
     mount();
-    expect(screen.getByText("Monday, December 7")).toBeVisible();
-    expect(screen.getByText("Local weather")).toBeVisible();
+    expect(screen.getByText("Monday, December 7 · 34° and clear")).toBeVisible();
     expect(screen.queryByText(/Use local weather/)).toBeNull();
   } finally {
     Platform.OS = "web";

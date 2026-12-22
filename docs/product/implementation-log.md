@@ -14,6 +14,19 @@
   session, and a test calls every documented route without one.
 - No migration. See the [checklist](../issues/pr-expo-desktop-polish.md). Not yet released.
 
+## 2026-12-22 — Today and opened rituals redesigned on iPhone
+
+- Today's title says what the day needs (`todayHeadline`) and never shows a check time. The due
+  ritual is a glass card at the foot of the header, and tapping anywhere on it opens the ritual.
+- A source that fell behind and the agent-order question are dismissible alerts. Sections with nothing
+  in them are left out, and the per-source check times are gone. Handled for you lists Mail's recap,
+  tasks agents closed and events they added today, with Undo.
+- Rituals of up to five steps open one step at a time; longer ones open as a path. Steps can run a
+  timer or offer today's tasks as answers, both set in the ritual's settings.
+- From 6 PM the glance adds tomorrow's first timed event (`tomorrowEvent`).
+- The ritual Live Activity is unchanged here and follows separately. No migration. See the
+  [checklist](../issues/today-ritual-redesign.md). Not yet released.
+
 ## 2026-12-22 — Fixes from the production health check
 
 - Finance upkeep keeps at most 25 review questions waiting on a person: one per merchant first, by
@@ -760,7 +773,6 @@ The desktop Expo build is opt-in. Runtime and testing commands are in the
 - Production rollout, installed-client upgrades and complete legacy dependency retirement remain
   tracked in the [workstation execution plan](../implementation/plans/2026-11-25-expo-migration.md).
 
-
 ## 2026-11-18 — Agent-managed memory foundation (PR #419, not merged)
 
 - COO-166, COO-167 — Agents manage memory and the person is the override, per the
@@ -1245,7 +1257,6 @@ certified. The native evidence document records exact boundaries and failures.
   deletion retain immutable owner-scoped review evidence; the first published archive migration is
   upgraded additively. Full verification on the current base remains pending; this branch does not
   activate SMS, matching, or reusable User Knowledge.
-
 
 ## 2026-10-07 — Workspace layout, Finance configuration, and Mail recovery merge
 
@@ -2098,7 +2109,6 @@ See [review interaction standards](../design/pages/reviews.md).
   URL/device state boundaries. Validation evidence is recorded with the change, not implied by this
   entry as a production deployment claim.
 
-
 ## Finance answers and host continuation — source implementation (2026-10-09)
 
 The consolidated completion branch adds immutable case-owned maintenance question issuance,
@@ -2244,7 +2254,6 @@ under the same issue. No live financial records were modified for acceptance.
   reminder and transaction navigation, refresh feedback, and Finance description wrapping. This
   does not establish production/TestFlight acceptance or live Mail/Calendar/monitoring coverage.
 
-
 ## 2026-11-09 — Native Finance fixture refinements (local implementation)
 
 - Local Finance fixtures include realistic named institutions and full-color institution artwork,
@@ -2318,7 +2327,6 @@ server code changed.
 - Snooze, bulk triage, deletion, drafts and sending are not included. This is a local candidate
   covered by focused tests; it was not run on a simulator or device or against a live Gmail or
   iCloud mailbox, and it is not a production or TestFlight release.
-
 
 ## 2026-11-16 — Native Mail drafts, reply and send (local candidate)
 

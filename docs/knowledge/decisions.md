@@ -187,3 +187,17 @@ for all six epics. Keep implementation and release evidence separate.
 - Cooper purchased nohmi.xyz through Namecheap and confirmed app and iPhone registration.
   Cooper then approved Cloudflare DNS with Namecheap retained as registrar.
   [Operations](operations.md) tracks verification. Application, API and MCP origins stay unchanged.
+
+## December 22: Today and rituals on iPhone
+
+- Today's title is the most important text on the page and never a timestamp. This replaces “Last
+  checked 6:10” as the stale title on the page.
+- The due ritual's card is last in Today's header (it was above the title), semi-transparent glass
+  that blends with the sky, tappable anywhere, and never a bullet list.
+- Alerts use one standard style and can be dismissed with an X at the top right.
+- Buttons go from most secondary on the left to primary at the bottom right.
+- No section title without something under it, and no line about when things were last fetched.
+- Opened rituals show one step at a time when short and the whole path when long. The ritual Live
+  Activity shows what is left, can be acted on, and shares one design across rituals.
+- Details: [Today](../design/pages/today.md#iphone-page-approved-december-22-2026) and
+  [rituals](../design/redesigns/rituals/spec.md#card-and-opened-ritual-on-iphone-cooper-december-22-2026).

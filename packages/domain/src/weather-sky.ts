@@ -212,6 +212,8 @@ export function ritualSkyPresentation(now: number, timeZone: string, weather?: W
     hazeColor: skyRgb(sky.cloud),
     ink: textDark ? "#f8f8fc" : "#202024",
     secondary: textDark ? "#d0d6e8" : "#4f5360",
+    /** Whether the sky is dark enough that text on it is light. */
+    inkOnDark: textDark,
     chromeDark: skyIsDark(top),
     hazeOpacity: sky.source === "weather" ? 0.12 + sky.cover * 0.38 : 0.1,
   };

@@ -2,7 +2,7 @@
 import { ApiClientError } from "@personal-os/api-client";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { RitualEditorScreen } from "./settings";
+import { RitualEditorScreen, timerChoices } from "./settings";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -407,6 +407,16 @@ const tracker = (id: string, name: string, kind: string, extra: object = {}) => 
   revision: 1,
   archived: false,
   ...extra,
+});
+
+it("gives a checkbox step a timer, and lets a typed step pick from today’s tasks", async () => {
+  render(<RitualEditorScreen />);
+  fireEvent.click(screen.getByText("5 min"));
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() => expect(h.back).toHaveBeenCalled());
+  expect(h.save.mock.calls[0]?.[1].steps[0]).toMatchObject({ kind: "checkbox", timerMinutes: 5 });
+  expect(timerChoices(7).map(({ label }) => label)).toContain("7 min");
+  expect(timerChoices().filter(({ value }) => value === "5")).toHaveLength(1);
 });
 
 it("links a checkbox step to a yes/no tracker and offers no archived or private tracker", async () => {

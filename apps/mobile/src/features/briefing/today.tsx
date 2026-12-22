@@ -350,8 +350,11 @@ export default function TodayHome() {
   // Refreshing the page also rereads setup, so a workspace signal that was unknown can recover.
   const refresh = async () => {
     void setupRead.refetch();
-    for (const queryKey of handledKeys(data.owner)) void client.invalidateQueries({ queryKey });
+    // A failed pull ends here with its one error; what was handled then reports on its own.
     await data.pull();
+    await Promise.all(
+      handledKeys(data.owner).map((queryKey) => client.invalidateQueries({ queryKey })),
+    );
   };
   if (!timezone)
     return (

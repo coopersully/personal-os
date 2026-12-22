@@ -1026,7 +1026,21 @@ describe.sequential("private native Finance delivery", () => {
     const failure = await publish("failed_terminal");
     clock = new Date(clock.getTime() + 60 * 60_000);
     const asked = await publish("completed_with_questions");
+    // A run an earlier release announced as activity is not announced again as attention.
+    const sent = transport.mock.calls.length;
+    await database.db
+      .update(nativePushEvents)
+      .set({ kind: "activity" })
+      .where(eq(nativePushEvents.sourceId, asked?.id ?? ""));
+    clock = new Date(clock.getTime() + 60 * 60_000);
+    await runtime.run();
+    expect(transport).toHaveBeenCalledTimes(sent);
+    await database.db
+      .update(nativePushEvents)
+      .set({ kind: "attention" })
+      .where(eq(nativePushEvents.sourceId, asked?.id ?? ""));
     const events = await database.db.select().from(nativePushEvents);
+    expect(events.filter((row) => row.sourceId === asked?.id)).toHaveLength(1);
     const askedEvent = events.find((row) => row.sourceId === asked?.id);
     if (!askedEvent) throw new Error("missing question notification");
     expect(await service().resolve(principal, askedEvent.id, input.installationId)).toMatchObject({

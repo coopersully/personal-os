@@ -728,11 +728,9 @@ export function createFinanceStatusService({ db, now }: Options) {
         const working = [...grouped.values()].filter(
           (source) => source.synchronization.failureCode !== financeAccountDroppedCode,
         );
-        const droppedAccounts = working.length
-          ? serializedAccounts.filter(
-              (account) => account.includeInPlanning && financeAccountDropped(account),
-            )
-          : [];
+        const droppedAccounts = serializedAccounts.filter(
+          (account) => account.includeInPlanning && financeAccountDropped(account),
+        );
         const sourceSynchronizations = (working.length ? working : [...grouped.values()]).sort(
           (left, right) =>
             Number(
@@ -1176,7 +1174,7 @@ export function createFinanceStatusService({ db, now }: Options) {
                 label: `Review ${legacyEffects.length} unverified Finance change(s)`,
                 operation: "review_finance_unverified_effects",
               }
-          : blockers.length > 0
+          : blockers.some((blocker) => blocker.code !== financeAccountDroppedCode)
             ? {
                 href: "/finances/accounts",
                 label: "Reconnect Finance account",

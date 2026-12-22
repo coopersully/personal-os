@@ -288,6 +288,20 @@ describe("an account the bank stopped sharing", () => {
     expect(f.period).toHaveBeenCalledOnce();
   });
 
+  it("still blocks when another account leaves the same total unknown", async () => {
+    const f = await withDropped("investment", ["investments", "netWorth"]);
+    const observed = await f.options.status.getFinanceStatus();
+    const unvalued = { balance: null, currencyCode: "USD", includeInPlanning: true, kind: "other" };
+    f.options.status.getFinanceStatus.mockResolvedValue({
+      ...observed,
+      details: { ...observed.details, accounts: { items: [dropped("investment"), unvalued] } },
+    } as unknown as typeof observed);
+    await expect(f.service.dispatchRun(f.id)).resolves.toMatchObject({
+      status: "blocked",
+      settledResult: { code: "finance_position_evidence_unavailable" },
+    });
+  });
+
   it("still blocks on evidence that account does not explain", async () => {
     const f = await withDropped("debt", ["investments", "netWorth"]);
     await expect(f.service.dispatchRun(f.id)).resolves.toMatchObject({

@@ -865,6 +865,18 @@ function accountAuditSnapshot(value: FinanceAccount) {
     updatedAt: value.updatedAt,
   };
 }
+/** The review reason a candidate question is filed under; with its transaction, its identity. */
+function candidateReviewReason(payload: { reviewReason?: unknown; underlyingAction?: unknown }) {
+  const canonical = financeReviewReasonSchema.safeParse(payload.reviewReason);
+  if (canonical.success) return canonical.data;
+  const { reviewReason, underlyingAction } = payload;
+  if (reviewReason === "possible_reimbursement" || underlyingAction === "reimbursement")
+    return "reimbursement" as const;
+  return typeof underlyingAction !== "string" || underlyingAction === "transaction"
+    ? ("missing_provenance" as const)
+    : ("category_ambiguity" as const);
+}
+
 /**
  * The candidate items upkeep may put to the person now. A question already asked, or one with a
  * saved clarification, keeps its place; new ones only fill what is left of the limit.
@@ -876,8 +888,15 @@ async function upkeepQuestionsToAsk(
   items: Array<typeof financeMaintenanceCandidateItems.$inferSelect>,
 ): Promise<ReadonlySet<string>> {
   const rows = items.flatMap((item) => {
-    const { transactionId } = item.privatePayload as { transactionId?: unknown };
-    return typeof transactionId === "string" ? [{ id: item.id, transactionId }] : [];
+    const payload = item.privatePayload as {
+      reviewReason?: unknown;
+      transactionId?: unknown;
+      underlyingAction?: unknown;
+    };
+    const { transactionId } = payload;
+    if (typeof transactionId !== "string") return [];
+    const question = `${transactionId}:${candidateReviewReason(payload)}`;
+    return [{ id: item.id, question, transactionId }];
   });
   if (!rows.length) return new Set();
   const transactionIds = [...new Set(rows.map((row) => row.transactionId))];
@@ -892,7 +911,10 @@ async function upkeepQuestionsToAsk(
       and(eq(financeTransactions.userId, userId), inArray(financeTransactions.id, transactionIds)),
     );
   const waiting = await tx
-    .selectDistinct({ transactionId: financeReviewCases.transactionId })
+    .selectDistinct({
+      reason: financeReviewCases.reasonCode,
+      transactionId: financeReviewCases.transactionId,
+    })
     .from(financeReviewCases)
     .where(
       and(
@@ -908,9 +930,9 @@ async function upkeepQuestionsToAsk(
       ),
     );
   const transactionById = new Map(transactions.map((row) => [row.id, row]));
-  const waitingIds = new Set(waiting.map((row) => row.transactionId));
+  const waitingQuestions = new Set(waiting.map((row) => `${row.transactionId}:${row.reason}`));
   const fresh = rows
-    .filter((row) => !waitingIds.has(row.transactionId))
+    .filter((row) => !waitingQuestions.has(row.question))
     .map((row) => ({
       id: row.id,
       impactAmount: transactionById.get(row.transactionId)?.amount ?? 0,
@@ -922,7 +944,7 @@ async function upkeepQuestionsToAsk(
     await freeUpkeepQuestionSlots(tx, userId),
   );
   return new Set([
-    ...rows.filter((row) => waitingIds.has(row.transactionId)).map((row) => row.id),
+    ...rows.filter((row) => waitingQuestions.has(row.question)).map((row) => row.id),
     ...next.map((row) => row.id),
   ]);
 }
@@ -7703,8 +7725,6 @@ export function createFinanceService({
           }
           if (!eventLink)
             throw new AppError("internal_error", "The Finance event link could not be prepared.");
-          const underlyingAction =
-            typeof payload.underlyingAction === "string" ? payload.underlyingAction : "transaction";
           const why =
             typeof payload.why === "string"
               ? payload.why.slice(0, 1_000)
@@ -7713,15 +7733,7 @@ export function createFinanceService({
             typeof payload.prompt === "string"
               ? payload.prompt.slice(0, 1_000)
               : "How should this transaction be handled?";
-          const canonicalReason = financeReviewReasonSchema.safeParse(payload.reviewReason);
-          const reason = canonicalReason.success
-            ? canonicalReason.data
-            : payload.reviewReason === "possible_reimbursement" ||
-                underlyingAction === "reimbursement"
-              ? ("reimbursement" as const)
-              : underlyingAction === "transaction"
-                ? ("missing_provenance" as const)
-                : ("category_ambiguity" as const);
+          const reason = candidateReviewReason(payload);
           const stableKey = `${eventLink.economicEventId}:${reason}`;
           const [canonical] = await tx
             .select()

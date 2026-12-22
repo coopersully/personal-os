@@ -6,11 +6,11 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
-import { Alert } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { useBankLink } from "./bank-link";
 import { useFinance } from "./data";
+import { confirmChoice } from "./goal-confirm";
 import { confirmedRejection } from "./mutations";
 import { canLinkBank } from "./plaid-link";
 import { Card, Copy } from "./ui";
@@ -103,14 +103,14 @@ export function DroppedAccountQuestion({
           accessibilityLabel={`${name} is closed`}
           disabled={disabled}
           onPress={() =>
-            Alert.alert(
-              `Is ${name} closed?`,
-              "nohmi will stop tracking it and leave it, with its past activity, out of your totals and plans. Its history stays saved.",
-              [
-                { text: "Cancel", style: "cancel" },
-                { text: "It’s closed", onPress: () => void close() },
-              ],
-            )
+            confirmChoice({
+              title: `Is ${name} closed?`,
+              message:
+                "nohmi will stop tracking it and leave it, with its past activity, out of your totals and plans. Its history stays saved.",
+              cancel: "Cancel",
+              accept: "It’s closed",
+              onAccept: () => void close(),
+            })
           }
         />
         {canLinkBank() && (

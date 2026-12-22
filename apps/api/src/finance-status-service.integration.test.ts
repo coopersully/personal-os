@@ -1714,9 +1714,12 @@ describe.sequential("Finance status service", () => {
 
     // With no working source left there is nothing for upkeep to run on.
     await database.db.delete(financeAccounts).where(eq(financeAccounts.id, working.id));
-    expect((await read()).freshness.blockers).toEqual([
+    const none = await read();
+    expect(none.freshness.blockers).toEqual([
       expect.objectContaining({ code: "plaid_account_missing_from_item" }),
     ]);
+    // It still says which answer would help.
+    expect(none.recommendedNextOperation?.operation).toBe("answer_finance_dropped_account");
   });
 
   it("treats a legacy Plaid account replaced by a current connection as a duplicate, not a blocker", async () => {

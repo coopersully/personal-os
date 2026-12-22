@@ -508,15 +508,23 @@ const positionFactsByAccountKind: Record<FinanceAccount["kind"], readonly string
   other: ["netWorth"],
 };
 
-/** Position facts nobody can know until the person says "closed" or "reconnect". */
+/**
+ * Position facts nobody can know until the person says "closed" or "reconnect". A fact another
+ * account also leaves without a usable balance is not one of them: that evidence still blocks.
+ */
 function factsWaitingOnAccounts(observed: FinanceStatus): string[] {
-  return [
-    ...new Set(
-      observed.details.accounts.items
-        .filter((account) => account.includeInPlanning && financeAccountDropped(account))
-        .flatMap((account) => positionFactsByAccountKind[account.kind]),
+  const planning = observed.details.accounts.items.filter((account) => account.includeInPlanning);
+  const factsOf = (accounts: typeof planning) =>
+    new Set(accounts.flatMap((account) => positionFactsByAccountKind[account.kind]));
+  const waiting = factsOf(planning.filter(financeAccountDropped));
+  const missing = factsOf(
+    planning.filter(
+      (account) =>
+        !financeAccountDropped(account) &&
+        (account.balance === null || account.currencyCode !== "USD"),
     ),
-  ].toSorted();
+  );
+  return [...waiting].filter((fact) => !missing.has(fact)).toSorted();
 }
 
 function missingPersonFactsOf(position: FinancePositionEvidenceCheckpoint): FinancePersonFactId[] {

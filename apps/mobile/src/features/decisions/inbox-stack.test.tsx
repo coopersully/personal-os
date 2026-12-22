@@ -162,3 +162,38 @@ it("reads only its own workspaces and shows nothing when nothing waits", async (
   expect(screen.queryByRole("heading")).toBeNull();
   expect(screen.queryByText("No decisions waiting.")).toBeNull();
 });
+
+it("finishes an answer and keeps its Undo after the chart closes over it", async () => {
+  const event = schedule("event", "calendar", 3);
+  h.listScheduleProposals.mockImplementation(async (workspace: string) =>
+    workspace === "calendar" ? [event] : [],
+  );
+  let save = () => {};
+  h.answerScheduleProposal.mockImplementation(
+    () =>
+      new Promise<void>((resolve) => {
+        save = resolve;
+      }),
+  );
+  h.getScheduleProposal.mockResolvedValue({
+    ...event,
+    status: "accepted",
+    decisionRevision: "2",
+  });
+  const onWaiting = vi.fn();
+  const view = mount({ onWaiting });
+  fireEvent.click(await screen.findByRole("button", { name: "Move: Choice event" }));
+  expect(onWaiting).toHaveBeenLastCalledWith(1);
+  await waitFor(() => expect(h.answerScheduleProposal).toHaveBeenCalled());
+  view.unmount();
+  await act(async () => save());
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith("Schedule updated", expect.anything()),
+  );
+  h.undoScheduleProposal.mockResolvedValue(undefined);
+  const action = h.toast.success.mock.calls[0]?.[1]?.action as { onClick: () => void };
+  act(() => action.onClick());
+  await waitFor(() =>
+    expect(h.undoScheduleProposal).toHaveBeenCalledWith("calendar", "event", "2"),
+  );
+});

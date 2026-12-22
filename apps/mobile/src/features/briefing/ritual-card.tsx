@@ -36,8 +36,7 @@ import { InboxStack } from "../decisions/inbox-stack";
 import { ritualDeviceId } from "../rituals/device";
 import { errorMessage } from "../tasks/data";
 import { type RitualLiveActivity, syncRitualLiveActivity } from "../widgets/ritual-live-activity";
-import { glanceKey } from "./live-data";
-import { chartWorkspaces, RitualSourceStepRow } from "./ritual-source-step";
+import { chartWorkspaces, RitualSourceStepRow, useChartChoices } from "./ritual-source-step";
 import { currentRitualKey } from "./setup-data";
 
 const ritualKey = currentRitualKey;
@@ -287,7 +286,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
             contentContainerStyle={{ padding: spacing.lg, gap: spacing.sm }}
           >
             {!steps.some((step) => ritualStepType(step) === "decide") && (
-              <ChartDecisions owner={owner} template={current.definition.template} />
+              <ChartDecisions template={current.definition.template} />
             )}
             {steps.map((step) =>
               step.source && ritualStepType(step) !== "ask" ? (
@@ -328,23 +327,9 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
  * It is never a step: it cannot hold up the chart, and it shows nothing when nothing waits or no
  * agent is connected.
  */
-function ChartDecisions({
-  owner,
-  template,
-}: {
-  owner: string | undefined;
-  template: RitualTemplate | null;
-}) {
-  const { session } = useAuth();
+function ChartDecisions({ template }: { template: RitualTemplate | null }) {
   const chart = template === "morning" || template === "evening";
-  const glance = useQuery({
-    queryKey: glanceKey(owner),
-    queryFn: () => session.api().getTodayGlance(),
-    enabled: !!owner && chart,
-    staleTime: 30_000,
-    meta: { scopedReadFeedback: true },
-  });
-  if (!chart || !glance.data?.agentConnected) return null;
+  if (!useChartChoices(chart)) return null;
   return <InboxStack heading="Decide" workspaces={chartWorkspaces(template)} />;
 }
 

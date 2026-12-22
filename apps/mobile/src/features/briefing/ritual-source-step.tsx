@@ -8,12 +8,13 @@ import {
   ritualStepType,
 } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { Icon } from "../../components/icons";
 import { radius, spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { InboxStack, type InboxWorkspace } from "../decisions/inbox-stack";
-import { openGlancePath } from "./live-data";
+import { glanceKey, openGlancePath } from "./live-data";
 
 /**
  * The choices a chart puts in front of the person. Morning keeps to what shapes the day; evening
@@ -21,6 +22,20 @@ import { openGlancePath } from "./live-data";
  */
 export function chartWorkspaces(template: RitualTemplate | null | undefined): InboxWorkspace[] {
   return template === "morning" ? ["calendar", "tasks"] : ["calendar", "tasks", "finances"];
+}
+
+/** Choices come from agents, so a chart shows none until one is connected. */
+export function useChartChoices(wanted: boolean) {
+  const { session, state } = useAuth();
+  const owner = state.user?.id;
+  const glance = useQuery({
+    queryKey: glanceKey(owner),
+    queryFn: () => session.api().getTodayGlance(),
+    enabled: !!owner && wanted,
+    staleTime: 30_000,
+    meta: { scopedReadFeedback: true },
+  });
+  return wanted && glance.data?.agentConnected === true;
 }
 
 /**
@@ -58,6 +73,8 @@ export function RitualSourceStepRow({
     staleTime: 60_000,
   });
   const decide = ritualStepType(step) === "decide";
+  const answers = useChartChoices(decide);
+  const [waiting, setWaiting] = useState<number>();
   const loaded = query.data ? ritualSourceView(step.source, query.data) : null;
   const choices = new Set(
     [...(query.data?.today?.decisions ?? []), ...(query.data?.today?.needsYou ?? [])]
@@ -66,16 +83,23 @@ export function RitualSourceStepRow({
   );
   // A choice answered on its card never repeats as a link below it.
   const view =
-    decide && loaded
-      ? { ...loaded, items: loaded.items.filter((item) => !choices.has(item.id)) }
+    answers && loaded
+      ? {
+          ...loaded,
+          items:
+            step.source === "finances.open_questions" && waiting
+              ? []
+              : loaded.items.filter((item) => !choices.has(item.id)),
+        }
       : loaded;
   return (
     <View accessibilityLabel={step.label} style={{ gap: spacing.xs }}>
       <Text style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>
         {step.optional ? `${step.label} (optional)` : step.label}
       </Text>
-      {decide && (
+      {answers && (
         <InboxStack
+          onWaiting={setWaiting}
           workspaces={step.source === "today.needs_you" ? chartWorkspaces(template) : ["finances"]}
         />
       )}
@@ -84,7 +108,7 @@ export function RitualSourceStepRow({
       ) : !view ? (
         <ActivityIndicator accessibilityLabel="Loading" />
       ) : view.items.length === 0 ? (
-        choices.size === 0 && <Text style={{ color: t.secondary }}>{view.empty}</Text>
+        (!answers || waiting === 0) && <Text style={{ color: t.secondary }}>{view.empty}</Text>
       ) : (
         view.items.map((item) => (
           <Pressable

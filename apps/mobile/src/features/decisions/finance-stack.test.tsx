@@ -443,7 +443,7 @@ it("says how much of a batch was saved and keeps the rest waiting", async () => 
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("2 of 3 saved", {
       id: "toast-1",
-      description: "The rest is still waiting.",
+      description: "Couldn’t confirm the rest. Check what still waits.",
     }),
   );
   expect(await screen.findByText("Use Travel?")).toBeVisible();

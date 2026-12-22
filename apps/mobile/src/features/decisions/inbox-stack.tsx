@@ -67,6 +67,8 @@ type Props = {
   heading?: string;
   /** What to say when nothing waits; omit it to show nothing at all. */
   empty?: string;
+  /** How many cards wait, once every source has answered or as soon as there is one. */
+  onWaiting?: (count: number) => void;
 };
 
 /**
@@ -78,7 +80,7 @@ export function InboxStack(props: Props) {
   return <Inbox key={owner} {...props} />;
 }
 
-function Inbox({ workspaces, heading, empty }: Props) {
+function Inbox({ workspaces, heading, empty, onWaiting }: Props) {
   const { api, owner, currentSession } = useFinance();
   const client = useQueryClient();
   const t = useTheme();
@@ -126,14 +128,9 @@ function Inbox({ workspaces, heading, empty }: Props) {
         : {}),
     });
   }, [owner, failure.signature, failure.message, failure.retryable.length]);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  const current = () => mounted.current && currentSession();
+  // Not tied to this mount: a chart can close over an answer that is still being saved, and its
+  // result, the rest of its batch and its Undo must survive that.
+  const current = currentSession;
   async function refresh() {
     if (typeof BroadcastChannel === "function") {
       const channel = new BroadcastChannel("personal-os.decisions");
@@ -240,6 +237,10 @@ function Inbox({ workspaces, heading, empty }: Props) {
     !rows.length &&
     deferrals.isSuccess &&
     workspaces.every((workspace) => sourceSettled(queries[workspace]));
+  const waiting = decisions.length || (settled ? 0 : undefined);
+  useEffect(() => {
+    if (waiting !== undefined) onWaiting?.(waiting);
+  }, [waiting, onWaiting]);
   const stack = (
     // Kept mounted when the last card leaves, so its Undo still works.
     <View style={decisions.length || (settled && empty) ? { gap: 8 } : { display: "none" }}>
@@ -248,7 +249,7 @@ function Inbox({ workspaces, heading, empty }: Props) {
           {decisions.length > 1 ? `${heading} · 1 of ${decisions.length}` : heading}
         </Text>
       )}
-      <DecisionStack decisions={decisions} decide={decide} />
+      <DecisionStack decisions={decisions} decide={decide} current={current} />
       {settled && !!empty && <Text style={{ color: t.secondary, padding: 8 }}>{empty}</Text>}
     </View>
   );

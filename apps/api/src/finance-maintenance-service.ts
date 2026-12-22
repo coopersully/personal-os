@@ -521,7 +521,10 @@ function factsWaitingOnAccounts(observed: FinanceStatus): string[] {
     planning.filter(
       (account) =>
         !financeAccountDropped(account) &&
-        (account.balance === null || account.currencyCode !== "USD"),
+        (account.balance === null ||
+          account.currencyCode !== "USD" ||
+          account.ownershipType === "unknown" ||
+          account.ownershipShare == null),
     ),
   );
   return [...waiting].filter((fact) => !missing.has(fact)).toSorted();

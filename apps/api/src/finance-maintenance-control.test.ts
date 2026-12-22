@@ -288,10 +288,21 @@ describe("an account the bank stopped sharing", () => {
     expect(f.period).toHaveBeenCalledOnce();
   });
 
-  it("still blocks when another account leaves the same total unknown", async () => {
+  it.each([
+    ["has no balance", { balance: null }],
+    ["has no known owner", { ownershipShare: null, ownershipType: "unknown" }],
+  ])("still blocks when another account %s", async (_case, gap) => {
     const f = await withDropped("investment", ["investments", "netWorth"]);
     const observed = await f.options.status.getFinanceStatus();
-    const unvalued = { balance: null, currencyCode: "USD", includeInPlanning: true, kind: "other" };
+    const unvalued = {
+      balance: 100,
+      currencyCode: "USD",
+      includeInPlanning: true,
+      kind: "other",
+      ownershipShare: 1,
+      ownershipType: "individual",
+      ...gap,
+    };
     f.options.status.getFinanceStatus.mockResolvedValue({
       ...observed,
       details: { ...observed.details, accounts: { items: [dropped("investment"), unvalued] } },

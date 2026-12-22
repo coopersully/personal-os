@@ -1109,6 +1109,7 @@ describe.sequential("Personal OS API", () => {
       agentOrderAskedAt: null,
       agents: { finances: false, mail: false, tasks: false, calendar: false, coordinator: false },
       morningBriefing: { enabled: true, minute: 450 },
+      decisionAlerts: { enabled: false },
       status: "not_started",
       workspaceSetUp: false,
     });

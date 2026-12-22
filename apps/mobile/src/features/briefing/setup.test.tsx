@@ -10,7 +10,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { PropsWithChildren, ReactNode, Ref } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import TodayHome from "../../app/(workspaces)/index";
-import { MorningBriefingSettings } from "./morning-settings";
+import { DecisionAlertSettings, MorningBriefingSettings } from "./morning-settings";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -167,6 +167,7 @@ function glance(overrides: Partial<TodayGlance> = {}): TodayGlance {
 function setup(overrides: Partial<TodaySetup> = {}): TodaySetup {
   return {
     morningBriefing: { enabled: true, minute: 450 },
+    decisionAlerts: { enabled: false },
     status: "not_started",
     agentOrderAskedAt: null,
     agents: { finances: false, mail: false, tasks: false, calendar: false, coordinator: true },
@@ -230,6 +231,10 @@ beforeEach(() => {
     }),
     updateMorningBriefing: vi.fn(async (change: Partial<TodaySetup["morningBriefing"]>) => {
       saved = { ...saved, morningBriefing: { ...saved.morningBriefing, ...change } };
+      return saved;
+    }),
+    updateDecisionAlerts: vi.fn(async (decisionAlerts: TodaySetup["decisionAlerts"]) => {
+      saved = { ...saved, decisionAlerts };
       return saved;
     }),
     getCoordinatorHostSetup: vi.fn(async () => ({ bootstrap: "Run nohmi hourly", schedules: [] })),
@@ -749,6 +754,31 @@ it("still reports a failed time change when a later switch change saves", async 
   );
   expect(h.toast.error).toHaveBeenCalledTimes(1);
   expect(screen.queryByText(inlineResult)).toBeNull();
+});
+
+it("keeps the decision alert off until asked, and restores it when a save fails", async () => {
+  mount(<DecisionAlertSettings />);
+  const name = "Before a decision closes";
+  expect(await screen.findByRole("checkbox", { name })).not.toBeChecked();
+  fireEvent.click(screen.getByRole("checkbox", { name }));
+  await waitFor(() => expect(h.api.updateDecisionAlerts).toHaveBeenCalledWith({ enabled: true }));
+  expect(screen.getByRole("checkbox", { name })).toBeChecked();
+  expect(h.toast.success).not.toHaveBeenCalled();
+  h.api.updateDecisionAlerts = vi.fn().mockRejectedValue(new Error("offline"));
+  await waitFor(() => expect(screen.getByRole("checkbox", { name })).toBeChecked());
+  fireEvent.click(screen.getByRole("checkbox", { name }));
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1));
+  expect(screen.getByRole("checkbox", { name })).toBeChecked();
+  expect(screen.queryByText(inlineResult)).toBeNull();
+});
+
+it("hides the decision alert until an agent is added", async () => {
+  saved = setup({
+    agents: { finances: false, mail: false, tasks: false, calendar: false, coordinator: false },
+  });
+  mount(<DecisionAlertSettings />);
+  await waitFor(() => expect(h.api.getTodaySetup).toHaveBeenCalled());
+  expect(screen.queryByRole("checkbox")).toBeNull();
 });
 
 it("says how to receive the briefing when this iPhone has no push opt-in", async () => {

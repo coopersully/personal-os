@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   share: vi.fn(async (_content: { message: string }) => ({ action: "sharedAction" })),
   setup: {
     morningBriefing: { enabled: true, minute: 405 },
+    decisionAlerts: { enabled: false },
     status: "completed",
     agentOrderAskedAt: null,
     agents: { finances: false, mail: false, tasks: false, calendar: false, coordinator: false },

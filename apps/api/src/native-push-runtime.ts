@@ -9,6 +9,7 @@ import { sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
 import { enqueueNativePushEvent } from "./native-push-service.js";
 import { createTextingRecoveryRuntime } from "./texting-recovery-runtime.js";
+import { closingAlertCandidates } from "./today-choices.js";
 import type { RequestLog } from "./types.js";
 
 /** Users examined per morning discovery pass. */
@@ -26,19 +27,24 @@ export function createNativePushRuntime(options: {
   db: Database;
   enabled: () => boolean;
   dispatch: (continuing: () => boolean) => Promise<void>;
+  /** IDs of one person's choices that close soon; without it no closing alert is discovered. */
+  closingChoices?: (userId: string, zone: string) => Promise<string[]>;
   now?: () => Date;
   log?: (entry: RequestLog) => void;
 }) {
   const now = options.now ?? (() => new Date());
   let cursor: string | null = null;
+  let closingCursor: string | null = null;
   let morningCursor: string | null = null;
-  const logFailure = (error: unknown, started: number, scope: "pass" | "user") =>
+  const logFailure = (error: unknown, started: number, scope: "pass" | "user", closing = false) =>
     options.log?.({
       durationMs: Date.now() - started,
       ...failureFields(error),
-      event: "native_push_morning_discovery_failed",
+      event: closing
+        ? "native_push_closing_discovery_failed"
+        : "native_push_morning_discovery_failed",
       method: "SCHEDULER",
-      path: `/internal/native-push/today-briefing/${scope}`,
+      path: `/internal/native-push/${closing ? "today-decision" : "today-briefing"}/${scope}`,
       requestId: randomUUID(),
       status: 503,
     });
@@ -110,9 +116,47 @@ export function createNativePushRuntime(options: {
       logFailure(error, started, "pass");
     }
   }
+  /** One alert, ever, for a Today choice that is about to close. Its place in the order, a new
+   * wording or a later revision never makes another. */
+  async function discoverClosingChoices(
+    closingChoices: NonNullable<typeof options.closingChoices>,
+    continuing: () => boolean,
+  ) {
+    const started = Date.now();
+    try {
+      const at = now();
+      const owners = await closingAlertCandidates(options.db, at, closingCursor, MORNING_PAGE);
+      for (const owner of owners) {
+        if (!continuing()) return;
+        try {
+          const ids = await closingChoices(owner.userId, owner.zone);
+          await options.db.transaction(async (tx) => {
+            for (const sourceId of ids)
+              await enqueueNativePushEvent(tx, {
+                userId: owner.userId,
+                sourceId,
+                kind: "attention",
+                sourceType: "today_decision",
+                sourceRevision: "closing",
+                createdAt: at,
+              });
+          });
+        } catch (error) {
+          logFailure(error, started, "user", true);
+        }
+        closingCursor = owner.userId;
+      }
+      if (owners.length < MORNING_PAGE) closingCursor = null;
+    } catch (error) {
+      closingCursor = null;
+      logFailure(error, started, "pass", true);
+    }
+  }
   return createTextingRecoveryRuntime(async (continuing) => {
     if (!options.enabled() || !continuing()) return;
     await discoverMorningSafely(continuing);
+    if (options.closingChoices && continuing())
+      await discoverClosingChoices(options.closingChoices, continuing);
     if (!continuing()) return;
     const result = await options.db.execute<{
       userId: string;

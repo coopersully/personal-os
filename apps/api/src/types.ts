@@ -113,6 +113,7 @@ export type RequestLog = TransportDiagnostics & {
     | "today_briefing_source_failed"
     | "today_briefing_read_timed_out"
     | "today_setup_signal_failed"
+    | "native_push_closing_discovery_failed"
     | "native_push_morning_discovery_failed"
     | "mail_attachment_download_failed"
     | "mail_search_failed"

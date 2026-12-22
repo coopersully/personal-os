@@ -1,5 +1,5 @@
 {
-  "id": "d337f28b-84e2-4aa7-802d-998c6eb09fa1",
+  "id": "36bc9b86-c0f7-44b4-885d-6d20bc831841",
   "prevId": "fd1bbaac-a164-40b7-9b99-be46b5e9cdd4",
   "version": "7",
   "dialect": "postgresql",
@@ -16597,189 +16597,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.finance_payday_choices": {
-      "name": "finance_payday_choices",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "transaction_id": {
-          "name": "transaction_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "goal_id": {
-          "name": "goal_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount_cents": {
-          "name": "amount_cents",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "hold_until": {
-          "name": "hold_until",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "revision": {
-          "name": "revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "finance_payday_choices_paycheck_goal_idx": {
-          "name": "finance_payday_choices_paycheck_goal_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "transaction_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "goal_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "finance_payday_choices_held_idx": {
-          "name": "finance_payday_choices_held_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "hold_until",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"finance_payday_choices\".\"status\" = 'held'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "finance_payday_choices_user_id_users_id_fk": {
-          "name": "finance_payday_choices_user_id_users_id_fk",
-          "tableFrom": "finance_payday_choices",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "finance_payday_choices_transaction_fk": {
-          "name": "finance_payday_choices_transaction_fk",
-          "tableFrom": "finance_payday_choices",
-          "tableTo": "finance_transactions",
-          "columnsFrom": [
-            "transaction_id",
-            "user_id"
-          ],
-          "columnsTo": [
-            "id",
-            "user_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "finance_payday_choices_goal_fk": {
-          "name": "finance_payday_choices_goal_fk",
-          "tableFrom": "finance_payday_choices",
-          "tableTo": "finance_goals",
-          "columnsFrom": [
-            "user_id",
-            "goal_id"
-          ],
-          "columnsTo": [
-            "user_id",
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "finance_payday_choices_status_check": {
-          "name": "finance_payday_choices_status_check",
-          "value": "\"finance_payday_choices\".\"status\" IN ('open', 'held', 'declined', 'moved')"
-        },
-        "finance_payday_choices_amount_check": {
-          "name": "finance_payday_choices_amount_check",
-          "value": "\"finance_payday_choices\".\"amount_cents\" > 0"
-        },
-        "finance_payday_choices_revision_check": {
-          "name": "finance_payday_choices_revision_check",
-          "value": "\"finance_payday_choices\".\"revision\" > 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.finance_period_reviews": {
       "name": "finance_period_reviews",
       "schema": "",
@@ -32257,6 +32074,12 @@
         "task_occurrence_date": {
           "name": "task_occurrence_date",
           "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "task_series_content": {
+          "name": "task_series_content",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },

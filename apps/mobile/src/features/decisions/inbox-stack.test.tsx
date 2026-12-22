@@ -179,7 +179,8 @@ it("waits for a slower payday read, so its question still comes first", async ()
       arrive = resolve;
     }),
   );
-  h.getFinanceCategories.mockResolvedValue([{ id: "category-1", name: "Dining" }]);
+  const categoryId = "f1000000-0000-4000-8000-0000000001a8";
+  h.getFinanceCategories.mockResolvedValue([{ id: categoryId, name: "Dining" }]);
   h.getFinanceInbox.mockResolvedValue({
     data: [
       {
@@ -192,10 +193,10 @@ it("waits for a slower payday read, so its question still comes first", async ()
           amount: 12,
           currencyCode: "USD",
           accountName: "Checking",
-          transactionDate: "2026-12-17",
+          date: "2026-12-17",
           pending: false,
         },
-        proposal: { type: "confirm_classification", categoryId: "category-1" },
+        proposedResolution: { type: "confirm_classification", categoryId },
       },
     ],
   });

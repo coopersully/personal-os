@@ -85,10 +85,19 @@ occurrence in the same transaction, guarded by a unique index on owner, series a
 completing, reopening and completing again adds nothing new. The task editor's **Repeat** choice
 (every day, week, month or year, or days or weeks after done, every N) shows the next three dates
 before saving; a rule an agent set with weekdays or an end date shows as Custom and is kept.
-Editing one occurrence versus the series and explicit skips remain open.
+
+**One occurrence or the series · December 22.** Migration `0247_task_series_content` keeps the
+series' own title, notes, deadline time, priority, tags, estimate and reason while one occurrence
+differs. Once those details change on a repeating Task, the editor asks what to **Apply edits to** and starts
+on **Just this one**. The API and `update_task` take the same `applyTo`, also defaulting to
+one occurrence. A new work day or reserved time never reaches later ones, and a changed repeat rule
+always does. **Skip this one** (`POST /v1/tasks/{id}/skip`, `skip_task_occurrence`) cancels the
+occurrence, records its date in the rule's skipped dates and adds the next. Reopening it undoes the
+skip and takes back the next one unless someone already changed it. `task-recurrence.integration.test.ts`
+covers each case on PostgreSQL. Moving one occurrence to another List still carries forward.
 
 - [ ] **Tasks** define stable series, occurrence and exception identities. Support calendar-based and completion-relative rules, local dates, time zones and skipped dates. Preview the next three occurrences before saving.
-- [ ] Let a person edit one occurrence or the series. Default to “just this one” because series edits affect future work. Keep completed history, explicit skips and detached exceptions. Prove two completions create only one successor.
+- [x] Let a person edit one occurrence or the series. Default to “just this one” because series edits affect future work. Keep completed history, explicit skips and detached exceptions. Prove two completions create only one successor.
 - [ ] Model a reminder as a time on a task. Share delivery mechanics with optional D2 check-in cues without manufacturing a task for a habit. Preserve standalone Reminder reads, links, scopes and IDs until migration acceptance. Map each current reminder to one proposed target or an explicit unresolved decision.
 - [ ] Rehearse an additive backfill and rollback on mixed-version clients. Compare ID counts, orphan links, scheduled alerts and completion history before switching reads. Reconcile pending device alerts by occurrence to prevent duplicate reminders.
 - [ ] Before physically separating shared Task and Reminder storage, prove parity of IDs, scoped reads, Trash, links, exports and writes across old and new clients. Keep a reversible mapping until the compatibility observation window closes.

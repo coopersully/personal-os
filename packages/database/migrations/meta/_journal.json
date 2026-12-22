@@ -411,7 +411,14 @@
     {
       "idx": 58,
       "version": "7",
-      "when": 1797904880328,
+      "when": 1797905876707,
+      "tag": "0247_task_series_content",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797905877707,
       "tag": "0251_payday_holds",
       "breakpoints": true
     }

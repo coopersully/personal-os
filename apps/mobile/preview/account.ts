@@ -169,6 +169,10 @@ const api = {
     update(id, { lifecycle: "open", cancelledAt: null, completedAt: null }),
   cancelTask: (id: string) =>
     update(id, { lifecycle: "cancelled", cancelledAt: new Date().toISOString() }),
+  skipTask: (id: string) => ({
+    next: null,
+    task: update(id, { lifecycle: "cancelled", cancelledAt: new Date().toISOString() }),
+  }),
   trashTask: (id: string) => update(id, { deletedAt: new Date().toISOString() }),
   restoreTask: (id: string) => update(id, { deletedAt: null }),
 };

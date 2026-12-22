@@ -2762,6 +2762,15 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           parameters: [taskIdParameter],
         },
       },
+      "/v1/tasks/{id}/skip": {
+        post: {
+          ...taskWrite(
+            "Occurrence of a repeating Task skipped, with the next occurrence or null",
+            "TaskRevisionInput",
+          ),
+          parameters: [taskIdParameter],
+        },
+      },
       "/v1/tasks/{id}/reopen": {
         post: {
           ...taskWrite("Task reopened", "TaskRevisionInput"),

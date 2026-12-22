@@ -18,12 +18,17 @@ import {
   nextTaskOccurrence,
   type ReopenTaskInput,
   type RestoreTaskInput,
+  type SkipTaskInput,
+  skipTaskDate,
   type Task,
   type TaskListQuery,
   type TaskMovePreview,
   type TaskMovePreviewInput,
+  type TaskSeriesContent,
   type TrashTaskInput,
+  taskSeriesContentSchema,
   type UpdateTaskInput,
+  unskipTaskDate,
 } from "@personal-os/domain";
 import {
   and,
@@ -572,32 +577,71 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
     confirm?: (tx: DbTransaction, after: Task) => Promise<void>,
     beforeComplete?: (tx: DbTransaction) => Promise<void>,
   ): Promise<Task> {
+    return (await transitionRow(id, input, context, target, { beforeComplete, confirm })).task;
+  }
+
+  /** A skipped occurrence is a cancelled one whose date the rule leaves out. */
+  function wasSkipped(row: TaskRow): boolean {
+    return (
+      row.taskLifecycle === "cancelled" &&
+      row.taskOccurrenceDate !== null &&
+      !!row.taskRecurrence?.skippedDates.includes(row.taskOccurrenceDate)
+    );
+  }
+
+  async function transitionRow(
+    id: string,
+    input: CompleteTaskInput | CancelTaskInput | ReopenTaskInput | SkipTaskInput,
+    context: MutationContext,
+    target: "completed" | "cancelled" | "open",
+    {
+      beforeComplete,
+      confirm,
+      skip = false,
+    }: {
+      beforeComplete?: ((tx: DbTransaction) => Promise<void>) | undefined;
+      confirm?: ((tx: DbTransaction, after: Task) => Promise<void>) | undefined;
+      /** Leave this occurrence out of its series and add the next one. */
+      skip?: boolean;
+    } = {},
+  ): Promise<{ next: Task | null; task: Task }> {
     requireAgentRevision(context, input.expectedRevision);
     const observed = await findTask(context.principal.userId, id, false);
     assertExpectedRevision(observed, input.expectedRevision);
-    const row = await db.transaction(async (transaction) => {
+    return db.transaction(async (transaction) => {
       const { task: before } = await lockHierarchy(transaction, observed, {
         viewerId: context.principal.userId,
         deleted: false,
       });
       assertExpectedRevision(before, input.expectedRevision);
+      const { taskOccurrenceDate: occurrenceDate, taskRecurrence: rule } = before;
+      if (skip && !(rule && occurrenceDate)) {
+        throw new AppError("invalid_request", "Only a repeating Task has an occurrence to skip.");
+      }
       if (target === "open" ? before.taskLifecycle === "open" : before.taskLifecycle !== "open") {
         throw new AppError(
           "conflict",
           target === "open"
             ? "Only a completed or cancelled Task can be reopened."
-            : `Only an open Task can be ${target}.`,
+            : `Only an open Task can be ${skip ? "skipped" : target}.`,
           { code: "task_lifecycle_conflict", currentRevision: before.taskRevision },
         );
       }
       // A completion review must see the locked task while it is still open.
       if (target === "completed") await beforeComplete?.(transaction);
       const changedAt = now();
+      const undoSkip = target === "open" && wasSkipped(before);
       const after = requireDatabaseRecord(
         (
           await transaction
             .update(reminders)
             .set({
+              ...(skip && rule && occurrenceDate
+                ? { taskRecurrence: skipTaskDate(rule, occurrenceDate) }
+                : {}),
+              ...(undoSkip && rule && occurrenceDate
+                ? { taskRecurrence: unskipTaskDate(rule, occurrenceDate) }
+                : {}),
               completedAt: target === "completed" ? changedAt : null,
               completedByUserId: target === "completed" ? context.principal.userId : null,
               status: projectedLegacyStatus(target, before.scheduledAt),
@@ -619,12 +663,16 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         )[0],
         "The Task transition could not be applied.",
       );
-      if (target === "completed" && after.taskRecurrence) {
-        await createNextOccurrence(transaction, after, changedAt, context);
+      const next =
+        target === "completed" || skip
+          ? await createNextOccurrence(transaction, after, changedAt, context)
+          : null;
+      if (undoSkip && occurrenceDate) {
+        await removeUntouchedSuccessor(transaction, after, occurrenceDate, context);
       }
       await transaction.insert(auditEvents).values(
         auditValues({
-          action: target === "open" ? "task.reopened" : `task.${target}`,
+          action: target === "open" ? "task.reopened" : skip ? "task.skipped" : `task.${target}`,
           after: taskAuditState(after, context.principal.userId),
           before: taskAuditState(before, context.principal.userId),
           entityId: after.id,
@@ -633,41 +681,133 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         }),
       );
       await confirm?.(transaction, serializeTask(after, context.principal.userId));
-      return after;
+      return {
+        next: next && serializeTask(next, context.principal.userId),
+        task: serializeTask(after, context.principal.userId),
+      };
     });
-    return serializeTask(row, context.principal.userId);
   }
 
   /**
-   * Completing a repeating Task adds its next occurrence in the same transaction. The series and
+   * Undoing a skip takes back the occurrence the skip added, but only while nobody has changed it.
+   * An edited one stays beside the reopened Task. The row is deleted rather than trashed so its
+   * date is free when the reopened Task is completed or skipped again.
+   */
+  async function removeUntouchedSuccessor(
+    transaction: DbTransaction,
+    reopened: TaskRow,
+    occurrenceDate: string,
+    context: MutationContext,
+  ): Promise<void> {
+    const [successor] = await transaction
+      .select()
+      .from(reminders)
+      .where(
+        and(
+          eq(reminders.userId, reopened.userId),
+          eq(reminders.taskSeriesId, reopened.taskSeriesId ?? reopened.id),
+          gt(reminders.taskOccurrenceDate, occurrenceDate),
+          isNull(reminders.deletedAt),
+        ),
+      )
+      .orderBy(asc(reminders.taskOccurrenceDate))
+      .limit(1)
+      .for("update");
+    if (successor?.taskLifecycle !== "open" || successor.taskRevision !== 1) return;
+    await transaction.delete(reminders).where(eq(reminders.id, successor.id));
+    await transaction.insert(auditEvents).values(
+      auditValues({
+        action: "task.occurrence_removed",
+        after: null,
+        before: taskAuditState(successor, context.principal.userId),
+        entityId: successor.id,
+        entityType: "task",
+        ...context,
+      }),
+    );
+  }
+
+  function ownContent(row: TaskRow): TaskSeriesContent {
+    return {
+      activeReminder: row.activeReminder,
+      dueAt: row.dueAt?.toISOString() ?? null,
+      estimateMinutes: row.estimateMinutes,
+      notes: row.notes,
+      priority: row.priority,
+      tags: row.tags,
+      timezone: row.timezone,
+      title: row.title,
+      why: row.taskWhy,
+    };
+  }
+
+  /** The details a Task hands to its next occurrence. */
+  function seriesContent(row: TaskRow): TaskSeriesContent {
+    return row.taskSeriesContent ?? ownContent(row);
+  }
+
+  /**
+   * What later occurrences keep after an edit. Editing just this one holds on to the details the
+   * series had; editing the series carries the same change into them. Clients resend unchanged
+   * fields, so only real differences count. The zone belongs to the deadline: a reservation can
+   * change it without touching the series.
+   */
+  function seriesContentAfter(
+    before: TaskRow,
+    after: TaskRow,
+    input: UpdateTaskInput,
+  ): TaskSeriesContent | null {
+    if (!before.taskRecurrence || !after.taskRecurrence) return null;
+    const previous = ownContent(before);
+    const current = ownContent(after);
+    const changed = taskSeriesContentSchema
+      .keyof()
+      .options.filter(
+        (key) =>
+          key !== "timezone" && JSON.stringify(previous[key]) !== JSON.stringify(current[key]),
+      );
+    if (changed.length === 0) return before.taskSeriesContent;
+    if (input.applyTo !== "series") return seriesContent(before);
+    if (!before.taskSeriesContent) return null;
+    return {
+      ...before.taskSeriesContent,
+      ...Object.fromEntries(changed.map((key) => [key, current[key]])),
+      ...(changed.includes("dueAt") ? { timezone: current.timezone } : {}),
+    };
+  }
+
+  /**
+   * Completing or skipping an occurrence adds the next one in the same transaction. The series and
    * occurrence date are unique per owner, so completing, reopening and completing again (or two
-   * devices racing) never adds a second one. Reserved time, alerts already sent and completion
-   * state are not carried over.
+   * devices racing) never adds a second one. Reserved time, alerts already sent, completion state
+   * and edits made to just this one are not carried over.
    */
   async function createNextOccurrence(
     transaction: DbTransaction,
     completed: TaskRow,
     changedAt: Date,
     context: MutationContext,
-  ): Promise<void> {
+  ): Promise<TaskRow | null> {
     const rule = completed.taskRecurrence;
-    if (!rule) return;
+    if (!rule) return null;
     const next = nextTaskOccurrence(rule, completed.taskOccurrenceDate, changedAt);
-    if (!next) return;
+    if (!next) return null;
+    const content = seriesContent(completed);
+    const dueAt = content.dueAt ? new Date(content.dueAt) : null;
     const created = (
       await transaction
         .insert(reminders)
         .values({
-          activeReminder: completed.activeReminder,
+          activeReminder: content.activeReminder,
           assigneeUserId: completed.assigneeUserId,
           createdByUserId: completed.createdByUserId,
-          dueAt: nextTaskDeadline(completed.dueAt, completed.taskOccurrenceDate, next.date, rule),
-          estimateMinutes: completed.estimateMinutes,
+          dueAt: nextTaskDeadline(dueAt, completed.taskOccurrenceDate, next.date, rule),
+          estimateMinutes: content.estimateMinutes,
           kind: "task",
-          notes: completed.notes,
-          priority: completed.priority,
+          notes: content.notes,
+          priority: content.priority,
           status: projectedLegacyStatus("open", null),
-          tags: completed.tags,
+          tags: content.tags,
           taskLifecycle: "open",
           taskListId: completed.taskListId,
           taskOccurrenceDate: next.date,
@@ -675,10 +815,10 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           taskRecurrence: rule,
           taskRevision: 1,
           taskSeriesId: completed.taskSeriesId ?? completed.id,
-          taskWhy: completed.taskWhy,
+          taskWhy: content.why,
           taskWorkDay: next.date,
-          timezone: completed.timezone,
-          title: completed.title,
+          timezone: content.timezone,
+          title: content.title,
           userId: completed.userId,
         })
         .onConflictDoNothing({
@@ -687,7 +827,23 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         })
         .returning()
     )[0];
-    if (!created) return;
+    if (!created) {
+      // Already added, by an earlier completion that was reopened or by another device.
+      const [existing] = await transaction
+        .select()
+        .from(reminders)
+        .where(
+          and(
+            eq(reminders.userId, completed.userId),
+            eq(reminders.taskSeriesId, completed.taskSeriesId ?? completed.id),
+            eq(reminders.taskOccurrenceDate, next.date),
+            eq(reminders.taskLifecycle, "open"),
+            isNull(reminders.deletedAt),
+          ),
+        )
+        .limit(1);
+      return existing ?? null;
+    }
     await transaction.insert(auditEvents).values(
       auditValues({
         action: "task.created",
@@ -698,6 +854,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         ...context,
       }),
     );
+    return created;
   }
 
   /**
@@ -734,6 +891,15 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       confirm?: (tx: DbTransaction, after: Task) => Promise<void>,
     ): Promise<Task> {
       return transition(id, input, context, "cancelled", confirm);
+    },
+
+    /** Skips one occurrence of a repeating Task and adds the next. Reopening it undoes the skip. */
+    async skip(
+      id: string,
+      input: SkipTaskInput,
+      context: MutationContext,
+    ): Promise<{ next: Task | null; task: Task }> {
+      return transitionRow(id, input, context, "cancelled", { skip: true });
     },
 
     async complete(
@@ -1598,7 +1764,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
         const timezone = updatedTimezone(before, input, context.principal.userId);
         const timingChanged =
           input.dueAt !== undefined || input.scheduledAt !== undefined || timezone !== undefined;
-        const after = requireDatabaseRecord(
+        const updated = requireDatabaseRecord(
           (
             await transaction
               .update(reminders)
@@ -1653,6 +1819,20 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           )[0],
           "The Task could not be updated.",
         );
+        const taskSeriesContent = seriesContentAfter(before, updated, input);
+        const after =
+          JSON.stringify(taskSeriesContent) === JSON.stringify(updated.taskSeriesContent)
+            ? updated
+            : requireDatabaseRecord(
+                (
+                  await transaction
+                    .update(reminders)
+                    .set({ taskSeriesContent })
+                    .where(eq(reminders.id, updated.id))
+                    .returning()
+                )[0],
+                "The Task's repeat could not be updated.",
+              );
         await transaction.insert(auditEvents).values(
           auditValues({
             action: "task.updated",

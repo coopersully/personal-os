@@ -186,7 +186,9 @@ function Inbox({ workspaces, heading, empty, onWaiting }: Props) {
   }
 
   const rows = composeWorkspaceDecisions({
-    finance: workspaces.includes("finances") ? finances.data : undefined,
+    // Shown together with payday: the card being read keeps its place, so whichever read finished
+    // first would otherwise end up on top.
+    finance: workspaces.includes("finances") && !payday.isPending ? finances.data : undefined,
     calendar: workspaces.includes("calendar") ? calendar.data : undefined,
     tasks: workspaces.includes("tasks") ? tasks.data : undefined,
     deferred: deferrals.data?.deferred,
@@ -206,7 +208,9 @@ function Inbox({ workspaces, heading, empty, onWaiting }: Props) {
   cards.splice(
     filing < 0 ? cards.length : filing,
     0,
-    ...(workspaces.includes("finances") ? paydayCards(owner, payday.data) : []),
+    ...(workspaces.includes("finances") && !finances.isPending
+      ? paydayCards(owner, payday.data)
+      : []),
   );
   const decisions = cards.map((card) => ({
     ...card,

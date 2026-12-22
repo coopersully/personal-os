@@ -172,6 +172,41 @@ it("asks what a paycheck is for ahead of filing and later choices, with no way t
   await waitFor(() => expect(screen.queryByRole("heading", { name: "Decide" })).toBeNull());
 });
 
+it("waits for a slower payday read, so its question still comes first", async () => {
+  let arrive = (_value: unknown) => {};
+  h.getFinancePayday.mockReturnValue(
+    new Promise((resolve) => {
+      arrive = resolve;
+    }),
+  );
+  h.getFinanceCategories.mockResolvedValue([{ id: "category-1", name: "Dining" }]);
+  h.getFinanceInbox.mockResolvedValue({
+    data: [
+      {
+        id: "review-1",
+        revision: "1",
+        status: "open",
+        context: {
+          revision: "2",
+          merchant: "Corner Cafe",
+          amount: 12,
+          currencyCode: "USD",
+          accountName: "Checking",
+          transactionDate: "2026-12-17",
+          pending: false,
+        },
+        proposal: { type: "confirm_classification", categoryId: "category-1" },
+      },
+    ],
+  });
+  mount({ workspaces: ["finances"] });
+  await waitFor(() => expect(h.getFinanceCategories).toHaveBeenCalled());
+  expect(screen.queryByText(/Corner Cafe/)).toBeNull();
+  await act(async () => arrive(payday("Emergency fund")));
+  expect(await screen.findByRole("heading", { name: "Decide · 1 of 2" })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Hold: Hold/ })).toBeVisible();
+});
+
 it("reads payday only where Finances is asked, and reports its failure once", async () => {
   mount({ workspaces: ["tasks"] });
   await waitFor(() => expect(h.listScheduleProposals).toHaveBeenCalled());

@@ -74,6 +74,8 @@ export const todayGlanceItemSchema = z.object({
   urgency: todayGlanceUrgencySchema,
   /** The moment that orders the row: due time, event start or waiting-since. */
   at: isoDateTimeSchema.nullable(),
+  /** The last moment acting on this row is still useful, when a source gives one. */
+  actBy: isoDateTimeSchema.nullable().optional(),
   /** In-app path; native clients prefix `personal-os://`. */
   path: z.string().startsWith("/"),
   /** What a glance surface may do without opening the app. */

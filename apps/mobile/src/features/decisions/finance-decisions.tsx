@@ -47,7 +47,6 @@ type Props = {
   bounded?: boolean;
   joined?: boolean;
   replyRef?: Ref<FinanceDecisionReply>;
-  list?: boolean;
   preferredMailThread?: string | undefined;
   requestedMailReply?: ReplyTarget;
   /** A Mail rule a review link named: shown and focused even when deferred until tomorrow. */
@@ -72,12 +71,7 @@ function title(card: Decision) {
   return card.workspace === "mail" ? `Turn on ${card.rule.name}?` : `Use ${card.review.category}?`;
 }
 export function FinanceDecisions(props: Props) {
-  return (
-    <WorkspaceDecisions
-      {...props}
-      workspace={props.workspace ?? (props.list ? "finances" : undefined)}
-    />
-  );
+  return <WorkspaceDecisions {...props} />;
 }
 
 export function WorkspaceDecisions(props: Props) {
@@ -90,7 +84,6 @@ function DecisionQueue({
   requestedMailReply,
   requestedMailRule,
   bounded = false,
-  list = false,
   workspace,
   onEmptyChange,
   onDecision,
@@ -172,7 +165,7 @@ function DecisionQueue({
   }, [owner, sourceFailure.signature, sourceFailure.message, sourceFailure.retryable.length]);
   const [drafts] = useState(() => new Map<string, ReplyConfiguration>());
   const [replyPending, setReplyPending] = useState(false);
-  const mailDeck = workspace === "mail" && !list;
+  const mailDeck = workspace === "mail";
   const [localReply, setLocalReply] = useState<ReplyTarget>();
   const [selected, setSelected] = useState("");
   useEffect(() => {
@@ -223,9 +216,12 @@ function DecisionQueue({
       (ref) => !(requestedMailRule && ref.workspace === "mail" && ref.id === requestedMailRule),
     ),
   });
+  // A refresh can rank a new choice first. Keep the card being read until it is answered.
+  const reading = useRef<string>(undefined);
+  const chosen = rows.findIndex((row) => row.id === selected);
   const index = Math.max(
     0,
-    rows.findIndex((row) => row.id === selected),
+    chosen >= 0 ? chosen : rows.findIndex((row) => row.id === reading.current),
   );
   const target = localReply ?? requestedMailReply;
   const focused = target
@@ -248,6 +244,10 @@ function DecisionQueue({
     : requestedMailReply
       ? undefined
       : rows[index];
+  const topId = focused ? undefined : top?.id;
+  useLayoutEffect(() => {
+    reading.current = topId;
+  }, [topId]);
   const next =
     !focused && !requestedMailReply && rows.length > 1
       ? rows[(index + 1) % rows.length]
@@ -372,7 +372,7 @@ function DecisionQueue({
               }
             : {})}
         >
-          {(!list && top ? [top] : rows).map((card) => (
+          {(top ? [top] : []).map((card) => (
             <View key={"managed" in card ? `managed:${card.id}` : refId(card)} style={{ gap: 4 }}>
               {mailDeck && next && (
                 <View
@@ -422,7 +422,7 @@ function DecisionQueue({
                           disabled: deferring,
                           onPress: () => void defer(card),
                         },
-                        ...(!list && !mailDeck && next
+                        ...(!mailDeck && next
                           ? [
                               {
                                 id: "next",
@@ -467,7 +467,7 @@ function DecisionQueue({
             <Text style={{ color: t.ink }}>Back to decisions</Text>
           </Pressable>
         )}
-        {!list && !focused && top && (mailDeck || "managed" in top) && (
+        {!focused && top && (mailDeck || "managed" in top) && (
           <View
             style={{
               flexDirection: "row",

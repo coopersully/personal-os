@@ -1145,7 +1145,12 @@ export function createMailService({
      * by name and longest first, the next new sender and what was handled today. It reuses the
      * status line's plain rules and learned habits, so its counts match the inbox exactly.
      */
-    async glance(userId: string, query: MailGlanceQuery = {}): Promise<MailGlance> {
+    async glance(
+      userId: string,
+      query: MailGlanceQuery = {},
+      /** Today ranks by deadline, so a dated reply must survive the row limit. */
+      order: "waiting" | "deadline" = "waiting",
+    ): Promise<MailGlance> {
       const at = now();
       const covered = await db
         .select({
@@ -1176,6 +1181,12 @@ export function createMailService({
         where m.thread_id = mail_threads.id
         order by m.received_at desc, m.id desc limit 1
       ))`;
+      const deadline = sql<Date | string | null>`(
+        select (c.card->>'deadlineAt')::timestamptz from managed_mail_decisions c
+        where c.thread_id = mail_threads.id
+          and c.user_id = ${userId}
+          and c.card->>'state' = 'open'
+      )`;
       const [needReply, waiting, needRows, waitRows, screening, handled, checkedAt] =
         await Promise.all([
           countThreads(rules.needReply),
@@ -1183,6 +1194,7 @@ export function createMailService({
           db
             .select({
               accountId: mailThreads.accountId,
+              deadlineAt: deadline,
               // Raw names: Drizzle renders bare column names inside a select list, and a bare
               // "id" here would resolve to the subquery's own table rather than the thread.
               draftReady: sql<boolean>`exists (
@@ -1210,7 +1222,15 @@ export function createMailService({
             })
             .from(mailThreads)
             .where(and(...rules.needReply))
-            .orderBy(asc(mailThreads.receivedAt), asc(mailThreads.id))
+            .orderBy(
+              ...(order === "deadline"
+                ? [
+                    sql`case when ${deadline} > ${at.toISOString()} then ${deadline} end asc nulls last`,
+                  ]
+                : []),
+              asc(mailThreads.receivedAt),
+              asc(mailThreads.id),
+            )
             .limit(MAIL_GLANCE_ROW_LIMIT),
           db
             .select({
@@ -1242,6 +1262,7 @@ export function createMailService({
         generatedAt: at.toISOString(),
         needsReply: needRows.map((row) => ({
           accountId: row.accountId,
+          deadlineAt: row.deadlineAt ? new Date(row.deadlineAt).toISOString() : null,
           draftReady: Boolean(row.draftReady),
           from: { address: row.from.address, name: row.from.name?.trim() || null },
           reason: mailGlanceReason(row.reason),

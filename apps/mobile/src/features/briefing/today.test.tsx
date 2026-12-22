@@ -111,6 +111,11 @@ vi.mock("../../components/workspace-header-inset", async () => {
     WorkspaceHeroVisibility: createContext({ current: h.hero }),
   };
 });
+vi.mock("../decisions/inbox-stack", () => ({
+  InboxStack: ({ workspaces, heading }: { workspaces: string[]; heading?: string }) => (
+    <p>{[heading, "stack", ...workspaces].filter(Boolean).join(" ")}</p>
+  ),
+}));
 vi.mock("./today-hero", () => ({ TodayHeroBackdrop: () => null }));
 vi.mock("./sky-context", () => ({ useTodaySky: () => h.sky }));
 vi.mock("./live-data", async (importOriginal) => ({
@@ -240,6 +245,7 @@ beforeEach(() => {
       resolveTodayDashboard("2026-12-07", 5, {}, defaultTodayComposition, false),
     ),
     getCurrentRitual: vi.fn(async () => ritual(null)),
+    getTodayGlance: vi.fn(async () => glance()),
     recordRitualAction: vi.fn(async () => ({
       outcome: "applied",
       state: ritual({ ...occurrence, status: "skipped" }),
@@ -308,7 +314,7 @@ it("shows at most five needs-you rows, each opening its record or completing in 
   mount();
   expect(screen.getAllByRole("button", { name: /^Task \d, Due/ })).toHaveLength(5);
   expect(screen.queryByText("Task 6")).toBeNull();
-  expect(screen.getByText("2 more in your workspaces")).toBeVisible();
+  expect(screen.getByText("3 more in your workspaces")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Task 1, Due 1:00 PM" }));
   expect(h.open).toHaveBeenCalledWith("/tasks?task=1");
   fireEvent.click(screen.getByRole("checkbox", { name: "Complete Task 2" }));
@@ -877,6 +883,30 @@ it("counts a stack of decisions and shows only the top one's own words", () => {
   expect(screen.getByRole("heading", { name: "Decide · 1 of 2" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Yes: Proposal 1" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Yes: Proposal 2" })).toBeNull();
+});
+
+it("stacks decisions beyond the first five needs and counts only what is left out", () => {
+  const choices = [6, 7].map((index) =>
+    item(index, {
+      kind: "decision",
+      action: "yes_no",
+      urgency: "decision",
+      title: `Proposal ${index}`,
+      path: "/reviews",
+    }),
+  );
+  h.data = data(
+    glance({
+      needsYou: [1, 2, 3, 4, 5].map((index) => item(index)),
+      decisions: choices,
+      agentConnected: true,
+      verdict: { kind: "needs_you", count: 9, lastCheckedAt: null, uncheckedWorkspace: null },
+    }),
+  );
+  mount();
+  expect(screen.getByRole("heading", { name: "Decide · 1 of 2" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Yes: Proposal 6" })).toBeVisible();
+  expect(screen.getByText("2 more in your workspaces")).toBeVisible();
 });
 
 it("shows the money line under Coming up and names an untitled event", () => {

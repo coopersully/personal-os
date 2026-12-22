@@ -296,6 +296,8 @@ export { applyMailDecision, readMailDecisions } from "./mail-decision.js";
 export { answerPaydayDecision, undoPaydayDecision } from "./payday-decision.js";
 export {
   composeWorkspaceDecisions,
+  FINANCE_BATCH_LIMIT,
+  groupFinanceDecisions,
   type WorkspaceDecision,
   type WorkspaceDecisionSources,
   workspaceDecisionKey,

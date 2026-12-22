@@ -24,6 +24,22 @@
 - It sends no notification. Migration `0250_week_plans`. See the
   [checklist](../issues/pr-week-plan.md). Not yet released or tried on a device.
 
+## 2026-12-21 — Today's decision inbox orders the day and answers inside the charts
+
+- With an agent connected, Today orders every need across Mail, Tasks, Calendar and Finances before
+  cutting to five: choices whose window closes within two hours (or before the next event ends),
+  then overdue, then cutoffs later today, then undated work, then reviews. The coordinator can
+  only reorder items that tie. Without an agent the fixed order is unchanged.
+- Decision rows say when they stop being useful, such as “Decide by 10:30 AM”.
+- One Finance card covers up to five purchases when a single answer settles all of them: same
+  merchant, account, direction, currency and proposed category. Each record can be left out and is
+  answered on its own revision. A partial save says how many were saved.
+- The iPhone and Expo morning and evening charts show the decision stack. Morning asks about Calendar
+  and Tasks; evening adds Finances. Waiting choices never hold up a chart.
+- Calendar and Tasks decision pages show one card at a time instead of a list.
+- See the [checklist](../issues/today/10-decision-inbox.md). Tested with simulated clients and local
+  PostgreSQL. Not yet released or tried on a device.
+
 ## 2026-12-17 — Finance balances must reconcile before Safe to spend shows an amount
 
 - Every bank sync records each account's reported balance in the same transaction that projects

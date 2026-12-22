@@ -1,11 +1,19 @@
 // @vitest-environment jsdom
+import type { TrackerSession } from "@personal-os/api-client";
 import type { HabitList, TrackedHabit } from "@personal-os/domain";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MobileDataProvider } from "./data";
 import { HabitEditorScreen } from "./habit-editor";
-import { habitChanges, habitDraft, newHabit, parseAmount, suggestionCopy } from "./habit-logic";
+import {
+  habitChanges,
+  habitDraft,
+  newHabit,
+  parseAmount,
+  suggestionCopy,
+  timerDetail,
+} from "./habit-logic";
 import { HabitsScreen } from "./habits";
 
 vi.mock("react", async () => {
@@ -40,6 +48,11 @@ const h = vi.hoisted(() => ({
   checkInHabit: vi.fn(),
   trashObservation: vi.fn(),
   restoreObservation: vi.fn(),
+  listTrackerSessions: vi.fn(),
+  startTrackerSession: vi.fn(),
+  moveTrackerSession: vi.fn(),
+  discardTrackerSession: vi.fn(),
+  confirmTrackerSession: vi.fn(),
   answerHabitSuggestion: vi.fn(),
   undoHabitSuggestion: vi.fn(),
   push: vi.fn(),
@@ -109,6 +122,7 @@ beforeEach(() => {
   h.params = {};
   h.data = { habits: [habit()], suggestions: [] };
   h.listHabits.mockImplementation(async () => h.data);
+  h.listTrackerSessions.mockResolvedValue({ sessions: [] });
   h.trashObservation.mockResolvedValue({ observation: { id: "entry", revision: 2 } });
   h.restoreObservation.mockResolvedValue({ observation: { id: "entry", revision: 3 } });
 });
@@ -207,6 +221,100 @@ it("opens an amount habit to log a number, then adds it to the chosen day", asyn
       expect.objectContaining({ date: "2026-12-15", value: 20 }),
     ),
   );
+});
+
+const session = (overrides: Partial<TrackerSession> = {}): TrackerSession => ({
+  id: "33333333-3333-4333-8333-333333333333",
+  trackerId: "22222222-2222-4222-8222-222222222222",
+  status: "running",
+  outcome: null,
+  revision: 1,
+  startedAt: "2026-12-16T12:00:00.000Z",
+  pausedAt: null,
+  stoppedAt: null,
+  timeZone: "UTC",
+  activeMs: 65_000,
+  confirmationRevision: 0,
+  observationId: null,
+  ...overrides,
+});
+const timed = () => habit({ kind: "duration", unit: "minutes" });
+
+it("starts, pauses and stops a timer without logging anything", async () => {
+  h.params = { id: walk };
+  h.data = { habits: [timed()], suggestions: [] };
+  h.startTrackerSession.mockResolvedValue({ session: session() });
+  h.moveTrackerSession.mockResolvedValue({ session: session() });
+  show(<HabitEditorScreen />);
+  const start = await screen.findByRole("button", { name: "Start timer" });
+  h.listTrackerSessions.mockResolvedValue({ sessions: [session()] });
+  fireEvent.click(start);
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Timer running", expect.anything()));
+  expect(h.startTrackerSession).toHaveBeenCalledWith({
+    id: expect.any(String),
+    trackerId: session().trackerId,
+    timeZone: "UTC",
+  });
+  expect(await screen.findByText(/^0?1:0\d$/)).toBeVisible();
+  const paused = session({ status: "paused", revision: 2 });
+  h.listTrackerSessions.mockResolvedValue({ sessions: [paused] });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Pause" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+  await waitFor(() => expect(h.moveTrackerSession).toHaveBeenLastCalledWith(paused.id, "pause", 1));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Resume" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+  await waitFor(() => expect(h.moveTrackerSession).toHaveBeenLastCalledWith(paused.id, "stop", 2));
+  expect(h.confirmTrackerSession).not.toHaveBeenCalled();
+  expect(h.checkInHabit).not.toHaveBeenCalled();
+});
+
+it("logs the minutes shown, corrected or not, and undoes only that entry", async () => {
+  h.params = { id: walk };
+  h.data = { habits: [timed()], suggestions: [] };
+  const stopped = session({ status: "stopped", revision: 3, activeMs: 18.4 * 60_000 });
+  h.listTrackerSessions.mockResolvedValue({ sessions: [stopped] });
+  h.confirmTrackerSession.mockResolvedValue({
+    session: stopped,
+    observation: { id: "entry", revision: 1 },
+  });
+  show(<HabitEditorScreen />);
+  expect(await screen.findByText("Log 18 minutes?")).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Minutes"), { target: { value: "" } });
+  expect(screen.getByRole("button", { name: "Log" })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Minutes"), { target: { value: "15" } });
+  fireEvent.click(screen.getByRole("button", { name: "Log 15 minutes" }));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("15 minutes of Walk logged", expect.anything()),
+  );
+  expect(h.confirmTrackerSession).toHaveBeenCalledExactlyOnceWith(stopped.id, {
+    confirmationRevision: 1,
+    correctedMinutes: 15,
+  });
+  const [, options] = h.success.mock.calls.at(-1) as [string, { action: { onClick: () => void } }];
+  options.action.onClick();
+  await waitFor(() =>
+    expect(h.trashObservation).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "entry", expectedRevision: 1 }),
+    ),
+  );
+});
+
+it("shows a timer on its row, and never offers one to a check-off habit", async () => {
+  h.data = { habits: [timed()], suggestions: [] };
+  h.listTrackerSessions.mockResolvedValue({ sessions: [session()] });
+  const { unmount } = show(<HabitsScreen />);
+  expect(await screen.findByText("Timer running")).toBeVisible();
+  unmount();
+  h.listTrackerSessions.mockClear();
+  h.params = { id: walk };
+  h.data = { habits: [habit()], suggestions: [] };
+  show(<HabitEditorScreen />);
+  await screen.findByRole("checkbox", { name: "Today" });
+  expect(screen.queryByRole("button", { name: "Start timer" })).toBeNull();
+  expect(h.listTrackerSessions).not.toHaveBeenCalled();
+  const stopped = session({ status: "stopped", activeMs: 4000 });
+  expect(timerDetail([stopped], stopped.trackerId)).toBe("Log 1 min?");
+  expect(timerDetail([stopped], "other")).toBeUndefined();
 });
 
 it("archives a habit from its page with Undo and restores it from the list", async () => {

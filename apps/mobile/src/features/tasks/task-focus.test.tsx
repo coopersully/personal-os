@@ -4,10 +4,10 @@ import { ApiClientError } from "@personal-os/api-client";
 import type { Task } from "@personal-os/domain";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { formatFocusClock } from "./clock";
 import {
   FOCUS_INTERVAL_PLAN,
   focusStorageKey,
-  formatFocusClock,
   taskFocusPlanOptions,
   useTaskFocus,
 } from "./task-focus";

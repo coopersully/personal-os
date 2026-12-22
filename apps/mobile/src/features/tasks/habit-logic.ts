@@ -1,3 +1,4 @@
+import type { TrackerSession } from "@personal-os/api-client";
 import {
   type CreateHabitInput,
   createHabitInputSchema,
@@ -22,6 +23,23 @@ export function habitDetail(habit: TrackedHabit) {
   const today = habitToday(habit);
   if (habit.kind !== "yes_no" && today?.entries.length) return `${dayAmount(habit, today)} today`;
   return habit.cue ?? undefined;
+}
+
+/** Only a habit logged in minutes can be timed. */
+export const canTime = (habit: Pick<TrackedHabit, "archived" | "kind" | "unit">) =>
+  habit.kind === "duration" && habit.unit === "minutes" && !habit.archived;
+
+/** Whole minutes to offer. A very short session still offers one, which the person can correct. */
+export const sessionMinutes = (session: Pick<TrackerSession, "activeMs">) =>
+  Math.min(1440, Math.max(1, Math.round(session.activeMs / 60_000)));
+
+/** What a habit's row says while it has a timer. A stopped session waits for an answer. */
+export function timerDetail(sessions: readonly TrackerSession[], trackerId: string) {
+  const own = sessions.filter((session) => session.trackerId === trackerId);
+  const open = own.find((session) => session.status !== "stopped");
+  if (open) return open.status === "running" ? "Timer running" : "Timer paused";
+  const [waiting] = own;
+  return waiting ? `Log ${sessionMinutes(waiting)} min?` : undefined;
 }
 
 /** The day's entries as one amount, such as "35 minutes". */

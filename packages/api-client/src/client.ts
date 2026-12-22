@@ -776,6 +776,7 @@ export {
   applyReviewedFinanceBatch,
   financeReviewBatchApprovalBlocker,
 } from "./features/finance-review-backlog.js";
+export type { TrackerSession } from "./features/observations.js";
 export * from "./features/question-fields.js";
 export * from "./features/review-manifest.js";
 export { financeRegistrationIntent } from "./finance-registration-intent.js";

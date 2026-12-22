@@ -1,5 +1,5 @@
 {
-  "id": "9cc962e8-bac9-4b2f-8087-99bed9115b13",
+  "id": "46f90670-e648-4d03-9e2e-26ac86f38760",
   "prevId": "36bc9b86-c0f7-44b4-885d-6d20bc831841",
   "version": "7",
   "dialect": "postgresql",
@@ -22864,6 +22864,277 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.habit_adjustments": {
+      "name": "habit_adjustments",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "habit_id": {
+          "name": "habit_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "week_start": {
+          "name": "week_start",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evidence": {
+          "name": "evidence",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "starts_at": {
+          "name": "starts_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ends_at": {
+          "name": "ends_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "task_id": {
+          "name": "task_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "habit_adjustments_owner_habit_fk": {
+          "name": "habit_adjustments_owner_habit_fk",
+          "tableFrom": "habit_adjustments",
+          "tableTo": "habits",
+          "columnsFrom": [
+            "user_id",
+            "habit_id"
+          ],
+          "columnsTo": [
+            "user_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "habit_adjustments_habit_id_week_start_pk": {
+          "name": "habit_adjustments_habit_id_week_start_pk",
+          "columns": [
+            "habit_id",
+            "week_start"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "habit_adjustments_status_check": {
+          "name": "habit_adjustments_status_check",
+          "value": "\"habit_adjustments\".\"status\" in ('dismissed','accepted')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.habits": {
+      "name": "habits",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tracker_id": {
+          "name": "tracker_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cue": {
+          "name": "cue",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "schedule": {
+          "name": "schedule",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "session_minutes": {
+          "name": "session_minutes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 30
+        },
+        "paused_at": {
+          "name": "paused_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "habits_user_tracker_unique": {
+          "name": "habits_user_tracker_unique",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "tracker_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "habits_user_id_users_id_fk": {
+          "name": "habits_user_id_users_id_fk",
+          "tableFrom": "habits",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "habits_owner_tracker_fk": {
+          "name": "habits_owner_tracker_fk",
+          "tableFrom": "habits",
+          "tableTo": "tracker_definitions",
+          "columnsFrom": [
+            "user_id",
+            "tracker_id"
+          ],
+          "columnsTo": [
+            "user_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "habits_user_id_unique": {
+          "name": "habits_user_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "user_id",
+            "id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "habits_name_check": {
+          "name": "habits_name_check",
+          "value": "length(btrim(\"habits\".\"name\")) between 1 and 200"
+        },
+        "habits_schedule_check": {
+          "name": "habits_schedule_check",
+          "value": "jsonb_typeof(\"habits\".\"schedule\") = 'array' and jsonb_array_length(\"habits\".\"schedule\") > 0"
+        },
+        "habits_session_minutes_check": {
+          "name": "habits_session_minutes_check",
+          "value": "\"habits\".\"session_minutes\" between 5 and 480"
+        },
+        "habits_revision_check": {
+          "name": "habits_revision_check",
+          "value": "\"habits\".\"revision\" >= 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.invitations": {
       "name": "invitations",
       "schema": "",
@@ -36706,216 +36977,6 @@
         "tracker_definitions_revision_check": {
           "name": "tracker_definitions_revision_check",
           "value": "\"tracker_definitions\".\"revision\" >= 1"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.tracker_sessions": {
-      "name": "tracker_sessions",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tracker_id": {
-          "name": "tracker_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "outcome": {
-          "name": "outcome",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "revision": {
-          "name": "revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "started_at": {
-          "name": "started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "paused_at": {
-          "name": "paused_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "paused_ms": {
-          "name": "paused_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "stopped_at": {
-          "name": "stopped_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "time_zone": {
-          "name": "time_zone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "confirmation_revision": {
-          "name": "confirmation_revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "observation_id": {
-          "name": "observation_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "tracker_sessions_one_open_idx": {
-          "name": "tracker_sessions_one_open_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "tracker_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"tracker_sessions\".\"status\" in ('running','paused')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "tracker_sessions_user_status_idx": {
-          "name": "tracker_sessions_user_status_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "tracker_sessions_user_id_users_id_fk": {
-          "name": "tracker_sessions_user_id_users_id_fk",
-          "tableFrom": "tracker_sessions",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "tracker_sessions_owner_tracker_fk": {
-          "name": "tracker_sessions_owner_tracker_fk",
-          "tableFrom": "tracker_sessions",
-          "tableTo": "tracker_definitions",
-          "columnsFrom": [
-            "user_id",
-            "tracker_id"
-          ],
-          "columnsTo": [
-            "user_id",
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "tracker_sessions_user_id_id_pk": {
-          "name": "tracker_sessions_user_id_id_pk",
-          "columns": [
-            "user_id",
-            "id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "tracker_sessions_status_check": {
-          "name": "tracker_sessions_status_check",
-          "value": "\"tracker_sessions\".\"status\" in ('running','paused','stopped')"
-        },
-        "tracker_sessions_outcome_check": {
-          "name": "tracker_sessions_outcome_check",
-          "value": "\"tracker_sessions\".\"outcome\" is null or (\"tracker_sessions\".\"outcome\" in ('confirmed','discarded') and \"tracker_sessions\".\"status\" = 'stopped')"
-        },
-        "tracker_sessions_pause_check": {
-          "name": "tracker_sessions_pause_check",
-          "value": "(\"tracker_sessions\".\"status\" = 'paused') = (\"tracker_sessions\".\"paused_at\" is not null) and \"tracker_sessions\".\"paused_ms\" >= 0"
-        },
-        "tracker_sessions_stop_check": {
-          "name": "tracker_sessions_stop_check",
-          "value": "(\"tracker_sessions\".\"status\" = 'stopped') = (\"tracker_sessions\".\"stopped_at\" is not null)"
-        },
-        "tracker_sessions_revision_check": {
-          "name": "tracker_sessions_revision_check",
-          "value": "\"tracker_sessions\".\"revision\" >= 1"
         }
       },
       "isRLSEnabled": false

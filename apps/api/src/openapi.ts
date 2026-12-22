@@ -18,6 +18,7 @@ import {
   confirmFinanceOpeningStatementInputSchema,
   coordinatorChannelsSchema,
   coordinatorHostScopes,
+  createHabitInputSchema,
   createManagedMailListSchema,
   executeFinanceReviewBatchInputSchema,
   financeAgentStepsSchema,
@@ -33,6 +34,8 @@ import {
   financeGlanceResponseSchema,
   financeMaintenanceInputSchema,
   financeMaintenancePayloadSchema,
+  financeMonthCloseReceiptSchema,
+  financeMonthCloseSchema,
   financeOpeningPositionSchema,
   financeOpeningStatementSchema,
   financePersonFactsSchema,
@@ -44,6 +47,8 @@ import {
   financeStatedDecisionsResultSchema,
   financeStatedDecisionUndoSchema,
   financeToolResultSchema,
+  habitCheckInInputSchema,
+  habitSuggestionAnswerSchema,
   idSchema,
   loadManagedMailHostSchema,
   mailInboxStatusSchema,
@@ -62,6 +67,7 @@ import {
   previewFinanceReviewBatchInputSchema,
   previewFinanceReviewBatchUndoInputSchema,
   publishMailStatusSchema,
+  recordFinanceMonthCloseInputSchema,
   recordFinanceStatedDecisionsInputSchema,
   registerManagedMailHostSchema,
   registerWorkspaceAgentHostSchema,
@@ -90,7 +96,9 @@ import {
   todaySetupSchema,
   todaySetupStepSchema,
   undoFinanceStatedDecisionInputSchema,
+  undoHabitSuggestionInputSchema,
   updateFinanceAgentStepsInputSchema,
+  updateHabitInputSchema,
   updateManagedMailDecisionSchema,
   updateManagedMailListSchema,
   updateManagedMailProfileSchema,
@@ -393,6 +401,11 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           io: "input",
         }),
         FinanceOpeningPosition: z.toJSONSchema(financeOpeningPositionSchema, { io: "input" }),
+        FinanceMonthClose: z.toJSONSchema(financeMonthCloseSchema, { io: "input" }),
+        FinanceMonthCloseReceipt: z.toJSONSchema(financeMonthCloseReceiptSchema, { io: "input" }),
+        RecordFinanceMonthClose: z.toJSONSchema(recordFinanceMonthCloseInputSchema, {
+          io: "input",
+        }),
         FinanceBudgetRollover: z.toJSONSchema(financeBudgetRolloverResponseSchema, {
           io: "input",
         }),
@@ -451,6 +464,11 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         AgentAccountUpdate: z.toJSONSchema(agentAccountUpdateSchema),
         AgentAccountLink: z.toJSONSchema(agentAccountLinkSchema),
         RitualDefinitionInput: z.toJSONSchema(ritualDefinitionInputSchema, { io: "input" }),
+        CreateHabitInput: z.toJSONSchema(createHabitInputSchema, { io: "input" }),
+        UpdateHabitInput: z.toJSONSchema(updateHabitInputSchema, { io: "input" }),
+        HabitCheckInInput: z.toJSONSchema(habitCheckInInputSchema, { io: "input" }),
+        HabitSuggestionAnswer: z.toJSONSchema(habitSuggestionAnswerSchema, { io: "input" }),
+        UndoHabitSuggestionInput: z.toJSONSchema(undoHabitSuggestionInputSchema, { io: "input" }),
         TrackerInput: z.toJSONSchema(trackerInputSchema, { io: "input" }),
         ObservationInput: z.toJSONSchema(observationInputSchema, { io: "input" }),
         EraseObservationInput: z.toJSONSchema(eraseObservationInputSchema, { io: "input" }),
@@ -802,6 +820,22 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           ),
           parameters: [queryParameter("month", { type: "string", pattern: "^[0-9]{4}-[0-9]{2}$" })],
         },
+      },
+      "/v1/finances/budget/close": {
+        get: {
+          ...workspaceOperation(
+            "A month's recorded close or every blocker, with its projected result, revisions, forecast record and the selection to send back; defaults to last month",
+            "FinanceMonthClose",
+            ["finances:read"],
+          ),
+          parameters: [queryParameter("month", { type: "string", pattern: "^[0-9]{4}-[0-9]{2}$" })],
+        },
+        post: workspaceOperation(
+          "Close a finished month or reopen its latest revision; agents also need finances:execute and the owner's review bypass. Reopening recalculates later closes' carry. Never moves money",
+          "FinanceMonthCloseReceipt",
+          ["finances:read", "finances:write"],
+          "RecordFinanceMonthClose",
+        ),
       },
       "/v1/finances/opening-position": {
         get: {
@@ -3269,6 +3303,86 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           "x-required-scopes": ["tracking:read", "tracking:write"],
           description: "Human-only. Stops new logs; history, reads and erasure keep working.",
           responses: { 200: { description: "Archived" }, 404: { description: "Unavailable" } },
+        },
+      },
+      "/v1/habits": {
+        get: {
+          security,
+          "x-required-scopes": ["tracking:read"],
+          description:
+            "Habits with this week's days and at most one suggested time per habit and week. Agent sessions never see private habits, and see suggestions only with calendar:read. An open day has nothing recorded; it is not a missed day.",
+          responses: { 200: { description: "Habits and suggestions" } },
+        },
+        post: {
+          security,
+          requestBody: jsonRequest("CreateHabitInput"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description: "Human-only. Repeating the client-chosen ID returns the same habit.",
+          responses: {
+            201: { description: "Created habit" },
+            400: { description: "Invalid habit" },
+          },
+        },
+      },
+      "/v1/habits/{id}": {
+        patch: {
+          security,
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
+          requestBody: jsonRequest("UpdateHabitInput"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description:
+            "Human-only. A new target starts next Monday, except in the habit's first week.",
+          responses: {
+            200: { description: "Updated habit" },
+            409: { description: "Changed since it was read" },
+          },
+        },
+      },
+      "/v1/habits/{id}/check-ins": {
+        post: {
+          security,
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
+          requestBody: jsonRequest("HabitCheckInInput"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description:
+            "Human-only. Logs a day of the current week, up to today. Undo with /v1/observations/trash.",
+          responses: {
+            200: { description: "Habit with the logged day" },
+            400: { description: "Invalid day or value" },
+          },
+        },
+      },
+      "/v1/habits/{id}/suggestion": {
+        post: {
+          security,
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
+          requestBody: jsonRequest("HabitSuggestionAnswer"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description:
+            "Human-only. Accepting rechecks progress and free time, then plans one Task. It never logs the habit.",
+          responses: {
+            200: { description: "Recorded answer" },
+            409: { description: "Changed since it was read" },
+          },
+        },
+      },
+      "/v1/habits/{id}/suggestion/undo": {
+        post: {
+          security,
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
+          requestBody: jsonRequest("UndoHabitSuggestionInput"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description:
+            "Human-only. Moves the planned Task to Trash and offers the suggestion again.",
+          responses: { 204: { description: "Undone" } },
         },
       },
       "/v1/observations": {

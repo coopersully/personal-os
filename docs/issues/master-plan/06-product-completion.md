@@ -57,11 +57,13 @@ timezone and verified statement coverage for the period.
   A temporary copy allowed 360s for setup. The committed timeout remains 120s.
   Rebase onto `6455c5361` preserved the tested code and tests at `77772b25e`.
 - **Storage.** Migration 0242 adds `finance_budget_close_revisions` after the F8 entitlement
-  migration (0241). Nothing writes to it yet: no route or reader calls the close service.
-- **Still open.** The tests supply the access grants. Connect F8 entitlements and I1 source and operation grants,
-  and verify the existing readers against stored history. Repeat the tests with real adapters,
-  including authorization loss, concurrent reopen and lost-response replay. Client, export,
-  upgrade and deployment acceptance remain open.
+  migration (0241).
+- **Writes.** Finished months close by themselves once checked statements or the bank's own
+  balances prove them. The API and agent tools read every blocker and close or reopen a month.
+  Live F8 entitlements replaced the test grants, and all rollover readers use recorded closes.
+  See the [monthly close checklist](../finance-monthly-close.md).
+- **Still open.** Client controls for reopening, export, and production acceptance of the first
+  real close.
 
 ## F4 · Finish the shared channel
 

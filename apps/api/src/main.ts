@@ -85,6 +85,7 @@ const scheduler = setInterval(() => {
   runtimeLifecycle.startBackgroundTask("scheduled-finance-sync", dispatchFinanceSync);
   runtimeLifecycle.startBackgroundTask("scheduled-finance-account-repair", dispatchAccountRepairs);
   runtimeLifecycle.startBackgroundTask("scheduled-finance-maintenance", dispatchFinanceMaintenance);
+  runtimeLifecycle.startBackgroundTask("scheduled-finance-month-close", dispatchFinanceMonthClose);
   runtimeLifecycle.startBackgroundTask("scheduled-finance-backfill", dispatchFinanceBackfill);
   runtimeLifecycle.startBackgroundTask(
     "scheduled-finance-setup-integrity",
@@ -152,6 +153,17 @@ async function dispatchAccountRepairs(): Promise<void> {
     await app.runFinanceAccountRepairs();
   } catch (error) {
     process.stderr.write(`[personal-os] finance account repair tick failed: ${String(error)}\n`);
+  }
+}
+
+async function dispatchFinanceMonthClose(): Promise<void> {
+  try {
+    const { failed } = await app.closeDueFinanceMonths();
+    if (failed)
+      process.stderr.write(`[personal-os] finance month close failed for ${failed} accounts\n`);
+  } catch {
+    // A database error can echo private amounts. The next tick retries.
+    process.stderr.write("[personal-os] finance month close tick failed\n");
   }
 }
 

@@ -12,6 +12,7 @@ import {
 import {
   type FinanceBudgetRolloverMonth,
   type FinanceBudgetRolloverRead,
+  type FinanceMonthCloseBlocker,
   type FinanceRolloverBillPayment,
   type FinanceRolloverChainMonth,
   finalDayOfMonth,
@@ -32,13 +33,15 @@ import {
   isFinanceAccountSourceIdentified,
 } from "./account-source-current.js";
 import { approvedBudgetVersion, latestBudgetApprovalFirst } from "./applicable-budget.js";
-import { type CloseBasis, closeBasisSchema } from "./budget-close-snapshot.js";
+import { readBalanceProvenPeriods } from "./balance-evidence.js";
+import { type CloseBasis, closeBasisSchema, readRecordedCloses } from "./budget-close-snapshot.js";
 import { budgetPlanningDate } from "./budget-plan-projection.js";
 import type { FinanceTransaction } from "./context.js";
 import { createFinanceRecurringOccurrenceService } from "./recurring-occurrence-service.js";
 import { projectFinanceSpending } from "./spending-contributions.js";
-import { spendingPeriodVerification } from "./spending-coverage.js";
+import { spendingDateCoverage, spendingPeriodVerification } from "./spending-coverage.js";
 import { loadFinanceSpendingEvidence } from "./spending-evidence.js";
+import { spendingQualificationsForScope } from "./spending-qualification-scope.js";
 
 /** Closed months reach back at most this far; older carry is not reconstructed. */
 export const financeRolloverLookbackMonths = 12;
@@ -69,14 +72,72 @@ type RolloverInput = {
   accountIds: string[] | null;
 };
 
-/** Reads never create a close. Keep unrecorded months as posted-only projections. */
+/** Reads never create a close. Recorded months are final. Others stay posted-only projections. */
 export async function readFinanceBudgetRollover(
   input: RolloverInput,
 ): Promise<FinanceBudgetRolloverRead> {
-  return (await projectBudgetHistory(input)).read;
+  const month = input.month ?? (await planningMonth(input.tx, input.userId, input.asOf));
+  const closes = await readRecordedCloses(
+    input.tx,
+    input.userId,
+    shiftFinanceMonth(month, -financeRolloverLookbackMonths - 1),
+    shiftFinanceMonth(month, -1),
+  );
+  const recorded = new Map([...closes].map(([key, value]) => [key, value.result]));
+  return (await projectBudgetHistory({ ...input, month }, recorded)).read;
 }
 
-/** The caller supplies only already authorized, exact-scope revisions from the same transaction. */
+async function planningMonth(tx: Reader, userId: string, asOf: Date) {
+  const [owner] = await tx
+    .select({ timezone: users.planningTimezone })
+    .from(users)
+    .where(eq(users.id, userId));
+  return budgetPlanningDate(asOf, owner?.timezone ?? "UTC").slice(0, 7);
+}
+
+const blockerMessages = {
+  month_open: "This month hasn't finished posting.",
+  approved_budget_missing: "This month has no approved budget with a recorded approver.",
+  source_not_current: "Sync or reconnect these accounts so their posted activity is current.",
+  posted_history_unproven:
+    "The bank's balances don't yet prove these accounts hold every posted transaction. Sync them, or check a statement for the month.",
+  ownership_unknown: "Say how much of these accounts is yours.",
+  unresolved_transactions: "Resolve these transfers, splits, refunds or currencies first.",
+  set_aside_unlinked: "Link each set-aside to an active bill.",
+  bill_match_ambiguous: "Choose which bill these payments belong to.",
+  plan_incomplete: "The approved budget or its evidence doesn't add up.",
+} as const;
+
+/** Collects every reason a month can't be confirmed, once each. */
+function createDoubts() {
+  const months = new Map<string, Map<keyof typeof blockerMessages, FinanceMonthCloseBlocker>>();
+  return {
+    has: (month: string) => months.has(month),
+    add(
+      month: string,
+      code: keyof typeof blockerMessages,
+      detail: { accounts?: { id: string; name: string }[]; sourceIds?: string[] } = {},
+    ) {
+      const codes = months.get(month) ?? new Map();
+      months.set(month, codes);
+      const blocker = codes.get(code) ?? { code, message: blockerMessages[code] };
+      codes.set(code, blocker);
+      for (const account of detail.accounts ?? []) {
+        blocker.accounts ??= [];
+        if (!blocker.accounts.some((row: { id: string }) => row.id === account.id))
+          blocker.accounts.push({ id: account.id, name: account.name });
+      }
+      if (detail.sourceIds?.length)
+        blocker.sourceIds = [...new Set([...(blocker.sourceIds ?? []), ...detail.sourceIds])];
+    },
+    list: (month: string): FinanceMonthCloseBlocker[] => [...(months.get(month)?.values() ?? [])],
+  };
+}
+
+/**
+ * The caller supplies recorded closes from the same transaction. `captureMonth` also returns that
+ * month's close basis, or every blocker when it can't be verified.
+ */
 export async function projectBudgetHistory(
   input: RolloverInput,
   recorded: ReadonlyMap<string, FinanceBudgetRolloverMonth> = new Map(),
@@ -169,9 +230,14 @@ export async function projectBudgetHistory(
       chainMonths.push(month);
   const spendingByMonth = new Map<string, Map<string | null, number>>();
   const billPaymentsByMonth = new Map<string, Map<string, FinanceRolloverBillPayment[]>>();
-  const uncertain = new Set<string>();
+  const uncertain = createDoubts();
+  const uncategorized = { count: 0, netCents: 0 };
   let evidence: FinanceBudgetRolloverRead["evidence"] = { coverage: "none", freshness: null };
-  const live = chainMonths.filter((month) => !recorded.has(month) && byMonth.has(month));
+  // A close replays only its own month's evidence; the preceding approval decides its carry.
+  const live = chainMonths.filter(
+    (month) =>
+      !recorded.has(month) && byMonth.has(month) && (!captureMonth || month === captureMonth),
+  );
   if (!live.length && chainMonths.some((month) => recorded.has(month))) {
     evidence = { coverage: "complete", freshness: null };
   }
@@ -190,11 +256,15 @@ export async function projectBudgetHistory(
         .where(eq(financeRecurringObligations.userId, userId))
     : [];
   const byId = new Map(bills.map((bill) => [bill.id, bill]));
-  for (const [month, lines] of linesByMonth)
-    if (
-      lines.some((line) => !line.obligationId || byId.get(line.obligationId)?.status !== "active")
-    )
-      uncertain.add(month);
+  for (const [month, lines] of linesByMonth) {
+    const unlinked = lines.filter(
+      (line) => !line.obligationId || byId.get(line.obligationId)?.status !== "active",
+    );
+    if (unlinked.length)
+      uncertain.add(month, "set_aside_unlinked", {
+        sourceIds: unlinked.map((line) => line.allocationId),
+      });
+  }
   const start = live[0];
   const last = live.at(-1);
   if (start && last) {
@@ -208,19 +278,31 @@ export async function projectBudgetHistory(
       includePending: false,
       subtractRefunds: true,
     };
-    const ledger = await loadFinanceSpendingEvidence(tx, userId, asOf.toISOString(), scope);
+    const evidenceRead = await loadFinanceSpendingEvidence(tx, userId, asOf.toISOString(), scope);
+    const selected = evidenceRead.accounts.filter((account) =>
+      input.accountIds ? input.accountIds.includes(account.id) : account.includeInPlanning,
+    );
+    // A statement someone checked proves a month. So do the bank's own balances around it.
+    const ledger = {
+      ...evidenceRead,
+      coverageIntervals: [
+        ...evidenceRead.coverageIntervals,
+        ...(await readBalanceProvenPeriods(
+          tx,
+          { userId, timezone, today: budgetPlanningDate(asOf, timezone) },
+          selected,
+          live.map((month) => ({ from: `${month}-01`, through: finalDayOfMonth(month) })),
+        )),
+      ],
+    };
     const spending = projectFinanceSpending(ledger, scope);
     const items = await tx
       .select()
       .from(financeProviderItems)
       .where(eq(financeProviderItems.userId, userId));
-    const selected = ledger.accounts.filter((account) =>
-      input.accountIds ? input.accountIds.includes(account.id) : account.includeInPlanning,
-    );
-    const fresh =
-      selected.length > 0 &&
-      selected.every(
-        (account) =>
+    const stale = selected.filter(
+      (account) =>
+        !(
           account.includeInPlanning &&
           account.currencyCode === "USD" &&
           (isFinanceExportProvider(account.provider)
@@ -236,13 +318,42 @@ export async function projectBudgetHistory(
                 account,
                 items.find((item) => item.id === account.providerItemRecordId),
                 asOf,
-              )),
-      );
+              ))
+        ),
+    );
+    const fresh = selected.length > 0 && !stale.length;
     evidence = { coverage: spending.coverage, freshness: fresh ? "current" : "unavailable" };
     for (const bin of spending.bins) {
-      if (recorded.has(bin.date.slice(0, 7))) continue;
-      if (!fresh || bin.coverage !== "complete" || bin.provisional)
-        uncertain.add(bin.date.slice(0, 7));
+      const month = bin.date.slice(0, 7);
+      // Name each account and record only for the month being closed.
+      if (recorded.has(month) || (uncertain.has(month) && month !== captureMonth)) continue;
+      if (!fresh) uncertain.add(month, "source_not_current", { accounts: stale });
+      if (bin.future || bin.provisional) uncertain.add(month, "month_open");
+      if (bin.coverage === "complete") continue;
+      const unproven = selected.filter(
+        (account) =>
+          spendingDateCoverage({
+            userId,
+            accounts: [account],
+            date: bin.date,
+            timezone,
+            asOf: asOf.toISOString(),
+            intervals: ledger.coverageIntervals,
+          }) !== "complete",
+      );
+      if (unproven.length) uncertain.add(month, "posted_history_unproven", { accounts: unproven });
+    }
+    for (const month of live) {
+      if (uncertain.has(month) && month !== captureMonth) continue;
+      const unresolved = spendingQualificationsForScope(
+        ledger,
+        { ...scope, from: `${month}-01`, through: finalDayOfMonth(month) },
+        spending.qualifications,
+      );
+      if (unresolved.length)
+        uncertain.add(month, "unresolved_transactions", {
+          sourceIds: unresolved.flatMap((row) => row.sourceIds),
+        });
     }
     // A recorded match (including a subsequently reversed one) outranks an inferred
     // charge. Never resurrect a rejected payment by matching its merchant again.
@@ -278,6 +389,10 @@ export async function projectBudgetHistory(
         (totals.get(contribution.categoryId) ?? 0) + contribution.netCents,
       );
       spendingByMonth.set(month, totals);
+      if (month === captureMonth && !contribution.categoryId) {
+        uncategorized.count += 1;
+        uncategorized.netCents += contribution.netCents;
+      }
       const lines = linesByMonth.get(month);
       const charge = transactions.get(contribution.transactionId);
       if (!lines?.length || !charge || contribution.netCents <= 0) continue;
@@ -309,7 +424,7 @@ export async function projectBudgetHistory(
       const [line] = candidates;
       if (!line) continue;
       if (candidates.length > 1 || linked.length > 1) {
-        uncertain.add(month);
+        uncertain.add(month, "bill_match_ambiguous", { sourceIds: [contribution.transactionId] });
         continue;
       }
       const map = billPaymentsByMonth.get(month) ?? new Map<string, FinanceRolloverBillPayment[]>();
@@ -321,15 +436,18 @@ export async function projectBudgetHistory(
       billPaymentsByMonth.set(month, map);
     }
     const plan = captureMonth ? byMonth.get(captureMonth) : null;
+    const unowned = selected.filter(
+      (row) => row.ownershipType === "unknown" || row.ownershipShareBps === null,
+    );
+    if (captureMonth && unowned.length)
+      uncertain.add(captureMonth, "ownership_unknown", { accounts: unowned });
     if (
       captureMonth &&
       plan?.approvedAt &&
       plan.approvedByActorType &&
       plan.approvedByActorId &&
       plan.approvedAt <= asOf &&
-      !uncertain.has(captureMonth) &&
-      owner?.timezone &&
-      selected.every((row) => row.ownershipType !== "unknown" && row.ownershipShareBps !== null)
+      !uncertain.has(captureMonth)
     ) {
       const lines = linesFor(plan.id);
       const coverage = ledger.coverageIntervals.filter(
@@ -385,6 +503,7 @@ export async function projectBudgetHistory(
           .map(({ key }) => [key, billPaymentsByMonth.get(captureMonth)?.get(key) ?? []]),
       });
       if (snapshot.success) basis = snapshot.data;
+      else uncertain.add(captureMonth, "plan_incomplete");
     }
   }
   const months: FinanceRolloverChainMonth[] = chainMonths.map((month) => {
@@ -438,6 +557,8 @@ export async function projectBudgetHistory(
     if (uncertain.has(month.month)) provisionalMonths.push(month.month);
     month.verification = provisionalMonths.length ? "provisional" : "confirmed";
   }
+  if (captureMonth && !basis && !uncertain.has(captureMonth))
+    uncertain.add(captureMonth, "approved_budget_missing");
   if (uncertain.has(currentMonth)) provisionalMonths.push(currentMonth);
   const projected = {
     budget: current ? { id: current.id, version: current.version } : null,
@@ -466,7 +587,18 @@ export async function projectBudgetHistory(
         }
       : { carriedIntoCurrent: projected }),
   });
-  return { read, basis };
+  return {
+    read,
+    basis,
+    capture: captureMonth
+      ? {
+          approved: byMonth.has(captureMonth),
+          blockers: uncertain.list(captureMonth),
+          priorBudgeted: byMonth.has(earliest),
+          uncategorized,
+        }
+      : null,
+  };
 }
 
 /** Carried-in cents for this month's spending lines, by category. */

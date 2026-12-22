@@ -1,8 +1,7 @@
-import { type PropsWithChildren, useCallback, useEffect, useRef, useState } from "react";
+import { type PropsWithChildren, useCallback, useEffect, useRef } from "react";
 import {
   Keyboard,
   type KeyboardEvent,
-  LayoutAnimation,
   Platform,
   type StyleProp,
   StyleSheet,
@@ -10,6 +9,25 @@ import {
   type ViewInstance,
   type ViewStyle,
 } from "react-native";
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+
+// iOS moves the keyboard on a private spring. React Native's "keyboard" layout animation is linear
+// on the new architecture, so these use the curves Reanimated fitted to the real keyboard in
+// REAKeyboardEventObserver.mm, with the durations they were fitted over.
+const opening = {
+  duration: 480,
+  easing: (x: number) => {
+    "worklet";
+    return 1 - (1 - x) ** 4.62 - 2.44 * x * (1 - x) ** 9.82 - 0.22 * x ** 2 * (1 - x) ** 2.09;
+  },
+};
+const closing = {
+  duration: 496,
+  easing: (x: number) => {
+    "worklet";
+    return 1 - (1 - x) ** 5.65 - 2.74 * x * (1 - x) ** 8.38 - 0.93 * x ** 2 * (1 - x) ** 3.29;
+  },
+};
 
 /**
  * Lifts a page's fixed footer above the iPhone keyboard. React Native's KeyboardAvoidingView
@@ -23,19 +41,26 @@ export function KeyboardAvoidingPage({
 }: PropsWithChildren<{ style?: StyleProp<ViewStyle> }>) {
   const page = useRef<ViewInstance>(null);
   const keyboardTop = useRef<number | null>(null);
-  const [covered, setCovered] = useState(0);
+  const target = useRef(0);
+  const covered = useSharedValue(0);
+  const { padding, paddingBottom = padding } = StyleSheet.flatten(style) ?? {};
+  const resting = typeof paddingBottom === "number" ? paddingBottom : 0;
+  const lifted = useAnimatedStyle(() => ({ paddingBottom: Math.max(resting, covered.value) }));
   const ios = Platform.OS === "ios";
-  const settle = useCallback((event?: KeyboardEvent) => {
-    page.current?.measureInWindow((_x, y, _width, height) => {
-      const top = keyboardTop.current;
-      if (event?.duration)
-        LayoutAnimation.configureNext({
-          duration: event.duration,
-          update: { type: LayoutAnimation.Types.keyboard },
-        });
-      setCovered(top === null ? 0 : Math.max(0, y + height - top));
-    });
-  }, []);
+  const settle = useCallback(
+    (event?: KeyboardEvent) => {
+      page.current?.measureInWindow((_x, y, _width, height) => {
+        const top = keyboardTop.current;
+        const next = top === null ? 0 : Math.max(0, y + height - top);
+        // The keyboard reports the same position again once shown; leave a running move alone.
+        if (next === target.current) return;
+        const curve = next > target.current ? opening : closing;
+        target.current = next;
+        covered.value = event?.duration ? withTiming(next, curve) : next;
+      });
+    },
+    [covered],
+  );
   useEffect(() => {
     if (!ios) return;
     const show = (event: KeyboardEvent) => {
@@ -62,9 +87,7 @@ export function KeyboardAvoidingPage({
       style={{ flex: 1, minWidth: 0, minHeight: 0 }}
       {...(ios ? { onLayout: () => settle() } : {})}
     >
-      <View style={covered ? StyleSheet.compose(style, { paddingBottom: covered }) : style}>
-        {children}
-      </View>
+      <Animated.View style={[style, lifted]}>{children}</Animated.View>
     </View>
   );
 }

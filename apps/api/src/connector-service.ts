@@ -1567,7 +1567,6 @@ export function createConnectorService({
                 nextSyncAt: nextSyncAt.toISOString(),
               },
             };
-            capabilityStates.mail = pendingMailState;
           }
           const projected = await projectMail(
             account,
@@ -1576,8 +1575,11 @@ export function createConnectorService({
             requestId,
             googleCredentials,
             syncClaim,
-            mail.continuation ? capabilityStates : undefined,
+            pendingMailState ? { ...capabilityStates, mail: pendingMailState } : undefined,
           );
+          // Adopt the new state only once it is committed. An interrupted projection keeps the old
+          // success time, since its batch was rolled back.
+          if (pendingMailState) capabilityStates.mail = pendingMailState;
           changed += projected.changed;
           mailCredentialsPersisted = mailCredentialsPersisted || projected.credentials !== null;
           googleCredentials = projected.credentials ?? googleCredentials;

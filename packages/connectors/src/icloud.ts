@@ -1029,7 +1029,9 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
               historical || !progress ? (start > 1 ? start - 1 : null) : progress.backfillEnd;
             const head = refresh ? fingerprint : (progress?.fingerprint ?? null);
             const newMailWaiting = Boolean(refreshHead || nextEnd || (!refresh && headChanged));
-            caughtUp &&= !newMailWaiting;
+            // Without UIDNEXT, an arrival that replaces an expunged message leaves the total alone,
+            // so a pass spent on older mail cannot rule it out.
+            caughtUp &&= !newMailWaiting && !(historical && !uidNext);
             pending ||= Boolean(newMailWaiting || backfillEnd || head !== fingerprint);
             nextMailboxes.set(mailbox.path, {
               epoch: mailboxRevision,

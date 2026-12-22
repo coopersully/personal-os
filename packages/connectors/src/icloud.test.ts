@@ -2016,6 +2016,31 @@ describe("iCloud incremental Mail sync", () => {
     expect(reset.continuation).toBeDefined();
   });
 
+  it("does not vouch for new IMAP mail during history when the server reports no UIDNEXT", async () => {
+    const imap = {
+      connect: vi.fn(async () => undefined),
+      mailbox: { exists: 60, path: "INBOX", uidValidity: 100n },
+      getMailboxLock: vi.fn(async () => ({ release: vi.fn() })),
+      list: vi.fn(async () => [
+        { flags: new Set<string>(), name: "Inbox", path: "INBOX", status: { uidValidity: 100n } },
+      ]),
+      logout: vi.fn(async () => undefined),
+      fetch: vi.fn(async function* (range: string) {
+        const [start, end] = range.split(":");
+        for (let uid = Number(start); uid <= Number(end); uid++)
+          yield { source: Buffer.from("Subject: Invoice\r\n\r\nBody"), uid };
+      }),
+    };
+    const sync = (token: string | null) =>
+      connector(davClient(), imap).value.syncMail(credentials, token);
+    const first = await sync(null);
+    expect(first.continuation?.caughtUp).toBe(true);
+    const older = await sync(first.nextSyncToken);
+    expect(older.threads[0]?.historical).toBe(true);
+    expect(older.continuation).toBeDefined();
+    expect(older.continuation?.caughtUp).toBeUndefined();
+  });
+
   it("preserves the v1 IMAP delivery boundary while backfilling the original window", async () => {
     const base = changingImap();
     base.state.uidNext = 28;

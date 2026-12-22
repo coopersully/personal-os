@@ -683,8 +683,8 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
     recheckHistory = false,
     caughtUp = false,
   ): Promise<MailSyncResult> {
-    // An older page holds one batch, so every pass can check for new mail before reading history.
-    const pageSize = resume ? MAX_GMAIL_BATCH_THREADS : MAX_GMAIL_SYNC_THREADS;
+    // A page holds one batch, so new mail is checked before each page of older conversations.
+    // One size throughout: Google does not promise that a page token accepts another size.
     const threadIds: string[] = [];
     let pageToken = resume;
     const seenPageTokens = new Set<string>(resume ? [resume] : []);
@@ -693,7 +693,7 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
     do {
       throwIfProviderOperationCancelled(operation);
       const url = new URL("https://gmail.googleapis.com/gmail/v1/users/me/threads");
-      url.searchParams.set("maxResults", String(pageSize - threadIds.length));
+      url.searchParams.set("maxResults", String(MAX_GMAIL_BATCH_THREADS - threadIds.length));
       url.searchParams.set("includeSpamTrash", "true");
       if (pageToken) url.searchParams.set("pageToken", pageToken);
       const result = await authenticatedRequest(currentCredentials, url.toString(), {}, operation);
@@ -738,7 +738,11 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
       if (nextPageToken) seenPageTokens.add(nextPageToken);
       if (pageKey) recentPages = [...recentPages, pageKey].slice(-10);
       pageToken = nextPageToken;
-    } while (pageToken && threadIds.length < pageSize && pageCount < MAX_GMAIL_FULL_SYNC_PAGES);
+    } while (
+      pageToken &&
+      threadIds.length < MAX_GMAIL_BATCH_THREADS &&
+      pageCount < MAX_GMAIL_FULL_SYNC_PAGES
+    );
     return fetchMailBatch(
       currentCredentials,
       mailboxes,

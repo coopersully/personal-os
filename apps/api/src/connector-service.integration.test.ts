@@ -1975,6 +1975,63 @@ describe.sequential("connector service", () => {
     ).toHaveLength(1);
   });
 
+  it("keeps the old Mail success time when shutdown rolls back a caught-up batch", async () => {
+    const provider = mockGoogle();
+    if (!provider.syncMail) throw new Error("Missing Mail connector");
+    const controller = new AbortController();
+    const local = createConnectorService({
+      db: database.db,
+      encryptionKey,
+      google: provider,
+      icloud,
+      now: () => timestamp,
+      shutdown: { signal: controller.signal, deadlineMs: () => undefined },
+    });
+    const [account] = await database.db
+      .insert(calendarAccounts)
+      .values({
+        userId,
+        provider: "google",
+        providerAccountId: "gmail-caught-up-shutdown",
+        label: "Caught up Mail",
+        calendarEnabled: false,
+        mailEnabled: true,
+        encryptedCredentials: encryptJson(credentials, encryptionKey),
+        mailSyncToken: "caught-up-previous",
+      })
+      .returning();
+    if (!account) throw new Error("Missing caught-up fixture");
+    vi.mocked(provider.syncMail).mockResolvedValueOnce({
+      credentials,
+      value: {
+        deletedThreadIds: [],
+        mailboxes: [],
+        // Read only while the batch is being written.
+        get nextSyncToken(): string {
+          controller.abort(new Error("Synthetic shutdown"));
+          throw new Error("Synthetic projection failure");
+        },
+        reset: false,
+        threads: [],
+        continuation: {
+          notBefore: new Date(timestamp.getTime() + 65_000).toISOString(),
+          caughtUp: true,
+        },
+      },
+    });
+    await expect(local.syncAccount(userId, account.id)).rejects.toBeDefined();
+    const [stored] = await database.db
+      .select()
+      .from(calendarAccounts)
+      .where(eq(calendarAccounts.id, account.id));
+    expect(controller.signal.aborted).toBe(true);
+    expect(stored?.mailSyncToken).toBe("caught-up-previous");
+    expect(stored?.syncCapabilities?.mail).toMatchObject({
+      lastSyncedAt: null,
+      health: { state: "syncing" },
+    });
+  });
+
   it("reserves every Google Mail attempt before reads and blocks immediate manual or push retries after late failure", async () => {
     const provider = mockGoogle();
     if (!provider.syncMail) throw new Error("Missing Mail connector");

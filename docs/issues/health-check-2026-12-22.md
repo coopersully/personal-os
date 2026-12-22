@@ -50,6 +50,8 @@ Three problems from the daily read-only check of production. Requested by Cooper
 
 ## Remaining
 
+- [ ] The rollback source pins in `connector-reliability.md` already failed on main and now also differ
+  for `google.ts` and `icloud.ts`. They need the rollback review that document asks for.
 - [x] After deployment: Finance is not blocked by the two accounts. Calendar synced at 20:50 UTC with
   no needless change recorded.
 - [ ] After deployment: Today no longer says Mail stopped, while the history import continues.

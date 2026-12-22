@@ -73,6 +73,30 @@ export type ObservationExport = {
   })[];
 };
 
+export type TrackerSession = {
+  id: string;
+  trackerId: string;
+  status: "running" | "paused" | "stopped";
+  outcome: "confirmed" | "discarded" | null;
+  revision: number;
+  startedAt: string;
+  pausedAt: string | null;
+  stoppedAt: string | null;
+  timeZone: string;
+  /** Active time excluding pauses, as of the response; fixed once stopped. */
+  activeMs: number;
+  confirmationRevision: number;
+  observationId: string | null;
+};
+
+export type ConfirmTrackerSessionInput = {
+  /** 1 for the first confirmation; each correction uses the next number. Retries reuse it. */
+  confirmationRevision: number;
+  correctedMinutes?: number;
+  expectedObservationRevision?: number;
+  linkedObservationId?: string;
+};
+
 export function createObservationsApiClient(
   request: <T>(path: string, init?: RequestInit) => Promise<T>,
 ) {
@@ -112,5 +136,25 @@ export function createObservationsApiClient(
     restoreObservation: (input: ObservationRevisionInput) =>
       post<{ observation: Observation }>("/v1/observations/restore", input),
     exportObservations: () => request<ObservationExport>("/v1/observations/export"),
+    listTrackerSessions: () => request<{ sessions: TrackerSession[] }>("/v1/tracker-sessions"),
+    /** id is client-chosen so a retried start returns the same session. */
+    startTrackerSession: (input: { id: string; trackerId: string; timeZone: string }) =>
+      post<{ session: TrackerSession }>("/v1/tracker-sessions", input),
+    moveTrackerSession: (
+      id: string,
+      action: "pause" | "resume" | "stop",
+      expectedRevision: number,
+    ) =>
+      post<{ session: TrackerSession }>(
+        `/v1/tracker-sessions/${encodeURIComponent(id)}/${action}`,
+        { expectedRevision },
+      ),
+    discardTrackerSession: (id: string) =>
+      post<{ session: TrackerSession }>(`/v1/tracker-sessions/${encodeURIComponent(id)}/discard`),
+    confirmTrackerSession: (id: string, input: ConfirmTrackerSessionInput) =>
+      post<{ session: TrackerSession; observation: Observation }>(
+        `/v1/tracker-sessions/${encodeURIComponent(id)}/confirm`,
+        input,
+      ),
   };
 }

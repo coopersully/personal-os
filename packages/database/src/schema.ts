@@ -1184,6 +1184,61 @@ export const observationRecords = pgTable(
   ],
 );
 
+/**
+ * A timed session for a duration tracker (C4 lifecycle for D5). The server clock records every
+ * transition, so a session survives sleep, restart and a second device. Stopping never logs:
+ * only a confirmation writes one observation through the store.
+ */
+export const trackerSessions = pgTable(
+  "tracker_sessions",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Client-chosen so a retried start is idempotent. */
+    id: uuid("id").notNull(),
+    trackerId: uuid("tracker_id").notNull(),
+    status: text("status").$type<"running" | "paused" | "stopped">().notNull(),
+    outcome: text("outcome").$type<"confirmed" | "discarded">(),
+    revision: integer("revision").notNull().default(1),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    pausedAt: timestamp("paused_at", { withTimezone: true }),
+    pausedMs: bigint("paused_ms", { mode: "number" }).notNull().default(0),
+    stoppedAt: timestamp("stopped_at", { withTimezone: true }),
+    timeZone: text("time_zone").notNull(),
+    confirmationRevision: integer("confirmation_revision").notNull().default(0),
+    observationId: text("observation_id"),
+    ...timestamps,
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.id] }),
+    foreignKey({
+      name: "tracker_sessions_owner_tracker_fk",
+      columns: [table.userId, table.trackerId],
+      foreignColumns: [trackerDefinitions.userId, trackerDefinitions.id],
+    }).onDelete("cascade"),
+    // At most one running or paused session per tracker, so two devices can't double count.
+    uniqueIndex("tracker_sessions_one_open_idx")
+      .on(table.userId, table.trackerId)
+      .where(sql`${table.status} in ('running','paused')`),
+    index("tracker_sessions_user_status_idx").on(table.userId, table.status),
+    check("tracker_sessions_status_check", sql`${table.status} in ('running','paused','stopped')`),
+    check(
+      "tracker_sessions_outcome_check",
+      sql`${table.outcome} is null or (${table.outcome} in ('confirmed','discarded') and ${table.status} = 'stopped')`,
+    ),
+    check(
+      "tracker_sessions_pause_check",
+      sql`(${table.status} = 'paused') = (${table.pausedAt} is not null) and ${table.pausedMs} >= 0`,
+    ),
+    check(
+      "tracker_sessions_stop_check",
+      sql`(${table.status} = 'stopped') = (${table.stoppedAt} is not null)`,
+    ),
+    check("tracker_sessions_revision_check", sql`${table.revision} >= 1`),
+  ],
+);
+
 export const oauthStates = pgTable(
   "oauth_states",
   {

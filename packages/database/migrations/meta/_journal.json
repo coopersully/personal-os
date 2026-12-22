@@ -407,6 +407,13 @@
       "when": 1797903766231,
       "tag": "0250_week_plans",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1797905849163,
+      "tag": "0266_tracker_sessions",
+      "breakpoints": true
     }
   ]
 }

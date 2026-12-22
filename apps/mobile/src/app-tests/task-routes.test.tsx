@@ -55,7 +55,7 @@ it("validates browser link parameters and preserves valid scoped task filters", 
   expect(screen.queryByText("My tasks")).not.toBeInTheDocument();
   h.params = {};
   rerender(<TaskBrowser />);
-  expect(h.list.title).toBe("tasks");
+  expect(h.list.title).toBe("Tasks");
 });
 it.each(["projects", "archive", "lists", "invalid"])(
   "resolves container mode %s safely",

@@ -2,7 +2,7 @@ import { ApiClientError } from "@personal-os/api-client";
 import type { MailStewardshipQuestion } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { InlineOptions } from "../../components/forms/inline-options";
@@ -131,7 +131,7 @@ export function ThreadStewardship({ threadId }: { threadId: string }) {
             )}
           </View>
         ))}
-        <View style={{ height: 0.5, backgroundColor: t.line }} />
+        {Platform.OS !== "web" && <View style={{ height: 0.5, backgroundColor: t.line }} />}
       </View>
     </SettingsAccentProvider>
   );

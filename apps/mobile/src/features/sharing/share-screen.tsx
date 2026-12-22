@@ -106,7 +106,7 @@ function ProjectShare({ projectId }: { projectId: string }) {
     );
   return (
     <FormBody>
-      <Stack.Screen options={{ title: `share ${name}` }} />
+      <Stack.Screen options={{ title: `Share ${name}` }} />
       <Section title={members.length ? `People · ${members.length}` : "People"}>
         <Group>
           {members.length === 0 ? (

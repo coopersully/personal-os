@@ -4,7 +4,9 @@
 
 - Labels, titles and status words use sentence case; only `nohmi` stays lowercase. Cards, rows and
   panes lose their outlines and divider lines in the browser and Mac app.
-- Search opens on request from the app bar or Find. There is no standing search bar.
+- Search opens on request from the app bar or Find. There is no standing search bar. In Tasks it
+  now filters the browser list, which it did not before.
+- Mail shows one pane when the sidebar and agent chat leave under 720px for the list and reader.
 - Tasks, Mail and Finances have their sidebar cards, counts, projects and lists again, Mail and
   Finances show their own conversation beside the page, and Calendar opens on the week when wide.
 - Habits, trackers, tracker sessions and observations failed with a server error for everyone,

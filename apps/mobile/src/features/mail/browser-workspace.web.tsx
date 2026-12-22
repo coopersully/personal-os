@@ -3,7 +3,7 @@ import type { MailDestination } from "@personal-os/client-features/navigation";
 import { mailThreadSummarySchema } from "@personal-os/domain";
 import { useRendererLocation, useRendererNavigate } from "@personal-os/web/renderer";
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Text, useWindowDimensions, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { GlassButton } from "../../components/glass-button";
@@ -47,6 +47,8 @@ const views = [
 
 /** Narrower windows show the list or the reader, as the web reader does at 900px and below. */
 const splitMinimumWidth = 900;
+/** The list beside a readable message. The rail, sidebar and agent chat leave Mail less than the window. */
+const splitMinimumRoom = 720;
 
 /**
  * Mail in the browser (NOH-151). Accounts, mailbox, list scope, the open conversation and the
@@ -77,6 +79,7 @@ function Workspace({ destination }: { destination: MailDestination }) {
   const accounts = useMailAccounts();
   const conversationLayout = useMailConversationLayout();
   const { width } = useWindowDimensions();
+  const [room, setRoom] = useState<number>();
   const accent = useSettingsAccent("mail");
   const { mailbox: folderId, thread: threadId, scope } = destination;
   const pinned = privateSearch.accounts(destination.q ?? "");
@@ -152,7 +155,9 @@ function Workspace({ destination }: { destination: MailDestination }) {
   // conversation layout, which defaults to the reader beside the list, as the web reader does.
   const split =
     destination.layout === "desktop" ||
-    (width > splitMinimumWidth && conversationLayout === "split");
+    (width > splitMinimumWidth &&
+      (room === undefined || room >= splitMinimumRoom) &&
+      conversationLayout === "split");
   // The iPhone inbox's one filter line: which conversations, across which inboxes. A choice
   // writes the address, so it survives reload and back like every other Mail control.
   const inboxTitle = missing
@@ -342,7 +347,10 @@ function Workspace({ destination }: { destination: MailDestination }) {
     );
   return (
     <InboxControls.Provider value={{ accountIds: undefined, title: inboxTitle, heading: filters }}>
-      <View style={{ flex: 1, minHeight: 0, backgroundColor: t.canvas }}>
+      <View
+        onLayout={({ nativeEvent }) => setRoom(nativeEvent.layout.width)}
+        style={{ flex: 1, minHeight: 0, backgroundColor: t.canvas }}
+      >
         {threadId && selected.isPending && (
           <ActivityIndicator accessibilityLabel="Opening conversation" />
         )}

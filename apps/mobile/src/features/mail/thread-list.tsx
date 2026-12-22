@@ -2,7 +2,7 @@ import { type MailDraft, type MailThreadSummary, mailRuleSummaryLine } from "@pe
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, FlatList, Platform, Pressable, Text, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { BackLink } from "../../components/back-link";
 import { Action } from "../../components/forms/form-rows";
@@ -306,6 +306,9 @@ export function MailThreadList({
     emptyFilter || !opened ? null : (rows.find((thread) => thread.id === opened.id) ?? opened);
   const title = scope.kind === "inbox" && controls ? controls.title : scopeTitle(scope);
   const split = !!browser?.split;
+  // A new message takes the reader's place, beside the list or over it.
+  const composing = !!browser && writing;
+  const covered = !!browser && !split && (!!open || composing);
   // The selection is what is still listed: a conversation that left the list left it too.
   const picked = rows.filter((thread) => selected.includes(thread.id));
   const [selectMode, setSelectMode] = useState(false);
@@ -571,8 +574,16 @@ export function MailThreadList({
           }}
         />
       )}
-      <View style={split ? { width: "42%", minWidth: 320, maxWidth: 460 } : { flex: 1 }}>
-        {showLists && !(browser && open && !split) && (
+      <View
+        style={
+          split
+            ? { width: "42%", minWidth: 320, maxWidth: 460 }
+            : covered
+              ? { display: "none" }
+              : { flex: 1 }
+        }
+      >
+        {showLists && !covered && (
           <View
             pointerEvents={statusOpen ? "none" : "auto"}
             accessibilityElementsHidden={statusOpen}
@@ -620,7 +631,7 @@ export function MailThreadList({
           </View>
         )}
         <FlatList
-          style={browser && open && !split ? { display: "none" } : undefined}
+          style={covered ? { display: "none" } : undefined}
           data={rows}
           {...(query ? { maintainVisibleContentPosition: { minIndexForVisible: 1 } } : {})}
           keyExtractor={(thread) => thread.id}
@@ -825,6 +836,20 @@ export function MailThreadList({
               </SwipeConversation>
             );
           }}
+          // The phone keeps the platform's seams; the browser and Mac separate rows by spacing.
+          ItemSeparatorComponent={
+            Platform.OS === "web"
+              ? undefined
+              : () => (
+                  <View
+                    style={{
+                      marginLeft: spacing.md + 38 + spacing.md,
+                      height: 0.5,
+                      backgroundColor: t.line,
+                    }}
+                  />
+                )
+          }
           ListEmptyComponent={
             <View
               style={
@@ -935,7 +960,7 @@ export function MailThreadList({
           }}
         />
       )}
-      {split && !open && (
+      {split && !open && !composing && (
         <View
           accessibilityLabel="Message reader"
           style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: spacing.page }}
@@ -948,7 +973,7 @@ export function MailThreadList({
           </Text>
         </View>
       )}
-      {open && (
+      {open && !composing && (
         <MailReader
           key={open.id}
           thread={open}

@@ -14,6 +14,9 @@ search bar. Contract: [shell, navigation and motion](../design/mobile-frontend.m
 - [x] Wide Today, one-line Mail rows, and Calendar's week grid as the wide default.
 - [x] Account menu at the foot of the rail; one page title in the app bar.
 - [x] Habits, trackers and observations require a session instead of failing with a server error.
+- [x] Mail shows one pane when the sidebar and agent chat leave too little room for two.
+- [x] The docked Finance conversation keeps its own attachment and stays beside Finance records.
+- [x] Browser Tasks search in the title row filters the list; it wrote to an unused state before.
 - [ ] Cooper reviews the reinstalled local Mac app.
 
 ## Not in this change

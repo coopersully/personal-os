@@ -183,6 +183,7 @@ export function FinanceLedger({
           <TextInput
             accessibilityLabel="Search transactions"
             autoFocus={searching}
+            onFocus={() => setSearching(true)}
             onBlur={() => setSearching(false)}
             placeholder="Groceries, coffee, rent"
             value={draft}

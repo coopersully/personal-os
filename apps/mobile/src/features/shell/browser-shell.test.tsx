@@ -767,6 +767,10 @@ it("shows the workspace's own conversation in Mail and Finances, and nohmi elsew
     ["/tasks", "nohmi", "Message agent"],
     ["/mail", "Mail", "Message mail"],
     ["/finances", "Finances", "Message Finances"],
+    // Records the conversation links to keep it beside them.
+    ["/finance-transaction", "Finances", "Message Finances"],
+    ["/finance-account", "Finances", "Message Finances"],
+    ["/finance-chat-reference", "Finances", "Message Finances"],
     // The assistant page holds the Finances conversation itself.
     ["/finances/assistant", "nohmi", "Message agent"],
   ] as const) {

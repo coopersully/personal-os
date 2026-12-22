@@ -1,5 +1,5 @@
 import { type Href, router, usePathname } from "expo-router";
-import { type PropsWithChildren, useEffect, useRef, useState } from "react";
+import { type ComponentRef, type PropsWithChildren, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Icon, type IconName } from "../../components/icons";
@@ -85,29 +85,23 @@ function RailAccount() {
   const t = useTheme();
   const path = usePathname();
   const [open, setOpen] = useState(false);
+  const button = useRef<ComponentRef<typeof View>>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a route change closes the menu.
   useEffect(() => setOpen(false), [path]);
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      button.current?.focus();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
   return (
     <View style={styles.railAccount}>
-      {open ? (
-        <>
-          <Pressable
-            accessibilityLabel="Dismiss account menu"
-            onPress={() => setOpen(false)}
-            style={styles.railDismiss}
-          />
-          <AccountMenuPanel onClose={() => setOpen(false)} style={styles.railMenu} />
-        </>
-      ) : null}
       <Pressable
+        ref={button}
         accessibilityRole="button"
         accessibilityLabel="Account menu"
         accessibilityState={{ expanded: open }}
@@ -122,6 +116,19 @@ function RailAccount() {
           <Icon name="profile" color={t.secondary} size={17} />
         </View>
       </Pressable>
+      {/* After its button, so Tab moves from the button into the menu. */}
+      {open ? (
+        <>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss account menu"
+            tabIndex={-1}
+            onPress={() => setOpen(false)}
+            style={styles.railDismiss}
+          />
+          <AccountMenuPanel onClose={() => setOpen(false)} style={styles.railMenu} />
+        </>
+      ) : null}
     </View>
   );
 }

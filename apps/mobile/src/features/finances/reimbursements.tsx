@@ -421,7 +421,7 @@ function CorrectionForm({
     });
   };
 
-  const title = match ? "remove receipt match" : "correct expectation";
+  const title = match ? "Remove receipt match" : "Correct expectation";
   return (
     <View style={{ flex: 1 }}>
       <Stack.Screen

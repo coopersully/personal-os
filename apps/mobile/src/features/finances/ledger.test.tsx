@@ -268,6 +268,18 @@ it("writes the search after a pause, replacing the entry", async () => {
   });
 });
 
+it("keeps the search field while a returning person empties it", async () => {
+  h.search = "?search=rent";
+  const field = () => screen.queryByRole("textbox", { name: "Search transactions" });
+  mount();
+  await screen.findByText("Corner market");
+  fireEvent.focus(field() as HTMLElement);
+  h.search = "";
+  fireEvent.change(field() as HTMLElement, { target: { value: "" } });
+  expect(field()).not.toBeNull();
+  fireEvent.blur(field() as HTMLElement);
+});
+
 it("applies filter sheet changes to the address and removes the date range chip", async () => {
   h.search = "?from=2026-11-01&to=2026-11-30";
   mount();

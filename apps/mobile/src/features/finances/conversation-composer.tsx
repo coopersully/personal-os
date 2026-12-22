@@ -12,9 +12,34 @@ import { useFinance, useFinanceRead } from "./data";
 import { financeLabel, recordAmount } from "./presentation";
 import { ReadState } from "./ui";
 
-/** Keep the delivery key on uncertain retries; only a server receipt clears the draft. */
+type Attachment = {
+  transactionId: string | undefined;
+  onAttach: (transactionId: string | undefined) => void;
+};
+
+/** The conversation page's composer: its attached transaction lives in the address. */
 export function ConversationComposer() {
   const { transactionId } = useLocalSearchParams<{ transactionId?: string }>();
+  return (
+    <OwnedDraft
+      transactionId={transactionId}
+      onAttach={(next) => router.setParams({ transactionId: next })}
+      active
+    />
+  );
+}
+
+/**
+ * The composer beside another page. That page's address may name a transaction it is showing,
+ * so this composer keeps its own attachment and never reads or changes the address.
+ */
+export function DockedConversationComposer({ active }: { active: boolean }) {
+  const [transactionId, setTransactionId] = useState<string>();
+  return <OwnedDraft transactionId={transactionId} onAttach={setTransactionId} active={active} />;
+}
+
+/** Keep the delivery key on uncertain retries; only a server receipt clears the draft. */
+function OwnedDraft({ transactionId, ...props }: Attachment & { active: boolean }) {
   const { owner } = useFinance();
   const { session } = useAuth();
   // Navigation is never consent to retarget an unsent or uncertain message.
@@ -23,11 +48,16 @@ export function ConversationComposer() {
     <MessageDraft
       key={JSON.stringify([owner, session.epoch(), transactionId])}
       transactionId={transactionId}
+      {...props}
     />
   );
 }
 
-function MessageDraft({ transactionId }: { transactionId: string | undefined }) {
+function MessageDraft({
+  transactionId,
+  onAttach,
+  active: shown,
+}: Attachment & { active: boolean }) {
   const { api, owner } = useFinance();
   const client = useQueryClient();
   const attachment = useFinanceRead(
@@ -36,14 +66,16 @@ function MessageDraft({ transactionId }: { transactionId: string | undefined }) 
       if (!transactionId) throw new Error("No transaction selected");
       return api.getFinanceTransaction(transactionId);
     },
-    !!transactionId,
+    shown && !!transactionId,
   );
   const attached = attachment.data?.data;
   const attachmentBlocked =
     !!transactionId && (!attached || attachment.isError || attached.id !== transactionId);
 
-  const readiness = useFinanceRead(["conversation-readiness"], (api) =>
-    api.getFinanceConversationReadiness(),
+  const readiness = useFinanceRead(
+    ["conversation-readiness"],
+    (api) => api.getFinanceConversationReadiness(),
+    shown,
   );
   const t = useTheme();
   const { session } = useAuth();
@@ -84,7 +116,7 @@ function MessageDraft({ transactionId }: { transactionId: string | undefined }) 
       client.setQueryData<Draft>(generalKey, { text, keys: general?.keys ?? {} });
       if (!retryKey) setText("");
     }
-    router.setParams({ transactionId: undefined });
+    onAttach(undefined);
   };
   const previous = client
     .getQueriesData<Draft>({ queryKey: scope })
@@ -169,7 +201,7 @@ function MessageDraft({ transactionId }: { transactionId: string | undefined }) 
         return;
       }
       setValue("");
-      if (current.transactionId) router.setParams({ transactionId: undefined });
+      if (current.transactionId) onAttach(undefined);
       actionToast("Message sent").success({ id });
     } catch {
       if (active.current === owner)
@@ -185,7 +217,7 @@ function MessageDraft({ transactionId }: { transactionId: string | undefined }) 
     }
   };
   return (
-    <ReadState query={readiness}>
+    <ReadState query={readiness} notifyErrors={shown}>
       <View style={{ gap: spacing.sm }}>
         {readiness.data && !readiness.data.canSend && (
           <Pressable
@@ -206,11 +238,7 @@ function MessageDraft({ transactionId }: { transactionId: string | undefined }) 
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Resume previous draft"
-            onPress={() =>
-              router.setParams({
-                transactionId: typeof previousId === "string" ? previousId : undefined,
-              })
-            }
+            onPress={() => onAttach(typeof previousId === "string" ? previousId : undefined)}
             style={{ minHeight: 44, justifyContent: "center" }}
           >
             <Text style={{ color: t.ink, fontSize: 16 }}>Resume previous draft</Text>

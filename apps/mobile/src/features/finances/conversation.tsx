@@ -8,7 +8,7 @@ import { actionToast } from "../../components/action-toast";
 import { agentMessageText } from "../../components/agent-message-text";
 import { WorkspaceChatQueue } from "../../components/workspace-chat-queue";
 import { radius, spacing, useTheme, withAlpha } from "../../theme";
-import { ConversationComposer } from "./conversation-composer";
+import { ConversationComposer, DockedConversationComposer } from "./conversation-composer";
 import { conversationUnreadKey, useConversationUnread } from "./conversation-unread";
 import { useFinance } from "./data";
 import { Copy, FinanceRow, ReadState } from "./ui";
@@ -58,12 +58,21 @@ export function Conversation({ target }: { target?: string } = {}) {
   return <Transcript focused={focused} target={target} />;
 }
 
-/** The latest messages beside a page. A pane the person hid neither polls nor marks them read. */
+/** The latest messages beside a page. A pane the person hid reads nothing and stays quiet. */
 export const DockedConversation = ({ hidden }: { hidden: boolean }) => (
-  <Transcript focused={!hidden} target={undefined} />
+  <Transcript focused={!hidden} target={undefined} docked />
 );
 
-function Transcript({ focused, target }: { focused: boolean; target: string | undefined }) {
+function Transcript({
+  focused,
+  target,
+  docked = false,
+}: {
+  focused: boolean;
+  target: string | undefined;
+  docked?: boolean;
+}) {
+  const paused = docked && !focused;
   const { api, owner } = useFinance();
   const t = useTheme();
   const frame = useRef<ComponentRef<typeof View>>(null);
@@ -79,7 +88,7 @@ function Transcript({ focused, target }: { focused: boolean; target: string | un
   const query = useInfiniteQuery({
     meta: { scopedReadFeedback: true },
     queryKey: ["finances", owner, "conversation"],
-    enabled: !!owner,
+    enabled: !!owner && !paused,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
       api.getFinanceConversationHistory(
@@ -199,6 +208,7 @@ function Transcript({ focused, target }: { focused: boolean; target: string | un
         <View style={{ flex: 1, minHeight: 0 }}>
           <ReadState
             query={{ ...query, feedbackKey: JSON.stringify(["finances", owner, "conversation"]) }}
+            notifyErrors={!paused}
           >
             <ScrollView
               ref={transcript}
@@ -338,7 +348,7 @@ function Transcript({ focused, target }: { focused: boolean; target: string | un
             paddingBottom: spacing.sm,
           }}
         >
-          <ConversationComposer />
+          {docked ? <DockedConversationComposer active={!paused} /> : <ConversationComposer />}
         </View>
       </View>
     </View>

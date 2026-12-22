@@ -40,6 +40,8 @@ const paneChannel = (path: string) =>
   path === "/mail" || path.startsWith("/mail/")
     ? ("mail" as const)
     : path === "/finances" ||
+        // Transaction, account and proposal details open from the conversation; it stays beside them.
+        path.startsWith("/finance-") ||
         (path.startsWith("/finances/") && !path.startsWith("/finances/assistant"))
       ? ("finances" as const)
       : undefined;

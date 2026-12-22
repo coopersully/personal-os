@@ -18,6 +18,10 @@ export function GlassSurface({ style, ...props }: GlassViewProps) {
                 ? "rgba(45,45,52,0.62)"
                 : "rgba(255,255,255,0.64)"
               : theme.surface,
+          ...(Platform.OS !== "web" && {
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: theme.dark ? "#ffffff30" : "#ffffffcc",
+          }),
           ...(Platform.OS === "web" && {
             backdropFilter: "blur(24px) saturate(180%)",
             boxShadow: theme.dark ? "0 8px 24px #00000024" : "0 8px 24px #00000010",

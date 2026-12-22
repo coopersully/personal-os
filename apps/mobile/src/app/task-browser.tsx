@@ -6,7 +6,7 @@ export default function Page() {
   const params = useLocalSearchParams();
   const parsed = taskWorkspaceQuerySchema.safeParse(params);
   if (!parsed.success) return <State empty="This task link is invalid." />;
-  const title = typeof params.title === "string" ? params.title : "tasks";
+  const title = typeof params.title === "string" ? params.title : "Tasks";
   return (
     <>
       <Stack.Screen options={{ title }} />

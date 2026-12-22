@@ -1,4 +1,4 @@
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { spacing, useTheme } from "../../theme";
 
 export function MailLoading({
@@ -39,6 +39,8 @@ export function MailLoading({
               flexDirection: "row",
               alignItems: "center",
               gap: spacing.md,
+              borderBottomWidth: Platform.OS === "web" ? 0 : 0.5,
+              borderColor: t.line,
             }}
           >
             <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: t.surface }} />

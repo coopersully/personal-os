@@ -3,7 +3,7 @@
 import { ApiClientError } from "@personal-os/api-client";
 import { colorRoles } from "@personal-os/design-tokens/native";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { PropsWithChildren, Ref } from "react";
+import { type PropsWithChildren, type Ref, useState } from "react";
 import type {
   GestureResponderEvent,
   PanResponderCallbacks,
@@ -36,7 +36,7 @@ vi.mock("@tanstack/react-query", async () => {
 });
 const h = vi.hoisted(() => ({
   path: "/",
-  params: {} as { accountSearch?: string; mailSearch?: string },
+  params: {} as { accountSearch?: string; mailSearch?: string; q?: string },
   accessibilityTap: undefined as undefined | (() => void),
   platform: { OS: "web" },
   scheme: "light" as "light" | "dark",
@@ -300,8 +300,63 @@ it("keeps search mounted while selecting a workspace and shows account/settings 
   expect(screen.queryByText("agent chat")).not.toBeInTheDocument();
   expect(screen.getByText("Agent chat")).toBeVisible();
 });
+/** The browser shell's title row, whose frame owns whether search is open. */
+function CompactShell() {
+  const [searching, setSearching] = useState(false);
+  return (
+    <MobileDataProvider>
+      <button type="button">outside</button>
+      <WorkspaceHeader
+        compact={{
+          searching,
+          onSearching: setSearching,
+          searchButton: true,
+          switcher: false,
+          account: false,
+        }}
+      />
+    </MobileDataProvider>
+  );
+}
+it("closes browser search from outside, returning focus to its button", async () => {
+  render(<CompactShell />);
+  await act(async () => {});
+  const field = () => screen.queryByRole("textbox", { name: "Search Today" });
+  const button = () => screen.getByRole("button", { name: "Search Today" });
+  expect(field()).toBeNull();
+  fireEvent.click(button());
+  fireEvent.change(field() as HTMLElement, { target: { value: "dentist" } });
+  fireEvent.click(screen.getByLabelText("Dismiss navigation menu or search"));
+  expect(field()).toBeNull();
+  expect(button()).toHaveFocus();
+  // Escape works after focus has moved from the field into the results.
+  fireEvent.click(button());
+  fireEvent.change(field() as HTMLElement, { target: { value: "dentist" } });
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(field()).toBeNull();
+  expect(button()).toHaveFocus();
+  // Leaving it empty closes it.
+  fireEvent.click(button());
+  fireEvent.blur(field() as HTMLElement, { relatedTarget: screen.getByText("outside") });
+  expect(field()).toBeNull();
+});
+it("keeps the browser Tasks search in the address and open while it is emptied", async () => {
+  h.path = "/tasks";
+  h.params = { q: "groceries" };
+  const view = render(<CompactShell />);
+  await act(async () => {});
+  const field = screen.getByRole("textbox", { name: "Search Tasks" });
+  expect(field).toHaveValue("groceries");
+  fireEvent.focus(field);
+  fireEvent.change(field, { target: { value: "" } });
+  expect(h.setParams).toHaveBeenLastCalledWith({ q: undefined });
+  h.params = {};
+  view.rerender(<CompactShell />);
+  expect(screen.getByRole("textbox", { name: "Search Tasks" })).toHaveValue("");
+});
 it("keeps Tasks search in its live list without a results overlay", async () => {
   h.path = "/tasks";
+  h.platform.OS = "ios";
   render(<Shell />);
   await act(async () => {});
   fireEvent.change(screen.getByLabelText("Search Tasks"), { target: { value: "groceries" } });

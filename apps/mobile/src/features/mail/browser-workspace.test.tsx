@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { ApiClientError } from "@personal-os/api-client";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BrowserMailWorkspace } from "./browser-workspace.web";
@@ -41,6 +41,7 @@ const h = vi.hoisted(() => ({
   back: vi.fn(),
   width: 390,
   layout: "split" as "split" | "single",
+  measure: (_width: number) => {},
   selected: {} as Record<string, unknown>,
   list: undefined as undefined | { scope: MailScope; browser: BrowserProps },
   reader: undefined as
@@ -57,11 +58,19 @@ vi.mock("react-native", () => ({
     children,
     style,
     accessibilityLabel,
-  }: PropsWithChildren<{ style?: { flexDirection?: string }; accessibilityLabel?: string }>) => (
-    <section aria-label={accessibilityLabel} data-direction={style?.flexDirection}>
-      {children}
-    </section>
-  ),
+    onLayout,
+  }: PropsWithChildren<{
+    style?: { flexDirection?: string };
+    accessibilityLabel?: string;
+    onLayout?: (event: { nativeEvent: { layout: { width: number } } }) => void;
+  }>) => {
+    if (onLayout) h.measure = (width) => onLayout({ nativeEvent: { layout: { width } } });
+    return (
+      <section aria-label={accessibilityLabel} data-direction={style?.flexDirection}>
+        {children}
+      </section>
+    );
+  },
   Text: ({ children }: PropsWithChildren) => <span>{children}</span>,
   useWindowDimensions: () => ({ width: h.width, height: 800 }),
   ActivityIndicator: ({ accessibilityLabel }: { accessibilityLabel: string }) => (
@@ -426,6 +435,15 @@ describe("the desktop split view", () => {
     expect(screen.getByText("split list")).toBeInTheDocument();
     // The address is not rewritten: reload keeps following the window and the preference.
     expect(h.navigate).not.toHaveBeenCalled();
+  });
+
+  it("shows one pane when the sidebar and agent chat leave too little room for two", () => {
+    h.width = 1100;
+    show(`?mailbox=${receipts}`);
+    act(() => h.measure(464));
+    expect(screen.getByText("phone list")).toBeInTheDocument();
+    act(() => h.measure(804));
+    expect(screen.getByText("split list")).toBeInTheDocument();
   });
 
   it("follows the account's single-pane layout until the address asks for the split", () => {

@@ -103,7 +103,7 @@ export function SearchableChoice({
                     groupEdges(index === 0, index === matches.length - 1),
                   ]}
                 >
-                  {index > 0 && (
+                  {index > 0 && Platform.OS !== "web" && (
                     <View
                       style={{
                         height: StyleSheet.hairlineWidth,

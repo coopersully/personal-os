@@ -154,7 +154,7 @@ export function TasksHub({
       label,
       icon,
       count: totals[index],
-      press: () => go(view, browseScopes[view]),
+      press: () => go(label, browseScopes[view]),
     })),
     {
       label: "Archive",

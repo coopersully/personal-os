@@ -147,11 +147,18 @@ export function WorkspaceHeader({
   const motion = useWorkspaceMotion();
   const path = usePathname();
   const isFinanceAccounts = path === "/finances/accounts";
-  const { accountSearch = "", mailSearch = "" } = useLocalSearchParams<{
+  const {
+    accountSearch = "",
+    mailSearch = "",
+    q = "",
+  } = useLocalSearchParams<{
     accountSearch?: string;
+    q?: string;
     mailSearch?: string;
   }>();
   const current = workspaceAt(path);
+  // The browser task list keeps its search in the address, so links and reloads restore it.
+  const isTaskAddress = Platform.OS === "web" && (path === "/tasks" || path === "/reminders");
   const isSettings = path === "/settings" || path.startsWith("/settings/");
   // Mail lists resolve the same session-bound reference and search on the server.
   const isMail = !isSettings && current.id === "mail";
@@ -197,6 +204,7 @@ export function WorkspaceHeader({
     close();
     holding.current = false;
     setQuery("");
+    setTyped(undefined);
     taskSearch.setSearch("");
     compact?.onSearching(false);
   }, [path]);
@@ -281,15 +289,23 @@ export function WorkspaceHeader({
     },
     onPanResponderTerminate: close,
   });
-  const searchText = isFinanceAccounts
-    ? accountSearch
-    : isMail
-      ? (mailText ?? "")
-      : current.id === "tasks"
-        ? taskSearch.search
-        : query;
+  // The address settles after each keystroke, so the field shows what was typed until it does.
+  const addressSearch = isFinanceAccounts ? accountSearch : isTaskAddress ? q : undefined;
+  const [typed, setTyped] = useState<string>();
+  useEffect(() => {
+    setTyped((value) => (value === addressSearch ? undefined : value));
+  }, [addressSearch]);
+  const searchText =
+    addressSearch !== undefined
+      ? (typed ?? addressSearch)
+      : isMail
+        ? (mailText ?? "")
+        : current.id === "tasks"
+          ? taskSearch.search
+          : query;
   const changeSearch = (value: string) => {
     close();
+    if (addressSearch !== undefined) setTyped(value === addressSearch ? undefined : value);
     if (isFinanceAccounts) router.setParams({ accountSearch: value });
     else if (isMail) {
       const save = () => privateSearch.save(value, privateSearch.accounts(mailRoute));
@@ -300,17 +316,34 @@ export function WorkspaceHeader({
             return undefined;
           return save();
         });
-    } else if (current.id === "tasks") taskSearch.setSearch(value);
+    } else if (isTaskAddress) router.setParams({ q: value || undefined });
+    else if (current.id === "tasks") taskSearch.setSearch(value);
     else setQuery(value);
   };
   const searchLabel = `Search ${isFinanceAccounts ? "accounts" : isSettings ? "settings" : current.label}`;
   const searchScope = searchWorkspaces.filter(
     (workspace) => current.id === "index" || workspace === current.id,
   );
+  const searchGroup = useRef<ComponentRef<typeof View>>(null);
+  const refocusSearch = useRef(false);
   const endSearch = () => {
+    // The field unmounts, so keyboard focus returns to the button that opened it.
+    refocusSearch.current = true;
     if (searchText) changeSearch("");
     compact?.onSearching(false);
   };
+  // Escape closes the results from anywhere, including after Tab moved into them.
+  const overlay = !!compact && Platform.OS === "web" && !!query.trim();
+  const dismissSearch = useRef(endSearch);
+  dismissSearch.current = endSearch;
+  useEffect(() => {
+    if (!overlay) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") dismissSearch.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [overlay]);
   const switcher = (
     <View {...pan.panHandlers}>
       <Pressable
@@ -343,7 +376,11 @@ export function WorkspaceHeader({
       editable={!isMail || !browserMail || mailText !== undefined}
       value={searchText}
       onChangeText={changeSearch}
-      onFocus={() => close()}
+      onFocus={() => {
+        close();
+        // Emptying a field that already held text must not take it away mid-edit.
+        compact?.onSearching(true);
+      }}
       // The Mac Find command (Command-F) focuses this field by id on web.
       nativeID="nohmi-search"
       accessibilityLabel={searchLabel}
@@ -355,8 +392,13 @@ export function WorkspaceHeader({
         onKeyPress: ({ nativeEvent }: { nativeEvent: { key: string } }) => {
           if (nativeEvent.key === "Escape") endSearch();
         },
-        onBlur: () => {
-          if (!searchText) compact.onSearching(false);
+        onBlur: ({ nativeEvent }: { nativeEvent: object }) => {
+          const next = (nativeEvent as FocusEvent).relatedTarget;
+          const inside = (searchGroup.current as unknown as HTMLElement | null)?.contains?.(
+            next as Node | null,
+          );
+          setTyped(undefined);
+          if (!searchText && !inside) compact.onSearching(false);
         },
       })}
       maxLength={200}
@@ -390,7 +432,8 @@ export function WorkspaceHeader({
           accessibilityLabel="Dismiss navigation menu or search"
           onPress={() => {
             close();
-            setQuery("");
+            if (compact) endSearch();
+            else setQuery("");
             Keyboard.dismiss();
           }}
           style={styles.dismiss}
@@ -401,7 +444,7 @@ export function WorkspaceHeader({
           {compact.switcher ? switcher : null}
           <View style={styles.compactSpace} />
           {compact.searching || searchText ? (
-            <View style={[styles.compactField, { backgroundColor: t.surface }]}>
+            <View ref={searchGroup} style={[styles.compactField, { backgroundColor: t.surface }]}>
               <Icon name="search" size={17} color={t.secondary} />
               {field}
               <Pressable
@@ -415,10 +458,16 @@ export function WorkspaceHeader({
             </View>
           ) : compact.searchButton && !isSettings ? (
             <Pressable
+              ref={(button) => {
+                if (!button || !refocusSearch.current) return;
+                refocusSearch.current = false;
+                button.focus();
+              }}
               accessibilityRole="button"
               accessibilityLabel={searchLabel}
               onPress={() => {
                 close();
+                refocusSearch.current = false;
                 compact.onSearching(true);
               }}
               style={({ pressed }) => [

@@ -1132,6 +1132,7 @@ describe("finance routes", () => {
           current: 2,
           retrying: 0,
           stale: 0,
+          items: [],
           semantics: {
             excludedAccountIds: [],
             possibleDuplicateGroups: [],

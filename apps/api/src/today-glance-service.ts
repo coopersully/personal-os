@@ -21,6 +21,7 @@ import type {
 import {
   dayClock,
   financeAccountDropped,
+  financeAccountFeedsSpending,
   localDayRange,
   scheduleActBy,
   TODAY_GLANCE_CHECKLIST_LIMIT,
@@ -391,9 +392,9 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
   /**
    * Finance accounts that are part of the claim. Accounts the person disconnected on purpose no
    * longer sync, and a bank account still being linked (never synced, not connected) isn't waited
-   * on, as the Finances glance does; neither may fail or stale Finances. An account the bank
-   * stopped sharing waits on the person's answer, which a retry cannot give, so it counts only when
-   * no other bank account works.
+   * on, as the Finances glance does; neither may fail or stale Finances. An investment the
+   * bank stopped sharing waits on the person's answer in Finances and feeds nothing Today shows, so
+   * it counts only when no other bank account works. A spending account always counts.
    */
   async function readFinances(userId: string) {
     const tracked = (await options.listFinanceAccounts(userId)).filter(
@@ -401,7 +402,9 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
         account.synchronization.failureCode !== FINANCE_ACCOUNT_DISCONNECTED &&
         !stillLinking(account),
     );
-    const shared = tracked.filter((account) => !financeAccountDropped(account));
+    const shared = tracked.filter(
+      (account) => !financeAccountDropped(account) || financeAccountFeedsSpending(account),
+    );
     return shared.some((account) => account.status !== "manual") ? shared : tracked;
   }
 

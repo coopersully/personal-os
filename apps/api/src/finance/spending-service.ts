@@ -16,6 +16,7 @@ import {
   type FinanceSpendingQuery,
   type FinanceSpendingReferenceFilter,
   financeAccountDroppedCode,
+  financeAccountFeedsSpending,
   financeGroupIcon,
   financeSpendingDashboardSchema,
   financeSpendingQuerySchema,
@@ -387,9 +388,7 @@ export function createFinanceSpendingService(input: {
             // An investment account the bank stopped sharing holds no spending to wait for.
             .filter(
               (row) =>
-                row.syncErrorCode !== financeAccountDroppedCode ||
-                row.kind === "cash" ||
-                row.kind === "debt",
+                row.syncErrorCode !== financeAccountDroppedCode || financeAccountFeedsSpending(row),
             )
             .map((row) =>
               effectiveFinanceAccountSync(

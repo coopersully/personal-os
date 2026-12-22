@@ -30,10 +30,11 @@ Three problems from the daily read-only check of production. Requested by Cooper
 
 ## Limits
 
-- Spending and income figures stay withheld while a cash or debt account is dropped, and net worth
+- Spending, income and Safe to spend stay withheld while a cash or debt account is dropped, and net worth
   while any is. If no other account of any kind works, Finance still blocks.
 - A closed account leaves every total, its past spending and income included, as any account outside
-  planning does. Reconnecting it later does not put it back in planning.
+  planning does. Reconnecting it later does not put it back in planning. When an
+  agent records the closure, the activity entry names the agent, not the person's words.
 - If a run rebuilds because its transactions changed, its questions are asked anew, so up to three
   more may be texted, within the PR 694 ceilings.
 - Questions asked before this change still count, so upkeep asks nothing new until fewer than 25

@@ -166,6 +166,14 @@ export function financeAccountDropped(account: {
   return account.synchronization?.failureCode === financeAccountDroppedCode;
 }
 
+/**
+ * Whether spending, income and Safe to spend depend on this account. They wait while one of these
+ * is dropped; a dropped investment or other asset leaves them alone.
+ */
+export function financeAccountFeedsSpending(account: { kind: string }): boolean {
+  return account.kind === "cash" || account.kind === "debt";
+}
+
 /** What part of the history a ready preview covers, when that is less than all of it. */
 export function financeAccountRepairCoverageNotice(findings: FinanceAccountRepairFindings) {
   const notes: string[] = [];

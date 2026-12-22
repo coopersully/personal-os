@@ -1,4 +1,8 @@
-import { type FinanceAccount, financeAccountDropped } from "@personal-os/domain";
+import {
+  type FinanceAccount,
+  financeAccountDropped,
+  financeAccountFeedsSpending,
+} from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
@@ -84,8 +88,8 @@ export function DroppedAccountQuestion({
       <Copy>{`${account.institution} stopped sharing ${name}. Is it closed?`}</Copy>
       <Copy secondary>
         {[
-          account.kind === "cash" || account.kind === "debt"
-            ? "Your spending, income and net worth wait for this answer."
+          financeAccountFeedsSpending(account)
+            ? "Your spending, Safe to spend and net worth wait for this answer."
             : "Your net worth waits for this answer.",
           canLinkBank() ? null : "To reconnect it, open nohmi on your iPhone.",
           waiting > 1 ? `${waiting - 1} more to answer after this.` : null,

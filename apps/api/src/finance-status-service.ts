@@ -28,6 +28,7 @@ import {
   type FinanceStatus,
   financeAccountDropped,
   financeAccountDroppedCode,
+  financeAccountFeedsSpending,
   financeDomainProfileSchema,
   financeGuidedPreferencesSchema,
   financeStatusSchema,
@@ -1079,8 +1080,7 @@ export function createFinanceStatusService({ db, now }: Options) {
         };
         // Spending and income figures stay withheld while an account that feeds them is missing.
         const sourcesCurrent =
-          freshnessState === "current" &&
-          !droppedAccounts.some((account) => account.kind === "cash" || account.kind === "debt");
+          freshnessState === "current" && !droppedAccounts.some(financeAccountFeedsSpending);
         const evidenceCurrent = sourcesCurrent && verifiedExports.size === 0;
         const state =
           blockers.length > 0

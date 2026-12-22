@@ -18,6 +18,7 @@ import { spacing, useTheme } from "../../theme";
 import { accountName, canRestoreMailView } from "./account-identity";
 import { adjacentThread } from "./browser-state";
 import { MailComposer } from "./composer";
+import { type ComposerGuard, guardConversationComposer } from "./composer-guard";
 import {
   confirmMailRead,
   managedMailKey,
@@ -308,6 +309,12 @@ export function MailThreadList({
   const split = !!browser?.split;
   // A new message takes the reader's place, beside the list or over it.
   const composing = !!browser && writing;
+  // Opening a conversation or leaving Mail in the browser asks the new message first.
+  const releaseWriting = useRef<(() => void) | null>(null);
+  const guardWriting = (guard: ComposerGuard | null) => {
+    releaseWriting.current?.();
+    releaseWriting.current = guard && guardConversationComposer(guard);
+  };
   const covered = !!browser && !split && (!!open || composing);
   // The selection is what is still listed: a conversation that left the list left it too.
   const picked = rows.filter((thread) => selected.includes(thread.id));
@@ -1015,7 +1022,11 @@ export function MailThreadList({
         />
       )}
       {writing && sender && (
-        <MailComposer start={newStart(sender)} close={() => setWriting(false)} />
+        <MailComposer
+          start={newStart(sender)}
+          close={() => setWriting(false)}
+          {...(browser ? { onGuard: guardWriting } : {})}
+        />
       )}
     </View>
   );

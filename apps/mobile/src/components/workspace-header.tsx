@@ -334,6 +334,13 @@ export function WorkspaceHeader({
   };
   // Escape closes the results from anywhere, including after Tab moved into them.
   const overlay = !!compact && Platform.OS === "web" && !!query.trim();
+  // Focus leaving the whole search group, by its field or its close button, ends an empty search.
+  const leaveSearch = ({ nativeEvent }: { nativeEvent: object }) => {
+    const next = (nativeEvent as FocusEvent).relatedTarget as Node | null;
+    const group = searchGroup.current as unknown as HTMLElement | null;
+    setTyped(undefined);
+    if (!searchText && !group?.contains?.(next)) compact?.onSearching(false);
+  };
   const dismissSearch = useRef(endSearch);
   dismissSearch.current = endSearch;
   useEffect(() => {
@@ -392,14 +399,7 @@ export function WorkspaceHeader({
         onKeyPress: ({ nativeEvent }: { nativeEvent: { key: string } }) => {
           if (nativeEvent.key === "Escape") endSearch();
         },
-        onBlur: ({ nativeEvent }: { nativeEvent: object }) => {
-          const next = (nativeEvent as FocusEvent).relatedTarget;
-          const inside = (searchGroup.current as unknown as HTMLElement | null)?.contains?.(
-            next as Node | null,
-          );
-          setTyped(undefined);
-          if (!searchText && !inside) compact.onSearching(false);
-        },
+        onBlur: leaveSearch,
       })}
       maxLength={200}
       autoCorrect={false}
@@ -432,7 +432,8 @@ export function WorkspaceHeader({
           accessibilityLabel="Dismiss navigation menu or search"
           onPress={() => {
             close();
-            if (compact) endSearch();
+            // Closing a menu leaves an active search alone; only its own results end it.
+            if (overlay) endSearch();
             else setQuery("");
             Keyboard.dismiss();
           }}
@@ -451,6 +452,7 @@ export function WorkspaceHeader({
                 accessibilityRole="button"
                 accessibilityLabel="Close search"
                 onPress={endSearch}
+                onBlur={leaveSearch}
                 style={styles.compactClose}
               >
                 <Icon name="cancel" size={15} color={t.secondary} />

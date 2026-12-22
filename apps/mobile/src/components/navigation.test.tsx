@@ -339,6 +339,35 @@ it("closes browser search from outside, returning focus to its button", async ()
   fireEvent.click(button());
   fireEvent.blur(field() as HTMLElement, { relatedTarget: screen.getByText("outside") });
   expect(field()).toBeNull();
+  // Tabbing on past the close button ends it too.
+  fireEvent.click(button());
+  fireEvent.blur(screen.getByRole("button", { name: "Close search" }), {
+    relatedTarget: screen.getByText("outside"),
+  });
+  expect(field()).toBeNull();
+});
+it("keeps an active search when a menu over it is dismissed", async () => {
+  h.path = "/tasks";
+  h.params = { q: "groceries" };
+  render(
+    <MobileDataProvider>
+      <WorkspaceHeader
+        compact={{
+          searching: false,
+          onSearching: vi.fn(),
+          searchButton: true,
+          switcher: true,
+          account: true,
+        }}
+      />
+    </MobileDataProvider>,
+  );
+  await act(async () => {});
+  fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
+  fireEvent.click(screen.getByLabelText("Dismiss navigation menu or search"));
+  expect(screen.queryByText("Test Person")).not.toBeInTheDocument();
+  expect(h.setParams).not.toHaveBeenCalled();
+  expect(screen.getByRole("textbox", { name: "Search Tasks" })).toHaveValue("groceries");
 });
 it("keeps the browser Tasks search in the address and open while it is emptied", async () => {
   h.path = "/tasks";

@@ -126,7 +126,8 @@ unrelated tools.
   modal/sheet edge, or semantic state boundary; adjoining regions do not earn
   a border merely because they meet. In the browser and Mac app, cards,
   list rows, panes and the agent chat separate by surface and spacing, without outlines or
-  divider lines (Cooper, December 21, 2026). Phone lists keep the platform's row separators.
+  divider lines (Cooper, December 21, 2026). Cards have no outline on
+  phones either; phone lists keep the platform's row separators.
 - Empty states use the shared centered icon and concise copy on a transparent,
   borderless surface. Absence never needs a dashed box nested inside a card;
   loading and failed reads remain distinct states.

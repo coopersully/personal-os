@@ -1,7 +1,7 @@
 import type { MailInboxStatus } from "@personal-os/domain";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Modal, Pressable, ScrollView, Text, View } from "react-native";
+import { Modal, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
@@ -113,7 +113,15 @@ export function StatusHistory({ latest, close }: { latest: MailInboxStatus; clos
         <SheetHeader title="Summary history" onClose={close} />
         <ScrollView contentContainerStyle={{ paddingHorizontal: spacing.page, paddingBottom: 32 }}>
           {statuses.map((s) => (
-            <View key={s.writtenAt} style={{ gap: 6, paddingVertical: 16 }}>
+            <View
+              key={s.writtenAt}
+              style={{
+                gap: 6,
+                paddingVertical: 16,
+                borderBottomWidth: Platform.OS === "web" ? 0 : 1,
+                borderColor: t.line,
+              }}
+            >
               <Text style={{ color: t.secondary, fontSize: 13 }}>{writtenTime(s.writtenAt)}</Text>
               <Text selectable style={{ fontSize: 17, lineHeight: 24, color: t.ink }}>
                 {s.message}

@@ -92,7 +92,10 @@ function Workspace({ destination }: { destination: MailDestination }) {
       navigate(mailLocationWith(destination, change), options);
     };
     // Leaving the open conversation would discard a reply written in it: ask that reply first.
-    if (change.thread !== undefined && change.thread !== threadId) leaveConversation(move);
+    // A new message takes the reader's place, except beside Drafts, so it asks first too.
+    const replaces = change.compose === "new" && !!threadId && scope !== "drafts";
+    if (replaces || (change.thread !== undefined && change.thread !== threadId))
+      leaveConversation(move);
     else move();
   };
   const allAccounts = accounts.data ?? [];
@@ -270,11 +273,14 @@ function Workspace({ destination }: { destination: MailDestination }) {
   const replyEnds = destination.compose === "reply" ? { compose: null } : {};
   const open = (thread: string | null) => {
     if (!thread) return close();
-    if (thread === threadId) return;
+    const composing = destination.compose === "new";
+    if (thread === threadId && !composing) return;
     leaveConversation(() => {
-      const replace = !!threadId;
-      // A reply belongs to the conversation it was opened in.
-      navigate(mailLocationWith(destination, { thread, ...replyEnds }), { replace });
+      // Back never returns to a message the person agreed to leave.
+      const replace = !!threadId || composing;
+      // A reply belongs to the conversation it was opened in, and a new message covers the reader.
+      const ends = destination.compose ? { compose: null } : {};
+      navigate(mailLocationWith(destination, { thread, ...ends }), { replace });
       if (!replace) pushed.current = true;
     });
   };

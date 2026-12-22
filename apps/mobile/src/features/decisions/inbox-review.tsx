@@ -2,7 +2,7 @@ import type { MailThreadSummary } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { decodeHTMLStrict } from "entities";
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Platform, Pressable, Text, View } from "react-native";
 import { Action } from "../../components/forms/form-rows";
 import { spacing, useTheme } from "../../theme";
 import { retryMailRead, useMail, useMailThreadRead, useMailThreads } from "../mail/data";
@@ -114,6 +114,8 @@ export function InboxReview() {
           <View
             style={{
               flexDirection: "row",
+              borderTopWidth: Platform.OS === "web" ? 0 : 0.5,
+              borderColor: t.line,
               justifyContent: "space-between",
             }}
           >

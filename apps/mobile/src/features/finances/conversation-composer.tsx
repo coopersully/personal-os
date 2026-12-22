@@ -139,7 +139,7 @@ function MessageDraft({
   // failed read never authorizes creating a second key for the same draft.
   useQuery({
     queryKey: [...draftKey, "receipt", retryKey],
-    enabled: !!retryKey && !pending,
+    enabled: shown && !!retryKey && !pending,
     queryFn: async () => {
       if (!retryKey) return false;
       const message = await api.getFinanceConversationReceipt(retryKey);

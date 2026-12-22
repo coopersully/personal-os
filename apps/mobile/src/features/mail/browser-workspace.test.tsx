@@ -560,6 +560,33 @@ describe("leaving a conversation with a reply in it", () => {
   });
 });
 
+describe("a new message and the open conversation", () => {
+  it("asks the reply before a new message takes the reader's place", () => {
+    const asked: (() => void)[] = [];
+    const release = guardConversationComposer((proceed) => asked.push(proceed));
+    try {
+      show(`?thread=${thread}&compose=reply`);
+      list().browser.compose?.(true);
+      expect(h.navigate).not.toHaveBeenCalled();
+      asked[0]?.();
+      expect(h.navigate).toHaveBeenLastCalledWith(`/mail?thread=${thread}&compose=new`, undefined);
+    } finally {
+      release();
+    }
+  });
+
+  it("opens the chosen conversation in place of the new message", () => {
+    show("?compose=new");
+    list().browser.open(thread);
+    expect(h.navigate).toHaveBeenLastCalledWith(`/mail?thread=${thread}`, { replace: true });
+    cleanup();
+    // The conversation it covers can be chosen again too.
+    show(`?thread=${thread}&compose=new`);
+    list().browser.open(thread);
+    expect(h.navigate).toHaveBeenLastCalledWith(`/mail?thread=${thread}`, { replace: true });
+  });
+});
+
 describe("draft conversations (NOH-163)", () => {
   it("keeps a conversation open beside the drafts list, with its reply in the address", () => {
     h.selected = {

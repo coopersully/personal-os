@@ -15,6 +15,13 @@ enum TodayWidgetSettings {
     MailWidgetSession.appGroup
       .flatMap { UserDefaults(suiteName: $0)?.string(forKey: showTitlesKey) } == "1"
   }
+  static let hideRitualStepsKey = "ritualHideStepsOnLockScreen"
+  /// "Show ritual steps on lock screen": on unless the person turned it off, or it can't be read.
+  static var showRitualSteps: Bool {
+    guard let defaults = MailWidgetSession.appGroup.flatMap({ UserDefaults(suiteName: $0) })
+    else { return false }
+    return defaults.string(forKey: hideRitualStepsKey) != "1"
+  }
   static var cache: TodayGlanceCache? {
     MailWidgetSession.appGroup
       .flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }

@@ -1,12 +1,23 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import {
+  clearRitualLiveActivity as clearElsewhere,
   syncRitualLiveActivity as elsewhere,
   redrawRitualLiveActivity as redrawElsewhere,
 } from "./ritual-live-activity";
-import { redrawRitualLiveActivity, syncRitualLiveActivity } from "./ritual-live-activity.ios";
+import {
+  clearRitualLiveActivity,
+  redrawRitualLiveActivity,
+  syncRitualLiveActivity,
+} from "./ritual-live-activity.ios";
 
 const h = vi.hoisted(() => ({
-  module: null as null | { isSupported: () => boolean; sync: ReturnType<typeof vi.fn> },
+  module: null as null | {
+    isSupported: () => boolean;
+    sync: ReturnType<typeof vi.fn>;
+    hideNames: ReturnType<typeof vi.fn>;
+    showNames: ReturnType<typeof vi.fn>;
+    clear: ReturnType<typeof vi.fn>;
+  },
   supported: true,
   names: true,
 }));
@@ -36,19 +47,25 @@ beforeEach(() => {
   h.module = {
     isSupported: () => h.supported,
     sync: vi.fn(async (input: unknown) => (input ? "activity-1" : null)),
+    hideNames: vi.fn(async () => undefined),
+    showNames: vi.fn(async () => undefined),
+    clear: vi.fn(async () => undefined),
   };
 });
 
 it("does nothing on platforms without Live Activities", async () => {
   await expect(elsewhere(morning)).resolves.toBeNull();
   await expect(elsewhere(null)).resolves.toBeNull();
-  await expect(redrawElsewhere()).resolves.toBeNull();
+  await expect(redrawElsewhere()).resolves.toBe(true);
+  await expect(clearElsewhere()).resolves.toBeUndefined();
 });
 
 it("does nothing in a build without the native module", async () => {
   h.module = null;
   await expect(syncRitualLiveActivity(morning)).resolves.toBeNull();
   await expect(syncRitualLiveActivity(null)).resolves.toBeNull();
+  await expect(redrawRitualLiveActivity()).resolves.toBe(true);
+  await expect(clearRitualLiveActivity()).resolves.toBeUndefined();
 });
 
 it("starts or updates the due ritual and ends it with null", async () => {
@@ -58,16 +75,57 @@ it("starts or updates the due ritual and ends it with null", async () => {
   expect(h.module?.sync).toHaveBeenLastCalledWith(null);
 });
 
-it("sends no step names while the person hides them, and redraws when that changes", async () => {
-  await syncRitualLiveActivity(null);
-  await expect(redrawRitualLiveActivity()).resolves.toBeNull();
-  h.module?.sync.mockClear();
+it("sends no step names while the person hides them", async () => {
   h.names = false;
   await syncRitualLiveActivity(morning);
   expect(h.module?.sync).toHaveBeenLastCalledWith({ ...morning, next: [] });
+});
+
+it("changes only the names on the activity already showing, never its progress", async () => {
+  // After a relaunch the app has not read the ritual yet: hiding still reaches the activity.
+  await clearRitualLiveActivity();
+  h.names = false;
+  await expect(redrawRitualLiveActivity()).resolves.toBe(true);
+  expect(h.module?.hideNames).toHaveBeenCalledOnce();
   h.names = true;
+  await expect(redrawRitualLiveActivity()).resolves.toBe(true);
+  expect(h.module?.showNames).not.toHaveBeenCalled();
+  await syncRitualLiveActivity(morning);
+  h.module?.sync.mockClear();
   await redrawRitualLiveActivity();
-  expect(h.module?.sync).toHaveBeenLastCalledWith(morning);
+  expect(h.module?.showNames).toHaveBeenCalledWith(morning);
+  expect(h.module?.sync).not.toHaveBeenCalled();
+});
+
+it("says when names may still be showing", async () => {
+  await syncRitualLiveActivity(morning);
+  h.module?.showNames.mockRejectedValueOnce(new Error("ActivityKit refused"));
+  await expect(redrawRitualLiveActivity()).resolves.toBe(true);
+  h.names = false;
+  h.module?.hideNames.mockRejectedValueOnce(new Error("ActivityKit refused"));
+  await expect(redrawRitualLiveActivity()).resolves.toBe(false);
+});
+
+it("clears every activity at sign-out and never blocks it", async () => {
+  await clearRitualLiveActivity();
+  expect(h.module?.clear).toHaveBeenCalledOnce();
+  h.module?.clear.mockRejectedValueOnce(new Error("ActivityKit refused"));
+  await expect(clearRitualLiveActivity()).resolves.toBeUndefined();
+});
+
+it("drops later steps when long IDs and names would pass the size limit", async () => {
+  const next = Array.from({ length: 8 }, (_, index) => ({
+    id: `${"步".repeat(99)}${index}`,
+    name: "🌅".repeat(60),
+    kind: "check" as const,
+  }));
+  await syncRitualLiveActivity({ ...morning, total: 8, done: 0, next });
+  const sent = h.module?.sync.mock.calls.at(-1)?.[0];
+  expect(sent.total).toBe(8);
+  expect(sent.next.length).toBeGreaterThan(0);
+  expect(sent.next.length).toBeLessThan(8);
+  expect(sent.next[0].id).toBe(next[0]?.id);
+  expect(new TextEncoder().encode(JSON.stringify(sent)).length).toBeLessThanOrEqual(3500);
 });
 
 it("keeps a long ritual inside ActivityKit's size limit", async () => {

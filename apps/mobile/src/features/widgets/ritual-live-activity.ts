@@ -26,6 +26,7 @@ export type RitualLiveActivity = {
 export async function syncRitualLiveActivity(_ritual: RitualLiveActivity | null): Promise<null> {
   return null;
 }
-export async function redrawRitualLiveActivity(): Promise<null> {
-  return null;
+export async function redrawRitualLiveActivity(): Promise<boolean> {
+  return true;
 }
+export async function clearRitualLiveActivity(): Promise<void> {}

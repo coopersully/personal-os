@@ -52,14 +52,34 @@ extension RitualActivityAttributes.ContentState {
     return state
   }
 
-  /// Puts a step back at the front after its tick could not be saved.
-  func restoring(_ step: RitualActivityStep) -> Self {
+  /// Puts a step back at the front after its tick could not be saved. While names are hidden only
+  /// the count goes back.
+  func restoring(_ step: RitualActivityStep, named: Bool = true) -> Self {
     var state = self
-    if !state.next.contains(where: { $0.id == step.id }) {
+    if !named {
+      state.next = []
+      state.done = max(0, state.done - 1)
+    } else if !state.next.contains(where: { $0.id == step.id }) {
       state.next.insert(step, at: 0)
       state.done = max(0, state.done - 1)
     }
     state.unsaved = true
+    return state
+  }
+
+  /// The person hid step names: the count and any save message stay.
+  var hidingNames: Self {
+    var state = self
+    state.next = []
+    return state
+  }
+
+  /// The person shows step names again. Names from before a tick that already moved the activity on
+  /// are left out: the next refresh of Today brings the right ones.
+  func naming(_ steps: [RitualActivityStep], done: Int) -> Self {
+    guard next.isEmpty, done == self.done, !finished else { return self }
+    var state = self
+    state.next = steps
     return state
   }
 
@@ -96,7 +116,10 @@ enum RitualActivityText {
   /// gives up names before it gives up its count. "Stretch, Read one page and 2 more".
   static func details(_ state: State, stale: Bool) -> [String] {
     if state.finished { return state.after.map { [$0] } ?? [] }
-    if state.unsaved { return ["Didn’t save. Tap the check to try again."] }
+    if state.unsaved {
+      let again = state.next.first?.kind == .check ? "Tap the check" : "Open nohmi"
+      return ["Didn’t save. \(again) to try again."]
+    }
     // After the ritual's window it stays quiet until the app ends it: no "missed" wording.
     if stale { return ["Whenever you’re ready."] }
     guard !state.next.isEmpty else { return ["Open nohmi to see them"] }

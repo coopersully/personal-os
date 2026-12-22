@@ -2,7 +2,7 @@ import { ExtensionStorage } from "@bacons/apple-targets";
 import Constants from "expo-constants";
 import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
-import { syncRitualLiveActivity } from "./ritual-live-activity";
+import { clearRitualLiveActivity } from "./ritual-live-activity";
 
 // The session handoff to the iPhone widgets and Siri. The Swift reader is
 // targets/widgets/_shared/MailWidgetSession.swift; keep these names in step with it.
@@ -63,7 +63,7 @@ async function handOff(origin: string, token: string | null) {
     } else {
       // Withdraw the marker first so a widget refreshing mid-sign-out reads as signed out.
       storage.remove(identityKey);
-      await syncRitualLiveActivity(null);
+      await clearRitualLiveActivity();
       await SecureStore.deleteItemAsync(account, options);
     }
   } catch {

@@ -16,7 +16,7 @@ const h = vi.hoisted(() => ({
   set: vi.fn(),
   error: vi.fn(),
   setSteps: vi.fn(),
-  redraw: vi.fn(async () => null),
+  redraw: vi.fn(async () => true),
 }));
 vi.mock("../widgets/ritual-live-activity", () => ({ redrawRitualLiveActivity: h.redraw }));
 vi.mock("../widgets/today-widget-settings", () => ({
@@ -124,6 +124,18 @@ it("names ritual steps by default, and hiding them redraws the Live Activity", (
   expect(h.setSteps).toHaveBeenLastCalledWith(false);
   expect(toggle).not.toBeChecked();
   expect(h.redraw).toHaveBeenCalledOnce();
+});
+
+it("says when hidden steps may still be on the Lock Screen", async () => {
+  h.redraw.mockResolvedValueOnce(false);
+  render(<WidgetsSettingsScreen />);
+  fireEvent.click(screen.getByRole("switch", { name: "Show ritual steps on lock screen" }));
+  await vi.waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Steps may still show on your lock screen", {
+      description: "Swipe the ritual away there to hide them now.",
+    }),
+  );
+  expect(screen.queryByText(/may still show/)).toBeNull();
 });
 
 it("explains both briefing automations with the nohmi shortcut instead of faking them", () => {

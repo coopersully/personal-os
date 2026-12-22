@@ -9,6 +9,17 @@ final class RitualActivityModelTests: XCTestCase {
   private let page = RitualActivityStep(id: "page", name: "Read one page", kind: .check)
   private let one = RitualActivityStep(id: "one", name: "Pick the one thing", kind: .answer)
 
+  func testNamesComeBackOnlyForTheSameProgress() {
+    let step = RitualActivityStep(id: "bed", name: "Make the bed", kind: .check)
+    let named = RitualActivityAttributes.ContentState(total: 3, done: 1, next: [step])
+    let hidden = named.hidingNames
+    XCTAssertEqual(hidden.next, [])
+    XCTAssertEqual(hidden.done, 1)
+    XCTAssertEqual(hidden.naming([step], done: 1), named)
+    // The activity moved on since the app read those names.
+    XCTAssertEqual(hidden.naming([step], done: 0), hidden)
+  }
+
   func testAttributesAndStateEncodeStablyForActivityKit() throws {
     let attributes = RitualActivityAttributes(ritualId: "r1", title: "Morning", phase: "morning")
     let state = State(
@@ -76,6 +87,14 @@ final class RitualActivityModelTests: XCTestCase {
     let restored = twice.restoring(bed)
     XCTAssertEqual(restored, State(total: 3, done: 1, next: [bed, one], unsaved: true))
     XCTAssertEqual(restored.restoring(bed), restored)
+    // Names hidden while the tick was saving stay hidden when it fails.
+    let hidden = twice.hidingNames.restoring(bed, named: false)
+    XCTAssertEqual(hidden.done, twice.done - 1)
+    XCTAssertEqual(hidden.next, [])
+    XCTAssertEqual(
+      RitualActivityText.details(hidden, stale: false).first,
+      "Didn’t save. Open nohmi to try again.")
+    XCTAssertEqual(twice.restoring(bed, named: false), hidden)
     XCTAssertEqual(
       RitualActivityText.details(restored, stale: false).first, "Didn’t save. Tap the check to try again.")
     XCTAssertEqual(restored.ticking("bed")?.unsaved, false)

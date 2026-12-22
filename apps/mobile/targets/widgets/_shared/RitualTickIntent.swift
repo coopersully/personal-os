@@ -43,24 +43,28 @@ private actor RitualTicks {
       }), let step = activity.content.state.next.first,
       let ticked = activity.content.state.ticking(stepId)
     else { return }
+    // The tap belongs to the session it was made in: signing out and back in never saves it.
+    let owner = NohmiWidgetAPI.current
     await activity.update(ActivityContent(state: ticked, staleDate: ticked.endsAt))
     let previous = last
     let save = Task {
       await previous?.value
-      await Self.save(step, on: activity)
+      await Self.save(step, on: activity, as: owner)
     }
     last = save
     await save.value
   }
 
   private static func save(
-    _ step: RitualActivityStep, on activity: Activity<RitualActivityAttributes>
+    _ step: RitualActivityStep, on activity: Activity<RitualActivityAttributes>,
+    as owner: TodaySession?
   ) async {
     do {
+      guard let owner else { throw NohmiWidgetAPI.Failure.signedOut }
       let completed = try await RitualActivitySave.tick(
         ritualId: activity.attributes.ritualId, stepId: step.id
       ) { method, path, body in
-        try await NohmiWidgetAPI.request(method, path, body: body)
+        try await NohmiWidgetAPI.request(method, path, body: body, as: owner)
       }
       guard completed else {
         // The app may have drawn the ritual from a read taken just before this tick was saved.
@@ -74,7 +78,8 @@ private actor RitualTicks {
         ActivityContent(state: state, staleDate: nil),
         dismissalPolicy: .after(Date().addingTimeInterval(farewell)))
     } catch {
-      let state = activity.content.state.restoring(step)
+      let state = activity.content.state.restoring(
+        step, named: TodayWidgetSettings.showRitualSteps)
       await activity.update(ActivityContent(state: state, staleDate: state.endsAt))
     }
   }

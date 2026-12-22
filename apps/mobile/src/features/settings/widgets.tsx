@@ -53,7 +53,12 @@ export function WidgetsSettingsScreen() {
           onChange={(value) => {
             if (setShowRitualStepsOnLockScreen(value)) {
               setShowSteps(value);
-              void redrawRitualLiveActivity();
+              void redrawRitualLiveActivity().then((hidden) => {
+                if (!hidden)
+                  actionToast("Steps may still show on your lock screen").error(
+                    "Swipe the ritual away there to hide them now.",
+                  );
+              });
             } else
               actionToast("Couldn’t change ritual steps").error(
                 "Open nohmi again after it finishes setting up widgets.",

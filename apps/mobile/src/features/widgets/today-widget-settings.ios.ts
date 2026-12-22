@@ -38,7 +38,8 @@ export function setShowTitlesOnLockScreen(show: boolean): boolean {
   }
 }
 
-// Only JavaScript reads this one: hidden step names never reach the Live Activity at all.
+// Hidden step names never reach the Live Activity. Swift reads it too (TodayWidgetSettings), so a
+// check that fails to save never puts a hidden name back.
 const hideRitualStepsKey = "ritualHideStepsOnLockScreen";
 
 /** Whether the ritual Live Activity names its steps. On until the person turns it off. */

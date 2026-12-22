@@ -42,14 +42,52 @@ public final class RitualActivityModule: Module {
       guard #available(iOS 16.2, *) else { return nil }
       return try await Self.sync(input)
     }
+
+    // Works on whatever is showing, also after a relaunch, and keeps the progress it shows.
+    AsyncFunction("hideNames") { () async -> Void in
+      guard #available(iOS 16.2, *) else { return }
+      for activity in Self.running {
+        let state = activity.content.state.hidingNames
+        await activity.update(ActivityContent(state: state, staleDate: state.endsAt))
+      }
+    }
+
+    AsyncFunction("showNames") { (input: RitualActivityInput) async -> Void in
+      guard #available(iOS 16.2, *) else { return }
+      for activity in Self.running where activity.attributes.ritualId == input.ritualId {
+        let state = activity.content.state.naming(Self.steps(input), done: input.done)
+        await activity.update(ActivityContent(state: state, staleDate: state.endsAt))
+      }
+    }
+
+    // Sign-out: nothing of this person stays on the Lock Screen, "Morning done" included.
+    AsyncFunction("clear") { () async -> Void in
+      guard #available(iOS 16.2, *) else { return }
+      UserDefaults.standard.removeObject(forKey: Self.startedKey)
+      for activity in Activity<RitualActivityAttributes>.activities {
+        await activity.end(nil, dismissalPolicy: .immediate)
+      }
+    }
+  }
+
+  /// "Morning done" stays for its few minutes: an activity that already ended is not running.
+  @available(iOS 16.2, *)
+  private static var running: [Activity<RitualActivityAttributes>] {
+    Activity<RitualActivityAttributes>.activities.filter {
+      $0.activityState == .active || $0.activityState == .stale
+    }
+  }
+
+  private static func steps(_ input: RitualActivityInput) -> [RitualActivityStep] {
+    input.next.map {
+      RitualActivityStep(
+        id: $0.id, name: $0.name, kind: RitualActivityStep.Kind(rawValue: $0.kind) ?? .answer)
+    }
   }
 
   @available(iOS 16.2, *)
   private static func sync(_ input: RitualActivityInput?) async throws -> String? {
-    // "Morning done" stays for its few minutes: an activity that already ended is left alone.
-    let running = Activity<RitualActivityAttributes>.activities.filter {
-      $0.activityState == .active || $0.activityState == .stale
-    }
+    let running = Self.running
     guard let input, !input.ritualId.isEmpty,
       !input.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
       RitualActivityText.phases.contains(input.phase)
@@ -68,10 +106,7 @@ public final class RitualActivityModule: Module {
     }
     let state = RitualActivityAttributes.ContentState(
       total: max(0, input.total), done: min(max(0, input.done), max(0, input.total)),
-      next: input.next.map {
-        RitualActivityStep(
-          id: $0.id, name: $0.name, kind: RitualActivityStep.Kind(rawValue: $0.kind) ?? .answer)
-      },
+      next: steps(input),
       after: input.after, endsAt: endsAt)
     let content = ActivityContent(state: state, staleDate: endsAt)
     // Already showing this ritual: update it in place. Any other ritual's activity ends.

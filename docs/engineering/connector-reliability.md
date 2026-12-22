@@ -162,7 +162,8 @@ Each projected batch and continuation then commit together under that same fence
 health remains `syncing` and schedules the next ordinary five-minute pass; it emits progress rather
 than completion. It retains its previous success timestamp unless the pass is `caughtUp`: every new
 message was read and only older history is left. The new timestamp is adopted only after the batch
-commits. IMAP makes no such claim during a history pass on a server without UIDNEXT; after a changed
+and its rule handoff complete. IMAP makes no such claim during a history pass unless opening the folder
+reports UIDNEXT; after a changed
 UIDVALIDITY, mail beyond the newest 25 counts as history. A caught-up pass records success, so a long import
 never reports the inbox as stopped; `historyCoverage` stays `partial` until the import ends. A cooldown-only pass
 performs no provider reads and does not reconcile mailbox membership. Partial bootstrap never
@@ -318,11 +319,11 @@ if (!local) {
 }
 assert.equal(git("rev-parse", "--verify", sha + "^{commit}"), sha);
 const allowed = {
-  "packages/connectors/src/google.ts": "1d3cf691c0736de2411310494f744d553548e05f",
-  "packages/connectors/src/icloud.ts": "e8585feeb848de8a591c16a7d389eacfd1c37ccc",
+  "packages/connectors/src/google.ts": "3dcc37984998a524cd389592a723100ae52eb95b",
+  "packages/connectors/src/icloud.ts": "b92fa26d2cd63d35cf7d774bc81b827b6d4d13fc",
   "packages/connectors/src/imap.ts": "acb93dc3e8b61f1e0422dd7fab14867a67405988",
-  "apps/api/src/connector-service.ts": "0e17cd57ab96211dc0512e20d1053b91582768b2",
-  "apps/api/src/mail-service.ts": "dc8fd6351b5cfabbdb712b30d2492ac9d305c991",
+  "apps/api/src/connector-service.ts": "a56b7ac121cc2cbef21ca0e704ec271d54248585",
+  "apps/api/src/mail-service.ts": "c58c62c4aea3a472cb6d07a26185c30c4482a50e",
   "apps/api/src/mail-managed-service.ts": "b65eb39fe171c836308bf047fd1dc8023a957d92",
   "apps/api/src/mail-ingest-outbox.ts": "9773ef813f4513b85baa17d53d4ee0b93d5d5118",
   "packages/domain/src/mail-ingest.ts": "8b7214454cdd83a5ba59e71ee5652685c82929bf",
@@ -350,7 +351,8 @@ NODE
 
 Missing evidence, drift or a nonzero exit blocks recovery. Review any changed readers,
 dependencies, lockfile, schema and migration ledger before refreshing this allowlist.
-Never copy hashes from an unreviewed replacement to make it pass. The check establishes
+Never copy hashes from an unreviewed replacement to make it pass. The Dec 22, 2026 refresh covers
+PRs 718, 727 and 732: checkpoint formats are unchanged and no migration since touches Mail tables. The check establishes
 identity only. Complete the isolated recovery rehearsal above before starting live work.
 
 Run the [checkpoint fixtures](../../packages/connectors/src/mail-checkpoint-rollback.test.ts)

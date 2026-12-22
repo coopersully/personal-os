@@ -2016,13 +2016,21 @@ describe("iCloud incremental Mail sync", () => {
     expect(reset.continuation).toBeDefined();
   });
 
-  it("does not vouch for new IMAP mail during history when the server reports no UIDNEXT", async () => {
+  it.each([
+    ["the server reports no UIDNEXT", undefined],
+    ["only LIST reported UIDNEXT, before the folder was opened", 61],
+  ])("does not vouch for new IMAP mail during history when %s", async (_case, uidNext) => {
     const imap = {
       connect: vi.fn(async () => undefined),
       mailbox: { exists: 60, path: "INBOX", uidValidity: 100n },
       getMailboxLock: vi.fn(async () => ({ release: vi.fn() })),
       list: vi.fn(async () => [
-        { flags: new Set<string>(), name: "Inbox", path: "INBOX", status: { uidValidity: 100n } },
+        {
+          flags: new Set<string>(),
+          name: "Inbox",
+          path: "INBOX",
+          status: { uidNext, uidValidity: 100n },
+        },
       ]),
       logout: vi.fn(async () => undefined),
       fetch: vi.fn(async function* (range: string) {

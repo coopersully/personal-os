@@ -1577,8 +1577,8 @@ export function createConnectorService({
             syncClaim,
             pendingMailState ? { ...capabilityStates, mail: pendingMailState } : undefined,
           );
-          // Adopt the new state only once it is committed. An interrupted projection keeps the old
-          // success time, since its batch was rolled back.
+          // Adopt the new state only once the batch and its rule handoff are both complete. A pass
+          // that fails at either step did not succeed, so it keeps the old success time.
           if (pendingMailState) capabilityStates.mail = pendingMailState;
           changed += projected.changed;
           mailCredentialsPersisted = mailCredentialsPersisted || projected.credentials !== null;

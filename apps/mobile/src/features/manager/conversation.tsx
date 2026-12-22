@@ -26,6 +26,7 @@ import {
   Pressable,
   ScrollView,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { actionToast, dismissToast, type ToastId } from "../../components/action-toast";
@@ -343,6 +344,7 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
       buffer.finish(message, sent, posting || message.applied);
     }
   }
+  const shortWindow = useWindowDimensions().height < 500;
   return (
     <KeyboardAvoidingPage
       style={{
@@ -578,9 +580,13 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
       </ScrollView>
       <View
         style={{
-          maxHeight: linked ? "65%" : undefined,
+          // A landscape phone with its keyboard open has no room to share with the transcript.
+          maxHeight: linked && !shortWindow ? "65%" : undefined,
           flexShrink: 1,
           minHeight: 0,
+          // Anything that still cannot fit is cut from the top, never the message box.
+          justifyContent: "flex-end",
+          overflow: "hidden",
           borderRadius: 16,
           borderWidth: linked ? 1 : 0,
           borderColor: decision?.color,

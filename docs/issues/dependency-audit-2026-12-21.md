@@ -14,4 +14,5 @@ Two high advisories published on 2026-12-21 failed `pnpm audit --prod` in every 
   and local Node are already newer.
 - [x] Hosted Desktop and macOS package builds confirm Expo prebuild with `plist@5.0.1` (#681 and
   #685 heads, both green; the overrides landed on main with #681).
+- [x] `check_node_toolchain` in `.codex/scripts/environment.sh` enforces Node 22.12 too.
 - [ ] Remove both overrides once upstream ranges include the fixed releases.

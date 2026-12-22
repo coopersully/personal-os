@@ -421,6 +421,13 @@
       "when": 1797906037579,
       "tag": "0248_habits",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1797908717862,
+      "tag": "0266_tracker_sessions",
+      "breakpoints": true
     }
   ]
 }

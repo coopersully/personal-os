@@ -302,7 +302,7 @@ export function registerPlanningTools(server: McpServer, api: PersonalOsApiClien
     "update_task",
     {
       description:
-        "Update one loaded Task's executable content or timing. Set workDay to a YYYY-MM-DD day to work on it, separate from dueAt; null clears it. Set recurrence to make it repeat or null to stop repeating; past and already added occurrences stay. Only the planner of a shared Task sets workDay or scheduledAt. Lifecycle changes use complete_task, reopen_task, or cancel_task; organization moves use preview_task_move then move_task.",
+        "Update one loaded Task's executable content or timing. Set workDay to a YYYY-MM-DD day to work on it, separate from dueAt; null clears it. Set recurrence to make it repeat or null to stop repeating; past and already added occurrences stay. On a repeating Task, applyTo decides what the other edits reach: occurrence (the default) changes just this one, and series also changes later ones; use series only when the person asked for that. Only the planner of a shared Task sets workDay or scheduledAt. Lifecycle changes use complete_task, reopen_task, or cancel_task; organization moves use preview_task_move then move_task.",
       inputSchema: updateTaskInput,
       title: "Update task",
     },
@@ -359,6 +359,17 @@ export function registerPlanningTools(server: McpServer, api: PersonalOsApiClien
       title: "Cancel task",
     },
     async ({ id: taskId, ...input }) => apiResult(() => api.cancelTask(taskId, input)),
+  );
+
+  server.registerTool(
+    "skip_task_occurrence",
+    {
+      description:
+        "Skip this one occurrence of a loaded repeating Task and add the next one. Returns the skipped Task and next, which is null when the repeat has ended. reopen_task undoes the skip. Use cancel_task to drop a Task without continuing its repeat.",
+      inputSchema: taskTransitionInput,
+      title: "Skip one occurrence",
+    },
+    async ({ id: taskId, ...input }) => apiResult(() => api.skipTask(taskId, input)),
   );
 
   server.registerTool(

@@ -504,6 +504,7 @@ function mockApi() {
     archiveTaskList: vi.fn(async () => taskList),
     archiveTaskProject: vi.fn(async () => taskProject),
     cancelTask: vi.fn(async () => task),
+    skipTask: vi.fn(async () => ({ next: null, task })),
     cancelTaskProject: vi.fn(async () => taskProject),
     completeReminder: vi.fn(async () => reminder),
     completeTask: vi.fn(async () => task),
@@ -1277,6 +1278,7 @@ describe("Personal OS MCP server", () => {
       "assign_task",
       "reopen_task",
       "cancel_task",
+      "skip_task_occurrence",
       "trash_task",
       "restore_task",
       "preview_task_move",
@@ -1450,6 +1452,7 @@ describe("Personal OS MCP server", () => {
       "complete_task",
       "reopen_task",
       "cancel_task",
+      "skip_task_occurrence",
       "trash_task",
       "restore_task",
     ]) {
@@ -1549,6 +1552,7 @@ describe("Personal OS MCP server", () => {
     expect(api.completeTask).toHaveBeenCalledWith(id, { expectedRevision: 1 });
     expect(api.reopenTask).toHaveBeenCalledWith(id, { expectedRevision: 1 });
     expect(api.cancelTask).toHaveBeenCalledWith(id, { expectedRevision: 1 });
+    expect(api.skipTask).toHaveBeenCalledWith(id, { expectedRevision: 1 });
     expect(api.trashTask).toHaveBeenCalledWith(id, { expectedRevision: 1 });
     expect(api.restoreTask).toHaveBeenCalledWith(id, { expectedRevision: 1 });
     expect(api.previewTaskMove).toHaveBeenCalledWith(id, {

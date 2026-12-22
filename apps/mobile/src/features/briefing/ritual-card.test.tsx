@@ -37,7 +37,15 @@ vi.mock("react-native", () => import("../../../test/native"));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "00000000-0000-4000-8000-0000000000aa" }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("../rituals/device", () => ({ ritualDeviceId: async () => "device" }));
-vi.mock("./live-data", () => ({ openGlancePath: h.open }));
+vi.mock("./live-data", () => ({
+  openGlancePath: h.open,
+  glanceKey: (owner?: string) => ["today", owner, "glance"],
+}));
+vi.mock("../decisions/inbox-stack", () => ({
+  InboxStack: ({ workspaces, heading }: { workspaces: string[]; heading?: string }) => (
+    <p>{[heading, "stack", ...workspaces].filter(Boolean).join(" ")}</p>
+  ),
+}));
 vi.mock("../widgets/ritual-live-activity", () => ({ syncRitualLiveActivity: h.live }));
 vi.mock("../auth/origin", () => ({
   mobileApiOrigin: "https://api.example.test",
@@ -139,6 +147,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-12-07T08:00:00Z"));
   h.api = {
     getCurrentRitual: vi.fn(async () => state(morning)),
+    getTodayGlance: vi.fn(async () => ({ agentConnected: false })),
     recordRitualAction: vi.fn(async () => ({
       outcome: "applied",
       state: state({ ...morning, status: "skipped" }),
@@ -305,6 +314,44 @@ it("reports a Skip that changed, kept conflicting or failed, keeping the card", 
   );
   expect(h.toast.success).not.toHaveBeenCalled();
   expect(screen.getByRole("group", { name: "Morning" })).toBeVisible();
+});
+
+it.each([
+  ["morning", "Decide stack calendar tasks"],
+  ["evening", "Decide stack calendar tasks finances"],
+] as const)(
+  "puts waiting choices above the %s chart without making them a step",
+  async (template, text) => {
+    h.api.getCurrentRitual.mockResolvedValue(
+      state(occurrence([checkbox("water", "Drink water")], {}, template)),
+    );
+    h.api.getTodayGlance.mockResolvedValue({ agentConnected: true });
+    mount();
+    const card = await screen.findByRole("group");
+    expect(within(card).getByText(/^1 step/)).toBeVisible();
+    const sheet = await openSheet(template);
+    expect(await within(sheet).findByText(text)).toBeVisible();
+  },
+);
+
+it("leaves the choices to the chart's own Decide step, and out until an agent is connected", async () => {
+  mount();
+  let sheet = await openSheet();
+  await waitFor(() => expect(h.api.getTodayGlance).toHaveBeenCalled());
+  expect(within(sheet).queryByText(/stack/)).toBeNull();
+  cleanup();
+  h.api.getTodayGlance.mockResolvedValue({ agentConnected: true, needsYou: [] });
+  h.api.getCurrentRitual.mockResolvedValue(
+    state(
+      occurrence([
+        { ...checkbox("decide", "Clear the deck"), type: "decide", source: "today.needs_you" },
+      ]),
+    ),
+  );
+  mount();
+  sheet = await openSheet();
+  expect(await within(sheet).findByText("stack calendar tasks")).toBeVisible();
+  expect(within(sheet).queryByText(/^Decide stack/)).toBeNull();
 });
 
 it("keeps the checklist open when Done fails", async () => {

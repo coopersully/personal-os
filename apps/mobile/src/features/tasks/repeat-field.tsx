@@ -1,4 +1,4 @@
-import type { TaskRecurrenceRule } from "@personal-os/domain";
+import type { TaskEditScope, TaskRecurrenceRule } from "@personal-os/domain";
 import { View } from "react-native";
 import { formRow } from "../../components/forms/form-rows";
 import { SettingDetail } from "../../components/settings-row-content";
@@ -9,6 +9,30 @@ import {
   repeatSummary,
 } from "./repeat-draft";
 import { Choice, Field } from "./ui";
+
+/** Which occurrences an edited repeating task saves to. Shown only once something changed. */
+export function RepeatScopeField({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: TaskEditScope;
+  onChange: (value: TaskEditScope) => void;
+  disabled: boolean;
+}) {
+  return (
+    <Choice
+      label="Apply edits to"
+      value={value}
+      options={[
+        { value: "occurrence", label: "Just this one" },
+        { value: "series", label: "This and later ones" },
+      ]}
+      disabled={disabled}
+      onChange={(next) => onChange(next as TaskEditScope)}
+    />
+  );
+}
 
 /**
  * How a task repeats, with the next three dates spelled out before saving so the person can see

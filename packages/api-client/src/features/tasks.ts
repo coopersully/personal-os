@@ -13,6 +13,7 @@ import type {
   Pagination,
   ReopenTaskInput,
   RestoreTaskInput,
+  SkipTaskInput,
   Task,
   TaskList,
   TaskListQuery,
@@ -67,6 +68,13 @@ export function createTaskApiClient(request: TaskApiRequest, toQuery: (query: ob
         },
       );
       return response.taskProject;
+    },
+    /** Skips one occurrence of a repeating Task. `next` is null when the repeat has ended. */
+    async skipTask(id: string, input: SkipTaskInput): Promise<{ next: Task | null; task: Task }> {
+      return request<{ next: Task | null; task: Task }>(`/v1/tasks/${id}/skip`, {
+        body: JSON.stringify(input),
+        method: "POST",
+      });
     },
     async completeTask(id: string, input: CompleteTaskInput): Promise<Task> {
       const response = await request<{ task: Task }>(`/v1/tasks/${id}/complete`, {

@@ -168,7 +168,7 @@ function NeedsYou({ glance, data }: { glance: TodayGlance; data: Data }) {
     .filter((item) => item.kind !== "decision")
     .slice(0, TODAY_GLANCE_NEEDS_YOU_LIMIT);
   if (!rows.length) return null;
-  const more = glance.verdict.count - glance.needsYou.length;
+  const more = glance.verdict.count - rows.length - todayDecisions(glance).length;
   return (
     <Section title="Needs you">
       {rows.map((item) => (
@@ -201,34 +201,38 @@ function NeedsYou({ glance, data }: { glance: TodayGlance; data: Data }) {
   );
 }
 
+/** The whole queue, not only the choices that reached the first five needs. */
+function todayDecisions(glance: TodayGlance): TodayGlanceItem[] {
+  if (!glance.agentConnected) return [];
+  return (glance.decisions ?? glance.needsYou).filter(
+    (item) =>
+      item.action === "yes_no" &&
+      item.kind === "decision" &&
+      (item.workspace === "calendar" || item.workspace === "tasks") &&
+      item.path === "/reviews",
+  );
+}
+
 /**
  * Agent-only: the single yes/no decision stack, one card at a time through the shared
  * DecisionStack. Its section header has no panel so waiting cards can peek out behind the top one.
  */
 function Decisions({ glance, data }: { glance: TodayGlance; data: Data }) {
   const t = useTheme();
-  const decisions = (glance.agentConnected ? glance.needsYou : [])
-    .filter(
-      (item) =>
-        item.action === "yes_no" &&
-        item.kind === "decision" &&
-        (item.workspace === "calendar" || item.workspace === "tasks") &&
-        item.path === "/reviews",
-    )
-    .map((item) => ({
-      key: JSON.stringify([
-        data.owner,
-        item.workspace,
-        item.id,
-        item.recordId,
-        item.decisionRevision ?? "1",
-      ]),
-      workspace: item.workspace,
-      question: item.title,
-      detail: item.context,
-      reason: item.reason,
-      item,
-    }));
+  const decisions = todayDecisions(glance).map((item) => ({
+    key: JSON.stringify([
+      data.owner,
+      item.workspace,
+      item.id,
+      item.recordId,
+      item.decisionRevision ?? "1",
+    ]),
+    workspace: item.workspace,
+    question: item.title,
+    detail: item.context,
+    reason: item.reason,
+    item,
+  }));
   // A gesture may finish after a refresh has removed or reopened this choice.
   const offered = useRef<Set<string>>(new Set());
   useLayoutEffect(() => {

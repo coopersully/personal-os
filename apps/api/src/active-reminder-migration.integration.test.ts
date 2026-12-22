@@ -70,6 +70,7 @@ it.each(["main", "feature", "active-settings"])(
           active_reminder: false,
           task_occurrence_date: null,
           task_recurrence: null,
+          task_series_content: null,
           task_series_id: null,
           task_work_day: null,
           ...row,

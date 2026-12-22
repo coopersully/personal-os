@@ -432,6 +432,13 @@ Mail service owner. The seven [upkeep checks](../../../apps/api/src/mail-upkeep.
 
 [Grouping rules](../../design/pages/decision-inbox.md#group-by-what-the-person-can-resolve) · Extend M3 and the [Expo item review](../../../apps/mobile/src/features/decisions/item-review.tsx). Keep actions and permissions in their owners.
 
+**December 21 · order, batches and chart cards.** The [Today checklist](../today/10-decision-inbox.md)
+tracks what is built for M3, M9, P5 and P9 and what is left. Local tests cover the
+[full-day order](../../../packages/domain/src/day-order.test.ts), the
+[Finance batch](../../../apps/mobile/src/features/decisions/finance-stack.test.tsx) and the
+[shared stack](../../../apps/mobile/src/features/decisions/inbox-stack.test.tsx). The boxes below stay
+open where Mail, filters, devices or snapshot paging are not covered.
+
 - [ ] Use navigation summaries for Needs you and one decision stack for all entry points. Filter to a single owner and back without creating a second queue. Check that no screen presents a vertical list of decision cards.
 - [ ] Project each decision once from its owner, stable ID and current revision. Keep source references and presentations separate. Test Mail, Tasks, Calendar and Finances on one set of live choices, including a message that produces two legitimate outcomes.
 - [ ] Collapse exact duplicates before counting. Attach context for related choices while keeping distinct approvals separate. For an eligible batch show count, effect, examples, exceptions and a full selection preview. Bind the answer to each included revision. Recheck membership before acting and retain exclusions and per-item failures.

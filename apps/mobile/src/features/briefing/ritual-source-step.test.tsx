@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { RitualSourceStepRow } from "./ritual-source-step";
 
@@ -18,9 +19,27 @@ vi.mock("../../components/icons", () => ({
 }));
 const h = vi.hoisted(() => ({
   open: vi.fn(),
+  waiting: 1,
   api: { getTodayGlance: vi.fn(), getFinanceGlance: vi.fn() },
 }));
-vi.mock("./live-data", () => ({ openGlancePath: h.open }));
+vi.mock("../decisions/inbox-stack", () => ({
+  InboxStack: ({
+    workspaces,
+    heading,
+    onWaiting,
+  }: {
+    workspaces: string[];
+    heading?: string;
+    onWaiting?: (count: number) => void;
+  }) => {
+    useEffect(() => onWaiting?.(h.waiting), [onWaiting]);
+    return <p>{[heading, "stack", ...workspaces].filter(Boolean).join(" ")}</p>;
+  },
+}));
+vi.mock("./live-data", () => ({
+  glanceKey: (owner: string) => ["today", owner, "glance"],
+  openGlancePath: h.open,
+}));
 vi.mock("../auth/context", () => ({
   useAuth: () => ({ state: { user: { id: "owner" } }, session: { api: () => h.api } }),
 }));
@@ -102,4 +121,59 @@ it("says when its source could not be read", async () => {
   show({ step: step({}) });
   expect(await screen.findByText("Couldn’t load this right now.")).toBeVisible();
   expect(screen.queryByRole("button")).toBeNull();
+});
+
+it("answers choices on the stack and lists only the other needs, by chart", async () => {
+  const decision = { id: "d", title: "Report prep", action: "yes_no", path: "/reviews" };
+  h.api.getTodayGlance.mockResolvedValue({
+    ...glance([
+      decision,
+      { id: "a", title: "Pay rent", action: "complete", path: "/tasks?task=a" },
+    ]),
+    agentConnected: true,
+    decisions: [decision],
+  });
+  const decide = step({ type: "decide", label: "Decide" });
+  const view = show({ step: decide, template: "morning" });
+  expect(await screen.findByRole("link", { name: "Pay rent" })).toBeVisible();
+  expect(screen.queryByText("Report prep")).toBeNull();
+  expect(await screen.findByText("stack calendar tasks")).toBeVisible();
+  view.unmount();
+  const evening = show({ step: decide, template: "evening" });
+  expect(await screen.findByText("stack calendar tasks finances")).toBeVisible();
+  evening.unmount();
+  // With only choices waiting the stack speaks for itself: no "Nothing needs you" beneath it.
+  h.api.getTodayGlance.mockResolvedValue({
+    ...glance([decision]),
+    agentConnected: true,
+    decisions: [decision],
+  });
+  show({ step: decide, template: "morning" });
+  await screen.findByText("stack calendar tasks");
+  expect(screen.queryByText("Nothing needs you")).toBeNull();
+  // A Show step stays a read-only view.
+  cleanup();
+  show({ step: step({ type: "show" }) });
+  expect(await screen.findByRole("link", { name: "Report prep" })).toBeVisible();
+  expect(screen.queryByText(/stack/)).toBeNull();
+});
+
+it("shows no choices without an agent, and never says clear above a waiting Finance card", async () => {
+  const money = step({ source: "finances.open_questions", type: "decide", label: "Money" });
+  h.api.getFinanceGlance.mockResolvedValue({ openQuestions: 2 });
+  h.api.getTodayGlance.mockResolvedValue({ ...glance([]), agentConnected: false });
+  const view = show({ step: money });
+  expect(await screen.findByRole("link", { name: /^2 Finance questions/ })).toBeVisible();
+  await waitFor(() => expect(h.api.getTodayGlance).toHaveBeenCalled());
+  expect(screen.queryByText(/stack/)).toBeNull();
+  view.unmount();
+  h.api.getTodayGlance.mockResolvedValue({ ...glance([]), agentConnected: true });
+  const waiting = show({ step: money });
+  expect(await screen.findByText("stack finances")).toBeVisible();
+  await waitFor(() => expect(screen.queryByRole("link")).toBeNull());
+  waiting.unmount();
+  h.waiting = 0;
+  show({ step: step({ type: "decide", label: "Decide" }), template: "evening" });
+  expect(await screen.findByText("Nothing needs you")).toBeVisible();
+  h.waiting = 1;
 });

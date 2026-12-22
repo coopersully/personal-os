@@ -411,7 +411,14 @@
     {
       "idx": 58,
       "version": "7",
-      "when": 1797905849163,
+      "when": 1797905876707,
+      "tag": "0247_task_series_content",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797907664300,
       "tag": "0266_tracker_sessions",
       "breakpoints": true
     }

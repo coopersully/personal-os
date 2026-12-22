@@ -601,11 +601,11 @@ describe("createTodayGlanceService", () => {
     expect(withAgent.agentConnected).toBe(true);
     expect(withAgent.verdict.count).toBe(3);
     expect(withAgent.needsYou.map((row) => [row.kind, row.reason])).toEqual([
+      ["decision", "Your afternoon is open and this is due Friday."],
+      ["decision", "Your afternoon is open and this is due Friday."],
       ["mail_thread", "Dana is waiting on the contract"],
-      ["decision", "Your afternoon is open and this is due Friday."],
-      ["decision", "Your afternoon is open and this is due Friday."],
     ]);
-    expect(withAgent.needsYou[1]).toMatchObject({
+    expect(withAgent.needsYou[0]).toMatchObject({
       action: "yes_no",
       context: "Schedule to Dec 7, 2:00 PM?",
       id: `decision:tasks:${uuid(40)}`,
@@ -614,7 +614,7 @@ describe("createTodayGlanceService", () => {
       urgency: "decision",
       workspace: "tasks",
     });
-    expect(withAgent.needsYou[2]?.context).toBe("Move to Dec 7, 2:00 PM?");
+    expect(withAgent.needsYou[1]?.context).toBe("Move to Dec 7, 2:00 PM?");
   });
 
   it("keeps every live decision in one stack and drops stale ordering on a new row", async () => {
@@ -728,6 +728,51 @@ describe("createTodayGlanceService", () => {
     expect(scoped.reviewCoverage).toBe("incomplete");
   });
 
+  it("puts the last fetched closing choice first, before the cut", async () => {
+    const shared = {
+      agentConnected: async () => true,
+      // At 10:00: a flight-time clash, five overdue tasks, one reply needed at 11 and one undated.
+      listTasks: async () => [
+        ...[1, 2, 3, 4, 5].map((n) => task(n, "2026-12-07T14:00:00.000Z")),
+        task(41, "2026-12-07T22:00:00.000Z"),
+      ],
+      listMailAccounts: async () => [
+        { health: "ready" as const, lastSyncedAt: "2026-12-07T14:30:00.000Z" },
+      ],
+      mailGlance: mailGlance(
+        [
+          mailThread(21, "2026-12-01T12:00:00.000Z"),
+          { ...mailThread(22, "2026-12-07T12:00:00.000Z"), deadlineAt: "2026-12-07T16:00:00.000Z" },
+        ],
+        { handledToday: 0, needReply: 2 },
+      ),
+      listScheduleDecisions: async (_user: string, workspace: "tasks" | "calendar") =>
+        workspace === "tasks"
+          ? [
+              // Tomorrow's slot loses nothing by waiting.
+              { ...proposal(44, workspace), scheduledAt: "2026-12-08T19:00:00.000Z" },
+              proposal(40, workspace),
+            ]
+          : [{ ...proposal(42, workspace), previousAt: "2026-12-07T15:30:00.000Z" }],
+    };
+    const result = await glance(shared);
+    expect(result.needsYou.map((row) => row.recordId)).toEqual(
+      [42, 22, 1, 2, 3].map((n) => uuid(n)),
+    );
+    expect(result.needsYou[0]).toMatchObject({
+      actBy: "2026-12-07T15:30:00.000Z",
+      context: "Move to Dec 7, 2:00 PM? · Decide by Dec 7, 10:30 AM",
+    });
+    expect(result.verdict.count).toBe(11);
+    expect(result.decisions?.map((row) => row.recordId)).toEqual([42, 40, 44].map((n) => uuid(n)));
+    // The linked task's own deadline is context on the choice, not a second decision.
+    expect(result.decisions?.[1]?.context).toBe("Schedule to Dec 7, 2:00 PM? · Due Dec 7, 5:00 PM");
+    // Without an agent the fixed order stands and deadlines read from a card are not used.
+    const fixed = await glance({ ...shared, agentConnected: async () => false });
+    expect(fixed.needsYou.map((row) => row.recordId)).toEqual([1, 2, 3, 4, 5].map((n) => uuid(n)));
+    expect(JSON.stringify(fixed)).not.toContain("actBy");
+  });
+
   it("rejects a partial ranking, invalid reason or swap across live cutoffs", async () => {
     const shared = {
       agentConnected: async () => true,
@@ -763,7 +808,7 @@ describe("createTodayGlanceService", () => {
       }),
     });
     expect(result.verdict.count).toBe(5);
-    expect(result.needsYou.map((row) => row.recordId)).toEqual([uuid(1), uuid(40)]);
+    expect(result.needsYou.map((row) => row.recordId)).toEqual([uuid(40), uuid(1)]);
     expect(result.decisions).toHaveLength(1);
     expect(result.checklist.map((i) => i.recordId)).toEqual([uuid(43), uuid(45)]);
   });

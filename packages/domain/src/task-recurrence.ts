@@ -279,6 +279,19 @@ export function nextTaskOccurrence(
   return calendarTaskOccurrences(rule, dayAfter > today ? dayAfter : today, 1)[0] ?? null;
 }
 
+const SKIPPED_DATES_LIMIT = 366;
+
+/** The rule with one planned date left out, keeping the most recent skips. */
+export function skipTaskDate(rule: TaskRecurrenceRule, date: string): TaskRecurrenceRule {
+  const skippedDates = [...new Set([...rule.skippedDates, date])].sort();
+  return { ...rule, skippedDates: skippedDates.slice(-SKIPPED_DATES_LIMIT) };
+}
+
+/** The rule with a skipped date back in it. */
+export function unskipTaskDate(rule: TaskRecurrenceRule, date: string): TaskRecurrenceRule {
+  return { ...rule, skippedDates: rule.skippedDates.filter((skipped) => skipped !== date) };
+}
+
 function localMinuteAt(instant: Date, timeZone: string): number {
   const parts = new Intl.DateTimeFormat("en-US", {
     hour: "2-digit",

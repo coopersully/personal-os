@@ -69,6 +69,8 @@ export type ScheduleProposal = ScheduleProposalInput & {
   previousAt: string | null;
   endsAt: string | null;
   timezone: string;
+  /** Monday of the Sunday plan this card belongs to. Absent on every other proposal. */
+  weekOf?: string;
   status: "pending" | "accepted" | "declined" | "stale";
 };
 

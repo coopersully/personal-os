@@ -46,7 +46,7 @@ templates, imports, clients and tools. Preserve history when migrating them.
 ## Not built yet
 
 - Tasks four-view UI (Habits, Goals) and slipping alerts; [Tasks onboarding, checklist and Sunday drafts](../issues/master-plan/standalone.md#what-counts-as-underway).
-- Sunday plan and payday as automation jobs; "Continue with [agent]" split button; preferred-agent
+- Payday as an automation job; "Continue with [agent]" split button; preferred-agent
   onboarding question.
 - Ritual pre-fill API.
 - Calendar Siri actions, Live Activity, held time blocks.

@@ -30,6 +30,8 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
       position="top-center"
       // Across a desktop window a notice stays the width of its words, clear of the page title.
       style={Platform.OS === "web" ? { maxWidth: 480, marginHorizontal: "auto" } : undefined}
+      // In a browser, notices stay above the account recovery screen, whose only feedback they are.
+      positionerStyle={Platform.OS === "web" ? { zIndex: 200 } : undefined}
       offset={insets.top + spacing.md}
       enableStacking
       visibleToasts={3}

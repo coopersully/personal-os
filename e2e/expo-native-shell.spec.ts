@@ -97,4 +97,17 @@ test("centers account recovery in the window when the account can't be checked",
   await expect(heading).toBeInViewport({ ratio: 1, timeout: 60_000 });
   const height = page.viewportSize()?.height ?? 0;
   expect((await heading.boundingBox())?.y).toBeGreaterThan(height / 5);
+  // A failed retry says so above this screen, not behind it.
+  await page.getByRole("button", { name: "Try again" }).click();
+  const notice = page.getByText("Couldn’t reconnect to your account.");
+  await expect(notice).toBeVisible();
+  await expect
+    .poll(() =>
+      notice.evaluate((node) => {
+        const box = node.getBoundingClientRect();
+        const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return !!top && (node.contains(top) || top.contains(node));
+      }),
+    )
+    .toBe(true);
 });

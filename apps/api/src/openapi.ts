@@ -116,6 +116,9 @@ import {
   eraseObservationInputSchema,
   observationInputSchema,
   trackerInputSchema,
+  trackerSessionConfirmSchema,
+  trackerSessionStartSchema,
+  trackerSessionTransitionSchema,
 } from "./routes/observations.js";
 import { waitlistConfirmInput, waitlistInput } from "./waitlist.js";
 
@@ -469,6 +472,11 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         TrackerInput: z.toJSONSchema(trackerInputSchema, { io: "input" }),
         ObservationInput: z.toJSONSchema(observationInputSchema, { io: "input" }),
         EraseObservationInput: z.toJSONSchema(eraseObservationInputSchema, { io: "input" }),
+        TrackerSessionStartInput: z.toJSONSchema(trackerSessionStartSchema, { io: "input" }),
+        TrackerSessionTransitionInput: z.toJSONSchema(trackerSessionTransitionSchema, {
+          io: "input",
+        }),
+        TrackerSessionConfirmInput: z.toJSONSchema(trackerSessionConfirmSchema, { io: "input" }),
         RitualResponseInput: z.toJSONSchema(ritualResponseInputSchema, { io: "input" }),
         RitualActionInput: z.toJSONSchema(ritualActionInputSchema, { io: "input" }),
         TaskWorkspacePage: z.toJSONSchema(taskWorkspacePageSchema, { io: "input" }),
@@ -3475,6 +3483,108 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           description:
             "Every readable, unerased observation with full revision history and Trash state. Agent sessions never receive sensitive trackers.",
           responses: { 200: { description: "Tracker and observation export" } },
+        },
+      },
+      "/v1/tracker-sessions": {
+        get: {
+          security,
+          "x-required-scopes": ["tracking:read"],
+          description:
+            "Running, paused and stopped-but-undecided sessions. Agent sessions never see a sensitive tracker's sessions.",
+          responses: { 200: { description: "Tracker sessions" } },
+        },
+        post: {
+          security,
+          requestBody: jsonRequest("TrackerSessionStartInput"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description:
+            "Human-only. Starts timing a duration tracker in minutes on the server clock; a retried start with the same id returns the same session, and a tracker allows one open session.",
+          responses: {
+            200: { description: "Session" },
+            400: { description: "Not a duration tracker in minutes" },
+            409: { description: "A session is already running for this tracker" },
+          },
+        },
+      },
+      "/v1/tracker-sessions/{id}/pause": {
+        post: {
+          security,
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
+          requestBody: jsonRequest("TrackerSessionTransitionInput"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description: "Human-only. Repeating a transition that already happened is a no-op.",
+          responses: {
+            200: { description: "Session" },
+            404: { description: "Session unavailable" },
+            409: { description: "Revision conflict or invalid transition" },
+          },
+        },
+      },
+      "/v1/tracker-sessions/{id}/resume": {
+        post: {
+          security,
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
+          requestBody: jsonRequest("TrackerSessionTransitionInput"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description: "Human-only. Paused time never counts as active time.",
+          responses: {
+            200: { description: "Session" },
+            404: { description: "Session unavailable" },
+            409: { description: "Revision conflict or invalid transition" },
+          },
+        },
+      },
+      "/v1/tracker-sessions/{id}/stop": {
+        post: {
+          security,
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
+          requestBody: jsonRequest("TrackerSessionTransitionInput"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description: "Human-only. Stopping never logs; a second stop changes nothing.",
+          responses: {
+            200: { description: "Session" },
+            404: { description: "Session unavailable" },
+            409: { description: "Revision conflict or invalid transition" },
+          },
+        },
+      },
+      "/v1/tracker-sessions/{id}/discard": {
+        post: {
+          security,
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
+
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description: "Human-only. Leaves nothing logged.",
+          responses: {
+            200: { description: "Session" },
+            404: { description: "Session unavailable" },
+            409: { description: "Revision conflict or invalid transition" },
+          },
+        },
+      },
+      "/v1/tracker-sessions/{id}/confirm": {
+        post: {
+          security,
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
+          requestBody: jsonRequest("TrackerSessionConfirmInput"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description:
+            "Human-only. Logs one observation of the active or corrected minutes. Each correction uses the next confirmation revision and the observation revision the person saw.",
+          responses: {
+            200: { description: "Session" },
+            404: { description: "Session unavailable" },
+            409: { description: "Revision conflict or invalid transition" },
+          },
         },
       },
       "/v1/rituals/{id}": {

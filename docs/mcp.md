@@ -76,6 +76,12 @@ no MCP write tools until agent grants exist.
   at the revision the client last saw; a repeat from another device is a no-op. Trashed entries
   leave history and totals, a correction to one stays in Trash, and `view=trash` lists them with a
   `null` total. Undoing a correction re-logs the earlier value with `expectedRevision`.
+- `/v1/tracker-sessions` times a duration tracker in minutes on the server clock: start (with a
+  client-chosen id, so a retried start returns the same session), pause, resume and stop, each at
+  the revision the client saw; repeating a transition that already happened is a no-op and a
+  tracker allows one open session. Stopping never logs. `confirm` writes one observation of the
+  active (or corrected) minutes; each correction uses the next `confirmationRevision` and the
+  observation revision the person saw. `discard` leaves nothing logged. Writes are human-only.
 - `GET /v1/observations/export` returns every readable tracker and unerased entry with its full
   revision history and Trash state. Agent sessions get the same export without sensitive trackers.
 

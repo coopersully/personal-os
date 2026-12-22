@@ -21,7 +21,7 @@ money. Contract: [monthly rollover](../product/finance-workspace-plan.md#monthly
       late posting, blockers, start fresh, dependent carry correction, lost-response replay
       (`budget-rollover-service.integration.test.ts`).
 - [x] Unit: balance proof (`balance-reconciliation.test.ts`), route, client and MCP tool tests.
-- [ ] Full CI on the pull request.
+- [ ] Full CI on [PR #716](https://github.com/coopersully/personal-os/pull/716).
 - [ ] First real close in production. Balances have been recorded only since mid-December 2026, so
       December needs a checked statement and January 2027 can close from about February 4.
 

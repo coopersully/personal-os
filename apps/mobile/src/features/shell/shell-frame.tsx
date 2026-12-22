@@ -15,7 +15,11 @@ import {
   useWorkspaceMotion,
   workspaceOrder,
 } from "../../navigation/workspace-motion";
-import { type WorkspaceWithPages, workspacePages } from "../../navigation/workspace-pages";
+import {
+  selectedPage,
+  type WorkspaceWithPages,
+  workspacePages,
+} from "../../navigation/workspace-pages";
 import { radius, useTheme, workspaceColor, workspaces } from "../../theme";
 import { useAssistantBadge } from "../finances/conversation-unread";
 import { leaveConversation } from "../mail/composer-guard";
@@ -190,7 +194,7 @@ export function ShellSidebar({ owner }: { owner: WorkspaceWithPages }) {
   const t = useTheme();
   const path = usePathname();
   const motion = useWorkspaceMotion();
-  const selected = path.split("/")[2] || "index";
+  const selected = selectedPage(path);
   const label = workspaces.find((workspace) => workspace.id === owner)?.label ?? owner;
   return (
     <View

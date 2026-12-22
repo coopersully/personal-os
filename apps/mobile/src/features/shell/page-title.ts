@@ -4,7 +4,13 @@
  * as Inbox or Chat with their workspace, so the window never needs a breadcrumb trail.
  */
 const pageNames: Record<string, Record<string, string>> = {
-  tasks: { index: "To-do", projects: "Projects", lists: "Lists", views: "Browse" },
+  tasks: {
+    index: "To-do",
+    projects: "Projects",
+    lists: "Lists",
+    views: "Browse",
+    habits: "Habits",
+  },
   mail: {
     index: "Inbox",
     review: "Decisions",
@@ -32,6 +38,7 @@ const macNames: Record<string, Record<string, string>> = {
     projects: "Task Projects",
     lists: "Task Lists",
     views: "Task Views",
+    habits: "Habits",
   },
   mail: {
     index: "Conversations",

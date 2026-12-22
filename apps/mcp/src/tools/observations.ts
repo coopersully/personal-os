@@ -25,6 +25,18 @@ export function registerObservationTools(server: McpServer, api: PersonalOsApiCl
   );
 
   server.registerTool(
+    "list_habits",
+    {
+      annotations: read,
+      description:
+        "List the person's habits with each one's weekly target in days, this week's days and entries, pause and archive state, and any suggested time for a habit that is behind. An open day has nothing recorded: never call it missed, never mention streaks, and never treat a planned Task or calendar event as a logged day. Private habits are never listed. Only the person creates habits, changes targets, logs days or answers a suggestion.",
+      inputSchema: z.object({}),
+      title: "List habits",
+    },
+    async () => apiResult(() => api.listHabits()),
+  );
+
+  server.registerTool(
     "list_observation_history",
     {
       annotations: read,

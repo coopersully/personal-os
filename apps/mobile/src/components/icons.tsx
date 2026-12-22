@@ -73,6 +73,7 @@ export const selectedIcons = {
   agent: require("../../assets/navigation/AgentFilled.png"),
   notification: require("../../assets/navigation/NotificationFilled.png"),
   project: require("../../assets/navigation/ProjectFilled.png"),
+  refresh: require("../../assets/navigation/RefreshFilled.png"),
   send: require("../../assets/navigation/CircleArrowUpFilled.png"),
   receipt: require("../../assets/navigation/ReceiptFilled.png"),
   star: require("../../assets/navigation/StarFilled.png"),

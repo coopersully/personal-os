@@ -48,6 +48,16 @@ persistent migration and does not complete D1.
 
 **Adapter evidence — Tasks owner.** Weekly progress uses explicit occurrence links, the supplied week boundary and persisted zone, with prospective targets and one count per eligible window. Focused tests distinguish logged, skipped, paused and unknown windows, preserve progress through corrections/travel and deny unselected or sensitive trackers. Evidence hashes use exact ID ordering, including Unicode variants; usable intervals may end at the exclusive local-week midnight boundary. Remaining: habit editing/logging UI, durable week/occurrence storage, real C3/P1 integration, quiet-hours/device behavior and complete manual acceptance.
 
+**Habits view · Tasks four views owner.** Migration 0248 adds `habits` (one per tracker, with every past
+weekly target) and `habit_adjustments` (one answered suggestion per habit and week).
+`habit-service.ts` feeds the weekly adapter: Monday weeks in a kept time zone, one count per day,
+prospective targets, pause, archive and restore. The Expo Tasks workspace gains a Habits page with
+one-tap logging, Undo, backdating within the week, amounts and one suggested free time a week;
+Lists, Projects and Browse share one page. `habits.integration.test.ts` covers retries, day counts,
+target changes, a zone change, concurrent answers, unknown calendar coverage and agent and
+cross-owner denial; `habits.test.tsx` covers the screens. Remaining: cue prompts, protected time,
+occurrence links, logging from charts in this view, quiet hours, device acceptance and agent writes.
+
 - [ ] Build a habit from a definition, frequency, flexible window, cue and optional protected time. Reuse C3 prompts and P1 availability. “reserve 20 minutes tomorrow?” offers the least disruptive feasible slot. Skipping leaves tomorrow's plan intact.
 - [ ] Distinguish planned sessions from observations. Link an entry to a specific occurrence without inferring completion from a calendar block. Include pause, travel, restart and changing targets prospectively.
 - [ ] Offer logging from Habits, morning and evening charts and authorized agent evidence. Deduplicate the same observation across all three. Show weekly progress and at most one suggested fix per week for a slipping habit, even after retries. Test a manual week without an agent. Respect quiet hours and privacy on devices. Use a neutral summary such as “2 walks recorded”. Keep streaks out of Habits.

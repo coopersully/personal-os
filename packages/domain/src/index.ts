@@ -46,6 +46,7 @@ export * from "./finance-action-decision.js";
 export * from "./finance-maintenance.js";
 export * from "./finance-provider-transaction-evidence.js";
 export * from "./goals.js";
+export * from "./habits.js";
 export * from "./knowledge.js";
 export * from "./knowledge-core.js";
 export * from "./knowledge-lifecycle.js";

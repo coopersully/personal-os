@@ -591,7 +591,7 @@ describe.sequential("private native Finance delivery", () => {
           userId: principal.userId,
           domain: "finances",
           // A terminal status: only one open run per person and domain may exist at a time.
-          status: "failed_terminal",
+          status: "completed",
           scope: { type: "all_outstanding" },
           rulebookVersion: "1",
           createdAt: clock,
@@ -602,8 +602,8 @@ describe.sequential("private native Finance delivery", () => {
             userId: principal.userId,
             sourceId: id,
             sourceType: "maintenance_run",
-            kind: "attention",
-            sourceRevision: "failed_terminal",
+            kind: "activity",
+            sourceRevision: "completed",
             createdAt: clock,
           }),
         );
@@ -720,10 +720,10 @@ describe.sequential("private native Finance delivery", () => {
     ]);
   });
 
-  it("keeps the push ceiling across logout and re-enrollment", async () => {
+  it("sends one alert for a burst of Finance questions, then another for later news", async () => {
     const principal = await owner();
     await service().register(principal, deviceInput());
-    async function burst(count: number) {
+    async function questions(count: number) {
       for (let index = 0; index < count; index++) {
         const id = randomUUID();
         await database.db.insert(workspaceMaintenanceRuns).values({
@@ -743,6 +743,64 @@ describe.sequential("private native Finance delivery", () => {
             sourceType: "maintenance_run",
             kind: "attention",
             sourceRevision: "failed_terminal",
+            createdAt: clock,
+          }),
+        );
+      }
+      await service().dispatch();
+    }
+    await questions(3);
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(await database.db.select().from(nativePushCharges)).toHaveLength(1);
+    const outcome = async (code: string) =>
+      (await database.db.select().from(nativePushDeliveries)).filter(
+        (row) => row.outcomeCode === code,
+      );
+    expect(await outcome("covered_by_earlier_alert")).toHaveLength(2);
+    // News that arrives after the alert waits for the gap instead of being dropped.
+    clock = new Date(clock.getTime() + 10 * 60_000);
+    await questions(2);
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(await outcome("recent_alert")).toMatchObject([
+      { attempts: 0, state: "pending" },
+      { attempts: 0, state: "pending" },
+    ]);
+    clock = new Date(clock.getTime() + 60 * 60_000);
+    await service().dispatch();
+    expect(await outcome("covered_by_earlier_alert")).toHaveLength(3);
+    expect(transport).toHaveBeenCalledTimes(2);
+    // A send the provider refused stands for nothing.
+    clock = new Date(clock.getTime() + 60 * 60_000);
+    providerResult = "failed";
+    await questions(1);
+    providerResult = "accepted";
+    await questions(1);
+    expect(transport).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps the push ceiling across logout and re-enrollment", async () => {
+    const principal = await owner();
+    await service().register(principal, deviceInput());
+    async function burst(count: number) {
+      for (let index = 0; index < count; index++) {
+        const id = randomUUID();
+        await database.db.insert(workspaceMaintenanceRuns).values({
+          id,
+          userId: principal.userId,
+          domain: "finances",
+          status: "completed",
+          scope: { type: "all_outstanding" },
+          rulebookVersion: "1",
+          createdAt: clock,
+          updatedAt: clock,
+        });
+        await database.db.transaction((tx) =>
+          enqueueNativePushEvent(tx, {
+            userId: principal.userId,
+            sourceId: id,
+            sourceType: "maintenance_run",
+            kind: "activity",
+            sourceRevision: "completed",
             createdAt: clock,
           }),
         );
@@ -938,27 +996,32 @@ describe.sequential("private native Finance delivery", () => {
     const principal = await owner(),
       input = deviceInput();
     await service().register(principal, input);
-    const [approval, failure] = await database.db
-      .insert(workspaceMaintenanceRuns)
-      .values(
-        (["awaiting_approval", "failed_terminal"] as const).map((status) => ({
-          userId: principal.userId,
-          domain: "finances" as const,
-          status,
-          scope: { type: "all_outstanding" as const },
-          rulebookVersion: "1",
-          createdAt: clock,
-          updatedAt: clock,
-        })),
-      )
-      .returning();
     const runtime = createNativePushRuntime({
       db: database.db,
       enabled: () => true,
       dispatch: service().dispatch,
       now: outsideMorning,
     });
-    await runtime.run();
+    async function publish(status: "awaiting_approval" | "failed_terminal") {
+      const [run] = await database.db
+        .insert(workspaceMaintenanceRuns)
+        .values({
+          userId: principal.userId,
+          domain: "finances",
+          status,
+          scope: { type: "all_outstanding" },
+          rulebookVersion: "1",
+          createdAt: clock,
+          updatedAt: clock,
+        })
+        .returning();
+      await runtime.run();
+      return run;
+    }
+    const approval = await publish("awaiting_approval");
+    // Later news, outside the first alert's burst.
+    clock = new Date(clock.getTime() + 60 * 60_000);
+    const failure = await publish("failed_terminal");
     const events = await database.db.select().from(nativePushEvents);
     const approvalEvent = events.find((row) => row.sourceId === approval?.id);
     const failureEvent = events.find((row) => row.sourceId === failure?.id);
@@ -1033,6 +1096,7 @@ describe.sequential("private native Finance delivery", () => {
     expect(JSON.stringify(transport.mock.calls[0]?.[0].payload)).not.toContain(
       created.question.prompt,
     );
+    clock = new Date(clock.getTime() + 60 * 60_000);
     const [run] = await database.db
       .insert(workspaceMaintenanceRuns)
       .values({

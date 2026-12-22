@@ -238,10 +238,11 @@ import { createTextingRecoveryRuntime } from "./texting-recovery-runtime.js";
 import { createTextingRecoveryService } from "./texting-recovery-service.js";
 import { createTextingService } from "./texting-service.js";
 import { createSmsAdmission, createSmsApprovalAdmission } from "./texting-sms-admission.js";
+import { listClosingChoices } from "./today-choices.js";
 import { createDashboardNotices } from "./today-dashboard-notices.js";
 import { createTodayGlanceWiring } from "./today-glance-wiring.js";
 import { createTodayBriefingBody } from "./today-morning-briefing.js";
-import type { AppDependencies, AppEnv } from "./types.js";
+import type { AppDependencies, AppEnv, Principal } from "./types.js";
 import { createWaitlist, waitlistConfirmInput, waitlistInput } from "./waitlist.js";
 import { createWeatherService } from "./weather-service.js";
 import { createWeekPlanService } from "./week-plan-service.js";
@@ -1062,6 +1063,14 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     reminders,
     tasks,
   });
+  // Today shows schedule choices only while an agent is connected; the alert follows it.
+  const closingChoices = async (userId: string, zone: string) => {
+    const owner: Principal = { actorId: userId, actorType: "user", scopes: new Set(), userId };
+    const { connections } = await agentAccounts.list(owner);
+    return connections.some((connection) => connection.active)
+      ? listClosingChoices(dependencies.db, userId, now(), zone)
+      : [];
+  };
   const nativePush = createNativePushService({
     appBaseUrl: dependencies.config.appBaseUrl,
     db: dependencies.db,
@@ -1072,11 +1081,13 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     log: dependencies.log,
     // The briefing reads the glance as the account owner would see it on Today.
     todayBriefingBody: createTodayBriefingBody(todayGlance),
+    closingChoices,
   });
   const nativePushRuntime = createNativePushRuntime({
     db: dependencies.db,
     enabled: () => pushConfig.enabled,
     dispatch: nativePush.dispatch,
+    closingChoices,
     now,
     ...(dependencies.log ? { log: dependencies.log } : {}),
   });

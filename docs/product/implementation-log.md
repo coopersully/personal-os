@@ -23,6 +23,18 @@
 - It sends no notification. Migration `0250_week_plans`. See the
   [checklist](../issues/pr-week-plan.md). Not yet released or tried on a device.
 
+## 2026-12-21 — One alert for a burst, and one before a Today choice closes
+
+- Several Finance items that need attention at once send one push. An alert covers what was already
+  waiting when it went out. Later items wait until an hour after it, then share the next one. The 4 an
+  hour and 12 a day limits are unchanged.
+- An optional alert says how many Today choices close within two hours. It is off by default
+  (`today_dashboard_settings.decision_alerts_enabled`, migration 0255) and only the signed-in person can
+  switch it on. Each choice alerts once, ever. It waits for quiet hours, counts against the limits
+  and is checked again just before it is sent.
+- Tested against local PostgreSQL with a fake push transport. See the
+  [checklist](../issues/today/10-decision-inbox.md). Not yet released or seen on a device.
+
 ## 2026-12-21 — Today's decision inbox orders the day and answers inside the charts
 
 - With an agent connected, Today orders every need across Mail, Tasks, Calendar and Finances before

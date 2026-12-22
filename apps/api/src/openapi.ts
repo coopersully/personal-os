@@ -89,6 +89,7 @@ import {
   tasksHostScopes,
   taskWorkspacePageSchema,
   textingRoutineRegistrationSchema,
+  todayDecisionAlertsSchema,
   todayGlanceSchema,
   todayMorningBriefingUpdateSchema,
   todayPreferenceSchema,
@@ -373,6 +374,9 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         UpdateManagedMailDecision: z.toJSONSchema(updateManagedMailDecisionSchema, { io: "input" }),
         SendManagedMailDecision: z.toJSONSchema(sendManagedMailDecisionSchema, { io: "input" }),
         MorningTime: z.toJSONSchema(morningTimeSchema, { io: "input" }),
+        TodayDecisionAlerts: z.toJSONSchema(todayDecisionAlertsSchema, {
+          target: "draft-2020-12",
+        }),
         TodayMorningBriefingUpdate: z.toJSONSchema(todayMorningBriefingUpdateSchema, {
           io: "input",
         }),
@@ -1588,6 +1592,17 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           summary:
             "Switch the daily morning notification on or off, or set its time in the planning time zone",
           requestBody: jsonRequest("TodayMorningBriefingUpdate"),
+          responses: {
+            200: { description: "Updated setup state" },
+            403: { description: "Human session required" },
+          },
+        },
+      },
+      "/v1/today/decision-alerts": {
+        patch: {
+          security,
+          summary: "Switch the alert for a Today choice that is about to close on or off",
+          requestBody: jsonRequest("TodayDecisionAlerts"),
           responses: {
             200: { description: "Updated setup state" },
             403: { description: "Human session required" },

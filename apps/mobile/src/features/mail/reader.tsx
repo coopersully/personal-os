@@ -487,7 +487,7 @@ function ConversationReader({
                   </Text>
                 </View>
               ))}
-              <View style={{ height: 0.5, backgroundColor: t.line }} />
+              {Platform.OS !== "web" && <View style={{ height: 0.5, backgroundColor: t.line }} />}
             </View>
           ))}
         </ScrollView>

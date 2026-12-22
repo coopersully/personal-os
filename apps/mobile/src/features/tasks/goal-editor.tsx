@@ -45,7 +45,7 @@ export function GoalEditorScreen() {
       <>
         <Stack.Screen
           options={{
-            title: "goal",
+            title: "Goal",
             ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
           }}
         />
@@ -121,7 +121,7 @@ function GoalForm({ goal }: { goal?: Goal | undefined }) {
     <View style={{ flex: 1 }}>
       <Stack.Screen
         options={{
-          title: opened ? "goal" : "new goal",
+          title: opened ? "Goal" : "New goal",
           gestureEnabled: !dirty,
           ...editorDismissOptions({
             label: dirty ? "Cancel" : "Close",

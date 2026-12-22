@@ -27,7 +27,7 @@ export function TaskTemplatesScreen() {
     <View style={{ flex: 1 }}>
       <Stack.Screen
         options={{
-          title: "templates",
+          title: "Templates",
           ...editorActionsOptions("Template actions", [], t),
           ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
         }}
@@ -88,7 +88,7 @@ function UseTemplate({ template, onBack }: { template: TaskTemplate; onBack: () 
     <View style={{ flex: 1 }}>
       <Stack.Screen
         options={{
-          title: "new project",
+          title: "New project",
           ...editorDismissOptions({
             label: "Templates",
             disabled: action.pending,

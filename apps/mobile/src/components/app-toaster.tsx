@@ -1,5 +1,6 @@
 import { colorRoles } from "@personal-os/design-tokens/native";
 import { usePathname } from "expo-router";
+import { Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Toaster } from "sonner-native";
 import { radius, spacing, useTheme } from "../theme";
@@ -27,6 +28,10 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
       }
       theme={t.dark ? "light" : "dark"}
       position="top-center"
+      // Across a desktop window a notice stays the width of its words, clear of the page title.
+      style={Platform.OS === "web" ? { maxWidth: 480, marginHorizontal: "auto" } : undefined}
+      // In a browser, notices stay above the account recovery screen, whose only feedback they are.
+      positionerStyle={Platform.OS === "web" ? { zIndex: 200 } : undefined}
       offset={insets.top + spacing.md}
       enableStacking
       visibleToasts={3}
@@ -44,8 +49,6 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
         style: {
           backgroundColor: background,
           borderRadius: radius.panel,
-          borderWidth: 1,
-          borderColor: inverse.separator,
           padding: spacing.lg,
           shadowColor: "#000000",
           shadowOpacity: 0.2,

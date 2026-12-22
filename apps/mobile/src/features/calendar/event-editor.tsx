@@ -96,7 +96,7 @@ function Unavailable({
     <SettingsAccentProvider workspace="calendar">
       <Stack.Screen
         options={{
-          title: editing ? "edit event" : "new event",
+          title: editing ? "Edit event" : "New event",
           ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
         }}
       />
@@ -354,7 +354,7 @@ function EventForm({
       <View style={{ flex: 1 }}>
         <Stack.Screen
           options={{
-            title: event ? "edit event" : "new event",
+            title: event ? "Edit event" : "New event",
             ...editorDismissOptions({
               label: edited || inputEdited ? "Cancel" : "Close",
               disabled: writes.pending,

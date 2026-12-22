@@ -2,6 +2,9 @@
 
 ## Immediate user job
 
+The Expo shell that replaces this one follows the
+[shell contract](../mobile-frontend.md#shell-navigation-and-motion). This page describes the Vite shell.
+
 Move directly between Today, Calendar, Tasks, Mail, and Finances without
 mistaking temporary content for a committed destination.
 

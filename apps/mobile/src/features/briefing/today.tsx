@@ -337,6 +337,9 @@ function AddWorkspaces({ glance }: { glance: TodayGlance }) {
   );
 }
 
+/** The page width from which Today has room for two columns of cards. */
+const wideTodayWidth = 640;
+
 /**
  * Today on iPhone, read from the shared glance: what the day needs as the title, the due ritual at
  * the foot of the sky, then alerts, decisions, needs, what is coming up and what was handled. A
@@ -355,6 +358,9 @@ export default function TodayHome() {
     return () => reportHero.current(true);
   }, [reportHero]);
   const [heroVisible, setLocalHeroVisible] = useState(true);
+  // A wide browser page sets the sky in a rounded panel and its cards in two columns.
+  const [pageWidth, setPageWidth] = useState(0);
+  const wide = Platform.OS === "web" && pageWidth >= wideTodayWidth;
   const client = useQueryClient();
   const data = useTodayData();
   const glance = data.glance;
@@ -386,7 +392,7 @@ export default function TodayHome() {
   const checklist = glance ? distinctChecklist(glance) : [];
   const { weather, sky } = atmosphere;
   const today = [
-    Platform.OS === "web"
+    Platform.OS === "web" && !wide
       ? null
       : new Intl.DateTimeFormat("en-US", {
           timeZone: glance?.timeZone ?? timezone,
@@ -413,7 +419,19 @@ export default function TodayHome() {
           statusBarStyle: (heroVisible ? atmosphere.sky.chromeDark : t.dark) ? "light" : "dark",
         }}
       />
-      <View style={{ flexGrow: 1 }}>
+      <View
+        onLayout={({ nativeEvent }) => setPageWidth(nativeEvent.layout.width)}
+        style={[
+          { flexGrow: 1 },
+          wide && {
+            width: "100%",
+            maxWidth: 1040,
+            alignSelf: "center",
+            paddingHorizontal: spacing.lg,
+            paddingTop: headerInset + spacing.xs,
+          },
+        ]}
+      >
         <View
           onLayout={({ nativeEvent }) => {
             heroHeight.current = nativeEvent.layout.height;
@@ -421,8 +439,9 @@ export default function TodayHome() {
           style={{
             gap: spacing.lg,
             paddingHorizontal: 18,
-            paddingTop: headerInset + spacing.lg,
-            paddingBottom: 44,
+            paddingTop: (wide ? 0 : headerInset) + spacing.lg,
+            paddingBottom: wide ? spacing.lg : 44,
+            ...(wide ? { borderRadius: spacing.lg, overflow: "hidden" as const } : {}),
           }}
         >
           <TodayHeroBackdrop />
@@ -472,10 +491,10 @@ export default function TodayHome() {
           style={{
             flexGrow: 1,
             backgroundColor: t.canvas,
-            marginTop: -26,
+            marginTop: wide ? 0 : -26,
             borderTopLeftRadius: 26,
             borderTopRightRadius: 26,
-            paddingHorizontal: 18,
+            paddingHorizontal: wide ? 0 : 18,
             paddingTop: 22,
             paddingBottom: spacing.xl,
             gap: 24,
@@ -516,6 +535,7 @@ export default function TodayHome() {
               {Platform.OS === "web" ? (
                 <BriefingBoard
                   key={`board-${data.owner}`}
+                  columns={wide}
                   tasks={
                     checklist.length ? (
                       <TodaySection title="Daily checklist">

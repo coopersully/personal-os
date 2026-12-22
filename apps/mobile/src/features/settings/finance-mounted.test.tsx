@@ -864,7 +864,7 @@ it("keeps unavailable configuration honest and retries the actual failed read", 
     accounts: { state: "unavailable" },
   };
   rerender(<FinanceConfigurationSettings />);
-  expect(screen.getByText("budget: needs input · Create a budget")).toBeVisible();
+  expect(screen.getByText("Budget: Needs input · Create a budget")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Retry loading account preferences" }));
   expect(h.refetch).toHaveBeenCalledTimes(2);
 });

@@ -14,6 +14,13 @@ enum WindowCommandPolicy {
     }
   }
 
+  /// The page canvas (`role.canvas` in the design tokens), so the title bar continues the page.
+  static let canvas = NSColor(name: nil) { appearance in
+    appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+      ? NSColor(srgbRed: 0x18 / 255, green: 0x18 / 255, blue: 0x1b / 255, alpha: 1)
+      : NSColor(srgbRed: 0xfa / 255, green: 0xf9 / 255, blue: 0xf7 / 255, alpha: 1)
+  }
+
   static func delivered(_ result: Result<Any, Error>) -> Bool {
     guard case .success(let value) = result else { return false }
     return value as? Bool == true
@@ -46,6 +53,8 @@ enum WindowCommandPolicy {
       else { return nil }
       self.web = web
       super.init()
+      window.titlebarSeparatorStyle = .none
+      window.backgroundColor = WindowCommandPolicy.canvas
       for (accessory, edge) in [
         (leading, NSLayoutConstraint.Attribute.leading), (trailing, .trailing),
       ] {

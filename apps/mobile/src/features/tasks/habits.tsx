@@ -20,7 +20,7 @@ import {
   suggestionCopy,
   timerDetail,
 } from "./habit-logic";
-import { Action, Group, Heading, Section, State } from "./ui";
+import { Action, Group, PageHeading, Section, State } from "./ui";
 
 type Suggested = StackDecision & { suggestion: HabitSuggestion };
 
@@ -78,7 +78,7 @@ export function HabitsScreen() {
       tabBar
       onRefresh={() => Promise.all([query.refetch(), timed && timers.refetch()])}
     >
-      <Heading compact>habits</Heading>
+      <PageHeading title="Habits" />
       <Text style={{ color: t.secondary, fontSize: 13, marginBottom: spacing.lg }}>
         This week, starting Monday
       </Text>

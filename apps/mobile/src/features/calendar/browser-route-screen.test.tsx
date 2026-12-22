@@ -136,10 +136,15 @@ it("shows a repeating event's occurrence in place instead of handing it to the w
   expect(h.navigate).toHaveBeenLastCalledWith("/calendar?view=day&date=2026-11-17");
 });
 
-it("opens bare Calendar on Next, and a dated address on the week grid or the day screen", () => {
+it("opens bare Calendar on the week grid when wide and Next when narrow, and a dated address on a grid", () => {
   h.search = "";
+  const wide = render(<BrowserCalendar />);
+  expect(screen.getByText("grid Week")).toBeTruthy();
+  wide.unmount();
+  h.width = 390;
   const bare = render(<BrowserCalendar />);
   expect(h.screen?.view).toBe("Next");
+  h.width = 1280;
   // The address is not rewritten: reload keeps following the preference.
   expect(h.navigate).not.toHaveBeenCalled();
   bare.unmount();

@@ -8,6 +8,7 @@ import { editorDismissOptions } from "../../components/editor-header";
 import { FormSave } from "../../components/forms/form-save";
 import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
+import { wordLabel } from "../../presentation-words";
 import { useAuth } from "../auth/context";
 import { DecisionAlertSettings, MorningBriefingSettings } from "../briefing/morning-settings";
 import { NotificationSettings } from "../notifications/provider";
@@ -162,10 +163,7 @@ function NotificationPolicy({
             value={initial.capability === "available" ? "Available" : "Unavailable"}
           />
           {initial.reason && (
-            <SettingsDetailRow
-              label="Delivery Reason"
-              value={initial.reason.replaceAll("_", " ")}
-            />
+            <SettingsDetailRow label="Delivery Reason" value={wordLabel(initial.reason)} />
           )}
         </Section>
         <Section

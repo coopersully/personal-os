@@ -269,7 +269,7 @@ it("opens Block time from an event and says where its time is already blocked", 
 
 it("blocks the event's time on another calendar with the saved privacy once the API confirms it", async () => {
   await openBlocks();
-  expect(screen.getByRole("navigation", { name: "block time" })).toBeVisible();
+  expect(screen.getByRole("navigation", { name: "Block time" })).toBeVisible();
   expect(toggle("Block on Personal").checked).toBe(false);
   // The event's own calendar and a read-only calendar are not offered.
   expect(screen.queryByRole("switch", { name: "Block on Work" })).toBeNull();

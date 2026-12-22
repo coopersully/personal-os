@@ -208,7 +208,7 @@ export function TransactionSplitForm({
       <View style={{ flex: 1 }}>
         <Stack.Screen
           options={{
-            title: "split transaction",
+            title: "Split transaction",
             ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
           }}
         />
@@ -223,7 +223,7 @@ export function TransactionSplitForm({
     <View style={{ flex: 1 }}>
       <Stack.Screen
         options={{
-          title: "split transaction",
+          title: "Split transaction",
           gestureEnabled: false,
           ...editorDismissOptions({
             label: edited && !submitted ? "Cancel" : "Close",

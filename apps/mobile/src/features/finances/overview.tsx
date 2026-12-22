@@ -80,7 +80,6 @@ export function FinanceOverviewScreen() {
           <OverviewMetric
             label="Spent this month"
             basis={financeMonthSpendingBasis}
-            accent
             value={formatMoney(spending.data.snapshot.netCents / 100, "USD")}
             status={
               spending.data.snapshot.coverage !== "complete" ||

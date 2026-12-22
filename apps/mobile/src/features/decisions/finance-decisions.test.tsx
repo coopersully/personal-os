@@ -286,6 +286,8 @@ it.each(["failed", "confirmed"])(
     );
     const input = () => screen.getByRole("textbox", { name: "Reply to your agent" });
     const view = render(tree(true));
+    // Beside a page the decision waits as one line until it is opened.
+    fireEvent.click(await screen.findByRole("button", { name: "1 item needs your decision" }));
     await screen.findByText("Use Groceries?");
     fireEvent.change(input(), { target: { value: "yes" } });
     fireEvent.click(btn("Send message"));

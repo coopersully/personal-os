@@ -272,7 +272,7 @@ it("names views, reads row details and applies the completed-task preference to 
   };
   go("?view=today&details=none");
   const today = show();
-  expect(screen.getByRole("heading", { name: "today" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Today" })).toBeVisible();
   expect(h.list?.browser.details).toEqual([]);
   expect(h.list?.browser.defaultStatus).toBeUndefined();
   today.unmount();

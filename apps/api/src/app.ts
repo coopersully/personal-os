@@ -1553,6 +1553,14 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     "/v1/project-invites/*",
     "/v1/friends",
     "/v1/friends/*",
+    "/v1/habits",
+    "/v1/habits/*",
+    "/v1/trackers",
+    "/v1/trackers/*",
+    "/v1/tracker-sessions",
+    "/v1/tracker-sessions/*",
+    "/v1/observations",
+    "/v1/observations/*",
   ]) {
     app.use(path, authenticate);
   }

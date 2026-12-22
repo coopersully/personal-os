@@ -2592,6 +2592,47 @@ it("removes the attachment without losing the message draft", async () => {
   await waitFor(() => expect(h.api.sendFinanceConversationMessage).toHaveBeenCalled());
   expect(h.api.sendFinanceConversationMessage.mock.calls[0][0].recordRefs).toEqual([]);
 });
+it("keeps the docked conversation apart from the transaction its page shows", async () => {
+  const { DockedConversation } = await import("./conversation");
+  // The ledger names the open transaction in the same address key.
+  h.params = { transactionId: transaction.id };
+  mount(<DockedConversation hidden={false} />);
+  const input = await screen.findByLabelText("Message nohmi");
+  expect(screen.queryByRole("button", { name: "Remove transaction attachment" })).toBeNull();
+  fireEvent.change(input, { target: { value: "How are we doing?" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Message sent", expect.anything()));
+  expect(h.api.sendFinanceConversationMessage.mock.calls[0][0].recordRefs).toEqual([]);
+  expect(h.setParams).not.toHaveBeenCalled();
+});
+it("resumes an attached draft in the docked conversation without changing the page", async () => {
+  const { DockedConversation } = await import("./conversation");
+  h.params = { view: "Conversation", transactionId: transaction.id };
+  const view = mount(<FinanceAssistantScreen />);
+  await screen.findByText("Corner market · $42.00");
+  fireEvent.change(screen.getByLabelText("Message nohmi"), { target: { value: "A gift" } });
+  h.params = {};
+  view.rerender(
+    <QueryClientProvider client={view.client}>
+      <DockedConversation hidden={false} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Resume previous draft" }));
+  expect(await screen.findByText("Corner market · $42.00")).toBeInTheDocument();
+  expect(screen.getByLabelText("Message nohmi")).toHaveValue("A gift");
+  expect(h.setParams).not.toHaveBeenCalled();
+});
+it("reads nothing and reports nothing while the docked conversation is hidden", async () => {
+  const { DockedConversation } = await import("./conversation");
+  h.params = {};
+  h.api.getFinanceConversationHistory.mockClear();
+  h.api.getFinanceConversationReadiness.mockClear();
+  mount(<DockedConversation hidden />);
+  await act(async () => {});
+  expect(h.api.getFinanceConversationHistory).not.toHaveBeenCalled();
+  expect(h.api.getFinanceConversationReadiness).not.toHaveBeenCalled();
+  expect(h.error).not.toHaveBeenCalled();
+});
 it("blocks sending a missing transaction until its attachment is removed", async () => {
   h.params = { view: "Conversation", transactionId: "missing" };
   h.api.getFinanceTransaction.mockRejectedValueOnce(new Error("not found"));

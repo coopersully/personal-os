@@ -155,7 +155,7 @@ export function ThreadRow({
             </View>
             <View style={{ paddingRight: !selecting && star ? touchTarget : 0 }}>
               <Text
-                numberOfLines={2}
+                numberOfLines={Platform.OS === "web" ? 1 : 2}
                 style={{ color: t.ink, fontSize: 15, fontWeight: thread.unread ? "700" : "400" }}
               >
                 {subject}

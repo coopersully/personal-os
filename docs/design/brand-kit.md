@@ -78,7 +78,7 @@ nohmi takes sides. When a design choice could go either way, these settle it.
 | One voice per workspace ("Finances") | A cast of bots and characters |
 | The phone's own type and gestures | A custom look that fights the platform |
 | Following the system's light or dark | A theme picker |
-| Lowercase, plain words | Brand-speak and exclamation marks |
+| Sentence case, plain words | Brand-speak and exclamation marks |
 | A real record as the example | Illustration or stock imagery inside the product |
 | Skipping as an ordinary choice | Any cost for skipping |
 | Saying "I don't know yet" | Inventing an answer |
@@ -139,8 +139,10 @@ one dark ink button. No accent color is needed when the photo is doing its job.
 | Times, dates, counts, ids | DM Mono | Tabular numbers when values line up or update in place |
 | Page headlines and wordmark | Baskervville Italic | Large sizes only; never in the product |
 
-Casing: lowercase for short controls, labels, navigation and captions; sentence case for titles,
-headings and full sentences. Preserve proper names, acronyms and anything the person typed.
+Casing: sentence case everywhere in the product, including navigation, buttons, field labels and
+captions. Only `nohmi` and the brand line stay lowercase. Decided by Cooper on December 21, 2026,
+replacing the earlier lowercase labels. Preserve proper names, acronyms and anything the person
+typed.
 
 ## Workspaces and agents
 

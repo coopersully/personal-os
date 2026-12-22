@@ -385,8 +385,7 @@ function DecisionQueue({
                     bottom: -5,
                     borderRadius: 18,
                     backgroundColor: t.surface,
-                    borderColor: t.line,
-                    borderWidth: 1,
+                    opacity: 0.6,
                   }}
                 />
               )}
@@ -408,7 +407,6 @@ function DecisionQueue({
               ) : (
                 <DecisionCard
                   card={card}
-                  joined={!!joined}
                   replyRef={replyRef}
                   refresh={refresh}
                   moreActions={
@@ -497,13 +495,11 @@ function DecisionQueue({
 
 function DecisionCard({
   card,
-  joined,
   replyRef,
   moreActions,
   refresh,
 }: {
   card: Exclude<Decision, { managed: ManagedMailDecision }>;
-  joined: boolean;
   moreActions: React.ReactNode;
   replyRef: Ref<FinanceDecisionReply> | undefined;
   refresh: () => Promise<void>;
@@ -656,8 +652,6 @@ function DecisionCard({
             paddingTop: 8,
             paddingBottom: 12,
             gap: 8,
-            borderWidth: joined ? 0 : 1,
-            borderColor: color,
             borderRadius: 14,
             backgroundColor: drag.interpolate({
               inputRange: [-90, 0, 90],

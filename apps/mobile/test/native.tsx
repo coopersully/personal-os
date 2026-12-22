@@ -1,4 +1,10 @@
-import { type PropsWithChildren, type ReactNode, type Ref, useState } from "react";
+import {
+  type FocusEventHandler,
+  type PropsWithChildren,
+  type ReactNode,
+  type Ref,
+  useState,
+} from "react";
 
 // Accessible event adapter for application behavior tests, not native layout/glass assertions.
 type Props = PropsWithChildren<{
@@ -75,6 +81,7 @@ export function Pressable({
   onLongPress,
   onHoverIn,
   onHoverOut,
+  onBlur,
   disabled,
   accessibilityLabel,
   accessibilityHint,
@@ -89,6 +96,7 @@ export function Pressable({
   onLongPress?: (event: { nativeEvent: { pageX: number; pageY: number } }) => void;
   onHoverIn?: () => void;
   onHoverOut?: () => void;
+  onBlur?: FocusEventHandler<HTMLButtonElement>;
   disabled?: boolean;
   style?: unknown;
 }) {
@@ -113,6 +121,7 @@ export function Pressable({
       aria-pressed={accessibilityState?.selected}
       disabled={disabled}
       onClick={onPress}
+      onBlur={onBlur}
       onContextMenu={(event) => {
         event.preventDefault();
         onLongPress?.({ nativeEvent: { pageX: event.pageX, pageY: event.pageY } });

@@ -93,11 +93,11 @@ export function useReduceMotion() {
   return reduce;
 }
 export const workspaces = [
-  { id: "index", label: "today", icon: "today" },
-  { id: "mail", label: "mail", icon: "mail" },
-  { id: "tasks", label: "tasks", icon: "tasks" },
-  { id: "calendar", label: "calendar", icon: "calendar" },
-  { id: "finances", label: "finances", icon: "finances" },
+  { id: "index", label: "Today", icon: "today" },
+  { id: "mail", label: "Mail", icon: "mail" },
+  { id: "tasks", label: "Tasks", icon: "tasks" },
+  { id: "calendar", label: "Calendar", icon: "calendar" },
+  { id: "finances", label: "Finances", icon: "finances" },
 ] as const;
 
 /** Shared workspace tint for navigation, with legible variants on dark material. */

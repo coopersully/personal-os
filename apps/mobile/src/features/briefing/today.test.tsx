@@ -33,6 +33,7 @@ const h = vi.hoisted(() => ({
   navigate: vi.fn(),
   open: vi.fn(),
   hero: vi.fn(),
+  measures: [] as ((width: number) => void)[],
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
   toast: { loading: vi.fn(() => "toast-1"), success: vi.fn(), error: vi.fn(), dismiss: vi.fn() },
   sky: {} as {
@@ -51,7 +52,21 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
-  return { ...native, AppState: { addEventListener: () => ({ remove: () => {} }) } };
+  const View = ({
+    onLayout,
+    style,
+    ...props
+  }: Parameters<typeof native.View>[0] & {
+    style?: unknown;
+    onLayout?: (event: { nativeEvent: { layout: { width: number; height: number } } }) => void;
+  }) => {
+    if (onLayout)
+      h.measures.push((width) => onLayout({ nativeEvent: { layout: { width, height: 200 } } }));
+    const flat = Object.assign({}, ...[style].flat());
+    const view = <native.View {...props} />;
+    return flat.maxWidth ? <div data-width={flat.maxWidth}>{view}</div> : view;
+  };
+  return { ...native, View, AppState: { addEventListener: () => ({ remove: () => {} }) } };
 });
 vi.mock("expo-router", () => ({
   useLocalSearchParams: () => ({}),
@@ -267,6 +282,7 @@ function mount() {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  h.measures = [];
   // The verdict names the day relative to now; only Date is faked so waitFor keeps real timers.
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-07T08:00:00Z"));
@@ -340,6 +356,25 @@ it.each([
   mount();
   expect(screen.getByRole("heading", { name: line })).toBeVisible();
   expect(screen.queryByText(/last checked/i)).toBeNull();
+});
+
+it("sets the page in a centered column with its date once it is wide enough", async () => {
+  const { container } = mount();
+  await waitFor(() => expect(h.api.getTodayDashboard).toHaveBeenCalled());
+  await act(async () => {});
+  const column = () => container.querySelector('[data-width="1040"]');
+  expect(column()).toBeNull();
+  expect(screen.queryByText(/Monday, December 7/)).toBeNull();
+  // Both the page and its hero report their size; only the page's decides the layout.
+  act(() => {
+    for (const measure of h.measures.slice()) measure(1000);
+  });
+  expect(column()).not.toBeNull();
+  expect(screen.getByText(/Monday, December 7/)).toBeVisible();
+  act(() => {
+    for (const measure of h.measures.slice()) measure(600);
+  });
+  expect(column()).toBeNull();
 });
 
 it("shows at most five needs-you rows, each opening its record or completing in place", () => {
@@ -1127,7 +1162,7 @@ it("says it is checking the day while the first glance loads", () => {
 
 it("dates the iPhone briefing and offers local weather only for a time-based sky", () => {
   const view = mount();
-  expect(screen.queryByText("Monday, December 7")).toBeNull();
+  expect(screen.queryByText(/Monday, December 7/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Use current location for the Today sky" }));
   expect(h.sky.requestLocation).toHaveBeenCalledOnce();
   expect(screen.getByText("Use local weather")).toBeVisible();

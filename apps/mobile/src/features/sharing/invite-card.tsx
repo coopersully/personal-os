@@ -38,8 +38,6 @@ export function InviteDecisionCard({
             bottom: -6,
             borderRadius: radius.panel,
             backgroundColor: t.surface,
-            borderColor: t.line,
-            borderWidth: 1,
           }}
         />
       )}
@@ -50,8 +48,6 @@ export function InviteDecisionCard({
           gap: spacing.md,
           borderRadius: radius.panel,
           borderCurve: "continuous",
-          borderWidth: 1,
-          borderColor: color,
           backgroundColor: t.surface,
         }}
       >

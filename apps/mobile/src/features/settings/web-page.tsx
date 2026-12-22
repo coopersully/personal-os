@@ -109,7 +109,7 @@ function SettingsList({ selected }: { selected?: SettingsDestinationId | undefin
       role="navigation"
       aria-label="Settings"
       keyboardShouldPersistTaps="handled"
-      style={{ width: 300, flexGrow: 0, borderRightWidth: 0.5, borderRightColor: t.line }}
+      style={{ width: 300, flexGrow: 0 }}
       contentContainerStyle={{ padding: 16, gap: 20 }}
     >
       <SettingsSearch value={query} onChangeText={setQuery} />

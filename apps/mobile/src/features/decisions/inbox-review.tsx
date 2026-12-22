@@ -4,6 +4,7 @@ import { decodeHTMLStrict } from "entities";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Action } from "../../components/forms/form-rows";
+import { separatorWidth } from "../../components/separator";
 import { spacing, useTheme } from "../../theme";
 import { retryMailRead, useMail, useMailThreadRead, useMailThreads } from "../mail/data";
 import { MailLoading } from "../mail/loading";
@@ -114,7 +115,7 @@ export function InboxReview() {
           <View
             style={{
               flexDirection: "row",
-              borderTopWidth: 0.5,
+              borderTopWidth: separatorWidth(0.5),
               borderColor: t.line,
               justifyContent: "space-between",
             }}

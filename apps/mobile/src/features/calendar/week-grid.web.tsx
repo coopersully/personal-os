@@ -322,9 +322,11 @@ export function WeekGrid({
             Add comparison zone
           </button>
         )}
-        <span
-          style={{ fontSize: 12 }}
-        >{`Home zone: ${timeZone}. Event times stay in the home zone.`}</span>
+        {comparisonZone && (
+          <span
+            style={{ fontSize: 12 }}
+          >{`Home zone: ${timeZone}. Event times stay in the home zone.`}</span>
+        )}
       </fieldset>
       <div
         ref={scroller}
@@ -625,10 +627,9 @@ export function WeekGrid({
                             height,
                             overflow: "hidden",
                             borderRadius: 6,
-                            borderLeft: `3px solid ${color}`,
                             // Opaque, so an overlapping lane hides what lies under it.
                             backgroundColor: t.canvas,
-                            backgroundImage: `linear-gradient(${color}26, ${color}26)`,
+                            backgroundImage: `linear-gradient(${color}4D, ${color}4D)`,
                             boxShadow: across > 1 ? `0 0 0 1px ${t.canvas}` : undefined,
                             padding: "2px 6px",
                             color: t.ink,
@@ -812,8 +813,7 @@ export function EventChip({
         fontSize: 12,
         lineHeight: "18px",
         color: t.ink,
-        backgroundColor: event.allDay ? `${color}33` : "transparent",
-        borderLeft: event.allDay ? `3px solid ${color}` : undefined,
+        backgroundColor: event.allDay ? `${color}4D` : "transparent",
         opacity: event.status === "cancelled" ? 0.6 : 1,
       }}
     >

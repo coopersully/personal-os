@@ -139,7 +139,7 @@ it("saves each step on the server and leaves for Today once the account says it 
     }),
   );
   expect(await screen.findByRole("heading", { name: "Your workspace is ready." })).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "open today" }));
+  fireEvent.click(screen.getByRole("button", { name: "Open today" }));
   await waitFor(() => expect(h.navigate).toHaveBeenCalledWith("/today", { replace: true }));
   expect(h.api.updateAccountSetup).toHaveBeenLastCalledWith({ action: "complete" });
   expect(h.toast.success).not.toHaveBeenCalled();
@@ -349,7 +349,7 @@ it("replays setup from Settings without touching first-run progress", async () =
   await waitFor(() =>
     expect(window.sessionStorage.getItem("nohmi.setup-replay.owner")).toBe("workspaces"),
   );
-  fireEvent.click(screen.getByRole("button", { name: "exit setup" }));
+  fireEvent.click(screen.getByRole("button", { name: "Exit setup" }));
   expect(h.navigate).toHaveBeenCalledWith("/settings?page=profile&subpage=setup", {
     replace: true,
   });

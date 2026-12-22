@@ -74,7 +74,7 @@ same record.
 ### 6. Write the minimum copy
 
 Draft every visible string. Then cut each one until removing another word changes the meaning.
-Use concrete nouns and numbers. Lowercase. No filler, no celebration, no AI talk.
+Use concrete nouns and numbers. Sentence case; only nohmi is lowercase. No filler, no celebration, no AI talk.
 
 ### 7. Run the inevitability test
 

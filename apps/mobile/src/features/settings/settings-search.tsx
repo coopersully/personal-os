@@ -23,6 +23,7 @@ export function SettingsSearch({
     >
       <Icon name="search" color={t.secondary} />
       <TextInput
+        nativeID="nohmi-settings-search"
         accessibilityLabel="Search settings"
         placeholder="Search settings"
         placeholderTextColor={t.secondary}

@@ -1,6 +1,7 @@
 import { Children, type PropsWithChildren, type ReactNode } from "react";
 import { Pressable, Text, useWindowDimensions, View } from "react-native";
 import { Icon, type IconName } from "../../components/icons";
+import { separatorWidth } from "../../components/separator";
 import { spacing, tabular, useTheme } from "../../theme";
 
 const GROUP_RADIUS = 20;
@@ -43,7 +44,9 @@ export function TodaySection({
               // Rows carry their own keys; this wrapper only draws the line between them.
               // biome-ignore lint/suspicious/noArrayIndexKey: the wrapper holds no state.
               key={index}
-              style={index > 0 ? { borderTopWidth: 1, borderColor: t.line } : undefined}
+              style={
+                index > 0 ? { borderTopWidth: separatorWidth(1), borderColor: t.line } : undefined
+              }
             >
               {row}
             </View>

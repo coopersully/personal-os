@@ -7,6 +7,7 @@ import { FilterChip } from "../../components/filter-chip";
 import { Icon, type IconName } from "../../components/icons";
 import { Segments } from "../../components/segments";
 import { SettingLabel, SettingValue } from "../../components/settings-row-content";
+import { useShellSidebar, useShellTitle } from "../../components/shell-title";
 import { useWorkspaceListPadding } from "../../components/workspace-clearance";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
@@ -25,6 +26,13 @@ import { browseScopes, containerScope, type TaskScope, useItemCounts } from "./n
 import { itemCount, partitionPinned } from "./presentation";
 import { TaskListScreen } from "./task-list";
 import { Group, Heading, NavigationRow, SearchField, State, styles } from "./ui";
+
+const headings = {
+  views: "Browse",
+  lists: "Lists",
+  projects: "Projects",
+  archive: "Archive",
+} as const;
 export function TasksHub({
   mode,
   browser,
@@ -40,6 +48,8 @@ export function TasksHub({
   };
 }) {
   const t = useTheme();
+  const titled = useShellTitle();
+  const sidebar = useShellSidebar();
   const headerInset = useWorkspaceHeaderInset();
   const bottom = useWorkspaceListPadding();
   const api = useTaskApi();
@@ -144,7 +154,7 @@ export function TasksHub({
       label,
       icon,
       count: totals[index],
-      press: () => go(view, browseScopes[view]),
+      press: () => go(label, browseScopes[view]),
     })),
     {
       label: "Archive",
@@ -162,7 +172,7 @@ export function TasksHub({
     resources.lists.isPending || resources.projects.isPending || resources.settings.isPending;
   const failed =
     resources.lists.isError || resources.projects.isError || resources.settings.isError;
-  if (searching) return <TaskListScreen title="search" scope={{ view: "all" }} />;
+  if (searching) return <TaskListScreen title="Search" scope={{ view: "all" }} />;
   return (
     <View style={{ flex: 1, backgroundColor: t.canvas }}>
       <FlatList
@@ -179,8 +189,8 @@ export function TasksHub({
         keyExtractor={(item) => `${item.kind}:${item.record.id}`}
         ListHeaderComponent={
           <>
-            <Heading>{mode === "views" ? "browse" : mode}</Heading>
-            {switcher && (
+            {titled && mode !== "archive" ? null : <Heading>{headings[mode]}</Heading>}
+            {switcher && !sidebar && (
               <View style={{ marginBottom: spacing.lg }}>
                 <Segments
                   value={mode === "projects" ? "Projects" : mode === "views" ? "Browse" : "Lists"}

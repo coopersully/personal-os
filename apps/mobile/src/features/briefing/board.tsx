@@ -11,6 +11,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { Pressable, Text, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { CardOptions } from "../../components/dashboard-ui";
+import { Icon } from "../../components/icons";
 import { radius, spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { useTodaySky } from "./sky-context";
@@ -46,7 +47,16 @@ function WeatherTile() {
   );
 }
 
-export function BriefingBoard({ schedule, tasks }: { schedule: ReactNode; tasks: ReactNode }) {
+export function BriefingBoard({
+  schedule,
+  tasks,
+  columns = false,
+}: {
+  schedule: ReactNode;
+  tasks: ReactNode;
+  /** Set the cards side by side, two to a row, in their saved order. */
+  columns?: boolean;
+}) {
   const { session, state } = useAuth();
   const api = session.api();
   const owner = state.user?.id;
@@ -130,10 +140,11 @@ export function BriefingBoard({ schedule, tasks }: { schedule: ReactNode; tasks:
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Cards"
-            style={{ minHeight: 44, justifyContent: "center" }}
+            style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6 }}
             onPress={() => setOpen(true)}
           >
-            <Text style={{ color: t.ink }}>Cards</Text>
+            <Icon name="grid" size={15} color={t.secondary} />
+            <Text style={{ color: t.secondary, fontSize: 13 }}>Cards</Text>
           </Pressable>
           {open && (
             <CardOptions title="Dashboard cards" close={() => setOpen(false)}>
@@ -170,24 +181,32 @@ export function BriefingBoard({ schedule, tasks }: { schedule: ReactNode; tasks:
           )}
         </View>
       )}
-      {visible.map(({ card }) =>
-        (card === "weather" && !weather) ||
-        (card === "tasks" && !tasks) ||
-        (card === "schedule" && !schedule) ? null : (
-          <View key={card}>
-            {card === "tasks" || card === "schedule" || card === "weather" ? (
-              content[card]
-            ) : (
-              <>
-                <Text style={{ color: t.ink, fontWeight: "600" }}>{todayCardLabels[card]}</Text>
-                <Text style={{ color: t.secondary }}>
-                  {board.data?.composition.summaries[card]}
-                </Text>
-              </>
-            )}
-          </View>
-        ),
-      )}
+      <View
+        style={
+          columns
+            ? { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: spacing.lg }
+            : { gap: spacing.lg }
+        }
+      >
+        {visible.map(({ card }) =>
+          (card === "weather" && !weather) ||
+          (card === "tasks" && !tasks) ||
+          (card === "schedule" && !schedule) ? null : (
+            <View key={card} style={columns && { flexBasis: "45%", flexGrow: 1, minWidth: 0 }}>
+              {card === "tasks" || card === "schedule" || card === "weather" ? (
+                content[card]
+              ) : (
+                <>
+                  <Text style={{ color: t.ink, fontWeight: "600" }}>{todayCardLabels[card]}</Text>
+                  <Text style={{ color: t.secondary }}>
+                    {board.data?.composition.summaries[card]}
+                  </Text>
+                </>
+              )}
+            </View>
+          ),
+        )}
+      </View>
     </>
   );
 }

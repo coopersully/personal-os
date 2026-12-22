@@ -87,7 +87,7 @@ function InviteFromLink({ token }: { token: string }) {
   const invite: ProjectInvite | undefined = preview.data;
   return (
     <FormBody>
-      <Stack.Screen options={{ title: "invite" }} />
+      <Stack.Screen options={{ title: "Invite" }} />
       {invite && !joined ? (
         <InviteDecisionCard
           invite={invite}

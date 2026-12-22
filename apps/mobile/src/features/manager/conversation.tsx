@@ -75,7 +75,7 @@ export function ManagerConversation({
     }
   }, [embedded, hidden, setOpen]);
   return embedded ? (
-    <Conversation focused={!hidden} workspace={workspace} />
+    <Conversation embedded focused={!hidden} workspace={workspace} />
   ) : (
     <FocusedConversation workspace={workspace} />
   );
@@ -90,7 +90,15 @@ function FocusedConversation({ workspace }: { workspace: "mail" | undefined }) {
   );
   return <Conversation focused={focused} workspace={workspace} />;
 }
-function Conversation({ focused, workspace }: { focused: boolean; workspace: "mail" | undefined }) {
+function Conversation({
+  embedded = false,
+  focused,
+  workspace,
+}: {
+  embedded?: boolean;
+  focused: boolean;
+  workspace: "mail" | undefined;
+}) {
   const { session, state } = useAuth();
   const theme = useTheme();
   const owner = state.user?.id;
@@ -212,10 +220,14 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
     const tag = draft.decision?.key.match(/^mail-decision:([^@]+)@/);
     if (workspace && tag?.[1]) setTaggedThread(tag[1]);
   }, [workspace, draft.decision?.key]);
+  // Beside a page the decision waits as one line until it is opened; full screen it leads.
+  const [opened, setOpened] = useState(!embedded);
   const linked =
     !!decision &&
     !draft.detached &&
-    (draft.decision ? draft.decision.key === decision.key : !workspace && !draft.text.trim());
+    (draft.decision
+      ? draft.decision.key === decision.key
+      : opened && !workspace && !draft.text.trim());
   function anchor() {
     const ref = currentDecision.current;
     return ref && decision
@@ -351,7 +363,7 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
         flex: 1,
         minWidth: 0,
         backgroundColor: theme.canvas,
-        padding: workspace === "mail" ? 0 : 12,
+        padding: workspace === "mail" && !embedded ? 0 : 12,
         ...(Platform.OS === "web" ? { containerType: "inline-size" } : {}),
       }}
     >
@@ -500,7 +512,7 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
             style={{
               gap: 4,
               borderRadius: 12,
-              backgroundColor: theme.information + "12",
+              backgroundColor: theme.surface,
               paddingHorizontal: 10,
             }}
           >
@@ -511,7 +523,7 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
               onPress={() => setShowWeekly(!weeklyOpen)}
               style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8 }}
             >
-              <Icon name="calendar" size={16} color={theme.information} />
+              <Icon name="calendar" size={16} color={theme.secondary} />
               <Text style={{ flex: 1, fontWeight: "500", color: theme.ink }}>
                 Sunday follow-ups
               </Text>
@@ -588,9 +600,7 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
           justifyContent: "flex-end",
           overflow: "hidden",
           borderRadius: 16,
-          borderWidth: linked ? 1 : 0,
-          borderColor: decision?.color,
-          backgroundColor: linked ? theme.canvas : undefined,
+          backgroundColor: linked ? theme.surface : undefined,
         }}
       >
         {ready && !draft.conversation && (decision || draft.decision) && (
@@ -602,7 +612,10 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
               linked ? "Collapse and send general replies" : "Expand to reply to this decision"
             }
             disabled={sending || !!draft.attempt}
-            onPress={() => buffer.link(linked ? null : anchor())}
+            onPress={() => {
+              setOpened(!linked);
+              buffer.link(linked ? null : anchor());
+            }}
             style={{
               minHeight: 44,
               paddingHorizontal: 12,
@@ -611,8 +624,8 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
               alignItems: "center",
             }}
           >
-            <Icon name="hand" size={16} color={theme.information} />
-            <Text numberOfLines={1} style={{ flex: 1, color: theme.information, fontSize: 13 }}>
+            <Icon name="hand" size={16} color={theme.secondary} />
+            <Text numberOfLines={1} style={{ flex: 1, color: theme.ink, fontSize: 13 }}>
               {linked && draft.decision
                 ? draft.decision.label
                 : decision
@@ -740,8 +753,6 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
           <View
             style={{
               padding: 16,
-              borderWidth: 1,
-              borderColor: theme.line,
               borderRadius: 12,
               backgroundColor: theme.surface,
             }}

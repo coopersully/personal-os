@@ -175,8 +175,7 @@ export function FinanceChoiceEditor({
                       color: t.ink,
                       minHeight: 80,
                       padding: 12,
-                      borderColor: t.line,
-                      borderWidth: 1,
+                      backgroundColor: t.surface,
                       borderRadius: 8,
                     }}
                   />

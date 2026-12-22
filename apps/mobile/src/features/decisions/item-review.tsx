@@ -160,7 +160,7 @@ export function ItemReview({
   }, [missing, unchecked]);
   if (!found || item.startsWith("mail-rule:")) return null;
   return (
-    <ReviewCard item={found} workspace={workspace} onLater={leave}>
+    <ReviewCard item={found} onLater={leave}>
       {item.startsWith("attention:") ? (
         <AttentionAnswer
           item={found}
@@ -228,7 +228,7 @@ function MailQuestions({ onAnswered }: { onAnswered: () => void }) {
   return (
     <View style={{ gap: 12 }}>
       {questions.map((entry) => (
-        <ReviewCard key={entry.id} item={entry} workspace="mail">
+        <ReviewCard key={entry.id} item={entry}>
           <QuestionAnswer id={entry.id.slice("mail-question:".length)} onDone={onAnswered} />
         </ReviewCard>
       ))}
@@ -238,12 +238,10 @@ function MailQuestions({ onAnswered }: { onAnswered: () => void }) {
 
 function ReviewCard({
   item,
-  workspace,
   onLater,
   children,
 }: {
   item: AgentAccessWorkItem;
-  workspace: ReviewWorkspace;
   onLater?: () => void;
   children: ReactNode;
 }) {
@@ -254,9 +252,7 @@ function ReviewCard({
       style={{
         gap: 8,
         padding: 16,
-        borderWidth: 1,
         borderRadius: 14,
-        borderColor: workspaceColor(t, workspace),
         backgroundColor: t.surface,
       }}
     >
@@ -499,8 +495,7 @@ function QuestionAnswer({ id, onDone }: { id: string; onDone: () => void }) {
             maxLength={2000}
             style={{
               color: t.ink,
-              borderColor: t.line,
-              borderWidth: 1,
+              backgroundColor: t.canvas,
               borderRadius: 8,
               padding: 8,
             }}

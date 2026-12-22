@@ -12,7 +12,7 @@ import { useGoals, useMoneyGoals, useToday } from "./goal-data";
 import { goalDetail, goalLinks, orderGoals, showsProgress } from "./goal-logic";
 import { useHabits } from "./habit-data";
 import { habitProgress } from "./habit-logic";
-import { Group, Heading, Section, State } from "./ui";
+import { Group, PageHeading, Section, State } from "./ui";
 
 const openGoal = (id: string) => router.push({ pathname: "/task-goal", params: { id } });
 
@@ -41,7 +41,7 @@ export function GoalsScreen() {
   );
   return (
     <Screen chrome tabBar onRefresh={() => Promise.all([query.refetch(), money.refetch()])}>
-      <Heading compact>goals</Heading>
+      <PageHeading title="Goals" />
       <View style={{ height: spacing.md }} />
       {current.map((goal) => (
         <View key={goal.id} style={{ marginBottom: spacing.lg }}>

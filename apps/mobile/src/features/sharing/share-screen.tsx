@@ -52,7 +52,7 @@ function ProjectShare({ projectId }: { projectId: string }) {
   if (!project && !own)
     return (
       <FormBody>
-        <Stack.Screen options={{ title: "share" }} />
+        <Stack.Screen options={{ title: "Share" }} />
         <State
           loading={shared.isPending || resources.projects.isPending}
           empty="This project isn’t shared with you anymore."
@@ -106,7 +106,7 @@ function ProjectShare({ projectId }: { projectId: string }) {
     );
   return (
     <FormBody>
-      <Stack.Screen options={{ title: `share ${name}` }} />
+      <Stack.Screen options={{ title: `Share ${name}` }} />
       <Section title={members.length ? `People · ${members.length}` : "People"}>
         <Group>
           {members.length === 0 ? (

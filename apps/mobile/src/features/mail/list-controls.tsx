@@ -258,8 +258,7 @@ export function MailListFilters({
         >
           <View
             style={{
-              borderWidth: 1,
-              borderColor: t.line,
+              backgroundColor: t.surface,
               borderRadius: 18,
               width: 40,
               height: 32,

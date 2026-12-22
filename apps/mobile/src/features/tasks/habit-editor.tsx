@@ -46,7 +46,7 @@ export function HabitEditorScreen() {
       <>
         <Stack.Screen
           options={{
-            title: "habit",
+            title: "Habit",
             ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
           }}
         />
@@ -109,7 +109,7 @@ function HabitForm({ habit }: { habit?: TrackedHabit | undefined }) {
     <View style={{ flex: 1 }}>
       <Stack.Screen
         options={{
-          title: opened ? "habit" : "new habit",
+          title: opened ? "Habit" : "New habit",
           gestureEnabled: !dirty,
           ...editorDismissOptions({
             label: dirty ? "Cancel" : "Close",

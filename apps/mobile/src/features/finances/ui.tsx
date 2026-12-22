@@ -17,6 +17,7 @@ import { FormSave } from "../../components/forms/form-save";
 import { Icon, type IconName } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
+import { useShellTitle } from "../../components/shell-title";
 import { radius, spacing, tabular, useTheme, workspaceColor } from "../../theme";
 import { FinanceBrowserFrame } from "./browser-frame";
 import { useFinanceRefresh } from "./data";
@@ -54,18 +55,22 @@ export function FinanceScreen({
 }>) {
   useFinanceRefresh(refreshKeys[title] ?? noKeys);
   const frame = useContext(FinanceBrowserFrame);
-  const showHeading = !browserPage || !frame?.shellTitle;
+  const titled = useShellTitle();
+  const showHeading = !browserPage || !(frame?.shellTitle || titled);
   const heading = <PageTitle>{title}</PageTitle>;
   return (
     <Screen
       chrome
       scroll={scroll}
       tabBar={tabBar}
-      contentMaxWidth={frame?.shellTitle && browserPage ? 944 : undefined}
+      contentMaxWidth={(frame?.shellTitle || titled) && browserPage ? 944 : undefined}
     >
       <View
         style={{ gap: spacing.lg, paddingTop: 8, ...(!scroll ? { flex: 1, minHeight: 0 } : {}) }}
       >
+        {!showHeading && frame?.inlineAction ? (
+          <View style={{ alignItems: "flex-end" }}>{frame.inlineAction}</View>
+        ) : null}
         {showHeading &&
           (frame?.inlineAction ? (
             <View
@@ -96,18 +101,12 @@ export function Section({ title, children }: PropsWithChildren<{ title: string }
     </View>
   );
 }
-export function Card({
-  children,
-  accent = false,
-  rows = false,
-}: PropsWithChildren<{ accent?: boolean; rows?: boolean }>) {
+export function Card({ children, rows = false }: PropsWithChildren<{ rows?: boolean }>) {
   const t = useTheme();
   return (
     <View
       style={{
-        // Workspace color is identity only, so a highlighted card keeps the plain surface.
         backgroundColor: t.surface,
-        ...(accent ? { borderWidth: 1, borderColor: t.line } : {}),
         borderRadius: radius.panel,
         paddingHorizontal: spacing.lg,
         paddingVertical: rows ? 2 : spacing.lg,
@@ -160,11 +159,9 @@ export function Metric({
   hint,
   onPress,
   compact = false,
-  accent = false,
   children,
 }: {
   compact?: boolean;
-  accent?: boolean;
   children?: ReactNode;
   label: string;
   value: string;
@@ -174,7 +171,7 @@ export function Metric({
   const t = useTheme();
   const currency = value.match(/^([A-Z]{3})\s/);
   const content = (
-    <Card accent={accent}>
+    <Card>
       <View
         style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 8 }}
       >

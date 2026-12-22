@@ -9,36 +9,43 @@ import {
   type ViewStyle,
 } from "react-native";
 import { Icon } from "../../components/icons";
-import { useTheme } from "../../theme";
+import { useTheme, workspaceColor } from "../../theme";
+import { DockedConversation } from "../finances/conversation";
 import { ManagerConversation } from "../manager/conversation";
 import { ManagerPaneVisibility } from "../manager/pane-visibility";
 import { floatingChatKey, useFloatingChat } from "./floating-chat";
 import { macGlassBridge } from "./mac-window";
 import { shellNavigate } from "./navigate";
+import { readFlag, saveFlag } from "./persisted-flag";
 
 /** The web shell's preference key, so the pane keeps its state across both hosts. */
 export const managerPaneHiddenKey = "agent-chat-hidden";
 
-function readFlag(key: string) {
-  try {
-    return window.localStorage.getItem(key) === "true";
-  } catch {
-    return false;
-  }
-}
-
-function saveFlag(key: string, value: boolean) {
-  try {
-    window.localStorage.setItem(key, String(value));
-  } catch {
-    // A restricted browser keeps the in-memory state.
-  }
-}
-
 /** Screens that are themselves the conversation: the docked pane would repeat them. */
 export function managerPaneApplies(path: string) {
-  return path !== "/agent-chat" && path !== "/messages" && !path.endsWith("/messages");
+  return (
+    path !== "/agent-chat" &&
+    path !== "/messages" &&
+    path !== "/mail/chat" &&
+    path !== "/finances/chat" &&
+    !path.endsWith("/messages")
+  );
 }
+
+/**
+ * Mail and Finances have their own channels; every other page talks to nohmi, the coordinator.
+ * The Finance assistant holds the Finances conversation itself, so nohmi stays beside it.
+ */
+const paneChannel = (path: string) =>
+  path === "/mail" || path.startsWith("/mail/")
+    ? ("mail" as const)
+    : path === "/finances" ||
+        // Transaction, account and proposal details open from the conversation; it stays beside them.
+        path.startsWith("/finance-") ||
+        (path.startsWith("/finances/") && !path.startsWith("/finances/assistant"))
+      ? ("finances" as const)
+      : undefined;
+const channelNames = { mail: "Mail", finances: "Finances" } as const;
 
 type PaneState = {
   hidden: boolean;
@@ -116,9 +123,10 @@ export function ManagerPaneToggle({ docked }: { docked: boolean }) {
 }
 
 /**
- * The manager conversation beside the routed screen. The frame mounts it beside, not inside, the
- * routed screen, so an unsent message and the scroll position stay while the user moves between
- * workspaces. Hiding, floating and docking restyle the same tree, so they keep the draft too.
+ * The agent conversation beside the routed screen: the workspace's own channel in Mail and
+ * Finances, nohmi's elsewhere.
+ * The frame mounts it beside, not inside, the routed screen, and each channel keeps its unsent
+ * message in its own draft, so moving between workspaces loses neither. Hiding, floating and docking restyle the same tree, so they keep the draft too.
  * `leading` is the width of the rail and sidebar, which a floating pane keeps clear of.
  */
 export function ManagerPane({ leading = 0 }: { leading?: number }) {
@@ -130,6 +138,8 @@ export function ManagerPane({ leading = 0 }: { leading?: number }) {
   if (!pane || !managerPaneApplies(path)) return null;
   const { floating, hidden } = pane;
   const mac = macGlassBridge() !== undefined;
+  const channel = paneChannel(path);
+  const name = channel ? channelNames[channel] : "nohmi";
   return (
     <View
       nativeID="agent-chat-pane"
@@ -138,13 +148,18 @@ export function ManagerPane({ leading = 0 }: { leading?: number }) {
       aria-hidden={hidden || undefined}
       style={[
         floating
-          ? [styles.floating, pip.style, { borderColor: t.line, backgroundColor: t.canvas }]
-          : [styles.pane, { borderLeftColor: t.line, backgroundColor: t.canvas }],
+          ? [styles.floating, pip.style, { backgroundColor: t.canvas }]
+          : [styles.pane, { backgroundColor: t.canvas }],
         hidden && styles.hidden,
       ]}
     >
       <View style={styles.header}>
-        <Icon name="star" size={17} color={t.ink} />
+        <Icon
+          name={channel ?? "agent"}
+          size={18}
+          filled
+          color={channel ? workspaceColor(t, channel) : t.ink}
+        />
         <Text accessibilityRole="header" style={[styles.title, { color: t.ink }]}>
           {floating ? (
             <View
@@ -155,10 +170,10 @@ export function ManagerPane({ leading = 0 }: { leading?: number }) {
               {...(pip.move as object)}
               style={[styles.move, cursor("grab")]}
             >
-              <Text style={[styles.title, { color: t.ink }]}>Agent chat</Text>
+              <Text style={[styles.title, { color: t.ink }]}>{name}</Text>
             </View>
           ) : (
-            "Agent chat"
+            name
           )}
         </Text>
         {mac ? (
@@ -173,7 +188,18 @@ export function ManagerPane({ leading = 0 }: { leading?: number }) {
         ) : null}
       </View>
       <View style={styles.conversation}>
-        <ManagerConversation embedded hidden={hidden} />
+        {channel === "finances" ? (
+          <View style={styles.finances}>
+            <DockedConversation hidden={hidden} />
+          </View>
+        ) : (
+          <ManagerConversation
+            key={channel ?? "coordinator"}
+            embedded
+            hidden={hidden}
+            workspace={channel}
+          />
+        )}
       </View>
       {floating ? (
         <View
@@ -201,6 +227,7 @@ const grip = {
 } as const;
 
 const styles = StyleSheet.create({
+  finances: { flex: 1, minHeight: 0, paddingHorizontal: 12 },
   toggle: {
     width: 44,
     height: 44,
@@ -208,11 +235,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  pane: { width: 340, borderLeftWidth: StyleSheet.hairlineWidth, minHeight: 0 },
+  pane: { width: 340, minHeight: 0 },
   floating: {
     zIndex: 30,
     borderRadius: 24,
-    borderWidth: StyleSheet.hairlineWidth,
     overflow: "hidden",
     boxShadow: "0 12px 40px rgba(0, 0, 0, 0.18)",
   },

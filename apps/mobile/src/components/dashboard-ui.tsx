@@ -10,7 +10,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { motion, radius, spacing, useReduceMotion, useTheme } from "../theme";
+import { motion, radius, spacing, useReduceMotion, useTheme, withAlpha } from "../theme";
 import { Icon } from "./icons";
 export function SecondaryItem({
   children,
@@ -23,7 +23,7 @@ export function SecondaryItem({
     borderRadius: radius.control,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-    ...(attention ? { borderWidth: 1, borderColor: t.warning + "99" } : {}),
+    ...(attention ? { backgroundColor: withAlpha(t.warning, 0.14) } : {}),
   };
   return onPress ? (
     <Pressable accessibilityRole="button" onPress={onPress} style={style}>

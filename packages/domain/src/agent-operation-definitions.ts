@@ -1795,6 +1795,15 @@ export const agentOperationDefinitions = {
     supportingRead: false,
     risk: "ordinary",
   },
+  skip_task_occurrence: {
+    readOnly: false,
+    legacyScopes: ["tasks:write"],
+    scopeMatch: "all",
+    capabilities: ["records"],
+    workspace: "tasks",
+    supportingRead: false,
+    risk: "ordinary",
+  },
   trash_task: {
     readOnly: false,
     legacyScopes: ["tasks:write"],

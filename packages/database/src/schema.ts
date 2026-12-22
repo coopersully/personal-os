@@ -72,6 +72,7 @@ import type {
   TaskListIcon,
   TaskListKind,
   TaskRecurrenceRule,
+  TaskSeriesContent,
   TextContentKind,
   TextingConnectionState,
   TextingCountry,
@@ -2667,6 +2668,8 @@ export const reminders = pgTable(
     taskSeriesId: uuid("task_series_id"),
     /** The local date this occurrence was planned for (YYYY-MM-DD). */
     taskOccurrenceDate: date("task_occurrence_date", { mode: "string" }),
+    /** What later occurrences use while this one was edited on its own; null when they match. */
+    taskSeriesContent: jsonb("task_series_content").$type<TaskSeriesContent>(),
     taskLifecycle: text("task_lifecycle").$type<TaskLifecycle>(),
     taskRevision: integer("task_revision"),
     taskCancelledAt: timestamp("task_cancelled_at", { withTimezone: true }),

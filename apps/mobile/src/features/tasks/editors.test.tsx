@@ -39,6 +39,7 @@ const h = vi.hoisted(() => ({
     completeTask: vi.fn(),
     reopenTask: vi.fn(),
     cancelTask: vi.fn(),
+    skipTask: vi.fn(),
     trashTask: vi.fn(),
     restoreTask: vi.fn(),
     completeReminder: vi.fn(),
@@ -1495,4 +1496,71 @@ it("stops a repeat with Never", async () => {
   fireEvent.click(save());
   await waitFor(() => expect(h.api.updateTask).toHaveBeenCalledTimes(1));
   expect(h.api.updateTask.mock.calls[0]?.[1]).toMatchObject({ recurrence: null });
+});
+function repeatingTask() {
+  return {
+    ...existingTask(),
+    lifecycle: "open",
+    recurrence: {
+      basis: "calendar",
+      endsOn: null,
+      frequency: "weekly",
+      interval: 1,
+      minuteOfDay: null,
+      skippedDates: ["2026-12-07"],
+      startsOn: "2026-12-01",
+      timeZone: "America/New_York",
+      weekdays: null,
+    },
+  };
+}
+it("asks which occurrences an edit reaches and defaults to just this one", async () => {
+  h.params = { kind: "task", id: garden.id };
+  h.record = repeatingTask();
+  render(<TaskEditorScreen />);
+  // An earlier skip does not turn a weekly repeat into a custom one.
+  expect(screen.getByRole("button", { name: "Repeat, Every week" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^Apply edits to/ })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Renamed" } });
+  expect(screen.getByRole("button", { name: "Apply edits to, Just this one" })).toBeVisible();
+  fireEvent.click(save());
+  await waitFor(() => expect(h.api.updateTask).toHaveBeenCalledTimes(1));
+  expect(h.api.updateTask.mock.calls[0]?.[1]).toMatchObject({
+    applyTo: "occurrence",
+    title: "Renamed",
+  });
+});
+it("saves an edit to later occurrences when asked", async () => {
+  h.params = { kind: "task", id: garden.id };
+  h.record = repeatingTask();
+  render(<TaskEditorScreen />);
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Renamed" } });
+  fireEvent.click(screen.getByRole("button", { name: "Apply edits to, Just this one" }));
+  fireEvent.click(screen.getByRole("radio", { name: "This and later ones" }));
+  fireEvent.click(save());
+  await waitFor(() => expect(h.api.updateTask).toHaveBeenCalledTimes(1));
+  expect(h.api.updateTask.mock.calls[0]?.[1]).toMatchObject({ applyTo: "series" });
+});
+it.each([
+  ["2027-01-04", "Skipped. Next is Mon, Jan 4"],
+  [null, "Skipped. No more dates"],
+])("skips one occurrence and offers Undo (next %s)", async (occurrenceDate, message) => {
+  h.params = { kind: "task", id: garden.id };
+  const task = repeatingTask();
+  h.record = task;
+  h.api.skipTask.mockResolvedValue({
+    next: occurrenceDate ? { ...task, occurrenceDate } : null,
+    task: { ...task, revision: 9 },
+  });
+  h.api.reopenTask.mockResolvedValue(task);
+  render(<TaskEditorScreen />);
+  fireEvent.click(screen.getByRole("button", { name: "Record actions" }));
+  fireEvent.click(screen.getByRole("button", { name: "Skip this one" }));
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith(message, expect.anything()));
+  expect(h.api.skipTask).toHaveBeenCalledWith(task.id, { expectedRevision: task.revision });
+  const options = h.success.mock.calls.at(-1)?.[1] as { action: { onClick: () => void } };
+  act(() => options.action.onClick());
+  await waitFor(() =>
+    expect(h.api.reopenTask).toHaveBeenCalledWith(task.id, { expectedRevision: 9 }),
+  );
 });

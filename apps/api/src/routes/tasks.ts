@@ -5,6 +5,7 @@ import {
   moveTaskInputSchema,
   reopenTaskInputSchema,
   restoreTaskInputSchema,
+  skipTaskInputSchema,
   taskListQuerySchema,
   taskMovePreviewInputSchema,
   trashTaskInputSchema,
@@ -95,6 +96,15 @@ export function registerTaskRoutes({ app, mutationContext, tasks }: TaskRouteOpt
         mutationContext(context),
       ),
     }),
+  );
+  app.post("/v1/tasks/:id/skip", async (context) =>
+    context.json(
+      await tasks.skip(
+        context.req.param("id"),
+        await parseBody(context, skipTaskInputSchema),
+        mutationContext(context),
+      ),
+    ),
   );
   app.post("/v1/tasks/:id/reopen", async (context) =>
     context.json({

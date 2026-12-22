@@ -220,4 +220,126 @@ describe.sequential("repeating tasks", { timeout: 30_000 }, () => {
     await tasks.complete(task.id, {}, as());
     expect((await series(task.id)).map((row) => row.taskOccurrenceDate)).toEqual(["2027-04-30"]);
   });
+
+  const weekly = {
+    basis: "calendar",
+    frequency: "weekly",
+    interval: 1,
+    startsOn: "2027-04-05",
+    timeZone: NY,
+  } as const;
+  const edit = (task: { id: string; revision: number }, changes: object) =>
+    tasks.update(
+      task.id,
+      updateTaskInputSchema.parse({ expectedRevision: task.revision, ...changes }),
+      as(),
+    );
+
+  it("keeps an edit to just this one out of later occurrences", async () => {
+    clock = new Date("2027-04-05T15:00:00.000Z");
+    const task = await tasks.create(
+      createTaskInputSchema.parse({
+        dueAt: "2027-04-05T21:00:00.000Z",
+        notes: "Bins out front",
+        recurrence: weekly,
+        timezone: NY,
+        title: "Recycling",
+      }),
+      as(),
+    );
+    // A new work day or a resent title is not an edit to the series.
+    const moved = await edit(task, { title: "Recycling", workDay: "2027-04-06" });
+    expect(moved.occurrenceEdited).toBe(false);
+    const alone = await edit(moved, {
+      dueAt: "2027-04-06T21:00:00.000Z",
+      title: "Recycling and the old sofa",
+    });
+    expect(alone).toMatchObject({ occurrenceEdited: true, title: "Recycling and the old sofa" });
+    // Editing the series carries only what changed, not this one's own title.
+    const both = await edit(alone, {
+      applyTo: "series",
+      notes: "Bins out back",
+      title: "Recycling and the old sofa",
+    });
+    expect(both).toMatchObject({ notes: "Bins out back", occurrenceEdited: true });
+    await tasks.complete(task.id, {}, as());
+    const [next] = await series(task.id);
+    expect(next).toMatchObject({
+      notes: "Bins out back",
+      taskOccurrenceDate: "2027-04-12",
+      taskSeriesContent: null,
+      title: "Recycling",
+    });
+    expect(next?.dueAt?.toISOString()).toBe("2027-04-12T21:00:00.000Z");
+  });
+
+  it("carries a series edit forward and forgets the difference when the repeat stops", async () => {
+    clock = new Date("2027-04-05T15:00:00.000Z");
+    const task = await tasks.create(
+      createTaskInputSchema.parse({ recurrence: weekly, title: "Vacuum" }),
+      as(),
+    );
+    const renamed = await edit(task, { applyTo: "series", title: "Vacuum upstairs" });
+    expect(renamed.occurrenceEdited).toBe(false);
+    await tasks.complete(task.id, {}, as());
+    const [next] = await series(task.id);
+    expect(next?.title).toBe("Vacuum upstairs");
+    const nextTask = { id: next?.id as string, revision: 1 };
+    const alone = await edit(nextTask, { title: "Vacuum the car" });
+    expect(alone.occurrenceEdited).toBe(true);
+    const stopped = await edit(alone, { recurrence: null });
+    expect(stopped).toMatchObject({ occurrenceEdited: false, title: "Vacuum the car" });
+  });
+
+  it("skips one occurrence, adds the next once and undoes it", async () => {
+    clock = new Date("2027-04-05T15:00:00.000Z");
+    const task = await tasks.create(
+      createTaskInputSchema.parse({ recurrence: weekly, title: "Mop" }),
+      as(),
+    );
+    const skipped = await tasks.skip(task.id, { expectedRevision: task.revision }, as());
+    expect(skipped.task).toMatchObject({
+      lifecycle: "cancelled",
+      recurrence: { skippedDates: ["2027-04-05"] },
+    });
+    expect(skipped.next).toMatchObject({ lifecycle: "open", occurrenceDate: "2027-04-12" });
+    await expect(tasks.skip(task.id, {}, as())).rejects.toMatchObject({ code: "conflict" });
+
+    // Undo removes the untouched next one and leaves its date free for another completion.
+    const reopened = await tasks.reopen(task.id, { expectedRevision: skipped.task.revision }, as());
+    expect(reopened).toMatchObject({ lifecycle: "open", recurrence: { skippedDates: [] } });
+    expect(await series(task.id)).toHaveLength(0);
+    await tasks.complete(task.id, {}, as());
+    const [next] = await series(task.id);
+    expect(next?.taskOccurrenceDate).toBe("2027-04-12");
+
+    // Once someone has edited the next one, undoing the skip keeps it.
+    const second = await tasks.skip(next?.id as string, {}, as());
+    await edit(second.next as { id: string; revision: number }, { notes: "Use the new mop" });
+    await tasks.reopen(second.task.id, {}, as());
+    expect((await series(task.id)).map((row) => row.taskOccurrenceDate)).toEqual([
+      "2027-04-12",
+      "2027-04-19",
+    ]);
+    // Skipping again returns the one already there.
+    const again = await tasks.skip(second.task.id, {}, as());
+    expect(again.next).toMatchObject({ notes: "Use the new mop", occurrenceDate: "2027-04-19" });
+    expect(await series(task.id)).toHaveLength(2);
+  });
+
+  it("skips the last occurrence without adding one and refuses a one-off", async () => {
+    clock = new Date("2027-04-05T15:00:00.000Z");
+    const last = await tasks.create(
+      createTaskInputSchema.parse({
+        recurrence: { ...weekly, endsOn: "2027-04-06" },
+        title: "Last lesson",
+      }),
+      as(),
+    );
+    expect((await tasks.skip(last.id, {}, as())).next).toBeNull();
+    const once = await tasks.create(createTaskInputSchema.parse({ title: "Once" }), as());
+    await expect(tasks.skip(once.id, {}, as())).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+  });
 });

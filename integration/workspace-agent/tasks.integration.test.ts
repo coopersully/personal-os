@@ -67,6 +67,26 @@ describe("Tasks and Reminders through MCP", () => {
         lifecycle: "open",
         deletedAt: null,
       });
+      const repeating = await call("create_task", {
+        title: "Water the ferns",
+        idempotencyKey: crypto.randomUUID(),
+        recurrence: {
+          basis: "calendar",
+          frequency: "daily",
+          interval: 1,
+          startsOn: "2026-01-01",
+          timeZone: "UTC",
+        },
+      });
+      expect(
+        await call("skip_task_occurrence", {
+          id: repeating.id,
+          expectedRevision: repeating.revision,
+        }),
+      ).toMatchObject({
+        next: { lifecycle: "open", title: "Water the ferns" },
+        task: { lifecycle: "cancelled" },
+      });
       expect(await call("list_shared_projects")).toEqual([]);
       const unshared = await client.callTool({
         name: "assign_task",

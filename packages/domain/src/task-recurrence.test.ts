@@ -7,8 +7,10 @@ import {
   nextTaskDeadline,
   nextTaskOccurrence,
   previewTaskRecurrence,
+  skipTaskDate,
   type TaskRecurrenceRuleInput,
   taskRecurrenceRuleSchema,
+  unskipTaskDate,
 } from "./task-recurrence.js";
 import { localDateAt, localDateToIso } from "./time.js";
 
@@ -312,4 +314,28 @@ describe("task recurrence rules", () => {
       ),
     ).toEqual(["2026-12-21", "2026-12-25", "2027-01-11"]);
   });
+});
+
+it("skips and restores a planned date, keeping the most recent skips", () => {
+  const rule = taskRecurrenceRuleSchema.parse({
+    basis: "calendar",
+    frequency: "daily",
+    interval: 1,
+    startsOn: "2027-01-01",
+    timeZone: "UTC",
+  });
+  const skipped = skipTaskDate(skipTaskDate(rule, "2027-01-03"), "2027-01-02");
+  expect(skipped.skippedDates).toEqual(["2027-01-02", "2027-01-03"]);
+  expect(skipTaskDate(skipped, "2027-01-02")).toEqual(skipped);
+  expect(unskipTaskDate(skipped, "2027-01-02").skippedDates).toEqual(["2027-01-03"]);
+  const full = {
+    ...rule,
+    skippedDates: Array.from({ length: 366 }, (_, day) =>
+      new Date(Date.UTC(2025, 0, day + 1)).toISOString().slice(0, 10),
+    ),
+  };
+  const trimmed = skipTaskDate(full, "2027-01-02");
+  expect(trimmed.skippedDates).toHaveLength(366);
+  expect(trimmed.skippedDates.at(-1)).toBe("2027-01-02");
+  expect(taskRecurrenceRuleSchema.safeParse(trimmed).success).toBe(true);
 });

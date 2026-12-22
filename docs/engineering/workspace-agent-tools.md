@@ -8471,6 +8471,29 @@ Inspect a durable Finance maintenance run by its returned run ID; do not infer c
 }
 ```
 
+## get_finance_month_close
+
+Read one month's budget close; omit month for last month. Returns its state (open, no_budget, waiting, ready or closed), every blocker with the accounts or records behind it, uncategorized purchases, the recorded or projected result with each line's carry in cents, any earlier unclosed month, whether posted records changed since the close, how that month's Safe to spend forecasts held up, all revisions and the selection to send back. nohmi closes finished months by itself about four days after they end, once bank balances or checked statements prove every posted transaction arrived and every purchase has a category. Resolve blockers through the normal Finance tools; a waiting month is not a reason to message the person. Requires finances:read.
+
+- Domain: finances; stage: inspect; policy: read_only.
+- Grants (all): finances:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finance-attention.ts); typed API methods: `getFinanceMonthClose`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "month": {
+      "type": "string",
+      "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## get_finance_onboarding
 
 Read the current owner's durable Finance setup revision, actual source/context evidence and review blockers. Existing access and host registration do not mean setup is completed or Chat is verified. This read never inserts setup state.
@@ -17037,6 +17060,72 @@ Resolve an uncertain delivery only after checking Sent Mail evidence. This recor
     "draftId"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## record_finance_month_close
+
+Record a finished month's close, or reopen a closed month to correct it from current posted records. Read get_finance_month_close first and send its selection back unchanged. Use expectedRevision 0 to close. Reopening adds a revision, keeps the earlier one and recalculates the carry of later closed months from their own saved evidence. startFresh closes without an earlier unclosed month's carry; use it only when the person chose that. Reopen when changedSinceClose is true and the change is a real correction. Never moves money. Requires finances:read, finances:write and finances:execute, and the owner's review bypass.
+
+- Domain: finances; stage: commit; policy: approved_rule.
+- Grants (all): finances:read, finances:write, finances:execute.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finance-attention.ts); typed API methods: `recordFinanceMonthClose`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "month": {
+      "type": "string",
+      "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+    },
+    "operation": {
+      "type": "string",
+      "enum": [
+        "close",
+        "reopen"
+      ]
+    },
+    "accountIds": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      }
+    },
+    "entitlementRevision": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "expectedRevision": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "startFresh": {
+      "default": false,
+      "type": "boolean"
+    },
+    "idempotencyKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    }
+  },
+  "required": [
+    "month",
+    "operation",
+    "accountIds",
+    "entitlementRevision",
+    "expectedRevision",
+    "idempotencyKey"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 

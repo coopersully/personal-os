@@ -529,7 +529,9 @@ approval applies to every Finance application approval gate; agent provenance is
 the setup session version. Changed profiles and superseding proposals require fresh inspection.
 
 `get_finance_snapshot` provides the ownership-qualified position; `get_finance_budget` returns
-the latest plan, including an explicit incomplete draft, and `get_finance_budget_status` the active plan. Creation and revision
+the latest plan, including an explicit incomplete draft, and `get_finance_budget_status` the active plan. `get_finance_month_close`
+returns a month's recorded close or every blocker at once, and `record_finance_month_close` closes or
+reopens it; finished months normally close by themselves without a notification. Creation and revision
 retain resource/allocation identities and relationships, balance to the cent, and create
 versioned proposals. `get_finance_inbox` returns transaction-backed cases and the exact next
 question. `answer_finance_review` submits a typed classification, relationship, profile update,

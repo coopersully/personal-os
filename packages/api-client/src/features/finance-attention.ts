@@ -6,6 +6,8 @@ import type {
   FinanceBudgetStartPreview,
   FinanceDecisionDecline,
   FinanceEvidenceRefresh,
+  FinanceMonthClose,
+  FinanceMonthCloseReceipt,
   FinanceOpeningPosition,
   FinanceOpeningStatement,
   FinancePersonFacts,
@@ -13,6 +15,7 @@ import type {
   FinanceStatedDecisionUndo,
   PrepareFinanceEvidenceRefreshInput,
   PreviewFinanceBudgetStartInput,
+  RecordFinanceMonthCloseInput,
   RecordFinanceStatedDecisionsInput,
   SetFinancePersonFactsInput,
   UndoFinanceStatedDecisionInput,
@@ -47,6 +50,16 @@ export function createFinanceAttentionApi(request: FinanceRequest) {
     /** Read current facts first; update with expectedRevision. Agent basis estimates stay qualified; only authenticated owner confirmation resolves questions. */
     setFinancePersonFacts(input: SetFinancePersonFactsInput): Promise<FinancePersonFacts> {
       return request(`${path}/person-facts`, { method: "PUT", body: JSON.stringify(input) });
+    },
+    /** A month's recorded close or everything blocking it; omit month for last month. */
+    getFinanceMonthClose(month?: string): Promise<FinanceMonthClose> {
+      return request(`${path}/budget/close${month ? `?${new URLSearchParams({ month })}` : ""}`);
+    },
+    /** Close or reopen exactly the selection `getFinanceMonthClose` returned. */
+    recordFinanceMonthClose(
+      input: RecordFinanceMonthCloseInput,
+    ): Promise<FinanceMonthCloseReceipt> {
+      return request(`${path}/budget/close`, { method: "POST", body: JSON.stringify(input) });
     },
     getFinanceAttention(): Promise<FinanceAttentionSnapshot> {
       return request(`${path}/attention`);

@@ -33,6 +33,8 @@ import {
   financeGlanceResponseSchema,
   financeMaintenanceInputSchema,
   financeMaintenancePayloadSchema,
+  financeMonthCloseReceiptSchema,
+  financeMonthCloseSchema,
   financeOpeningPositionSchema,
   financeOpeningStatementSchema,
   financePersonFactsSchema,
@@ -62,6 +64,7 @@ import {
   previewFinanceReviewBatchInputSchema,
   previewFinanceReviewBatchUndoInputSchema,
   publishMailStatusSchema,
+  recordFinanceMonthCloseInputSchema,
   recordFinanceStatedDecisionsInputSchema,
   registerManagedMailHostSchema,
   registerWorkspaceAgentHostSchema,
@@ -390,6 +393,11 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           io: "input",
         }),
         FinanceOpeningPosition: z.toJSONSchema(financeOpeningPositionSchema, { io: "input" }),
+        FinanceMonthClose: z.toJSONSchema(financeMonthCloseSchema, { io: "input" }),
+        FinanceMonthCloseReceipt: z.toJSONSchema(financeMonthCloseReceiptSchema, { io: "input" }),
+        RecordFinanceMonthClose: z.toJSONSchema(recordFinanceMonthCloseInputSchema, {
+          io: "input",
+        }),
         FinanceBudgetRollover: z.toJSONSchema(financeBudgetRolloverResponseSchema, {
           io: "input",
         }),
@@ -794,6 +802,22 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           ),
           parameters: [queryParameter("month", { type: "string", pattern: "^[0-9]{4}-[0-9]{2}$" })],
         },
+      },
+      "/v1/finances/budget/close": {
+        get: {
+          ...workspaceOperation(
+            "A month's recorded close or every blocker, with its projected result, revisions, forecast record and the selection to send back; defaults to last month",
+            "FinanceMonthClose",
+            ["finances:read"],
+          ),
+          parameters: [queryParameter("month", { type: "string", pattern: "^[0-9]{4}-[0-9]{2}$" })],
+        },
+        post: workspaceOperation(
+          "Close a finished month or reopen its latest revision; agents also need finances:execute and the owner's review bypass. Reopening recalculates later closes' carry. Never moves money",
+          "FinanceMonthCloseReceipt",
+          ["finances:read", "finances:write"],
+          "RecordFinanceMonthClose",
+        ),
       },
       "/v1/finances/opening-position": {
         get: {

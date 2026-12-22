@@ -7,8 +7,10 @@ import {
   financeSpendingContributionSchema,
   projectFinanceRolloverChain,
 } from "@personal-os/domain";
+import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { AppError } from "../errors.js";
+import type { FinanceTransaction } from "./context.js";
 
 const nonnegativeCents = z.number().int().safe().nonnegative();
 const line = z.object({
@@ -100,7 +102,7 @@ export type CloseBasis = z.infer<typeof closeBasisSchema>;
 export const closeSnapshotSchema = z
   .object({
     userId: z.uuid(),
-    actor: z.object({ type: z.enum(["user", "agent"]), id: z.string().min(1) }),
+    actor: z.object({ type: z.enum(["user", "agent", "system"]), id: z.string().min(1) }),
     entitlementRevision: z.number().int().nonnegative(),
     operation: z.enum(["close", "reopen", "rebase"]),
     priorMonthRevision: z.number().int().positive().nullable(),
@@ -147,4 +149,32 @@ export function replayClose(basis: CloseBasis, prior: FinanceBudgetRolloverMonth
   });
   if (!result?.close) throw new AppError("conflict", "The approved budget could not be closed.");
   return result;
+}
+
+/**
+ * The latest recorded close of each month in the range. A close defines its month: accounts or a
+ * time zone changed since then never rewrite or drop it. Reopening the month is what corrects it.
+ */
+export async function readRecordedCloses(
+  tx: Pick<FinanceTransaction, "execute">,
+  userId: string,
+  from: string,
+  through: string,
+): Promise<Map<string, CloseSnapshot>> {
+  const { rows } = await tx.execute<{ snapshot: unknown; period_month: string }>(sql`
+    SELECT DISTINCT ON (period_month) snapshot, period_month
+    FROM finance_budget_close_revisions
+    WHERE user_id = ${userId} AND period_month BETWEEN ${from} AND ${through}
+    ORDER BY period_month, revision DESC
+  `);
+  return new Map(
+    rows.map((row) => [row.period_month, ownCloseSnapshot(row.snapshot, userId, row.period_month)]),
+  );
+}
+
+export function ownCloseSnapshot(value: unknown, userId: string, month: string) {
+  const snapshot = closeSnapshotSchema.parse(value);
+  if (snapshot.userId !== userId || snapshot.result.month !== month)
+    throw new AppError("internal_error", "The recorded close could not be verified.");
+  return snapshot;
 }

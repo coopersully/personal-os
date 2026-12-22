@@ -99,4 +99,27 @@ describe("Finance attention client", () => {
     ]);
     expect(fetch.mock.calls[1]?.[1]).toMatchObject({ method: "PUT", body: JSON.stringify(input) });
   });
+  it("reads and records a month close", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockImplementation(async () => Response.json({ affected: [] }));
+    const api = createApiClient({ baseUrl: "https://example.test", token: "fixture", fetch });
+    const input = {
+      month: "2026-12",
+      operation: "close" as const,
+      accountIds: ["11111111-1111-4111-8111-111111111111"],
+      entitlementRevision: 1,
+      expectedRevision: 0,
+      idempotencyKey: "close-december",
+    };
+    await api.getFinanceMonthClose();
+    await api.getFinanceMonthClose("2026-12");
+    await api.recordFinanceMonthClose(input);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      "https://example.test/v1/finances/budget/close",
+      "https://example.test/v1/finances/budget/close?month=2026-12",
+      "https://example.test/v1/finances/budget/close",
+    ]);
+    expect(fetch.mock.calls[2]?.[1]).toMatchObject({ method: "POST", body: JSON.stringify(input) });
+  });
 });

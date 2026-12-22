@@ -495,6 +495,7 @@ describe("purpose-bound memory retrieval", () => {
     const search = await f.search.search(f.agent, planning);
     expect(search).toMatchObject({ items: [], state: "unavailable" });
     expect(JSON.stringify(search)).not.toContain(goalId);
+    expect(await f.context.dream(f.agent, {})).toMatchObject({ items: [], state: "unavailable" });
     expect(await f.context.context(f.agent, planning)).toMatchObject({
       stated: [],
       missingInputs: expect.arrayContaining(["source_unavailable", "no_current_memory"]),
@@ -507,6 +508,52 @@ describe("purpose-bound memory retrieval", () => {
       items: [],
       state: "available",
     });
+    expect(await f.context.dream(f.agent, {})).toMatchObject({ items: [], state: "available" });
+  });
+
+  it("keeps unavailable sensitive memory and its derivatives invisible to Dream", async () => {
+    const f = await fixture();
+    const goalId = randomUUID();
+    await database.db
+      .insert(goals)
+      .values({ id: goalId, userId: f.owner.userId, title: "Private goal" });
+    const source = await f.save(
+      fact("unused", { content: { kind: "goal", value: { goalId } }, sensitivity: "sensitive" }),
+    );
+    await f.save(
+      fact("Derived detail", {
+        evidence: [{ type: "domain_record", domain: "knowledge", id: source.id, revision: 1 }],
+      }),
+    );
+    const empty = { items: [], state: "available" };
+    expect(await f.context.dream(f.agent, {})).toMatchObject(empty);
+    await database.db.delete(goals).where(eq(goals.id, goalId));
+    expect(await f.search.search(f.agent, planning)).toMatchObject({
+      items: [],
+      state: "unavailable",
+    });
+    expect(await f.context.dream(f.agent, {})).toMatchObject(empty);
+  });
+
+  it("keeps expired support from another workspace out of workflow omission reasons", async () => {
+    const f = await fixture();
+    const source = await f.save(
+      fact("Task detail", {
+        scope: { workspace: "tasks" },
+        validity: { validFrom: null, validUntil: "2026-11-13T12:00:00.000Z" },
+      }),
+    );
+    await f.save(
+      fact("Derived detail", {
+        evidence: [{ type: "domain_record", domain: "knowledge", id: source.id, revision: 1 }],
+      }),
+    );
+    const mail = () =>
+      f.context.workflowSection(f.agent, { workspace: "mail", purpose: "communication" });
+    expect((await mail())?.missingInputs).toEqual(["no_current_memory"]);
+    f.advance(day);
+    expect((await f.context.dream(f.agent, {})).state).toBe("partial");
+    expect((await mail())?.missingInputs).toEqual(["no_current_memory"]);
   });
 
   it("does not let a derived value outlive or broaden its supporting claim", async () => {

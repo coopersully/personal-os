@@ -1297,9 +1297,10 @@ export function createKnowledgeAccess(now: () => Date) {
         retrieval: true,
         ...(checked ? { checked } : {}),
       });
-      return projection.evidenceAvailable
-        ? { state: "available" as const, projection }
-        : { state: "unavailable" as const };
+      if (projection.evidenceAvailable) return { state: "available" as const, projection };
+      // Omission reasons must obey the same visibility rules as the record itself.
+      const { effectiveSensitivity, effectiveWorkspaces } = projection;
+      return { state: "unavailable" as const, effectiveSensitivity, effectiveWorkspaces };
     } catch (error) {
       if (isKnowledgeDisclosureError(error)) return { state: "denied" as const };
       throw error;
@@ -1312,13 +1313,9 @@ export function createKnowledgeAccess(now: () => Date) {
     revision: KnowledgeRevision,
     checked?: KnowledgeDisclosureCache,
   ): Promise<
-    | { state: "denied" | "unavailable" }
-    | {
-        state: "available";
-        record: KnowledgeRecord;
-        effectiveSensitivity: KnowledgeEffectiveDisclosure["effectiveSensitivity"];
-        effectiveWorkspaces: KnowledgeEffectiveDisclosure["effectiveWorkspaces"];
-      }
+    | { state: "denied" }
+    | ({ state: "unavailable" } & KnowledgeEffectiveDisclosure)
+    | ({ state: "available"; record: KnowledgeRecord } & KnowledgeEffectiveDisclosure)
   > {
     const disclosure = await retrievalDisclosure(tx, principal, revision, checked);
     if (disclosure.state !== "available") return disclosure;

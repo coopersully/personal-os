@@ -2022,8 +2022,16 @@ describe("iCloud incremental Mail sync", () => {
   ])("does not vouch for new IMAP mail during history when %s", async (_case, uidNext) => {
     const imap = {
       connect: vi.fn(async () => undefined),
-      mailbox: { exists: 60, path: "INBOX", uidValidity: 100n },
-      getMailboxLock: vi.fn(async () => ({ release: vi.fn() })),
+      mailbox: { exists: 60, path: "INBOX", uidValidity: 100n } as {
+        exists: number;
+        path: string;
+        uidNext?: number;
+        uidValidity: bigint;
+      },
+      getMailboxLock: vi.fn(async () => {
+        delete imap.mailbox.uidNext;
+        return { release: vi.fn() };
+      }),
       list: vi.fn(async () => [
         {
           flags: new Set<string>(),
@@ -2035,8 +2043,11 @@ describe("iCloud incremental Mail sync", () => {
       logout: vi.fn(async () => undefined),
       fetch: vi.fn(async function* (range: string) {
         const [start, end] = range.split(":");
-        for (let uid = Number(start); uid <= Number(end); uid++)
+        for (let uid = Number(start); uid <= Number(end); uid++) {
+          // ImapFlow raises the open folder's UIDNEXT from the messages it fetches.
+          imap.mailbox.uidNext = uid + 1;
           yield { source: Buffer.from("Subject: Invoice\r\n\r\nBody"), uid };
+        }
       }),
     };
     const sync = (token: string | null) =>

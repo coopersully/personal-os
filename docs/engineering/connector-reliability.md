@@ -161,8 +161,8 @@ cooldown from interruption time before releasing the claim, even after a long Ma
 Each projected batch and continuation then commit together under that same fence. Pending Mail
 health remains `syncing` and schedules the next ordinary five-minute pass; it emits progress rather
 than completion. It retains its previous success timestamp unless the pass is `caughtUp`: every new
-message was read and only older history is left. The new timestamp is adopted only after the batch
-and its rule handoff complete. IMAP makes no such claim during a history pass unless opening the folder
+message was read and only older history is left. The new timestamp commits with the batch. A
+rolled-back batch never records it, and settling a failed rule handoff restores the old one. IMAP makes no such claim during a history pass unless opening the folder
 reports UIDNEXT; after a changed
 UIDVALIDITY, mail beyond the newest 25 counts as history. A caught-up pass records success, so a long import
 never reports the inbox as stopped; `historyCoverage` stays `partial` until the import ends. A cooldown-only pass
@@ -320,9 +320,9 @@ if (!local) {
 assert.equal(git("rev-parse", "--verify", sha + "^{commit}"), sha);
 const allowed = {
   "packages/connectors/src/google.ts": "3dcc37984998a524cd389592a723100ae52eb95b",
-  "packages/connectors/src/icloud.ts": "b92fa26d2cd63d35cf7d774bc81b827b6d4d13fc",
+  "packages/connectors/src/icloud.ts": "bc134af09d95588b165ff66512054724a3f21af5",
   "packages/connectors/src/imap.ts": "acb93dc3e8b61f1e0422dd7fab14867a67405988",
-  "apps/api/src/connector-service.ts": "a56b7ac121cc2cbef21ca0e704ec271d54248585",
+  "apps/api/src/connector-service.ts": "79c5ae51d44a8620f60b268ac11a50ed03160268",
   "apps/api/src/mail-service.ts": "c58c62c4aea3a472cb6d07a26185c30c4482a50e",
   "apps/api/src/mail-managed-service.ts": "b65eb39fe171c836308bf047fd1dc8023a957d92",
   "apps/api/src/mail-ingest-outbox.ts": "9773ef813f4513b85baa17d53d4ee0b93d5d5118",

@@ -877,8 +877,9 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
             // Within a UIDVALIDITY epoch, arrivals only append. Expunges can shift an
             // older message to a lower sequence number, never above our upper bound.
             // Overlap is harmless because the projection upserts by mailbox, epoch and UID.
-            const uidNext =
-              selectedMailbox.uidNext ?? (sameEpoch ? mailbox.status?.uidNext : undefined);
+            // Read before fetching: the client raises this value as messages arrive in a fetch.
+            const selectedUidNext = selectedMailbox.uidNext;
+            const uidNext = selectedUidNext ?? (sameEpoch ? mailbox.status?.uidNext : undefined);
             const headChanged =
               progress &&
               (progress.refreshHead ||
@@ -1031,7 +1032,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
             const newMailWaiting = Boolean(refreshHead || nextEnd || (!refresh && headChanged));
             // An arrival that replaces an expunged message leaves the total alone. Only UIDNEXT from
             // this SELECT rules it out for a pass spent on older mail; LIST may have read it before.
-            caughtUp &&= !newMailWaiting && !(historical && !selectedMailbox.uidNext);
+            caughtUp &&= !newMailWaiting && !(historical && !selectedUidNext);
             pending ||= Boolean(newMailWaiting || backfillEnd || head !== fingerprint);
             nextMailboxes.set(mailbox.path, {
               epoch: mailboxRevision,

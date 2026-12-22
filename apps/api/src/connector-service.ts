@@ -1577,8 +1577,8 @@ export function createConnectorService({
             syncClaim,
             pendingMailState ? { ...capabilityStates, mail: pendingMailState } : undefined,
           );
-          // Adopt the new state only once the batch and its rule handoff are both complete. A pass
-          // that fails at either step did not succeed, so it keeps the old success time.
+          // The batch commits this state with its mail. Adopt it here only once the rule handoff is
+          // also done, so that settling a failure restores the old success time.
           if (pendingMailState) capabilityStates.mail = pendingMailState;
           changed += projected.changed;
           mailCredentialsPersisted = mailCredentialsPersisted || projected.credentials !== null;

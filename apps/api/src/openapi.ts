@@ -1563,6 +1563,49 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           },
         },
       },
+      "/v1/today/week-plan": {
+        get: {
+          security,
+          summary: "Read this week’s plan, its yes/no cards and what was left out",
+          description:
+            "Needs today:read, tasks:read and calendar:read. weekOf is the Monday of this week or next week and defaults to the one being planned.",
+          parameters: [queryParameter("weekOf", { type: "string", format: "date" })],
+          responses: {
+            200: { description: "The week’s plan" },
+            400: { description: "Not this week or next week" },
+          },
+        },
+      },
+      "/v1/today/week-plan/prepare": {
+        post: {
+          security,
+          summary: "Ask the plan’s suggested times as yes/no cards",
+          description:
+            "At most seven cards a week and half of its free time. The registered coordinator passes its scheduleId and may prepare a week once, when it is due.",
+          responses: {
+            200: { description: "The prepared plan" },
+            403: { description: "Not the registered coordinator" },
+            409: { description: "The plan, a task or a calendar changed, or the week is skipped" },
+          },
+        },
+      },
+      "/v1/today/week-plan/skip": {
+        post: {
+          security,
+          summary: "Skip a week’s plan or resume it",
+          responses: {
+            200: { description: "The week’s plan" },
+            409: { description: "The plan changed" },
+          },
+        },
+      },
+      "/v1/today/week-plan/automatic": {
+        patch: {
+          security,
+          summary: "Choose whether the coordinator prepares the plan on Sundays",
+          responses: { 200: { description: "The week’s plan" } },
+        },
+      },
       "/v1/today/weekly-review": {
         get: {
           security,

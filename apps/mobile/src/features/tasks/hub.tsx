@@ -189,6 +189,15 @@ export function TasksHub({
             {mode === "views" && (
               <>
                 <PendingInviteStack />
+                <View style={{ marginBottom: spacing.xl }}>
+                  <Group>
+                    <NavigationRow
+                      label="Plan your week"
+                      icon="calendar"
+                      onPress={() => router.push("/tasks/plan")}
+                    />
+                  </Group>
+                </View>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}

@@ -216,7 +216,7 @@ hourly pack with `load_workspace_instructions` and answers the Calendar channel 
   pack forbids sending, accepting or declining anything.
 - **Sunday plan.** Pack v2 reads the Tasks agent's picks with `list_week_task_picks` and proposes
   a slot for each in its run report and when asked in the Calendar channel. It never creates or
-  schedules tasks; turning the slots into schedule decisions waits for the coordinator.
+  schedules tasks. The week plan below turns times into schedule decisions.
 - The person sees the agent, the setup message and "Added for you" with Undo on iPhone at
   `/calendar/agent`, offered from "You're set up".
 
@@ -257,6 +257,17 @@ hourly pack with `load_workspace_instructions` and answers the Tasks channel thr
   blocked tasks. Include shared work only for its current assignee with active access. Keep
   shared titles and links out of the persistent personal channel. A declined slot suppresses
   that task revision for the slot's week in the assignee's planning zone.
+- **The week plan.** `GET /v1/today/week-plan` combines the picks for the exact week with free time
+  and returns the cards already asked, the next suggested times and every task left out with its
+  reason. Without picks it uses due dates, then priority, then age, so it needs no agent.
+  `prepare_week_plan` turns the suggestions into ordinary Tasks schedule decisions: at most seven a
+  week counting answered ones, within half of the free time, on the person's day up to 8 PM. Tasks
+  in shared Projects are left out until a card can settle a time for its assignee. Yes schedules
+  the task and rechecks that the time is still free. No calendar hold is written; a task with a
+  time counts as busy in the plan.
+- **Who prepares it.** The person can at any time from "Plan your week" in Tasks. The coordinator
+  prepares a week once, from Sunday noon through Tuesday, with its registered `scheduleId`. The
+  person can skip a week or turn Sunday planning off. The plan sends no push, text or email.
 - **Reservation handoff.** The existing weekly item supplies `pickId` and `pickRevision`. Each
   pick carries `taskId`, `taskRevision` and `readinessRevision`. Until the prerequisite reader is
   connected, a null readiness revision permits manual review only. Before writing a hold, Calendar
@@ -312,7 +323,8 @@ hold on December 17; both merge after normal review.
    Tuesday"), with Undo. It never picks a time on its own, and it asks before anything that
    reaches other people, such as answering an invite.
 6. **Sunday plan. Decided December 8.** Tasks picks which tasks, Calendar picks the slots, and the
-   coordinator may refine the combined plan before it reaches the person.
+   coordinator may refine the combined plan before it reaches the person. Built as the week plan in
+   section 8.
 
 ## Tracking
 

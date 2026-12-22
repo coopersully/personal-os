@@ -83,6 +83,7 @@ export * from "./today-glance.js";
 export * from "./today-setup.js";
 export * from "./weather.js";
 export * from "./weather-sky.js";
+export * from "./week-plan.js";
 export * from "./workspace-agents.js";
 export * from "./workspace-chat.js";
 export * from "./workspace-decision.js";

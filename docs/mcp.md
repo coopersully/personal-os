@@ -79,6 +79,23 @@ no MCP write tools until agent grants exist.
 - `GET /v1/observations/export` returns every readable tracker and unerased entry with its full
   revision history and Trash state. Agent sessions get the same export without sensitive trackers.
 
+### Habits
+
+A habit is one tracker with a weekly target in days. `GET /v1/habits` and the MCP read `list_habits`
+(`tracking:read`) return each habit with its week from Monday to Sunday. Creating a habit, changing
+its target, logging a day and answering a suggestion need `tracking:write` and an interactive person.
+
+- A day counts once, however many entries it has. An `open` day has nothing recorded; it is never
+  reported as missed.
+- A new target starts the next Monday, except in the habit's first week. Past weeks keep theirs.
+- The week keeps the time zone it started in. A changed planning zone applies from the next Monday.
+- A check-in (`POST /v1/habits/{id}/check-ins`) logs a day of the current week, up to today. Undo it
+  with `/v1/observations/trash`.
+- A habit behind its own pace after the third day may carry one suggested time a week. It appears
+  only when Calendar coverage is complete and that time is free, and an agent needs
+  `calendar:read` to see it. Yes plans one Task and never logs the habit; No is final for the week.
+- Private habits do not exist for agent sessions.
+
 ## Transports
 
 - `apps/mcp/dist/stdio.js` for local MCP hosts. Configure `PERSONAL_OS_API_URL`,

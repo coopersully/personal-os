@@ -414,6 +414,13 @@
       "when": 1797905876707,
       "tag": "0247_task_series_content",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797906037579,
+      "tag": "0248_habits",
+      "breakpoints": true
     }
   ]
 }

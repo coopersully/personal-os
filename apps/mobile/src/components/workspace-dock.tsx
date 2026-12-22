@@ -7,7 +7,11 @@ import { useAssistantBadge } from "../features/finances/conversation-unread";
 import { useMailUpkeep } from "../features/mail/data";
 import { useStablePan } from "../navigation/use-stable-pan";
 import { regionMotion, useWorkspaceMotion } from "../navigation/workspace-motion";
-import { type WorkspacePageDefinition, workspacePages } from "../navigation/workspace-pages";
+import {
+  selectedPage,
+  type WorkspacePageDefinition,
+  workspacePages,
+} from "../navigation/workspace-pages";
 import { useTheme, workspaceColor } from "../theme";
 import { Icon } from "./icons";
 import { PageBarBackdrop } from "./page-bar-backdrop";
@@ -74,7 +78,7 @@ export function Dock({
       ? destinations
       : [...destinations, { name: "compose", label: "New message", icon: "add" }];
   const disabled = (name: string) => name === "compose" && !composeEnabled;
-  const selected = path.split("/")[2] || "index";
+  const selected = selectedPage(path);
   const motion = useWorkspaceMotion();
   const row = useRef<ComponentRef<typeof View>>(null);
   const bounds = useRef({ x: 0, y: 0, width: 0, height: 0 });
@@ -109,7 +113,7 @@ export function Dock({
       const target = candidate.current;
       setDragged(null);
       candidate.current = null;
-      if (target && target !== selected)
+      if (target && target !== (path.split("/")[2] || "index"))
         router.navigate(target === "index" ? `/${owner}` : `/${owner}/${target}`);
     },
     onPanResponderTerminate: () => {

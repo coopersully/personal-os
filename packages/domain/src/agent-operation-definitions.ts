@@ -608,6 +608,15 @@ export const agentOperationDefinitions = {
     supportingRead: true,
     risk: "ordinary",
   },
+  list_habits: {
+    readOnly: true,
+    legacyScopes: ["tracking:read"],
+    scopeMatch: "all",
+    capabilities: ["routines"],
+    workspace: null,
+    supportingRead: true,
+    risk: "ordinary",
+  },
   list_observation_history: {
     readOnly: true,
     legacyScopes: ["tracking:read"],

@@ -15,6 +15,7 @@ import {
   newGoal,
   orderGoals,
   parseMeasure,
+  timeLeft,
 } from "./goal-logic";
 import { GoalsScreen } from "./goals";
 
@@ -227,6 +228,114 @@ it("hides money quietly when Finances cannot be read", async () => {
   expect(h.error).not.toHaveBeenCalled();
 });
 
+it("says plainly where each connected record stands", async () => {
+  const link = (kind: string, targetId: string, title: string, extra = {}) =>
+    ({ kind, targetId, title, ...extra }) as Goal["links"][number];
+  h.listHabits.mockResolvedValue({
+    habits: [
+      { id: habit, name: "Run", archived: false, paused: true, daysPerWeek: 3, week: {} },
+      { id: "old", name: "Swim", archived: true, paused: false, daysPerWeek: 3, week: {} },
+    ],
+    suggestions: [],
+  });
+  h.goals = [
+    goal({
+      links: [
+        link("project", "one", "Plan the route", { openTasks: 1, completedTasks: 0 }),
+        link("project", "done", "Buy shoes", { openTasks: 0, completedTasks: 2 }),
+        link("project", "empty", "Find a race", { openTasks: 0, completedTasks: 0 }),
+        link("task", "open", "Book a hotel", { completed: false }),
+        link("task", "finished", "Sign up", { completed: true }),
+        link("habit", habit, "Run"),
+        link("habit", "old", "Swim"),
+        link("habit", "gone", "Row"),
+        link("motive", "why", "Stay healthy"),
+        link("finance_goal", "missing", "Trip fund"),
+      ],
+    }),
+  ];
+  show(<GoalsScreen />);
+  expect(await screen.findByText("1 task")).toBeVisible();
+  await waitFor(() => expect(screen.getAllByText("Paused")).toHaveLength(2));
+  expect(screen.getAllByText("Done")).toHaveLength(2);
+  const text = (name: string) => screen.getByRole("button", { name }).textContent;
+  expect(text("Find a race")).toBe("Find a race");
+  expect(text("Book a hotel")).toBe("Book a hotel");
+  expect(text("Row")).toBe("Row");
+  // Money without a readable record, and a motive, add no row of their own.
+  expect(screen.queryByText("Trip fund")).toBeNull();
+  expect(screen.queryByText("Stay healthy")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Sign up" }));
+  expect(h.push).toHaveBeenLastCalledWith({
+    pathname: "/task-editor",
+    params: { id: "finished", kind: "task" },
+  });
+});
+
+it("keeps completed goals reachable and offers a retry when goals cannot be read", async () => {
+  h.goals = [goal({ status: "completed" })];
+  const view = show(<GoalsScreen />);
+  expect(await screen.findByText("Completed")).toBeVisible();
+  expect(screen.queryByText(/What would you like to change/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Run a 10K" }));
+  expect(h.push).toHaveBeenLastCalledWith({ pathname: "/task-goal", params: { id } });
+  view.unmount();
+  h.goals = [];
+  const empty = show(<GoalsScreen />);
+  expect(await screen.findByText(/What would you like to change/)).toBeVisible();
+  empty.unmount();
+  h.listGoals.mockRejectedValueOnce(new Error("offline"));
+  h.goals = [goal()];
+  show(<GoalsScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: "Retry loading" }));
+  expect(await screen.findByText("Run a 10K")).toBeVisible();
+});
+
+it("completes a goal with Undo, and deletes one only after asking", async () => {
+  h.params = { id };
+  h.updateGoal.mockResolvedValue(goal({ status: "completed" }));
+  h.deleteGoal.mockResolvedValue(undefined);
+  const view = show(<GoalEditorScreen />);
+  const menu = () => fireEvent.click(screen.getByRole("button", { name: "Goal actions" }));
+  await screen.findByLabelText("Goal");
+  menu();
+  fireEvent.click(await screen.findByText("Mark complete"));
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Goal completed", expect.anything()));
+  expect(h.updateGoal).toHaveBeenLastCalledWith(id, { status: "completed" });
+  undo();
+  await waitFor(() => expect(h.updateGoal).toHaveBeenLastCalledWith(id, { status: "active" }));
+  view.unmount();
+  const ask = vi.spyOn(globalThis, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+  h.goals = [goal({ status: "paused" })];
+  show(<GoalEditorScreen />);
+  await screen.findByLabelText("Goal");
+  menu();
+  expect(await screen.findByText("Make active")).toBeVisible();
+  fireEvent.click(screen.getByText("Delete goal"));
+  await waitFor(() => expect(ask).toHaveBeenCalledOnce());
+  expect(h.deleteGoal).not.toHaveBeenCalled();
+  menu();
+  fireEvent.click(await screen.findByText("Delete goal"));
+  await waitFor(() => expect(h.deleteGoal).toHaveBeenCalledExactlyOnceWith(id));
+  ask.mockRestore();
+});
+
+it("sends only the edited fields, and says when a goal is unavailable", async () => {
+  h.params = { id };
+  h.goals = [goal({ measure, progress: 50 })];
+  h.updateGoal.mockResolvedValue(goal());
+  const view = show(<GoalEditorScreen />);
+  fireEvent.change(await screen.findByLabelText("Now"), { target: { value: "8" } });
+  fireEvent.click(screen.getByRole("button", { name: /save/i }));
+  await waitFor(() =>
+    expect(h.updateGoal).toHaveBeenCalledWith(id, { measure: { ...measure, current: 8 } }),
+  );
+  view.unmount();
+  h.goals = [];
+  show(<GoalEditorScreen />);
+  expect(await screen.findByText("This goal is unavailable.")).toBeVisible();
+});
+
 it("saves a direction without a target, and reports it only in a toast", async () => {
   h.createGoal.mockResolvedValue(goal());
   show(<GoalEditorScreen />);
@@ -302,6 +411,13 @@ it("describes a goal plainly", () => {
     goal({ id: "high", priority: "high" }),
   ]);
   expect(order.map((item) => item.id)).toEqual(["high", "sooner", "later", "paused"]);
+});
+
+it("states time left in the largest useful unit", () => {
+  expect(
+    ["2026-12-22", "2026-12-25", "2027-02-02", "2027-12-22"].map((date) => timeLeft(date, today)),
+  ).toEqual(["today", "3 days", "6 weeks", "11 months"]);
+  expect(goalDetail(goal({ horizon: "quarter" }), today)).toBe("This quarter");
 });
 
 it("reads amounts strictly and sends only what changed", () => {

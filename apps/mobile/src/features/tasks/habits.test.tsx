@@ -225,6 +225,87 @@ it("archives a habit from its page with Undo and restores it from the list", asy
   );
 });
 
+it("pauses a habit and removes a wrong amount from its week", async () => {
+  const read = habit({ name: "Read", kind: "duration", unit: "minutes", cue: null });
+  const [monday, ...rest] = read.week.days;
+  if (!monday) throw new Error("Expected a week");
+  const entries = [
+    { id: "a", revision: 1, value: 20, source: "direct" as const },
+    { id: "b", revision: 2, value: 15, source: "direct" as const },
+  ];
+  read.week = {
+    ...read.week,
+    completed: 1,
+    days: [{ ...monday, state: "logged", entries }, ...rest],
+  };
+  h.params = { id: walk };
+  h.data = { habits: [read], suggestions: [] };
+  h.updateHabit.mockResolvedValue({ ...read, paused: true, revision: 5 });
+  show(<HabitEditorScreen />);
+  const day = await screen.findByRole("button", { name: "Monday" });
+  expect(day).toHaveTextContent("35 minutes");
+  fireEvent.click(day);
+  fireEvent.click(screen.getByRole("button", { name: "Remove 15 minutes" }));
+  await waitFor(() =>
+    expect(h.trashObservation).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "b", expectedRevision: 2 }),
+    ),
+  );
+  await waitFor(() => expect(screen.getByRole("switch", { name: /Paused/ })).toBeEnabled());
+  fireEvent.click(screen.getByRole("switch", { name: /Paused/ }));
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Habit paused", expect.anything()));
+  expect(h.updateHabit).toHaveBeenCalledWith(walk, { expectedRevision: 4, paused: true });
+});
+
+it("skips a suggestion for the week, and drops one that changed", async () => {
+  const suggestion = {
+    habitId: walk,
+    weekStart: "2026-12-14",
+    evidence: "sha256:one",
+    name: "Walk",
+    completed: 1,
+    daysPerWeek: 3,
+    startsAt: "2026-12-17T18:00:00.000Z",
+    endsAt: "2026-12-17T18:30:00.000Z",
+    timeZone: "UTC",
+  };
+  const question = "Plan “Walk” for Thursday at 6:00 PM?";
+  h.data.suggestions = [suggestion];
+  h.answerHabitSuggestion.mockResolvedValueOnce({ status: "dismissed", taskId: null });
+  h.undoHabitSuggestion.mockResolvedValue(undefined);
+  const view = show(<HabitsScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: `No: ${question}` }));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Skipped for this week", expect.anything()),
+  );
+  const [, options] = h.success.mock.calls.at(-1) as [string, { action: { onClick: () => void } }];
+  options.action.onClick();
+  await waitFor(() => expect(h.undoHabitSuggestion).toHaveBeenCalledWith(walk, "2026-12-14"));
+  view.unmount();
+  const reads = h.listHabits.mock.calls.length;
+  h.answerHabitSuggestion.mockRejectedValueOnce(
+    Object.assign(new Error("changed"), { status: 409 }),
+  );
+  show(<HabitsScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: `Yes: ${question}` }));
+  await waitFor(() => expect(h.listHabits.mock.calls.length).toBeGreaterThan(reads + 1));
+  expect(h.success).not.toHaveBeenCalledWith("Added to your tasks", expect.anything());
+});
+
+it("asks for a unit only where one is needed, and explains an empty or missing habit", async () => {
+  h.data = { habits: [], suggestions: [] };
+  const list = show(<HabitsScreen />);
+  expect(await screen.findByText(/What would you like to do more often/)).toBeVisible();
+  list.unmount();
+  h.params = { id: "unknown" };
+  const missing = show(<HabitEditorScreen />);
+  expect(await screen.findByText("This habit is unavailable.")).toBeVisible();
+  missing.unmount();
+  const draft = { ...habitDraft(), name: "Run" };
+  expect(newHabit(walk, { ...draft, kind: "quantity", unit: " miles " }).unit).toBe("miles");
+  expect(newHabit(walk, { ...draft, kind: "count", unit: "" }).unit).toBeNull();
+});
+
 it("creates a habit from its name and target, and says when a new target starts", async () => {
   h.createHabit.mockResolvedValue(habit());
   const { unmount } = show(<HabitEditorScreen />);

@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { ApiClientError, type PersonalOsApiClient } from "@personal-os/api-client";
 import {
   type RitualDefinition,
   type RitualDefinitionInput,
@@ -37,6 +37,22 @@ import { DaySelection } from "./day-selection";
 import { ritualDeviceId } from "./device";
 
 type RitualTemplateKind = "morning" | "evening";
+type Tracker = Awaited<ReturnType<PersonalOsApiClient["listTrackers"]>>["trackers"][number];
+/**
+ * Trackers a step can log to: a checkbox logs yes/no and a number logs a numeric measure.
+ * Archived and private trackers are never offered; the current link stays listed so it reads.
+ */
+export function trackerChoices(step: RitualStep, trackers: readonly Tracker[]) {
+  const fits = (tracker: Tracker) =>
+    step.kind === "checkbox"
+      ? tracker.kind === "yes_no"
+      : step.kind === "number" && tracker.kind !== "yes_no" && tracker.kind !== "text";
+  return trackers.filter(
+    (tracker) =>
+      tracker.id === step.trackerId ||
+      (!tracker.archived && !tracker.sensitive && !tracker.historicalSensitive && fits(tracker)),
+  );
+}
 function initialDraft(kind: RitualTemplateKind, definition?: RitualDefinition) {
   return {
     owner: definition?.owner ?? ("today" as const),
@@ -267,6 +283,11 @@ function RitualEditor({
   const [ritualId, setRitualId] = useState(() => definition?.id ?? randomUUID());
   const [pending, setPending] = useState(false);
   const [conflict, setConflict] = useState(false);
+  const trackers = useQuery({
+    queryKey: ["trackers", state.user?.id],
+    queryFn: () => session.api().listTrackers(),
+    enabled: !!state.user,
+  });
   const lock = useRef(false);
   const request = useRef<{ serialized: string; input: RitualDefinitionInput } | null>(null);
   const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
@@ -428,6 +449,7 @@ function RitualEditor({
                         source: ritualStepSources[value as "show" | "decide"][0],
                         kind: "checkbox",
                         options: undefined,
+                        trackerId: undefined,
                       },
                 )
               }
@@ -461,9 +483,35 @@ function RitualEditor({
                     .join(" "),
                   value,
                 }))}
-                onChange={(value) => stepChange(index, { kind: value as RitualStep["kind"] })}
+                onChange={(value) =>
+                  // A link only fits one answer kind, so changing the kind clears it.
+                  stepChange(index, { kind: value as RitualStep["kind"], trackerId: undefined })
+                }
               />
             )}
+            {ritualStepType(step) === "ask" &&
+              (step.kind === "checkbox" || step.kind === "number") && (
+                <>
+                  <EnumChoice
+                    disabled={pending}
+                    label={`Step ${index + 1} logs to`}
+                    value={step.trackerId ?? ""}
+                    options={[
+                      { label: "Nothing", value: "" },
+                      ...trackerChoices(step, trackers.data?.trackers ?? []).map((tracker) => ({
+                        label: tracker.unit ? `${tracker.name} (${tracker.unit})` : tracker.name,
+                        value: tracker.id,
+                      })),
+                    ]}
+                    onChange={(value) => stepChange(index, { trackerId: value || undefined })}
+                  />
+                  {step.trackerId && (
+                    <SectionNote>
+                      Each confirmed answer is logged once. Editing it corrects that entry.
+                    </SectionNote>
+                  )}
+                </>
+              )}
             <ToggleRow
               label={`Step ${index + 1} optional`}
               value={step.optional ?? false}

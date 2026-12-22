@@ -127,12 +127,17 @@ struct RitualActivityArc {
   var control: CGPoint { CGPoint(x: size.width / 2, y: 10 - size.height * 0.55) }
 
   func points(_ count: Int) -> [CGPoint] {
-    (0..<max(0, count)).map { index in
-      let t = count == 1 ? 0.5 : 0.04 + 0.92 * CGFloat(index) / CGFloat(count - 1)
-      let q = 1 - t
-      return CGPoint(
-        x: q * q * start.x + 2 * q * t * control.x + t * t * end.x,
-        y: q * q * start.y + 2 * q * t * control.y + t * t * end.y)
+    // Typed step by step: as one expression the compiler gives up on it.
+    let steps = CGFloat(max(1, count - 1))
+    return (0..<max(0, count)).map { (index: Int) -> CGPoint in
+      let t: CGFloat = count == 1 ? 0.5 : 0.04 + 0.92 * CGFloat(index) / steps
+      let q: CGFloat = 1 - t
+      let from: CGFloat = q * q
+      let bend: CGFloat = 2 * q * t
+      let to: CGFloat = t * t
+      let x: CGFloat = from * start.x + bend * control.x + to * end.x
+      let y: CGFloat = from * start.y + bend * control.y + to * end.y
+      return CGPoint(x: x, y: y)
     }
   }
 }

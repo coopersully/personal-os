@@ -441,6 +441,37 @@ describe("createTodayGlanceService", () => {
     }
   });
 
+  it("stays covered while an investment the bank stopped sharing waits for an answer", async () => {
+    const dropped = {
+      ...financeAccount(
+        "needs_reauth",
+        "2026-12-01T00:00:00.000Z",
+        "blocked",
+        "plaid_account_missing_from_item",
+      ),
+      kind: "investment" as const,
+    };
+    const result = await glance({
+      listFinanceAccounts: async () => [
+        dropped,
+        financeAccount("connected", "2026-12-07T14:00:00.000Z"),
+      ],
+    });
+    expect(coverage(result).finances).toBe("covered");
+    // A checking account or card feeds what Today shows, so Today can't call this clear.
+    const spending = await glance({
+      listFinanceAccounts: async () => [
+        { ...dropped, kind: "cash" },
+        financeAccount("connected", "2026-12-07T14:00:00.000Z"),
+      ],
+    });
+    expect(coverage(spending).finances).toBe("failed");
+    expect(spending.verdict.kind).not.toBe("clear");
+    // With no other bank account there is nothing current to vouch for.
+    const only = await glance({ listFinanceAccounts: async () => [dropped] });
+    expect(coverage(only).finances).toBe("failed");
+  });
+
   it("ignores bank accounts the person disconnected on purpose", async () => {
     const disconnected = financeAccount(
       "needs_reauth",
@@ -502,6 +533,72 @@ describe("createTodayGlanceService", () => {
     expect(observeSourceFailure).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ source: "finances" }),
     );
+  });
+
+  it("shows an arrived paycheck for three days, with or without an agent, and never its amount", async () => {
+    const payday = (receivedDate: string, goals: string[]) => async () =>
+      ({
+        asOf: "2026-12-07",
+        paycheck: {
+          transactionId: uuid(900),
+          incomeStreamId: uuid(901),
+          name: "Harbor  payroll",
+          accountName: "Checking",
+          amountCents: 200_000,
+          receivedDate,
+        },
+        decisions: goals.map((goalName, index) => ({
+          id: uuid(910 + index),
+          revision: 0,
+          goalId: uuid(920 + index),
+          goalName,
+          amountCents: 20_000,
+          plannedCents: 20_000,
+          basis: "budget" as const,
+          reason: "Bills are covered.",
+        })),
+      }) satisfies Awaited<ReturnType<NonNullable<TodayGlanceServiceOptions["payday"]>>>;
+    const accounts = {
+      listFinanceAccounts: async () => [financeAccount("connected", "2026-12-07T14:00:00.000Z")],
+    };
+    for (const connected of [false, true]) {
+      const result = await glance({
+        ...accounts,
+        agentConnected: async () => connected,
+        payday: payday("2026-12-05", ["Emergency fund", "Trip"]),
+      });
+      expect(result.needsYou).toEqual([
+        expect.objectContaining({
+          action: "open",
+          context: "2 goals could use some of it",
+          id: `finance_review:payday:${uuid(900)}`,
+          path: "/finances/payday",
+          title: "Harbor payroll arrived",
+          workspace: "finances",
+        }),
+      ]);
+      expect(result.verdict).toMatchObject({ kind: "needs_you", count: 1 });
+      expect(JSON.stringify(result.needsYou)).not.toContain("2,000");
+    }
+    const one = await glance({ ...accounts, payday: payday("2026-12-07", ["Trip"]) });
+    expect(one.needsYou[0]?.context).toBe("Trip could use some of it");
+    for (const quiet of [payday("2026-12-04", ["Trip"]), payday("2026-12-07", [])])
+      expect((await glance({ ...accounts, payday: quiet })).verdict.kind).toBe("clear");
+  });
+
+  it("never calls Finances clear when payday can't be read, and skips it without accounts", async () => {
+    const payday = vi.fn(async () => {
+      throw new Error("unavailable");
+    });
+    const result = await glance({
+      listFinanceAccounts: async () => [financeAccount("connected", "2026-12-07T14:00:00.000Z")],
+      payday,
+    });
+    expect(coverage(result).finances).toBe("failed");
+    expect(result.verdict.kind).toBe("stale");
+    payday.mockClear();
+    await glance({ payday });
+    expect(payday).not.toHaveBeenCalled();
   });
 
   it("decides Calendar failure from the source's health alone", async () => {

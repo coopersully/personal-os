@@ -43,6 +43,7 @@ function statusFixture(
         blocked: 0,
         current: 2,
         retrying: 0,
+        items: [],
         stale: 0,
         semantics: {
           excludedAccountIds: [],

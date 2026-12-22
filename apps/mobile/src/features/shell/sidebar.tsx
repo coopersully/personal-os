@@ -212,6 +212,10 @@ function TasksSidebar() {
           count={upcoming}
         />
       </View>
+      <SidebarGroup title="Direction">
+        <SidebarRow owner="tasks" label="Goals" icon="target" href="/tasks/goals" />
+        <SidebarRow owner="tasks" label="Habits" icon="refresh" href="/tasks/habits" />
+      </SidebarGroup>
       <SidebarGroup title="Projects" id="projects">
         <SidebarRow owner="tasks" label="All projects" icon="project" href="/tasks/projects" />
         {open("projects").map((record) => (

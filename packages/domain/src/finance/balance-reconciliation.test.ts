@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   financeBalanceMovementEffect,
   financeBalanceReconciliationStart,
+  financePeriodBalanceWindow,
+  financePeriodProvableOn,
   reconcileFinanceAccountBalance,
+  reconcileFinanceBalancePeriod,
 } from "./balance-reconciliation.js";
 
 const snap = (
@@ -110,5 +113,75 @@ describe("financeBalanceMovementEffect", () => {
     expect(financeBalanceMovementEffect("debt", item("expense"))).toBe(2_500);
     expect(financeBalanceMovementEffect("debt", item("transfer", "income"))).toBe(-2_500);
     expect(financeBalanceMovementEffect("cash", item("transfer"))).toBeNull();
+  });
+});
+
+describe("reconcileFinanceBalancePeriod", () => {
+  const spend = { date: "2026-12-20", effectCents: -2_000, pending: false };
+  const period = (input: Partial<Parameters<typeof reconcileFinanceBalancePeriod>[0]> = {}) =>
+    reconcileFinanceBalancePeriod({
+      accountKind: "cash",
+      currencyCode: "USD",
+      from: "2026-12-01",
+      through: "2026-12-31",
+      today: "2027-01-12",
+      snapshots: [snap("2026-11-30", 10_000), snap("2027-01-03", 8_000)],
+      movements: [spend],
+      ...input,
+    });
+
+  it("names the days that can prove a month", () => {
+    expect(financePeriodBalanceWindow({ from: "2026-12-01", through: "2026-12-31" })).toEqual({
+      from: "2026-11-21",
+      through: "2027-01-10",
+    });
+    expect(financePeriodProvableOn("2026-12-31")).toBe("2027-01-04");
+  });
+
+  it("proves a month when balances around it agree with every posted movement", () => {
+    expect(period()).toMatchObject({
+      state: "reconciled",
+      opening: { observedOn: "2026-11-30" },
+      closing: { observedOn: "2027-01-03" },
+    });
+    expect(period({ movements: [spend, { ...spend, pending: true }] }).state).toBe("reconciled");
+    expect(period({ movements: [] })).toEqual({ state: "broken" });
+  });
+
+  it("tolerates one day's posting delay but not a transaction that never arrives", () => {
+    const later = [snap("2027-01-04", 8_000), snap("2027-01-05", 7_000)];
+    expect(period({ snapshots: [snap("2026-11-30", 10_000), ...later] })).toMatchObject({
+      state: "reconciled",
+      closing: { observedOn: "2027-01-04" },
+    });
+    expect(period({ snapshots: [snap("2026-11-30", 9_000), ...later.slice(0, 1)] }).state).toBe(
+      "broken",
+    );
+  });
+
+  it("waits for settled balances on both sides", () => {
+    expect(period({ today: "2027-01-04" })).toEqual({
+      state: "unverifiable",
+      reason: "closing_balance_missing",
+    });
+    expect(period({ snapshots: [snap("2027-01-03", 8_000)] })).toEqual({
+      state: "unverifiable",
+      reason: "opening_balance_missing",
+    });
+    expect(
+      period({ snapshots: [snap("2026-11-30", null), snap("2027-01-03", 8_000)] }),
+    ).toMatchObject({ reason: "opening_balance_missing" });
+    expect(period({ currencyCode: null })).toMatchObject({ reason: "opening_balance_missing" });
+  });
+
+  it("never proves accounts or movements it cannot measure", () => {
+    expect(period({ accountKind: "investment" })).toEqual({
+      state: "unverifiable",
+      reason: "unsupported_kind",
+    });
+    expect(period({ movements: [{ ...spend, effectCents: null }] })).toEqual({
+      state: "unverifiable",
+      reason: "direction_unknown",
+    });
   });
 });

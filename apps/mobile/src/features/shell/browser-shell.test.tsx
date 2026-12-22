@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
 import type { User } from "@personal-os/domain";
+import { useQueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { type PropsWithChildren, useEffect } from "react";
+import { type PropsWithChildren, useEffect, useState } from "react";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { WorkspaceClearance } from "../../components/workspace-clearance";
 import { guardConversationComposer } from "../mail/composer-guard";
@@ -579,7 +580,7 @@ it("draws the rail and the workspace's page sidebar on a wide window", async () 
     "true",
   );
   expect(screen.getByRole("navigation", { name: "tasks pages" })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "projects" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "lists & projects" })).toBeInTheDocument();
   expect(screen.getByText("workspace header")).toBeInTheDocument();
   expect(screen.queryByText("page dock")).toBeNull();
   // One page title above the content, named plainly outside the Mac app.
@@ -588,8 +589,8 @@ it("draws the rail and the workspace's page sidebar on a wide window", async () 
   expect(h.push).toHaveBeenCalledWith("/mail");
   fireEvent.click(screen.getByRole("link", { name: "today" }));
   expect(h.push).toHaveBeenLastCalledWith("/today");
-  fireEvent.click(screen.getByRole("link", { name: "projects" }));
-  expect(h.push).toHaveBeenLastCalledWith("/tasks/projects");
+  fireEvent.click(screen.getByRole("link", { name: "lists & projects" }));
+  expect(h.push).toHaveBeenLastCalledWith("/tasks/lists");
   // Settings opens through the central dispatch, which canonicalizes the bare address.
   fireEvent.click(screen.getByRole("link", { name: "Settings" }));
   expect(h.replace).toHaveBeenCalledWith(expect.stringMatching(/^\/settings\?page=/));
@@ -649,6 +650,22 @@ it("gives web components Expo's location and routes their navigations through Ex
   expect(h.replace).toHaveBeenCalledWith("/tasks/decisions");
   fireEvent.click(screen.getByRole("button", { name: "renderer web link" }));
   expect(h.replace).toHaveBeenCalledWith("/settings?page=goals");
+});
+
+it("names the signed-in account to web components that share Expo's cache", async () => {
+  h.me = () => json(200, { user: account() });
+  // The Finance setup check reads ["me"] on its first render and never starts without it.
+  function Reader() {
+    const client = useQueryClient();
+    const [owner] = useState(() => client.getQueryData<User>(["me"])?.id);
+    return <p>account {owner}</p>;
+  }
+  render(
+    <ExpoBrowserShell>
+      <Reader />
+    </ExpoBrowserShell>,
+  );
+  expect(await screen.findByText(`account ${account().id}`)).toBeInTheDocument();
 });
 
 it("docks the manager pane beside the routed screen on a wide window, with an app-bar toggle", async () => {

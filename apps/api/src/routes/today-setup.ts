@@ -8,6 +8,7 @@ import {
   TODAY_MORNING_DEFAULT_MINUTE,
   type TodaySetup,
   type TodaySetupAgents,
+  todayDecisionAlertsSchema,
   todayMorningBriefingUpdateSchema,
   todaySetupStepSchema,
   workspaceAgentKeys,
@@ -92,6 +93,7 @@ async function readSetup(
       enabled: row?.morningBriefingEnabled ?? true,
       minute: row?.morningMinute ?? TODAY_MORNING_DEFAULT_MINUTE,
     },
+    decisionAlerts: { enabled: row?.decisionAlertsEnabled ?? false },
     status: row?.setupCompletedAt ? "completed" : row?.setupSeenAt ? "seen" : "not_started",
     agentOrderAskedAt: row?.agentOrderAskedAt?.toISOString() ?? null,
     workspaceSetUp: setUp,
@@ -129,6 +131,17 @@ export function registerTodaySetup(
       // hour) is a separate setting and is never written here.
       ...(change.minute === undefined ? {} : { morningMinute: change.minute }),
     };
+    await db
+      .insert(todayDashboardSettings)
+      .values({ userId, morningMinute: TODAY_MORNING_DEFAULT_MINUTE, ...set })
+      .onConflictDoUpdate({ target: todayDashboardSettings.userId, set });
+    return c.json(await read(c, userId));
+  });
+
+  app.patch("/v1/today/decision-alerts", requireHuman, async (c) => {
+    const { userId } = c.get("principal");
+    const { enabled } = await parseBody(c, todayDecisionAlertsSchema);
+    const set = { decisionAlertsEnabled: enabled };
     await db
       .insert(todayDashboardSettings)
       .values({ userId, morningMinute: TODAY_MORNING_DEFAULT_MINUTE, ...set })

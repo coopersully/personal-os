@@ -23,7 +23,7 @@ function fixture(): FinanceGoalMappingInput {
       targetAmount: 100,
       currentAmount: 25,
       deadline: null,
-      priority: "medium",
+      priority: "high",
       status: "active",
       version: 1,
       createdAt: date,
@@ -48,7 +48,7 @@ describe("Finance Goal identity bridge", () => {
     expect(planFinanceGoalMapping({ ...input, goals: applied }, plan).creates).toEqual([]);
     expect(rollbackFinanceGoalMapping(applied, plan)).toEqual([]);
     expect(input).toEqual(before);
-    expect(JSON.stringify(applied)).not.toMatch(/Amount|priority|amount/);
+    expect(JSON.stringify(applied)).not.toMatch(/Amount|amount|"high"/);
   });
   it("rejects occupied IDs and cross-owner inputs, even with equal names", () => {
     const input = fixture();
@@ -59,6 +59,10 @@ describe("Finance Goal identity bridge", () => {
         title: "Rainy day",
         description: null,
         status: "active",
+        horizon: null,
+        priority: "medium" as const,
+        reviewCadence: null,
+        measure: null,
         progress: 0,
         targetDate: null,
         createdAt: date,
@@ -82,6 +86,10 @@ describe("Finance Goal identity bridge", () => {
         title: "Direction",
         description: null,
         status: "paused",
+        horizon: null,
+        priority: "medium" as const,
+        reviewCadence: null,
+        measure: null,
         progress: 0,
         targetDate: null,
         createdAt: date,
@@ -121,6 +129,10 @@ it("resolves existing canonical references and Finance references before and aft
       title: "Reserve",
       description: null,
       status: "active",
+      horizon: null,
+      priority: "medium" as const,
+      reviewCadence: null,
+      measure: null,
       progress: 0,
       targetDate: null,
       createdAt: date,

@@ -296,6 +296,17 @@ It returns no reservation candidates until Tasks persists and locks those revisi
 links, permissions and the Project change sequence. Persistent links, access checks, revision
 tracking, review storage and production wiring remain open.
 
+**Project templates · Tasks four views owner · December 22.** Migration 0265 adds `task_templates`
+and `task_template_copies`. A person saves a Project from its details, starts a new Project from a
+template, picks the List and the start or finish date, and sees every due date before creating it.
+A copy is one transaction with its own ID, so a retry after an interruption returns the same
+Project. Undo removes only untouched tasks and says how many it kept. Template edits reach future
+copies only. [PostgreSQL tests](../../../apps/api/src/routes/task-templates.integration.test.ts)
+cover the retry, a daylight saving change, concurrent copies and Undo after an edit.
+[Screen tests](../../../apps/mobile/src/features/tasks/templates.test.tsx) cover the preview,
+retry and Undo. Still open: reusable Lists, headings and checklists (Tasks has neither yet),
+editing a template's task text in the app, and carrying a repeat.
+
 - [ ] Save a reusable List or Project with ordered tasks, headings, checklists and optional offsets from a chosen date. Preview the new dates and destination. Exclude completions, reservations, private links, assignees, invitations and previous reminders by default.
 - [ ] Create an independent copy with new IDs in one resumable operation. Apply template edits to future copies only. Test a retry after interruption and Undo after someone edits a child. Retain edits and explain any item that cannot be removed.
 - [ ] Add a “blocked by” link within a project. Reject cycles, show the reason and expose the first actionable step in the project and saved filters. Keep blocked deadlines visible. Recompute after reopening, deletion or loss of access without leaking a private title.

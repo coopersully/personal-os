@@ -40,6 +40,11 @@
 
 ## M2 · One interruption policy
 
+**December 21 · bursts and closing choices.** One push now covers a burst of Finance items, and an
+optional alert, off by default, warns once before a Today choice closes. The
+[Today checklist](../today/10-decision-inbox.md) lists the rules. The boxes below stay open for Mail,
+email, SMS, workspace overrides and custom repeat intervals.
+
 - [ ] Extend notification resolution beyond Finance. Hold Mail, Finance and a repair overnight, revoke repair access and restart dispatch. Deliver one Reviews alert for the two remaining items with exact reply bindings and no hidden count. Preserve the separate morning prompt exception.
 - [ ] Set one interruption preference, override it for a workspace and add an individual exception. Preview which applies and why. Verify removal restores inheritance and a more permissive setting cannot bypass privacy, consent or delivery limits.
 - [ ] Schedule the enabled morning briefing inside quiet hours in the local zone. Verify one daily alert even on a clear day, no extra chart prompt, no bundled unrelated alert and silence when switched off or denied. Repeat across a clock change.

@@ -9,6 +9,7 @@ import { sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
 import { enqueueNativePushEvent } from "./native-push-service.js";
 import { createTextingRecoveryRuntime } from "./texting-recovery-runtime.js";
+import { closingAlertCandidates } from "./today-choices.js";
 import type { RequestLog } from "./types.js";
 
 /** Users examined per morning discovery pass. */
@@ -26,19 +27,24 @@ export function createNativePushRuntime(options: {
   db: Database;
   enabled: () => boolean;
   dispatch: (continuing: () => boolean) => Promise<void>;
+  /** IDs of one person's choices that close soon; without it no closing alert is discovered. */
+  closingChoices?: (userId: string, zone: string) => Promise<string[]>;
   now?: () => Date;
   log?: (entry: RequestLog) => void;
 }) {
   const now = options.now ?? (() => new Date());
   let cursor: string | null = null;
+  let closingCursor: string | null = null;
   let morningCursor: string | null = null;
-  const logFailure = (error: unknown, started: number, scope: "pass" | "user") =>
+  const logFailure = (error: unknown, started: number, scope: "pass" | "user", closing = false) =>
     options.log?.({
       durationMs: Date.now() - started,
       ...failureFields(error),
-      event: "native_push_morning_discovery_failed",
+      event: closing
+        ? "native_push_closing_discovery_failed"
+        : "native_push_morning_discovery_failed",
       method: "SCHEDULER",
-      path: `/internal/native-push/today-briefing/${scope}`,
+      path: `/internal/native-push/${closing ? "today-decision" : "today-briefing"}/${scope}`,
       requestId: randomUUID(),
       status: 503,
     });
@@ -110,27 +116,67 @@ export function createNativePushRuntime(options: {
       logFailure(error, started, "pass");
     }
   }
+  /** One alert, ever, for a Today choice that is about to close. Its place in the order, a new
+   * wording or a later revision never makes another. */
+  async function discoverClosingChoices(
+    closingChoices: NonNullable<typeof options.closingChoices>,
+    continuing: () => boolean,
+  ) {
+    const started = Date.now();
+    try {
+      const at = now();
+      const owners = await closingAlertCandidates(options.db, at, closingCursor, MORNING_PAGE);
+      for (const owner of owners) {
+        if (!continuing()) return;
+        try {
+          const ids = await closingChoices(owner.userId, owner.zone);
+          await options.db.transaction(async (tx) => {
+            for (const sourceId of ids)
+              await enqueueNativePushEvent(tx, {
+                userId: owner.userId,
+                sourceId,
+                kind: "attention",
+                sourceType: "today_decision",
+                sourceRevision: "closing",
+                createdAt: at,
+              });
+          });
+        } catch (error) {
+          logFailure(error, started, "user", true);
+        }
+        closingCursor = owner.userId;
+      }
+      if (owners.length < MORNING_PAGE) closingCursor = null;
+    } catch (error) {
+      closingCursor = null;
+      logFailure(error, started, "pass", true);
+    }
+  }
   return createTextingRecoveryRuntime(async (continuing) => {
     if (!options.enabled() || !continuing()) return;
     await discoverMorningSafely(continuing);
+    if (options.closingChoices && continuing())
+      await discoverClosingChoices(options.closingChoices, continuing);
     if (!continuing()) return;
     const result = await options.db.execute<{
       userId: string;
       sourceId: string;
       kind: "attention" | "activity";
-      sourceType: "maintenance_run" | "contextual_question" | "review_case" | "action_review";
+      sourceType: "maintenance_run" | "contextual_question" | "action_review";
       sourceRevision: string;
       createdAt: Date;
       key: string;
     }>(sql`
+      -- Upkeep's review questions never push one by one: the run that asked them notifies once and
+      -- opens Review. Dispatch then lets one alert cover every other ask already waiting.
       -- A pending action review notifies once. Its revision used to be updated_at, so every touch
       -- of the row (a sweep, a refresh) sent another push for the same unanswered review. A review
       -- already notified under an older revision is not notified again.
+      -- A run also notifies once per status, whichever kind an earlier release recorded it as.
       WITH sources AS (
         SELECT user_id,id AS source_id,'contextual_question'::text AS source_type,'attention'::text AS kind,action_revision::text AS revision,updated_at AS changed_at FROM finance_contextual_questions WHERE state='open'
-        UNION ALL SELECT user_id,id,'review_case','attention',human_action->'request'->'work'->>'actionRevision',updated_at FROM finance_review_cases WHERE status='open' AND human_action->>'state'='open'
         UNION ALL SELECT r.user_id,r.id,'action_review','attention','pending',r.created_at FROM finance_agent_action_reviews r WHERE r.status='pending' AND NOT EXISTS(SELECT 1 FROM native_push_events e WHERE e.user_id=r.user_id AND e.source_type='action_review' AND e.source_id=r.id)
-        UNION ALL SELECT user_id,id,'maintenance_run',CASE WHEN status IN ('completed','completed_with_questions') THEN 'activity' ELSE 'attention' END,status,updated_at FROM workspace_maintenance_runs WHERE domain='finances' AND status IN ('awaiting_approval','blocked','failed_recoverable','failed_terminal','completed','completed_with_questions')
+        UNION ALL SELECT r.user_id,r.id,'maintenance_run',CASE WHEN r.status='completed' THEN 'activity' ELSE 'attention' END,r.status,r.updated_at FROM workspace_maintenance_runs r WHERE r.domain='finances' AND r.status IN ('awaiting_approval','blocked','failed_recoverable','failed_terminal','completed','completed_with_questions') AND NOT EXISTS(SELECT 1 FROM native_push_events e WHERE e.user_id=r.user_id AND e.source_type='maintenance_run' AND e.source_id=r.id AND e.source_revision=r.status)
       ), eligible AS (
         SELECT s.*,s.user_id::text||':'||s.source_id::text||':'||s.source_type||':'||s.kind AS key FROM sources s
         WHERE s.revision IS NOT NULL

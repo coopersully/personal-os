@@ -133,13 +133,15 @@ export function useTaskAction() {
   const refresh = () => refreshTaskReads(client);
   const lock = useRef(false);
   const [pending, setPending] = useState(false);
-  async function run<T>(
+  async function run<T, U = unknown>(
     label: string,
     action: () => Promise<T>,
     onSuccess?: (value: T) => void,
     onError?: (error: unknown) => void,
     feedback?: (value: T) => { message: string; error?: boolean },
-    undo?: (value: T) => Promise<unknown>,
+    undo?: (value: T) => Promise<U>,
+    /** Says what Undo did when it can leave something in place. */
+    undone?: (result: U) => string,
   ) {
     if (lock.current) return false;
     lock.current = true;
@@ -158,7 +160,9 @@ export function useTaskAction() {
               used = true;
               const undoId = actionToast("Undoing…").loading();
               void undo(value)
-                .then(() => actionToast("Action undone").success({ id: undoId }))
+                .then((undoResult) =>
+                  actionToast(undone?.(undoResult) ?? "Action undone").success({ id: undoId }),
+                )
                 .catch((error: unknown) => actionToast(errorMessage(error)).error({ id: undoId }))
                 .finally(() => {
                   refreshDueAlerts();

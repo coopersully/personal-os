@@ -76,8 +76,59 @@ no MCP write tools until agent grants exist.
   at the revision the client last saw; a repeat from another device is a no-op. Trashed entries
   leave history and totals, a correction to one stays in Trash, and `view=trash` lists them with a
   `null` total. Undoing a correction re-logs the earlier value with `expectedRevision`.
+- `/v1/tracker-sessions` times a duration tracker in minutes on the server clock: start (with a
+  client-chosen id, so a retried start returns the same session), pause, resume and stop, each at
+  the revision the client saw; repeating a transition that already happened is a no-op and a
+  tracker allows one open session. Stopping never logs. `confirm` writes one observation of the
+  active (or corrected) minutes; each correction uses the next `confirmationRevision` and the
+  observation revision the person saw. `discard` leaves nothing logged. Writes are human-only.
 - `GET /v1/observations/export` returns every readable tracker and unerased entry with its full
   revision history and Trash state. Agent sessions get the same export without sensitive trackers.
+
+### Habits
+
+A habit is one tracker with a weekly target in days. `GET /v1/habits` and the MCP read `list_habits`
+(`tracking:read`) return each habit with its week from Monday to Sunday. Creating a habit, changing
+its target, logging a day and answering a suggestion need `tracking:write` and an interactive person.
+
+- A day counts once, however many entries it has. An `open` day has nothing recorded; it is never
+  reported as missed.
+- A new target starts the next Monday, except in the habit's first week. Past weeks keep theirs.
+- The week keeps the time zone it started in. A changed planning zone applies from the next Monday.
+- A check-in (`POST /v1/habits/{id}/check-ins`) logs a day of the current week, up to today. Undo it
+  with `/v1/observations/trash`.
+- A habit behind its own pace after the third day may carry one suggested time a week. It appears
+  only when Calendar coverage is complete and that time is free, and an agent needs
+  `calendar:read` to see it. Yes plans one Task and never logs the habit; No is final for the week.
+- Private habits do not exist for agent sessions.
+
+### Goals
+
+`list_goals`, `create_goal`, `update_goal`, `link_goal` and `unlink_goal` (`goals:read`,
+`goals:write`) work on the same goals as the Tasks workspace.
+
+- A goal may have a `measure` (starting amount, current amount, target and unit). Its progress then
+  follows the measure, and sending `progress` is refused. A goal without a measure is complete as is.
+- `link_goal` connects a parent goal, project, task, habit, motive or Finance goal. It needs read
+  access to that record, and repeating it changes nothing. A new parent replaces the old one, and a
+  loop of parents is refused.
+- Links carry names and task counts only. `linksComplete` is `false` when the token cannot read every
+  kind of link. Habit progress comes from `list_habits` and money from `list_finance_goals`.
+- Editing a goal never changes a Finance goal, a budget, a habit or a project.
+
+### Project templates
+
+`list_task_templates`, `save_task_template`, `update_task_template`, `use_task_template` and
+`undo_task_template_copy` reuse a Project's tasks.
+
+- A template keeps each task's title, notes, reason, priority, estimate, tags and distance from one
+  date. It leaves out completions, cancelled tasks, reserved time, work days, repeats, assignees,
+  shares and alerts.
+- `anchor` says which date to give: `end` counts back from a finish date, `start` counts from the
+  first task, and `null` means the template has no dates. Without a date every task is undated.
+- `use_task_template` takes a fresh UUID for each copy. Repeating it returns the same Project.
+- Editing or deleting a template never changes Projects already made from it.
+- `undo_task_template_copy` removes only what nobody has changed and returns what it kept.
 
 ## Transports
 
@@ -529,7 +580,9 @@ approval applies to every Finance application approval gate; agent provenance is
 the setup session version. Changed profiles and superseding proposals require fresh inspection.
 
 `get_finance_snapshot` provides the ownership-qualified position; `get_finance_budget` returns
-the latest plan, including an explicit incomplete draft, and `get_finance_budget_status` the active plan. Creation and revision
+the latest plan, including an explicit incomplete draft, and `get_finance_budget_status` the active plan. `get_finance_month_close`
+returns a month's recorded close or every blocker at once, and `record_finance_month_close` closes or
+reopens it; finished months normally close by themselves without a notification. Creation and revision
 retain resource/allocation identities and relationships, balance to the cent, and create
 versioned proposals. `get_finance_inbox` returns transaction-backed cases and the exact next
 question. `answer_finance_review` submits a typed classification, relationship, profile update,
@@ -835,6 +888,19 @@ explicitly requested large content should use a 2–3 message series.
 Only a token hash is stored. Revoke a host without ending human sessions or affecting another
 host. Token administration and provider authentication remain signed-in controls; domain-scoped
 Finance connection and account tools follow the boundaries described above.
+
+## Payday
+
+`get_finance_payday` (`finances:read`, `GET /v1/finances/payday`) returns what the Payday screen
+shows: the latest paycheck that arrived, bills before the next payday, Safe to spend, one hold
+question per goal, current holds and settled choices. `state` is `waiting` until a confirmed
+paycheck posts and `unavailable`, with a reason, when Safe to spend can't be worked out.
+
+`answer_finance_payday`, `mark_finance_payday_moved` and `undo_finance_payday_answer` need
+`finances:read` and `finances:write`. They record the person's own choice, never the agent's. Every
+one takes the row's `id` and its `revision` as `expectedRevision`; only `answer_finance_payday` also
+takes `answer` (`hold` or `skip`) and the question's `amountCents`. A changed row returns a
+conflict, so read again. None of them moves money or changes a budget or goal.
 
 ## Commitments and protection floor
 

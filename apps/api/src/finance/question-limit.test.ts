@@ -1,0 +1,49 @@
+import { describe, expect, it, vi } from "vitest";
+import { heldUpkeepTexts, nextUpkeepQuestions } from "./question-limit.js";
+
+const row = (id: string, merchant: string, impactAmount: number) => ({
+  id,
+  impactAmount,
+  merchant,
+});
+
+describe("nextUpkeepQuestions", () => {
+  const rows = [
+    row("venmo-small", "Venmo", 100),
+    row("venmo-large", "Venmo", 900),
+    row("rent", "Landlord", 500),
+    row("coffee", "Cafe", 5),
+  ];
+  const pick = (slots: number) =>
+    nextUpkeepQuestions(rows, (item) => item.merchant, slots).map((item) => item.id);
+
+  it("asks once per merchant before asking about the same merchant again", () => {
+    expect(pick(3)).toEqual(["venmo-small", "rent", "coffee"]);
+    expect(pick(4)).toEqual(["venmo-small", "rent", "coffee", "venmo-large"]);
+  });
+
+  it("asks nothing when no place is free", () => {
+    expect(pick(0)).toEqual([]);
+    expect(pick(-4)).toEqual([]);
+  });
+});
+
+describe("heldUpkeepTexts", () => {
+  const db = (rows: unknown[]) => ({ execute: vi.fn(async () => ({ rows })) }) as never;
+
+  it("reads nothing when there is no question to text", async () => {
+    await expect(heldUpkeepTexts(db([]), "user", [])).resolves.toEqual(new Set());
+  });
+
+  it("holds new upkeep questions while texted ones wait, and nothing else", async () => {
+    const asked = [
+      { id: "texted-1", texted: true },
+      { id: "texted-2", texted: true },
+      { id: "new-1", texted: false },
+      { id: "new-2", texted: false },
+    ];
+    await expect(
+      heldUpkeepTexts(db(asked), "user", ["agent-question", "texted-1", "new-1", "new-2"]),
+    ).resolves.toEqual(new Set(["new-2"]));
+  });
+});

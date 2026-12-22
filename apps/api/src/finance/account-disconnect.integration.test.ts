@@ -18,6 +18,7 @@ import { createFinanceProviderItemSyncService } from "../finance-provider-item-s
 import type { Principal } from "../types.js";
 import { createFinanceAccountService } from "./account-service.js";
 import { loadFinanceAuthorization } from "./context.js";
+import { createFinanceWorkReaders } from "./work-item-projection.js";
 
 describe.sequential("Finance account disconnection", () => {
   let container: StartedPostgreSqlContainer;
@@ -193,6 +194,64 @@ describe.sequential("Finance account disconnection", () => {
     expect(audits.filter((event) => event.action === "finance.account_disconnected")).toHaveLength(
       1,
     );
+  });
+
+  it("leaves a closed account out of planning and keeps its history and siblings", async () => {
+    const { accounts, context, service, target } = await fixture(2);
+    const result = await service.disconnect(target.id, "closed", context, true);
+    expect(result).toMatchObject({
+      communication: { headline: "Account marked closed; ledger history was preserved." },
+      data: {
+        includeInPlanning: false,
+        synchronization: {
+          failureCode: "finance_account_disconnected",
+          message: "This account is closed. Its history stays in nohmi.",
+        },
+      },
+    });
+    expect(await service.disconnect(target.id, "closed", context, true)).toEqual(result);
+    // The same key cannot turn a closure into a plain disconnect.
+    await expect(service.disconnect(target.id, "closed", context)).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    const sibling = accounts.find((account) => account.id !== target.id);
+    expect(
+      await database.db.query.financeAccounts.findFirst({
+        where: eq(financeAccounts.id, sibling?.id ?? ""),
+      }),
+    ).toMatchObject({ includeInPlanning: true, status: "connected" });
+    const audits = await database.db
+      .select()
+      .from(auditEvents)
+      .where(eq(auditEvents.entityId, target.id));
+    expect(audits.find((event) => event.action === "finance.account_disconnected")).toMatchObject({
+      after: { closed: true },
+    });
+  });
+
+  it("takes an account the bank stopped sharing out of planning on a plain disconnect", async () => {
+    const { context, service, target } = await fixture(2);
+    await database.db
+      .update(financeAccounts)
+      .set({
+        status: "needs_reauth",
+        syncError: "Missing account",
+        syncErrorCategory: "not_found",
+        syncErrorCode: "plaid_account_missing_from_item",
+        syncFailureCount: 1,
+        syncRecovery: "operator",
+        syncState: "blocked",
+        nextSyncAt: null,
+      })
+      .where(eq(financeAccounts.id, target.id));
+    expect(await service.disconnect(target.id, "dropped", context)).toMatchObject({
+      data: { includeInPlanning: false },
+    });
+    // It is answered, so it must not come back as a request to sign in again.
+    const read = createFinanceWorkReaders(database.db).financeAccounts;
+    expect(
+      await read({ snapshotAt: new Date("2100-01-01"), userId: context.userId } as never),
+    ).toEqual([]);
   });
 
   it("keeps sibling accounts connected when one account disconnects", async () => {

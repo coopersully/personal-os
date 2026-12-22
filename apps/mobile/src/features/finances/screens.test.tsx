@@ -506,6 +506,37 @@ it("keeps mixed currency totals out of overview", async () => {
   expect((await screen.findAllByText("Unavailable")).length).toBe(2);
   expect(screen.queryByText(/9,999/)).toBeNull();
 });
+it("asks about one account the bank stopped sharing at a time", async () => {
+  const dropped = {
+    ...account,
+    provider: "plaid",
+    institution: "Example bank",
+    name: "Closing A",
+    status: "needs_reauth",
+    synchronization: {
+      failureCode: "plaid_account_missing_from_item",
+      lastSuccessfulAt: null,
+      message: null,
+      nextRetryAt: null,
+      recovery: "reconnect",
+      state: "blocked",
+    },
+  };
+  const list = await h.api.listFinanceAccounts();
+  h.api.listFinanceAccounts.mockResolvedValue({
+    ...list,
+    accounts: [
+      account,
+      { ...dropped, id: "dropped-a" },
+      { ...dropped, id: "dropped-b", name: "Closing B" },
+      { ...dropped, id: "excluded", name: "Closing C", includeInPlanning: false },
+    ],
+  });
+  mount(<FinanceOverviewScreen />);
+  await screen.findByText(/Example bank stopped sharing Closing A.*Is it closed\?/);
+  expect(screen.getByText(/1 more to answer after this\./)).toBeTruthy();
+  expect(screen.queryByText(/stopped sharing Closing [BC]/)).toBeNull();
+});
 it("opens accounts and keeps search in the shared header", async () => {
   const view = mount(<FinanceAccountsScreen />);
   fireEvent.click(await screen.findByRole("button", { name: /Everyday checking/ }));

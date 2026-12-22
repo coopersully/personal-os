@@ -3,7 +3,7 @@ import { type PropsWithChildren, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Icon, type IconName } from "../../components/icons";
-import { ShellTitle } from "../../components/shell-title";
+import { ShellSidebarOpen, ShellTitle } from "../../components/shell-title";
 import {
   dockOverlap,
   hasWorkspaceDock,
@@ -300,7 +300,11 @@ export function ShellFrame({ children }: PropsWithChildren) {
         <View role="main" style={styles.content}>
           {/* The row is in flow on web. Only the fade extends into the page. */}
           <WorkspaceClearance.Provider value={showDock ? dockOverlap(path) : 0}>
-            <ShellTitle.Provider value={!!title}>{children}</ShellTitle.Provider>
+            <ShellTitle.Provider value={!!title}>
+              <ShellSidebarOpen.Provider value={controls.sidebarOpen}>
+                {children}
+              </ShellSidebarOpen.Provider>
+            </ShellTitle.Provider>
           </WorkspaceClearance.Provider>
         </View>
         {showDock ? (

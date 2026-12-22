@@ -8,6 +8,7 @@ const id = "11111111-1111-4111-8111-111111111111";
 const readTools = [
   "get_finance_attention",
   "get_finance_glance",
+  "get_finance_payday",
   "get_finance_person_facts",
   "get_finance_budget_start",
   "get_finance_budget_start_preview",
@@ -95,6 +96,51 @@ describe("Finance attention MCP authority", () => {
       await server.close();
     }
   });
+  it("reads payday and relays the person's answers with write authority only", async () => {
+    const tools = [
+      "answer_finance_payday",
+      "mark_finance_payday_moved",
+      "undo_finance_payday_answer",
+    ];
+    const names = (...scopes: AccessScope[]) => availableToolNames(new Set(scopes), false);
+    for (const tool of tools) {
+      expect(names("finances:read")).not.toContain(tool);
+      expect(names("finances:read", "finances:write")).toContain(tool);
+    }
+    const api = {
+      getFinancePayday: vi.fn(async () => ({ state: "ready" })),
+      answerFinancePayday: vi.fn(async () => ({ state: "ready" })),
+      markFinancePaydayMoved: vi.fn(async () => ({ state: "ready" })),
+      undoFinancePaydayAnswer: vi.fn(async () => ({ state: "ready" })),
+    };
+    const server = createPersonalOsMcpServer({
+      api: api as unknown as PersonalOsApiClient,
+      scopes: new Set<AccessScope>(["finances:read", "finances:write"]),
+      readOnly: false,
+      timeZone: "UTC",
+    });
+    const client = new Client({ name: "payday-test", version: "1" });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(st), client.connect(ct)]);
+    const change = { id, expectedRevision: 1 };
+    const answer = { id, expectedRevision: 0, answer: "hold", amountCents: 5_000 };
+    try {
+      for (const [name, args] of [
+        ["get_finance_payday", {}],
+        ["answer_finance_payday", answer],
+        ["mark_finance_payday_moved", change],
+        ["undo_finance_payday_answer", change],
+      ] as const)
+        expect((await client.callTool({ name, arguments: args })).isError).not.toBe(true);
+      expect(api.getFinancePayday).toHaveBeenCalledWith();
+      expect(api.answerFinancePayday).toHaveBeenCalledWith(answer);
+      expect(api.markFinancePaydayMoved).toHaveBeenCalledWith(change);
+      expect(api.undoFinancePaydayAnswer).toHaveBeenCalledWith(change);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
   it("sets owner-only facts with write authority and returns every missing or inferred fact", async () => {
     expect(
       availableToolNames(new Set<AccessScope>(["finances:read", "finances:write"]), false),
@@ -157,6 +203,62 @@ describe("Finance attention MCP authority", () => {
       });
       expect(duplicate.isError).toBe(true);
       expect(api.setFinancePersonFacts).toHaveBeenCalledTimes(1);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+
+  it("reads a month's close with every blocker and records exactly the shown selection", async () => {
+    const selection = {
+      accountIds: ["11111111-1111-4111-8111-111111111111"],
+      entitlementRevision: 3,
+      expectedRevision: 0,
+    };
+    const api = {
+      getFinanceMonthClose: vi.fn(async () => ({
+        month: "2026-12",
+        state: "waiting",
+        blockers: [
+          { code: "posted_history_unproven", message: "Check these accounts." },
+          { code: "set_aside_unlinked", message: "Link these set-asides." },
+        ],
+        selection,
+      })),
+      recordFinanceMonthClose: vi.fn(async () => ({ affected: [] })),
+    };
+    const server = createPersonalOsMcpServer({
+      api: api as unknown as PersonalOsApiClient,
+      scopes: new Set<AccessScope>(["finances:read", "finances:write", "finances:execute"]),
+      readOnly: false,
+      timeZone: "UTC",
+    });
+    const client = new Client({ name: "month-close-test", version: "1" });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(st), client.connect(ct)]);
+    try {
+      const read = await client.callTool({ name: "get_finance_month_close", arguments: {} });
+      expect(api.getFinanceMonthClose).toHaveBeenCalledWith(undefined);
+      expect(JSON.stringify(read.content)).toContain("posted_history_unproven");
+      expect(JSON.stringify(read.content)).toContain("set_aside_unlinked");
+      const input = {
+        month: "2026-12",
+        operation: "close",
+        ...selection,
+        idempotencyKey: "close-december",
+      };
+      const recorded = await client.callTool({
+        name: "record_finance_month_close",
+        arguments: input,
+      });
+      expect(recorded.isError).not.toBe(true);
+      expect(api.recordFinanceMonthClose).toHaveBeenCalledWith({ ...input, startFresh: false });
+      const mismatched = await client.callTool({
+        name: "record_finance_month_close",
+        arguments: { ...input, operation: "reopen" },
+      });
+      expect(mismatched.isError).toBe(true);
+      expect(api.recordFinanceMonthClose).toHaveBeenCalledTimes(1);
     } finally {
       await client.close();
       await server.close();

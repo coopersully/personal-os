@@ -5,7 +5,9 @@ import { AgentPortrait } from "../../components/agent-portrait";
 import { byDisplayName } from "../../lib/display-order";
 import { balanceHint, balancesFor } from "./balances";
 import { useFinanceRead, useMonthSpending, useUpcoming } from "./data";
+import { DroppedAccountQuestion, droppedAccounts } from "./dropped-account";
 import { OverviewMetric } from "./overview-metric";
+import { PaydayRow } from "./payday";
 import { expectedAmount, financeLabel, formatLocalDate, formatMoney } from "./presentation";
 import { FinishFinanceSetup } from "./setup";
 import { monthNavigation } from "./spending-data";
@@ -19,6 +21,7 @@ export function FinanceOverviewScreen() {
     !!upcoming.data?.occurrences.some((item) => item.source?.kind === "obligation"),
   );
   const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
+  const dropped = droppedAccounts(accounts.data?.accounts);
   const balances = accounts.data ? balancesFor(accounts.data) : null;
   const activity = useFinanceRead(["recent-activity"], (api) =>
     api.listFinanceActivity({ limit: 3 }),
@@ -68,6 +71,10 @@ export function FinanceOverviewScreen() {
   return (
     <FinanceScreen title="Overview" tabBar>
       <FinishFinanceSetup />
+      {dropped[0] && (
+        <DroppedAccountQuestion key={dropped[0].id} account={dropped[0]} waiting={dropped.length} />
+      )}
+      <PaydayRow />
       <ReadState query={spending}>
         {spending.data && (
           <OverviewMetric

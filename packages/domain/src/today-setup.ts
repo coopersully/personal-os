@@ -47,6 +47,17 @@ export const todayMorningBriefingUpdateSchema = z
   });
 export type TodayMorningBriefingUpdate = z.infer<typeof todayMorningBriefingUpdateSchema>;
 
+/** One alert when a Today choice is about to close. Off by default. */
+export const todayDecisionAlertsSchema = z.object({ enabled: z.boolean() }).strict();
+export type TodayDecisionAlerts = z.infer<typeof todayDecisionAlertsSchema>;
+
+/** Counts only, like every locked surface: `count` choices in Today stop being useful soon. */
+export function decisionAlertBody(count: number): string {
+  return count === 1
+    ? "1 decision closes soon. Open Today to answer."
+    : `${count} decisions close soon. Open Today to answer.`;
+}
+
 /**
  * - `not_started`: the sequence has never opened for this account.
  * - `seen`: it opened and was left before the finish screen. Defaults stand: briefing at 7:30,
@@ -71,6 +82,7 @@ export type TodaySetupAgents = z.infer<typeof todaySetupAgentsSchema>;
 
 export const todaySetupSchema = z.object({
   morningBriefing: todayMorningBriefingSchema,
+  decisionAlerts: todayDecisionAlertsSchema,
   status: todaySetupStatusSchema,
   /**
    * When Today asked "Is this the right order for today?" after an agent was added, or null.

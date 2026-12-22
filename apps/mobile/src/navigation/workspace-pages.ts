@@ -5,9 +5,9 @@ export type WorkspacePageDefinition = { name: string; label: string; icon: IconN
 export const workspacePages = {
   tasks: [
     { name: "index", label: "To-do", icon: "calendar" },
-    { name: "projects", label: "Projects", icon: "project" },
-    { name: "lists", label: "Lists", icon: "views" },
-    { name: "views", label: "Browse", icon: "grid" },
+    { name: "lists", label: "Lists & projects", icon: "views" },
+    { name: "habits", label: "Habits", icon: "refresh" },
+    { name: "goals", label: "Goals", icon: "target" },
   ],
   mail: [
     { name: "review", label: "Decisions", icon: "hand" },
@@ -22,4 +22,11 @@ export const workspacePages = {
     { name: "assistant", label: "Assistant", icon: "star" },
   ],
 } as const satisfies Record<string, readonly WorkspacePageDefinition[]>;
+/** Pages reached from inside another page keep that page selected in the dock and sidebar. */
+const parentPages: Record<string, string> = { "tasks/projects": "lists", "tasks/views": "lists" };
+/** The page to show as selected for a path such as "/tasks/projects". */
+export function selectedPage(path: string) {
+  const [, owner, page] = path.split("/");
+  return parentPages[`${owner}/${page}`] ?? (page || "index");
+}
 export type WorkspaceWithPages = keyof typeof workspacePages;

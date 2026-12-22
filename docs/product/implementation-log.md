@@ -1,5 +1,51 @@
 # nohmi — Implementation Log
 
+## 2026-12-22 — Fixes from the production health check
+
+- Finance upkeep keeps at most 25 review questions waiting on a person: one per merchant first, by
+  amount. The rest keep their review flag and a later run asks them. The run reports how many it
+  held back in `questions.deferred`.
+- A review question never sends its own push. The run that asked sends one, which opens
+  Finance review, and one alert an hour covers every other Finance ask already waiting. At most three upkeep
+  questions are texted before an answer.
+- When a bank stops sharing an account, Finances asks "Is it closed?" for that account, on Overview
+  and on the account's page. Upkeep keeps running for everything else, and only the totals that
+  account feeds stay unavailable. "It's closed" keeps the history and leaves the account out of
+  planning and totals. "Reconnect" opens the bank's account picker. Agents answer with
+  `disconnect_finance_account` and `closed: true`.
+- Calendar sync no longer records a change when a provider sends a new revision of an event with
+  nothing different in it. The new revision is stored for later conditional writes.
+- No migration. See the [checklist](../issues/health-check-2026-12-22.md). Not yet released.
+
+## 2026-12-22 — Payday questions
+
+- When a confirmed paycheck posts, Finances asks one yes/no question per goal about holding part
+  of it. The amount comes from the month's approved budget, or the goal's deadline, and never
+  passes what is left after bills and the protected minimum.
+- A hold lowers Safe to spend until the next payday. It moves no money and leaves the budget and
+  goal progress alone. "I moved it" ends it early, and every answer can be undone. A reversed
+  paycheck withdraws its questions and holds.
+- Today says a paycheck arrived for three days, with no amount and no agent needed, and the shared
+  decision stack asks its questions ahead of category choices.
+- In the browser and Mac app, the Finances overview, Plan your week, Tasks agent and Calendar agent
+  open directly again. The first stayed on its placeholders and the others opened Today.
+- Payday is a screen in Finances, linked from Overview while a paycheck has questions, a hold or a
+  skipped goal. It works with no agent and sends no notification. Finance host instructions are version 6. Migration
+  `0251_payday_holds`. See the [checklist](../issues/pr-payday.md). Not yet released or tried on a
+  device.
+
+## 2026-12-22 — Finished budget months close by themselves
+
+- A finished month is recorded in `finance_budget_close_revisions` once every account is proven by
+  a checked statement or by the bank's own balances (`finance_balance_snapshots`), every purchase
+  has a category and the month before it is closed. Closing never notifies anyone.
+- Budget room, category status, monthly maintenance and the rollover route carry money from
+  recorded closes, so confirmed carry no longer changes when old records do.
+- `GET`/`POST /v1/finances/budget/close`, `get_finance_month_close` and
+  `record_finance_month_close` show every blocker and close or reopen a month. No migration.
+- Months without a balance from before they began need a checked statement. See the
+  [checklist](../issues/finance-monthly-close.md). Not yet released.
+
 ## 2026-12-22 — The Sunday plan
 
 - "Plan your week" in Tasks suggests a free time for up to seven tasks as yes/no cards, using at
@@ -10,6 +56,18 @@
   time has filled up. A week can be skipped and Sunday preparation turned off.
 - It sends no notification. Migration `0250_week_plans`. See the
   [checklist](../issues/pr-week-plan.md). Not yet released or tried on a device.
+
+## 2026-12-21 — One alert for a burst, and one before a Today choice closes
+
+- Several Finance items that need attention at once send one push. An alert covers what was already
+  waiting when it went out. Later items wait until an hour after it, then share the next one. The 4 an
+  hour and 12 a day limits are unchanged.
+- An optional alert says how many Today choices close within two hours. It is off by default
+  (`today_dashboard_settings.decision_alerts_enabled`, migration 0255) and only the signed-in person can
+  switch it on. Each choice alerts once, ever. It waits for quiet hours, counts against the limits
+  and is checked again just before it is sent.
+- Tested against local PostgreSQL with a fake push transport. See the
+  [checklist](../issues/today/10-decision-inbox.md). Not yet released or seen on a device.
 
 ## 2026-12-21 — Today's decision inbox orders the day and answers inside the charts
 

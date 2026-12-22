@@ -77,6 +77,7 @@ function AuthenticatedLayout() {
             <Stack.Screen name="today-set-up" options={{ headerShown: false }} />
             <Stack.Screen name="today-widgets" options={{ title: "Widgets" }} />
             <Stack.Screen name="finances/decisions" options={{ title: "Decisions" }} />
+            <Stack.Screen name="finances/payday" options={{ title: "Payday" }} />
             <Stack.Screen name="tasks/decisions" options={{ title: "Decisions" }} />
             <Stack.Screen name="calendar/decisions" options={{ title: "Decisions" }} />
             <Stack.Screen name="calendar/agent" options={{ title: "Calendar agent" }} />
@@ -123,6 +124,12 @@ function AuthenticatedLayout() {
             <Stack.Screen
               name="task-container"
               options={{ title: "Organize", presentation: "modal" }}
+            />
+            <Stack.Screen name="task-habit" options={{ title: "Habit", presentation: "modal" }} />
+            <Stack.Screen name="task-goal" options={{ title: "Goal", presentation: "modal" }} />
+            <Stack.Screen
+              name="task-templates"
+              options={{ title: "Templates", presentation: "modal" }}
             />
             <Stack.Screen
               name="project-share"

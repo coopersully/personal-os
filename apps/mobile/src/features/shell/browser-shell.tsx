@@ -24,6 +24,7 @@ import { AppToaster } from "../../components/app-toaster";
 import type { ExpoDispatch } from "../../navigation/dispatch";
 import { loadedWebHost, loadWebHost, type WebHostModule } from "../../navigation/web-host-loader";
 import { WorkspaceMotion } from "../../navigation/workspace-motion";
+import { nameAccount } from "../auth/account-identity";
 import { SessionContext } from "../auth/context";
 import type { SessionState } from "../auth/session";
 import { ManagerConversation } from "../manager/conversation";
@@ -161,6 +162,13 @@ function ShellRenderer({ children }: PropsWithChildren) {
   );
 }
 
+/** Runs before its children render, so their first read already knows the account. */
+function AccountIdentity({ user, children }: PropsWithChildren<{ user: User }>) {
+  const client = useQueryClient();
+  useState(() => nameAccount(client, user));
+  return children;
+}
+
 /**
  * The signed-in account: its cache, theme, manager pane and either the Expo frame, account setup
  * (full screen, outside the frame) or the web host. Keyed by account id, so the account's caches live exactly as long as it does, and moving
@@ -194,41 +202,24 @@ function ShellAccount({
   }, [notice]);
   return (
     <MobileDataProvider>
-      <ManagerPaneProvider>
-        {mode === "setup" ? (
-          <AccountSetupScreen user={user} search={search} />
-        ) : mode === "app" ? (
-          <WorkspaceMotion>
-            <SharedAccount user={user}>
+      <AccountIdentity user={user}>
+        <ManagerPaneProvider>
+          {mode === "setup" ? (
+            <AccountSetupScreen user={user} search={search} />
+          ) : mode === "app" ? (
+            <WorkspaceMotion>
               <ShellFrame>
                 <ShellRenderer>{children}</ShellRenderer>
               </ShellFrame>
-            </SharedAccount>
-          </WorkspaceMotion>
-        ) : (
-          <WebFallback cache={cache} signedOut={signedOut} />
-        )}
-      </ManagerPaneProvider>
-      {blocked ? <AccountRecovery retry={retry} /> : null}
+            </WorkspaceMotion>
+          ) : (
+            <WebFallback cache={cache} signedOut={signedOut} />
+          )}
+        </ManagerPaneProvider>
+        {blocked ? <AccountRecovery retry={retry} /> : null}
+      </AccountIdentity>
     </MobileDataProvider>
   );
-}
-
-/**
- * The web modules the shell still renders (Finance access, settings) read the signed-in account
- * from their cache's `me` entry. The shell already holds that account, so it supplies the entry;
- * without it those reads wait forever. It is unobserved here and must outlive the default gc time.
- */
-function SharedAccount({ user, children }: PropsWithChildren<{ user: User }>) {
-  const client = useQueryClient();
-  useState(() => {
-    client.setQueryDefaults(["me"], { gcTime: Number.POSITIVE_INFINITY });
-    client.setQueryData(["me"], user);
-  });
-  useEffect(() => {
-    client.setQueryData(["me"], user);
-  }, [client, user]);
-  return children;
 }
 
 function SignedOutTheme() {

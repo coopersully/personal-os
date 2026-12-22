@@ -24,9 +24,15 @@ The target is the [decision inbox page](../../design/pages/decision-inbox.md).
 
 ## Interruptions
 
-- [ ] Send one Finance alert for a burst of questions instead of one for each.
-- [ ] Alert once for a Today choice that is about to close, off by default, inside quiet hours and the
-      existing caps of 4 an hour and 12 a day. A new position in the order never alerts.
+- [x] Send one Finance alert for a burst of questions instead of one for each. An alert covers everything
+      already waiting when it goes out. Later news waits until an hour after it, then shares one alert.
+- [x] Alert once, ever, for a Today choice that closes within two hours. It is off by default
+      (Settings, Notifications, “Before a decision closes”), waits for quiet hours to end, counts
+      against the caps of 4 an hour and 12 a day, and shows a count only.
+- [x] Recheck just before sending. An answered, deferred, expired or hidden choice sends nothing.
+- [x] A new position in the order, new wording or a later revision never alerts. A closing
+      choice waits 15 minutes after the morning briefing or another closing alert, and is not dropped.
+- [ ] Watch real delivery on an iPhone after the switch is turned on.
 
 ## Later
 

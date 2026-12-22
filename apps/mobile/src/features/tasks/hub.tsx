@@ -5,8 +5,9 @@ import { useCallback, useRef, useState } from "react";
 import { FlatList, Pressable, ScrollView, Text, View } from "react-native";
 import { FilterChip } from "../../components/filter-chip";
 import { Icon, type IconName } from "../../components/icons";
+import { Segments } from "../../components/segments";
 import { SettingLabel, SettingValue } from "../../components/settings-row-content";
-import { useShellTitle } from "../../components/shell-title";
+import { useShellSidebar, useShellTitle } from "../../components/shell-title";
 import { useWorkspaceListPadding } from "../../components/workspace-clearance";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
@@ -35,8 +36,11 @@ const headings = {
 export function TasksHub({
   mode,
   browser,
+  switcher = false,
 }: {
   mode: "views" | "lists" | "projects" | "archive";
+  /** The Lists & Projects page switches between its three directories in place. */
+  switcher?: boolean;
   browser?: {
     params: URLSearchParams;
     onStatus: (status: string) => void;
@@ -45,6 +49,7 @@ export function TasksHub({
 }) {
   const t = useTheme();
   const titled = useShellTitle();
+  const sidebar = useShellSidebar();
   const headerInset = useWorkspaceHeaderInset();
   const bottom = useWorkspaceListPadding();
   const api = useTaskApi();
@@ -185,6 +190,23 @@ export function TasksHub({
         ListHeaderComponent={
           <>
             {titled && mode !== "archive" ? null : <Heading>{headings[mode]}</Heading>}
+            {switcher && !sidebar && (
+              <View style={{ marginBottom: spacing.lg }}>
+                <Segments
+                  value={mode === "projects" ? "Projects" : mode === "views" ? "Browse" : "Lists"}
+                  options={["Lists", "Projects", "Browse"] as const}
+                  onChange={(next) =>
+                    router.navigate(
+                      next === "Lists"
+                        ? "/tasks/lists"
+                        : next === "Projects"
+                          ? "/tasks/projects"
+                          : "/tasks/views",
+                    )
+                  }
+                />
+              </View>
+            )}
             {mode === "archive" && (
               <SearchField
                 accessibilityLabel="Search containers"

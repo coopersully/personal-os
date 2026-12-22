@@ -230,4 +230,45 @@ describe("tracker and observation routes", () => {
     expect(agentExport).not.toContain(mood);
     expect(agentExport).toContain(walk);
   });
+
+  it("starts, stops and confirms a timed session over HTTP for people only", async () => {
+    const api = session(other);
+    const walk = await createTracker(api, {
+      name: "Timed walk",
+      kind: "duration",
+      unit: "minutes",
+    });
+    const id = crypto.randomUUID();
+    const started = await api.post("/v1/tracker-sessions", {
+      id,
+      trackerId: walk,
+      timeZone: "UTC",
+    });
+    expect(await started.json()).toMatchObject({ session: { id, status: "running", revision: 1 } });
+    const agent = session(other, "agent", new Set(["tracking:read", "tracking:write"]));
+    expect(
+      (await agent.post(`/v1/tracker-sessions/${id}/stop`, { expectedRevision: 1 })).status,
+    ).toBe(403);
+    const listed = (await (await agent.get("/v1/tracker-sessions")).json()) as {
+      sessions: { id: string }[];
+    };
+    expect(listed.sessions.map((entry) => entry.id)).toEqual([id]);
+    expect(
+      (await api.post(`/v1/tracker-sessions/${id}/confirm`, { confirmationRevision: 1 })).status,
+    ).toBe(409);
+    const stopped = await api.post(`/v1/tracker-sessions/${id}/stop`, { expectedRevision: 1 });
+    expect(await stopped.json()).toMatchObject({ session: { status: "stopped", revision: 2 } });
+    const confirmed = await api.post(`/v1/tracker-sessions/${id}/confirm`, {
+      confirmationRevision: 1,
+      correctedMinutes: 12,
+    });
+    expect(await confirmed.json()).toMatchObject({
+      session: { outcome: "confirmed", confirmationRevision: 1 },
+      observation: { trackerId: walk, value: 12, revision: 1 },
+    });
+    expect(
+      (await api.post(`/v1/tracker-sessions/${crypto.randomUUID()}/stop`, { expectedRevision: 1 }))
+        .status,
+    ).toBe(404);
+  });
 });

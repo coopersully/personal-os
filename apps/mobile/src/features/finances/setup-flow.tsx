@@ -1431,7 +1431,7 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
     if (verdict.billReviewRequired)
       return "Review the bills due by payday before relying on this estimate.";
     if (verdict.protectedFloorCents) {
-      const low = verdict.amountCents + verdict.protectedFloorCents;
+      const low = verdict.amountCents + verdict.protectedFloorCents + (verdict.heldCents ?? 0);
       const floor = money(verdict.protectedFloorCents, currency);
       if (low < 0)
         return `Your balance could drop ${money(-low, currency)} below zero. That’s ${money(-verdict.amountCents, currency)} below your ${floor} protected minimum.`;
@@ -1439,6 +1439,8 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
     }
     const afterPayments =
       verdict.balanceCents - (verdict.pendingCents ?? 0) - verdict.billsBeforePaydayCents;
+    if (verdict.heldCents)
+      return `This leaves out ${money(verdict.heldCents, currency)} you’re holding for your goals until payday.`;
     if (verdict.spendingAccounts && verdict.amountCents !== afterPayments)
       return "This uses your lowest projected balance through payday. Bills come out before deposits on the same day.";
     return verdict.amountCents < 0

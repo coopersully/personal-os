@@ -4,19 +4,25 @@ import {
   archiveTaskListInputSchema,
   assignTaskInputSchema,
   completeTaskProjectInputSchema,
+  copyTaskTemplateInputSchema,
+  createGoalInputSchema,
   createTaskInputSchema,
   createTaskListInputSchema,
   createTaskProjectInputSchema,
+  goalChangesSchema,
+  goalLinkInputSchema,
   idSchema,
   moveTaskInputSchema,
   moveTaskProjectInputSchema,
   paginationSchema,
+  saveTaskTemplateInputSchema,
   taskListQuerySchema,
   taskMovePreviewInputSchema,
   taskProjectMovePreviewInputSchema,
   updateTaskInputSchema,
   updateTaskListInputSchema,
   updateTaskProjectInputSchema,
+  updateTaskTemplateInputSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
 import { apiResult, result } from "../tool-result.js";
@@ -417,10 +423,72 @@ export function registerPlanningTools(server: McpServer, api: PersonalOsApiClien
   );
 
   server.registerTool(
+    "list_task_templates",
+    {
+      annotations: { openWorldHint: false, readOnlyHint: true },
+      description:
+        "List reusable Projects with their tasks in order. dueInDays counts from the date chosen when the template is used: the day it starts or finishes, by its anchor.",
+      inputSchema: z.object({}),
+      title: "List Project templates",
+    },
+    async () => apiResult(async () => ({ templates: await api.listTaskTemplates() })),
+  );
+
+  server.registerTool(
+    "save_task_template",
+    {
+      annotations: { idempotentHint: true, openWorldHint: false },
+      description:
+        "Save one of the person's own Projects as a template. It keeps titles, notes, order, estimates and relative due dates. It leaves out completions, assignees, reserved time, repeats, alerts and links. Reuse id only to retry the same save.",
+      inputSchema: saveTaskTemplateInputSchema,
+      title: "Save Project template",
+    },
+    async (input) => apiResult(() => api.saveTaskTemplate(input)),
+  );
+
+  server.registerTool(
+    "update_task_template",
+    {
+      annotations: { openWorldHint: false },
+      description:
+        "Change a template's name, notes or whole task list, or delete it with deleted: true and bring it back with deleted: false. Only later copies change.",
+      inputSchema: updateTaskTemplateInputSchema.extend({ id }),
+      title: "Update Project template",
+    },
+    async ({ id: templateId, ...input }) =>
+      apiResult(() => api.updateTaskTemplate(templateId, input)),
+  );
+
+  server.registerTool(
+    "use_task_template",
+    {
+      annotations: { idempotentHint: true, openWorldHint: false },
+      description:
+        "Create one new Project with its own tasks from a template. First tell the person the List and the dates, worked out from date and each dueInDays. Reuse id only to retry the same copy; keep it for undo_task_template_copy.",
+      inputSchema: copyTaskTemplateInputSchema.extend({ templateId: id }),
+      title: "Use Project template",
+    },
+    async ({ templateId, ...input }) => apiResult(() => api.copyTaskTemplate(templateId, input)),
+  );
+
+  server.registerTool(
+    "undo_task_template_copy",
+    {
+      annotations: { idempotentHint: true, openWorldHint: false },
+      description:
+        "Undo one use of a template by its copy id. Untouched tasks go to Trash. Tasks the person changed or added stay, with their Project, and keptTasks says how many.",
+      inputSchema: z.object({ id }),
+      title: "Undo Project template copy",
+    },
+    async ({ id: copyId }) => apiResult(() => api.undoTaskTemplateCopy(copyId)),
+  );
+
+  server.registerTool(
     "list_goals",
     {
       annotations: { openWorldHint: false, readOnlyHint: true },
-      description: "List the user's outcome goals, progress, targets, and status.",
+      description:
+        "List the user's goals with their measure, progress, dates, priority and links to parent goals, projects, tasks, habits, motives and Finance goals. linksComplete is false when this token cannot read every kind of link. Habit progress comes from list_habits and money from list_finance_goals.",
       inputSchema: z.object({}),
       title: "List goals",
     },
@@ -432,13 +500,8 @@ export function registerPlanningTools(server: McpServer, api: PersonalOsApiClien
     {
       annotations: { openWorldHint: false },
       description:
-        "Create an outcome goal. Use a concrete desired outcome rather than a task list.",
-      inputSchema: z.object({
-        description: z.string().max(10_000).nullable().default(null),
-        progress: z.number().int().min(0).max(100).default(0),
-        targetDate: z.iso.date().nullable().default(null),
-        title: z.string().min(1).max(240),
-      }),
+        "Create a goal from what the person wants to change, not a task list. Add a measure only when they gave a target; a goal without one is fine.",
+      inputSchema: createGoalInputSchema.omit({ id: true }),
       title: "Create goal",
     },
     async (input) => result(await api.createGoal(input)),
@@ -448,18 +511,35 @@ export function registerPlanningTools(server: McpServer, api: PersonalOsApiClien
     "update_goal",
     {
       annotations: { openWorldHint: false },
-      description: "Update a goal's title, context, progress, target date, or lifecycle status.",
-      inputSchema: z.object({
-        id,
-        description: z.string().max(10_000).nullable().optional(),
-        progress: z.number().int().min(0).max(100).optional(),
-        status: z.enum(["active", "paused", "completed"]).optional(),
-        targetDate: z.iso.date().nullable().optional(),
-        title: z.string().min(1).max(240).optional(),
-      }),
+      description:
+        "Update a goal. A measured goal's progress follows its measure, so send the whole measure with a new current amount instead of progress. Never change a target the person did not ask to change.",
+      inputSchema: goalChangesSchema.extend({ id }),
       title: "Update goal",
     },
     async ({ id: goalId, ...input }) => result(await api.updateGoal(goalId, input)),
+  );
+
+  server.registerTool(
+    "link_goal",
+    {
+      annotations: { idempotentHint: true, openWorldHint: false },
+      description:
+        "Connect a goal to a parent goal, project, task, habit, motive or Finance goal. A new parent replaces the old one. Needs read access to the linked record; linking never changes it.",
+      inputSchema: goalLinkInputSchema.extend({ id }),
+      title: "Link goal",
+    },
+    async ({ id: goalId, ...link }) => apiResult(() => api.linkGoal(goalId, link)),
+  );
+
+  server.registerTool(
+    "unlink_goal",
+    {
+      annotations: { idempotentHint: true, openWorldHint: false },
+      description: "Disconnect one record from a goal. The record itself does not change.",
+      inputSchema: goalLinkInputSchema.extend({ id }),
+      title: "Unlink goal",
+    },
+    async ({ id: goalId, ...link }) => apiResult(() => api.unlinkGoal(goalId, link)),
   );
 
   server.registerTool(

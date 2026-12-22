@@ -18,6 +18,16 @@ Remaining: durable associations/receipts, transactional migration and rollback, 
 Finance-authorized service wiring and full candidate/release verification. This slice performs no
 persistent migration and does not complete D1.
 
+**Goals view · Tasks four views owner · December 22.** Migration 0249 adds horizon, priority,
+measure and review cadence to `goals`, and `goal_links` with one owner-checked foreign key per kind
+of record. The Expo Tasks workspace gains a Goals page: each goal with its linked projects, habits
+and tasks, unlinked Finance goals under "Also in Finances", an unmeasured direction by default, and
+one goal line under a related task. Existing goals keep their IDs, dates and progress.
+`goals.integration.test.ts` covers measures, retries, parent loops (two at once), trash and restore,
+scope and private-habit denial and cross-owner denial; `goals.test.tsx` covers the screens.
+Remaining: one canonical ID shared with Finance goals, offers from repeated observations, a review
+prompt from the cadence, and retiring the Settings goal editor.
+
 - [ ] Map owner-scoped Finance goal records and allocations to canonical Goal IDs. Dry-run, migrate twice and roll back with two same-name goals. Reconcile budgets, balances, evidence and Knowledge links without name-based merging.
 - [ ] Offer a goal or habit only from repeated observations or a stated priority. Show why, support decline and verify no record exists until accepted. Changing a target requires a separate approval during review.
 - [ ] **Tasks** add Habits and Goals alongside Today and Lists and Projects. Keep the day first. Extend a goal with horizon, status, priority, measure, baseline, target, unit and optional review cadence. Link parent goals, projects, tasks, trackers and motives by typed reference. Prevent cycles and preserve source permissions.
@@ -47,6 +57,16 @@ persistent migration and does not complete D1.
 ## D3 · Habits that fit the day
 
 **Adapter evidence — Tasks owner.** Weekly progress uses explicit occurrence links, the supplied week boundary and persisted zone, with prospective targets and one count per eligible window. Focused tests distinguish logged, skipped, paused and unknown windows, preserve progress through corrections/travel and deny unselected or sensitive trackers. Evidence hashes use exact ID ordering, including Unicode variants; usable intervals may end at the exclusive local-week midnight boundary. Remaining: habit editing/logging UI, durable week/occurrence storage, real C3/P1 integration, quiet-hours/device behavior and complete manual acceptance.
+
+**Habits view · Tasks four views owner.** Migration 0248 adds `habits` (one per tracker, with every past
+weekly target) and `habit_adjustments` (one answered suggestion per habit and week).
+`habit-service.ts` feeds the weekly adapter: Monday weeks in a kept time zone, one count per day,
+prospective targets, pause, archive and restore. The Expo Tasks workspace gains a Habits page with
+one-tap logging, Undo, backdating within the week, amounts and one suggested free time a week;
+Lists, Projects and Browse share one page. `habits.integration.test.ts` covers retries, day counts,
+target changes, a zone change, concurrent answers, unknown calendar coverage and agent and
+cross-owner denial; `habits.test.tsx` covers the screens. Remaining: cue prompts, protected time,
+occurrence links, logging from charts in this view, quiet hours, device acceptance and agent writes.
 
 - [ ] Build a habit from a definition, frequency, flexible window, cue and optional protected time. Reuse C3 prompts and P1 availability. “reserve 20 minutes tomorrow?” offers the least disruptive feasible slot. Skipping leaves tomorrow's plan intact.
 - [ ] Distinguish planned sessions from observations. Link an entry to a specific occurrence without inferring completion from a calendar block. Include pause, travel, restart and changing targets prospectively.
@@ -78,7 +98,11 @@ No new sources or migration are introduced. API behavior is recorded in
 
 ## D5 · Measure a session
 
-**Adapter evidence — Tasks owner.** The stopped-session confirmation bridge keeps preview/discard unlogged, preserves active minutes and explicit chart links, and guards every reconfirmation revision. Focused tests cover 18-to-15 correction, duplicate confirmation, stale/conflicting retries, denial and erasure. Remaining: C4 timer lifecycle, sleep/restart recovery, native controls, durable synchronization, weekly/Goal presentation and midnight/zone acceptance.
+**Adapter evidence — Tasks owner.** The stopped-session confirmation bridge keeps preview/discard unlogged, preserves active minutes and explicit chart links, and guards every reconfirmation revision. Focused tests cover 18-to-15 correction, duplicate confirmation, stale/conflicting retries, denial and erasure. Remaining: native controls, weekly/Goal presentation and device zone-change acceptance.
+
+**Timer sessions — Habits and goals owner.** Migration 0266 adds `tracker_sessions`: one row per owner and client-chosen session ID, bound to a duration tracker in minutes, with at most one running or paused session per tracker. `tracker-sessions.ts` records start, pause, resume and stop on the server clock with revision guards, so a session survives sleep, restart and a second device, and repeated transitions are no-ops. Stopping never logs; `confirm` runs the stopped-session bridge and the observation store in one transaction, and `discard` logs nothing. `/v1/tracker-sessions` exposes this to people only. `tracker-sessions.integration.test.ts` covers a walk across midnight with an excluded pause (18 minutes), a retried confirmation, a correction to 15, simultaneous stops, discard, an erased log that a reconfirmation cannot revive, another owner and a non-duration tracker.
+
+**Timer screen · Tasks four views owner · December 22.** A habit logged in minutes has Start, Pause, Resume and Stop on its page. The clock counts on from the server's last answer, so a reopened page or a second device shows the same session. Stopping asks “Log 18 minutes?” with the number editable; Log records exactly the number shown, with Undo, and Discard asks first because it cannot be undone. The habit's row says when a timer is running or waiting for an answer. [Screen tests](../../../apps/mobile/src/features/tasks/habits.test.tsx) cover each step. Still open: a locked-screen preview, matching a ritual entry for the same activity, and the weekly session list. Two narrow cases from review also remain: archiving a habit hides an open timer until the habit is restored, and a second device that logs an already logged session is offered Undo for the first device’s entry.
 
 [Tasks comparisons](standalone.md#tasks) · Reuse C4 timing and D2 observations from Habits.
 

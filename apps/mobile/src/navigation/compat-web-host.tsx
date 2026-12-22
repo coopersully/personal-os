@@ -16,6 +16,7 @@ import {
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { actionToast } from "../components/action-toast";
 import { AppToaster } from "../components/app-toaster";
+import { nameAccount } from "../features/auth/account-identity";
 import { SessionContext } from "../features/auth/context";
 import { bindQueryClientSession } from "../features/auth/query-session";
 import { createRendererSession } from "../features/auth/renderer-session";
@@ -45,7 +46,7 @@ function BrowserAccount({
 }>) {
   const [open, setOpen] = useState(false);
   const pane = useMemo(() => ({ open, setOpen }), [open]);
-  const [client] = useState(createMobileQueryClient);
+  const [client] = useState(() => nameAccount(createMobileQueryClient(), user));
   const [transport] = useState(createTransport);
   // The shared client session (NOH-75) decides which account and server this cache may hold:
   // a confirmed identity activates the scope, an authoritative 401 or leaving the account ends it.

@@ -23,7 +23,8 @@ import { FinanceBrowserFrame } from "./browser-frame";
 import { useFinanceRefresh } from "./data";
 
 const refreshKeys: Record<string, readonly string[]> = {
-  Overview: ["spending", "upcoming", "accounts", "recent-activity"],
+  Overview: ["spending", "upcoming", "accounts", "recent-activity", "payday"],
+  Payday: ["payday"],
   Spending: ["spending", "transactions", "spending-preferences"],
   Accounts: ["accounts"],
   Plan: ["budget-status", "budget", "upcoming", "accounts", "goals"],

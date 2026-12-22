@@ -18,6 +18,7 @@ describe("Today glance API client", () => {
   it("reads setup, changes the morning briefing and records setup steps", async () => {
     const setup = {
       morningBriefing: { enabled: true, minute: 450 },
+      decisionAlerts: { enabled: false },
       status: "not_started",
       agentOrderAskedAt: null,
       agents: { finances: false, mail: false, tasks: false, calendar: false, coordinator: false },
@@ -29,11 +30,13 @@ describe("Today glance API client", () => {
     const api = createApiClient({ baseUrl: "https://example.test", token: "test-token", fetch });
     expect(await api.getTodaySetup()).toEqual(setup);
     await api.updateMorningBriefing({ enabled: false });
+    await api.updateDecisionAlerts({ enabled: true });
     await api.recordTodaySetupStep("seen");
     expect(fetch.mock.calls.map(([url, init]) => [url, init?.method ?? "GET", init?.body])).toEqual(
       [
         ["https://example.test/v1/today/setup", "GET", undefined],
         ["https://example.test/v1/today/morning-briefing", "PATCH", '{"enabled":false}'],
+        ["https://example.test/v1/today/decision-alerts", "PATCH", '{"enabled":true}'],
         ["https://example.test/v1/today/setup", "POST", '{"step":"seen"}'],
       ],
     );

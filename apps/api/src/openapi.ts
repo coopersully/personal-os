@@ -5,6 +5,7 @@ import {
   agentAccountRegistrationSchema,
   agentAccountSchema,
   agentAccountUpdateSchema,
+  answerFinancePaydaySchema,
   answerTasksAgentItemSchema,
   applyFinanceBudgetStartInputSchema,
   approveFinanceReviewBatchInputSchema,
@@ -13,11 +14,13 @@ import {
   calendarAgentEventSchema,
   calendarConflictResultSchema,
   calendarHostScopes,
+  changeFinancePaydaySchema,
   changeMailViewSchema,
   closeOutTaskSchema,
   confirmFinanceOpeningStatementInputSchema,
   coordinatorChannelsSchema,
   coordinatorHostScopes,
+  createHabitInputSchema,
   createManagedMailListSchema,
   executeFinanceReviewBatchInputSchema,
   financeAgentStepsSchema,
@@ -33,8 +36,11 @@ import {
   financeGlanceResponseSchema,
   financeMaintenanceInputSchema,
   financeMaintenancePayloadSchema,
+  financeMonthCloseReceiptSchema,
+  financeMonthCloseSchema,
   financeOpeningPositionSchema,
   financeOpeningStatementSchema,
+  financePaydayResponseSchema,
   financePersonFactsSchema,
   financeReviewBacklogAssessmentSchema,
   financeReviewBacklogPageSchema,
@@ -44,6 +50,8 @@ import {
   financeStatedDecisionsResultSchema,
   financeStatedDecisionUndoSchema,
   financeToolResultSchema,
+  habitCheckInInputSchema,
+  habitSuggestionAnswerSchema,
   idSchema,
   loadManagedMailHostSchema,
   mailInboxStatusSchema,
@@ -62,6 +70,7 @@ import {
   previewFinanceReviewBatchInputSchema,
   previewFinanceReviewBatchUndoInputSchema,
   publishMailStatusSchema,
+  recordFinanceMonthCloseInputSchema,
   recordFinanceStatedDecisionsInputSchema,
   registerManagedMailHostSchema,
   registerWorkspaceAgentHostSchema,
@@ -83,6 +92,7 @@ import {
   tasksHostScopes,
   taskWorkspacePageSchema,
   textingRoutineRegistrationSchema,
+  todayDecisionAlertsSchema,
   todayGlanceSchema,
   todayMorningBriefingUpdateSchema,
   todayPreferenceSchema,
@@ -90,7 +100,9 @@ import {
   todaySetupSchema,
   todaySetupStepSchema,
   undoFinanceStatedDecisionInputSchema,
+  undoHabitSuggestionInputSchema,
   updateFinanceAgentStepsInputSchema,
+  updateHabitInputSchema,
   updateManagedMailDecisionSchema,
   updateManagedMailListSchema,
   updateManagedMailProfileSchema,
@@ -108,6 +120,9 @@ import {
   eraseObservationInputSchema,
   observationInputSchema,
   trackerInputSchema,
+  trackerSessionConfirmSchema,
+  trackerSessionStartSchema,
+  trackerSessionTransitionSchema,
 } from "./routes/observations.js";
 import { waitlistConfirmInput, waitlistInput } from "./waitlist.js";
 
@@ -362,6 +377,9 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         UpdateManagedMailDecision: z.toJSONSchema(updateManagedMailDecisionSchema, { io: "input" }),
         SendManagedMailDecision: z.toJSONSchema(sendManagedMailDecisionSchema, { io: "input" }),
         MorningTime: z.toJSONSchema(morningTimeSchema, { io: "input" }),
+        TodayDecisionAlerts: z.toJSONSchema(todayDecisionAlertsSchema, {
+          target: "draft-2020-12",
+        }),
         TodayMorningBriefingUpdate: z.toJSONSchema(todayMorningBriefingUpdateSchema, {
           io: "input",
         }),
@@ -379,6 +397,9 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           io: "input",
         }),
         FinanceGlance: z.toJSONSchema(financeGlanceResponseSchema, { io: "input" }),
+        FinancePayday: z.toJSONSchema(financePaydayResponseSchema, { io: "input" }),
+        AnswerFinancePayday: z.toJSONSchema(answerFinancePaydaySchema, { io: "input" }),
+        ChangeFinancePayday: z.toJSONSchema(changeFinancePaydaySchema, { io: "input" }),
         FinanceBudgetStart: z.toJSONSchema(financeBudgetStartPolicySchema.nullable(), {
           io: "input",
         }),
@@ -390,6 +411,11 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           io: "input",
         }),
         FinanceOpeningPosition: z.toJSONSchema(financeOpeningPositionSchema, { io: "input" }),
+        FinanceMonthClose: z.toJSONSchema(financeMonthCloseSchema, { io: "input" }),
+        FinanceMonthCloseReceipt: z.toJSONSchema(financeMonthCloseReceiptSchema, { io: "input" }),
+        RecordFinanceMonthClose: z.toJSONSchema(recordFinanceMonthCloseInputSchema, {
+          io: "input",
+        }),
         FinanceBudgetRollover: z.toJSONSchema(financeBudgetRolloverResponseSchema, {
           io: "input",
         }),
@@ -448,9 +474,19 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         AgentAccountUpdate: z.toJSONSchema(agentAccountUpdateSchema),
         AgentAccountLink: z.toJSONSchema(agentAccountLinkSchema),
         RitualDefinitionInput: z.toJSONSchema(ritualDefinitionInputSchema, { io: "input" }),
+        CreateHabitInput: z.toJSONSchema(createHabitInputSchema, { io: "input" }),
+        UpdateHabitInput: z.toJSONSchema(updateHabitInputSchema, { io: "input" }),
+        HabitCheckInInput: z.toJSONSchema(habitCheckInInputSchema, { io: "input" }),
+        HabitSuggestionAnswer: z.toJSONSchema(habitSuggestionAnswerSchema, { io: "input" }),
+        UndoHabitSuggestionInput: z.toJSONSchema(undoHabitSuggestionInputSchema, { io: "input" }),
         TrackerInput: z.toJSONSchema(trackerInputSchema, { io: "input" }),
         ObservationInput: z.toJSONSchema(observationInputSchema, { io: "input" }),
         EraseObservationInput: z.toJSONSchema(eraseObservationInputSchema, { io: "input" }),
+        TrackerSessionStartInput: z.toJSONSchema(trackerSessionStartSchema, { io: "input" }),
+        TrackerSessionTransitionInput: z.toJSONSchema(trackerSessionTransitionSchema, {
+          io: "input",
+        }),
+        TrackerSessionConfirmInput: z.toJSONSchema(trackerSessionConfirmSchema, { io: "input" }),
         RitualResponseInput: z.toJSONSchema(ritualResponseInputSchema, { io: "input" }),
         RitualActionInput: z.toJSONSchema(ritualActionInputSchema, { io: "input" }),
         TaskWorkspacePage: z.toJSONSchema(taskWorkspacePageSchema, { io: "input" }),
@@ -707,6 +743,37 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           ["finances:read"],
         ),
       },
+      "/v1/finances/payday": {
+        get: workspaceOperation(
+          "The latest paycheck that arrived, what bills need before the next one, and one question per goal about holding part of it",
+          "FinancePayday",
+          ["finances:read"],
+        ),
+      },
+      "/v1/finances/payday/answer": {
+        post: workspaceOperation(
+          "Hold the card’s exact amount until the next payday, or skip it. Moves no money and changes no budget or goal",
+          "FinancePayday",
+          ["finances:read", "finances:write"],
+          "AnswerFinancePayday",
+        ),
+      },
+      "/v1/finances/payday/moved": {
+        post: workspaceOperation(
+          "Record that the person moved a held amount, so Safe to spend stops subtracting it",
+          "FinancePayday",
+          ["finances:read", "finances:write"],
+          "ChangeFinancePayday",
+        ),
+      },
+      "/v1/finances/payday/undo": {
+        post: workspaceOperation(
+          "Take back the last payday answer",
+          "FinancePayday",
+          ["finances:read", "finances:write"],
+          "ChangeFinancePayday",
+        ),
+      },
       "/v1/finances/budget-start": {
         get: workspaceOperation("Approved first maintained month or null", "FinanceBudgetStart", [
           "finances:read",
@@ -794,6 +861,22 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           ),
           parameters: [queryParameter("month", { type: "string", pattern: "^[0-9]{4}-[0-9]{2}$" })],
         },
+      },
+      "/v1/finances/budget/close": {
+        get: {
+          ...workspaceOperation(
+            "A month's recorded close or every blocker, with its projected result, revisions, forecast record and the selection to send back; defaults to last month",
+            "FinanceMonthClose",
+            ["finances:read"],
+          ),
+          parameters: [queryParameter("month", { type: "string", pattern: "^[0-9]{4}-[0-9]{2}$" })],
+        },
+        post: workspaceOperation(
+          "Close a finished month or reopen its latest revision; agents also need finances:execute and the owner's review bypass. Reopening recalculates later closes' carry. Never moves money",
+          "FinanceMonthCloseReceipt",
+          ["finances:read", "finances:write"],
+          "RecordFinanceMonthClose",
+        ),
       },
       "/v1/finances/opening-position": {
         get: {
@@ -1552,6 +1635,17 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           },
         },
       },
+      "/v1/today/decision-alerts": {
+        patch: {
+          security,
+          summary: "Switch the alert for a Today choice that is about to close on or off",
+          requestBody: jsonRequest("TodayDecisionAlerts"),
+          responses: {
+            200: { description: "Updated setup state" },
+            403: { description: "Human session required" },
+          },
+        },
+      },
       "/v1/today/preferences": {
         patch: {
           security,
@@ -1716,6 +1810,21 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       "/v1/goals/{id}": {
         delete: { security, responses: { 204: { description: "Goal deleted" } } },
         patch: { security, responses: { 200: { description: "Goal updated" } } },
+      },
+      "/v1/goals/{id}/links": {
+        post: {
+          security,
+          description:
+            "Connect a parent goal, project, task, habit, motive or Finance goal. Repeating a link changes nothing, a new parent replaces the old one, and a loop of parents is refused.",
+          responses: { 200: { description: "Goal with its links" } },
+        },
+      },
+      "/v1/goals/{id}/links/{kind}/{targetId}": {
+        delete: {
+          security,
+          description: "Disconnect one record. The record itself does not change.",
+          responses: { 200: { description: "Goal with its links" } },
+        },
       },
       "/v1/motives": {
         get: { security, responses: { 200: { description: "Motives" } } },
@@ -2589,6 +2698,28 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           parameters: [taskIdParameter],
         },
       },
+      "/v1/task-templates": {
+        get: taskRead("Reusable Projects with their tasks in order"),
+        post: taskWrite("Project template saved", undefined, 201),
+      },
+      "/v1/task-templates/{id}": {
+        patch: {
+          ...taskWrite("Project template changed, deleted or brought back; later copies only"),
+          parameters: [taskIdParameter],
+        },
+      },
+      "/v1/task-templates/{id}/copies": {
+        post: {
+          ...taskWrite("New Project and Tasks made from the template", undefined, 201),
+          parameters: [taskIdParameter],
+        },
+      },
+      "/v1/task-template-copies/{id}/undo": {
+        post: {
+          ...taskWrite("Untouched Tasks of the copy trashed; changed ones kept"),
+          parameters: [taskIdParameter],
+        },
+      },
       "/v1/task-workspace": {
         get: {
           security,
@@ -3263,6 +3394,86 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: { 200: { description: "Archived" }, 404: { description: "Unavailable" } },
         },
       },
+      "/v1/habits": {
+        get: {
+          security,
+          "x-required-scopes": ["tracking:read"],
+          description:
+            "Habits with this week's days and at most one suggested time per habit and week. Agent sessions never see private habits, and see suggestions only with calendar:read. An open day has nothing recorded; it is not a missed day.",
+          responses: { 200: { description: "Habits and suggestions" } },
+        },
+        post: {
+          security,
+          requestBody: jsonRequest("CreateHabitInput"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description: "Human-only. Repeating the client-chosen ID returns the same habit.",
+          responses: {
+            201: { description: "Created habit" },
+            400: { description: "Invalid habit" },
+          },
+        },
+      },
+      "/v1/habits/{id}": {
+        patch: {
+          security,
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
+          requestBody: jsonRequest("UpdateHabitInput"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description:
+            "Human-only. A new target starts next Monday, except in the habit's first week.",
+          responses: {
+            200: { description: "Updated habit" },
+            409: { description: "Changed since it was read" },
+          },
+        },
+      },
+      "/v1/habits/{id}/check-ins": {
+        post: {
+          security,
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
+          requestBody: jsonRequest("HabitCheckInInput"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description:
+            "Human-only. Logs a day of the current week, up to today. Undo with /v1/observations/trash.",
+          responses: {
+            200: { description: "Habit with the logged day" },
+            400: { description: "Invalid day or value" },
+          },
+        },
+      },
+      "/v1/habits/{id}/suggestion": {
+        post: {
+          security,
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
+          requestBody: jsonRequest("HabitSuggestionAnswer"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description:
+            "Human-only. Accepting rechecks progress and free time, then plans one Task. It never logs the habit.",
+          responses: {
+            200: { description: "Recorded answer" },
+            409: { description: "Changed since it was read" },
+          },
+        },
+      },
+      "/v1/habits/{id}/suggestion/undo": {
+        post: {
+          security,
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
+          requestBody: jsonRequest("UndoHabitSuggestionInput"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description:
+            "Human-only. Moves the planned Task to Trash and offers the suggestion again.",
+          responses: { 204: { description: "Undone" } },
+        },
+      },
       "/v1/observations": {
         get: {
           security,
@@ -3346,6 +3557,108 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           description:
             "Every readable, unerased observation with full revision history and Trash state. Agent sessions never receive sensitive trackers.",
           responses: { 200: { description: "Tracker and observation export" } },
+        },
+      },
+      "/v1/tracker-sessions": {
+        get: {
+          security,
+          "x-required-scopes": ["tracking:read"],
+          description:
+            "Running, paused and stopped-but-undecided sessions. Agent sessions never see a sensitive tracker's sessions.",
+          responses: { 200: { description: "Tracker sessions" } },
+        },
+        post: {
+          security,
+          requestBody: jsonRequest("TrackerSessionStartInput"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description:
+            "Human-only. Starts timing a duration tracker in minutes on the server clock; a retried start with the same id returns the same session, and a tracker allows one open session.",
+          responses: {
+            200: { description: "Session" },
+            400: { description: "Not a duration tracker in minutes" },
+            409: { description: "A session is already running for this tracker" },
+          },
+        },
+      },
+      "/v1/tracker-sessions/{id}/pause": {
+        post: {
+          security,
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
+          requestBody: jsonRequest("TrackerSessionTransitionInput"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description: "Human-only. Repeating a transition that already happened is a no-op.",
+          responses: {
+            200: { description: "Session" },
+            404: { description: "Session unavailable" },
+            409: { description: "Revision conflict or invalid transition" },
+          },
+        },
+      },
+      "/v1/tracker-sessions/{id}/resume": {
+        post: {
+          security,
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
+          requestBody: jsonRequest("TrackerSessionTransitionInput"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description: "Human-only. Paused time never counts as active time.",
+          responses: {
+            200: { description: "Session" },
+            404: { description: "Session unavailable" },
+            409: { description: "Revision conflict or invalid transition" },
+          },
+        },
+      },
+      "/v1/tracker-sessions/{id}/stop": {
+        post: {
+          security,
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
+          requestBody: jsonRequest("TrackerSessionTransitionInput"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description: "Human-only. Stopping never logs; a second stop changes nothing.",
+          responses: {
+            200: { description: "Session" },
+            404: { description: "Session unavailable" },
+            409: { description: "Revision conflict or invalid transition" },
+          },
+        },
+      },
+      "/v1/tracker-sessions/{id}/discard": {
+        post: {
+          security,
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
+
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description: "Human-only. Leaves nothing logged.",
+          responses: {
+            200: { description: "Session" },
+            404: { description: "Session unavailable" },
+            409: { description: "Revision conflict or invalid transition" },
+          },
+        },
+      },
+      "/v1/tracker-sessions/{id}/confirm": {
+        post: {
+          security,
+          parameters: [
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
+          requestBody: jsonRequest("TrackerSessionConfirmInput"),
+          "x-required-scopes": ["tracking:read", "tracking:write"],
+          description:
+            "Human-only. Logs one observation of the active or corrected minutes. Each correction uses the next confirmation revision and the observation revision the person saw.",
+          responses: {
+            200: { description: "Session" },
+            404: { description: "Session unavailable" },
+            409: { description: "Revision conflict or invalid transition" },
+          },
         },
       },
       "/v1/rituals/{id}": {

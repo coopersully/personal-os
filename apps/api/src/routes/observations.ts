@@ -11,6 +11,15 @@ import {
   readStoredObservationHistory,
 } from "../observations/observation-store.js";
 import type { ObservationRecord, readObservationHistory } from "../observations/observations.js";
+import {
+  confirmTrackerSession,
+  discardTrackerSession,
+  listTrackerSessions,
+  presentSession,
+  startTrackerSession,
+  TrackerSessionError,
+  transitionTrackerSession,
+} from "../observations/tracker-sessions.js";
 import type { AppEnv } from "../types.js";
 import { parseBody, requireHuman, requireScope } from "./support.js";
 
@@ -52,8 +61,28 @@ const historyEntry = (entry: ReturnType<typeof readObservationHistory>["entries"
   source: entry.source.kind,
 });
 
+export const trackerSessionStartSchema = z.object({
+  /** Client-chosen so a retried start returns the same session. */
+  id: z.uuid(),
+  trackerId: z.uuid(),
+  timeZone: z.string().trim().min(1).max(100),
+});
+
+export const trackerSessionTransitionSchema = z.object({
+  expectedRevision: z.number().int().min(1),
+});
+
+export const trackerSessionConfirmSchema = z.object({
+  /** 1 for the first confirmation; each correction uses the next number. Retries reuse it. */
+  confirmationRevision: z.number().int().min(1),
+  correctedMinutes: z.number().min(0).max(1440).optional(),
+  expectedObservationRevision: z.number().int().min(1).optional(),
+  linkedObservationId: z.string().min(1).max(500).optional(),
+});
+
 /** Adapter errors are plain messages; map them to stable API errors without echoing state. */
 function apiError(error: unknown): never {
+  if (error instanceof TrackerSessionError) throw new AppError(error.code, error.message);
   if (error instanceof ObservationStoreError) throw new AppError("invalid_request", error.message);
   const message = error instanceof Error ? error.message : "";
   if (message.includes("denied")) throw new AppError("forbidden", "Tracker access denied.");
@@ -102,6 +131,8 @@ export function registerObservationRoutes(app: Hono<AppEnv>, db: Database) {
   app.use("/v1/trackers/*", requireScope("tracking:read"));
   app.use("/v1/observations", requireScope("tracking:read"));
   app.use("/v1/observations/*", requireScope("tracking:read"));
+  app.use("/v1/tracker-sessions", requireScope("tracking:read"));
+  app.use("/v1/tracker-sessions/*", requireScope("tracking:read"));
   const human = (c: Context<AppEnv>) => c.get("principal").actorType === "user";
   // Sensitive trackers need an explicit grant; until I1 grants exist only the owner's session has one.
   const grants = async (c: Context<AppEnv>) => {
@@ -265,4 +296,81 @@ export function registerObservationRoutes(app: Hono<AppEnv>, db: Database) {
       },
     );
   }
+
+  // Timed sessions for duration habits. Agents never see a sensitive tracker's sessions.
+  app.get("/v1/tracker-sessions", async (c) => {
+    const access = await grants(c);
+    const now = new Date();
+    const rows = await listTrackerSessions(db, access.ownerId, access.trackerIds);
+    return c.json({ sessions: rows.map((row) => presentSession(row, now)) });
+  });
+  app.post("/v1/tracker-sessions", requireScope("tracking:write"), requireHuman, async (c) => {
+    const input = await parseBody(c, trackerSessionStartSchema);
+    const now = new Date();
+    try {
+      const row = await startTrackerSession(db, c.get("principal").userId, input, now);
+      return c.json({ session: presentSession(row, now) });
+    } catch (error) {
+      apiError(error);
+    }
+  });
+  for (const action of ["pause", "resume", "stop"] as const) {
+    app.post(
+      `/v1/tracker-sessions/:id/${action}`,
+      requireScope("tracking:write"),
+      requireHuman,
+      async (c) => {
+        const id = z.uuid().parse(c.req.param("id"));
+        const input = await parseBody(c, trackerSessionTransitionSchema);
+        const now = new Date();
+        try {
+          const row = await transitionTrackerSession(
+            db,
+            c.get("principal").userId,
+            id,
+            action,
+            input.expectedRevision,
+            now,
+          );
+          return c.json({ session: presentSession(row, now) });
+        } catch (error) {
+          apiError(error);
+        }
+      },
+    );
+  }
+  app.post(
+    "/v1/tracker-sessions/:id/discard",
+    requireScope("tracking:write"),
+    requireHuman,
+    async (c) => {
+      const id = z.uuid().parse(c.req.param("id"));
+      const now = new Date();
+      try {
+        const row = await discardTrackerSession(db, c.get("principal").userId, id, now);
+        return c.json({ session: presentSession(row, now) });
+      } catch (error) {
+        apiError(error);
+      }
+    },
+  );
+  app.post(
+    "/v1/tracker-sessions/:id/confirm",
+    requireScope("tracking:write"),
+    requireHuman,
+    async (c) => {
+      const id = z.uuid().parse(c.req.param("id"));
+      const input = await parseBody(c, trackerSessionConfirmSchema);
+      const now = new Date();
+      try {
+        const result = await confirmTrackerSession(db, c.get("principal").userId, id, input, now);
+        return c.json({
+          session: presentSession(result.session, now),
+          observation: present(result.observation),
+        });
+      } catch (error) {
+        apiError(error);
+      }
+    },
+  );
 }

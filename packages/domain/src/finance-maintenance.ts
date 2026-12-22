@@ -767,6 +767,8 @@ export const financeMaintenanceResultSchema = z.object({
   }),
   questions: z.object({
     created: z.int().nonnegative(),
+    /** Questions this run held back because enough are already waiting on the person. */
+    deferred: z.int().nonnegative().optional(),
     total: z.int().nonnegative(),
   }),
   verification: z.object({

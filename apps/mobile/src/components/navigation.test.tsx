@@ -14,6 +14,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import WorkspaceLayout from "../app/(workspaces)/_layout";
 import { MobileDataProvider } from "../features/tasks/data";
 import { regionMotion, useWorkspaceMotion, WorkspaceMotion } from "../navigation/workspace-motion";
+import { selectedPage } from "../navigation/workspace-pages";
 import { WorkspaceAddButton } from "./workspace-add-button";
 import { useWorkspaceListPadding } from "./workspace-clearance";
 import { Dock, WorkspaceDock } from "./workspace-dock";
@@ -629,8 +630,14 @@ it("offers workspace-specific tabs and contextual capture while leaving previews
   h.path = "/tasks";
   const { rerender } = render(<Shell />);
   await act(async () => {});
-  fireEvent.click(screen.getByRole("tab", { name: "projects" }));
-  expect(h.navigate).toHaveBeenLastCalledWith("/tasks/projects");
+  expect(screen.getAllByRole("tab").map((tab) => tab.getAttribute("aria-label"))).toEqual([
+    "to-do",
+    "lists & projects",
+    "habits",
+    "goals",
+  ]);
+  fireEvent.click(screen.getByRole("tab", { name: "habits" }));
+  expect(h.navigate).toHaveBeenLastCalledWith("/tasks/habits");
   fireEvent.click(screen.getByRole("button", { name: "Add task" }));
   expect(h.push).toHaveBeenLastCalledWith({ pathname: "/task-editor", params: { kind: "task" } });
   for (const [path, kind] of [
@@ -639,9 +646,19 @@ it("offers workspace-specific tabs and contextual capture while leaving previews
   ]) {
     h.path = path;
     rerender(<Shell />);
+    // Projects and Browse open inside Lists & Projects, so that page stays selected.
+    expect(selectedPage(path)).toBe("lists");
     fireEvent.click(screen.getByRole("button", { name: `Add ${kind}` }));
     expect(h.push).toHaveBeenLastCalledWith({ pathname: "/task-container", params: { kind } });
   }
+  h.path = "/tasks/habits";
+  rerender(<Shell />);
+  fireEvent.click(screen.getByRole("button", { name: "Add habit" }));
+  expect(h.push).toHaveBeenLastCalledWith("/task-habit");
+  h.path = "/tasks/goals";
+  rerender(<Shell />);
+  fireEvent.click(screen.getByRole("button", { name: "Add goal" }));
+  expect(h.push).toHaveBeenLastCalledWith("/task-goal");
   h.path = "/tasks/views";
   rerender(<Shell />);
   expect(screen.queryByRole("button", { name: /Add/ })).not.toBeInTheDocument();
@@ -662,11 +679,11 @@ it("routes dock dragging to a page and ignores a release outside its bounds", as
   render(<Shell />);
   await act(async () => {});
   const dock = h.responders[2];
-  expect(dock.onMoveShouldSetPanResponderCapture?.(event(), gesture(140, 80, 10))).toBe(true);
+  expect(dock.onMoveShouldSetPanResponderCapture?.(event(), gesture(100, 80, 10))).toBe(true);
   await act(async () => {
-    dock.onPanResponderGrant?.(event(), gesture(140, 80));
-    dock.onPanResponderMove?.(event(), gesture(140, 80));
-    dock.onPanResponderRelease?.(event(), gesture(140, 80));
+    dock.onPanResponderGrant?.(event(), gesture(100, 80));
+    dock.onPanResponderMove?.(event(), gesture(100, 80));
+    dock.onPanResponderRelease?.(event(), gesture(100, 80));
   });
   expect(h.navigate).toHaveBeenLastCalledWith("/tasks/lists");
   h.navigate.mockClear();
@@ -683,7 +700,7 @@ it("keeps shared search chrome around the page stack and the page-backed dock on
     </MobileDataProvider>,
   );
   expect(screen.getByTestId("page-stack")).toBeVisible();
-  expect(screen.getByRole("tab", { name: "projects" })).toBeVisible();
+  expect(screen.getByRole("tab", { name: "habits" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Add task" })).toBeNull();
   h.platform.OS = "ios";
   rerender(
@@ -693,7 +710,7 @@ it("keeps shared search chrome around the page stack and the page-backed dock on
   );
   expect(screen.getByTestId("page-stack")).toBeVisible();
   // iPhone uses the same dock as the browser now: no Liquid Glass tab bar and no capsule.
-  expect(screen.getByRole("tab", { name: "projects" })).toBeVisible();
+  expect(screen.getByRole("tab", { name: "habits" })).toBeVisible();
   expect(screen.getByTestId("page-bar-backdrop")).toBeInTheDocument();
   // Pages scroll under the dock, and its icon row joins the home indicator inset.
   expect(screen.getByTestId("page-insets")).toHaveAttribute("data-bottom", String(52 + 34));

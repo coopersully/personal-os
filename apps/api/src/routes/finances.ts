@@ -1572,6 +1572,7 @@ export function registerFinanceRoutes({
           context.req.param("id"),
           input.idempotencyKey,
           await financeContext(context),
+          input.closed ?? false,
         ),
       );
     },

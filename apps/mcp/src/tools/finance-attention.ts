@@ -1,12 +1,15 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { PersonalOsApiClient } from "@personal-os/api-client";
 import {
+  answerFinancePaydaySchema,
+  changeFinancePaydaySchema,
   executeFinanceReviewBatchInputSchema,
   financeMonthSchema,
   idSchema,
   prepareFinanceEvidenceRefreshInputSchema,
   previewFinanceBudgetStartInputSchema,
   previewFinanceReviewBatchUndoInputSchema,
+  recordFinanceMonthCloseInputSchema,
   recordFinanceStatedDecisionsInputSchema,
   setFinancePersonFactsInputSchema,
   undoFinanceStatedDecisionInputSchema,
@@ -70,6 +73,26 @@ export function registerFinanceAttentionTools(server: McpServer, api: PersonalOs
     async (input) => apiResult(() => api.setFinancePersonFacts(input)),
   );
   server.registerTool(
+    "get_finance_month_close",
+    {
+      title: "Read a month's close",
+      description:
+        "Read one month's budget close; omit month for last month. Returns its state (open, no_budget, waiting, ready or closed), every blocker with the accounts or records behind it, uncategorized purchases, the recorded or projected result with each line's carry in cents, any earlier unclosed month, whether posted records changed since the close, how that month's Safe to spend forecasts held up, all revisions and the selection to send back. nohmi closes finished months by itself about four days after they end, once bank balances or checked statements prove every posted transaction arrived and every purchase has a category. Resolve blockers through the normal Finance tools; a waiting month is not a reason to message the person. Requires finances:read.",
+      inputSchema: z.strictObject({ month: financeMonthSchema.optional() }),
+    },
+    async ({ month }) => apiResult(() => api.getFinanceMonthClose(month)),
+  );
+  server.registerTool(
+    "record_finance_month_close",
+    {
+      title: "Close or reopen a month",
+      description:
+        "Record a finished month's close, or reopen a closed month to correct it from current posted records. Read get_finance_month_close first and send its selection back unchanged. Use expectedRevision 0 to close. Reopening adds a revision, keeps the earlier one and recalculates the carry of later closed months from their own saved evidence. startFresh closes without an earlier unclosed month's carry; use it only when the person chose that. Reopen when changedSinceClose is true and the change is a real correction. Never moves money. Requires finances:read, finances:write and finances:execute, and the owner's review bypass.",
+      inputSchema: recordFinanceMonthCloseInputSchema,
+    },
+    async (input) => apiResult(() => api.recordFinanceMonthClose(input)),
+  );
+  server.registerTool(
     "get_finance_attention",
     {
       title: "Read active Finance attention",
@@ -88,6 +111,46 @@ export function registerFinanceAttentionTools(server: McpServer, api: PersonalOs
       inputSchema: z.strictObject({}),
     },
     async () => apiResult(() => api.getFinanceGlance()),
+  );
+  server.registerTool(
+    "get_finance_payday",
+    {
+      title: "Read payday",
+      description:
+        "Read what the Payday screen shows: the latest paycheck that really arrived, bills before the next payday, Safe to spend, one hold question per goal with its amount and reason, current holds, and choices already settled. A predicted paycheck is never shown as received. Requires finances:read.",
+      inputSchema: z.strictObject({}),
+    },
+    async () => apiResult(() => api.getFinancePayday()),
+  );
+  server.registerTool(
+    "answer_finance_payday",
+    {
+      title: "Answer a payday question",
+      description:
+        "Record the person's own yes (hold) or no (skip) to one question from get_finance_payday, copying its id, revision as expectedRevision and amountCents. Never answer for them. A hold lowers Safe to spend until the next payday; it moves no money and changes no budget or goal. A changed question is refused; read again. Requires finances:read and finances:write.",
+      inputSchema: answerFinancePaydaySchema,
+    },
+    async (input) => apiResult(() => api.answerFinancePayday(input)),
+  );
+  server.registerTool(
+    "mark_finance_payday_moved",
+    {
+      title: "Mark a held amount as moved",
+      description:
+        "Use only when the person says they moved the held money themselves. Safe to spend stops subtracting the hold because the balance already shows it. Moves no money and does not update the goal's progress. Requires finances:read and finances:write.",
+      inputSchema: changeFinancePaydaySchema,
+    },
+    async (input) => apiResult(() => api.markFinancePaydayMoved(input)),
+  );
+  server.registerTool(
+    "undo_finance_payday_answer",
+    {
+      title: "Undo a payday answer",
+      description:
+        "Take back the last payday answer when the person asks: a moved amount is held again, and a held or skipped question is asked again while its paycheck is current. Pass the choice's id and current revision from get_finance_payday. Requires finances:read and finances:write.",
+      inputSchema: changeFinancePaydaySchema,
+    },
+    async (input) => apiResult(() => api.undoFinancePaydayAnswer(input)),
   );
   server.registerTool(
     "get_finance_budget_start",

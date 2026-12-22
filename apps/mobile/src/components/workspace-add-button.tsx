@@ -19,6 +19,13 @@ export function WorkspaceAddButton({
         ? "list"
         : "project"
       : null;
+  const record =
+    owner === "tasks" && page === "habits"
+      ? "habit"
+      : owner === "tasks" && page === "goals"
+        ? "goal"
+        : null;
+  const noun = record ?? container ?? "task";
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   // The browser task workspace owns capture in its active list or directory.
@@ -29,13 +36,17 @@ export function WorkspaceAddButton({
     <GlassSurface style={[styles.floating, { bottom: insets.bottom + captureGap }]}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={container ? `Add ${container}` : "Add task"}
-        accessibilityHint={container ? `Create a ${container}` : "Create a task or reminder"}
+        accessibilityLabel={`Add ${noun}`}
+        accessibilityHint={noun === "task" ? "Create a task or reminder" : `Create a ${noun}`}
         onPress={() =>
           router.push(
-            container
-              ? { pathname: "/task-container", params: { kind: container } }
-              : { pathname: "/task-editor", params: { kind: "task" } },
+            record
+              ? record === "goal"
+                ? "/task-goal"
+                : "/task-habit"
+              : container
+                ? { pathname: "/task-container", params: { kind: container } }
+                : { pathname: "/task-editor", params: { kind: "task" } },
           )
         }
         style={styles.button}

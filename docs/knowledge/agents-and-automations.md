@@ -96,5 +96,5 @@ All merged to main:
 - The coordinator's offer message in main chat, once the coordinator answers main chat.
 - Retire the old Finance chat tables (gated contract drop).
 - "Continue with [agent]" split button and the preferred-agent onboarding question.
-- Payday as a Finances automation job. The Sunday plan is built; see its
-  [checklist](../issues/pr-week-plan.md).
+
+The [Sunday plan](../issues/pr-week-plan.md) and [payday](../issues/pr-payday.md) are built.

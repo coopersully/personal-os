@@ -162,6 +162,40 @@ describe.sequential("Spending owner-scoped complete storage snapshot", () => {
     expect(result.accounts.map((row) => row.id)).toEqual([accountId]);
     expect(result.categories.map((row) => row.id)).toEqual([categoryId]);
   });
+  it("does not wait for an investment account the bank stopped sharing", async () => {
+    const [dropped] = await database.db
+      .insert(financeAccounts)
+      .values({
+        userId: owner,
+        provider: "plaid",
+        kind: "investment",
+        name: "Closing",
+        institution: "Synthetic",
+        currencyCode: "USD",
+        status: "needs_reauth",
+        syncError: "Missing account",
+        syncErrorCategory: "not_found",
+        syncErrorCode: "plaid_account_missing_from_item",
+        syncFailureCount: 1,
+        syncRecovery: "operator",
+        syncState: "blocked",
+      })
+      .returning();
+    const { id } = required(dropped);
+    const service = createFinanceSpendingService({
+      db: database.db,
+      now: () => new Date("2026-03-11T12:00:00Z"),
+    });
+    const waiting = async () =>
+      JSON.stringify(await service.readSpending(owner, query)).includes("source_unavailable");
+    expect(await waiting()).toBe(false);
+    await database.db
+      .update(financeAccounts)
+      .set({ kind: "cash" })
+      .where(eq(financeAccounts.id, id));
+    expect(await waiting()).toBe(true);
+    await database.db.delete(financeAccounts).where(eq(financeAccounts.id, id));
+  });
   it("rejects foreign requests, preserves explicit empty selection", async () => {
     const service = createFinanceSpendingService({
       db: database.db,

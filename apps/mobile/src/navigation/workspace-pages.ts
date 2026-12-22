@@ -7,6 +7,7 @@ export const workspacePages = {
     { name: "index", label: "to-do", icon: "calendar" },
     { name: "lists", label: "lists & projects", icon: "views" },
     { name: "habits", label: "habits", icon: "refresh" },
+    { name: "goals", label: "goals", icon: "target" },
   ],
   mail: [
     { name: "review", label: "Decisions", icon: "hand" },

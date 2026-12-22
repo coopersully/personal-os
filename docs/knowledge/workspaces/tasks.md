@@ -60,6 +60,8 @@ Rules:
 
 - Habits view (December 22): weekly targets, one-tap logging with Undo, and at most one suggested
   free time per habit and week. Lists, Projects and Browse now share one page.
+- Goals view (December 22): goals with an optional measure, linked to projects, habits, tasks,
+  motives, a parent goal and Finance goals. Money amounts stay in Finances.
 
 ## December 18 defaults
 
@@ -76,6 +78,5 @@ weekly reviews with monthly and quarterly perspectives.
 
 - Draft PRs 466 (onboarding) and 470 (checklist on Today) are still open and
   need rebasing onto the agents spec and the Dec 13 to 14 decisions.
-- The Goals view is not built.
 - The iPhone checklist widget has not been built in a simulator or on a device since merging.
 - Not built: lock screen widgets, Siri phrases, new-task control, week-plan widget.

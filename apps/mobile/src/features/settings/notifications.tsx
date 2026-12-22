@@ -9,7 +9,7 @@ import { FormSave } from "../../components/forms/form-save";
 import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { useAuth } from "../auth/context";
-import { MorningBriefingSettings } from "../briefing/morning-settings";
+import { DecisionAlertSettings, MorningBriefingSettings } from "../briefing/morning-settings";
 import { NotificationSettings } from "../notifications/provider";
 import { Choice, confirm, Field, FormBody, Section, State, ToggleRow } from "../tasks/ui";
 import { useSettingsAction, useSettingsResource } from "./data";
@@ -32,6 +32,7 @@ function Notifications() {
       <Stack.Screen options={{ title: "Notifications" }} />
       <NotificationSettings />
       <MorningBriefingSettings />
+      <DecisionAlertSettings />
       <Section title="Text Messages">
         <SettingsRow
           label="Global Policy"

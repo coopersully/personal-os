@@ -510,6 +510,8 @@ export const personalOsToolCatalog = {
   list_goals: read("goals", ["goals:read"]),
   create_goal: write("goals", ["goals:write"]),
   update_goal: write("goals", ["goals:write"]),
+  link_goal: write("goals", ["goals:write"]),
+  unlink_goal: write("goals", ["goals:write"]),
   list_motives: read("goals", ["goals:read"]),
   create_motive: write("goals", ["goals:write"]),
   list_activity: read("activity", ["audit:read"], "verify"),

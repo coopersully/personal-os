@@ -1,4 +1,5 @@
 import type {
+  TodayDecisionAlerts,
   TodayGlance,
   TodayMorningBriefingUpdate,
   TodaySetup,
@@ -19,6 +20,12 @@ export function createTodayGlanceApi(request: Request) {
     },
     updateMorningBriefing(input: TodayMorningBriefingUpdate): Promise<TodaySetup> {
       return request<TodaySetup>("/v1/today/morning-briefing", {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      });
+    },
+    updateDecisionAlerts(input: TodayDecisionAlerts): Promise<TodaySetup> {
+      return request<TodaySetup>("/v1/today/decision-alerts", {
         method: "PATCH",
         body: JSON.stringify(input),
       });

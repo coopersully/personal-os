@@ -4923,7 +4923,7 @@ Create an evidence-bound contextual question for an owned transaction. Requires 
 
 ## create_goal
 
-Create an outcome goal. Use a concrete desired outcome rather than a task list.
+Create a goal from what the person wants to change, not a task list. Add a measure only when they gave a target; a goal without one is fine.
 
 - Domain: goals; stage: commit; policy: approve_each.
 - Grants (all): goals:write.
@@ -4939,6 +4939,7 @@ Create an outcome goal. Use a concrete desired outcome rather than a task list.
       "anyOf": [
         {
           "type": "string",
+          "minLength": 1,
           "maxLength": 10000
         },
         {
@@ -4946,11 +4947,108 @@ Create an outcome goal. Use a concrete desired outcome rather than a task list.
         }
       ]
     },
+    "horizon": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "month",
+            "quarter",
+            "year",
+            "longer"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "measure": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "unit": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "baseline": {
+              "default": 0,
+              "type": "number",
+              "minimum": -1000000000,
+              "maximum": 1000000000
+            },
+            "current": {
+              "default": 0,
+              "type": "number",
+              "minimum": -1000000000,
+              "maximum": 1000000000
+            },
+            "target": {
+              "type": "number",
+              "minimum": -1000000000,
+              "maximum": 1000000000
+            }
+          },
+          "required": [
+            "target"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "priority": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
     "progress": {
       "default": 0,
       "type": "integer",
       "minimum": 0,
       "maximum": 100
+    },
+    "reviewCadence": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "weekly",
+            "monthly",
+            "quarterly"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "targetDate": {
       "default": null,
@@ -10167,6 +10265,51 @@ Link transactions that represent one transfer, refund, reimbursement, reversal, 
 }
 ```
 
+## link_goal
+
+Connect a goal to a parent goal, project, task, habit, motive or Finance goal. A new parent replaces the old one. Needs read access to the linked record; linking never changes it.
+
+- Domain: goals; stage: commit; policy: approve_each.
+- Grants (all): goals:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/planning.ts); typed API methods: `linkGoal`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "parent",
+        "project",
+        "task",
+        "habit",
+        "motive",
+        "finance_goal"
+      ]
+    },
+    "targetId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "nohmi object identifier"
+    }
+  },
+  "required": [
+    "kind",
+    "targetId",
+    "id"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## list_activity
 
 List audited actions by people, agents, and connectors, newest first. Returns events and nextCursor; pass nextCursor as cursor to read older activity until it is null.
@@ -11176,7 +11319,7 @@ List ledger transactions for investigation, accounting, or audit. Treat cursor a
 
 ## list_goals
 
-List the user's outcome goals, progress, targets, and status.
+List the user's goals with their measure, progress, dates, priority and links to parent goals, projects, tasks, habits, motives and Finance goals. linksComplete is false when this token cannot read every kind of link. Habit progress comes from list_habits and money from list_finance_goals.
 
 - Domain: goals; stage: inspect; policy: read_only.
 - Grants (all): goals:read.
@@ -23434,6 +23577,51 @@ Reopen a task the Tasks agent closed (use when the person says it isn't done), o
 }
 ```
 
+## unlink_goal
+
+Disconnect one record from a goal. The record itself does not change.
+
+- Domain: goals; stage: commit; policy: approve_each.
+- Grants (all): goals:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/planning.ts); typed API methods: `unlinkGoal`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "parent",
+        "project",
+        "task",
+        "habit",
+        "motive",
+        "finance_goal"
+      ]
+    },
+    "targetId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "nohmi object identifier"
+    }
+  },
+  "required": [
+    "kind",
+    "targetId",
+    "id"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## unsnooze_mail
 
 End a cached conversation's snooze now so it is no longer hidden. This changes nohmi's local snooze state, not provider mail.
@@ -25061,7 +25249,7 @@ Persist one confirmed profile answer immediately before asking the next question
 
 ## update_goal
 
-Update a goal's title, context, progress, target date, or lifecycle status.
+Update a goal. A measured goal's progress follows its measure, so send the whole measure with a new current amount instead of progress. Never change a target the person did not ask to change.
 
 - Domain: goals; stage: commit; policy: approve_each.
 - Grants (all): goals:write.
@@ -25072,16 +25260,11 @@ Update a goal's title, context, progress, target date, or lifecycle status.
 {
   "type": "object",
   "properties": {
-    "id": {
-      "type": "string",
-      "format": "uuid",
-      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-      "description": "nohmi object identifier"
-    },
     "description": {
       "anyOf": [
         {
           "type": "string",
+          "minLength": 1,
           "maxLength": 10000
         },
         {
@@ -25089,10 +25272,107 @@ Update a goal's title, context, progress, target date, or lifecycle status.
         }
       ]
     },
+    "horizon": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "month",
+            "quarter",
+            "year",
+            "longer"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "measure": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "unit": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "baseline": {
+              "default": 0,
+              "type": "number",
+              "minimum": -1000000000,
+              "maximum": 1000000000
+            },
+            "current": {
+              "default": 0,
+              "type": "number",
+              "minimum": -1000000000,
+              "maximum": 1000000000
+            },
+            "target": {
+              "type": "number",
+              "minimum": -1000000000,
+              "maximum": 1000000000
+            }
+          },
+          "required": [
+            "target"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "priority": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
     "progress": {
       "type": "integer",
       "minimum": 0,
       "maximum": 100
+    },
+    "reviewCadence": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "weekly",
+            "monthly",
+            "quarterly"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "status": {
       "type": "string",
@@ -25118,6 +25398,12 @@ Update a goal's title, context, progress, target date, or lifecycle status.
       "type": "string",
       "minLength": 1,
       "maxLength": 240
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "nohmi object identifier"
     }
   },
   "required": [

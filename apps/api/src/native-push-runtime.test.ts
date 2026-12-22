@@ -137,4 +137,33 @@ describe("createNativePushRuntime morning discovery", () => {
     expect(db.transaction).toHaveBeenCalledTimes(1);
     expect(dispatch).not.toHaveBeenCalled();
   });
+
+  it("carries on to finance discovery when closing choices cannot be looked up", async () => {
+    const log = vi.fn();
+    const dispatch = vi.fn(async () => {});
+    let call = 0;
+    const db = {
+      execute: vi.fn(async () => {
+        call += 1;
+        if (call === 2) throw new Error("lookup failed");
+        return { rows: [] };
+      }),
+      transaction: vi.fn(),
+    } as unknown as Database;
+    await createNativePushRuntime({
+      closingChoices: vi.fn(),
+      db,
+      dispatch,
+      enabled: () => true,
+      log,
+      now: () => instant,
+    }).run();
+    expect(log).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        event: "native_push_closing_discovery_failed",
+        path: "/internal/native-push/today-decision/pass",
+      }),
+    );
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  });
 });

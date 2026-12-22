@@ -9,12 +9,78 @@ const targetDate = nullableTargetDate.default(null);
 
 export const goalStatusSchema = z.enum(["active", "paused", "completed"]);
 export type GoalStatus = z.infer<typeof goalStatusSchema>;
+export const goalHorizonSchema = z.enum(["month", "quarter", "year", "longer"]);
+export type GoalHorizon = z.infer<typeof goalHorizonSchema>;
+export const goalPrioritySchema = z.enum(["low", "medium", "high"]);
+export type GoalPriority = z.infer<typeof goalPrioritySchema>;
+export const goalReviewCadenceSchema = z.enum(["weekly", "monthly", "quarterly"]);
+export type GoalReviewCadence = z.infer<typeof goalReviewCadenceSchema>;
+
+const amount = z.number().finite().min(-1_000_000_000).max(1_000_000_000);
+/** How the person would know: from a starting amount to a target one, up or down. */
+export const goalMeasureSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120).nullable().default(null),
+    unit: z.string().trim().min(1).max(40).nullable().default(null),
+    baseline: amount.default(0),
+    current: amount.default(0),
+    target: amount,
+  })
+  .refine((measure) => measure.baseline !== measure.target, {
+    message: "The target must differ from the starting amount.",
+    path: ["target"],
+  });
+export type GoalMeasure = z.infer<typeof goalMeasureSchema>;
+
+/** Whole percent of the way from the starting amount to the target. */
+export function goalMeasureProgress(measure: GoalMeasure): number {
+  const share = (measure.current - measure.baseline) / (measure.target - measure.baseline);
+  const percent = Math.min(100, Math.max(0, share * 100));
+  // Only the target itself reads as done.
+  return percent < 100 ? Math.floor(percent) : 100;
+}
+
+export const goalLinkKindSchema = z.enum([
+  "parent",
+  "project",
+  "task",
+  "habit",
+  "motive",
+  "finance_goal",
+]);
+export type GoalLinkKind = z.infer<typeof goalLinkKindSchema>;
+export const goalLinkInputSchema = z.object({ kind: goalLinkKindSchema, targetId: idSchema });
+export type GoalLinkInput = z.infer<typeof goalLinkInputSchema>;
+
+const linkBase = { targetId: idSchema, title: z.string() };
+/** Names and task counts only. Habit progress and money stay in the records that own them. */
+export const goalLinkSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("parent"), ...linkBase }),
+  z.object({
+    kind: z.literal("project"),
+    ...linkBase,
+    openTasks: z.int().nonnegative(),
+    completedTasks: z.int().nonnegative(),
+  }),
+  z.object({ kind: z.literal("task"), ...linkBase, completed: z.boolean() }),
+  z.object({ kind: z.literal("habit"), ...linkBase }),
+  z.object({ kind: z.literal("motive"), ...linkBase }),
+  z.object({ kind: z.literal("finance_goal"), ...linkBase }),
+]);
+export type GoalLink = z.infer<typeof goalLinkSchema>;
 
 export const goalSchema = z.object({
   createdAt: isoDateTimeSchema,
   description,
+  horizon: goalHorizonSchema.nullable(),
   id: idSchema,
+  links: z.array(goalLinkSchema),
+  /** False when the caller may not read every kind of linked record. */
+  linksComplete: z.boolean(),
+  measure: goalMeasureSchema.nullable(),
+  priority: goalPrioritySchema,
   progress: z.int().min(0).max(100),
+  reviewCadence: goalReviewCadenceSchema.nullable(),
   status: goalStatusSchema,
   targetDate,
   title,
@@ -24,21 +90,33 @@ export type Goal = z.infer<typeof goalSchema>;
 
 export const createGoalInputSchema = z.object({
   description,
+  horizon: goalHorizonSchema.nullable().optional(),
+  /** Chosen by the client, so a retry finds the goal it already created. */
+  id: idSchema.optional(),
+  measure: goalMeasureSchema.nullable().optional(),
+  priority: goalPrioritySchema.optional(),
   progress: z.int().min(0).max(100).default(0),
+  reviewCadence: goalReviewCadenceSchema.nullable().optional(),
   targetDate,
   title,
 });
 export type CreateGoalInput = z.infer<typeof createGoalInputSchema>;
 
-export const updateGoalInputSchema = z
-  .object({
-    description: nullableDescription.optional(),
-    progress: z.int().min(0).max(100).optional(),
-    status: goalStatusSchema.optional(),
-    targetDate: nullableTargetDate.optional(),
-    title: title.optional(),
-  })
-  .refine((value) => Object.keys(value).length > 0, "Provide at least one goal change.");
+export const goalChangesSchema = z.object({
+  description: nullableDescription.optional(),
+  horizon: goalHorizonSchema.nullable().optional(),
+  measure: goalMeasureSchema.nullable().optional(),
+  priority: goalPrioritySchema.optional(),
+  progress: z.int().min(0).max(100).optional(),
+  reviewCadence: goalReviewCadenceSchema.nullable().optional(),
+  status: goalStatusSchema.optional(),
+  targetDate: nullableTargetDate.optional(),
+  title: title.optional(),
+});
+export const updateGoalInputSchema = goalChangesSchema.refine(
+  (value) => Object.keys(value).length > 0,
+  "Provide at least one goal change.",
+);
 export type UpdateGoalInput = z.infer<typeof updateGoalInputSchema>;
 
 export const motiveSchema = z.object({

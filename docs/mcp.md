@@ -76,6 +76,12 @@ no MCP write tools until agent grants exist.
   at the revision the client last saw; a repeat from another device is a no-op. Trashed entries
   leave history and totals, a correction to one stays in Trash, and `view=trash` lists them with a
   `null` total. Undoing a correction re-logs the earlier value with `expectedRevision`.
+- `/v1/tracker-sessions` times a duration tracker in minutes on the server clock: start (with a
+  client-chosen id, so a retried start returns the same session), pause, resume and stop, each at
+  the revision the client saw; repeating a transition that already happened is a no-op and a
+  tracker allows one open session. Stopping never logs. `confirm` writes one observation of the
+  active (or corrected) minutes; each correction uses the next `confirmationRevision` and the
+  observation revision the person saw. `discard` leaves nothing logged. Writes are human-only.
 - `GET /v1/observations/export` returns every readable tracker and unerased entry with its full
   revision history and Trash state. Agent sessions get the same export without sensitive trackers.
 
@@ -95,6 +101,20 @@ its target, logging a day and answering a suggestion need `tracking:write` and a
   only when Calendar coverage is complete and that time is free, and an agent needs
   `calendar:read` to see it. Yes plans one Task and never logs the habit; No is final for the week.
 - Private habits do not exist for agent sessions.
+
+### Goals
+
+`list_goals`, `create_goal`, `update_goal`, `link_goal` and `unlink_goal` (`goals:read`,
+`goals:write`) work on the same goals as the Tasks workspace.
+
+- A goal may have a `measure` (starting amount, current amount, target and unit). Its progress then
+  follows the measure, and sending `progress` is refused. A goal without a measure is complete as is.
+- `link_goal` connects a parent goal, project, task, habit, motive or Finance goal. It needs read
+  access to that record, and repeating it changes nothing. A new parent replaces the old one, and a
+  loop of parents is refused.
+- Links carry names and task counts only. `linksComplete` is `false` when the token cannot read every
+  kind of link. Habit progress comes from `list_habits` and money from `list_finance_goals`.
+- Editing a goal never changes a Finance goal, a budget, a habit or a project.
 
 ## Transports
 

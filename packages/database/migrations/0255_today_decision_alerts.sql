@@ -1,0 +1,1 @@
+ALTER TABLE "today_dashboard_settings" ADD COLUMN "decision_alerts_enabled" boolean DEFAULT false NOT NULL;

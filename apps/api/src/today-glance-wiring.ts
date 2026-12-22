@@ -1,8 +1,4 @@
-import {
-  type Database,
-  todayDashboardDays,
-  workspaceDecisionDeferrals,
-} from "@personal-os/database";
+import { type Database, todayDashboardDays } from "@personal-os/database";
 import { localDateAt, localDateToIso } from "@personal-os/domain";
 import { and, eq } from "drizzle-orm";
 import type { createAgentAccountService } from "./agent-account-service.js";
@@ -14,8 +10,8 @@ import type { createFinancePaydayService } from "./finance/payday-service.js";
 import type { createFinanceService } from "./finance-service.js";
 import type { createMailService } from "./mail-service.js";
 import type { createReminderService } from "./reminder-service.js";
-import { listPendingScheduleProposals } from "./routes/schedule-proposals.js";
 import type { createTaskService } from "./task-service.js";
+import { listTodayChoices } from "./today-choices.js";
 import { collectPages, createTodayGlanceService } from "./today-glance-service.js";
 import { hasCommitmentRecords } from "./today-morning-briefing.js";
 import type { RequestLog } from "./types.js";
@@ -96,30 +92,7 @@ export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependenc
       })),
     listScheduleDecisions:
       dependencies.listScheduleDecisions ??
-      (async (userId, workspace, at, zone) => {
-        const pending = await listPendingScheduleProposals(db, userId, workspace, at);
-        if (!pending.length) return pending;
-        // Show later applies to this planning day and revision only. Undo reopens
-        // the same proposal ID with a new revision.
-        const date = localDateToIso(localDateAt(at, zone));
-        const rows = await db
-          .select({
-            id: workspaceDecisionDeferrals.id,
-            revision: workspaceDecisionDeferrals.revision,
-          })
-          .from(workspaceDecisionDeferrals)
-          .where(
-            and(
-              eq(workspaceDecisionDeferrals.userId, userId),
-              eq(workspaceDecisionDeferrals.workspace, workspace),
-              eq(workspaceDecisionDeferrals.planningDate, date),
-            ),
-          );
-        const deferred = new Map(rows.map((row) => [row.id, row.revision]));
-        return pending.filter(
-          (choice) => deferred.get(choice.id) !== (choice.decisionRevision ?? "1"),
-        );
-      }),
+      ((userId, workspace, at, zone) => listTodayChoices(db, userId, workspace, at, zone)),
     listTasks: async (userId, signal) =>
       (
         await collectPages(

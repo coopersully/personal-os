@@ -1,12 +1,21 @@
 import type { goals, motives } from "@personal-os/database";
-import type { Goal, Motive } from "@personal-os/domain";
+import type { Goal, GoalLink, Motive } from "@personal-os/domain";
 
-export function serializeGoal(row: typeof goals.$inferSelect): Goal {
+export function serializeGoal(
+  row: typeof goals.$inferSelect,
+  links: { items: GoalLink[]; complete: boolean } = { items: [], complete: true },
+): Goal {
   return {
     createdAt: row.createdAt.toISOString(),
     description: row.description,
+    horizon: row.horizon,
     id: row.id,
+    links: links.items,
+    linksComplete: links.complete,
+    measure: row.measure,
+    priority: row.priority,
     progress: row.progress,
+    reviewCadence: row.reviewCadence,
     status: row.status,
     targetDate: row.targetDate,
     title: row.title,

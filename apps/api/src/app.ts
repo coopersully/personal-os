@@ -213,6 +213,7 @@ import {
 } from "./routes/support.js";
 import { registerTaskListRoutes } from "./routes/task-lists.js";
 import { registerTaskProjectRoutes } from "./routes/task-projects.js";
+import { registerTaskTemplateRoutes } from "./routes/task-templates.js";
 import { registerTaskWorkspaceRoutes } from "./routes/task-workspace.js";
 import { registerTaskRoutes } from "./routes/tasks.js";
 import { registerTasksAgentRoutes } from "./routes/tasks-agent.js";
@@ -230,6 +231,7 @@ import { createSharingService } from "./sharing-service.js";
 import { createTaskListService } from "./task-list-service.js";
 import { createTaskProjectService } from "./task-project-service.js";
 import { createTaskService } from "./task-service.js";
+import { createTaskTemplateService } from "./task-template-service.js";
 import { createTaskWorkspaceService } from "./task-workspace-service.js";
 import { createTasksAgentHostService, createTasksAgentService } from "./tasks-agent-service.js";
 import { createTextingAgentDispatcher } from "./texting-agent-dispatcher.js";
@@ -1537,6 +1539,9 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/task-lists", authenticate);
   app.use("/v1/task-projects/*", authenticate);
   app.use("/v1/task-projects", authenticate);
+  app.use("/v1/task-templates/*", authenticate);
+  app.use("/v1/task-templates", authenticate);
+  app.use("/v1/task-template-copies/*", authenticate);
   app.use("/v1/tasks/*", authenticate);
   app.use("/v1/tasks", authenticate);
   app.use("/v1/task-workspace", authenticate);
@@ -2152,6 +2157,11 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   registerTaskListRoutes({ app, mutationContext, taskLists });
 
   registerTaskProjectRoutes({ app, mutationContext, taskProjects });
+  registerTaskTemplateRoutes({
+    app,
+    mutationContext,
+    templates: createTaskTemplateService({ db: dependencies.db, now }),
+  });
 
   registerTaskRoutes({ app, mutationContext, tasks });
   registerSharingRoutes({ app, mutationContext, sharing });

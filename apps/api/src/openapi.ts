@@ -2698,6 +2698,28 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           parameters: [taskIdParameter],
         },
       },
+      "/v1/task-templates": {
+        get: taskRead("Reusable Projects with their tasks in order"),
+        post: taskWrite("Project template saved", undefined, 201),
+      },
+      "/v1/task-templates/{id}": {
+        patch: {
+          ...taskWrite("Project template changed, deleted or brought back; later copies only"),
+          parameters: [taskIdParameter],
+        },
+      },
+      "/v1/task-templates/{id}/copies": {
+        post: {
+          ...taskWrite("New Project and Tasks made from the template", undefined, 201),
+          parameters: [taskIdParameter],
+        },
+      },
+      "/v1/task-template-copies/{id}/undo": {
+        post: {
+          ...taskWrite("Untouched Tasks of the copy trashed; changed ones kept"),
+          parameters: [taskIdParameter],
+        },
+      },
       "/v1/task-workspace": {
         get: {
           security,

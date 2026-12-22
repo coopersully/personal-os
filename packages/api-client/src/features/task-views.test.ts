@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { createGoalsApiClient } from "./goals.js";
 import { createHabitsApiClient } from "./habits.js";
+import { createTaskTemplatesApiClient } from "./task-templates.js";
 
 const id = "11111111-1111-4111-8111-111111111111";
 const target = "22222222-2222-4222-8222-222222222222";
@@ -37,4 +38,31 @@ it("links and unlinks a goal by kind and record", async () => {
   expect(request).toHaveBeenNthCalledWith(2, `/v1/goals/${id}/links/project/${target}`, {
     method: "DELETE",
   });
+});
+
+it("saves, changes, uses and undoes a Project template", async () => {
+  const [template, copy, undo] = [{ id }, { id: target }, { keptTasks: 1 }];
+  const request = vi.fn(async () => ({ template, templates: [template], copy, undo }));
+  const api = createTaskTemplatesApiClient(request as never);
+  await expect(api.listTaskTemplates()).resolves.toEqual([template]);
+  await expect(api.saveTaskTemplate({ id, projectId: target })).resolves.toBe(template);
+  await expect(api.updateTaskTemplate(id, { expectedRevision: 1, name: "Trip" })).resolves.toBe(
+    template,
+  );
+  await expect(
+    api.copyTaskTemplate(id, { id: target, listId: id, name: "Trip", date: null }),
+  ).resolves.toBe(copy);
+  await expect(api.undoTaskTemplateCopy(target)).resolves.toBe(undo);
+  expect(
+    request.mock.calls.map(([path, init]: unknown[]) => [
+      init && (init as RequestInit).method,
+      path,
+    ]),
+  ).toEqual([
+    [undefined, "/v1/task-templates"],
+    ["POST", "/v1/task-templates"],
+    ["PATCH", `/v1/task-templates/${id}`],
+    ["POST", `/v1/task-templates/${id}/copies`],
+    ["POST", `/v1/task-template-copies/${target}/undo`],
+  ]);
 });

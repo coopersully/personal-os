@@ -76,6 +76,7 @@ export * from "./specialist-request.js";
 export * from "./task.js";
 export * from "./task-organization.js";
 export * from "./task-recurrence.js";
+export * from "./task-templates.js";
 export * from "./task-workspace.js";
 export * from "./task-workspace-url.js";
 export * from "./tasks-agent.js";

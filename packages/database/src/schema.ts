@@ -1318,6 +1318,80 @@ export const habits = pgTable(
   ],
 );
 
+type TaskTemplateItemRecord = {
+  title: string;
+  notes: string | null;
+  why: string | null;
+  priority: "low" | "medium" | "high";
+  estimateMinutes: number | null;
+  tags: string[];
+  dueInDays: number | null;
+  dueMinute: number | null;
+};
+
+/** A reusable Project. Its tasks are plain content in order, with no link back to a source. */
+export const taskTemplates = pgTable(
+  "task_templates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    notes: text("notes"),
+    why: text("why"),
+    anchor: text("anchor").$type<"start" | "end">(),
+    tasks: jsonb("tasks").$type<TaskTemplateItemRecord[]>().notNull(),
+    revision: integer("revision").notNull().default(1),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    unique("task_templates_user_id_unique").on(table.userId, table.id),
+    check(
+      "task_templates_anchor_check",
+      sql`${table.anchor} is null or ${table.anchor} in ('start', 'end')`,
+    ),
+    check("task_templates_tasks_check", sql`jsonb_typeof(${table.tasks}) = 'array'`),
+    check("task_templates_revision_check", sql`${table.revision} >= 1`),
+  ],
+);
+
+/** One use of a template. The id is the client's, so a retry finds the Project it made. */
+export const taskTemplateCopies = pgTable(
+  "task_template_copies",
+  {
+    id: uuid("id").notNull(),
+    userId: uuid("user_id").notNull(),
+    templateId: uuid("template_id").notNull(),
+    projectId: uuid("project_id").notNull(),
+    listId: uuid("list_id").notNull(),
+    name: text("name").notNull(),
+    date: date("date"),
+    taskIds: jsonb("task_ids").$type<string[]>().notNull(),
+    /** What Undo took back, kept so a repeated Undo reports the same thing. */
+    undo: jsonb("undo").$type<{
+      removedTasks: number;
+      keptTasks: number;
+      projectRemoved: boolean;
+    }>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.id] }),
+    foreignKey({
+      name: "task_template_copies_template_fk",
+      columns: [table.userId, table.templateId],
+      foreignColumns: [taskTemplates.userId, taskTemplates.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "task_template_copies_project_fk",
+      columns: [table.projectId, table.userId],
+      foreignColumns: [taskProjects.id, taskProjects.userId],
+    }).onDelete("cascade"),
+  ],
+);
+
 /**
  * What a goal is connected to. Each row names exactly one record, by its own typed key, so a
  * link can never cross owners and goes away with the record it names.

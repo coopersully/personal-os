@@ -788,6 +788,11 @@ function mockApi() {
       createdAt: now,
       updatedAt: now,
     })),
+    listTaskTemplates: vi.fn(async () => []),
+    saveTaskTemplate: vi.fn(async () => ({ id })),
+    updateTaskTemplate: vi.fn(async () => ({ id })),
+    copyTaskTemplate: vi.fn(async () => ({ id })),
+    undoTaskTemplateCopy: vi.fn(async () => ({ keptTasks: 0 })),
     linkGoal: vi.fn(async () => ({ id })),
     unlinkGoal: vi.fn(async () => ({ id })),
     listMotives: vi.fn(async () => []),
@@ -1252,8 +1257,25 @@ describe("Personal OS MCP server", () => {
     expect(agentTools.find((tool) => tool.name === "close_out_task")?._meta?.["nohmi/policy"]).toBe(
       "approved_rule",
     );
+    // A template is read, then saved, used and undone under ids that make a retry safe.
+    const templateHints = new Map([
+      ["list_task_templates", { idempotentHint: true, readOnlyHint: true }],
+      ["save_task_template", { idempotentHint: true, readOnlyHint: false }],
+      ["update_task_template", { idempotentHint: false, readOnlyHint: false }],
+      ["use_task_template", { idempotentHint: true, readOnlyHint: false }],
+      ["undo_task_template_copy", { idempotentHint: true, readOnlyHint: false }],
+    ]);
+    for (const [name, hints] of templateHints)
+      expect(tools.find((tool) => tool.name === name)?.annotations, name).toMatchObject({
+        ...hints,
+        destructiveHint: false,
+        openWorldHint: false,
+      });
     const taskTools = tools.filter(
-      (tool) => tool._meta?.["nohmi/domain"] === "tasks" && !agentNames.has(tool.name),
+      (tool) =>
+        tool._meta?.["nohmi/domain"] === "tasks" &&
+        !agentNames.has(tool.name) &&
+        !templateHints.has(tool.name),
     );
     const expectedNames = [
       "get_task_settings",
@@ -1934,6 +1956,21 @@ describe("Personal OS MCP server", () => {
       arguments: { description: null, progress: 0, targetDate: null, title: "Protect focus" },
     });
     await client.callTool({ name: "update_goal", arguments: { id, progress: 10 } });
+    const call = (name: string, args: Record<string, unknown>) =>
+      client.callTool({ name, arguments: args });
+    await call("list_task_templates", {});
+    await call("save_task_template", { id, projectId: id });
+    await call("update_task_template", { id, expectedRevision: 1, deleted: true });
+    expect(api.updateTaskTemplate).toHaveBeenCalledWith(id, { expectedRevision: 1, deleted: true });
+    await call("use_task_template", { templateId: id, id, listId: id, name: "Trip" });
+    expect(api.copyTaskTemplate).toHaveBeenCalledWith(id, {
+      id,
+      listId: id,
+      name: "Trip",
+      date: null,
+    });
+    await call("undo_task_template_copy", { id });
+    expect(api.undoTaskTemplateCopy).toHaveBeenCalledWith(id);
     const goalLink = { kind: "project", targetId: id };
     await client.callTool({ name: "link_goal", arguments: { id, ...goalLink } });
     await client.callTool({ name: "unlink_goal", arguments: { id, ...goalLink } });

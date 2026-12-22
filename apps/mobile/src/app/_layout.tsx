@@ -128,6 +128,10 @@ function AuthenticatedLayout() {
             <Stack.Screen name="task-habit" options={{ title: "habit", presentation: "modal" }} />
             <Stack.Screen name="task-goal" options={{ title: "goal", presentation: "modal" }} />
             <Stack.Screen
+              name="task-templates"
+              options={{ title: "templates", presentation: "modal" }}
+            />
+            <Stack.Screen
               name="project-share"
               options={{ title: "share", presentation: "modal" }}
             />

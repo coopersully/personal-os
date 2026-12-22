@@ -346,6 +346,8 @@ it("runs a timer step on its own clock and can put it off", async () => {
   press(sheet, "Done");
   // The put-off step comes back last, and is the only one left.
   expect(sheet.getByRole("heading", { name: "Stretch" })).toBeVisible();
+  // Start holds the left button, so skipping sits at the top.
+  expect(sheet.getByRole("button", { name: "Skip today" })).toBeVisible();
   press(sheet, "Done");
   expect(await sheet.findByRole("heading", { name: "Morning done" })).toBeVisible();
 });
@@ -373,7 +375,11 @@ it("offers today's open tasks as the one thing, or the person's own words", asyn
   serve(occurrence([pick, checkbox("eat", "Eat")]));
   mount();
   let sheet = await openSheet();
+  // Until Today answers, "None today" would be a guess.
+  expect(sheet.getByText("Checking your tasks…")).toBeVisible();
+  expect(sheet.getByRole("button", { name: "None today" })).toBeDisabled();
   fireEvent.click(await sheet.findByRole("radio", { name: "Sign the lease, Due today" }));
+  expect(sheet.getByRole("button", { name: "Later" })).toBeVisible();
   expect(sheet.getAllByRole("radio")).toHaveLength(2);
   press(sheet, "Choose");
   await waitFor(() =>
@@ -421,6 +427,69 @@ it("shows a longer ritual whole, with every step tappable in any order", async (
   fireEvent.click(sheet.getByRole("checkbox", { name: "Note" }));
   expect(sheet.getByRole("textbox", { name: "Note" })).toBeVisible();
   expect(sheet.queryByRole("checkbox")).toBeNull();
+});
+
+it("brings the last reading back when finishing could not be recorded", async () => {
+  const show: RitualStep = {
+    ...checkbox("look", "Look at today"),
+    type: "show",
+    source: "today.needs_you",
+  };
+  serve(occurrence([show]));
+  h.api.recordRitualAction.mockRejectedValueOnce(new Error("offline"));
+  mount();
+  const sheet = await openSheet();
+  press(sheet, "Next");
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
+  expect(await sheet.findByRole("heading", { name: "Look at today" })).toBeVisible();
+  await waitFor(() => expect(sheet.getByRole("button", { name: "Next" })).toBeEnabled());
+  press(sheet, "Next");
+  expect(await sheet.findByRole("heading", { name: "Morning done" })).toBeVisible();
+  await waitFor(() => expect(h.api.recordRitualAction).toHaveBeenCalledTimes(2));
+});
+
+it("reads the last step while the answer before it is still saving", async () => {
+  const show: RitualStep = {
+    ...checkbox("look", "Look at today"),
+    type: "show",
+    source: "today.needs_you",
+  };
+  const steps = [checkbox("water", "Drink water"), show];
+  serve(occurrence(steps));
+  let release: (() => void) | undefined;
+  h.api.saveRitualResponse.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = () =>
+          resolve(
+            state(occurrence(steps, { status: "completed", responses: [response("water", true)] })),
+          );
+      }),
+  );
+  mount();
+  const sheet = await openSheet();
+  press(sheet, "Done");
+  // That answer settles the ritual, so it cannot be taken back.
+  expect(sheet.queryByRole("button", { name: "Undo" })).toBeNull();
+  press(sheet, "Next");
+  await waitFor(() => expect(release).toBeDefined());
+  await act(async () => release?.());
+  expect(await sheet.findByRole("heading", { name: "Morning done" })).toBeVisible();
+  expect(h.toast.error).not.toHaveBeenCalled();
+  expect(h.api.recordRitualAction).not.toHaveBeenCalled();
+});
+
+it("keeps what was typed when its save fails", async () => {
+  serve(
+    occurrence([{ id: "note", label: "Note", kind: "short_text" }, checkbox("water", "Water")]),
+  );
+  h.api.saveRitualResponse.mockRejectedValueOnce(new Error("offline"));
+  mount();
+  const sheet = await openSheet();
+  fireEvent.change(sheet.getByRole("textbox", { name: "Note" }), { target: { value: "Slept" } });
+  press(sheet, "Next");
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
+  expect(await sheet.findByRole("textbox", { name: "Note" })).toHaveValue("Slept");
 });
 
 it("finishes a ritual whose last step is only read, without a toast", async () => {

@@ -206,13 +206,17 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     }
 
     const skip = <T>(): Promise<SourceRead<T> | null> => Promise.resolve(null);
-    const [tasks, calendar, mail, finances, agent] = await Promise.all([
+    const [tasks, calendar, upcoming, mail, finances, agent] = await Promise.all([
       readable("tasks")
         ? read("tasks", () => readTasks(userId, today.to, signal))
         : skip<TodayGlanceCommitment[]>(),
       readable("calendar")
-        ? read("calendar", () => readCalendar(userId, today, tomorrow))
+        ? read("calendar", () => readCalendar(userId, today))
         : skip<Awaited<ReturnType<typeof readCalendar>>>(),
+      // Read on its own: how tomorrow starts is extra, and must not cost today's event.
+      tomorrow && readable("calendar")
+        ? read("calendar", () => options.listEvents(userId, tomorrow))
+        : skip<Awaited<ReturnType<typeof options.listEvents>>>(),
       readable("mail")
         ? read("mail", () => readMail(userId, signal))
         : skip<Awaited<ReturnType<typeof readMail>>>(),
@@ -246,7 +250,8 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     else {
       sources.push(calendarCoverage(calendar.value.calendars, current, generatedAt));
       nextEvent = nextTimedEvent(calendar.value.events, current, today);
-      if (tomorrow) tomorrowEvent = nextTimedEvent(calendar.value.upcoming, current, tomorrow);
+      if (tomorrow && upcoming?.ok)
+        tomorrowEvent = nextTimedEvent(upcoming.value, current, tomorrow);
     }
 
     if (!mail) sources.push(noAccess("mail"));
@@ -387,17 +392,12 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     return [...tasks, ...reminders];
   }
 
-  async function readCalendar(
-    userId: string,
-    today: TodayGlanceRange,
-    tomorrow: TodayGlanceRange | null,
-  ) {
-    const [calendars, events, upcoming] = await Promise.all([
+  async function readCalendar(userId: string, today: TodayGlanceRange) {
+    const [calendars, events] = await Promise.all([
       options.listCalendars(userId),
       options.listEvents(userId, today),
-      tomorrow ? options.listEvents(userId, tomorrow) : [],
     ]);
-    return { calendars, events, upcoming };
+    return { calendars, events };
   }
 
   async function readMail(userId: string, signal?: AbortSignal) {

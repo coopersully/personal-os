@@ -674,6 +674,37 @@ it("raises one alert at a time for a source that fell behind, and the X puts it 
   // It stays away for this trouble after a revisit. Nothing nags about a workspace not in use.
   mount();
   expect(screen.queryByText(/stopped updating|Couldn’t check|Add Mail/)).toBeNull();
+  // Once the source recovers, its next failure is new trouble.
+  cleanup();
+  h.data = data(
+    glance({ sources: [{ workspace: "finances", coverage: "covered", checkedAt: null }] }),
+  );
+  mount();
+  cleanup();
+  h.data = data(
+    glance({ sources: [{ workspace: "finances", coverage: "failed", checkedAt: null }] }),
+  );
+  mount();
+  expect(screen.getByRole("group", { name: "Couldn’t check Finances" })).toBeVisible();
+});
+
+it("says when what was handled could not be read, and reads it again on request", async () => {
+  h.api.getMailRecap.mockRejectedValueOnce(new Error("offline"));
+  h.data = data(glance({ handledCount: 2 }));
+  mount();
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t check everything that was handled", {
+      id: "today-handled-owner",
+      action: { label: "Retry", onClick: expect.any(Function) },
+    }),
+  );
+  h.api.getMailRecap.mockResolvedValue({ counts: { ...noMail, filed: 2 } });
+  await act(async () => h.toast.error.mock.lastCall?.[1]?.action?.onClick());
+  expect(await screen.findByRole("button", { name: /^2 emails handled, / })).toBeVisible();
+  // Pulling to refresh reads it again too.
+  h.api.getMailRecap.mockResolvedValue({ counts: { ...noMail, filed: 5 } });
+  fireEvent.click(screen.getByText("Pull to refresh"));
+  expect(await screen.findByRole("button", { name: /^5 emails handled, / })).toBeVisible();
 });
 
 it("offers the workspaces to add only while nothing is set up", () => {

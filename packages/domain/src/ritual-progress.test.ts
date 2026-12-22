@@ -50,6 +50,10 @@ describe("ritualProgress", () => {
     expect(ritualProgress(occurrence(steps), { seen: new Set(["look"]) }).current?.id).toBe("a");
     expect(ritualProgress(occurrence(steps, ["a"])).current?.id).toBe("last");
     expect(ritualProgress(occurrence(steps, ["a"], "completed")).current).toBeNull();
+    // Put off, not passed: it still comes back at the end.
+    expect(ids(ritualProgress(occurrence(steps, ["a"]), { later: ["look"] }).upcoming)).toEqual([
+      "look",
+    ]);
   });
 });
 

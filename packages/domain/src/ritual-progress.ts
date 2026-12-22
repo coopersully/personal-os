@@ -23,7 +23,7 @@ export type RitualProgress = {
 
 /**
  * `seen` holds Show steps the person has read: the server treats Show as always answered, so it
- * cannot say. A Show step also counts once a later step has an answer. `later` holds the steps the
+ * cannot say. A Show step also counts once a later step has an answer, unless it was put off. `later` holds the steps the
  * person put off, oldest first; they come after everything else.
  */
 export function ritualProgress(
@@ -40,7 +40,9 @@ export function ritualProgress(
     step,
     done:
       ritualStepType(step) === "show"
-        ? occurrence.status === "completed" || !!seen?.has(step.id) || index < lastAnswered
+        ? occurrence.status === "completed" ||
+          !!seen?.has(step.id) ||
+          (index < lastAnswered && !later.includes(step.id))
         : answered[index] === true,
   }));
   const open = rows.filter((row) => !row.done).map((row) => row.step);

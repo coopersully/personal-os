@@ -7,8 +7,8 @@ import {
   type TodayGlance,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
-import { actionToast } from "../../components/action-toast";
+import { useEffect, useRef, useState } from "react";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { RecapSheet } from "../mail/recap-sheet";
@@ -38,6 +38,13 @@ export function handledRows(
     added: newest(events.filter((event) => event.status === "added")),
   };
 }
+
+/** The reads behind Handled for you, for the page's own refresh. */
+export const handledKeys = (owner: string | undefined) => [
+  ["mail", owner, "recap"],
+  ["calendar", owner, "agent-events"],
+  ["tasks-agent", owner, "items"],
+];
 
 /**
  * What was handled today, as real rows: Mail's work opens its recap, and each task an agent closed
@@ -69,6 +76,23 @@ export function HandledForYou({ glance }: { glance: TodayGlance }) {
     queryFn: () => api.listTasksAgentItems(),
     enabled: !!owner && glance.agentConnected,
   });
+  // A failed read is not an empty day: one deduplicated, retryable error says so.
+  const failed = [recap, events, items].filter((query) => query.isError);
+  const retry = useRef(() => {});
+  retry.current = () => {
+    for (const query of failed) void query.refetch();
+  };
+  const trouble = failed.length > 0;
+  const feedbackId = `today-handled-${owner}`;
+  useEffect(() => {
+    if (trouble)
+      actionToast("Couldn’t check everything that was handled").error({
+        id: feedbackId,
+        action: { label: "Retry", onClick: () => retry.current() },
+      });
+    else dismissToast(feedbackId);
+  }, [trouble, feedbackId]);
+  useEffect(() => () => void dismissToast(feedbackId), [feedbackId]);
   // One Undo per row at a time.
   const undoing = useRef(new Set<string>());
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());

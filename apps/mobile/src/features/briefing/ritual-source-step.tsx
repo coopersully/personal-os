@@ -59,8 +59,8 @@ export function taskPicks(glance: Pick<TodayGlance, "needsYou" | "checklist">) {
 }
 
 /** Undefined until Today has answered; empty when there is nothing to pick or it could not be read. */
-export function useTaskPicks(): RitualAnswerOption[] | undefined {
-  const glance = useGlance(true);
+export function useTaskPicks(wanted: boolean): RitualAnswerOption[] | undefined {
+  const glance = useGlance(wanted);
   if (glance.isError && !glance.data) return [];
   return glance.data && taskPicks(glance.data);
 }

@@ -380,6 +380,23 @@ describe("createTodayGlanceService", () => {
     expect(free).not.toHaveProperty("tomorrowEvent");
   });
 
+  it("keeps today's event when tomorrow cannot be read", async () => {
+    const observeSourceFailure = vi.fn();
+    const result = await glance({
+      now: () => new Date("2026-12-07T23:30:00.000Z"),
+      observeSourceFailure,
+      listEvents: async (_user: string, range: { from: string }) => {
+        if (range.from !== today.from) throw new Error("tomorrow failed");
+        return [event(40, "2026-12-08T01:00:00.000Z")];
+      },
+    });
+    expect(result.nextEvent?.recordId).toBe(uuid(40));
+    expect(result).not.toHaveProperty("tomorrowEvent");
+    expect(observeSourceFailure).toHaveBeenCalledWith(
+      expect.objectContaining({ source: "calendar" }),
+    );
+  });
+
   it("calls stale provider data stale, failed connectors failed, and never clear", async () => {
     const old = new Date(current.getTime() - TODAY_GLANCE_STALE_AFTER_MS.mail - 1).toISOString();
     const result = await glance({

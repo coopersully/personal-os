@@ -73,6 +73,11 @@ export function RitualScreen(props: RitualScreenProps) {
   const { name, progress, current, palette, onUndo, onClose, onSkip } = props;
   const insets = useSafeAreaInsets();
   const total = progress.steps.length;
+  // A timer's Start and a task pick's "None today" take the left button, so leaving sits up here.
+  const picking = !!current && ritualStepPicksTask(current);
+  const picks = useTaskPicks(picking);
+  const leaveOnTop = !!current && (ritualStepTimer(current) !== null || (picking && !typed(picks)));
+  const top = current && leaveOnTop ? leave(props, current) : null;
   const path = total >= RITUAL_PATH_STEPS && !!current && isPlain(current);
   return (
     <View style={{ flex: 1, backgroundColor: palette.top }}>
@@ -96,8 +101,13 @@ export function RitualScreen(props: RitualScreenProps) {
           {/* The bottom bar holds the two likeliest answers; the third way out sits up here. */}
           {!current ? null : path ? (
             <GlassButton label="Skip today" on={palette} onPress={onSkip} disabled={props.busy} />
-          ) : ritualStepTimer(current) !== null && progress.upcoming.length ? (
-            <GlassButton label="Later" on={palette} onPress={() => props.onLater(current)} />
+          ) : top ? (
+            <GlassButton
+              label={top.label}
+              on={palette}
+              onPress={top.onPress}
+              disabled={!!top.disabled}
+            />
           ) : (
             onUndo && <GlassButton label="Undo" on={palette} onPress={onUndo} />
           )}
@@ -125,7 +135,7 @@ export function RitualScreen(props: RitualScreenProps) {
           </>
         ) : (
           // Each step starts with its own draft, timer and choice.
-          <Step key={current.id} {...props} step={current} />
+          <Step key={current.id} {...props} step={current} picks={picks} />
         )}
       </KeyboardAvoidingPage>
     </View>
@@ -223,7 +233,11 @@ function Finished({ name, progress, palette, after, choices, onClose }: RitualSc
   );
 }
 
-function Step(props: RitualScreenProps & { step: RitualStep }) {
+type Picks = RitualAnswerOption[] | undefined;
+/** Nothing to pick from: the step still takes the person's own words. */
+const typed = (picks: Picks) => picks?.length === 0;
+
+function Step(props: RitualScreenProps & { step: RitualStep; picks: Picks }) {
   const { step } = props;
   const type = ritualStepType(step);
   const minutes = ritualStepTimer(step);
@@ -354,28 +368,30 @@ function ChoiceStep(props: RitualScreenProps & { step: RitualStep }) {
 }
 
 /** "Pick the one thing": today's open tasks as answers, with their own names as the saved answer. */
-function PickStep(props: RitualScreenProps & { step: RitualStep }) {
-  const { step, palette, value } = props;
-  const picks = useTaskPicks();
+function PickStep(props: RitualScreenProps & { step: RitualStep; picks: Picks }) {
+  const { step, palette, value, picks } = props;
   const [chosen, setChosen] = useState(typeof value === "string" ? value : null);
-  // Nothing to pick from: the step still takes the person's own words.
-  if (picks && !picks.length) return <WriteStep {...props} />;
-  const options: RitualAnswerOption[] = picks ?? [];
+  if (typed(picks)) return <WriteStep {...props} />;
   return (
     <Frame
       {...props}
-      secondary={
-        props.onFinish
-          ? leave(props, step)
-          : { label: "None today", onPress: () => props.onAnswer(step, "None today") }
-      }
+      secondary={{
+        label: "None today",
+        // Until Today answers, nobody can say there is nothing.
+        disabled: !picks,
+        onPress: () => props.onAnswer(step, "None today"),
+      }}
       primary={{
         label: "Choose",
         disabled: chosen === null,
         onPress: () => chosen !== null && props.onAnswer(step, chosen),
       }}
     >
-      <RitualAnswerList palette={palette} options={options} chosen={chosen} onChoose={setChosen} />
+      {picks ? (
+        <RitualAnswerList palette={palette} options={picks} chosen={chosen} onChoose={setChosen} />
+      ) : (
+        <Text style={{ color: palette.secondary, fontSize: 18 }}>Checking your tasks…</Text>
+      )}
     </Frame>
   );
 }

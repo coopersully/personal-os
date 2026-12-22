@@ -9,6 +9,7 @@ import {
   todayHeadline,
   todaySourceAlerts,
 } from "@personal-os/domain";
+import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
@@ -23,7 +24,7 @@ import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { DecisionStack } from "../decisions/decision-stack";
 import { BriefingBoard } from "./board";
-import { HandledForYou } from "./handled";
+import { HandledForYou, handledKeys } from "./handled";
 import {
   distinctChecklist,
   openGlancePath,
@@ -274,6 +275,13 @@ const dismissedAlerts = new Set<string>();
 /** One source that fell behind at a time, as an alert with its own repair. */
 function SourceAlert({ glance, data }: { glance: TodayGlance; data: Data }) {
   const [, redraw] = useState(0);
+  // Once a source recovers, its next failure is new trouble even if it was never checked before.
+  useEffect(() => {
+    for (const { workspace, coverage } of glance.sources)
+      if (coverage === "covered")
+        for (const key of dismissedAlerts)
+          if (key.startsWith(`${data.owner}:${workspace}:`)) dismissedAlerts.delete(key);
+  }, [glance.sources, data.owner]);
   const alert = todaySourceAlerts(glance.sources, glance.timeZone, new Date()).find(
     ({ key }) => !dismissedAlerts.has(`${data.owner}:${key}`),
   );
@@ -334,6 +342,7 @@ export default function TodayHome() {
     return () => reportHero.current(true);
   }, [reportHero]);
   const [heroVisible, setLocalHeroVisible] = useState(true);
+  const client = useQueryClient();
   const data = useTodayData();
   const glance = data.glance;
   const setupFlow = useTodaySetupFlow(glance ?? null);
@@ -341,6 +350,7 @@ export default function TodayHome() {
   // Refreshing the page also rereads setup, so a workspace signal that was unknown can recover.
   const refresh = async () => {
     void setupRead.refetch();
+    for (const queryKey of handledKeys(data.owner)) void client.invalidateQueries({ queryKey });
     await data.pull();
   };
   if (!timezone)

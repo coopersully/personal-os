@@ -1,5 +1,6 @@
 import { ApiClientError } from "@personal-os/api-client";
 import {
+  latestRitualResponses,
   type RitualActionInput,
   type RitualOccurrence,
   type RitualState,
@@ -11,6 +12,7 @@ import {
   ritualProgress,
   ritualShouldPresent,
   ritualSkipUndoMs,
+  ritualStepAnswered,
   ritualStepType,
   ritualThenLine,
   type TodayGlance,
@@ -63,6 +65,8 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
   const [busy, setBusy] = useState(false);
   // Answers show at once and settle in order behind the screen; each is dropped when its save ends.
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  // Answers whose save failed: their step comes back with them still in place.
+  const [unsaved, setUnsaved] = useState<Record<string, string | boolean>>({});
   const token = useRef(0);
   // This visit's own bookkeeping: Show steps read, records opened, steps put off or reopened, and
   // the order of the answers for Undo. None of it needs to outlive the ritual.
@@ -114,6 +118,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
     if (visit.current) setOpen(false);
     visit.current = occurrenceId;
     setDrafts({});
+    setUnsaved({});
     setSeen(nothing);
     setVisited(nothing);
     setLater([]);
@@ -170,12 +175,13 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
   /**
    * Records Done or Skip at the latest revision; one revision conflict rereads and reapplies.
    * Reading the last step finishes quietly, like the last answer: the screen already says so.
+   * Resolves to whether it was recorded.
    */
   async function act(
     kind: Extract<RitualActionInput["kind"], "skip" | "complete">,
     { quiet = false } = {},
-  ) {
-    if (busy) return;
+  ): Promise<boolean> {
+    if (busy) return false;
     setBusy(true);
     const id = quiet
       ? feedbackId
@@ -184,7 +190,15 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
       const outcome = await enqueue(async () => {
         for (let attempt = 0; attempt < 2; attempt++) {
           const target = latest();
-          if (!target) return "changed";
+          if (!target) {
+            // The answer saved just before this one can finish the ritual on its own.
+            const settled = client.getQueryData<Snapshot>(ritualKey(owner))?.state.current;
+            return kind === "complete" &&
+              settled?.id === current.id &&
+              settled.status === "completed"
+              ? "applied"
+              : "changed";
+          }
           const result = await api.recordRitualAction(target.id, {
             ...(await mutation(target.revision)),
             kind,
@@ -209,10 +223,12 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
           id,
           description: "Open it again to continue.",
         });
+      return outcome === "applied";
     } catch (error) {
       actionToast(
         kind === "skip" ? "Couldn’t skip this check-in" : "Couldn’t finish this check-in",
       ).error({ id, description: errorMessage(error) });
+      return false;
     } finally {
       setBusy(false);
     }
@@ -247,6 +263,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
     const mine = ++token.current;
     setDrafts((all) => ({ ...all, [step.id]: { value, token: mine } }));
     setFocus(null);
+    setUnsaved(({ [step.id]: _retried, ...rest }) => rest);
     const save = async () => {
       const target = latest();
       if (!target) return;
@@ -268,6 +285,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
           await save();
         }
       } catch (error) {
+        setUnsaved((all) => ({ ...all, [step.id]: value }));
         actionToast("Couldn’t save this answer").error({ description: errorMessage(error) });
       } finally {
         forget(step.id, mine);
@@ -336,6 +354,11 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
     setFocus(target.id);
   }
   const last = progress.steps.find((row) => row.step.id === trail.at(-1))?.step;
+  // The answer that settles the ritual cannot be taken back, even while something is left to read.
+  const values = latestRitualResponses(shown);
+  const settling =
+    current.status !== "pending" || defined.every((row) => ritualStepAnswered(row, values[row.id]));
+  const undoable = last && (ritualStepType(last) === "show" || !settling);
 
   const palette = cardPalette(phase, { ...sky, dark: sky.inkOnDark });
   const then = progress.current ? ritualThenLine(progress.upcoming) : "";
@@ -403,12 +426,15 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
           template={template}
           progress={progress}
           current={step}
-          value={shown.responses.find((response) => response.stepId === step?.id)?.value}
+          value={
+            (step && unsaved[step.id]) ??
+            shown.responses.find((response) => response.stepId === step?.id)?.value
+          }
           palette={ritualPalette(phase)}
           after={afterRitual(client.getQueryData<TodayGlance>(glanceKey(owner)), now)}
           choices={choices ? <InboxStack workspaces={chartWorkspaces(template)} /> : null}
           busy={busy}
-          onUndo={last && (() => reopen(last))}
+          onUndo={undoable ? () => reopen(last) : undefined}
           onAnswer={(done, value) => finish(done, () => answer(done, value))}
           visited={!!step && visited.has(step.id)}
           onVisit={(target) => setVisited((all) => new Set([...all, target.id]))}
@@ -416,7 +442,11 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
             finish(done, () => {
               setSeen((all) => new Set([...all, done.id]));
               setFocus(null);
-              if (waiting && !progress.upcoming.length) void act("complete", { quiet: true });
+              if (waiting && !progress.upcoming.length)
+                void act("complete", { quiet: true }).then((recorded) => {
+                  // Not recorded: the reading comes back, so it can be finished again.
+                  if (!recorded) setSeen((all) => new Set([...all].filter((id) => id !== done.id)));
+                });
             })
           }
           onReopen={reopen}
@@ -429,7 +459,9 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
             waiting && defined.some((row) => row.optional)
               ? () => {
                   setSeen(new Set(defined.map((row) => row.id)));
-                  void act("complete");
+                  void act("complete").then((recorded) => {
+                    if (!recorded) setSeen(seen);
+                  });
                 }
               : undefined
           }

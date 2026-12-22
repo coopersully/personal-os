@@ -1,10 +1,13 @@
 import { resolve } from "node:path";
 import {
   accessTokens,
+  auditEvents,
   createDatabaseClient,
   executionPolicySettings,
   financeAccounts,
+  financeBalanceSnapshots,
   financeBudgetAllocations,
+  financeBudgetCloseRevisions,
   financeBudgetPlans,
   financeBudgetStartPolicies,
   financeBudgetVersions,
@@ -12,6 +15,7 @@ import {
   financeEconomicEvents,
   financeGoals,
   financeMutationRecords,
+  financeProviderItems,
   financeRecurringObligations,
   financesWorkspaceSettings,
   financeTransactionCoverage,
@@ -21,9 +25,10 @@ import {
   users,
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { createFinanceBudgetBaselineQualificationService } from "./baseline-qualification-service.js";
-import { type BudgetCloseAccess, createFinanceBudgetCloseService } from "./budget-close-service.js";
+import { createFinanceBudgetCloseService } from "./budget-close-service.js";
+import { closeSnapshotSchema } from "./budget-close-snapshot.js";
 import {
   carriedInByCategory,
   readFinanceBudgetRollover,
@@ -345,17 +350,36 @@ describe.sequential("budget rollover and monthly work reads", () => {
       },
       requestId: "close",
     });
-    const input = { accountIds: [f.account.id], entitlementRevision: 3 };
-    const grant: Awaited<ReturnType<BudgetCloseAccess>> = {
-      allowed: true,
-      allowedAccountIds: input.accountIds,
-      entitlements: { userId: f.user.id, revision: 3, workspaces: ["finances"] },
+    const input: { accountIds: [string, ...string[]]; entitlementRevision: number } = {
+      accountIds: [f.account.id],
+      entitlementRevision: f.user.entitlementRevision,
     };
-    const service = createFinanceBudgetCloseService({
-      db: database.db,
-      now: () => new Date("2027-02-02T16:00:00Z"),
-      access: async () => grant,
-    });
+    const at = new Date("2027-02-02T16:00:00Z");
+    const service = createFinanceBudgetCloseService({ db: database.db, now: () => at });
+    const rollover = () =>
+      database.db.transaction((tx) =>
+        readFinanceBudgetRollover({
+          db: database.db,
+          tx,
+          userId: f.user.id,
+          asOf: at,
+          accountIds: null,
+        }),
+      );
+    const history = async (month: string) => (await service.status(f.user.id, month)).revisions;
+    const snapshots = async (month: string) =>
+      (
+        await database.db
+          .select({ snapshot: financeBudgetCloseRevisions.snapshot })
+          .from(financeBudgetCloseRevisions)
+          .where(
+            and(
+              eq(financeBudgetCloseRevisions.userId, f.user.id),
+              eq(financeBudgetCloseRevisions.periodMonth, month),
+            ),
+          )
+          .orderBy(desc(financeBudgetCloseRevisions.revision))
+      ).map((row) => closeSnapshotSchema.parse(row.snapshot));
     const certify = (accountId = f.account.id) =>
       database.db.insert(financeTransactionCoverage).values({
         userId: f.user.id,
@@ -374,13 +398,13 @@ describe.sequential("budget rollover and monthly work reads", () => {
       expectedRevision: 0,
       idempotencyKey: crypto.randomUUID(),
     });
-    return { service, context, grant, input, certify, close };
+    return { service, context, input, certify, close, rollover, history, snapshots };
   }
 
   it("rejects a partial close without a receipt and includes all planning accounts on retry", async () => {
     const f = await owner();
     const wallet = await secondWallet(f.user.id);
-    const { service, context, grant, close, certify } = await closeFixture(f);
+    const { service, context, close, certify, history } = await closeFixture(f);
     await f.budget("2027-01", "retired", "2027-01-01T12:00:00Z", [
       { allocationKey: "food", categoryId: f.category.id, amount: 10000 },
     ]);
@@ -393,9 +417,10 @@ describe.sequential("budget rollover and monthly work reads", () => {
     await certify();
     await certify(wallet.id);
     const partial = close("2027-01");
-    const full = { ...partial, accountIds: [wallet.id, f.account.id] };
-    await expect(service.record(full, context)).rejects.toMatchObject({ code: "forbidden" });
-    grant.allowedAccountIds = full.accountIds;
+    const full = {
+      ...partial,
+      accountIds: [wallet.id, f.account.id] as [string, ...string[]],
+    };
     await expect(service.record(partial, context)).rejects.toMatchObject({ code: "conflict" });
     expect(
       await database.db
@@ -403,45 +428,47 @@ describe.sequential("budget rollover and monthly work reads", () => {
         .from(financeMutationRecords)
         .where(eq(financeMutationRecords.userId, f.user.id)),
     ).toEqual([]);
-    expect(await service.history(full, context)).toEqual([]);
+    expect(await history(full.month)).toEqual([]);
     const result = await service.record(full, context);
-    expect(result.affected[0]?.close.lines[0]?.spentCents).toBe(6500);
-    await expect(service.history(partial, context)).rejects.toMatchObject({ code: "conflict" });
+    expect(result.affected[0]?.close?.lines[0]?.spentCents).toBe(6500);
   }, 30_000);
 
-  it("recovers a lost receipt after adding a planning account only while the original source remains authorized", async () => {
+  it("recovers a lost receipt after adding a planning account only while Finances stays granted", async () => {
     const f = await owner();
-    const { service, context, grant, close, certify } = await closeFixture(f);
+    const { service, context, close, certify, history } = await closeFixture(f);
     await f.budget("2027-01", "retired", "2027-01-01T12:00:00Z", [
       { allocationKey: "food", categoryId: f.category.id, amount: 10000 },
     ]);
     await certify();
     const request = close("2027-01");
     const original = await service.record(request, context);
-    const wallet = await secondWallet(f.user.id);
+    await secondWallet(f.user.id);
     expect(await service.record(request, context)).toEqual(original);
     await expect(service.record(close(request.month), context)).rejects.toMatchObject({
       code: "conflict",
     });
-    expect((await service.history(request, context)).map((row) => row.result)).toEqual(
-      original.affected,
+    expect((await history(request.month)).map((row) => row.close)).toEqual(
+      original.affected.map((row) => row.close),
     );
     const receipts = await database.db
       .select({ key: financeMutationRecords.idempotencyKey })
       .from(financeMutationRecords)
       .where(eq(financeMutationRecords.userId, f.user.id));
     expect(receipts).toEqual([{ key: request.idempotencyKey }]);
-    grant.allowedAccountIds = [wallet.id];
+    await database.db
+      .update(users)
+      .set({ workspaceGrants: ["tasks"] })
+      .where(eq(users.id, f.user.id));
     await expect(service.record(request, context)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(history(request.month)).rejects.toMatchObject({ code: "forbidden" });
   }, 30_000);
 
   it("uses the approved month's exact account qualification even when other wallets are in planning", async () => {
     const f = await qualified();
     const wallet = await secondWallet(f.user.id);
-    const { service, context, grant, close } = await closeFixture(f);
+    const { service, context, close, snapshots } = await closeFixture(f);
     const november = close("2026-11");
-    const accountIds = [wallet.id, f.account.id];
-    grant.allowedAccountIds = accountIds;
+    const accountIds: [string, ...string[]] = [wallet.id, f.account.id];
     await database.db.insert(financeTransactionCoverage).values({
       userId: f.user.id,
       accountId: f.account.id,
@@ -457,44 +484,51 @@ describe.sequential("budget rollover and monthly work reads", () => {
     });
     const result = await service.record(november, context);
     expect(result.affected[0]?.month).toBe("2026-11");
-    expect((await service.history(november, context))[0]?.basis.accountIds).toEqual([f.account.id]);
+    expect((await snapshots("2026-11"))[0]?.basis.accountIds).toEqual([f.account.id]);
   }, 30_000);
 
-  it("keeps history readable after timezone and planning changes but blocks incompatible carry", async () => {
+  it("keeps a recorded close and its carry after the timezone or planning accounts change", async () => {
     const f = await owner();
-    const { service, context, grant, input, close, certify } = await closeFixture(f);
-    await f.budget("2027-01", "retired", "2027-01-01T12:00:00Z", [
-      { allocationKey: "food", categoryId: f.category.id, amount: 10000 },
-    ]);
+    const { service, context, close, certify, rollover, snapshots } = await closeFixture(f);
+    await f.settings({ financeRolloverFlexible: "carry_over" });
+    const lines = [
+      {
+        allocationKey: "food",
+        lineGroup: "flexible" as const,
+        categoryId: f.category.id,
+        amount: 10000,
+      },
+    ];
+    await f.budget("2027-01", "retired", "2027-01-01T12:00:00Z", lines);
+    await f.budget("2027-02", "active", "2027-02-01T12:00:00Z", lines);
     await certify();
-    const january = close("2027-01");
-    await service.record(january, context);
-    const history = () => service.history(january, context);
-    const saved = await history();
+    await service.record(close("2027-01"), context);
+    const saved = await snapshots("2027-01");
     expect(saved[0]?.basis.timezone).toBe("America/New_York");
     await database.db
       .update(users)
       .set({ planningTimezone: "America/Chicago" })
       .where(eq(users.id, f.user.id));
-    expect(await history()).toEqual(saved);
-    await expect(service.rollover(input, context)).rejects.toMatchObject({ code: "conflict" });
-    await database.db
-      .update(users)
-      .set({ planningTimezone: "America/New_York" })
-      .where(eq(users.id, f.user.id));
+    await secondWallet(f.user.id);
     await database.db
       .update(financeAccounts)
       .set({ includeInPlanning: false })
       .where(eq(financeAccounts.id, f.account.id));
-    expect(await history()).toEqual(saved);
-    await expect(service.rollover(input, context)).rejects.toMatchObject({ code: "conflict" });
-    grant.allowedAccountIds = [];
-    await expect(history()).rejects.toMatchObject({ code: "forbidden" });
+    expect(await snapshots("2027-01")).toEqual(saved);
+    const carried = await rollover();
+    expect(carried.provisionalCarry).toBeUndefined();
+    expect(carried.carriedIntoCurrent.lines.map((line) => line.cents)).toEqual([10000]);
+    // The records behind the close can no longer be verified, which isn't the same as a change.
+    expect(await service.status(f.user.id, "2027-01")).toMatchObject({
+      state: "closed",
+      changedSinceClose: null,
+      blockers: [],
+    });
   }, 30_000);
 
   it("withholds current set-aside carry when its bill is cancelled after the only close", async () => {
     const f = await owner();
-    const { service, context, input, close, certify } = await closeFixture(f);
+    const { service, context, close, certify, rollover, snapshots } = await closeFixture(f);
     const insurance = await insuranceBill(f);
     const lines = [
       {
@@ -510,23 +544,23 @@ describe.sequential("budget rollover and monthly work reads", () => {
     await certify();
     const january = close("2027-01");
     await service.record(january, context);
-    const saved = await service.history(january, context);
-    const before = await service.rollover(input, context);
+    const saved = await snapshots("2027-01");
+    const before = await rollover();
     expect(before.carriedIntoCurrent.lines[0]?.cents).toBe(3000);
     await database.db
       .update(financeRecurringObligations)
       .set({ status: "cancelled" })
       .where(eq(financeRecurringObligations.id, insurance.id));
-    const after = await service.rollover(input, context);
+    const after = await rollover();
     expect(after.carriedIntoCurrent.lines).toEqual([]);
     expect(after.provisionalCarry).toEqual(before.carriedIntoCurrent);
     expect(after.evidence.provisionalMonths).toEqual(["2027-02"]);
-    expect(await service.history(january, context)).toEqual(saved);
+    expect(await snapshots("2027-01")).toEqual(saved);
   }, 30_000);
 
   it("freezes goal priority and rebases January from its own approved inputs only on explicit reopen", async () => {
     const f = await owner();
-    const { service, context, grant, input, certify, close } = await closeFixture(f);
+    const { service, context, certify, close, rollover, snapshots } = await closeFixture(f);
     const goals = await database.db
       .insert(financeGoals)
       .values([
@@ -549,11 +583,11 @@ describe.sequential("budget rollover and monthly work reads", () => {
     await expect(service.record(december, context)).rejects.toMatchObject({ code: "conflict" });
     await certify();
     const first = await service.record(december, context);
-    expect(first.affected[0]?.close.coverage[0]).toMatchObject({ key: "Travel", cents: 1500 });
+    expect(first.affected[0]?.close?.coverage[0]).toMatchObject({ key: "Travel", cents: 1500 });
     expect(await service.record(december, context)).toEqual(first);
     const january = close("2027-01");
     await service.record(january, context);
-    const history = () => service.history({ ...input, month: december.month }, context);
+    const history = () => snapshots(december.month);
     const [snapshot] = await history();
     expect(snapshot).toMatchObject({
       actor: { type: "user", id: f.user.id },
@@ -576,9 +610,7 @@ describe.sequential("budget rollover and monthly work reads", () => {
       lines.map((item) => ({ ...item, amount: 3000 })),
     );
     const carry = async () =>
-      (await service.rollover(input, context)).carriedIntoCurrent.lines.find(
-        (row) => row.key === "Travel",
-      )?.cents;
+      (await rollover()).carriedIntoCurrent.lines.find((row) => row.key === "Travel")?.cents;
     expect(await carry()).toBe(2500);
     expect(await history()).toEqual([snapshot]);
     const reopen = () =>
@@ -596,53 +628,32 @@ describe.sequential("budget rollover and monthly work reads", () => {
     expect(revisions[1]).toEqual(snapshot);
     expect(revisions[0]?.result.close.coverage[0]).toMatchObject({ key: "Home", cents: 1500 });
     expect(await carry()).toBe(4000);
-    const [revisedJan, firstJan] = await service.history(
-      { ...input, month: january.month },
-      context,
-    );
+    const [revisedJan, firstJan] = await snapshots(january.month);
     expect(revisedJan?.basis).toEqual(firstJan?.basis);
     expect(revisedJan).toMatchObject({
       operation: "rebase",
       priorMonthRevision: 2,
       result: { revision: 2 },
     });
+    expect(await service.status(f.user.id, december.month)).toMatchObject({
+      state: "closed",
+      changedSinceClose: false,
+      revisions: [
+        { revision: 2, operation: "reopen", closedBy: "user" },
+        { revision: 1, operation: "close", closedBy: "user" },
+      ],
+      selection: { expectedRevision: 2 },
+    });
     await expect(
-      service.history({ ...input, month: december.month, entitlementRevision: 2 }, context),
+      service.record({ ...close(december.month), entitlementRevision: 2 }, context),
     ).rejects.toMatchObject({ code: "forbidden" });
-    const alternate = await secondWallet(f.user.id);
-    grant.allowedAccountIds = [alternate.id];
-    await expect(
-      service.rollover({ ...input, accountIds: [alternate.id] }, context),
-    ).rejects.toMatchObject({ code: "conflict" });
-    await expect(
-      service.history({ ...input, accountIds: [alternate.id], month: december.month }, context),
-    ).rejects.toMatchObject({ code: "conflict" });
-    await database.db
-      .update(financeAccounts)
-      .set({ currencyCode: "EUR" })
-      .where(eq(financeAccounts.id, alternate.id));
-    await expect(
-      service.rollover({ ...input, accountIds: [alternate.id] }, context),
-    ).rejects.toMatchObject({ code: "conflict" });
     const other = await owner();
-    grant.allowedAccountIds = [other.account.id];
-    await expect(
-      service.history({ ...input, accountIds: [other.account.id], month: december.month }, context),
-    ).rejects.toMatchObject({ code: "conflict" });
-    grant.allowedAccountIds = [];
-    await expect(history()).rejects.toMatchObject({ code: "forbidden" });
-    grant.allowedAccountIds = input.accountIds;
-    grant.entitlements = { userId: other.user.id, revision: 3, workspaces: ["finances"] };
-    await expect(history()).rejects.toMatchObject({ code: "forbidden" });
-    grant.entitlements = { userId: f.user.id, revision: 3, workspaces: ["tasks"] };
-    await expect(history()).rejects.toMatchObject({ code: "forbidden" });
-    grant.entitlements = null;
-    await expect(service.record(december, context)).rejects.toMatchObject({ code: "forbidden" });
+    expect((await service.status(other.user.id, december.month)).revisions).toEqual([]);
   }, 30_000);
 
   it("checks current execution authority even for a lost-response replay", async () => {
     const f = await owner();
-    const { service, certify, close, input, context } = await closeFixture(f);
+    const { service, certify, close, snapshots } = await closeFixture(f);
     await f.budget("2026-12", "retired", "2026-12-01T12:00:00Z", [
       { allocationKey: "food", categoryId: f.category.id, amount: 10000 },
     ]);
@@ -676,7 +687,7 @@ describe.sequential("budget rollover and monthly work reads", () => {
     const result = await service.record(cmd, agent);
     expect(await service.record(cmd, agent)).toEqual(result);
     expect(agent.requiresApprovalBypass).toBeUndefined();
-    const history = () => service.history({ ...input, month: cmd.month }, context);
+    const history = () => snapshots(cmd.month);
     expect((await history())[0]?.actor).toEqual({ type: "agent", id: token.id });
     await database.db
       .update(executionPolicySettings)
@@ -720,7 +731,7 @@ describe.sequential("budget rollover and monthly work reads", () => {
     expect(projectFinanceSpending(live, scope).contributions.map((row) => row.netCents)).toEqual([
       6000,
     ]);
-    const rollover = await database.db.transaction((tx) =>
+    const projected = await database.db.transaction((tx) =>
       readFinanceBudgetRollover({
         db: database.db,
         tx,
@@ -729,11 +740,11 @@ describe.sequential("budget rollover and monthly work reads", () => {
         accountIds: [f.account.id],
       }),
     );
-    expect(rollover.months[0]?.close?.lines[0]?.spentCents).toBe(0);
-    const { service, context, certify, close, input } = await closeFixture(f);
+    expect(projected.months[0]?.close?.lines[0]?.spentCents).toBe(0);
+    const { service, context, certify, close, rollover, snapshots } = await closeFixture(f);
     await certify();
     const december = await service.record(close("2026-12"), context);
-    expect(december.affected[0]?.close.lines[0]?.spentCents).toBe(0);
+    expect(december.affected[0]?.close?.lines[0]?.spentCents).toBe(0);
 
     await f.budget("2027-01", "retired", "2027-01-01T12:00:00Z", [
       { allocationKey: "food", categoryId: f.category.id, amount: 10000 },
@@ -807,16 +818,256 @@ describe.sequential("budget rollover and monthly work reads", () => {
     await expect(service.record(close("2027-01"), context)).rejects.toMatchObject({
       code: "conflict",
     });
-    expect((await service.history({ ...input, month: "2026-12" }, context))[0]?.result).toEqual(
-      december.affected[0],
-    );
+    expect((await snapshots("2026-12"))[0]?.result).toEqual(december.affected[0]);
     await certify();
     await service.record(close("2027-01"), context);
-    const recorded = await service.rollover(input, context);
+    const recorded = await rollover();
     expect(recorded.months.map((row) => [row.revision, row.close?.lines[0]?.spentCents])).toEqual([
       [1, 0],
       [1, 4500],
     ]);
+  }, 30_000);
+
+  /** A bank-fed account: the item and account agree, and synced within the last day. */
+  async function bankFeed(f: Awaited<ReturnType<typeof owner>>, at: Date) {
+    const [item] = await database.db
+      .insert(financeProviderItems)
+      .values({
+        userId: f.user.id,
+        provider: "plaid",
+        providerItemId: crypto.randomUUID(),
+        encryptedCredentials: { ciphertext: "x", iv: "x", tag: "x", version: 1 } as never,
+        syncState: "current",
+        lastSyncedAt: at,
+      })
+      .returning();
+    const connection = required(item);
+    await database.db
+      .update(financeAccounts)
+      .set({
+        provider: "plaid",
+        status: "connected",
+        providerAccountId: crypto.randomUUID(),
+        providerItemId: connection.providerItemId,
+        providerItemRecordId: connection.id,
+        syncState: "current",
+        lastSyncedAt: at,
+      })
+      .where(eq(financeAccounts.id, f.account.id));
+    const balance = (observedOn: string, balanceCents: number) =>
+      database.db.insert(financeBalanceSnapshots).values({
+        userId: f.user.id,
+        accountId: f.account.id,
+        balanceCents,
+        currencyCode: "USD",
+        observedOn,
+        observedAt: new Date(`${observedOn}T20:00:00Z`),
+      });
+    return { balance };
+  }
+
+  it("closes finished months by itself once bank balances prove them, and only once", async () => {
+    const f = await owner();
+    let at = new Date("2027-02-03T16:00:00Z");
+    const { balance } = await bankFeed(f, at);
+    await f.settings({ financeRolloverFlexible: "carry_over" });
+    const lines = [
+      {
+        allocationKey: "food",
+        lineGroup: "flexible" as const,
+        categoryId: f.category.id,
+        amount: 10000,
+      },
+    ];
+    // December has no balance from before it, so it can never be proven this way.
+    await f.budget("2026-12", "retired", "2026-12-01T12:00:00Z", lines);
+    await f.budget("2027-01", "retired", "2027-01-01T12:00:00Z", lines);
+    await f.budget("2027-02", "active", "2027-02-01T12:00:00Z", lines);
+    await balance("2026-12-30", 50000);
+    await balance("2027-02-02", 47000);
+    await f.spend({ amount: 4000, categoryId: f.category.id, transactionDate: "2027-01-20" });
+    // The bank says $30 left, the ledger says $40: something is missing.
+    const service = createFinanceBudgetCloseService({ db: database.db, now: () => at });
+    const closed = async () =>
+      (
+        await database.db
+          .select({ month: financeBudgetCloseRevisions.periodMonth })
+          .from(financeBudgetCloseRevisions)
+          .where(eq(financeBudgetCloseRevisions.userId, f.user.id))
+      ).map((row) => row.month);
+    // Too early: the bank hasn't had two settled days after the month.
+    await service.closeDue();
+    expect(await closed()).toEqual([]);
+    at = new Date("2027-02-04T16:00:00Z");
+    for (const table of [financeAccounts, financeProviderItems])
+      await database.db.update(table).set({ lastSyncedAt: at }).where(eq(table.userId, f.user.id));
+    expect(await service.status(f.user.id)).toMatchObject({
+      month: "2027-01",
+      state: "waiting",
+      result: null,
+      blockers: [
+        { code: "posted_history_unproven", accounts: [{ id: f.account.id, name: "Cash" }] },
+      ],
+    });
+    const later = createFinanceBudgetCloseService({ db: database.db, now: () => at });
+    await later.closeDue();
+    expect(await closed()).toEqual([]);
+    await f.spend({
+      amount: 1000,
+      direction: "income",
+      providerDirection: "income",
+      transactionDate: "2027-01-25",
+    });
+    const [uncategorized] = await f
+      .spend({ amount: 500, transactionDate: "2027-01-26" })
+      .returning();
+    await balance("2027-02-01", 46500);
+    await database.db
+      .update(financeBalanceSnapshots)
+      .set({ balanceCents: 46500 })
+      .where(
+        and(
+          eq(financeBalanceSnapshots.userId, f.user.id),
+          eq(financeBalanceSnapshots.observedOn, "2027-02-02"),
+        ),
+      );
+    expect(await later.status(f.user.id)).toMatchObject({
+      state: "ready",
+      uncategorized: { count: 1, netCents: 500 },
+      priorUnclosedMonth: "2026-12",
+      result: { close: { lines: [{ spentCents: 4000 }] } },
+    });
+    // A purchase without a category waits, quietly, and is not retried on every tick.
+    const again = createFinanceBudgetCloseService({ db: database.db, now: () => at });
+    await again.closeDue();
+    expect(await closed()).toEqual([]);
+    await database.db
+      .update(financeTransactions)
+      .set({ categoryId: f.category.id })
+      .where(eq(financeTransactions.id, required(uncategorized).id));
+    await again.closeDue();
+    expect(await closed()).toEqual([]);
+    at = new Date(at.getTime() + 7 * 60 * 60 * 1_000);
+    await again.closeDue();
+    await createFinanceBudgetCloseService({ db: database.db, now: () => at }).closeDue();
+    expect(await closed()).toEqual(["2027-01"]);
+    expect(await again.status(f.user.id)).toMatchObject({
+      state: "closed",
+      changedSinceClose: false,
+      revisions: [{ closedBy: "system", priorMonthRevision: null }],
+    });
+    const events = await database.db
+      .select({ action: auditEvents.action, actor: auditEvents.actorType })
+      .from(auditEvents)
+      .where(eq(auditEvents.userId, f.user.id));
+    expect(events).toEqual([{ action: "finance.month_closed", actor: "system" }]);
+
+    // February starts with January's recorded money, and a late posting is reported, not absorbed.
+    const carry = () =>
+      database.db.transaction((tx) =>
+        readFinanceBudgetRollover({
+          db: database.db,
+          tx,
+          userId: f.user.id,
+          asOf: at,
+          accountIds: null,
+        }),
+      );
+    expect((await carry()).carriedIntoCurrent.lines.map((line) => line.cents)).toEqual([5500]);
+    expect((await carry()).provisionalCarry).toBeUndefined();
+    await f.spend({ amount: 700, categoryId: f.category.id, transactionDate: "2027-01-31" });
+    await database.db
+      .update(financeBalanceSnapshots)
+      .set({ balanceCents: 45800 })
+      .where(
+        and(
+          eq(financeBalanceSnapshots.userId, f.user.id),
+          eq(financeBalanceSnapshots.observedOn, "2027-02-02"),
+        ),
+      );
+    expect(await again.status(f.user.id)).toMatchObject({ changedSinceClose: true });
+    expect((await carry()).carriedIntoCurrent.lines.map((line) => line.cents)).toEqual([5500]);
+  }, 30_000);
+
+  it("lists every blocker and asks before leaving an earlier month's carry behind", async () => {
+    const f = await owner();
+    const { service, context, close, certify } = await closeFixture(f);
+    const lines = [{ allocationKey: "food", categoryId: f.category.id, amount: 10000 }];
+    expect(await service.status(f.user.id)).toMatchObject({ state: "no_budget", result: null });
+    expect(await service.status(f.user.id, "2027-02")).toMatchObject({ state: "open" });
+    await expect(service.record(close("2027-02"), context)).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    await f.budget("2026-12", "retired", "2026-12-01T12:00:00Z", lines);
+    await f.budget("2027-01", "retired", "2027-01-01T12:00:00Z", [
+      ...lines,
+      { allocationKey: "boat", lineGroup: "fixed", setAside: true, amount: 100 },
+    ]);
+    await f.spend({
+      amount: 900,
+      direction: "transfer",
+      providerDirection: null,
+      transactionDate: "2027-01-09",
+    });
+    await database.db
+      .update(financeAccounts)
+      .set({ ownershipType: "unknown", ownershipShareBps: null })
+      .where(eq(financeAccounts.id, f.account.id));
+    const waiting = await service.status(f.user.id);
+    expect(waiting.state).toBe("waiting");
+    expect(waiting.blockers.map((row) => row.code).sort()).toEqual([
+      "ownership_unknown",
+      "posted_history_unproven",
+      "set_aside_unlinked",
+      "unresolved_transactions",
+    ]);
+    await expect(service.record(close("2027-01"), context)).rejects.toMatchObject({
+      code: "conflict",
+      details: { blockers: waiting.blockers },
+    });
+    await database.db.delete(financeTransactions).where(eq(financeTransactions.userId, f.user.id));
+    await database.db
+      .delete(financeBudgetAllocations)
+      .where(
+        and(
+          eq(financeBudgetAllocations.userId, f.user.id),
+          eq(financeBudgetAllocations.allocationKey, "boat"),
+        ),
+      );
+    await database.db
+      .update(financeBudgetVersions)
+      .set({
+        expectedResources: 10000,
+        allocatedTotal: 10000,
+        resources: [{ key: "income", kind: "income", amount: 10000 }],
+      })
+      .where(eq(financeBudgetVersions.userId, f.user.id));
+    await database.db
+      .update(financeAccounts)
+      .set({ ownershipType: "individual", ownershipShareBps: 10000 })
+      .where(eq(financeAccounts.id, f.account.id));
+    await certify();
+    await expect(service.record(close("2027-01"), context)).rejects.toThrow(
+      "Close 2026-12 first, or start fresh",
+    );
+    await service.record({ ...close("2027-01"), startFresh: true }, context);
+    // Closing December afterwards corrects January from its own saved evidence.
+    const december = await service.record(close("2026-12"), context);
+    expect(december.affected.map((row) => [row.month, row.revision])).toEqual([
+      ["2026-12", 1],
+      ["2027-01", 2],
+    ]);
+    await database.db
+      .update(financeAccounts)
+      .set({ currencyCode: "EUR" })
+      .where(eq(financeAccounts.id, f.account.id));
+    await database.db
+      .delete(financeBudgetCloseRevisions)
+      .where(eq(financeBudgetCloseRevisions.userId, f.user.id));
+    expect(await service.status(f.user.id)).toMatchObject({
+      state: "waiting",
+      blockers: [{ code: "accounts_unsupported", accounts: [{ name: "Cash" }] }],
+    });
   }, 30_000);
 
   it("reads an unknown owner as nothing closed, in UTC", async () => {

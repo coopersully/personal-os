@@ -1,5 +1,17 @@
 # nohmi — Implementation Log
 
+## 2026-12-22 — Finished budget months close by themselves
+
+- A finished month is recorded in `finance_budget_close_revisions` once every account is proven by
+  a checked statement or by the bank's own balances (`finance_balance_snapshots`), every purchase
+  has a category and the month before it is closed. Closing never notifies anyone.
+- Budget room, category status, monthly maintenance and the rollover route carry money from
+  recorded closes, so confirmed carry no longer changes when old records do.
+- `GET`/`POST /v1/finances/budget/close`, `get_finance_month_close` and
+  `record_finance_month_close` show every blocker and close or reopen a month. No migration.
+- Months without a balance from before they began need a checked statement. See the
+  [checklist](../issues/finance-monthly-close.md). Not yet released.
+
 ## 2026-12-22 — The Sunday plan
 
 - "Plan your week" in Tasks suggests a free time for up to seven tasks as yes/no cards, using at

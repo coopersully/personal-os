@@ -162,4 +162,60 @@ describe("Finance attention MCP authority", () => {
       await server.close();
     }
   });
+
+  it("reads a month's close with every blocker and records exactly the shown selection", async () => {
+    const selection = {
+      accountIds: ["11111111-1111-4111-8111-111111111111"],
+      entitlementRevision: 3,
+      expectedRevision: 0,
+    };
+    const api = {
+      getFinanceMonthClose: vi.fn(async () => ({
+        month: "2026-12",
+        state: "waiting",
+        blockers: [
+          { code: "posted_history_unproven", message: "Check these accounts." },
+          { code: "set_aside_unlinked", message: "Link these set-asides." },
+        ],
+        selection,
+      })),
+      recordFinanceMonthClose: vi.fn(async () => ({ affected: [] })),
+    };
+    const server = createPersonalOsMcpServer({
+      api: api as unknown as PersonalOsApiClient,
+      scopes: new Set<AccessScope>(["finances:read", "finances:write", "finances:execute"]),
+      readOnly: false,
+      timeZone: "UTC",
+    });
+    const client = new Client({ name: "month-close-test", version: "1" });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(st), client.connect(ct)]);
+    try {
+      const read = await client.callTool({ name: "get_finance_month_close", arguments: {} });
+      expect(api.getFinanceMonthClose).toHaveBeenCalledWith(undefined);
+      expect(JSON.stringify(read.content)).toContain("posted_history_unproven");
+      expect(JSON.stringify(read.content)).toContain("set_aside_unlinked");
+      const input = {
+        month: "2026-12",
+        operation: "close",
+        ...selection,
+        idempotencyKey: "close-december",
+      };
+      const recorded = await client.callTool({
+        name: "record_finance_month_close",
+        arguments: input,
+      });
+      expect(recorded.isError).not.toBe(true);
+      expect(api.recordFinanceMonthClose).toHaveBeenCalledWith({ ...input, startFresh: false });
+      const mismatched = await client.callTool({
+        name: "record_finance_month_close",
+        arguments: { ...input, operation: "reopen" },
+      });
+      expect(mismatched.isError).toBe(true);
+      expect(api.recordFinanceMonthClose).toHaveBeenCalledTimes(1);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
 });

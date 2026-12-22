@@ -60,6 +60,38 @@ export function financeBalanceReconciliationStart(today: string) {
   return shiftDay(today, -financeBalanceReconciliationWindowDays);
 }
 
+/** The last snapshot of each day stands for that day's closing balance. */
+function dailyCloses<T extends FinanceBalanceSnapshotInput>(
+  snapshots: readonly T[],
+  from: string,
+  through: string,
+) {
+  const closes = new Map<string, T>();
+  for (const snapshot of snapshots
+    .filter((row) => row.observedOn >= from && row.observedOn <= through)
+    .toSorted(
+      (a, b) =>
+        a.observedOn.localeCompare(b.observedOn) || a.observedAt.localeCompare(b.observedAt),
+    ))
+    closes.set(snapshot.observedOn, snapshot);
+  return [...closes.values()];
+}
+
+/** Posted movement after one closing balance and up to another; null when a direction is unknown. */
+function explainedCents(
+  movements: readonly FinanceBalanceMovementInput[],
+  after: string,
+  through: string,
+) {
+  let total = 0;
+  for (const movement of movements) {
+    if (movement.pending || movement.date <= after || movement.date > through) continue;
+    if (movement.effectCents === null) return null;
+    total += movement.effectCents;
+  }
+  return total;
+}
+
 export function reconcileFinanceAccountBalance(input: {
   accountId: string;
   /** The account's kind; only cash and debt balances move by transactions alone. */
@@ -76,16 +108,7 @@ export function reconcileFinanceAccountBalance(input: {
     return unverifiable("unsupported_kind");
   const start = financeBalanceReconciliationStart(input.today);
   const settled = shiftDay(input.today, -financeBalanceReconciliationSettleDays);
-  // The last snapshot of each day stands for that day's closing balance.
-  const closes = new Map<string, FinanceBalanceSnapshotInput>();
-  for (const snapshot of input.snapshots
-    .filter((row) => row.observedOn >= start && row.observedOn <= settled)
-    .toSorted(
-      (a, b) =>
-        a.observedOn.localeCompare(b.observedOn) || a.observedAt.localeCompare(b.observedAt),
-    ))
-    closes.set(snapshot.observedOn, snapshot);
-  const days = [...closes.values()];
+  const days = dailyCloses(input.snapshots, start, settled);
   const first = days[0];
   const last = days.at(-1);
   if (!first || !last || first === last) return unverifiable("too_few_snapshots");
@@ -97,13 +120,8 @@ export function reconcileFinanceAccountBalance(input: {
     last.currencyCode !== input.currencyCode
   )
     return unverifiable("currency_changed");
-  let explained = 0;
-  for (const movement of input.movements) {
-    if (movement.pending || movement.date <= first.observedOn || movement.date > last.observedOn)
-      continue;
-    if (movement.effectCents === null) return unverifiable("direction_unknown");
-    explained += movement.effectCents;
-  }
+  const explained = explainedCents(input.movements, first.observedOn, last.observedOn);
+  if (explained === null) return unverifiable("direction_unknown");
   const gapCents = last.balanceCents - first.balanceCents - explained;
   return Math.abs(gapCents) > financeBalanceReconciliationToleranceCents
     ? {
@@ -141,4 +159,76 @@ export function financeBalanceMovementEffect(
   const raises = accountKind === "debt" ? direction === "expense" : direction === "income";
   const size = Math.abs(item.amountCents);
   return raises ? size : -size;
+}
+
+/** How far outside a period its opening and closing balances may be observed. */
+export const financePeriodBalanceMarginDays = 10;
+
+/** The days whose snapshots and movements can prove a period. */
+export function financePeriodBalanceWindow(period: { from: string; through: string }) {
+  return {
+    from: shiftDay(period.from, -financePeriodBalanceMarginDays),
+    through: shiftDay(period.through, financePeriodBalanceMarginDays),
+  };
+}
+
+/** The first planning day a period ending on `through` can be proven from bank balances. */
+export function financePeriodProvableOn(through: string) {
+  return shiftDay(through, 2 * financeBalanceReconciliationSettleDays);
+}
+
+/**
+ * Proves an account holds every posted transaction in a finished period: a balance the bank
+ * reported before the period, plus every posted movement since, equals a balance it reported
+ * after the period, within a cent. The later balance is at least `settleDays` past the period, so
+ * a bank that had not refreshed yet can't hide the last days, and is itself settled. One of the
+ * latest three closing days must agree: a missing transaction breaks all of them once the bank
+ * catches up, while a single day's posting delay breaks only one.
+ */
+export function reconcileFinanceBalancePeriod<T extends FinanceBalanceSnapshotInput>(input: {
+  accountKind: string;
+  currencyCode: string | null;
+  from: string;
+  through: string;
+  /** The owner's planning date. */
+  today: string;
+  snapshots: readonly T[];
+  movements: readonly FinanceBalanceMovementInput[];
+}):
+  | { state: "reconciled"; opening: T; closing: T }
+  | { state: "broken" }
+  | { state: "unverifiable"; reason: string } {
+  const unverifiable = (reason: string) => ({ state: "unverifiable", reason }) as const;
+  if (input.accountKind !== "cash" && input.accountKind !== "debt")
+    return unverifiable("unsupported_kind");
+  const window = financePeriodBalanceWindow(input);
+  const usable = (row: T) =>
+    row.balanceCents !== null && !!input.currencyCode && row.currencyCode === input.currencyCode;
+  const openings = dailyCloses(input.snapshots, window.from, shiftDay(input.from, -1))
+    .filter(usable)
+    .toReversed();
+  const settled = shiftDay(input.today, -financeBalanceReconciliationSettleDays);
+  const closings = dailyCloses(
+    input.snapshots,
+    shiftDay(input.through, financeBalanceReconciliationSettleDays),
+    settled < window.through ? settled : window.through,
+  )
+    .filter(usable)
+    .slice(-3)
+    .toReversed();
+  if (!openings.length) return unverifiable("opening_balance_missing");
+  if (!closings.length) return unverifiable("closing_balance_missing");
+  let unknown = false;
+  for (const opening of openings)
+    for (const closing of closings) {
+      const explained = explainedCents(input.movements, opening.observedOn, closing.observedOn);
+      if (explained === null) {
+        unknown = true;
+        continue;
+      }
+      const gap = (closing.balanceCents as number) - (opening.balanceCents as number) - explained;
+      if (Math.abs(gap) <= financeBalanceReconciliationToleranceCents)
+        return { state: "reconciled", opening, closing };
+    }
+  return unknown ? unverifiable("direction_unknown") : { state: "broken" };
 }

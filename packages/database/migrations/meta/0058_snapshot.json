@@ -1,5 +1,5 @@
 {
-  "id": "2235af69-1414-4a79-8f29-d84bdf1a3e7c",
+  "id": "36bc9b86-c0f7-44b4-885d-6d20bc831841",
   "prevId": "fd1bbaac-a164-40b7-9b99-be46b5e9cdd4",
   "version": "7",
   "dialect": "postgresql",
@@ -32077,6 +32077,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "task_series_content": {
+          "name": "task_series_content",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "task_lifecycle": {
           "name": "task_lifecycle",
           "type": "text",
@@ -36433,13 +36439,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
-        },
-        "decision_alerts_enabled": {
-          "name": "decision_alerts_enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "setup_seen_at": {
           "name": "setup_seen_at",

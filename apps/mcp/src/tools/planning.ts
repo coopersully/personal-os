@@ -4,6 +4,7 @@ import {
   archiveTaskListInputSchema,
   assignTaskInputSchema,
   completeTaskProjectInputSchema,
+  copyTaskTemplateInputSchema,
   createGoalInputSchema,
   createTaskInputSchema,
   createTaskListInputSchema,
@@ -14,12 +15,14 @@ import {
   moveTaskInputSchema,
   moveTaskProjectInputSchema,
   paginationSchema,
+  saveTaskTemplateInputSchema,
   taskListQuerySchema,
   taskMovePreviewInputSchema,
   taskProjectMovePreviewInputSchema,
   updateTaskInputSchema,
   updateTaskListInputSchema,
   updateTaskProjectInputSchema,
+  updateTaskTemplateInputSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
 import { apiResult, result } from "../tool-result.js";
@@ -417,6 +420,67 @@ export function registerPlanningTools(server: McpServer, api: PersonalOsApiClien
       title: "Move task",
     },
     async ({ id: taskId, ...input }) => apiResult(() => api.moveTask(taskId, input)),
+  );
+
+  server.registerTool(
+    "list_task_templates",
+    {
+      annotations: { openWorldHint: false, readOnlyHint: true },
+      description:
+        "List reusable Projects with their tasks in order. dueInDays counts from the date chosen when the template is used: the day it starts or finishes, by its anchor.",
+      inputSchema: z.object({}),
+      title: "List Project templates",
+    },
+    async () => apiResult(async () => ({ templates: await api.listTaskTemplates() })),
+  );
+
+  server.registerTool(
+    "save_task_template",
+    {
+      annotations: { idempotentHint: true, openWorldHint: false },
+      description:
+        "Save one of the person's own Projects as a template. It keeps titles, notes, order, estimates and relative due dates. It leaves out completions, assignees, reserved time, repeats, alerts and links. Reuse id only to retry the same save.",
+      inputSchema: saveTaskTemplateInputSchema,
+      title: "Save Project template",
+    },
+    async (input) => apiResult(() => api.saveTaskTemplate(input)),
+  );
+
+  server.registerTool(
+    "update_task_template",
+    {
+      annotations: { openWorldHint: false },
+      description:
+        "Change a template's name, notes or whole task list, or delete it with deleted: true and bring it back with deleted: false. Only later copies change.",
+      inputSchema: updateTaskTemplateInputSchema.extend({ id }),
+      title: "Update Project template",
+    },
+    async ({ id: templateId, ...input }) =>
+      apiResult(() => api.updateTaskTemplate(templateId, input)),
+  );
+
+  server.registerTool(
+    "use_task_template",
+    {
+      annotations: { idempotentHint: true, openWorldHint: false },
+      description:
+        "Create one new Project with its own tasks from a template. First tell the person the List and the dates, worked out from date and each dueInDays. Reuse id only to retry the same copy; keep it for undo_task_template_copy.",
+      inputSchema: copyTaskTemplateInputSchema.extend({ templateId: id }),
+      title: "Use Project template",
+    },
+    async ({ templateId, ...input }) => apiResult(() => api.copyTaskTemplate(templateId, input)),
+  );
+
+  server.registerTool(
+    "undo_task_template_copy",
+    {
+      annotations: { idempotentHint: true, openWorldHint: false },
+      description:
+        "Undo one use of a template by its copy id. Untouched tasks go to Trash. Tasks the person changed or added stay, with their Project, and keptTasks says how many.",
+      inputSchema: z.object({ id }),
+      title: "Undo Project template copy",
+    },
+    async ({ id: copyId }) => apiResult(() => api.undoTaskTemplateCopy(copyId)),
   );
 
   server.registerTool(

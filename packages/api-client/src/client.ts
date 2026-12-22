@@ -80,6 +80,7 @@ import { createObservationsApiClient } from "./features/observations.js";
 import { createReminderApiClient } from "./features/reminders.js";
 import { createRitualsApiClient } from "./features/rituals.js";
 import { createSharingApiClient } from "./features/sharing.js";
+import { createTaskTemplatesApiClient } from "./features/task-templates.js";
 import { createTaskWorkspaceApiClient } from "./features/task-workspace.js";
 import { createTaskApiClient } from "./features/tasks.js";
 import { createTasksAgentApiClient } from "./features/tasks-agent.js";
@@ -273,6 +274,7 @@ export function createApiClient(options: ClientOptions) {
     ...createKnowledgeApiClient(request),
     ...createRitualsApiClient(request),
     ...createHabitsApiClient(request),
+    ...createTaskTemplatesApiClient(request),
     ...createObservationsApiClient(request),
     ...createDesktopReleaseApiClient(request),
     ...createMailApiClient(request, toQuery),

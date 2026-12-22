@@ -116,6 +116,20 @@ its target, logging a day and answering a suggestion need `tracking:write` and a
   kind of link. Habit progress comes from `list_habits` and money from `list_finance_goals`.
 - Editing a goal never changes a Finance goal, a budget, a habit or a project.
 
+### Project templates
+
+`list_task_templates`, `save_task_template`, `update_task_template`, `use_task_template` and
+`undo_task_template_copy` reuse a Project's tasks.
+
+- A template keeps each task's title, notes, reason, priority, estimate, tags and distance from one
+  date. It leaves out completions, cancelled tasks, reserved time, work days, repeats, assignees,
+  shares and alerts.
+- `anchor` says which date to give: `end` counts back from a finish date, `start` counts from the
+  first task, and `null` means the template has no dates. Without a date every task is undated.
+- `use_task_template` takes a fresh UUID for each copy. Repeating it returns the same Project.
+- Editing or deleting a template never changes Projects already made from it.
+- `undo_task_template_copy` removes only what nobody has changed and returns what it kept.
+
 ## Transports
 
 - `apps/mcp/dist/stdio.js` for local MCP hosts. Configure `PERSONAL_OS_API_URL`,

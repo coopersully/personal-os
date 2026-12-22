@@ -51,6 +51,7 @@ export const expoPaths: ReadonlySet<string> = new Set([
   "/task-habit",
   "/task-goal",
   "/task-preferences",
+  "/task-templates",
   "/messages",
   "/agent-chat",
   "/calendar/messages",

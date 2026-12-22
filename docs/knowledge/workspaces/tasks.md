@@ -62,6 +62,8 @@ Rules:
   free time per habit and week. A habit in minutes can be timed; stopping asks before it logs. Lists, Projects and Browse now share one page.
 - Goals view (December 22): goals with an optional measure, linked to projects, habits, tasks,
   motives, a parent goal and Finance goals. Money amounts stay in Finances.
+- Project templates (December 22): save a Project, preview its dates and make a new one with Undo.
+  Lists cannot be saved yet, and a repeating task is copied without its repeat.
 
 ## December 18 defaults
 

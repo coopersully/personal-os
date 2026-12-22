@@ -48,6 +48,22 @@ export function withSourceMessages(
  * neighbours, marked, and scrolled into view instead of the latest message.
  */
 export function Conversation({ target }: { target?: string } = {}) {
+  const [focused, setFocused] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      return () => setFocused(false);
+    }, []),
+  );
+  return <Transcript focused={focused} target={target} />;
+}
+
+/** The latest messages beside a page. A pane the person hid neither polls nor marks them read. */
+export const DockedConversation = ({ hidden }: { hidden: boolean }) => (
+  <Transcript focused={!hidden} target={undefined} />
+);
+
+function Transcript({ focused, target }: { focused: boolean; target: string | undefined }) {
   const { api, owner } = useFinance();
   const t = useTheme();
   const frame = useRef<ComponentRef<typeof View>>(null);
@@ -108,27 +124,25 @@ export function Conversation({ target }: { target?: string } = {}) {
   }, [source.isError]);
   // Replies arrive after the send receipt. Refresh only while this transcript is visible.
   const refresh = query.refetch;
-  useFocusEffect(
-    useCallback(() => {
-      if (!owner) return;
-      let active = AppState.currentState === "active";
+  useEffect(() => {
+    if (!owner || !focused) return;
+    let active = AppState.currentState === "active";
+    setVisible(active);
+    const poll = () => {
+      if (active) void refresh();
+    };
+    const timer = setInterval(poll, 5_000);
+    const listener = AppState.addEventListener("change", (state) => {
+      active = state === "active";
       setVisible(active);
-      const poll = () => {
-        if (active) void refresh();
-      };
-      const timer = setInterval(poll, 5_000);
-      const listener = AppState.addEventListener("change", (state) => {
-        active = state === "active";
-        setVisible(active);
-        if (active) poll();
-      });
-      return () => {
-        setVisible(false);
-        clearInterval(timer);
-        listener.remove();
-      };
-    }, [owner, refresh]),
-  );
+      if (active) poll();
+    });
+    return () => {
+      setVisible(false);
+      clearInterval(timer);
+      listener.remove();
+    };
+  }, [owner, focused, refresh]);
   const messages = withSourceMessages(
     query.data?.pages
       .slice()
@@ -322,8 +336,6 @@ export function Conversation({ target }: { target?: string } = {}) {
           style={{
             paddingTop: spacing.sm,
             paddingBottom: spacing.sm,
-            borderTopWidth: 1,
-            borderTopColor: t.line,
           }}
         >
           <ConversationComposer />

@@ -1,6 +1,11 @@
 import type { User } from "@personal-os/domain";
 import { RendererContext } from "@personal-os/web/renderer";
-import { type QueryClient, QueryClientContext, QueryClientProvider } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  QueryClientContext,
+  QueryClientProvider,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { type Href, router, useUnstableGlobalHref } from "expo-router";
 import {
   type PropsWithChildren,
@@ -194,9 +199,11 @@ function ShellAccount({
           <AccountSetupScreen user={user} search={search} />
         ) : mode === "app" ? (
           <WorkspaceMotion>
-            <ShellFrame>
-              <ShellRenderer>{children}</ShellRenderer>
-            </ShellFrame>
+            <SharedAccount user={user}>
+              <ShellFrame>
+                <ShellRenderer>{children}</ShellRenderer>
+              </ShellFrame>
+            </SharedAccount>
           </WorkspaceMotion>
         ) : (
           <WebFallback cache={cache} signedOut={signedOut} />
@@ -205,6 +212,23 @@ function ShellAccount({
       {blocked ? <AccountRecovery retry={retry} /> : null}
     </MobileDataProvider>
   );
+}
+
+/**
+ * The web modules the shell still renders (Finance access, settings) read the signed-in account
+ * from their cache's `me` entry. The shell already holds that account, so it supplies the entry;
+ * without it those reads wait forever. It is unobserved here and must outlive the default gc time.
+ */
+function SharedAccount({ user, children }: PropsWithChildren<{ user: User }>) {
+  const client = useQueryClient();
+  useState(() => {
+    client.setQueryDefaults(["me"], { gcTime: Number.POSITIVE_INFINITY });
+    client.setQueryData(["me"], user);
+  });
+  useEffect(() => {
+    client.setQueryData(["me"], user);
+  }, [client, user]);
+  return children;
 }
 
 function SignedOutTheme() {

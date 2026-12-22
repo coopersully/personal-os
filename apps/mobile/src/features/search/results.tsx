@@ -107,7 +107,6 @@ const styles = StyleSheet.create({
     right: 0,
     maxHeight: 460,
     borderRadius: 20,
-    borderWidth: StyleSheet.hairlineWidth,
     overflow: "hidden",
   },
   content: { padding: 14, gap: 4 },

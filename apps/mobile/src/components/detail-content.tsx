@@ -46,7 +46,7 @@ const styles = StyleSheet.create({
   heading: { fontSize: 28, fontWeight: "600", letterSpacing: -0.7, marginBottom: 12 },
   body: { fontSize: 15, lineHeight: 24, marginBottom: 16 },
   facts: { marginBottom: 24 },
-  fact: { paddingVertical: 16, borderBottomWidth: StyleSheet.hairlineWidth },
+  fact: { paddingVertical: 12 },
   label: { fontSize: 12, marginBottom: 6 },
   value: { fontSize: 16, lineHeight: 25 },
   button: {

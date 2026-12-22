@@ -236,7 +236,7 @@ export function FinanceRecurringScheduleEditor() {
     };
   return (
     <ReadState query={until(query, settled)}>
-      <Stack.Screen options={{ title: "schedule" }} />
+      <Stack.Screen options={{ title: "Schedule" }} />
       <ReadState query={accounts}>
         <ReadState query={schedules}>
           {opened.current ? (

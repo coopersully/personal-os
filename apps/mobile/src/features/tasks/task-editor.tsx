@@ -140,7 +140,7 @@ export function TaskEditorRecord({
         <Stack.Screen
           options={{
             ...(close ? { headerShown: true } : {}),
-            title: `${kind} details`,
+            title: `${kind === "task" ? "Task" : "Reminder"} details`,
             ...editorActionsOptions("Record actions", [], t),
             ...editorDismissOptions({ label: "Close", onPress: () => leave() }),
           }}
@@ -535,7 +535,7 @@ function TaskEditor({
       <Stack.Screen
         options={{
           ...(close ? { headerShown: true } : {}),
-          title: persisted ? `${kind} details` : `new ${kind}`,
+          title: persisted ? `${kind === "task" ? "Task" : "Reminder"} details` : `New ${kind}`,
           gestureEnabled: false,
           ...editorDismissOptions({
             label: edited ? "Cancel" : "Close",
@@ -812,7 +812,7 @@ function TaskEditor({
           <Action label="Retry projects" onPress={() => void resources.projects.refetch()} />
         )}
         {uncertain && (
-          <Section title="recovery">
+          <Section title="Recovery">
             <Action
               label={
                 kind === "task"
@@ -826,7 +826,7 @@ function TaskEditor({
                   : () =>
                       router.replace({
                         pathname: "/task-browser",
-                        params: { kind: "reminder", view: "all", title: "reminders" },
+                        params: { kind: "reminder", view: "all", title: "Reminders" },
                       })
               }
             />
@@ -844,7 +844,7 @@ function TaskEditor({
           />
         )}
         {move && (
-          <Section title="move preview">
+          <Section title="Move preview">
             <Text style={{ color: t.ink, padding: 12 }}>
               {reviewingRelease
                 ? "Leaving this project removes the assignment and releases any time the assignee reserved. Save your other edits separately after the move."

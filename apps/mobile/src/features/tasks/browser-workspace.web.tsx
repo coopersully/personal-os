@@ -173,7 +173,9 @@ export function BrowserTaskWorkspace() {
           ? "Reminders"
           : view === "all"
             ? "All tasks & reminders"
-            : (view ?? "Inbox"))
+            : view
+              ? view.charAt(0).toUpperCase() + view.slice(1)
+              : "Inbox")
       }
       scope={scope}
       initialFilters={filters}

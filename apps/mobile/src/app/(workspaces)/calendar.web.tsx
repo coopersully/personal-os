@@ -19,7 +19,7 @@ import { useTheme } from "../../theme";
 /**
  * Calendar in the browser. Every view is Expo-owned (inventory I-4): day and agenda use the
  * iPhone screen, week and month the DOM grids. Bare `/calendar` opens the account's layout
- * preference, or week on a wide viewport and day on a narrow one, without rewriting the address.
+ * preference, or week on a wide viewport and Next on a narrow one, without rewriting the address.
  */
 export default function BrowserCalendar() {
   const { search } = useRendererLocation();
@@ -30,18 +30,18 @@ export default function BrowserCalendar() {
   const destination = browserCalendarDestination(search);
   const eventId = destination.event;
   const close = () => navigate(browserCalendarHref(destination, { event: null }));
-  // A written view needs no preference; bare Calendar waits for it so it opens only once. Bare
-  // Calendar opens on Next (NOH-187) unless the account chose a default grid; an address with a
-  // date keeps the grid, since Next is always today.
+  // A written view needs no preference; bare Calendar waits for it so it opens only once. A
+  // wide window opens the week grid; a narrow one opens Next (NOH-187) unless the account chose a
+  // default grid or the address has a date, since Next is always today.
+  const compact = width <= compactCalendarWidth;
   const layout = destination.view
     ? browserCalendarView(destination)
     : preferences.ready
-      ? (!preferences.calendarView || preferences.calendarView === "auto") && !destination.date
+      ? compact &&
+        (!preferences.calendarView || preferences.calendarView === "auto") &&
+        !destination.date
         ? calendarOpeningView
-        : browserCalendarView(
-            destination,
-            calendarDefaultView(preferences.calendarView, width <= compactCalendarWidth),
-          )
+        : browserCalendarView(destination, calendarDefaultView(preferences.calendarView, compact))
       : null;
   const grid = layout === "Week" || layout === "Month" ? layout : null;
   // Likewise a grid without a written `weekends` waits for the account's choice.

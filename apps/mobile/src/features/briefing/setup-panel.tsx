@@ -84,9 +84,7 @@ function Choice({
         borderRadius: 22,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: primary ? t.ink : "transparent",
-        borderWidth: primary ? 0 : 1,
-        borderColor: t.line,
+        backgroundColor: primary ? t.ink : t.pressed,
         opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
       })}
     >

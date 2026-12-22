@@ -64,7 +64,7 @@ function AuthenticatedLayout() {
             <Stack.Screen name="sign-in" options={{ headerShown: false }} />
           </Stack.Protected>
           <Stack.Protected guard={state.status === "signedIn"}>
-            <Stack.Screen name="(workspaces)" options={{ headerShown: false, title: "today" }} />
+            <Stack.Screen name="(workspaces)" options={{ headerShown: false, title: "Today" }} />
             <Stack.Screen name="reviews" options={{ title: "Decisions" }} />
             <Stack.Screen name="finance-cashflow" options={{ title: "Cash flow" }} />
             <Stack.Screen name="finance-goal" options={{ title: "Financial goal" }} />
@@ -88,56 +88,56 @@ function AuthenticatedLayout() {
             <Stack.Screen name="agent-chat" options={{ title: "Agent chat" }} />
             <Stack.Screen name="settings" options={{ headerShown: false }} />
             <Stack.Screen name="calendar-event" options={{ title: "" }} />
-            <Stack.Screen name="calendar-event-edit" options={{ title: "event" }} />
-            <Stack.Screen name="calendar-event-blocks" options={{ title: "block time" }} />
+            <Stack.Screen name="calendar-event-edit" options={{ title: "Event" }} />
+            <Stack.Screen name="calendar-event-blocks" options={{ title: "Block time" }} />
             <Stack.Screen name="memory" options={{ title: "Memory" }} />
-            <Stack.Screen name="finance-budget-category" options={{ title: "category budget" }} />
+            <Stack.Screen name="finance-budget-category" options={{ title: "Category budget" }} />
             <Stack.Screen
               name="finance-budget-edit"
-              options={{ title: "edit budget", presentation: "modal" }}
+              options={{ title: "Edit budget", presentation: "modal" }}
             />
             <Stack.Screen name="finance-notification" options={{ title: "Finance update" }} />
             <Stack.Screen name="finance-chat-reference" options={{ title: "Finance reference" }} />
-            <Stack.Screen name="finance-account" options={{ title: "account" }} />
-            <Stack.Screen name="finance-account-edit" options={{ title: "edit account" }} />
+            <Stack.Screen name="finance-account" options={{ title: "Account" }} />
+            <Stack.Screen name="finance-account-edit" options={{ title: "Edit account" }} />
             <Stack.Screen
               name="finance-account-duplicate"
-              options={{ title: "duplicate account" }}
+              options={{ title: "Duplicate account" }}
             />
             <Stack.Screen
               name="finance-transaction-edit"
-              options={{ title: "edit transaction", presentation: "modal" }}
+              options={{ title: "Edit transaction", presentation: "modal" }}
             />
-            <Stack.Screen name="finance-transaction" options={{ title: "transaction" }} />
-            <Stack.Screen name="finance-setup" options={{ title: "finance setup" }} />
-            <Stack.Screen name="finance-automations" options={{ title: "automations" }} />
-            <Stack.Screen name="finance-agent-steps" options={{ title: "agent steps" }} />
+            <Stack.Screen name="finance-transaction" options={{ title: "Transaction" }} />
+            <Stack.Screen name="finance-setup" options={{ title: "Finance setup" }} />
+            <Stack.Screen name="finance-automations" options={{ title: "Automations" }} />
+            <Stack.Screen name="finance-agent-steps" options={{ title: "Agent steps" }} />
             <Stack.Screen
               name="finance-automation-new"
-              options={{ title: "register automation" }}
+              options={{ title: "Register automation" }}
             />
-            <Stack.Screen name="task-preferences" options={{ title: "task preferences" }} />
-            <Stack.Screen name="task-browser" options={{ title: "tasks" }} />
-            <Stack.Screen name="task-containers" options={{ title: "tasks" }} />
-            <Stack.Screen name="task-editor" options={{ title: "task", presentation: "modal" }} />
+            <Stack.Screen name="task-preferences" options={{ title: "Task preferences" }} />
+            <Stack.Screen name="task-browser" options={{ title: "Tasks" }} />
+            <Stack.Screen name="task-containers" options={{ title: "Tasks" }} />
+            <Stack.Screen name="task-editor" options={{ title: "Task", presentation: "modal" }} />
             <Stack.Screen
               name="task-container"
-              options={{ title: "organize", presentation: "modal" }}
+              options={{ title: "Organize", presentation: "modal" }}
             />
             <Stack.Screen
               name="project-share"
-              options={{ title: "share", presentation: "modal" }}
+              options={{ title: "Share", presentation: "modal" }}
             />
-            <Stack.Screen name="project-invite" options={{ title: "invite" }} />
-            <Stack.Screen name="join" options={{ title: "invite" }} />
-            <Stack.Screen name="reminders" options={{ title: "reminders" }} />
+            <Stack.Screen name="project-invite" options={{ title: "Invite" }} />
+            <Stack.Screen name="join" options={{ title: "Invite" }} />
+            <Stack.Screen name="reminders" options={{ title: "Reminders" }} />
             <Stack.Screen
               name="profile"
-              options={{ title: "preview settings", presentation: "modal" }}
+              options={{ title: "Preview settings", presentation: "modal" }}
             />
             <Stack.Screen
               name="monitoring"
-              options={{ title: "monitoring", presentation: "modal" }}
+              options={{ title: "Monitoring", presentation: "modal" }}
             />
           </Stack.Protected>
         </Stack>

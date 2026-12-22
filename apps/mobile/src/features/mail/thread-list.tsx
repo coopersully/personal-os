@@ -524,6 +524,17 @@ export function MailThreadList({
               icon: "check",
               onPress: () => setSelectMode(true),
             },
+            // A search shows its filters beside the results; without one they wait in this menu.
+            ...(browser && !query && scope.kind !== "drafts"
+              ? [
+                  {
+                    id: "filters",
+                    label: "Search filters",
+                    icon: "search" as const,
+                    onPress: () => setFiltersOpen(true),
+                  },
+                ]
+              : []),
             {
               id: "settings",
               label: "Mail settings",
@@ -560,13 +571,7 @@ export function MailThreadList({
           }}
         />
       )}
-      <View
-        style={
-          split
-            ? { width: "38%", minWidth: 280, borderRightWidth: 1, borderColor: t.line }
-            : { flex: 1 }
-        }
-      >
+      <View style={split ? { width: "42%", minWidth: 320, maxWidth: 460 } : { flex: 1 }}>
         {showLists && !(browser && open && !split) && (
           <View
             pointerEvents={statusOpen ? "none" : "auto"}
@@ -687,7 +692,7 @@ export function MailThreadList({
                   {scope.account}
                 </Text>
               )}
-              {!selecting && scope.kind !== "drafts" && (
+              {!selecting && scope.kind !== "drafts" && (!browser || !!query || !showLists) && (
                 <View
                   style={{
                     flexDirection: "row",
@@ -820,15 +825,6 @@ export function MailThreadList({
               </SwipeConversation>
             );
           }}
-          ItemSeparatorComponent={() => (
-            <View
-              style={{
-                marginLeft: spacing.md + 38 + spacing.md,
-                height: 0.5,
-                backgroundColor: t.line,
-              }}
-            />
-          )}
           ListEmptyComponent={
             <View
               style={

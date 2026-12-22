@@ -39,8 +39,6 @@ export function MailLoading({
               flexDirection: "row",
               alignItems: "center",
               gap: spacing.md,
-              borderBottomWidth: 0.5,
-              borderColor: t.line,
             }}
           >
             <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: t.surface }} />

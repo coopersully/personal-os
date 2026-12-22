@@ -44,8 +44,6 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
         style: {
           backgroundColor: background,
           borderRadius: radius.panel,
-          borderWidth: 1,
-          borderColor: inverse.separator,
           padding: spacing.lg,
           shadowColor: "#000000",
           shadowOpacity: 0.2,

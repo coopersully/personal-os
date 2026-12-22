@@ -254,9 +254,7 @@ function ReviewCard({
       style={{
         gap: 8,
         padding: 16,
-        borderWidth: 1,
         borderRadius: 14,
-        borderColor: workspaceColor(t, workspace),
         backgroundColor: t.surface,
       }}
     >
@@ -499,8 +497,7 @@ function QuestionAnswer({ id, onDone }: { id: string; onDone: () => void }) {
             maxLength={2000}
             style={{
               color: t.ink,
-              borderColor: t.line,
-              borderWidth: 1,
+              backgroundColor: t.canvas,
               borderRadius: 8,
               padding: 8,
             }}

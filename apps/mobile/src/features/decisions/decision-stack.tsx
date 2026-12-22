@@ -261,8 +261,6 @@ export function DecisionStack<T extends StackDecision>({
                 bottom: (Math.min(behind, PEEK) - depth - 1) * 6,
                 borderRadius: radius.panel,
                 backgroundColor: t.surface,
-                borderColor: t.line,
-                borderWidth: 1,
                 opacity: 1 - 0.3 * (depth + 1),
               }}
             />

@@ -8,7 +8,7 @@ export default function Page() {
           ? { pathname: "/task-editor", params: { id: reminder, kind: "reminder" } }
           : {
               pathname: "/task-browser",
-              params: { view: "all", kind: "reminder", title: "reminders" },
+              params: { view: "all", kind: "reminder", title: "Reminders" },
             }
       }
     />

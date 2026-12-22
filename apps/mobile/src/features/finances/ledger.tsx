@@ -78,6 +78,7 @@ export function FinanceLedger({
   const wide = width >= ledgerTableWidth;
   const { canAddTransaction } = useManualCreation();
   const [filtering, setFiltering] = useState(false);
+  const [searching, setSearching] = useState(false);
   const go = (next: Partial<LedgerState>, replace = false) =>
     navigate(ledgerHref({ ...ledger, ...next, transactionId: undefined }), { replace });
   const changeView = (view: TransactionView, replace = false) => go({ view }, replace);
@@ -178,21 +179,25 @@ export function FinanceLedger({
   return (
     <FinanceScreen title="Transactions" browserPage>
       <SettingsAccentProvider workspace="finances">
-        <TextInput
-          accessibilityLabel="Search transactions"
-          placeholder="Groceries, coffee, rent"
-          value={draft}
-          maxLength={160}
-          onChangeText={setDraft}
-          placeholderTextColor={t.secondary}
-          style={{
-            color: t.ink,
-            backgroundColor: t.surface,
-            borderRadius: radius.menu,
-            padding: spacing.lg,
-            minHeight: 44,
-          }}
-        />
+        {(searching || !!draft || !!ledger.search) && (
+          <TextInput
+            accessibilityLabel="Search transactions"
+            autoFocus={searching}
+            onBlur={() => setSearching(false)}
+            placeholder="Groceries, coffee, rent"
+            value={draft}
+            maxLength={160}
+            onChangeText={setDraft}
+            placeholderTextColor={t.secondary}
+            style={{
+              color: t.ink,
+              backgroundColor: t.surface,
+              borderRadius: radius.menu,
+              padding: spacing.lg,
+              minHeight: 44,
+            }}
+          />
+        )}
         <Segments
           value={statusLabels[ledger.pending]}
           options={statuses}
@@ -245,6 +250,11 @@ export function FinanceLedger({
             view={filterKey}
             disabled={query.isPending}
             page={(cursor) => api.listFinanceTransactions({ ...filters, cursor, limit: 100 })}
+          />
+          <Action
+            label="Search"
+            accessibilityLabel="Search transactions"
+            onPress={() => setSearching(true)}
           />
           <Action
             label="Filters"
@@ -369,8 +379,6 @@ function LedgerHeader({
         gap: spacing.md,
         paddingHorizontal: spacing.lg,
         paddingVertical: spacing.sm,
-        borderBottomWidth: 1,
-        borderColor: t.line,
       }}
     >
       <View style={columns.date}>{heading("Date", "date")}</View>
@@ -416,8 +424,6 @@ function LedgerRow({
         minHeight: 44,
         paddingHorizontal: spacing.lg,
         paddingVertical: spacing.sm,
-        borderBottomWidth: 1,
-        borderColor: t.line,
         opacity: pressed ? 0.6 : 1,
       })}
     >

@@ -13,7 +13,6 @@ export function OverviewMetric({
   status,
   basis,
   compact = false,
-  accent = false,
   details,
   onPress,
 }: {
@@ -23,7 +22,6 @@ export function OverviewMetric({
   /** Visible calculation basis, so a same-named web metric with another basis is not confused. */
   basis?: string;
   compact?: boolean;
-  accent?: boolean;
   details: ReactNode;
   onPress: () => void;
 }) {
@@ -32,7 +30,7 @@ export function OverviewMetric({
   const insets = useSafeAreaInsets();
   return (
     <>
-      <Card accent={accent}>
+      <Card>
         <View style={{ flexDirection: "row", alignItems: "center", marginVertical: -spacing.sm }}>
           <View style={{ flex: 1 }}>
             <Copy secondary>{label}</Copy>

@@ -81,8 +81,6 @@ export function TaskRow({
               : overdue
                 ? `${roles.statusOverdue}0D`
                 : t.surface,
-          borderBottomColor: t.line,
-          borderBottomWidth: last ? 0 : 0.5,
         },
       ]}
     >

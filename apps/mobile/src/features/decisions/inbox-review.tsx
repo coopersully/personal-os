@@ -114,8 +114,6 @@ export function InboxReview() {
           <View
             style={{
               flexDirection: "row",
-              borderTopWidth: 0.5,
-              borderColor: t.line,
               justifyContent: "space-between",
             }}
           >

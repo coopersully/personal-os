@@ -203,7 +203,7 @@ function ContainerForm({
     <View style={{ flex: 1 }}>
       <Stack.Screen
         options={{
-          title: `${initial ? "edit" : "new"} ${kind}`,
+          title: `${initial ? "Edit" : "New"} ${kind}`,
           gestureEnabled: false,
           ...editorDismissOptions({
             label: edited ? "Cancel" : "Close",
@@ -362,7 +362,7 @@ function ContainerForm({
           </Section>
         )}
         {preview && project && (
-          <Section title="move preview">
+          <Section title="Move preview">
             <Text style={{ color: t.ink, padding: 12 }}>
               {preview.affectedTaskCount} tasks will move with this project.
             </Text>
@@ -387,7 +387,7 @@ function ContainerForm({
           </Section>
         )}
         {conflict && (
-          <Section title="resolve open contents">
+          <Section title="Resolve open contents">
             <Text style={{ color: t.ink, padding: 12 }}>
               {conflict.openContentCounts.tasks} open tasks · {conflict.openContentCounts.projects}{" "}
               open projects

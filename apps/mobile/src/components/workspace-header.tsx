@@ -6,10 +6,12 @@ import {
   Keyboard,
   Platform,
   Pressable,
+  type StyleProp,
   StyleSheet,
   Text,
   TextInput,
   View,
+  type ViewStyle,
 } from "react-native";
 import { useAuth } from "../features/auth/context";
 import { useBrowserMailSearch } from "../features/mail/header-search";
@@ -31,15 +33,29 @@ const menuWorkspaces = workspaceOrder.flatMap((id) =>
 );
 type Workspace = (typeof workspaces)[number];
 
-/**
- * Shared workspace chrome. Tasks, Accounts and Mail search their live lists in place; every other
- * page searches the server: Today across all workspaces, a workspace page within its workspace.
- */
-export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
-  const chromeInk = chromeDark === undefined ? undefined : chromeDark ? "#f8f8fc" : "#202024";
-  const chromeSecondary = chromeDark === undefined ? undefined : chromeDark ? "#d0d6e8" : "#4f5360";
+/** The workspace a location shows; Today covers every location outside a workspace. */
+function workspaceAt(path: string): Workspace {
+  return (
+    workspaces.find(
+      (workspace) =>
+        path === `/${workspace.id}` ||
+        path.startsWith(`/${workspace.id}/`) ||
+        (workspace.id === "finances" && path.startsWith("/finance-")),
+    ) ?? workspaces[0]
+  );
+}
+
+/** The signed-in account with its settings and sign-out, shown under an account button. */
+export function AccountMenuPanel({
+  onClose,
+  style,
+}: {
+  onClose: () => void;
+  style: StyleProp<ViewStyle>;
+}) {
   const t = useTheme();
   const { state: auth, session } = useAuth();
+  const current = workspaceAt(usePathname());
   const [signingOut, setSigningOut] = useState(false);
   const logout = async () => {
     if (signingOut) return;
@@ -54,6 +70,80 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
       setSigningOut(false);
     }
   };
+  return (
+    <View style={[styles.accountMenu, style]}>
+      <GlassSurface glassEffectStyle="regular" style={styles.material}>
+        <View style={{ padding: 14 }}>
+          <Text style={[styles.label, { color: t.ink }]}>{auth.user?.displayName}</Text>
+          <Text style={{ color: t.secondary, fontSize: 12, marginTop: 4 }}>{auth.user?.email}</Text>
+        </View>
+        {(
+          [
+            { label: "Agent chat", icon: "star", path: "/agent-chat" },
+            { label: "Settings", icon: "settings", path: "/settings" },
+            { label: "Workspace settings", icon: "grid", path: workspaceSettingsPath(current.id) },
+            { label: "Agent settings", icon: "target", path: "/settings/agents" },
+          ] as const
+        ).map((item) => (
+          <Pressable
+            key={item.label}
+            accessibilityRole="button"
+            accessibilityLabel={item.label}
+            onPress={() => {
+              onClose();
+              router.navigate(item.path);
+            }}
+            style={({ pressed }) => [styles.option, pressed && { backgroundColor: t.surface }]}
+          >
+            <Icon name={item.icon} color={t.secondary} size={21} />
+            <Text style={[styles.label, { color: t.ink }]}>{item.label}</Text>
+          </Pressable>
+        ))}
+        <Pressable
+          disabled={signingOut}
+          onPress={() => void logout()}
+          accessibilityRole="button"
+          accessibilityLabel="Log out"
+          accessibilityState={{ disabled: signingOut }}
+          style={styles.option}
+        >
+          <Icon name="disconnected" color={t.secondary} size={21} />
+          <Text style={[styles.label, { color: t.secondary }]}>Log out</Text>
+        </Pressable>
+      </GlassSurface>
+    </View>
+  );
+}
+
+/**
+ * The browser shell's header: buttons in the page's title row instead of the iPhone search pill.
+ * Search opens in place when asked for, and the frame owns that state so Find can open it.
+ */
+export type CompactHeader = {
+  searching: boolean;
+  onSearching: (searching: boolean) => void;
+  /** The Mac title bar supplies Find, so the page leaves its own search button out. */
+  searchButton: boolean;
+  /** Narrow windows have no rail, so the header switches workspaces and opens the account. */
+  switcher: boolean;
+  account: boolean;
+};
+
+/**
+ * Shared workspace chrome. Tasks, Accounts and Mail search their live lists in place; every other
+ * page searches the server: Today across all workspaces, a workspace page within its workspace.
+ */
+export function WorkspaceHeader({
+  chromeDark,
+  compact,
+}: {
+  chromeDark?: boolean;
+  compact?: CompactHeader;
+} = {}) {
+  const chromeInk = chromeDark === undefined ? undefined : chromeDark ? "#f8f8fc" : "#202024";
+  const chromeSecondary = chromeDark === undefined ? undefined : chromeDark ? "#d0d6e8" : "#4f5360";
+  const t = useTheme();
+  const { state: auth, session } = useAuth();
   const motion = useWorkspaceMotion();
   const path = usePathname();
   const isFinanceAccounts = path === "/finances/accounts";
@@ -61,13 +151,7 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
     accountSearch?: string;
     mailSearch?: string;
   }>();
-  const current =
-    workspaces.find(
-      (workspace) =>
-        path === `/${workspace.id}` ||
-        path.startsWith(`/${workspace.id}/`) ||
-        (workspace.id === "finances" && path.startsWith("/finance-")),
-    ) ?? workspaces[0];
+  const current = workspaceAt(path);
   const isSettings = path === "/settings" || path.startsWith("/settings/");
   // Mail lists resolve the same session-bound reference and search on the server.
   const isMail = !isSettings && current.id === "mail";
@@ -114,6 +198,7 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
     holding.current = false;
     setQuery("");
     taskSearch.setSearch("");
+    compact?.onSearching(false);
   }, [path]);
   const color = (workspace: Workspace) => workspaceColor(t, workspace.id);
   const choose = (workspace: Workspace) => {
@@ -196,11 +281,110 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
     },
     onPanResponderTerminate: close,
   });
+  const searchText = isFinanceAccounts
+    ? accountSearch
+    : isMail
+      ? (mailText ?? "")
+      : current.id === "tasks"
+        ? taskSearch.search
+        : query;
+  const changeSearch = (value: string) => {
+    close();
+    if (isFinanceAccounts) router.setParams({ accountSearch: value });
+    else if (isMail) {
+      const save = () => privateSearch.save(value, privateSearch.accounts(mailRoute));
+      if (!browserMail) router.setParams({ mailSearch: save() });
+      else
+        browserMail.change(() => {
+          if (session.epoch?.() !== epoch || privateSearch.read(mailRoute) === undefined)
+            return undefined;
+          return save();
+        });
+    } else if (current.id === "tasks") taskSearch.setSearch(value);
+    else setQuery(value);
+  };
+  const searchLabel = `Search ${isFinanceAccounts ? "accounts" : isSettings ? "settings" : current.label}`;
   const searchScope = searchWorkspaces.filter(
     (workspace) => current.id === "index" || workspace === current.id,
   );
+  const endSearch = () => {
+    if (searchText) changeSearch("");
+    compact?.onSearching(false);
+  };
+  const switcher = (
+    <View {...pan.panHandlers}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Switch workspace, ${isSettings ? "Settings" : current.label}`}
+        accessibilityHint="Tap for workspaces, or hold and slide to a workspace."
+        accessibilityState={{ expanded: open }}
+        onPress={() => {
+          setAccountOpen(false);
+          setOpen((value) => !value);
+          setQuery("");
+        }}
+        onAccessibilityTap={() => {
+          setAccountOpen(false);
+          setOpen((value) => !value);
+        }}
+        style={styles.workspaceButton}
+      >
+        <Icon
+          name={isSettings ? "settings" : current.icon}
+          size={23}
+          filled
+          color={chromeInk ?? (isSettings ? t.secondary : color(current))}
+        />
+      </Pressable>
+    </View>
+  );
+  const field = (
+    <TextInput
+      editable={!isMail || !browserMail || mailText !== undefined}
+      value={searchText}
+      onChangeText={changeSearch}
+      onFocus={() => close()}
+      // The Mac Find command (Command-F) focuses this field by id on web.
+      nativeID="nohmi-search"
+      accessibilityLabel={searchLabel}
+      placeholder={searchLabel}
+      placeholderTextColor={chromeSecondary ?? t.secondary}
+      returnKeyType="search"
+      autoFocus={!!compact?.searching}
+      {...(compact && {
+        onKeyPress: ({ nativeEvent }: { nativeEvent: { key: string } }) => {
+          if (nativeEvent.key === "Escape") endSearch();
+        },
+        onBlur: () => {
+          if (!searchText) compact.onSearching(false);
+        },
+      })}
+      maxLength={200}
+      autoCorrect={false}
+      clearButtonMode="while-editing"
+      style={[styles.input, compact && styles.compactInput, { color: chromeInk ?? t.ink }]}
+    />
+  );
+  const account = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Account menu"
+      accessibilityState={{ expanded: accountOpen }}
+      onPress={() => {
+        close();
+        setQuery("");
+        Keyboard.dismiss();
+        setAccountOpen(!accountOpen);
+      }}
+      style={styles.accountButton}
+    >
+      <View style={[styles.avatar, { backgroundColor: t.canvas }]}>
+        <Icon name="profile" color={t.secondary} size={17} />
+      </View>
+    </Pressable>
+  );
   return (
-    <View style={styles.layer}>
+    <View style={[styles.layer, compact && styles.compactLayer]}>
       {(open || accountOpen || (current.id !== "tasks" && !!query.trim())) && (
         <Pressable
           accessibilityLabel="Dismiss navigation menu or search"
@@ -212,97 +396,54 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
           style={styles.dismiss}
         />
       )}
-      <View style={styles.bar}>
-        {/* Keep glass outside the menu ancestry so iOS cannot lift the whole search bar. */}
-        <GlassSurface pointerEvents="none" colorScheme="auto" style={StyleSheet.absoluteFill} />
-        <Animated.View
-          style={[styles.barContents, motion && regionMotion(motion.workspaceProgress, 10)]}
-        >
-          <View {...pan.panHandlers}>
+      {compact ? (
+        <View style={styles.compactBar}>
+          {compact.switcher ? switcher : null}
+          <View style={styles.compactSpace} />
+          {compact.searching || searchText ? (
+            <View style={[styles.compactField, { backgroundColor: t.surface }]}>
+              <Icon name="search" size={17} color={t.secondary} />
+              {field}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close search"
+                onPress={endSearch}
+                style={styles.compactClose}
+              >
+                <Icon name="cancel" size={15} color={t.secondary} />
+              </Pressable>
+            </View>
+          ) : compact.searchButton && !isSettings ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Switch workspace, ${isSettings ? "settings" : current.label}`}
-              accessibilityHint="Tap for workspaces, or hold and slide to a workspace."
-              accessibilityState={{ expanded: open }}
+              accessibilityLabel={searchLabel}
               onPress={() => {
-                setAccountOpen(false);
-                setOpen((value) => !value);
-                setQuery("");
+                close();
+                compact.onSearching(true);
               }}
-              onAccessibilityTap={() => {
-                setAccountOpen(false);
-                setOpen((value) => !value);
-              }}
-              style={styles.workspaceButton}
+              style={({ pressed }) => [
+                styles.compactButton,
+                pressed && { backgroundColor: t.pressed },
+              ]}
             >
-              <Icon
-                name={isSettings ? "settings" : current.icon}
-                size={23}
-                filled
-                color={chromeInk ?? (isSettings ? t.secondary : color(current))}
-              />
+              <Icon name="search" size={20} color={t.secondary} />
             </Pressable>
-          </View>
-          <TextInput
-            editable={!isMail || !browserMail || mailText !== undefined}
-            value={
-              isFinanceAccounts
-                ? accountSearch
-                : isMail
-                  ? (mailText ?? "")
-                  : current.id === "tasks"
-                    ? taskSearch.search
-                    : query
-            }
-            onChangeText={(value) => {
-              close();
-              if (isFinanceAccounts) router.setParams({ accountSearch: value });
-              else if (isMail) {
-                const save = () => privateSearch.save(value, privateSearch.accounts(mailRoute));
-                if (!browserMail) router.setParams({ mailSearch: save() });
-                else
-                  browserMail.change(() => {
-                    if (session.epoch?.() !== epoch || privateSearch.read(mailRoute) === undefined)
-                      return undefined;
-                    return save();
-                  });
-              } else if (current.id === "tasks") taskSearch.setSearch(value);
-              else setQuery(value);
-            }}
-            onFocus={() => close()}
-            // The Mac Find command (Command-F) focuses this field by id on web.
-            nativeID="nohmi-search"
-            accessibilityLabel={
-              isFinanceAccounts
-                ? "Search accounts"
-                : `Search ${isSettings ? "settings" : current.label}`
-            }
-            placeholder={`Search ${isFinanceAccounts ? "accounts" : isSettings ? "settings" : current.label}`}
-            placeholderTextColor={chromeSecondary ?? t.secondary}
-            returnKeyType="search"
-            maxLength={200}
-            autoCorrect={false}
-            clearButtonMode="while-editing"
-            style={[styles.input, { color: chromeInk ?? t.ink }]}
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Account menu"
-            accessibilityState={{ expanded: accountOpen }}
-            onPress={() => {
-              close();
-              setQuery("");
-              Keyboard.dismiss();
-              setAccountOpen(!accountOpen);
-            }}
-            style={styles.accountButton}
+          ) : null}
+          {compact.account ? account : null}
+        </View>
+      ) : (
+        <View style={styles.bar}>
+          {/* Keep glass outside the menu ancestry so iOS cannot lift the whole search bar. */}
+          <GlassSurface pointerEvents="none" colorScheme="auto" style={StyleSheet.absoluteFill} />
+          <Animated.View
+            style={[styles.barContents, motion && regionMotion(motion.workspaceProgress, 10)]}
           >
-            <View style={[styles.avatar, { backgroundColor: t.canvas }]}>
-              <Icon name="profile" color={t.secondary} size={17} />
-            </View>
-          </Pressable>
-        </Animated.View>
-      </View>
+            {switcher}
+            {field}
+            {account}
+          </Animated.View>
+        </View>
+      )}
       {open && (
         <View
           {...menuPan.panHandlers}
@@ -385,68 +526,10 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
         </View>
       )}
       {accountOpen && (
-        <View style={[styles.menu, { left: undefined, right: 0, width: 276 }]}>
-          <GlassSurface glassEffectStyle="regular" style={styles.material}>
-            <View
-              style={{
-                padding: 14,
-                borderBottomWidth: StyleSheet.hairlineWidth,
-                borderBottomColor: t.line,
-                marginBottom: 4,
-              }}
-            >
-              <Text style={[styles.label, { color: t.ink }]}>{auth.user?.displayName}</Text>
-              <Text style={{ color: t.secondary, fontSize: 12, marginTop: 4 }}>
-                {auth.user?.email}
-              </Text>
-            </View>
-            {(
-              [
-                { label: "agent chat", icon: "star", path: "/agent-chat" },
-                { label: "settings", icon: "settings", path: "/settings" },
-                {
-                  label: "workspace settings",
-                  icon: "grid",
-                  path: workspaceSettingsPath(current.id),
-                },
-                { label: "agent settings", icon: "target", path: "/settings/agents" },
-              ] as const
-            ).map((item) => (
-              <Pressable
-                key={item.label}
-                accessibilityRole="button"
-                accessibilityLabel={item.label}
-                onPress={() => {
-                  close();
-                  router.navigate(item.path);
-                }}
-                style={({ pressed }) => [styles.option, pressed && { backgroundColor: t.surface }]}
-              >
-                <Icon name={item.icon} color={t.secondary} size={21} />
-                <Text style={[styles.label, { color: t.ink }]}>{item.label}</Text>
-              </Pressable>
-            ))}
-            <View
-              style={{
-                borderTopWidth: StyleSheet.hairlineWidth,
-                borderTopColor: t.line,
-                marginTop: 4,
-              }}
-            >
-              <Pressable
-                disabled={signingOut}
-                onPress={() => void logout()}
-                accessibilityRole="button"
-                accessibilityLabel="log out"
-                accessibilityState={{ disabled: signingOut }}
-                style={styles.option}
-              >
-                <Icon name="disconnected" color={t.secondary} size={21} />
-                <Text style={[styles.label, { color: t.secondary }]}>log out</Text>
-              </Pressable>
-            </View>
-          </GlassSurface>
-        </View>
+        <AccountMenuPanel
+          onClose={close}
+          style={[styles.menu, compact && styles.compactMenu, { left: undefined, right: 0 }]}
+        />
       )}
       {!isFinanceAccounts && !isMail && current.id !== "tasks" && !!query.trim() && (
         <WorkspaceSearchResults
@@ -474,10 +557,33 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     height: 52,
     borderRadius: 26,
-    borderWidth: StyleSheet.hairlineWidth,
     flexDirection: "row",
     alignItems: "center",
   },
+  compactLayer: { marginHorizontal: 0, marginTop: 0, marginBottom: 0, maxWidth: undefined },
+  compactBar: { height: 56, flexDirection: "row", alignItems: "center", gap: 4 },
+  compactSpace: { flex: 1 },
+  compactField: {
+    flexShrink: 1,
+    width: 280,
+    height: 36,
+    borderRadius: 18,
+    paddingLeft: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  compactInput: { height: 36, fontSize: 14 },
+  compactClose: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
+  compactButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  compactMenu: { top: 52 },
+  accountMenu: { width: 276 },
   barContents: { flex: 1, flexDirection: "row", alignItems: "center" },
   workspaceButton: {
     width: 50,

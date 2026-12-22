@@ -243,9 +243,9 @@ function RecentPage() {
 }
 
 const titles: Record<string, string> = {
-  income: "income",
-  bills: "bills & subscriptions",
-  recent: "recent expected items",
+  income: "Income",
+  bills: "Bills & subscriptions",
+  recent: "Recent expected items",
 };
 /** One route for every Cash flow page; `view` names the page. */
 export function FinanceCashflowRoute() {
@@ -266,7 +266,7 @@ export function FinanceCashflowRoute() {
     default:
       return (
         <>
-          <Stack.Screen options={{ title: titles[view ?? ""] ?? "cash flow" }} />
+          <Stack.Screen options={{ title: titles[view ?? ""] ?? "Cash flow" }} />
           {view === "income" ? (
             <IncomePage />
           ) : view === "bills" ? (

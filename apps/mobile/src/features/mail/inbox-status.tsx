@@ -113,10 +113,7 @@ export function StatusHistory({ latest, close }: { latest: MailInboxStatus; clos
         <SheetHeader title="Summary history" onClose={close} />
         <ScrollView contentContainerStyle={{ paddingHorizontal: spacing.page, paddingBottom: 32 }}>
           {statuses.map((s) => (
-            <View
-              key={s.writtenAt}
-              style={{ gap: 6, paddingVertical: 16, borderBottomWidth: 1, borderColor: t.line }}
-            >
+            <View key={s.writtenAt} style={{ gap: 6, paddingVertical: 16 }}>
               <Text style={{ color: t.secondary, fontSize: 13 }}>{writtenTime(s.writtenAt)}</Text>
               <Text selectable style={{ fontSize: 17, lineHeight: 24, color: t.ink }}>
                 {s.message}

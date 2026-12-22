@@ -1,5 +1,13 @@
 # nohmi — Implementation Log
 
+## 2026-12-22 — Mail stays current while older history imports
+
+- A Mail account that has read all new mail counts as synced even while older conversations import,
+  so Today and Mail no longer say it stopped updating. Coverage still reads partial until the import
+  ends. Gmail now checks for new mail at least every second pass during the import, not after every
+  100 older conversations. A burst of more than 25 changed conversations is read first.
+- No migration. See the [checklist](../issues/health-check-2026-12-22.md). Not yet released.
+
 ## 2026-12-22 — Today and opened rituals redesigned on iPhone
 
 - Today's title says what the day needs (`todayHeadline`) and never shows a check time. The due

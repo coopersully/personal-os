@@ -142,8 +142,10 @@ unsupported or malformed reports fall back to a controlled full reconciliation. 
 are opaque, bounded, and committed inside the same fenced projection transaction as their changes.
 Gmail's [current quota contract](https://developers.google.com/workspace/gmail/api/reference/quota)
 charges 120 units for each full-thread read against a 6,000-unit per-user-per-project minute.
-Bootstrap lists up to 100 conversations at a time, including spam and trash, and retains the
-next page token. Bootstrap and incremental bursts fetch at most 25 full threads per pass.
+Bootstrap lists 25 conversations at a time, including spam and trash, and retains the next page
+token. A page is one batch, so history is checked for new mail at least every second pass, unless a
+burst of more than 25 changed conversations is still draining. Bootstrap and incremental bursts fetch at most
+25 full threads per pass.
 A bounded, versioned opaque cursor retains the history fence, remaining IDs, recent page hashes
 for cycle detection, confirmed arrivals and a 65-second not-before time. The terminal batch retains that
 cooldown too, so manual or push requests cannot immediately start another expensive batch.
@@ -157,8 +159,13 @@ failure, projection rollback, or process interruption. Failed attempts retain th
 deadline for every caller, including a provider's longer rate-limit deadline. Shutdown renews the
 cooldown from interruption time before releasing the claim, even after a long Mail attempt.
 Each projected batch and continuation then commit together under that same fence. Pending Mail
-health remains `syncing`, retains its previous success timestamp, and schedules
-the next ordinary five-minute pass; it emits progress rather than completion. A cooldown-only pass
+health remains `syncing` and schedules the next ordinary five-minute pass; it emits progress rather
+than completion. It retains its previous success timestamp unless the pass is `caughtUp`: every new
+message was read and only older history is left. The new timestamp commits with the batch. A
+rolled-back batch never records it, and settling a failed rule handoff restores the old one. IMAP makes no such claim during a history pass unless opening the folder
+reports UIDNEXT; after a changed
+UIDVALIDITY, mail beyond the newest 25 counts as history. A caught-up pass records success, so a long import
+never reports the inbox as stopped; `historyCoverage` stays `partial` until the import ends. A cooldown-only pass
 performs no provider reads and does not reconcile mailbox membership. Partial bootstrap never
 clears previously imported conversations. After draining a listing page, Gmail checks history before starting the next one. A live burst
 keeps the older page token until every queued live ID commits. A message first cached by a
@@ -312,11 +319,11 @@ if (!local) {
 }
 assert.equal(git("rev-parse", "--verify", sha + "^{commit}"), sha);
 const allowed = {
-  "packages/connectors/src/google.ts": "1d3cf691c0736de2411310494f744d553548e05f",
-  "packages/connectors/src/icloud.ts": "e8585feeb848de8a591c16a7d389eacfd1c37ccc",
+  "packages/connectors/src/google.ts": "3dcc37984998a524cd389592a723100ae52eb95b",
+  "packages/connectors/src/icloud.ts": "bc134af09d95588b165ff66512054724a3f21af5",
   "packages/connectors/src/imap.ts": "acb93dc3e8b61f1e0422dd7fab14867a67405988",
-  "apps/api/src/connector-service.ts": "0e17cd57ab96211dc0512e20d1053b91582768b2",
-  "apps/api/src/mail-service.ts": "dc8fd6351b5cfabbdb712b30d2492ac9d305c991",
+  "apps/api/src/connector-service.ts": "79c5ae51d44a8620f60b268ac11a50ed03160268",
+  "apps/api/src/mail-service.ts": "c58c62c4aea3a472cb6d07a26185c30c4482a50e",
   "apps/api/src/mail-managed-service.ts": "b65eb39fe171c836308bf047fd1dc8023a957d92",
   "apps/api/src/mail-ingest-outbox.ts": "9773ef813f4513b85baa17d53d4ee0b93d5d5118",
   "packages/domain/src/mail-ingest.ts": "8b7214454cdd83a5ba59e71ee5652685c82929bf",
@@ -344,7 +351,8 @@ NODE
 
 Missing evidence, drift or a nonzero exit blocks recovery. Review any changed readers,
 dependencies, lockfile, schema and migration ledger before refreshing this allowlist.
-Never copy hashes from an unreviewed replacement to make it pass. The check establishes
+Never copy hashes from an unreviewed replacement to make it pass. The Dec 22, 2026 refresh covers
+PRs 718, 727 and 732: checkpoint formats are unchanged and no migration since touches Mail tables. The check establishes
 identity only. Complete the isolated recovery rehearsal above before starting live work.
 
 Run the [checkpoint fixtures](../../packages/connectors/src/mail-checkpoint-rollback.test.ts)

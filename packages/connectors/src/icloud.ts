@@ -785,6 +785,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
       const previousMailboxes = parseMailboxCursor(syncToken);
       const nextMailboxes = new Map<string, MailboxProgress>();
       let pending = false;
+      let caughtUp = true;
       throwIfProviderOperationCancelled(operation);
       const client = await imapClient(credentials);
       let connected = false;
@@ -876,8 +877,9 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
             // Within a UIDVALIDITY epoch, arrivals only append. Expunges can shift an
             // older message to a lower sequence number, never above our upper bound.
             // Overlap is harmless because the projection upserts by mailbox, epoch and UID.
-            const uidNext =
-              selectedMailbox.uidNext ?? (sameEpoch ? mailbox.status?.uidNext : undefined);
+            // Read before fetching: the client raises this value as messages arrive in a fetch.
+            const selectedUidNext = selectedMailbox.uidNext;
+            const uidNext = selectedUidNext ?? (sameEpoch ? mailbox.status?.uidNext : undefined);
             const headChanged =
               progress &&
               (progress.refreshHead ||
@@ -1027,13 +1029,11 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
             const backfillEnd =
               historical || !progress ? (start > 1 ? start - 1 : null) : progress.backfillEnd;
             const head = refresh ? fingerprint : (progress?.fingerprint ?? null);
-            pending ||= Boolean(
-              refreshHead ||
-                nextEnd ||
-                backfillEnd ||
-                head !== fingerprint ||
-                (!refresh && headChanged),
-            );
+            const newMailWaiting = Boolean(refreshHead || nextEnd || (!refresh && headChanged));
+            // An arrival that replaces an expunged message leaves the total alone. Only UIDNEXT from
+            // this SELECT rules it out for a pass spent on older mail; LIST may have read it before.
+            caughtUp &&= !newMailWaiting && !(historical && !selectedUidNext);
+            pending ||= Boolean(newMailWaiting || backfillEnd || head !== fingerprint);
             nextMailboxes.set(mailbox.path, {
               epoch: mailboxRevision,
               fingerprint: head,
@@ -1055,7 +1055,14 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
           deletedThreadIds: [],
           mailboxes,
           nextSyncToken: JSON.stringify({ mailboxes: [...nextMailboxes], version: 2 }),
-          ...(pending ? { continuation: { notBefore: new Date().toISOString() } } : {}),
+          ...(pending
+            ? {
+                continuation: {
+                  notBefore: new Date().toISOString(),
+                  ...(caughtUp ? { caughtUp: true as const } : {}),
+                },
+              }
+            : {}),
           reset: previousMailboxes === null && !pending,
           threads,
         };

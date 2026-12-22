@@ -22,7 +22,6 @@ import {
 import {
   ActivityIndicator,
   AppState,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -32,6 +31,7 @@ import {
 import { actionToast, dismissToast, type ToastId } from "../../components/action-toast";
 import { Collapsible } from "../../components/dashboard-ui";
 import { Icon } from "../../components/icons";
+import { KeyboardAvoidingPage } from "../../components/keyboard-avoiding-page";
 import { WorkspaceChatQueue } from "../../components/workspace-chat-queue";
 import { useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -344,8 +344,7 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
     }
   }
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+    <KeyboardAvoidingPage
       style={{
         flex: 1,
         minWidth: 0,
@@ -622,20 +621,18 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
           </Pressable>
         )}
         {ready && (
-          <Collapsible expanded={!draft.conversation && (linked || !decision)}>
-            <ScrollView
-              style={{ flexGrow: 0, flexShrink: 1 }}
-              keyboardShouldPersistTaps="handled"
-              {...(Platform.OS === "web" ? { dataSet: { fadingScroll: "" } } : {})}
-            >
-              <FinanceDecisions
-                workspace={workspace}
-                preferredMailThread={taggedThread}
-                replyRef={currentDecision}
-                onDecision={setDecision}
-                joined={linked}
-              />
-            </ScrollView>
+          <Collapsible
+            expanded={!draft.conversation && (linked || !decision)}
+            keyboardShouldPersistTaps="handled"
+            {...(Platform.OS === "web" ? { dataSet: { fadingScroll: "" } } : {})}
+          >
+            <FinanceDecisions
+              workspace={workspace}
+              preferredMailThread={taggedThread}
+              replyRef={currentDecision}
+              onDecision={setDecision}
+              joined={linked}
+            />
           </Collapsible>
         )}
         <View style={{ backgroundColor: theme.surface, borderRadius: 18, overflow: "hidden" }}>
@@ -750,6 +747,6 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
           </View>
         </View>
       )}
-    </KeyboardAvoidingView>
+    </KeyboardAvoidingPage>
   );
 }

@@ -13,6 +13,8 @@ import {
 const h = vi.hoisted(() => ({
   timing: vi.fn(() => ({ start: vi.fn(), stop: vi.fn() })),
   initial: vi.fn<() => Promise<boolean>>(),
+  interpolate: vi.fn((_config: { outputRange: number[] }) => 0),
+  resize: (_width: number, _height: number) => {},
   change: (_value: boolean) => {},
   remove: vi.fn(),
   width: 390,
@@ -31,12 +33,17 @@ vi.mock("react-native", async () => {
     Platform: h.platform,
     useWindowDimensions: () => ({ width: h.width, height: 844, fontScale: 1, scale: 3 }),
     Modal: native.View,
+    ScrollView: ({
+      onContentSizeChange,
+      ...props
+    }: Parameters<typeof native.View>[0] & { onContentSizeChange?: typeof h.resize }) => {
+      if (onContentSizeChange) h.resize = onContentSizeChange;
+      return <native.View {...props} />;
+    },
     Animated: {
       View: native.View,
       Value: class {
-        interpolate() {
-          return 0;
-        }
+        interpolate = h.interpolate;
       },
       timing: h.timing,
     },
@@ -81,6 +88,13 @@ it("uses the live reduced motion setting even if the initial read arrives late",
   );
   view.unmount();
   expect(h.remove).toHaveBeenCalledOnce();
+});
+it("learns its open height from scroll content, so a region that starts closed can open", () => {
+  h.initial.mockResolvedValue(false);
+  render(<Collapsible expanded={false}>Move the dentist?</Collapsible>);
+  expect(h.interpolate.mock.lastCall?.[0].outputRange).toEqual([0, 0]);
+  act(() => h.resize(320, 180));
+  expect(h.interpolate.mock.lastCall?.[0].outputRange).toEqual([0, 180]);
 });
 it("names the close action for the open sheet", () => {
   const close = vi.fn();

@@ -1,0 +1,20 @@
+# iPhone UX audit fixes
+
+The December 22 audit of the running iPhone app found behavior that is broken rather than debatable.
+This list tracks those repairs. Design proposals from the audit stay with Cooper and are not here.
+
+## Repairs
+
+- [x] Agent chat's decision cards open. `Collapsible` measured a plain child of a zero-height region,
+  which native layout reports as zero, so a region that started closed could never open. It now
+  measures scroll content, which is laid out in full.
+- [x] Agent chat and Mail decisions stay above the keyboard. The page now counts the header above it.
+- [x] Today names where its unlisted rows are ("3 more in Mail") and opens that workspace. The glance
+  gained an optional `more` list; older servers still show the plain total.
+- [ ] Habits failed with a server error on a local copy during the audit. Recheck after PR 728 lands.
+
+## Acceptance
+
+- [x] Focused tests cover the measured height, the header offset, the workspace rows and the counts.
+- [ ] In the iPhone simulator, the chat's message box stays visible while typing, the "items need your
+  decision" line opens a card with working buttons, and each "more in" row opens its workspace.

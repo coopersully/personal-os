@@ -168,6 +168,10 @@ export const todayGlanceSchema = z.object({
   /** All current yes/no rows, including decisions below the glance limit. */
   decisions: z.array(todayGlanceItemSchema).optional(),
   needsYou: z.array(todayGlanceItemSchema).max(TODAY_GLANCE_NEEDS_YOU_LIMIT),
+  /** Rows counted in the verdict but not listed here or in `decisions`, by workspace. */
+  more: z
+    .array(z.object({ workspace: todayGlanceWorkspaceSchema, count: z.int().positive() }))
+    .optional(),
   /** Tasks daily-checklist seam: up to three items, checkable in place (writes to Tasks). */
   checklist: z.array(todayGlanceChecklistItemSchema).max(TODAY_GLANCE_CHECKLIST_LIMIT),
   nextEvent: todayGlanceNextEventSchema.nullable(),

@@ -30,6 +30,7 @@ const h = vi.hoisted(() => ({
   data: {} as Record<string, unknown>,
   timezone: "UTC" as string | undefined,
   push: vi.fn(),
+  navigate: vi.fn(),
   open: vi.fn(),
   hero: vi.fn(),
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
@@ -46,7 +47,7 @@ vi.mock("react-native", async () => {
   return { ...native, AppState: { addEventListener: () => ({ remove: () => {} }) } };
 });
 vi.mock("expo-router", () => ({
-  router: { push: h.push },
+  router: { push: h.push, navigate: h.navigate },
   Stack: { Screen: () => null },
   useFocusEffect: () => {},
 }));
@@ -319,6 +320,26 @@ it("shows at most five needs-you rows, each opening its record or completing in 
   expect(h.open).toHaveBeenCalledWith("/tasks?task=1");
   fireEvent.click(screen.getByRole("checkbox", { name: "Complete Task 2" }));
   expect(h.data.complete).toHaveBeenCalledWith(rows[1]);
+});
+
+it("opens each workspace that holds the rows it could not list", () => {
+  const verdict = { kind: "needs_you", count: 6, lastCheckedAt: null, uncheckedWorkspace: null };
+  h.data = data(
+    glance({
+      verdict: verdict as TodayGlance["verdict"],
+      needsYou: [item(1)],
+      more: [
+        { workspace: "mail", count: 3 },
+        { workspace: "tasks", count: 2 },
+      ],
+    }),
+  );
+  mount();
+  expect(screen.queryByText(/more in your workspaces/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "3 more in Mail" }));
+  expect(h.navigate).toHaveBeenLastCalledWith("/mail");
+  fireEvent.click(screen.getByRole("button", { name: "2 more in Tasks" }));
+  expect(h.navigate).toHaveBeenLastCalledWith("/tasks");
 });
 
 it("hides agent-only reasons and the decision stack until an agent is connected", async () => {

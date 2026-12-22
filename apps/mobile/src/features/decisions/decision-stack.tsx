@@ -43,6 +43,8 @@ export type DecisionResult =
       title: string;
       undo?: (() => Promise<UndoOutcome>) | undefined;
     }
+  /** Some of a batch was saved. `title` says how much; the rest stays in the stack. */
+  | { outcome: "partial"; title: string }
   | { outcome: "stale" | "denied" | "unconfirmed" | "abandoned" };
 
 const workspaceName: Record<DecisionWorkspace, string> = {
@@ -181,6 +183,8 @@ export function DecisionStack<T extends StackDecision>({
         id,
         description: "Check your signed-in account and workspace permissions.",
       });
+    else if (result.outcome === "partial")
+      actionToast(result.title).error({ id, description: "The rest is still waiting." });
     else if (result.outcome === "stale")
       actionToast("The decision changed. Check the latest proposal.").info({ id });
     else actionToast("Couldn’t confirm this decision. You can retry.").error({ id });

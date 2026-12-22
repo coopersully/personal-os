@@ -20,6 +20,11 @@ const h = vi.hoisted(() => ({
   open: vi.fn(),
   api: { getTodayGlance: vi.fn(), getFinanceGlance: vi.fn() },
 }));
+vi.mock("../decisions/inbox-stack", () => ({
+  InboxStack: ({ workspaces, heading }: { workspaces: string[]; heading?: string }) => (
+    <p>{[heading, "stack", ...workspaces].filter(Boolean).join(" ")}</p>
+  ),
+}));
 vi.mock("./live-data", () => ({ openGlancePath: h.open }));
 vi.mock("../auth/context", () => ({
   useAuth: () => ({ state: { user: { id: "owner" } }, session: { api: () => h.api } }),
@@ -102,4 +107,34 @@ it("says when its source could not be read", async () => {
   show({ step: step({}) });
   expect(await screen.findByText("Couldn’t load this right now.")).toBeVisible();
   expect(screen.queryByRole("button")).toBeNull();
+});
+
+it("answers choices on the stack and lists only the other needs, by chart", async () => {
+  const decision = { id: "d", title: "Report prep", action: "yes_no", path: "/reviews" };
+  h.api.getTodayGlance.mockResolvedValue({
+    ...glance([
+      decision,
+      { id: "a", title: "Pay rent", action: "complete", path: "/tasks?task=a" },
+    ]),
+    decisions: [decision],
+  });
+  const decide = step({ type: "decide", label: "Decide" });
+  const view = show({ step: decide, template: "morning" });
+  expect(await screen.findByRole("link", { name: "Pay rent" })).toBeVisible();
+  expect(screen.queryByText("Report prep")).toBeNull();
+  expect(screen.getByText("stack calendar tasks")).toBeVisible();
+  view.unmount();
+  const evening = show({ step: decide, template: "evening" });
+  expect(screen.getByText("stack calendar tasks finances")).toBeVisible();
+  evening.unmount();
+  // With only choices waiting the stack speaks for itself: no "Nothing needs you" beneath it.
+  h.api.getTodayGlance.mockResolvedValue({ ...glance([decision]), decisions: [decision] });
+  show({ step: decide, template: "morning" });
+  await screen.findByRole("button", { name: "Done deciding" });
+  expect(screen.queryByText("Nothing needs you")).toBeNull();
+  // A Show step stays a read-only view.
+  cleanup();
+  show({ step: step({ type: "show" }) });
+  expect(await screen.findByRole("link", { name: "Report prep" })).toBeVisible();
+  expect(screen.queryByText(/stack/)).toBeNull();
 });

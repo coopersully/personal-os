@@ -5,6 +5,7 @@ import {
   type RitualOccurrence,
   type RitualState,
   type RitualStep,
+  type RitualTemplate,
   ritualAnswerIsValid,
   ritualDefinitionForDate,
   ritualIsAnswered,
@@ -31,10 +32,12 @@ import { KeyboardSheetBody } from "../../components/keyboard-scroll-view";
 import { SheetHeader } from "../../components/sheet-header";
 import { radius, spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
+import { InboxStack } from "../decisions/inbox-stack";
 import { ritualDeviceId } from "../rituals/device";
 import { errorMessage } from "../tasks/data";
 import { type RitualLiveActivity, syncRitualLiveActivity } from "../widgets/ritual-live-activity";
-import { RitualSourceStepRow } from "./ritual-source-step";
+import { glanceKey } from "./live-data";
+import { chartWorkspaces, RitualSourceStepRow } from "./ritual-source-step";
 import { currentRitualKey } from "./setup-data";
 
 const ritualKey = currentRitualKey;
@@ -283,11 +286,15 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
             testID="ritual-fields"
             contentContainerStyle={{ padding: spacing.lg, gap: spacing.sm }}
           >
+            {!steps.some((step) => ritualStepType(step) === "decide") && (
+              <ChartDecisions owner={owner} template={current.definition.template} />
+            )}
             {steps.map((step) =>
               step.source && ritualStepType(step) !== "ask" ? (
                 <RitualSourceStepRow
                   key={step.id}
                   step={{ ...step, source: step.source }}
+                  template={current.definition.template}
                   done={answers[step.id]?.value === true}
                   onDone={() => answer(step, true)}
                   onOpen={() => setOpen(false)}
@@ -314,6 +321,31 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
       </Modal>
     </View>
   );
+}
+
+/**
+ * What waits on a yes or no, above a morning or evening chart that has no Decide step of its own.
+ * It is never a step: it cannot hold up the chart, and it shows nothing when nothing waits or no
+ * agent is connected.
+ */
+function ChartDecisions({
+  owner,
+  template,
+}: {
+  owner: string | undefined;
+  template: RitualTemplate | null;
+}) {
+  const { session } = useAuth();
+  const chart = template === "morning" || template === "evening";
+  const glance = useQuery({
+    queryKey: glanceKey(owner),
+    queryFn: () => session.api().getTodayGlance(),
+    enabled: !!owner && chart,
+    staleTime: 30_000,
+    meta: { scopedReadFeedback: true },
+  });
+  if (!chart || !glance.data?.agentConnected) return null;
+  return <InboxStack heading="Decide" workspaces={chartWorkspaces(template)} />;
 }
 
 function RitualStepRow({

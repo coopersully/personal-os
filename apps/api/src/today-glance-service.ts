@@ -18,7 +18,9 @@ import type {
   TodayGlanceWorkspace,
 } from "@personal-os/domain";
 import {
+  dayClock,
   localDayRange,
+  scheduleActBy,
   TODAY_GLANCE_CHECKLIST_LIMIT,
   TODAY_GLANCE_VERSION,
   todayGlanceSchema,
@@ -266,6 +268,9 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     // failed rather than clear.
     const decisionWorkspaces = (["tasks", "calendar"] as const).filter(readable);
     const linkedTasks = new Set<string>();
+    const dueByTask = new Map(
+      tasks?.ok ? tasks.value.map((task) => [task.id, task.dueAt] as const) : [],
+    );
     const unreadDecisions = new Set<TodayGlanceWorkspace>();
     if (!agent.ok) for (const workspace of decisionWorkspaces) unreadDecisions.add(workspace);
     else if (agentConnected) {
@@ -284,7 +289,9 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
         }
         for (const proposal of result.value) {
           if (proposal.workspace !== workspace || proposal.status !== "pending") continue;
-          items.push(decisionItem(proposal, timeZone));
+          items.push(
+            decisionItem(proposal, current, timeZone, dueByTask.get(proposal.sourceId) ?? null),
+          );
           if (workspace === "tasks") linkedTasks.add(`task:${proposal.sourceId}`);
         }
       });
@@ -297,7 +304,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
       }
     }
 
-    const selection = selectToday(items, agentConnected);
+    const selection = selectToday(items, agentConnected, dayClock(current, today.to, nextEvent));
     const { coordinator } = options;
     const coordination =
       agentConnected && coordinator
@@ -642,6 +649,7 @@ function nextTimedEvent(
 function mailItem(thread: MailGlanceNeedsReply, agentConnected: boolean): TodayGlanceItem {
   return {
     action: "open",
+    ...(agentConnected && thread.deadlineAt ? { actBy: thread.deadlineAt } : {}),
     at: thread.waitingSince,
     context: `From ${thread.from.name ?? thread.from.address}`,
     id: `mail_thread:${thread.threadId}`,
@@ -655,16 +663,29 @@ function mailItem(thread: MailGlanceNeedsReply, agentConnected: boolean): TodayG
   };
 }
 
-function decisionItem(proposal: ScheduleProposal, timeZone: string): TodayGlanceItem {
+/** `dueAt` is the linked task's own deadline: one line of context, never a second count. */
+function decisionItem(
+  proposal: ScheduleProposal,
+  current: Date,
+  timeZone: string,
+  dueAt: string | null,
+): TodayGlanceItem {
   const verb = proposal.workspace === "calendar" ? "Move" : "Schedule";
+  const actBy = scheduleActBy(proposal, current);
+  const context = [
+    `${verb} to ${dateTimeLabel(proposal.scheduledAt, timeZone)}?`,
+    ...(actBy === proposal.scheduledAt ? [] : [`Decide by ${dateTimeLabel(actBy, timeZone)}`]),
+    ...(dueAt && proposal.workspace === "tasks" ? [`Due ${dateTimeLabel(dueAt, timeZone)}`] : []),
+  ].join(" · ");
   return {
     action: "yes_no",
     // Preserve legacy reads so clients distinguish an unversioned receipt from a stale one.
     ...(proposal.decisionRevision === undefined
       ? {}
       : { decisionRevision: proposal.decisionRevision }),
+    actBy,
     at: proposal.scheduledAt,
-    context: `${verb} to ${dateTimeLabel(proposal.scheduledAt, timeZone)}?`,
+    context,
     id: `decision:${proposal.workspace}:${proposal.id}`,
     kind: "decision",
     path: "/reviews",

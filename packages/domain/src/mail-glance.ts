@@ -47,6 +47,8 @@ export const mailGlanceNeedsReplySchema = z.object({
   waitingSince: isoDateTimeSchema,
   /** An agent's one-line reason from its open decision card, or null with no agent. */
   reason: z.string().nullable(),
+  /** When the reply is needed, from the same open decision card. */
+  deadlineAt: isoDateTimeSchema.nullable().optional(),
   /** An unsent nohmi draft exists for this conversation. */
   draftReady: z.boolean(),
 });

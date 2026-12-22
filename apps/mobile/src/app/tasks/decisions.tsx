@@ -11,7 +11,7 @@ export default function TasksDecisionsRoute() {
   return (
     <View style={{ gap: 12 }}>
       {review && <ItemReview key={review} workspace="tasks" item={review} returnTo={returnTo} />}
-      <WorkspaceDecisions workspace="tasks" list />
+      <WorkspaceDecisions workspace="tasks" />
     </View>
   );
 }

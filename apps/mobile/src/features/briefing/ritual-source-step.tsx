@@ -2,6 +2,7 @@ import {
   type RitualSourceData,
   type RitualStep,
   type RitualStepSource,
+  type RitualTemplate,
   ritualSourceReads,
   ritualSourceView,
   ritualStepType,
@@ -11,19 +12,31 @@ import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { Icon } from "../../components/icons";
 import { radius, spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
+import { InboxStack, type InboxWorkspace } from "../decisions/inbox-stack";
 import { openGlancePath } from "./live-data";
 
 /**
- * A Show step (a live, read-only view of one source) or a Decide step (what waits on you there,
- * finished with Done) in the ritual sheet. Tapping a row closes the sheet and opens the record.
+ * The choices a chart puts in front of the person. Morning keeps to what shapes the day; evening
+ * is the review time for choices that lose nothing by waiting, so it adds Finances.
+ */
+export function chartWorkspaces(template: RitualTemplate | null | undefined): InboxWorkspace[] {
+  return template === "morning" ? ["calendar", "tasks"] : ["calendar", "tasks", "finances"];
+}
+
+/**
+ * A Show step (a live, read-only view of one source) or a Decide step in the ritual sheet. Decide
+ * answers its choices here, one card at a time, then lists other needs as links. Tapping a row
+ * closes the sheet and opens the record.
  */
 export function RitualSourceStepRow({
   step,
+  template,
   done,
   onDone,
   onOpen,
 }: {
   step: RitualStep & { source: RitualStepSource };
+  template?: RitualTemplate | null | undefined;
   done: boolean;
   onDone: () => void;
   /** Closes the sheet before a row opens its record. */
@@ -44,19 +57,34 @@ export function RitualSourceStepRow({
     enabled: !!owner,
     staleTime: 60_000,
   });
-  const view = query.data ? ritualSourceView(step.source, query.data) : null;
   const decide = ritualStepType(step) === "decide";
+  const loaded = query.data ? ritualSourceView(step.source, query.data) : null;
+  const choices = new Set(
+    [...(query.data?.today?.decisions ?? []), ...(query.data?.today?.needsYou ?? [])]
+      .filter((item) => item.action === "yes_no")
+      .map((item) => item.id),
+  );
+  // A choice answered on its card never repeats as a link below it.
+  const view =
+    decide && loaded
+      ? { ...loaded, items: loaded.items.filter((item) => !choices.has(item.id)) }
+      : loaded;
   return (
     <View accessibilityLabel={step.label} style={{ gap: spacing.xs }}>
       <Text style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>
         {step.optional ? `${step.label} (optional)` : step.label}
       </Text>
+      {decide && (
+        <InboxStack
+          workspaces={step.source === "today.needs_you" ? chartWorkspaces(template) : ["finances"]}
+        />
+      )}
       {query.isError ? (
         <Text style={{ color: t.secondary }}>Couldn’t load this right now.</Text>
       ) : !view ? (
         <ActivityIndicator accessibilityLabel="Loading" />
       ) : view.items.length === 0 ? (
-        <Text style={{ color: t.secondary }}>{view.empty}</Text>
+        choices.size === 0 && <Text style={{ color: t.secondary }}>{view.empty}</Text>
       ) : (
         view.items.map((item) => (
           <Pressable

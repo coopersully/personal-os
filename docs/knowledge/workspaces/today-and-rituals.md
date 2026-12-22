@@ -71,6 +71,7 @@ Decide steps (561), Today briefing, glance, setup and morning notification (502 
 
 ## Still open
 
-- Decide steps do not yet use the decision card.
+- Decide steps and the morning and evening charts answer in the shared decision stack (Dec 21).
+  Mail replies and Tasks agent items still open in their own workspace.
 - Ritual pre-fill has no API.
 - Real APNs delivery of the morning notification and the ritual card on a device are not verified.

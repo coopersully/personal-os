@@ -216,7 +216,7 @@ it("keeps a failed chat decision visible everywhere, retries the same command, t
   const ref = createRef<FinanceDecisionReply>();
   render(
     <QueryClientProvider client={client}>
-      <FinanceDecisions list />
+      <FinanceDecisions workspace="finances" />
       <FinanceDecisions />
       <FinanceDecisions replyRef={ref} />
     </QueryClientProvider>,
@@ -1518,7 +1518,7 @@ it("keeps other workspaces' decisions when one source fails and another is denie
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <WorkspaceDecisions list />
+      <WorkspaceDecisions />
     </QueryClientProvider>,
   );
   expect(await screen.findByText("Draft talk")).toBeVisible();

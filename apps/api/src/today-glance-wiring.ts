@@ -132,7 +132,7 @@ export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependenc
           scheduledAt: task.scheduledAt,
           title: task.title,
         })),
-    mailGlance: (userId) => mail.glance(userId),
+    mailGlance: (userId) => mail.glance(userId, {}, "deadline"),
     now: dependencies.now,
     // The response is still 200: the log records the source's outcome, not an HTTP status.
     observeSourceFailure: (entry) =>

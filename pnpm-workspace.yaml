@@ -35,6 +35,8 @@ overrides:
   "undici@>=8.0.0 <8.12.2": "8.12.2"
   "vite@>=7.0.0 <7.3.7": "7.3.7"
   "tinypool@<2.1.2": "2.1.2"
+  "hast-util-raw@<9.2.2": "9.2.2"
+  "plist@<5.0.1": "5.0.1"
   "@modelcontextprotocol/client>zod": "4.6.7"
   "@modelcontextprotocol/core>zod": "4.6.7"
   "@modelcontextprotocol/server>zod": "4.6.7"

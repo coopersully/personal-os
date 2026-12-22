@@ -23,6 +23,7 @@ overrides:
   "semver@>=6.0.0 <6.3.2": "6.3.2"
   "semver@>=7.0.0 <7.8.6": "7.8.6"
   "hono@<4.13.26": "4.13.26"
+  "axios@>=1.7.6 <1.21.0": "1.22.0"
   "html-to-text@10.0.0>deepmerge-ts": "8.0.1"
   "ip-address@>=10.0.0 <10.7.4": "10.7.4"
   "nodemailer@<10.1.4": "10.1.4"
@@ -48,11 +49,10 @@ overrides:
   # parse, isTraversal, SelectorType and AttributeAction (identical values); it is ESM-only, which
   # Node 22's require(esm), Metro and Vitest all load.
   "css-select@5>css-what": "8.1.0"
-  # htmlparser2 10 and css-select 5 still ask for domutils 3. domutils 4 drops isTag, which breaks
-  # css-select's default adapter, but react-native-svg passes its own and the mail reader uses only
-  # htmlparser2's Parser. Recheck this before using css-select or DomUtils directly.
-  "domutils@>=3.0.0 <4.0.3": "4.1.2"
-  "axios@>=1.7.6 <1.21.0": "1.22.0"
+  # htmlparser2 10 and css-select 5 still ask for domutils 3, which has no patched release. domutils 4
+  # is ESM-only like css-what 8 and no longer re-exports isTag, which css-select 5 calls through its
+  # default adapter. Only react-native-svg uses css-select here, and it passes a complete adapter.
+  "domutils@<4.0.3": "4.1.2"
 
 # Tracked exception (COO-265): see docs/engineering/code-standards.md, Dependency audit exceptions.
 auditConfig:

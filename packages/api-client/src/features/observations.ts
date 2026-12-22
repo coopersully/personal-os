@@ -18,6 +18,7 @@ export type Observation = {
   trackerId: string;
   revision: number;
   erased: boolean;
+  trashed: boolean;
   value: ObservationValue | null;
   unit: string | null;
   observedAt: string | null;
@@ -53,6 +54,25 @@ export type LogObservationInput = {
   expectedRevision?: number;
 };
 
+export type ObservationRevisionInput = { id: string; requestId: string; expectedRevision: number };
+
+export type ObservationExport = {
+  exportedAt: string;
+  trackers: Tracker[];
+  observations: (ObservationHistory["entries"][number] & {
+    trashed: boolean;
+    history: {
+      revision: number;
+      value: ObservationValue;
+      observedAt: string;
+      recordedAt: string;
+      timeZone: string;
+      source: "chart" | "direct" | "timer";
+      actor: "owner" | "agent";
+    }[];
+  })[];
+};
+
 export function createObservationsApiClient(
   request: <T>(path: string, init?: RequestInit) => Promise<T>,
 ) {
@@ -71,15 +91,26 @@ export function createObservationsApiClient(
     }) => post<{ tracker: Tracker }>("/v1/trackers", input),
     archiveTracker: (id: string) =>
       post<{ archived: true }>(`/v1/trackers/${encodeURIComponent(id)}/archive`),
-    listObservationHistory: (input: { trackerIds: readonly string[]; search?: string }) => {
+    listObservationHistory: (input: {
+      trackerIds: readonly string[];
+      search?: string;
+      view?: "active" | "trash";
+    }) => {
       const query = new URLSearchParams();
       for (const id of input.trackerIds) query.append("trackerId", id);
       if (input.search) query.set("search", input.search);
+      if (input.view) query.set("view", input.view);
       return request<ObservationHistory>(`/v1/observations?${query}`);
     },
     logObservation: (input: LogObservationInput) =>
       post<{ observation: Observation }>("/v1/observations", input),
-    eraseObservation: (input: { id: string; requestId: string; expectedRevision: number }) =>
+    eraseObservation: (input: ObservationRevisionInput) =>
       post<{ observation: Observation }>("/v1/observations/erase", input),
+    /** Undo for a new entry: Trash keeps it restorable and out of every total. */
+    trashObservation: (input: ObservationRevisionInput) =>
+      post<{ observation: Observation }>("/v1/observations/trash", input),
+    restoreObservation: (input: ObservationRevisionInput) =>
+      post<{ observation: Observation }>("/v1/observations/restore", input),
+    exportObservations: () => request<ObservationExport>("/v1/observations/export"),
   };
 }

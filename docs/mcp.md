@@ -63,6 +63,12 @@ no MCP write tools until agent grants exist.
   older request after a correction keeps the correction.
 - Erasure removes the payload and keeps only the source identity, so replaying the entry cannot
   recreate it. Archived trackers reject new entries but stay readable and erasable.
+- Undo moves an entry to Trash (`POST /v1/observations/trash`) and `restore` brings it back, both
+  at the revision the client last saw; a repeat from another device is a no-op. Trashed entries
+  leave history and totals, a correction to one stays in Trash, and `view=trash` lists them with a
+  `null` total. Undoing a correction re-logs the earlier value with `expectedRevision`.
+- `GET /v1/observations/export` returns every readable tracker and unerased entry with its full
+  revision history and Trash state. Agent sessions get the same export without sensitive trackers.
 
 ## Transports
 

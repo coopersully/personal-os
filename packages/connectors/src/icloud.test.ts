@@ -1987,6 +1987,10 @@ describe("iCloud incremental Mail sync", () => {
     base.state.uidNext = 53;
     const fresh = await sync(first.nextSyncToken);
     const last = await sync(fresh.nextSyncToken);
+    // Only the pass that leaves nothing but older history can vouch for new mail.
+    expect(first.continuation?.caughtUp).toBe(true);
+    expect(fresh.continuation?.caughtUp).toBeUndefined();
+    expect(last.continuation?.caughtUp).toBe(true);
     const arrivals = [...fresh.threads, ...last.threads].filter((thread) => !thread.historical);
     expect(arrivals.map((thread) => thread.remoteThreadId).sort()).toEqual(
       Array.from({ length: 26 }, (_, i) => `INBOX:100:${27 + i}`).sort(),
@@ -1997,6 +2001,7 @@ describe("iCloud incremental Mail sync", () => {
     const older = await sync(last.nextSyncToken);
     expect(older.threads).toMatchObject([{ historical: true, remoteThreadId: "INBOX:100:1" }]);
     expect(older.continuation).toBeDefined();
+    expect(older.continuation?.caughtUp).toBeUndefined();
     const caughtUp = await sync(older.nextSyncToken);
     expect(
       caughtUp.threads.some(
@@ -2009,6 +2014,50 @@ describe("iCloud incremental Mail sync", () => {
     expect(reset.threads).toHaveLength(25);
     expect(reset.threads[0]?.remoteThreadId).toBe("INBOX:101:29");
     expect(reset.continuation).toBeDefined();
+  });
+
+  it.each([
+    ["the server reports no UIDNEXT", undefined],
+    ["only LIST reported UIDNEXT, before the folder was opened", 61],
+  ])("does not vouch for new IMAP mail during history when %s", async (_case, uidNext) => {
+    const imap = {
+      connect: vi.fn(async () => undefined),
+      mailbox: { exists: 60, path: "INBOX", uidValidity: 100n } as {
+        exists: number;
+        path: string;
+        uidNext?: number;
+        uidValidity: bigint;
+      },
+      getMailboxLock: vi.fn(async () => {
+        delete imap.mailbox.uidNext;
+        return { release: vi.fn() };
+      }),
+      list: vi.fn(async () => [
+        {
+          flags: new Set<string>(),
+          name: "Inbox",
+          path: "INBOX",
+          status: { uidNext, uidValidity: 100n },
+        },
+      ]),
+      logout: vi.fn(async () => undefined),
+      fetch: vi.fn(async function* (range: string) {
+        const [start, end] = range.split(":");
+        for (let uid = Number(start); uid <= Number(end); uid++) {
+          // ImapFlow raises the open folder's UIDNEXT from the messages it fetches.
+          imap.mailbox.uidNext = uid + 1;
+          yield { source: Buffer.from("Subject: Invoice\r\n\r\nBody"), uid };
+        }
+      }),
+    };
+    const sync = (token: string | null) =>
+      connector(davClient(), imap).value.syncMail(credentials, token);
+    const first = await sync(null);
+    expect(first.continuation?.caughtUp).toBe(true);
+    const older = await sync(first.nextSyncToken);
+    expect(older.threads[0]?.historical).toBe(true);
+    expect(older.continuation).toBeDefined();
+    expect(older.continuation?.caughtUp).toBeUndefined();
   });
 
   it("preserves the v1 IMAP delivery boundary while backfilling the original window", async () => {

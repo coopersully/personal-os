@@ -15,6 +15,11 @@ Three problems from the daily read-only check of production. Requested by Cooper
 - **Calendar.** About 3,277 `calendar.event_synced` changes a week. Writes with the same provider
   revision were already skipped. In a sample of 50, 48 had a new revision with nothing nohmi shows
   changed.
+- **Mail "stopped updating on Dec 18".** Mail was syncing. PR 661 added a one-time import of the
+  whole Gmail history, which first ran when production restarted on Dec 22. The largest mailbox
+  imports 25 conversations every six minutes, and nohmi held its last-synced time at the shutdown
+  until that import ends. New mail was only checked after each 100 older conversations, about every
+  30 minutes.
 
 ## Done
 
@@ -27,6 +32,9 @@ Three problems from the daily read-only check of production. Requested by Cooper
   `explain_finance_upkeep_blocker`. Other accounts, upkeep and the monthly review continue.
 - [x] `closed` on disconnect, for the app and MCP. Reconnect lets the person choose accounts again.
 - [x] Skip the change record, audit row and `updatedAt` when a synced event has no new content.
+- [x] A Mail pass that read all new mail records a successful sync while older history imports, for
+  Gmail, iCloud and IMAP. Gmail checks for new mail at least every second pass during the import,
+  except after a burst of more than 25 changed conversations, which it reads first.
 
 ## Limits
 
@@ -43,8 +51,12 @@ Three problems from the daily read-only check of production. Requested by Cooper
 
 ## Remaining
 
-- [ ] After deployment: Finance is not blocked by the two accounts, and the next calendar sync
-  records only real changes.
+- [x] The rollback source pins in `connector-reliability.md` already failed on main. The four changed
+  files were reviewed, the pins refreshed and the checkpoint fixtures passed. The isolated replay it
+  requires before an attended recovery has not been run.
+- [x] After deployment: Finance is not blocked by the two accounts. Calendar synced at 20:50 UTC with
+  no needless change recorded.
+- [ ] After deployment: Today no longer says Mail stopped, while the history import continues.
 - [ ] Reconnect one dropped account with a live bank and confirm the same account returns. OAuth
   banks are not expected to finish on iPhone until the redirect setup is done.
 

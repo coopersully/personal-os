@@ -1198,7 +1198,7 @@ export function createFinanceStatusService({ db, now }: Options) {
               stale: staleCount,
               tracked: accounts.length,
             },
-            activeGoals: goals.map(serializeGoal),
+            activeGoals: goals.map((goal) => serializeGoal(goal)),
             activeMotives: motives.map(serializeMotive),
             budget: {
               approved: planContext.current !== null,

@@ -35,6 +35,7 @@ export const tasksWorkspacePaths = [
   "/tasks/lists",
   "/tasks/projects",
   "/tasks/habits",
+  "/tasks/goals",
 ] as const;
 export type TasksWorkspacePath = (typeof tasksWorkspacePaths)[number];
 

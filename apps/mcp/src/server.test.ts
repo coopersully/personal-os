@@ -788,6 +788,8 @@ function mockApi() {
       createdAt: now,
       updatedAt: now,
     })),
+    linkGoal: vi.fn(async () => ({ id })),
+    unlinkGoal: vi.fn(async () => ({ id })),
     listMotives: vi.fn(async () => []),
     createMotive: vi.fn(async () => ({
       id,
@@ -1932,6 +1934,11 @@ describe("Personal OS MCP server", () => {
       arguments: { description: null, progress: 0, targetDate: null, title: "Protect focus" },
     });
     await client.callTool({ name: "update_goal", arguments: { id, progress: 10 } });
+    const goalLink = { kind: "project", targetId: id };
+    await client.callTool({ name: "link_goal", arguments: { id, ...goalLink } });
+    await client.callTool({ name: "unlink_goal", arguments: { id, ...goalLink } });
+    expect(api.linkGoal).toHaveBeenCalledWith(id, goalLink);
+    expect(api.unlinkGoal).toHaveBeenCalledWith(id, goalLink);
     await client.callTool({ name: "list_motives", arguments: {} });
     await client.callTool({
       name: "create_motive",

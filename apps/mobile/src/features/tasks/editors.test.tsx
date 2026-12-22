@@ -11,6 +11,8 @@ vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
+// The goal line reads its own data; goals.test.tsx covers it.
+vi.mock("./goal-line", () => ({ TaskGoalLine: () => null }));
 const h = vi.hoisted(() => ({
   params: {} as Record<string, string>,
   record: undefined as unknown,

@@ -10,6 +10,7 @@ const pageNames: Record<string, Record<string, string>> = {
     lists: "Lists",
     views: "Browse",
     habits: "Habits",
+    goals: "Goals",
   },
   mail: {
     index: "Inbox",
@@ -39,6 +40,7 @@ const macNames: Record<string, Record<string, string>> = {
     lists: "Task Lists",
     views: "Task Views",
     habits: "Habits",
+    goals: "Goals",
   },
   mail: {
     index: "Conversations",

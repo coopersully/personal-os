@@ -19,8 +19,13 @@ export function WorkspaceAddButton({
         ? "list"
         : "project"
       : null;
-  const habit = owner === "tasks" && page === "habits";
-  const noun = habit ? "habit" : (container ?? "task");
+  const record =
+    owner === "tasks" && page === "habits"
+      ? "habit"
+      : owner === "tasks" && page === "goals"
+        ? "goal"
+        : null;
+  const noun = record ?? container ?? "task";
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   // The browser task workspace owns capture in its active list or directory.
@@ -35,8 +40,10 @@ export function WorkspaceAddButton({
         accessibilityHint={noun === "task" ? "Create a task or reminder" : `Create a ${noun}`}
         onPress={() =>
           router.push(
-            habit
-              ? "/task-habit"
+            record
+              ? record === "goal"
+                ? "/task-goal"
+                : "/task-habit"
               : container
                 ? { pathname: "/task-container", params: { kind: container } }
                 : { pathname: "/task-editor", params: { kind: "task" } },

@@ -1,6 +1,8 @@
 import {
   createGoalInputSchema,
   createMotiveInputSchema,
+  goalLinkInputSchema,
+  idSchema,
   updateGoalInputSchema,
   updateMotiveInputSchema,
 } from "@personal-os/domain";
@@ -26,7 +28,7 @@ export function registerGoalsRoutes({ app, goals, mutationContext }: GoalsRouteO
   app.use("/v1/motives/*", requireGoalsAccess);
 
   app.get("/v1/goals", async (context) =>
-    context.json({ goals: await goals.listGoals(context.get("principal").userId) }),
+    context.json({ goals: await goals.listGoals(context.get("principal")) }),
   );
   app.post("/v1/goals", async (context) =>
     context.json(
@@ -44,6 +46,24 @@ export function registerGoalsRoutes({ app, goals, mutationContext }: GoalsRouteO
       goal: await goals.updateGoal(
         context.req.param("id"),
         await parseBody(context, updateGoalInputSchema),
+        mutationContext(context),
+      ),
+    }),
+  );
+  app.post("/v1/goals/:id/links", async (context) =>
+    context.json({
+      goal: await goals.linkGoal(
+        idSchema.parse(context.req.param("id")),
+        await parseBody(context, goalLinkInputSchema),
+        mutationContext(context),
+      ),
+    }),
+  );
+  app.delete("/v1/goals/:id/links/:kind/:targetId", async (context) =>
+    context.json({
+      goal: await goals.unlinkGoal(
+        idSchema.parse(context.req.param("id")),
+        goalLinkInputSchema.parse(context.req.param()),
         mutationContext(context),
       ),
     }),

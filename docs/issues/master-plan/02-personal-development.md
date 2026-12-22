@@ -18,6 +18,16 @@ Remaining: durable associations/receipts, transactional migration and rollback, 
 Finance-authorized service wiring and full candidate/release verification. This slice performs no
 persistent migration and does not complete D1.
 
+**Goals view · Tasks four views owner · December 22.** Migration 0249 adds horizon, priority,
+measure and review cadence to `goals`, and `goal_links` with one owner-checked foreign key per kind
+of record. The Expo Tasks workspace gains a Goals page: each goal with its linked projects, habits
+and tasks, unlinked Finance goals under "Also in Finances", an unmeasured direction by default, and
+one goal line under a related task. Existing goals keep their IDs, dates and progress.
+`goals.integration.test.ts` covers measures, retries, parent loops (two at once), trash and restore,
+scope and private-habit denial and cross-owner denial; `goals.test.tsx` covers the screens.
+Remaining: one canonical ID shared with Finance goals, offers from repeated observations, a review
+prompt from the cadence, and retiring the Settings goal editor.
+
 - [ ] Map owner-scoped Finance goal records and allocations to canonical Goal IDs. Dry-run, migrate twice and roll back with two same-name goals. Reconcile budgets, balances, evidence and Knowledge links without name-based merging.
 - [ ] Offer a goal or habit only from repeated observations or a stated priority. Show why, support decline and verify no record exists until accepted. Changing a target requires a separate approval during review.
 - [ ] **Tasks** add Habits and Goals alongside Today and Lists and Projects. Keep the day first. Extend a goal with horizon, status, priority, measure, baseline, target, unit and optional review cadence. Link parent goals, projects, tasks, trackers and motives by typed reference. Prevent cycles and preserve source permissions.

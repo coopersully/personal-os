@@ -102,7 +102,7 @@ describe("Calendar's weekly candidates", () => {
       [{ skippedWeeks: [request.weekOf] }, "skipped"],
       [{ optedIn: false }, "skipped"],
       [{ weekOf: "2026-03-03" }, "wrong_week"],
-      [{ now: new Date("2026-03-02T05:00:00Z") }, "wrong_week"],
+      [{ now: new Date("2026-03-09T05:00:00Z") }, "wrong_week"],
     ] as const)
       expect(await calendarWeekCandidates({ ...request, ...change }, read)).toEqual({ status });
     expect(read.currentPicks).not.toHaveBeenCalled();
@@ -122,6 +122,40 @@ describe("Calendar's weekly candidates", () => {
     expect(await calendarWeekCandidates(next, nextRead)).toMatchObject({
       status: "ready",
       candidates: [{ taskId: id("first"), from: new Date("2026-03-09T12:00:00Z") }],
+    });
+  });
+
+  it("plans what is left of this week from the next quarter hour", async () => {
+    const read = readers({ ...batch, pickedAt: "2026-03-02T00:00:00Z" });
+    // 10:10 on Monday in New York.
+    expect(
+      await calendarWeekCandidates({ ...request, now: new Date("2026-03-02T15:10:00Z") }, read),
+    ).toMatchObject({ status: "ready", candidates: [gap(135, 165)] });
+  });
+
+  it("spreads tasks to the least planned day that still meets each deadline", async () => {
+    const room = capacity();
+    const day = 24 * 60;
+    room.availability.windows = [gap(0, 240), gap(day, day + 240)];
+    const read = readers(
+      {
+        ...batch,
+        picks: [
+          task("a", 60),
+          task("b", 60),
+          { ...task("c"), dueAt: at(600).toISOString() },
+          task("d"),
+        ],
+      },
+      room,
+    );
+    expect(await calendarWeekCandidates(request, read)).toMatchObject({
+      candidates: [
+        { taskId: id("a"), ...gap(0, 60) },
+        { taskId: id("b"), ...gap(day, day + 60) },
+        { taskId: id("c"), ...gap(60, 90) },
+        { taskId: id("d"), ...gap(day + 60, day + 90) },
+      ],
     });
   });
 

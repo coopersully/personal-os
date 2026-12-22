@@ -1,5 +1,5 @@
 {
-  "id": "736db312-ef5f-4fd4-895f-a99f13895b64",
+  "id": "fd1bbaac-a164-40b7-9b99-be46b5e9cdd4",
   "prevId": "16c80d44-3f6e-476e-857d-5a85cc61800d",
   "version": "7",
   "dialect": "postgresql",
@@ -32077,12 +32077,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "task_series_content": {
-          "name": "task_series_content",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "task_lifecycle": {
           "name": "task_lifecycle",
           "type": "text",
@@ -36412,6 +36406,13 @@
           "notNull": true,
           "default": true
         },
+        "week_plan_automatic": {
+          "name": "week_plan_automatic",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
         "morning_hour": {
           "name": "morning_hour",
           "type": "integer",
@@ -37029,6 +37030,112 @@
         "waitlist_email_normalized": {
           "name": "waitlist_email_normalized",
           "value": "\"waitlist_entries\".\"email\" = lower(btrim(\"waitlist_entries\".\"email\"))"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.week_plans": {
+      "name": "week_plans",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "week_of": {
+          "name": "week_of",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "prepared_at": {
+          "name": "prepared_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "prepared_by": {
+          "name": "prepared_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "skipped_at": {
+          "name": "skipped_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "week_plans_user_id_users_id_fk": {
+          "name": "week_plans_user_id_users_id_fk",
+          "tableFrom": "week_plans",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "week_plans_user_id_week_of_pk": {
+          "name": "week_plans_user_id_week_of_pk",
+          "columns": [
+            "user_id",
+            "week_of"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "week_plans_monday_check": {
+          "name": "week_plans_monday_check",
+          "value": "extract(isodow from \"week_plans\".\"week_of\") = 1"
+        },
+        "week_plans_revision_check": {
+          "name": "week_plans_revision_check",
+          "value": "\"week_plans\".\"revision\" >= 1"
+        },
+        "week_plans_prepared_check": {
+          "name": "week_plans_prepared_check",
+          "value": "(\"week_plans\".\"prepared_at\" is null) = (\"week_plans\".\"prepared_by\" is null) and (\"week_plans\".\"prepared_by\" is null or \"week_plans\".\"prepared_by\" in ('person','agent'))"
         }
       },
       "isRLSEnabled": false

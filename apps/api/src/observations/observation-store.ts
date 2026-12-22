@@ -205,7 +205,7 @@ export async function applyStoredObservation(
     }
     if (command.kind === "draft") return null;
     const id =
-      command.kind === "erase"
+      command.kind !== "record"
         ? command.id
         : next.records.find(
             (record) =>

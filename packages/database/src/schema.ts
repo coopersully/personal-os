@@ -194,6 +194,8 @@ export const todayDashboardSettings = pgTable(
   "today_dashboard_settings",
   {
     weeklyReviewEnabled: boolean("weekly_review_enabled").notNull().default(true),
+    /** Whether a connected coordinator prepares the Sunday plan. Planning by hand always works. */
+    weekPlanAutomatic: boolean("week_plan_automatic").notNull().default(true),
     morningHour: integer("morning_hour").notNull().default(8),
     /**
      * The morning briefing time, its only source of truth. Independent of `morning_hour`, which
@@ -303,6 +305,36 @@ export const workspaceScheduleProposals = pgTable(
     index("workspace_schedule_pending_idx")
       .on(t.userId, t.workspace, t.createdAt)
       .where(sql`${t.status}='pending'`),
+  ],
+);
+
+/**
+ * One row per person and planned week. The cards themselves are schedule proposals carrying the
+ * same `weekOf`; this row remembers that the week was prepared or skipped.
+ */
+export const weekPlans = pgTable(
+  "week_plans",
+  {
+    id: uuid("id").notNull().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** The Monday of the week, as the person's local date. */
+    weekOf: date("week_of", { mode: "string" }).notNull(),
+    revision: integer("revision").notNull().default(1),
+    preparedAt: timestamp("prepared_at", { withTimezone: true }),
+    preparedBy: text("prepared_by").$type<"person" | "agent">(),
+    skippedAt: timestamp("skipped_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.weekOf] }),
+    check("week_plans_monday_check", sql`extract(isodow from ${t.weekOf}) = 1`),
+    check("week_plans_revision_check", sql`${t.revision} >= 1`),
+    check(
+      "week_plans_prepared_check",
+      sql`(${t.preparedAt} is null) = (${t.preparedBy} is null) and (${t.preparedBy} is null or ${t.preparedBy} in ('person','agent'))`,
+    ),
   ],
 );
 

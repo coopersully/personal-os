@@ -410,7 +410,7 @@ a paused read reconnects. All P7 outcome boxes above remain open.
 - [ ] Validate bookings against source, UID, organizer, sequence, occurrence and existing events. Test a ticket, an explicit acceptance, a forwarded duplicate, a tentative suggestion and a changed booking. Create only an enabled private event with the given time and Undo. No guessed time or guest effect.
 - [ ] Recompute after updates, cancellations, travel changes and task revisions. Collapse each conflict set into one decision with its affected records. Keep accepted fixed events intact. Never offer a stale slot or double-count travel and mirrored busy time.
 - [ ] Rank feasible alternatives by hard constraints and disruption. Show the proposed local move and what gets displaced. On yes, recheck both ends of C5 and the selected calendar. If the slot disappeared, recompute without writing. Keep outward replies and publication in the explicit P3 or P7 flow.
-- [ ] Feed candidate times into the coordinator’s Sunday review. Preserve the incoming limit of seven proposed cards and half the free waking time, subject to tighter current capacity and Tasks limits. Deduct accepted holds once. Show what could not fit without creating a second task or appointment.
+- [x] Feed candidate times into the coordinator’s Sunday review ([week plan](../pr-week-plan.md)). Preserve the incoming limit of seven proposed cards and half the free waking time, subject to tighter current capacity and Tasks limits. Deduct accepted holds once. Show what could not fit without creating a second task or appointment.
 
 ## P9 · Prioritize the full day
 

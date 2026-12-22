@@ -1,11 +1,14 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { PersonalOsApiClient } from "@personal-os/api-client";
 import {
+  prepareWeekPlanSchema,
   scheduleProposalSchema,
+  skipWeekPlanSchema,
   specialistPromptSchema,
   specialistResultSchema,
   specialistWorkspaceSchema,
   todayPublicationSchema,
+  weekPlanAutomaticSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
 import { result } from "../tool-result.js";
@@ -82,6 +85,50 @@ export function registerActivityTools(server: McpServer, api: PersonalOsApiClien
       inputSchema: z.object({}),
     },
     async () => result(await api.saveWeeklyReview()),
+  );
+  server.registerTool(
+    "get_week_plan",
+    {
+      annotations: { openWorldHint: false, readOnlyHint: true },
+      title: "Read the week’s plan",
+      description:
+        "Read the plan for the week ahead, or this week until Thursday: the yes/no cards already asked with their answers, the times nohmi would suggest next, and every task left out with the reason. due is true when the registered coordinator should prepare it. pickedBy says whether the Tasks agent or nohmi’s fixed order chose the tasks. For needs_estimate, ask the person how long the task takes and save it with update_task; never guess.",
+      inputSchema: z.object({ weekOf: z.iso.date().optional() }),
+    },
+    async ({ weekOf }) => result(await api.getWeekPlan(weekOf)),
+  );
+  server.registerTool(
+    "prepare_week_plan",
+    {
+      annotations: { openWorldHint: false, destructiveHint: false },
+      title: "Prepare the week’s plan",
+      description:
+        "Turn the current suggestions into yes/no cards on Today. Nothing is scheduled until the person says yes. Read get_week_plan first and pass its revision. picks optionally narrows and reorders the suggested tasks, most important first, each with a short plain reason; times are worked out again in that order. The registered coordinator must pass its scheduleId and can prepare a week only once, when it is due. Anyone else leaves scheduleId out and prepares only when the person asks.",
+      inputSchema: prepareWeekPlanSchema,
+    },
+    async (input) => result(await api.prepareWeekPlan(input)),
+  );
+  server.registerTool(
+    "skip_week_plan",
+    {
+      annotations: { openWorldHint: false, destructiveHint: false, idempotentHint: true },
+      title: "Skip or resume a week’s plan",
+      description:
+        "Skip one week when the person asks: its unanswered cards are hidden and nothing is prepared. skipped false resumes it and brings back the cards that still fit. Not available to the coordinator’s hourly run.",
+      inputSchema: skipWeekPlanSchema,
+    },
+    async (input) => result(await api.skipWeekPlan(input)),
+  );
+  server.registerTool(
+    "set_week_plan_automatic",
+    {
+      annotations: { openWorldHint: false, destructiveHint: false, idempotentHint: true },
+      title: "Turn Sunday planning on or off",
+      description:
+        "Choose whether the coordinator prepares the plan on Sundays, when the person asks. Planning by hand always works. Not available to the coordinator’s hourly run.",
+      inputSchema: weekPlanAutomaticSchema,
+    },
+    async ({ automatic }) => result(await api.setWeekPlanAutomatic(automatic)),
   );
   server.registerTool(
     "get_today_dashboard",

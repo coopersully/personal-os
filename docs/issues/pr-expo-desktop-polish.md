@@ -17,6 +17,7 @@ search bar. Contract: [shell, navigation and motion](../design/mobile-frontend.m
 - [x] Mail shows one pane when the sidebar and agent chat leave too little room for two.
 - [x] The docked Finance conversation keeps its own attachment and stays beside Finance records.
 - [x] Browser Tasks search in the title row filters the list; it wrote to an unused state before.
+- [x] The Mac title bar continues the page canvas, with no line or white band under it.
 - [ ] Cooper reviews the reinstalled local Mac app.
 
 ## Not in this change

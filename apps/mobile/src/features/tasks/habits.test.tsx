@@ -299,6 +299,25 @@ it("logs the minutes shown, corrected or not, and undoes only that entry", async
   );
 });
 
+it("retries a timer it could not read, and catches up after a refused step", async () => {
+  h.params = { id: walk };
+  h.data = { habits: [timed()], suggestions: [] };
+  h.listTrackerSessions.mockRejectedValueOnce(new Error("offline"));
+  show(<HabitEditorScreen />);
+  const retry = await screen.findByRole("button", { name: "Retry loading" });
+  h.listTrackerSessions.mockResolvedValue({ sessions: [session()] });
+  fireEvent.click(retry);
+  const pause = await screen.findByRole("button", { name: "Pause" });
+  // Another device already paused it, so this page's revision is refused.
+  h.listTrackerSessions.mockResolvedValue({
+    sessions: [session({ status: "paused", revision: 2 })],
+  });
+  h.moveTrackerSession.mockRejectedValueOnce(new Error("changed"));
+  fireEvent.click(pause);
+  expect(await screen.findByRole("button", { name: "Resume" })).toBeVisible();
+  expect(h.success).not.toHaveBeenCalled();
+});
+
 it("discards a session only after asking, and logs nothing", async () => {
   h.params = { id: walk };
   h.data = { habits: [timed()], suggestions: [] };

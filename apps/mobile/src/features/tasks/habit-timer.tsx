@@ -10,7 +10,13 @@ import { formatFocusClock } from "./clock";
 import { useTaskAction, useTaskApi } from "./data";
 import { useHabitTimers } from "./habit-data";
 import { canTime, parseAmount, sessionMinutes } from "./habit-logic";
-import { Action, confirm, Field, Section } from "./ui";
+import { Action, confirm, Field, Section, State } from "./ui";
+
+const STATUS_COPY: Record<TrackerSession["status"], string> = {
+  running: "Timer running",
+  paused: "Timer paused",
+  stopped: "Timer stopped. Nothing is logged yet.",
+};
 
 /** Times one session of a minutes habit. Stopping asks; only Log records it. */
 export function HabitTimer({ habit }: { habit: TrackedHabit }) {
@@ -20,17 +26,27 @@ export function HabitTimer({ habit }: { habit: TrackedHabit }) {
   const query = useHabitTimers(canTime(habit));
   // One id for the next session, so a retried start never opens a second one.
   const [nextId, setNextId] = useState(randomUUID);
-  if (!canTime(habit) || !query.data) return null;
+  if (!canTime(habit)) return null;
+  // Another device may have moved the session, so a refused step shows where it really stands.
+  const reread = () => void query.refetch();
+  if (!query.data) {
+    if (!query.isError) return null;
+    return (
+      <Section title="Timer">
+        <State loading={false} retry={reread} />
+      </Section>
+    );
+  }
   const sessions = query.data.sessions.filter((item) => item.trackerId === habit.trackerId);
   const open = sessions.find((item) => item.status !== "stopped");
-  const move = (step: "pause" | "resume" | "stop", loading: string, message: string) => {
+  const move = (step: "pause" | "resume" | "stop", loading: string) => {
     if (!open) return;
     void action.run(
       loading,
       () => api.moveTrackerSession(open.id, step, open.revision),
       undefined,
-      undefined,
-      () => ({ message }),
+      reread,
+      ({ session }) => ({ message: STATUS_COPY[session.status] }),
     );
   };
   return (
@@ -38,7 +54,7 @@ export function HabitTimer({ habit }: { habit: TrackedHabit }) {
       {sessions
         .filter((item) => item.status === "stopped")
         .map((session) => (
-          <StoppedSession key={session.id} habit={habit} session={session} />
+          <StoppedSession key={session.id} habit={habit} session={session} reread={reread} />
         ))}
       {open ? (
         <View>
@@ -48,19 +64,19 @@ export function HabitTimer({ habit }: { habit: TrackedHabit }) {
               <Action
                 label="Pause"
                 disabled={action.pending}
-                onPress={() => move("pause", "Pausing…", "Timer paused")}
+                onPress={() => move("pause", "Pausing…")}
               />
             ) : (
               <Action
                 label="Resume"
                 disabled={action.pending}
-                onPress={() => move("resume", "Resuming…", "Timer running")}
+                onPress={() => move("resume", "Resuming…")}
               />
             )}
             <Action
               label="Stop"
               disabled={action.pending}
-              onPress={() => move("stop", "Stopping…", "Timer stopped. Nothing is logged yet.")}
+              onPress={() => move("stop", "Stopping…")}
             />
           </Actions>
         </View>
@@ -79,8 +95,8 @@ export function HabitTimer({ habit }: { habit: TrackedHabit }) {
                     timeZone: state.user?.planningTimezone ?? "UTC",
                   }),
                 () => setNextId(randomUUID()),
-                undefined,
-                () => ({ message: "Timer running" }),
+                reread,
+                ({ session }) => ({ message: STATUS_COPY[session.status] }),
               )
             }
           />
@@ -123,7 +139,15 @@ function Elapsed({ session, readAt }: { session: TrackerSession; readAt: number 
   );
 }
 
-function StoppedSession({ habit, session }: { habit: TrackedHabit; session: TrackerSession }) {
+function StoppedSession({
+  habit,
+  session,
+  reread,
+}: {
+  habit: TrackedHabit;
+  session: TrackerSession;
+  reread: () => void;
+}) {
   const t = useTheme();
   const api = useTaskApi();
   const action = useTaskAction();
@@ -156,7 +180,7 @@ function StoppedSession({ habit, session }: { habit: TrackedHabit; session: Trac
                   "Discarding…",
                   () => api.discardTrackerSession(session.id),
                   undefined,
-                  undefined,
+                  reread,
                   () => ({ message: "Session discarded" }),
                 ),
               true,
@@ -178,7 +202,7 @@ function StoppedSession({ habit, session }: { habit: TrackedHabit; session: Trac
                   correctedMinutes: minutes,
                 }),
               undefined,
-              undefined,
+              reread,
               () => ({ message: `${minutes} ${unit} of ${habit.name} logged` }),
               ({ observation }) =>
                 api.trashObservation({

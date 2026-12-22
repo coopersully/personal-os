@@ -30,7 +30,8 @@ export function HabitsScreen() {
   const api = useTaskApi();
   const client = useQueryClient();
   const query = useHabits();
-  const timers = useHabitTimers(!!query.data?.habits.some(canTime));
+  const timed = !!query.data?.habits.some(canTime);
+  const timers = useHabitTimers(timed);
   const { search } = useTaskSearch();
   const term = search.trim().toLocaleLowerCase();
   const matching = (query.data?.habits ?? []).filter((habit) =>
@@ -72,7 +73,11 @@ export function HabitsScreen() {
     };
   }
   return (
-    <Screen chrome tabBar onRefresh={() => query.refetch()}>
+    <Screen
+      chrome
+      tabBar
+      onRefresh={() => Promise.all([query.refetch(), timed && timers.refetch()])}
+    >
       <Heading compact>habits</Heading>
       <Text style={{ color: t.secondary, fontSize: 13, marginBottom: spacing.lg }}>
         This week, starting Monday

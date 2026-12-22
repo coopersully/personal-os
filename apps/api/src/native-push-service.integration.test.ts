@@ -1137,6 +1137,29 @@ describe.sequential("private native Finance delivery", () => {
       issueMaintenanceReviewQuestion(tx, principal.userId, created.question.reviewCaseId),
     );
     await runtime.run();
+    // The run that asked is announced once; its questions never push one by one.
+    const announced = await database.db.select().from(nativePushEvents);
+    expect(announced.map((row) => row.sourceId).sort()).toEqual(
+      [created.question.id, run.id].sort(),
+    );
+    // One pushed before this rule still opens its own answer form.
+    const [asked] = await database.db
+      .select()
+      .from(financeReviewCases)
+      .where(eq(financeReviewCases.id, created.question.reviewCaseId));
+    if (asked?.humanAction.state !== "open") throw new Error("missing open review question");
+    const { actionRevision } = asked.humanAction.request.work;
+    await database.db.transaction((tx) =>
+      enqueueNativePushEvent(tx, {
+        userId: principal.userId,
+        sourceId: created.question.reviewCaseId,
+        sourceType: "review_case",
+        kind: "attention",
+        sourceRevision: actionRevision,
+        createdAt: clock,
+      }),
+    );
+    await service().dispatch();
     const reviewEvent = (await database.db.select().from(nativePushEvents)).find(
       (row) => row.sourceId === created.question.reviewCaseId,
     );
@@ -1148,6 +1171,51 @@ describe.sequential("private native Finance delivery", () => {
         webPath: `/finances/review?case=${created.question.reviewCaseId}`,
       },
     });
+  });
+  it("sends one push for a batch of Finance questions", async () => {
+    const principal = await owner();
+    await service().register(principal, deviceInput());
+    const [account] = await database.db
+      .insert(financeAccounts)
+      .values({ userId: principal.userId, provider: "manual", institution: "Manual", name: "Cash" })
+      .returning();
+    if (!account) throw new Error("missing account");
+    const transactions = await database.db
+      .insert(financeTransactions)
+      .values(
+        Array.from({ length: 5 }, (_, index) => ({
+          userId: principal.userId,
+          accountId: account.id,
+          amount: 1200,
+          merchant: `Lunch ${index}`,
+          direction: "expense" as const,
+          transactionDate: "2026-09-21",
+        })),
+      )
+      .returning();
+    const questions = createFinanceContextualQuestionService({ db: database.db, now: () => clock });
+    for (const transaction of transactions)
+      await questions.createQuestion(
+        transaction.id,
+        { operationId: randomUUID() },
+        {
+          principal: {
+            ...principal,
+            scopes: new Set(["finances:read", "finances:write"] as const),
+          },
+          requestId: randomUUID(),
+        },
+      );
+    const runtime = createNativePushRuntime({
+      db: database.db,
+      enabled: () => true,
+      dispatch: service().dispatch,
+      now: outsideMorning,
+    });
+    await runtime.run();
+    await runtime.run();
+    expect(await database.db.select().from(nativePushEvents)).toHaveLength(1);
+    expect(transport).toHaveBeenCalledTimes(1);
   });
   it("quiesces while reading discovery and leaves work for the next runtime", async () => {
     const principal = await owner();

@@ -37,6 +37,7 @@ import {
 import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { AppError } from "./errors.js";
+import { heldUpkeepTexts } from "./finance/question-limit.js";
 import type {
   NotificationTransaction,
   NotificationWorkResolver,
@@ -506,10 +507,16 @@ export function createNotificationService(options: Options) {
             and(eq(notificationIntents.userId, user.id), eq(notificationIntents.id, intent.id)),
           );
       }
-      if (!eligible.length) return { state: "pending", reason: "no_eligible_work" } as const;
+      const held = await heldUpkeepTexts(
+        tx,
+        user.id,
+        eligible.filter((row) => row.work.kind === "question").map((row) => row.workId),
+      );
+      const ready = eligible.filter((intent) => !held.has(intent.workId));
+      if (!ready.length) return { state: "pending", reason: "no_eligible_work" } as const;
       // Preserve the delivery shapes that can create exact reply bindings. In particular,
       // repairs must not turn a question or one-choice approval into a generic mixed alert.
-      const replyableQuestions = eligible.filter((intent) => {
+      const replyableQuestions = ready.filter((intent) => {
         const index = orderedIntents.findIndex((row) => row.id === intent.id);
         const result = results[index];
         return (
@@ -518,12 +525,12 @@ export function createNotificationService(options: Options) {
           result.value.questionPrompt
         );
       });
-      const approval = eligible.find((intent) => intent.work.kind === "approval");
+      const approval = ready.find((intent) => intent.work.kind === "approval");
       const selected = replyableQuestions.length
         ? replyableQuestions.slice(0, 3)
         : approval
           ? [approval]
-          : eligible.filter((intent) => intent.work.kind === eligible[0]?.work.kind);
+          : ready.filter((intent) => intent.work.kind === ready[0]?.work.kind);
       const claimId = crypto.randomUUID();
       const [attempt] = await tx
         .insert(notificationDeliveryAttempts)

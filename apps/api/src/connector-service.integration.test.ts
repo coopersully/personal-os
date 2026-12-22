@@ -6282,6 +6282,27 @@ describe.sequential("connector service", () => {
         userId,
       });
     }
+    const revisedAt = new Date("2026-07-01T00:00:00.000Z");
+    const [revised, reminded] = await database.db
+      .insert(calendarEvents)
+      .values(
+        ["revision-only", "provider-detail"].map((id) => ({
+          calendarId: primary.id,
+          endsAt: new Date("2026-07-13T14:00:00.000Z"),
+          provider: "google" as const,
+          raw: { etag: "etag-old", id, sequence: 1, updated: "2026-07-01T00:00:00.000Z" },
+          remoteEtag: "etag-old",
+          remoteEventId: id,
+          startsAt: new Date("2026-07-13T13:00:00.000Z"),
+          syncedAt: revisedAt,
+          timezone: "UTC",
+          title: id,
+          updatedAt: revisedAt,
+          userId,
+        })),
+      )
+      .returning();
+    if (!revised || !reminded) throw new Error("Revision fixtures are missing.");
     await database.db.insert(calendarEvents).values({
       calendarId: readonly.id,
       endsAt: new Date("2026-07-13T14:00:00.000Z"),
@@ -6342,6 +6363,26 @@ describe.sequential("connector service", () => {
                 ),
                 kind: "upsert",
               },
+              {
+                event: {
+                  ...remoteEvent("revision-only", "etag-new"),
+                  raw: {
+                    etag: "etag-new",
+                    hangoutLink: undefined,
+                    id: "revision-only",
+                    sequence: 2,
+                    updated: "2026-07-12T00:00:00.000Z",
+                  },
+                },
+                kind: "upsert",
+              },
+              {
+                event: {
+                  ...remoteEvent("provider-detail", "etag-new"),
+                  raw: { etag: "etag-new", id: "provider-detail", transparency: "transparent" },
+                },
+                kind: "upsert",
+              },
               { event: remoteEvent("created", "etag-new"), kind: "upsert" },
             ],
             nextSyncToken: "primary-next",
@@ -6356,7 +6397,7 @@ describe.sequential("connector service", () => {
     });
 
     await agePriorGoogleMailAttempt(account.id);
-    await expect(service.syncAccount(userId, account.id)).resolves.toEqual({ changed: 7 });
+    await expect(service.syncAccount(userId, account.id)).resolves.toEqual({ changed: 8 });
     const records = await database.db
       .select()
       .from(calendarEvents)
@@ -6373,6 +6414,20 @@ describe.sequential("connector service", () => {
       remoteEtag: "etag-new",
       title: "New title",
     });
+    // The provider moved the revision only: keep it for later writes, record no change.
+    expect(records.find((value) => value.id === revised.id)).toMatchObject({
+      raw: expect.objectContaining({ etag: "etag-new", sequence: 2 }),
+      remoteEtag: "etag-new",
+      syncedAt: timestamp,
+      updatedAt: revisedAt,
+    });
+    // A provider detail nohmi keeps only in the raw event is still a change.
+    expect(records.find((value) => value.id === reminded.id)?.updatedAt).toEqual(timestamp);
+    const revisionAudits = await database.db
+      .select({ entityId: auditEvents.entityId })
+      .from(auditEvents)
+      .where(inArray(auditEvents.entityId, [revised.id, reminded.id]));
+    expect(revisionAudits).toEqual([{ entityId: reminded.id }]);
     expect(records.find((value) => value.remoteEventId === "created")?.deletedAt).toBeNull();
     expect(records.find((value) => value.remoteEventId === "deleted")?.status).toBe("cancelled");
     expect(records.find((value) => value.remoteEventId === "stale")?.deletedAt).toEqual(timestamp);

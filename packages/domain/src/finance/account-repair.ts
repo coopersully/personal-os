@@ -153,6 +153,19 @@ export function financeAccountRepairAvailable(account: {
   );
 }
 
+/** The bank still works, but it stopped sharing this one account. */
+export const financeAccountDroppedCode = "plaid_account_missing_from_item";
+
+/**
+ * Whether only the person can say what happened to this account: it closed, or it needs to be
+ * shared again. It blocks itself, never the rest of Finances.
+ */
+export function financeAccountDropped(account: {
+  synchronization?: { failureCode?: string | null } | null;
+}): boolean {
+  return account.synchronization?.failureCode === financeAccountDroppedCode;
+}
+
 /** What part of the history a ready preview covers, when that is less than all of it. */
 export function financeAccountRepairCoverageNotice(findings: FinanceAccountRepairFindings) {
   const notes: string[] = [];

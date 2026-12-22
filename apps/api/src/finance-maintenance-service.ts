@@ -1,6 +1,7 @@
 import {
   type ApplyFinanceCategorizationsInput,
   classifyFinancePositionGaps,
+  type FinanceAccount,
   type FinanceBudgetEvaluationCheckpoint,
   type FinanceCategorizationApplyResult,
   type FinanceCategorizationProposalPage,
@@ -12,6 +13,7 @@ import {
   type FinancePositionReadScope,
   type FinanceStatus,
   finalDayOfMonth,
+  financeAccountDropped,
   financeBudgetEvaluationCheckpointSchema,
   financePositionEvidenceCheckpointSchema,
   financePositionFactNames,
@@ -137,6 +139,8 @@ export type FinanceMaintenanceOperations = {
     userId: string;
   }) => Promise<{
     created: number;
+    /** Questions held back because enough are already waiting on the person. */
+    deferred?: number;
     rebuild?: true;
     successorRunId?: string | null;
     total: number;
@@ -484,9 +488,35 @@ function checkpointForPosition(
   });
 }
 
-/** Evidence that is unavailable for a reason other than a missing owner-only fact. */
-function positionFactsUnavailable(position: FinancePositionEvidenceCheckpoint): boolean {
-  return classifyFinancePositionGaps(position.facts).unavailableEvidence.length > 0;
+/**
+ * Evidence that is unavailable for a reason other than a missing owner-only fact. Facts that
+ * wait on an account the bank stopped sharing stay unavailable without stopping the run.
+ */
+function positionFactsUnavailable(
+  position: FinancePositionEvidenceCheckpoint,
+  waitingOnAccounts: readonly string[],
+): boolean {
+  return classifyFinancePositionGaps(position.facts).unavailableEvidence.some(
+    (fact) => !waitingOnAccounts.includes(fact),
+  );
+}
+
+const positionFactsByAccountKind: Record<FinanceAccount["kind"], readonly string[]> = {
+  cash: ["cash", "pendingExposure", "spendable", "netWorth"],
+  debt: ["debt", "netWorth"],
+  investment: ["investments", "netWorth"],
+  other: ["netWorth"],
+};
+
+/** Position facts nobody can know until the person says "closed" or "reconnect". */
+function factsWaitingOnAccounts(observed: FinanceStatus): string[] {
+  return [
+    ...new Set(
+      observed.details.accounts.items
+        .filter((account) => account.includeInPlanning && financeAccountDropped(account))
+        .flatMap((account) => positionFactsByAccountKind[account.kind]),
+    ),
+  ].toSorted();
 }
 
 function missingPersonFactsOf(position: FinancePositionEvidenceCheckpoint): FinancePersonFactId[] {
@@ -619,12 +649,16 @@ function positionReplayBlock(
     personFacts?: unknown;
     position?: unknown;
     skipped?: unknown;
+    waitingOnAccounts?: string[];
   } | null;
   if (projection?.skipped === financeNeedsPersonFactsCode) return null;
   const parsed = financePositionEvidenceCheckpointSchema.safeParse(projection?.position);
   if (parsed.success) {
     const budget = financeBudgetEvaluationCheckpointSchema.safeParse(projection?.budget);
-    const evidenceUnavailable = positionFactsUnavailable(parsed.data);
+    const evidenceUnavailable = positionFactsUnavailable(
+      parsed.data,
+      projection?.waitingOnAccounts ?? [],
+    );
     // Missing owner-only facts skip budget evaluation; they are questions, not a block.
     if (!evidenceUnavailable && missingPersonFactsOf(parsed.data).length > 0) return null;
     if (!budget.success) return { code: "finance_budget_evaluation_missing" };
@@ -693,6 +727,7 @@ export function createFinanceMaintenanceService({
     const resolution = records.find((record) => record.step === "challenge_resolve")?.result as
       | {
           questionReviewsCreated?: number;
+          questionReviewsDeferred?: number;
           questionReviewsTotal?: number;
           questions: number;
         }
@@ -732,6 +767,9 @@ export function createFinanceMaintenanceService({
           (questions === undefined
             ? (durableEffects?.questionStepCreations ?? durableEffects?.questions ?? 0)
             : (questions.created ?? 0)),
+        ...(resolution?.questionReviewsDeferred
+          ? { deferred: resolution.questionReviewsDeferred }
+          : {}),
         total:
           verificationStatus.attention?.activeDecisionCount ??
           verificationStatus.details.review.total,
@@ -940,7 +978,7 @@ export function createFinanceMaintenanceService({
             positionCheckpoint.scope,
           );
           const currentPosition = checkpointForPosition(currentPositionEvidence);
-          if (positionFactsUnavailable(currentPosition)) {
+          if (positionFactsUnavailable(currentPosition, factsWaitingOnAccounts(observed))) {
             return maintenance.settle({
               claimId,
               result: {
@@ -1007,7 +1045,7 @@ export function createFinanceMaintenanceService({
             currentPositionEvidence,
           );
           if (
-            positionFactsUnavailable(currentPosition) ||
+            positionFactsUnavailable(currentPosition, factsWaitingOnAccounts(observed)) ||
             !samePositionIdentity(positionCheckpoint, currentPosition) ||
             currentBudget.state === "unavailable" ||
             JSON.stringify(currentBudget) !== JSON.stringify(budgetCheckpoint)
@@ -1323,7 +1361,11 @@ export function createFinanceMaintenanceService({
           }
           let evidence = await position.readPosition(run.userId, readScope);
           let positionCheckpoint = checkpointForPosition(evidence);
-          const projectedPersonFacts = positionFactsUnavailable(positionCheckpoint)
+          const waitingOnAccounts = factsWaitingOnAccounts(observed);
+          const projectedPersonFacts = positionFactsUnavailable(
+            positionCheckpoint,
+            waitingOnAccounts,
+          )
             ? []
             : missingPersonFactsOf(positionCheckpoint);
           if (projectedPersonFacts.length > 0) {
@@ -1356,6 +1398,7 @@ export function createFinanceMaintenanceService({
             result: {
               budget: budgetCheckpoint,
               position: positionCheckpoint,
+              ...(waitingOnAccounts.length ? { waitingOnAccounts } : {}),
               ...(refreshedQuestions
                 ? {
                     inferredPersonFacts: {
@@ -1369,7 +1412,7 @@ export function createFinanceMaintenanceService({
             runId,
             step,
           });
-          if (positionFactsUnavailable(positionCheckpoint)) {
+          if (positionFactsUnavailable(positionCheckpoint, waitingOnAccounts)) {
             return maintenance.settle({
               claimId,
               result: {
@@ -1454,6 +1497,9 @@ export function createFinanceMaintenanceService({
               result: {
                 ...resolution,
                 questionReviewsCreated: projectedQuestions.created,
+                ...(projectedQuestions.deferred
+                  ? { questionReviewsDeferred: projectedQuestions.deferred }
+                  : {}),
                 questionReviewsTotal: projectedQuestions.total,
               },
               runId,

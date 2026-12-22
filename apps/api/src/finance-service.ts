@@ -234,9 +234,10 @@ import {
 } from "./finance/posting-day.js";
 import { createProfileBudgetService } from "./finance/profile-budget-service.js";
 import { appendFinanceProfile } from "./finance/profile-writer.js";
-import { rememberLegacyGaps } from "./finance/provider-history-gaps.js";
+import { missingAccountCode, rememberLegacyGaps } from "./finance/provider-history-gaps.js";
 import { retireSettlementLinks } from "./finance/provider-removal.js";
 import { createFinanceProviderTransactionEvidenceService } from "./finance/provider-transaction-evidence-service.js";
+import { freeUpkeepQuestionSlots, nextUpkeepQuestions } from "./finance/question-limit.js";
 import { receiptAccess } from "./finance/receipt-access.js";
 import {
   netPostedSpendCents,
@@ -864,6 +865,68 @@ function accountAuditSnapshot(value: FinanceAccount) {
     updatedAt: value.updatedAt,
   };
 }
+/**
+ * The candidate items upkeep may put to the person now. A question already asked, or one with a
+ * saved clarification, keeps its place; new ones only fill what is left of the limit.
+ */
+async function upkeepQuestionsToAsk(
+  tx: Pick<Database, "select" | "selectDistinct">,
+  userId: string,
+  candidateId: string,
+  items: Array<typeof financeMaintenanceCandidateItems.$inferSelect>,
+): Promise<ReadonlySet<string>> {
+  const rows = items.flatMap((item) => {
+    const { transactionId } = item.privatePayload as { transactionId?: unknown };
+    return typeof transactionId === "string" ? [{ id: item.id, transactionId }] : [];
+  });
+  if (!rows.length) return new Set();
+  const transactionIds = [...new Set(rows.map((row) => row.transactionId))];
+  const transactions = await tx
+    .select({
+      amount: financeTransactions.amount,
+      id: financeTransactions.id,
+      merchant: financeTransactions.merchant,
+    })
+    .from(financeTransactions)
+    .where(
+      and(eq(financeTransactions.userId, userId), inArray(financeTransactions.id, transactionIds)),
+    );
+  const waiting = await tx
+    .selectDistinct({ transactionId: financeReviewCases.transactionId })
+    .from(financeReviewCases)
+    .where(
+      and(
+        eq(financeReviewCases.userId, userId),
+        inArray(financeReviewCases.transactionId, transactionIds),
+        inArray(financeReviewCases.status, ["open", "deferred"]),
+        or(
+          sql`${financeReviewCases.humanAction}->>'state' = 'open'`,
+          sql`${financeReviewCases.evidence}->>'candidateId' = ${candidateId}`,
+          sql`${financeReviewCases.resolution}->>'type' = 'clarify'`,
+          sql`jsonb_typeof(${financeReviewCases.evidence}->'clarification') = 'string'`,
+        ),
+      ),
+    );
+  const transactionById = new Map(transactions.map((row) => [row.id, row]));
+  const waitingIds = new Set(waiting.map((row) => row.transactionId));
+  const fresh = rows
+    .filter((row) => !waitingIds.has(row.transactionId))
+    .map((row) => ({
+      id: row.id,
+      impactAmount: transactionById.get(row.transactionId)?.amount ?? 0,
+      merchant: transactionById.get(row.transactionId)?.merchant ?? "",
+    }));
+  const next = nextUpkeepQuestions(
+    fresh,
+    (row) => row.merchant,
+    await freeUpkeepQuestionSlots(tx, userId),
+  );
+  return new Set([
+    ...rows.filter((row) => waitingIds.has(row.transactionId)).map((row) => row.id),
+    ...next.map((row) => row.id),
+  ]);
+}
+
 function transactionAuditSnapshot(value: FinanceTransaction) {
   return {
     categoryConfidence: value.categoryConfidence,
@@ -6127,6 +6190,7 @@ export function createFinanceService({
       requireLinkSession(principal);
       const { userId } = principal;
       let accessToken: string | undefined;
+      let accountSelection = false;
       if (accountId) {
         const item = await providerItems.resolveItemForAccount(userId, accountId);
         if (!encryptionKey || !item.providerItemId)
@@ -6147,12 +6211,20 @@ export function createFinanceService({
             "This bank connection needs recovery before reconnecting.",
           );
         accessToken = credentials.accessToken;
+        // Signing in again cannot bring back an account the bank stopped sharing; the person has
+        // to be able to choose it again.
+        const [target] = await db
+          .select({ code: financeAccounts.syncErrorCode })
+          .from(financeAccounts)
+          .where(and(eq(financeAccounts.id, accountId), eq(financeAccounts.userId, userId)));
+        accountSelection = target?.code === missingAccountCode;
       }
       const provider = getPlaid();
       if (!encryptionKey)
         throw new AppError("service_unavailable", "Bank credential storage is unavailable.");
       const linkToken = await provider.createLinkToken({
         ...(accessToken ? { accessToken } : {}),
+        ...(accountSelection ? { accountSelection } : {}),
         clientName: "nohmi",
         countryCodes: ["US"],
         language: "en",
@@ -7469,6 +7541,8 @@ export function createFinanceService({
           )
           .orderBy(financeMaintenanceCandidateItems.ordinal);
         const activeReviewIds = new Set<string>();
+        const askable = await upkeepQuestionsToAsk(tx, input.userId, candidate.id, items);
+        let deferred = 0;
         for (const item of items) {
           const payload = item.privatePayload as {
             choices?: unknown;
@@ -7557,6 +7631,11 @@ export function createFinanceService({
               item.expectedRevision !== transaction.updatedAt.toISOString())
           )
             return supersedeAndRebuild();
+          // Over the limit: the transaction keeps its review flag and a later run asks about it.
+          if (!askable.has(item.id)) {
+            deferred += 1;
+            continue;
+          }
           let [eventLink] = await tx
             .select({ economicEventId: financeEventTransactions.economicEventId })
             .from(financeEventTransactions)
@@ -7746,7 +7825,11 @@ export function createFinanceService({
             claimId: input.context.maintenanceClaim.claimId,
             financeExecution: input.context.financeExecution,
           });
-        return { created: items.length, total: activeReviewIds.size };
+        return {
+          created: items.length - deferred,
+          ...(deferred ? { deferred } : {}),
+          total: activeReviewIds.size,
+        };
       });
     },
     async beginMaintenanceCandidatePreparation(input: { runId: string; userId: string }) {

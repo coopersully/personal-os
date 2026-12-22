@@ -6,6 +6,7 @@ import {
   guardFinanceExecutionTransaction,
   lockFinanceExecutionOwner,
 } from "./finance/execution-owner-guard.js";
+import { freeUpkeepQuestionSlots } from "./finance/question-limit.js";
 import { issueMaintenanceReviewQuestion } from "./finance/review-action-service.js";
 import { loadFinanceRunAttentionWork, resolveFinanceWorks } from "./finance/work-resolver.js";
 import {
@@ -103,6 +104,8 @@ export function createFinanceNotificationDispatcher(options: {
       try {
         await contextualTransaction(options.db, undefined, async (tx) => {
           await guardFinanceExecutionTransaction(tx, row.userId, {});
+          // Rediscovery repairs a missed ask; it never exceeds what a run itself may ask.
+          if ((await freeUpkeepQuestionSlots(tx, row.userId)) === 0) return;
           return issueMaintenanceReviewQuestion(tx, row.userId, row.id);
         });
       } catch {

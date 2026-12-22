@@ -6701,7 +6701,7 @@ Disable the exact observed policy revision. Requires finances:write. Agents also
 
 ## disconnect_finance_account
 
-Disconnect an owned financial source while retaining ledger history. Use an idempotency key and verify its returned lifecycle state. Requires finances:write, finances:execute and enabled review bypass for agents.
+Disconnect an owned financial source while retaining ledger history. Pass closed: true only when the person says the account is closed; it then also leaves planning and totals. Use an idempotency key and verify its returned lifecycle state. Requires finances:write, finances:execute and enabled review bypass for agents.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write, finances:execute.
@@ -6716,6 +6716,9 @@ Disconnect an owned financial source while retaining ledger history. Use an idem
       "type": "string",
       "minLength": 1,
       "maxLength": 200
+    },
+    "closed": {
+      "type": "boolean"
     },
     "accountId": {
       "type": "string",

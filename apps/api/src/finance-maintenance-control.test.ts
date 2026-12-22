@@ -122,6 +122,7 @@ function fixture() {
         freshness: { state: "current", blockers: [] },
         details: {
           rulebookVersion: revision,
+          accounts: { items: [] },
           budget: { month: "2026-10" },
           health: { confidence: "reliable" },
           review: { total: 0 },
@@ -249,6 +250,51 @@ it.each([
   });
   expect(f.health).not.toHaveBeenCalled();
   expect(f.period).not.toHaveBeenCalled();
+});
+
+describe("an account the bank stopped sharing", () => {
+  const dropped = (kind: string) => ({
+    includeInPlanning: true,
+    kind,
+    synchronization: { failureCode: "plaid_account_missing_from_item" },
+  });
+  async function withDropped(kind: string, waitingOnAccounts: string[]) {
+    const f = fixture();
+    const unavailable = { quality: "unavailable", reasons: ["source_unavailable"] };
+    const facts = { ...f.checkpoint.facts, investments: unavailable, netWorth: unavailable };
+    projection(f.records).result = {
+      budget: f.budget,
+      position: { ...f.checkpoint, facts },
+      waitingOnAccounts,
+    };
+    const observed = await f.options.status.getFinanceStatus();
+    f.options.status.getFinanceStatus.mockResolvedValue({
+      ...observed,
+      details: { ...observed.details, accounts: { items: [dropped(kind)] } },
+    } as unknown as typeof observed);
+    const position = await f.options.position.readPosition();
+    const fact = { ...unavailable, cents: null, currency: "USD", sources: [] };
+    f.options.position.readPosition.mockResolvedValue({
+      ...position,
+      investments: fact,
+      netWorth: fact,
+    } as never);
+    return f;
+  }
+
+  it("finishes upkeep without the totals that account feeds", async () => {
+    const f = await withDropped("investment", ["investments", "netWorth"]);
+    await expect(f.service.dispatchRun(f.id)).resolves.toMatchObject({ status: "completed" });
+    expect(f.period).toHaveBeenCalledOnce();
+  });
+
+  it("still blocks on evidence that account does not explain", async () => {
+    const f = await withDropped("debt", ["investments", "netWorth"]);
+    await expect(f.service.dispatchRun(f.id)).resolves.toMatchObject({
+      status: "blocked",
+      settledResult: { code: "finance_position_evidence_unavailable" },
+    });
+  });
 });
 
 it("records a recoverable step failure when derived completion has no saved position evidence", async () => {

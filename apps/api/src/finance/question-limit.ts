@@ -1,8 +1,66 @@
-import { type Database, financeAgentActionReviews } from "@personal-os/database";
-import { and, asc, eq } from "drizzle-orm";
+import {
+  type Database,
+  financeAgentActionReviews,
+  financeReviewCases,
+} from "@personal-os/database";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { normalizedMerchant } from "./merchant-identity.js";
 
 export const financeQuestionLimit = 3;
+
+/**
+ * Upkeep questions that may wait on one person at a time. A run fills only the free places, so
+ * neither a large backlog nor a string of runs can pile up hundreds of asks.
+ */
+export const upkeepQuestionLimit = 25;
+
+/**
+ * The upkeep questions among these that should not be texted yet. Once three are texted, the
+ * rest wait for answers, so a backlog is never texted through a few at a time.
+ */
+export async function heldUpkeepTexts(
+  db: Pick<Database, "execute">,
+  userId: string,
+  ids: string[],
+): Promise<ReadonlySet<string>> {
+  if (!ids.length) return new Set();
+  const result = await db.execute<{ id: string; texted: boolean }>(sql`
+    SELECT * FROM (
+      SELECT r.id::text AS id, EXISTS(
+        SELECT 1 FROM notification_attempt_items i
+        JOIN notification_delivery_attempts a ON a.user_id=i.user_id AND a.id=i.attempt_id
+        WHERE i.user_id=r.user_id AND i.work->>'id'=r.id::text
+          AND a.state IN ('submitting','uncertain','accepted')
+      ) AS texted
+      FROM finance_review_cases r
+      WHERE r.user_id=${userId}::uuid AND r.status='open' AND r.human_action->>'state'='open'
+    ) asked
+    WHERE asked.texted OR asked.id IN (${sql.join(
+      ids.map((id) => sql`${id}`),
+      sql`, `,
+    )})
+  `);
+  const texted = result.rows.filter((row) => row.texted).length;
+  const fresh = new Set(result.rows.filter((row) => !row.texted).map((row) => row.id));
+  return new Set(
+    ids.filter((id) => fresh.has(id)).slice(Math.max(0, financeQuestionLimit - texted)),
+  );
+}
+
+/** Places left for new upkeep questions. Zero while older asks still fill the limit. */
+export async function freeUpkeepQuestionSlots(db: Pick<Database, "select">, userId: string) {
+  const [open] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(financeReviewCases)
+    .where(
+      and(
+        eq(financeReviewCases.userId, userId),
+        eq(financeReviewCases.status, "open"),
+        sql`${financeReviewCases.humanAction}->>'state' = 'open'`,
+      ),
+    );
+  return Math.max(0, upkeepQuestionLimit - (open?.count ?? 0));
+}
 
 /** Preserve direct access to a known question while bounding the ordinary queue. */
 export function pendingQuestions(
@@ -43,4 +101,18 @@ export function merchantQuestions<T extends { id: string; impactAmount: number }
     .sort((a, b) => b.impact - a.impact)
     .slice(0, Math.max(0, slots))
     .map((group) => group.first);
+}
+
+/** The most useful questions first: one per merchant by total impact, then the largest others. */
+export function nextUpkeepQuestions<T extends { id: string; impactAmount: number }>(
+  rows: T[],
+  merchant: (row: T) => string,
+  slots: number,
+): T[] {
+  const first = merchantQuestions(rows, merchant, slots);
+  const chosen = new Set(first.map((row) => row.id));
+  const rest = rows
+    .filter((row) => !chosen.has(row.id))
+    .toSorted((a, b) => Math.abs(b.impactAmount) - Math.abs(a.impactAmount));
+  return [...first, ...rest].slice(0, Math.max(0, slots));
 }

@@ -5279,7 +5279,8 @@ describe.sequential("finance service", () => {
       service.createPlaidLinkToken(financePrincipal(userId), account.id),
     ).resolves.toEqual({ linkToken: "update-link", intentId: null });
     expect(createLinkToken).toHaveBeenCalledWith(
-      expect.objectContaining({ accessToken: "existing-access" }),
+      // The bank stopped sharing this account, so the person must be able to choose it again.
+      expect.objectContaining({ accessToken: "existing-access", accountSelection: true }),
     );
     // Without the iPhone redirect setting, naming the iPhone app changes nothing in the request.
     const unset = createLinkToken.mock.calls.at(-1)?.[0];
@@ -5287,6 +5288,7 @@ describe.sequential("finance service", () => {
     expect(createLinkToken.mock.calls.at(-1)?.[0]).toEqual(unset);
     await service.createPlaidLinkToken(financePrincipal(userId));
     const unsetConnect = createLinkToken.mock.calls.at(-1)?.[0];
+    expect(unsetConnect).not.toHaveProperty("accountSelection");
     await service.createPlaidLinkToken(financePrincipal(userId), undefined, "ios");
     expect(createLinkToken.mock.calls.at(-1)?.[0]).toEqual(unsetConnect);
     expect(unset).not.toHaveProperty("redirectUri");
@@ -12707,6 +12709,156 @@ describe.sequential("finance service", () => {
         .from(financeAgentActionReviews)
         .where(eq(financeAgentActionReviews.id, pendingSuccessorApproval.id)),
     ).resolves.toEqual([{ status: "superseded" }]);
+  });
+
+  it("asks at most 25 upkeep questions at a time and fills only the places answers free", async () => {
+    const [owner] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Question limit owner",
+        email: `question-limit-${crypto.randomUUID()}@example.com`,
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })
+      .returning();
+    if (!owner) throw new Error("Question limit owner was not created.");
+    const service = createFinanceService({ db: database.db, now: () => now });
+    const account = await service.createAccount(
+      { balance: 0, institution: "Bank", kind: "cash", name: "Checking", provider: "manual" },
+      { principal: financePrincipal(owner.id), requestId: "question-limit" },
+    );
+    const transactions = await database.db
+      .insert(financeTransactions)
+      .values(
+        Array.from({ length: 40 }, (_, index) => ({
+          accountId: account.id,
+          amount: 100 * (index + 1),
+          direction: "expense" as const,
+          // Names stay distinct after merchant normalization, which drops digits.
+          merchant: `Shop ${String.fromCharCode(65 + (index % 26))}${String.fromCharCode(65 + Math.floor(index / 26))}x`,
+          needsReview: true,
+          pending: false,
+          transactionDate: "2026-08-20",
+          userId: owner.id,
+        })),
+      )
+      .returning();
+    async function startRun(userId: string) {
+      const runId = crypto.randomUUID();
+      const claimId = crypto.randomUUID();
+      const candidateRevision = `sha256:${runId.replaceAll("-", "").repeat(2)}`;
+      await database.db.insert(workspaceMaintenanceRuns).values({
+        domain: "finances",
+        id: runId,
+        leaseClaimId: claimId,
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+        rulebookVersion: "rules:v1",
+        scope: { type: "all_outstanding" },
+        status: "running",
+        userId,
+      });
+      const open = await database.db
+        .select()
+        .from(financeTransactions)
+        .where(
+          and(eq(financeTransactions.userId, userId), eq(financeTransactions.needsReview, true)),
+        );
+      const [candidate] = await database.db
+        .insert(financeMaintenanceCandidates)
+        .values({
+          revision: candidateRevision,
+          runId,
+          state: "challenged",
+          userId,
+        })
+        .returning();
+      if (!candidate) throw new Error("Question limit candidate was not created.");
+      await database.db.insert(financeMaintenanceCandidateItems).values(
+        open.map((transaction, ordinal) => ({
+          actionKind: "question" as const,
+          candidateId: candidate.id,
+          disposition: "question" as const,
+          expectedRevision: transaction.updatedAt.toISOString(),
+          fingerprint: `sha256:${ordinal.toString(16).padStart(64, "0")}`,
+          ordinal,
+          privatePayload: {
+            choices: [],
+            prompt: "What was this for?",
+            reviewCaseId: null,
+            reviewReason: "category_ambiguity",
+            transactionId: transaction.id,
+            underlyingAction: "categorization",
+            why: "The category is ambiguous.",
+          },
+          sourceRefs: [],
+        })),
+      );
+      const project = () =>
+        service.projectMaintenanceCandidateQuestionsForUser({
+          candidateId: candidate.id,
+          candidateRevision,
+          context: {
+            maintenance: {
+              idempotencyKey: "finances:rules:v1:challenge_resolve",
+              policy: "approved_rule" as const,
+              rulebookVersion: "rules:v1",
+              runId,
+            },
+            maintenanceClaim: { claimId, runId },
+            principal: financeAgentPrincipal(userId),
+            requestId: `maintenance:${runId}:challenge_resolve`,
+          },
+          runId,
+          userId,
+        });
+      return { project, runId };
+    }
+    const asked = () =>
+      database.db
+        .select()
+        .from(financeReviewCases)
+        .where(and(eq(financeReviewCases.userId, owner.id), eq(financeReviewCases.status, "open")));
+
+    const first = await startRun(owner.id);
+    await expect(first.project()).resolves.toEqual({ created: 25, deferred: 15, total: 25 });
+    // A replay of the same run asks nothing more.
+    await expect(first.project()).resolves.toEqual({ created: 25, deferred: 15, total: 25 });
+    const cases = await asked();
+    expect(cases).toHaveLength(25);
+    expect(cases.every((row) => row.humanAction.state === "open")).toBe(true);
+    // The largest amounts are asked first; the rest keep their review flag for a later run.
+    const largest = transactions
+      .toSorted((left, right) => right.amount - left.amount)
+      .slice(0, 25)
+      .map((row) => row.id);
+    expect(new Set(cases.map((row) => row.transactionId))).toEqual(new Set(largest));
+
+    const answered = cases.slice(0, 2);
+    await database.db
+      .update(financeReviewCases)
+      .set({ resolvedAt: now, status: "resolved" })
+      .where(
+        inArray(
+          financeReviewCases.id,
+          answered.map((row) => row.id),
+        ),
+      );
+    await database.db
+      .update(financeTransactions)
+      .set({ needsReview: false })
+      .where(
+        inArray(
+          financeTransactions.id,
+          answered.map((row) => row.transactionId),
+        ),
+      );
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({ leaseClaimId: null, leaseExpiresAt: null, status: "completed_with_questions" })
+      .where(eq(workspaceMaintenanceRuns.id, first.runId));
+    const second = await startRun(owner.id);
+    await expect(second.project()).resolves.toEqual({ created: 25, deferred: 13, total: 25 });
+    expect(await asked()).toHaveLength(25);
   });
 
   it("rebuilds a challenged question packet when its transaction changes after projection", async () => {

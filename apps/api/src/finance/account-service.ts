@@ -345,6 +345,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
     id: string,
     idempotencyKey: string,
     context: FinanceMutationContext,
+    closed = false,
     duplicate?: Pick<ResolveFinanceAccountDuplicateInput, "keepAccountId" | "revision">,
   ) {
     return executeFinanceIdempotently(
@@ -354,7 +355,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
         idempotencyKey,
         lockIdentities: [`finance-provider-topology:${context.userId}`],
         operation: duplicate ? "finance.account.resolve_duplicate" : "finance.account.disconnect",
-        payload: { id, ...(duplicate ? { duplicate } : {}) },
+        payload: { id, ...(closed ? { closed } : {}), ...(duplicate ? { duplicate } : {}) },
       },
       async (tx) => {
         // Match connection/relink lock order: topology, Item, then accounts.
@@ -463,7 +464,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
         const [updated] = await tx
           .update(financeAccounts)
           .set({
-            ...(duplicate ? { includeInPlanning: false } : {}),
+            ...(duplicate || closed ? { includeInPlanning: false } : {}),
             encryptedCredentials: null,
             // Keep remote identity so a later consented reconnect reuses ledger history.
             providerItemId: null,
@@ -476,8 +477,9 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
             ...(before.provider === "plaid"
               ? {
                   syncState: "blocked" as const,
-                  syncError:
-                    "This account is disconnected. Connect it again to resume synchronization.",
+                  syncError: closed
+                    ? "This account is closed. Its history stays in nohmi."
+                    : "This account is disconnected. Connect it again to resume synchronization.",
                   syncErrorCode: "finance_account_disconnected",
                   syncErrorCategory: "authorization" as const,
                   syncRecovery: "reconnect" as const,
@@ -500,6 +502,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
           actorType: context.actorType,
           after: {
             ...accountAudit(updated),
+            ...(closed ? { closed } : {}),
             ...(duplicate ? { keptAccountId: duplicate.keepAccountId } : {}),
           },
           before: accountAudit(before),
@@ -510,7 +513,9 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
         });
         return result(
           serializeFinanceAccount(updated, undefined, now()),
-          "Account disconnected; ledger history was preserved.",
+          closed
+            ? "Account marked closed; ledger history was preserved."
+            : "Account disconnected; ledger history was preserved.",
           [
             {
               affectedEntityId: id,
@@ -768,7 +773,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
       input: ResolveFinanceAccountDuplicateInput,
       context: FinanceMutationContext,
     ) {
-      return disconnect(id, input.idempotencyKey, context, input);
+      return disconnect(id, input.idempotencyKey, context, false, input);
     },
     disconnect,
   };

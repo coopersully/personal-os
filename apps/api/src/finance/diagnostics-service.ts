@@ -18,6 +18,8 @@ import {
   type FinanceStaleBalances,
   type FinanceStatus,
   type FinanceUpkeepExplanation,
+  financeAccountDropped,
+  financeAccountDroppedCode,
   financePersonFactIdSchema,
   type MaintenanceScope,
 } from "@personal-os/domain";
@@ -66,6 +68,14 @@ function recoveryStep(recovery: string | null): FinanceDiagnosticNextStep {
     return step("nohmi has to fix this source; nothing you do in the app clears it.", null);
   return step(recovery, null);
 }
+
+/** Only the person knows whether an account the bank stopped sharing was closed. */
+const droppedAccountStep = (accountId: string) =>
+  step(
+    "Ask the person whether this account is closed. If it is, disconnect it with closed: true; its history stays. If it is still open, they reconnect it from the account's page in nohmi.",
+    "disconnect_finance_account",
+    accountId,
+  );
 
 const repairable = (account: AccountRow) =>
   account.provider === "plaid" &&
@@ -389,7 +399,22 @@ export function createFinanceDiagnosticsService({
     const blockers: FinanceUpkeepExplanation["blockers"] = [];
     // Status already lists every unverified historical effect; count from it, never re-derive.
     const unverified = status.details.unverifiedEffects?.items ?? [];
+    // Listed account by account: one answer never stands for another account.
+    const dropped = status.details.accounts.items.filter(
+      (account) => account.includeInPlanning && financeAccountDropped(account),
+    );
+    for (const account of dropped)
+      blockers.push({
+        code: financeAccountDroppedCode,
+        source: "account",
+        message:
+          account.synchronization?.message ??
+          `${account.institution} stopped sharing ${account.name}.`,
+        count: 1,
+        nextStep: droppedAccountStep(account.id),
+      });
     for (const blocker of status.freshness.blockers) {
+      if (blocker.code === financeAccountDroppedCode) continue;
       const effects = unverified.filter((effect) => effect.code === blocker.code);
       const leftover =
         blocker.code === "finance_account_superseded" ||
@@ -509,7 +534,11 @@ export function createFinanceDiagnosticsService({
       status.freshness.blockers.length > 0 ||
       planningLeftovers.length > 0 ||
       run?.status === "blocked";
-    const state = hardBlocked ? "blocked" : waiting || open > 0 ? "waiting_on_you" : "clear";
+    const state = hardBlocked
+      ? "blocked"
+      : waiting || open > 0 || dropped.length > 0
+        ? "waiting_on_you"
+        : "clear";
     const first = blockers[0];
     return {
       asOf: now().toISOString(),

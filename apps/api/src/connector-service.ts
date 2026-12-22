@@ -1861,6 +1861,15 @@ export function createConnectorService({
       )
         continue;
       const values = remoteEventValues(userId, calendar.id, calendar.provider, change.event, now());
+      if (before && !before.deletedAt && sameRemoteEventContent(before, values)) {
+        // Providers move an event's revision without changing it, for example across a recurring
+        // series. Keep the new revision for later conditional writes, but it is not a change.
+        await transaction
+          .update(calendarEvents)
+          .set({ raw: values.raw, remoteEtag: values.remoteEtag, syncedAt: values.syncedAt })
+          .where(eq(calendarEvents.id, before.id));
+        continue;
+      }
       const [after] = before
         ? await transaction
             .update(calendarEvents)
@@ -4862,4 +4871,29 @@ function remoteEventValues(
     updatedAt: timestamp,
     userId,
   };
+}
+
+/** Provider bookkeeping that moves with every revision, whether or not the event changed. */
+const revisionOnlyRawFields = new Set(["etag", "updated", "sequence"]);
+
+/** Whether a provider's new revision leaves everything nohmi stores about the event the same. */
+function sameRemoteEventContent(
+  before: EventRow,
+  values: typeof calendarEvents.$inferInsert,
+): boolean {
+  const { raw, remoteEtag: _etag, syncedAt: _synced, updatedAt: _updated, ...content } = values;
+  return (
+    Object.entries(content).every(([key, value]) =>
+      isDeepStrictEqual(before[key as keyof EventRow] ?? null, value ?? null),
+    ) && isDeepStrictEqual(rawContent(before.raw), rawContent(raw))
+  );
+}
+
+/** Compare as stored JSON, so undefined keys and dates match what PostgreSQL returns. */
+function rawContent(raw: unknown): unknown {
+  const stored: unknown = JSON.parse(JSON.stringify(raw ?? null));
+  if (!stored || typeof stored !== "object" || Array.isArray(stored)) return stored;
+  return Object.fromEntries(
+    Object.entries(stored).filter(([key]) => !revisionOnlyRawFields.has(key)),
+  );
 }

@@ -203,6 +203,8 @@ export const todayDashboardSettings = pgTable(
     morningMinute: integer("morning_minute").notNull().default(450),
     /** The daily morning notification. On by default; the person can switch it off. */
     morningBriefingEnabled: boolean("morning_briefing_enabled").notNull().default(true),
+    /** One alert when a Today choice is about to close. Off until the person switches it on. */
+    decisionAlertsEnabled: boolean("decision_alerts_enabled").notNull().default(false),
     /** First time the Today setup sequence opened for this account. It shows once per account. */
     setupSeenAt: timestamp("setup_seen_at", { withTimezone: true }),
     setupCompletedAt: timestamp("setup_completed_at", { withTimezone: true }),
@@ -8082,6 +8084,8 @@ export const nativePushEvents = pgTable(
         | "action_review"
         // The daily morning briefing: source is the user, revision is the local date.
         | "today_briefing"
+        // A Today choice about to close: source is the proposal, once ever.
+        | "today_decision"
       >()
       .notNull()
       .default("conversation_message"),

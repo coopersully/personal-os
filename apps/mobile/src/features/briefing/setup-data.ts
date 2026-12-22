@@ -85,6 +85,23 @@ export function useMorningBriefingChange() {
   });
 }
 
+/** Off until the person asks for it. A failed save restores the saved value with one error. */
+export function useDecisionAlertsChange() {
+  const { state, session } = useAuth();
+  const client = useQueryClient();
+  const key = todaySetupKey(state.user?.id);
+  return useMutation({
+    scope: { id: JSON.stringify(key) },
+    mutationFn: (enabled: boolean) => session.api().updateDecisionAlerts({ enabled }),
+    onMutate: () => client.cancelQueries({ queryKey: key }),
+    onError: (error) => {
+      actionToast("Decision alerts not saved").error(message(error));
+      void client.invalidateQueries({ queryKey: key });
+    },
+    onSuccess: (setup) => client.setQueryData(key, setup),
+  });
+}
+
 const stepFailure: Record<"seen" | "completed" | "agent_order_asked", string> = {
   seen: "Today setup not saved",
   completed: "Today setup not saved",

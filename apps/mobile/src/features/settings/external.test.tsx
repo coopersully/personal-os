@@ -95,6 +95,7 @@ vi.mock("../../components/forms/form-save", () => ({
 // The briefing setting is tested on its own (briefing/setup.test.tsx); here it only has to be
 // part of the notifications tree.
 vi.mock("../briefing/morning-settings", () => ({
+  DecisionAlertSettings: () => null,
   MorningBriefingSettings: () => <section aria-label="Morning briefing setting" />,
 }));
 vi.mock("../../components/icons", () => ({ Icon: () => <span /> }));

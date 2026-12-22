@@ -22,16 +22,17 @@ import {
 import {
   ActivityIndicator,
   AppState,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { actionToast, dismissToast, type ToastId } from "../../components/action-toast";
 import { Collapsible } from "../../components/dashboard-ui";
 import { Icon } from "../../components/icons";
+import { KeyboardAvoidingPage } from "../../components/keyboard-avoiding-page";
 import { WorkspaceChatQueue } from "../../components/workspace-chat-queue";
 import { useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -343,9 +344,9 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
       buffer.finish(message, sent, posting || message.applied);
     }
   }
+  const shortWindow = useWindowDimensions().height < 500;
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+    <KeyboardAvoidingPage
       style={{
         flex: 1,
         minWidth: 0,
@@ -579,9 +580,13 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
       </ScrollView>
       <View
         style={{
-          maxHeight: linked ? "65%" : undefined,
+          // A landscape phone with its keyboard open has no room to share with the transcript.
+          maxHeight: linked && !shortWindow ? "65%" : undefined,
           flexShrink: 1,
           minHeight: 0,
+          // Anything that still cannot fit is cut from the top, never the message box.
+          justifyContent: "flex-end",
+          overflow: "hidden",
           borderRadius: 16,
           borderWidth: linked ? 1 : 0,
           borderColor: decision?.color,
@@ -622,20 +627,18 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
           </Pressable>
         )}
         {ready && (
-          <Collapsible expanded={!draft.conversation && (linked || !decision)}>
-            <ScrollView
-              style={{ flexGrow: 0, flexShrink: 1 }}
-              keyboardShouldPersistTaps="handled"
-              {...(Platform.OS === "web" ? { dataSet: { fadingScroll: "" } } : {})}
-            >
-              <FinanceDecisions
-                workspace={workspace}
-                preferredMailThread={taggedThread}
-                replyRef={currentDecision}
-                onDecision={setDecision}
-                joined={linked}
-              />
-            </ScrollView>
+          <Collapsible
+            expanded={!draft.conversation && (linked || !decision)}
+            keyboardShouldPersistTaps="handled"
+            {...(Platform.OS === "web" ? { dataSet: { fadingScroll: "" } } : {})}
+          >
+            <FinanceDecisions
+              workspace={workspace}
+              preferredMailThread={taggedThread}
+              replyRef={currentDecision}
+              onDecision={setDecision}
+              joined={linked}
+            />
           </Collapsible>
         )}
         <View style={{ backgroundColor: theme.surface, borderRadius: 18, overflow: "hidden" }}>
@@ -750,6 +753,6 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
           </View>
         </View>
       )}
-    </KeyboardAvoidingView>
+    </KeyboardAvoidingPage>
   );
 }

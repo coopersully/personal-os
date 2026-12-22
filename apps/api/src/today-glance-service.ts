@@ -340,6 +340,14 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
             today,
           )
         : [];
+    // Every counted row the caller cannot see here, so clients can say where the rest live.
+    const unlisted = new Map<TodayGlanceWorkspace, number>();
+    if (canReadQueue) {
+      const listed = new Set([...needsYou, ...(decisions ?? [])].map((item) => item.id));
+      for (const { id, workspace } of selection.ordered)
+        if (!listed.has(id)) unlisted.set(workspace, (unlisted.get(workspace) ?? 0) + 1);
+      if (uncountedItems) unlisted.set("mail", (unlisted.get("mail") ?? 0) + uncountedItems);
+    }
     return todayGlanceSchema.parse({
       agentConnected,
       ...(canReadQueue && decisions ? { decisions } : {}),
@@ -347,6 +355,9 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
       generatedAt,
       handledCount,
       money,
+      ...(unlisted.size
+        ? { more: [...unlisted].map(([workspace, count]) => ({ workspace, count })) }
+        : {}),
       needsYou,
       nextEvent,
       sources,

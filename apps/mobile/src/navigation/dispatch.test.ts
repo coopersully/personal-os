@@ -1,3 +1,5 @@
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 import { navigationReturnTarget, signInHref } from "@personal-os/client-features/navigation";
 import { describe, expect, it } from "vitest";
 import { dispatch, expoAlias, expoHref, expoPaths, owns } from "./dispatch";
@@ -7,6 +9,18 @@ const list = "20000000-0000-4000-8000-000000000002";
 const notice = "This link can’t be opened in nohmi.";
 
 describe("owns", () => {
+  // A screen missing here opens on iPhone but falls back to Today in the browser and Mac app.
+  it("owns every workspace screen in the Expo app", () => {
+    const app = join(import.meta.dirname, "../app");
+    const screens = ["calendar", "finances", "mail", "tasks"].flatMap((workspace) =>
+      readdirSync(join(app, workspace))
+        .filter((file) => file.endsWith(".tsx") && !file.startsWith("_") && !file.includes("["))
+        .map((file) => `/${workspace}/${file.slice(0, -4)}`),
+    );
+    expect(screens).toContain("/tasks/plan");
+    expect(screens.filter((path) => !owns(path))).toEqual([]);
+  });
+
   // Inventory sections A and B at 663f3da6: the decision this module takes over from the layout.
   it.each([
     ["/today", ""],
@@ -46,6 +60,8 @@ describe("owns", () => {
     ["/mail", "?managed=decisions"],
     ["/tasks/decisions", `?review=attention:${id}&return=%2Ftasks%3Fview%3Dtoday`],
     ["/mail/decisions", "?view=questions"],
+    ["/tasks/plan", ""],
+    ["/finances/payday", ""],
     ["/finances/activity", ""],
     ["/mail", `?thread=${id}&account=${list}`],
     ["/mail", `?view=all&thread=${id}`],

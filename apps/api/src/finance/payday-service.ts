@@ -137,10 +137,14 @@ const words = (cents: number) =>
     currency: "USD",
     minimumFractionDigits: cents % 100 ? 2 : 0,
   }).format(cents / 100);
-const dayWords = (date: string) =>
-  new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(
-    new Date(`${date}T00:00:00Z`),
-  );
+/** A plain date, with its year when that is not this year: a goal can be due years from now. */
+const dayWords = (date: string, today: string) =>
+  new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    ...(date.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" as const }),
+    timeZone: "UTC",
+  }).format(new Date(`${date}T00:00:00Z`));
 
 export function createFinancePaydayService({
   db,
@@ -226,10 +230,10 @@ export function createFinancePaydayService({
         reason: [
           row.basis === "budget"
             ? `This paycheck’s share of your budget for ${row.goalName}.`
-            : `Keeps ${row.goalName} on track for ${dayWords(deadline as string)}.`,
+            : `Keeps ${row.goalName} on track for ${dayWords(deadline as string, basis.today)}.`,
           row.amountCents < row.plannedCents
-            ? `The plan was ${words(row.plannedCents)}, but this is all that’s left after bills through ${dayWords(until)}.`
-            : `Bills through ${dayWords(until)} are already covered.`,
+            ? `The plan was ${words(row.plannedCents)}, but this is all that’s left after bills through ${dayWords(until, basis.today)}.`
+            : `Bills through ${dayWords(until, basis.today)} are already covered.`,
         ].join(" "),
       })),
     });

@@ -388,7 +388,7 @@ describe.sequential("Payday", () => {
       ["Trip", 30_000, "deadline"],
     ]);
     expect(first.decisions[1]?.reason).toBe(
-      "Keeps Trip on track for Jan 8. Bills through Dec 25 are already covered.",
+      "Keeps Trip on track for Jan 8, 2027. Bills through Dec 25 are already covered.",
     );
     const [a, b] = first.decisions as [FinancePaydayDecision, FinancePaydayDecision];
     await service().answer(context(userId), { ...yes(a), answer: "skip" });

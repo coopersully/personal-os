@@ -174,7 +174,7 @@ describe("ritual sources", () => {
     ] as const)
       expect(
         ritualSourceView("today.glance", {
-          today: { ...today, verdict: { ...today.verdict, kind } },
+          today: { ...today, verdict: { ...today.verdict, kind, count: 0 } },
         })?.items[0]?.title,
       ).toBe(title);
     expect(
@@ -182,6 +182,12 @@ describe("ritual sources", () => {
         today: { ...today, verdict: { ...today.verdict, count: 1 } },
       })?.items[0]?.title,
     ).toBe("1 thing needs you");
+    // A workspace that is behind never hides what is already known.
+    expect(
+      ritualSourceView("today.glance", {
+        today: { ...today, verdict: { ...today.verdict, kind: "stale", count: 11 } },
+      })?.items[0],
+    ).toMatchObject({ title: "11 things need you", detail: "Some workspaces haven’t updated" });
   });
 
   it("shows the live reason for a ranked row while preserving its destination", () => {

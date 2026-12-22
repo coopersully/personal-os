@@ -70,6 +70,8 @@ type Props = {
   empty?: string;
   /** How many cards wait, once every source has answered or as soon as there is one. */
   onWaiting?: (count: number) => void;
+  /** The quiet text color of what the stack rests on, when that is not the page. */
+  captionColor?: string | undefined;
 };
 
 /**
@@ -81,7 +83,7 @@ export function InboxStack(props: Props) {
   return <Inbox key={owner} {...props} />;
 }
 
-function Inbox({ workspaces, heading, empty, onWaiting }: Props) {
+function Inbox({ workspaces, heading, empty, onWaiting, captionColor }: Props) {
   const { api, owner, currentSession } = useFinance();
   const client = useQueryClient();
   const t = useTheme();
@@ -280,7 +282,12 @@ function Inbox({ workspaces, heading, empty, onWaiting }: Props) {
           {decisions.length > 1 ? `${heading} · 1 of ${decisions.length}` : heading}
         </Text>
       )}
-      <DecisionStack decisions={decisions} decide={decide} current={current} />
+      <DecisionStack
+        decisions={decisions}
+        decide={decide}
+        current={current}
+        captionColor={captionColor}
+      />
       {settled && !!empty && <Text style={{ color: t.secondary, padding: 8 }}>{empty}</Text>}
     </View>
   );

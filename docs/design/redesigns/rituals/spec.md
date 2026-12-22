@@ -142,6 +142,8 @@ One layout for every ritual that has a Live Activity ([design](https://claude.ai
   comes back and says so. On a locked iPhone, iOS asks for Face ID first.
 - **Steps that need more than a check** show one word instead: Answer, Review or Read. Tapping
   anywhere opens the ritual.
+- **Long names** take a second line. A long list drops names before it drops “and 2 more”.
+- **Swiped away** means gone for that ritual. A new ritual replaces the last one's “Morning done”.
 - **Hidden names:** with “Show ritual steps on lock screen” off it says “4 steps left” and Open.
 - **The end:** “Morning done” and how many things still need the person, gone within 15 minutes.
 - **Dynamic Island:** sun or moon and “1/5” at rest; the step and its check when held open.

@@ -48,7 +48,8 @@ const day = (date: string) =>
 
 function todayVerdict(glance: TodayGlance): string {
   const { verdict } = glance;
-  if (verdict.kind === "needs_you")
+  // What is known to need the person comes first, even while another workspace is behind.
+  if (verdict.count > 0)
     return verdict.count === 1 ? "1 thing needs you" : `${verdict.count} things need you`;
   if (verdict.kind === "clear") return "Nothing needs you";
   if (verdict.kind === "stale") return "Nothing needs you so far";

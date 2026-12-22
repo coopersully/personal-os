@@ -92,18 +92,23 @@ enum RitualActivityText {
     return state.left == 1 ? "1 step left" : "\(state.left) steps left"
   }
 
-  /// The steps after the current one: "Stretch, Read one page and 2 more".
-  static func detail(_ state: State, stale: Bool) -> String? {
-    if state.finished { return state.after }
-    if state.unsaved { return "That didn’t save. Open nohmi to try again." }
+  /// The line under the step, longest first: the view shows the first that fits, so a long list
+  /// gives up names before it gives up its count. "Stretch, Read one page and 2 more".
+  static func details(_ state: State, stale: Bool) -> [String] {
+    if state.finished { return state.after.map { [$0] } ?? [] }
+    if state.unsaved { return ["Didn’t save. Tap the check to try again."] }
     // After the ritual's window it stays quiet until the app ends it: no "missed" wording.
-    if stale { return "Whenever you’re ready." }
-    guard !state.next.isEmpty else { return "Open nohmi to see them" }
-    if state.left == 1 { return "Last one" }
+    if stale { return ["Whenever you’re ready."] }
+    guard !state.next.isEmpty else { return ["Open nohmi to see them"] }
+    let after = state.left - 1
+    if after <= 0 { return ["Last one"] }
     let names = state.next.dropFirst().prefix(state.left <= 4 ? 3 : 2).map(\.name)
-    guard !names.isEmpty else { return "\(state.left - 1) more after this" }
-    let more = state.left - 1 - names.count
-    return names.joined(separator: ", ") + (more > 0 ? " and \(more) more" : "")
+    let lists = (0..<names.count).map { (dropped: Int) -> String in
+      let shown = names.dropLast(dropped)
+      let more = after - shown.count
+      return shown.joined(separator: ", ") + (more > 0 ? " and \(more) more" : "")
+    }
+    return lists + ["\(after) more after this"]
   }
 
   /// The word on the button when the step needs the app, or nil when a tick finishes it.

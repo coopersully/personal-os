@@ -16,7 +16,7 @@ The rules are in [Today](../design/pages/today.md#iphone-page-approved-december-
 - [x] Fixed from that check: the sun keeps to its dot, one alert at a time, alert buttons stack at
       large text sizes, waiting evening choices are in view, lists fade above the buttons, the
       buttons clear the keyboard, long names wrap, and a proposed time is answered with the same
-      words in both places. Needs one more look in the simulator.
+      words in both places. Rechecked in the simulator the same day.
 - [ ] Dark appearance under a light sky: the search bar looks muddy and a grey band sits behind the
       status bar. The bar's glass follows the app's appearance, not the sky.
 
@@ -27,7 +27,9 @@ The rules are in [Today](../design/pages/today.md#iphone-page-approved-december-
       comes back and says so.
 - [x] One design for morning, evening and any ritual that turns it on, and in the Dynamic Island.
 - [x] Tapping it opens the ritual itself, not only Today.
-- [ ] Checked on the Lock Screen in the simulator. It needs a new iPhone build.
+- [x] Checked on the Lock Screen and Dynamic Island in the simulator (December 22). It needs a new
+      iPhone build.
+- [ ] Rechecked after the fixes from that check: long names, long lists and a swiped-away activity.
 
 ## Acceptance
 

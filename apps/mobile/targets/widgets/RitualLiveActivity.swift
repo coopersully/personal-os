@@ -177,18 +177,27 @@ private struct RitualActivityStepRow: View {
             .font(.system(size: 14, weight: .medium)).monospacedDigit()
             .foregroundStyle(sky.secondary).lineLimit(1)
         }
-        Text(RitualActivityText.headline(title: attributes.title, state: state))
-          .font(.system(size: 23, weight: .bold)).tracking(-0.4)
-          .foregroundStyle(sky.ink).lineLimit(1).minimumScaleFactor(0.75)
-        if let detail = RitualActivityText.detail(state, stale: stale) {
-          Text(detail).font(.system(size: 14, weight: .medium))
-            .foregroundStyle(sky.secondary).lineLimit(1)
+        // A long name takes a second, smaller line, which still fits the 160 points.
+        ViewThatFits(in: .horizontal) {
+          Text(headline).font(.system(size: 23, weight: .bold)).tracking(-0.4).lineLimit(1)
+          Text(headline).font(.system(size: 19, weight: .bold)).tracking(-0.3).lineLimit(2)
         }
+        .foregroundStyle(sky.ink)
+        ViewThatFits(in: .horizontal) {
+          ForEach(RitualActivityText.details(state, stale: stale), id: \.self) { line in
+            Text(line).font(.system(size: 14, weight: .medium)).lineLimit(1)
+          }
+        }
+        .foregroundStyle(sky.secondary)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .accessibilityElement(children: .combine)
       if !state.finished { button }
     }
+  }
+
+  private var headline: String {
+    RitualActivityText.headline(title: attributes.title, state: state)
   }
 
   @ViewBuilder private var button: some View {
@@ -197,6 +206,8 @@ private struct RitualActivityStepRow: View {
       Text(action).font(.system(size: 16, weight: .semibold)).foregroundStyle(sky.onButton)
         .padding(.horizontal, 20).frame(height: 44)
         .background(Capsule().fill(sky.button))
+        // As tall as the check, so the activity keeps its height from step to step.
+        .frame(height: 54)
         .accessibilityHint("Opens nohmi")
     } else if let step = state.next.first {
       Button(intent: RitualTickIntent(ritualId: attributes.ritualId, stepId: step.id)) {

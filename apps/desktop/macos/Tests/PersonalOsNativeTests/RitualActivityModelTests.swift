@@ -31,22 +31,25 @@ final class RitualActivityModelTests: XCTestCase {
     XCTAssertEqual(RitualActivityText.label(title: " Morning ", state: state), "Morning · 1 of 5")
     XCTAssertEqual(RitualActivityText.headline(title: "Morning", state: state), "Make the bed")
     XCTAssertEqual(
-      RitualActivityText.detail(state, stale: false), "Stretch, Read one page, Pick the one thing")
-    XCTAssertEqual(RitualActivityText.detail(state, stale: true), "Whenever you’re ready.")
+      RitualActivityText.details(state, stale: false).first, "Stretch, Read one page, Pick the one thing")
+    XCTAssertEqual(RitualActivityText.details(state, stale: true).first, "Whenever you’re ready.")
     state.total = 9
     XCTAssertEqual(
-      RitualActivityText.detail(state, stale: false), "Stretch, Read one page and 5 more")
+      RitualActivityText.details(state, stale: false).first, "Stretch, Read one page and 5 more")
+    XCTAssertEqual(
+      RitualActivityText.details(state, stale: false),
+      ["Stretch, Read one page and 5 more", "Stretch and 6 more", "7 more after this"])
     let last = State(total: 5, done: 4, next: [one])
-    XCTAssertEqual(RitualActivityText.detail(last, stale: false), "Last one")
+    XCTAssertEqual(RitualActivityText.details(last, stale: false).first, "Last one")
     let hidden = State(total: 5, done: 1)
     XCTAssertEqual(RitualActivityText.headline(title: "Morning", state: hidden), "4 steps left")
-    XCTAssertEqual(RitualActivityText.detail(hidden, stale: false), "Open nohmi to see them")
+    XCTAssertEqual(RitualActivityText.details(hidden, stale: false).first, "Open nohmi to see them")
     XCTAssertEqual(
       RitualActivityText.headline(title: "Morning", state: State(total: 5, done: 4)), "1 step left")
     let done = State(total: 5, done: 5, after: "3 things need you")
     XCTAssertEqual(RitualActivityText.label(title: "Morning", state: done), "Morning")
     XCTAssertEqual(RitualActivityText.headline(title: "Morning", state: done), "Morning done")
-    XCTAssertEqual(RitualActivityText.detail(done, stale: false), "3 things need you")
+    XCTAssertEqual(RitualActivityText.details(done, stale: false).first, "3 things need you")
     XCTAssertEqual(ritualActivityURL.absoluteString, "personal-os://today?ritual=due")
   }
 
@@ -74,7 +77,7 @@ final class RitualActivityModelTests: XCTestCase {
     XCTAssertEqual(restored, State(total: 3, done: 1, next: [bed, one], unsaved: true))
     XCTAssertEqual(restored.restoring(bed), restored)
     XCTAssertEqual(
-      RitualActivityText.detail(restored, stale: false), "That didn’t save. Open nohmi to try again.")
+      RitualActivityText.details(restored, stale: false).first, "Didn’t save. Tap the check to try again.")
     XCTAssertEqual(restored.ticking("bed")?.unsaved, false)
     XCTAssertEqual(twice.completed, State(total: 3, done: 3))
     XCTAssertTrue(twice.completed.finished)

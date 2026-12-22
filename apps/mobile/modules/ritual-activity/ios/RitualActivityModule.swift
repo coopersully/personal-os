@@ -27,6 +27,9 @@ struct RitualActivityInput: Record {
 }
 
 public final class RitualActivityModule: Module {
+  /// The ritual whose activity was started last, so one the person swiped away is not brought back.
+  private static let startedKey = "ritualActivity.started"
+
   public func definition() -> ModuleDefinition {
     Name("RitualActivity")
 
@@ -52,6 +55,7 @@ public final class RitualActivityModule: Module {
       RitualActivityText.phases.contains(input.phase)
     else {
       // Done, skipped, expired or nothing due: end whatever is showing, right away.
+      UserDefaults.standard.removeObject(forKey: startedKey)
       for activity in running { await activity.end(nil, dismissalPolicy: .immediate) }
       return nil
     }
@@ -86,12 +90,20 @@ public final class RitualActivityModule: Module {
       await current.update(content)
       return current.id
     }
+    // It was started and is gone, so the person swiped it away: it stays away for this ritual.
+    let restarting = running.contains { $0.attributes.ritualId == input.ritualId }
+    if !restarting, UserDefaults.standard.string(forKey: startedKey) == input.ritualId { return nil }
     guard ActivityAuthorizationInfo().areActivitiesEnabled else { return nil }
     if let endsAt, endsAt <= Date() { return nil }
     let activity = try Activity.request(
       attributes: RitualActivityAttributes(
         ritualId: input.ritualId, title: input.title, phase: input.phase),
       content: content, pushType: nil)
+    UserDefaults.standard.set(input.ritualId, forKey: startedKey)
+    // The last ritual's "done" makes room for this one.
+    for old in Activity<RitualActivityAttributes>.activities where old.activityState == .ended {
+      await old.end(nil, dismissalPolicy: .immediate)
+    }
     return activity.id
   }
 }

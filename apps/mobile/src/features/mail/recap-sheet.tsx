@@ -1,9 +1,10 @@
 import { type MailHandledKind, type MailRecapItem, mailRecapLine } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { Modal, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { Modal, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { separatorWidth } from "../../components/separator";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";
 import { useMail } from "./data";
@@ -107,7 +108,7 @@ export function RecapSheet({
                       alignItems: "center",
                       gap: spacing.sm,
                       minHeight: 52,
-                      borderBottomWidth: Platform.OS === "web" ? 0 : 0.5,
+                      borderBottomWidth: separatorWidth(0.5),
                       borderColor: t.line,
                     }}
                   >

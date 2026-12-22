@@ -819,6 +819,43 @@ it("lists open projects and lists in the sidebar and keeps a folded group folded
   expect(screen.getByRole("link", { name: "Work" })).toBeInTheDocument();
 });
 
+it("marks the open scope in the sidebar, default views included", async () => {
+  h.me = () => json(200, { user: account() });
+  const filled = (name: string) =>
+    screen.getByRole("link", { name }).querySelector("[data-icon]")?.getAttribute("data-filled");
+  h.path = "/mail";
+  h.params = { view: "all" };
+  const inbox = shell();
+  await screen.findByRole("navigation", { name: "Mail pages" });
+  expect(filled("Inbox, 2")).toBe("true");
+  expect(filled("Starred")).toBe("false");
+  inbox.unmount();
+  h.params = { view: "starred" };
+  shell();
+  await screen.findByRole("navigation", { name: "Mail pages" });
+  expect(filled("Inbox, 2")).toBe("false");
+  expect(filled("Starred")).toBe("true");
+});
+
+it("gives the Inbox list its own icon in the Tasks sidebar", async () => {
+  h.me = () => json(200, { user: account() });
+  h.lists = [
+    {
+      availability: "active",
+      deletedAt: null,
+      lifecycle: "open",
+      position: 0,
+      updatedAt: "2026-12-01T00:00:00.000Z",
+      id: "10000000-0000-4000-8000-000000000003",
+      kind: "inbox",
+      name: "Loose ends",
+    },
+  ];
+  shell();
+  const link = await screen.findByRole("link", { name: "Loose ends" });
+  expect(link.querySelector("[data-icon]")).toHaveAttribute("data-icon", "inbox");
+});
+
 it("opens the account menu from the rail and closes it with Escape or a new page", async () => {
   h.me = () => json(200, { user: account() });
   const view = shell();

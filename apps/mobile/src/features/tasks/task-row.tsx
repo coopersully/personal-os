@@ -1,8 +1,9 @@
 import { taskRowColors } from "@personal-os/design-tokens/native";
 import type { Person, TaskWorkspaceItem } from "@personal-os/domain";
 import type { ComponentRef, Ref } from "react";
-import { Platform, Pressable, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { Icon } from "../../components/icons";
+import { separatorWidth } from "../../components/separator";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
 import { Avatar } from "../sharing/avatars";
@@ -82,7 +83,7 @@ export function TaskRow({
                 ? `${roles.statusOverdue}0D`
                 : t.surface,
           borderBottomColor: t.line,
-          borderBottomWidth: last || Platform.OS === "web" ? 0 : 0.5,
+          borderBottomWidth: last ? 0 : separatorWidth(0.5),
         },
       ]}
     >

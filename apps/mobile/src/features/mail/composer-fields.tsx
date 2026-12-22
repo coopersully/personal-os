@@ -7,13 +7,14 @@ import type {
 } from "@personal-os/domain";
 import { type InfiniteData, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { GlassButton } from "../../components/glass-button";
 import { GlassSurface } from "../../components/glass-surface";
 import { Icon } from "../../components/icons";
 import { KeyboardScrollView } from "../../components/keyboard-scroll-view";
 import { RowActions } from "../../components/row-actions";
+import { separatorWidth } from "../../components/separator";
 import { byDisplayName } from "../../lib/display-order";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import {
@@ -105,7 +106,7 @@ export function CompactComposer({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
-    borderBottomWidth: Platform.OS === "web" ? 0 : StyleSheet.hairlineWidth,
+    borderBottomWidth: separatorWidth(StyleSheet.hairlineWidth),
     borderBottomColor: t.line,
   } as const;
   const label = { color: t.secondary, fontSize: 16, minWidth: 46 };
@@ -155,7 +156,7 @@ export function CompactComposer({
               minHeight: 54,
               gap: 2,
               justifyContent: "center",
-              borderBottomWidth: Platform.OS === "web" ? 0 : StyleSheet.hairlineWidth,
+              borderBottomWidth: separatorWidth(StyleSheet.hairlineWidth),
               borderBottomColor: t.line,
             }}
           >

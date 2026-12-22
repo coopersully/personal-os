@@ -346,6 +346,17 @@ it("closes browser search from outside, returning focus to its button", async ()
   });
   expect(field()).toBeNull();
 });
+it("closes browser search with Escape in its field, but not with other keys", async () => {
+  render(<CompactShell />);
+  await act(async () => {});
+  fireEvent.click(screen.getByRole("button", { name: "Search Today" }));
+  const field = screen.getByRole("textbox", { name: "Search Today" });
+  fireEvent.change(field, { target: { value: "dentist" } });
+  fireEvent.keyDown(field, { key: "a" });
+  expect(screen.getByRole("textbox", { name: "Search Today" })).toHaveValue("dentist");
+  fireEvent.keyDown(field, { key: "Escape" });
+  expect(screen.queryByRole("textbox", { name: "Search Today" })).toBeNull();
+});
 it("keeps an active search when a menu over it is dismissed", async () => {
   h.path = "/tasks";
   h.params = { q: "groceries" };

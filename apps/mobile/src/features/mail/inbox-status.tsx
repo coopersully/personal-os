@@ -1,10 +1,11 @@
 import type { MailInboxStatus } from "@personal-os/domain";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Modal, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { Modal, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
+import { separatorWidth } from "../../components/separator";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";
 import { useMail } from "./data";
@@ -118,7 +119,7 @@ export function StatusHistory({ latest, close }: { latest: MailInboxStatus; clos
               style={{
                 gap: 6,
                 paddingVertical: 16,
-                borderBottomWidth: Platform.OS === "web" ? 0 : 1,
+                borderBottomWidth: separatorWidth(1),
                 borderColor: t.line,
               }}
             >

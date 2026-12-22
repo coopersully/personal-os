@@ -1,5 +1,18 @@
 # nohmi — Implementation Log
 
+## 2026-12-22 — Today and opened rituals redesigned on iPhone
+
+- Today's title says what the day needs (`todayHeadline`) and never shows a check time. The due
+  ritual is a glass card at the foot of the header, and tapping anywhere on it opens the ritual.
+- A source that fell behind and the agent-order question are dismissible alerts. Sections with nothing
+  in them are left out, and the per-source check times are gone. Handled for you lists Mail's recap,
+  tasks agents closed and events they added today, with Undo.
+- Rituals of up to five steps open one step at a time; longer ones open as a path. Steps can run a
+  timer or offer today's tasks as answers, both set in the ritual's settings.
+- From 6 PM the glance adds tomorrow's first timed event (`tomorrowEvent`).
+- The ritual Live Activity is unchanged here and follows separately. No migration. See the
+  [checklist](../issues/today-ritual-redesign.md). Not yet released.
+
 ## 2026-12-22 — Fixes from the production health check
 
 - Finance upkeep keeps at most 25 review questions waiting on a person: one per merchant first, by

@@ -175,6 +175,8 @@ export const todayGlanceSchema = z.object({
   /** Tasks daily-checklist seam: up to three items, checkable in place (writes to Tasks). */
   checklist: z.array(todayGlanceChecklistItemSchema).max(TODAY_GLANCE_CHECKLIST_LIMIT),
   nextEvent: todayGlanceNextEventSchema.nullable(),
+  /** Tomorrow's first timed event. Sent only in the evening, when Today looks ahead. */
+  tomorrowEvent: todayGlanceNextEventSchema.optional(),
   money: todayGlanceMoneySchema.nullable(),
   /** Work handled for the person since local midnight: rule-filed mail, agent actions. */
   handledCount: z.int().nonnegative(),

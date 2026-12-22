@@ -1078,10 +1078,10 @@ export function createFinanceStatusService({ db, now }: Options) {
           oldestOutstandingAt,
         };
         // Spending and income figures stay withheld while an account that feeds them is missing.
-        const evidenceCurrent =
+        const sourcesCurrent =
           freshnessState === "current" &&
-          verifiedExports.size === 0 &&
           !droppedAccounts.some((account) => account.kind === "cash" || account.kind === "debt");
+        const evidenceCurrent = sourcesCurrent && verifiedExports.size === 0;
         const state =
           blockers.length > 0
             ? "blocked"
@@ -1262,8 +1262,8 @@ export function createFinanceStatusService({ db, now }: Options) {
               ).length,
             },
             evidence: {
-              cutoff: freshnessState === "current" ? evidenceCutoff : null,
-              current: freshnessState === "current",
+              cutoff: sourcesCurrent ? evidenceCutoff : null,
+              current: sourcesCurrent,
             },
             health,
             income: {

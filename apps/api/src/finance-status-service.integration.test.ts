@@ -31,6 +31,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { eq, inArray } from "drizzle-orm";
 import { readFinanceAttentionSnapshot } from "./finance/attention-read.js";
 import { readBudgetPlanContext } from "./finance/budget-plan-projection.js";
+import { buildFinanceSnapshotResult } from "./finance/presentation-service.js";
 import { createProfileBudgetService } from "./finance/profile-budget-service.js";
 import { createFinanceActionService } from "./finance-action-service.js";
 import { createFinanceStatusService } from "./finance-status-service.js";
@@ -1696,6 +1697,7 @@ describe.sequential("Finance status service", () => {
       },
     });
     expect(status.details.cashFlow.net).not.toBeNull();
+    expect(status.details.evidence.current).toBe(true);
 
     // A second one is counted, and a missing spending account withholds the figures it feeds.
     const second = await account(userId, "blocked", "plaid");
@@ -1707,6 +1709,8 @@ describe.sequential("Finance status service", () => {
     expect(both.recommendedNextOperation?.label).toBe("Closed or reconnect? 2 accounts");
     expect(both.freshness.blockers).toEqual([]);
     expect(both.details.cashFlow.net).toBeNull();
+    expect(both.details.evidence).toEqual({ current: false, cutoff: null });
+    expect(buildFinanceSnapshotResult(both).data.accounts.needingAttention).toBe(2);
 
     // With no working source left there is nothing for upkeep to run on.
     await database.db.delete(financeAccounts).where(eq(financeAccounts.id, working.id));

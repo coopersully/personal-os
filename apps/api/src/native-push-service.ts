@@ -534,15 +534,18 @@ export function createNativePushService(options: {
           ),
         );
       if (!run) throw new AppError("not_found", "This notification is no longer available.");
-      title = "Finance bookkeeping needs attention";
-      summary =
-        run.status === "blocked"
+      const questions = run.status === "completed_with_questions";
+      title = questions ? "Finance has questions for you" : "Finance bookkeeping needs attention";
+      summary = questions
+        ? "Bookkeeping finished and left questions only you can answer. Answer them in Finance review."
+        : run.status === "blocked"
           ? "Bookkeeping is blocked. Open Finance activity for context, or continue in chat to ask what needs attention."
           : run.status === "awaiting_approval"
             ? "Bookkeeping is waiting for approval. Open Finance review to inspect pending decisions."
             : "Bookkeeping encountered a problem. Open Finance activity for context, or continue in chat to discuss recovery.";
       status = run.status;
-      webPath = run.status === "awaiting_approval" ? "/finances/review" : "/finances/activity";
+      webPath =
+        questions || run.status === "awaiting_approval" ? "/finances/review" : "/finances/activity";
     } else throw new AppError("not_found", "This notification is no longer available.");
     return { title, summary, status, webPath, webUrl: new URL(webPath, options.appBaseUrl).href };
   }

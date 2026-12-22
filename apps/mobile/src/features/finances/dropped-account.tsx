@@ -84,7 +84,9 @@ export function DroppedAccountQuestion({
       <Copy>{`${account.institution} stopped sharing ${name}. Is it closed?`}</Copy>
       <Copy secondary>
         {[
-          "Everything else keeps updating.",
+          account.kind === "cash" || account.kind === "debt"
+            ? "Your spending, income and net worth wait for this answer."
+            : "Your net worth waits for this answer.",
           canLinkBank() ? null : "To reconnect it, open nohmi on your iPhone.",
           waiting > 1 ? `${waiting - 1} more to answer after this.` : null,
         ]
@@ -99,7 +101,7 @@ export function DroppedAccountQuestion({
           onPress={() =>
             Alert.alert(
               `Is ${name} closed?`,
-              "nohmi will stop tracking it and leave it out of your totals and plans. Its history stays.",
+              "nohmi will stop tracking it and leave it, with its past activity, out of your totals and plans. Its history stays saved.",
               [
                 { text: "Cancel", style: "cancel" },
                 { text: "It’s closed", onPress: () => void close() },

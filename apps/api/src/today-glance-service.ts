@@ -20,6 +20,7 @@ import type {
 } from "@personal-os/domain";
 import {
   dayClock,
+  financeAccountDropped,
   localDayRange,
   scheduleActBy,
   TODAY_GLANCE_CHECKLIST_LIMIT,
@@ -390,14 +391,18 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
   /**
    * Finance accounts that are part of the claim. Accounts the person disconnected on purpose no
    * longer sync, and a bank account still being linked (never synced, not connected) isn't waited
-   * on, as the Finances glance does; neither may fail or stale Finances.
+   * on, as the Finances glance does; neither may fail or stale Finances. An account the bank
+   * stopped sharing waits on the person's answer, which a retry cannot give, so it counts only when
+   * no other bank account works.
    */
   async function readFinances(userId: string) {
-    return (await options.listFinanceAccounts(userId)).filter(
+    const tracked = (await options.listFinanceAccounts(userId)).filter(
       (account) =>
         account.synchronization.failureCode !== FINANCE_ACCOUNT_DISCONNECTED &&
         !stillLinking(account),
     );
+    const shared = tracked.filter((account) => !financeAccountDropped(account));
+    return shared.some((account) => account.status !== "manual") ? shared : tracked;
   }
 
   /**

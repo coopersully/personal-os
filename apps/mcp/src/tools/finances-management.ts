@@ -228,7 +228,7 @@ export function registerFinanceManagementTools(server: McpServer, api: PersonalO
     {
       title: "Disconnect finance account",
       description:
-        "Disconnect an owned financial source while retaining ledger history. Pass closed: true only when the person says the account is closed; it then also leaves planning and totals. Use an idempotency key and verify its returned lifecycle state. Requires finances:write, finances:execute and enabled review bypass for agents.",
+        "Disconnect an owned financial source while retaining ledger history. Pass closed: true only when the person says the account is closed; it then also leaves planning and every total, past spending and income included, and reconnecting it later does not put it back in planning. Use an idempotency key and verify its returned lifecycle state. Requires finances:write, finances:execute and enabled review bypass for agents.",
       inputSchema: disconnectFinanceAccountInputSchema.extend({ accountId: idSchema }),
     },
     async ({ accountId, ...input }) =>

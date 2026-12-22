@@ -20,7 +20,8 @@ Three problems from the daily read-only check of production. Requested by Cooper
 
 - [x] Cap upkeep questions waiting on a person at 25, by merchant and amount, on every path that
   asks one. Held items keep their review flag.
-- [x] No push per review question; Finance questions and action reviews within an hour share one.
+- [x] No push per review question. The run that asked sends one, which opens Finance review, and one
+  alert an hour covers every other Finance ask already waiting.
 - [x] At most three upkeep questions texted before an answer. The PR 694 ceilings are unchanged.
 - [x] Ask "closed or reconnect?" per dropped account in the app, status and
   `explain_finance_upkeep_blocker`. Other accounts, upkeep and the monthly review continue.
@@ -29,15 +30,22 @@ Three problems from the daily read-only check of production. Requested by Cooper
 
 ## Limits
 
-- Spending and income figures stay withheld while a cash or debt account is dropped. If every
-  connected source is dropped, Finance still blocks.
+- Spending and income figures stay withheld while a cash or debt account is dropped, and net worth
+  while any is. If no other account of any kind works, Finance still blocks.
+- A closed account leaves every total, its past spending and income included, as any account outside
+  planning does. Reconnecting it later does not put it back in planning.
+- If a run rebuilds because its transactions changed, its questions are asked anew, so up to three
+  more may be texted, within the PR 694 ceilings.
 - Questions asked before this change still count, so upkeep asks nothing new until fewer than 25
-  of them are open.
+  of them are open. Production had 654 open when checked. They stay in Finance review; clearing them
+  is a separate choice for Cooper, because it changes production data.
 
 ## Remaining
 
 - [ ] After deployment: Finance is not blocked by the two accounts, and the next calendar sync
   records only real changes.
+- [ ] Reconnect one dropped account with a live bank and confirm the same account returns. OAuth
+  banks are not expected to finish on iPhone until the redirect setup is done.
 
 ## Evidence
 

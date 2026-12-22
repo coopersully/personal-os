@@ -6337,7 +6337,7 @@ export function createFinanceService({
           if (!snapshot)
             throw new AppError(
               "conflict",
-              "The selected account is unavailable in this bank authorization.",
+              "The bank didn’t share this account. Reconnect and select it in the bank’s list, or mark it closed.",
             );
           await requireFinanceExecution(tx, context, now());
           // Reconnect clears errors on all attached siblings before their next sync.

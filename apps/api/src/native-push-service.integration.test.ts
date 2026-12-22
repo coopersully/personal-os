@@ -1002,7 +1002,9 @@ describe.sequential("private native Finance delivery", () => {
       dispatch: service().dispatch,
       now: outsideMorning,
     });
-    async function publish(status: "awaiting_approval" | "failed_terminal") {
+    async function publish(
+      status: "awaiting_approval" | "completed_with_questions" | "failed_terminal",
+    ) {
       const [run] = await database.db
         .insert(workspaceMaintenanceRuns)
         .values({
@@ -1022,7 +1024,19 @@ describe.sequential("private native Finance delivery", () => {
     // Later news, outside the first alert's burst.
     clock = new Date(clock.getTime() + 60 * 60_000);
     const failure = await publish("failed_terminal");
+    clock = new Date(clock.getTime() + 60 * 60_000);
+    const asked = await publish("completed_with_questions");
     const events = await database.db.select().from(nativePushEvents);
+    const askedEvent = events.find((row) => row.sourceId === asked?.id);
+    if (!askedEvent) throw new Error("missing question notification");
+    expect(await service().resolve(principal, askedEvent.id, input.installationId)).toMatchObject({
+      destination: "finance_attention",
+      detail: {
+        status: "completed_with_questions",
+        title: "Finance has questions for you",
+        webPath: "/finances/review",
+      },
+    });
     const approvalEvent = events.find((row) => row.sourceId === approval?.id);
     const failureEvent = events.find((row) => row.sourceId === failure?.id);
     if (!approvalEvent || !failureEvent) throw new Error("missing maintenance notifications");
@@ -1159,6 +1173,12 @@ describe.sequential("private native Finance delivery", () => {
         createdAt: clock,
       }),
     );
+    // Outside the earlier alert's hour, or that alert would cover it.
+    clock = new Date(clock.getTime() + 60 * 60_000);
+    await database.db
+      .update(nativePushEvents)
+      .set({ createdAt: clock })
+      .where(eq(nativePushEvents.sourceId, created.question.reviewCaseId));
     await service().dispatch();
     const reviewEvent = (await database.db.select().from(nativePushEvents)).find(
       (row) => row.sourceId === created.question.reviewCaseId,
@@ -1214,7 +1234,8 @@ describe.sequential("private native Finance delivery", () => {
     });
     await runtime.run();
     await runtime.run();
-    expect(await database.db.select().from(nativePushEvents)).toHaveLength(1);
+    // Each ask is on record, but one alert covers everything already waiting.
+    expect(await database.db.select().from(nativePushEvents)).toHaveLength(5);
     expect(transport).toHaveBeenCalledTimes(1);
   });
   it("quiesces while reading discovery and leaves work for the next runtime", async () => {

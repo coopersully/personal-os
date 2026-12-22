@@ -19,6 +19,7 @@ import type {
 } from "@personal-os/domain";
 import {
   financeAccountBalances,
+  financeAccountDroppedCode,
   financeAccountParentRules,
   financeAccountRoleKind,
   isFinanceExportProvider,
@@ -464,7 +465,11 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
         const [updated] = await tx
           .update(financeAccounts)
           .set({
-            ...(duplicate || closed ? { includeInPlanning: false } : {}),
+            // Disconnecting an account the bank already stopped sharing answers the same question.
+            // Left in planning, it would block every other source.
+            ...(duplicate || closed || before.syncErrorCode === financeAccountDroppedCode
+              ? { includeInPlanning: false }
+              : {}),
             encryptedCredentials: null,
             // Keep remote identity so a later consented reconnect reuses ledger history.
             providerItemId: null,

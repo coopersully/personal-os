@@ -27,7 +27,7 @@ Decided by Cooper on December 13: payday is a Finances job, not a ritual.
 - A hold ends on the next payday. A forgotten hold therefore can't hide money for good, and the
   next paycheck asks again.
 - With several confirmed schedules, the latest paycheck asks. Holds from the earlier one stay.
-- Today shows one row per paycheck and no amount, because widgets show row titles. It leaves after
+- Today shows one row per paycheck with open questions and no amount, because widgets show row titles. It leaves after
   three days; Finances keeps asking until the next paycheck. It adds no notification.
 - A payday question has no "Remind me tomorrow". It closes by itself.
 - Goals only. Savings lines without a goal are not asked about yet.

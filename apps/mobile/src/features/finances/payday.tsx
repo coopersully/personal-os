@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import { actionToast, confirmWithUndo } from "../../components/action-toast";
+import { actionToast, confirmWithUndo, dismissToast } from "../../components/action-toast";
 import { Action } from "../../components/forms/form-rows";
 import { DecisionStack } from "../decisions/decision-stack";
 import { decidePaydayCard, paydayCards, paydayMoney } from "../decisions/payday-cards";
@@ -94,6 +94,7 @@ export function FinancePaydayScreen() {
     const id = actionToast(pending).loading();
     try {
       await work();
+      if (!current()) return void dismissToast(id);
       if (undo)
         confirmWithUndo(
           done,
@@ -109,6 +110,7 @@ export function FinancePaydayScreen() {
         );
       else actionToast(done).success({ id });
     } catch {
+      if (!current()) return void dismissToast(id);
       actionToast("Couldn’t update payday").error({
         id,
         description: "Check the latest amounts and try again.",
@@ -196,8 +198,8 @@ export function FinancePaydayScreen() {
             {data.holds.length > 0 && (
               <Section title="Holding">
                 <Copy secondary>
-                  Your money hasn’t moved. Move it at your bank, then mark it here. Each hold ends
-                  by itself on payday.
+                  Your money hasn’t moved. Move it at your bank, then mark it here once your balance
+                  shows it. Each hold ends by itself on payday.
                 </Copy>
                 {data.holds.map((hold) => (
                   <Card rows key={hold.id}>

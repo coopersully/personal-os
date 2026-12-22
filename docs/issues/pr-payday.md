@@ -1,0 +1,39 @@
+# Payday questions
+
+Spec: [finance workspace plan](../product/finance-workspace-plan.md#payday), "Payday". Master plan
+[F12](master-plan/06-product-completion.md) and [P5](master-plan/03-intelligent-planning.md).
+Decided by Cooper on December 13: payday is a Finances job, not a ritual.
+
+## Tasks
+
+- [x] Amounts per goal from the approved budget or the goal's deadline, limited by what is left.
+- [x] `finance_payday_choices` table, migration `0251_payday_holds`.
+- [x] Service and routes under `/v1/finances/payday`: read, answer, moved, undo.
+- [x] Holds lower Safe to spend everywhere it is shown (forecast, glance, setup).
+- [x] MCP `get_finance_payday`, `answer_finance_payday`, `mark_finance_payday_moved`,
+  `undo_finance_payday_answer`.
+- [x] Finance host instructions v6: explain a question, never answer it alone.
+- [x] Payday screen in the Expo app, linked from Finances Overview.
+- [ ] Show the questions in Today's own decision stack.
+- [ ] See a real paycheck in production.
+- [ ] Try the screen on a device.
+
+## Choices made while building
+
+- A yes is a hold, not a transfer. nohmi cannot move money, so the screen says so and offers "I
+  moved it".
+- A hold ends on the next payday. A forgotten hold therefore can't hide money for good, and the
+  next paycheck asks again.
+- With several confirmed schedules, the latest paycheck asks. Holds from the earlier one stay.
+- Goals only. Savings lines without a goal are not asked about yet.
+
+## Evidence
+
+- `apps/api/src/finance/payday-service.integration.test.ts` (PostgreSQL): predicted, pending,
+  ambiguous and reversed deposits, a real sync refresh, amounts, shortfalls, holds in Safe to spend,
+  expiry, Undo, two answers at once and another person's choice.
+- `packages/domain/src/finance/payday.test.ts`, `apps/api/src/routes/finance-payday.test.ts`,
+  `packages/api-client/src/features/finance-payday.test.ts`,
+  `packages/api-client/src/features/payday-decision.test.ts`,
+  `apps/mcp/src/tools/finance-attention.test.ts`,
+  `apps/mobile/src/features/finances/payday.test.tsx`.

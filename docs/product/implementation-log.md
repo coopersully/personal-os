@@ -1,5 +1,18 @@
 # nohmi — Implementation Log
 
+## 2026-12-22 — Payday questions
+
+- When a confirmed paycheck posts, Finances asks one yes/no question per goal about holding part
+  of it. The amount comes from the month's approved budget, or the goal's deadline, and never
+  passes what is left after bills and the protected minimum.
+- A hold lowers Safe to spend until the next payday. It moves no money and leaves the budget and
+  goal progress alone. "I moved it" ends it early, and every answer can be undone. A reversed
+  paycheck withdraws its questions and holds.
+- Payday is a screen in Finances, linked from Overview while a paycheck has questions. It works
+  with no agent and sends no notification. Finance host instructions are version 6. Migration
+  `0251_payday_holds`. See the [checklist](../issues/pr-payday.md). Not yet released or tried on a
+  device.
+
 ## 2026-12-22 — The Sunday plan
 
 - "Plan your week" in Tasks suggests a free time for up to seven tasks as yes/no cards, using at

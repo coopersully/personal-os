@@ -1,6 +1,8 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { PersonalOsApiClient } from "@personal-os/api-client";
 import {
+  answerFinancePaydaySchema,
+  changeFinancePaydaySchema,
   executeFinanceReviewBatchInputSchema,
   financeMonthSchema,
   idSchema,
@@ -88,6 +90,46 @@ export function registerFinanceAttentionTools(server: McpServer, api: PersonalOs
       inputSchema: z.strictObject({}),
     },
     async () => apiResult(() => api.getFinanceGlance()),
+  );
+  server.registerTool(
+    "get_finance_payday",
+    {
+      title: "Read payday",
+      description:
+        "Read what the Payday screen shows: the latest paycheck that really arrived, bills before the next payday, Safe to spend, one hold question per goal with its amount and reason, current holds, and choices already settled. A predicted paycheck is never shown as received. Requires finances:read.",
+      inputSchema: z.strictObject({}),
+    },
+    async () => apiResult(() => api.getFinancePayday()),
+  );
+  server.registerTool(
+    "answer_finance_payday",
+    {
+      title: "Answer a payday question",
+      description:
+        "Record the person's own yes (hold) or no (skip) to one question from get_finance_payday, copying its id, revision as expectedRevision and amountCents. Never answer for them. A hold lowers Safe to spend until the next payday; it moves no money and changes no budget or goal. A changed question is refused; read again. Requires finances:read and finances:write.",
+      inputSchema: answerFinancePaydaySchema,
+    },
+    async (input) => apiResult(() => api.answerFinancePayday(input)),
+  );
+  server.registerTool(
+    "mark_finance_payday_moved",
+    {
+      title: "Mark a held amount as moved",
+      description:
+        "Use only when the person says they moved the held money themselves. Safe to spend stops subtracting the hold because the balance already shows it. Moves no money and does not update the goal's progress. Requires finances:read and finances:write.",
+      inputSchema: changeFinancePaydaySchema,
+    },
+    async (input) => apiResult(() => api.markFinancePaydayMoved(input)),
+  );
+  server.registerTool(
+    "undo_finance_payday_answer",
+    {
+      title: "Undo a payday answer",
+      description:
+        "Take back the last payday answer when the person asks: a moved amount is held again, and a held or skipped question is asked again while its paycheck is current. Pass the choice's id and current revision from get_finance_payday. Requires finances:read and finances:write.",
+      inputSchema: changeFinancePaydaySchema,
+    },
+    async (input) => apiResult(() => api.undoFinancePaydayAnswer(input)),
   );
   server.registerTool(
     "get_finance_budget_start",

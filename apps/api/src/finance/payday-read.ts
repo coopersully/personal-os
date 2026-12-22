@@ -32,6 +32,7 @@ import { effectiveFinanceAccountSync } from "./account-source-current.js";
 import { selectApplicableBudgetVersion } from "./applicable-budget.js";
 import { readFinanceBalanceReconciliation } from "./balance-evidence.js";
 import { protectedCashFloor, readBalanceReservations } from "./balance-reservations.js";
+import { readPaydayHolds } from "./payday-holds.js";
 import { ownerPostingDay, readFinancePlanningDate } from "./posting-day.js";
 import { createFinanceRecurringOccurrenceService } from "./recurring-occurrence-service.js";
 
@@ -174,6 +175,8 @@ export async function readFinanceLeftToSpendRows(
     rawAccounts: relevant,
     accounts: setupAccounts,
     incomeStreams,
+    /** How far a paycheck may differ from its schedule, by schedule. */
+    payTolerance: new Map(streams.map((row) => [row.id, row.amountTolerance])),
     obligations: obligationRows,
     obligationRecords: obligations.map((row) => row.bill),
   };
@@ -559,12 +562,19 @@ export async function qualifyPayday(
   }));
   if (cash !== spending.reduce((sum, row) => sum + row.amountCents, 0))
     return unavailable("missing_source");
+  // A hold only sets aside what is there: a later shortfall is the bills' story, not the hold's.
+  const room = forecast.lowestBalance - (floor ?? 0);
+  const heldCents = Math.min(
+    (await readPaydayHolds(tx, userId, today, ids)).reduce((sum, row) => sum + row.amount, 0),
+    Math.max(0, room),
+  );
   const verdict: FinanceSetupVerdict = {
     ...left.verdict,
     untilDate: horizon,
     // A selected payday can be later than another deposit. The forecast reserves every
     // same-day debit first and never lets a future deposit raise today's spending limit.
-    amountCents: forecast.lowestBalance - (floor ?? 0),
+    amountCents: room - heldCents,
+    ...(heldCents ? { heldCents } : {}),
     ...(floor !== undefined ? { protectedFloorCents: floor } : {}),
     ...(billReviewRequired ? { billReviewRequired: true } : {}),
     billsBeforePaydayCents: forecast.upcomingObligations,

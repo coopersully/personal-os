@@ -1,0 +1,202 @@
+// @vitest-environment jsdom
+import type { FinancePayday } from "@personal-os/domain";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { FinancePaydayScreen, PaydayRow } from "./payday";
+
+vi.mock("react", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/package.json`)("react");
+});
+vi.mock("@tanstack/react-query", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
+});
+
+const card = {
+  id: "00000000-0000-4000-8000-000000000001",
+  revision: 0,
+  goalId: "00000000-0000-4000-8000-000000000011",
+  goalName: "Emergency fund",
+  amountCents: 20_000,
+  plannedCents: 20_000,
+  basis: "budget" as const,
+  reason: "This paycheck’s share of your budget for Emergency fund.",
+};
+const hold = { ...card, revision: 1, untilDate: "2026-12-25" };
+const base: FinancePayday = {
+  asOf: "2026-12-11",
+  state: "ready",
+  unavailableReason: null,
+  paycheck: {
+    transactionId: "00000000-0000-4000-8000-000000000021",
+    incomeStreamId: "00000000-0000-4000-8000-000000000031",
+    name: "Harbor payroll",
+    accountName: "Checking",
+    amountCents: 200_000,
+    receivedDate: "2026-12-11",
+  },
+  nextPayday: "2026-12-25",
+  billsBeforePaydayCents: 120_000,
+  billsBeforePaydayCount: 1,
+  safeToSpendCents: 130_000,
+  heldCents: 0,
+  decisions: [],
+  holds: [],
+  settled: [],
+};
+const h = vi.hoisted(() => ({
+  toast: Object.assign(vi.fn(), {
+    loading: vi.fn(() => "toast"),
+    success: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn(),
+    dismiss: vi.fn(),
+  }),
+  navigate: vi.fn(),
+  api: {
+    getFinancePayday: vi.fn(),
+    answerFinancePayday: vi.fn(),
+    markFinancePaydayMoved: vi.fn(),
+    undoFinancePaydayAnswer: vi.fn(),
+  },
+}));
+vi.mock("react-native", async () => import("../../../test/native"));
+vi.mock("expo-router", () => ({
+  router: { navigate: h.navigate },
+  useFocusEffect: vi.fn(),
+}));
+vi.mock("sonner-native", () => ({ toast: h.toast }));
+vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
+vi.mock("../../components/icons", () => ({ Icon: () => null }));
+vi.mock("../../components/screen", () => ({
+  Screen: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
+vi.mock("../auth/context", () => ({
+  useOptionalAuth: () => null,
+  useAuth: () => ({
+    state: { status: "signedIn", user: { id: "owner", planningTimezone: "America/New_York" } },
+    session: { api: () => h.api, epoch: () => 1 },
+  }),
+}));
+
+function open(values: Partial<FinancePayday>, view = <FinancePaydayScreen />) {
+  h.api.getFinancePayday.mockResolvedValue({ ...base, ...values });
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      {view}
+    </QueryClientProvider>,
+  );
+}
+const press = async (name: string | RegExp) =>
+  fireEvent.click(await screen.findByRole("button", { name }));
+
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+  h.toast.loading.mockReturnValue("toast");
+});
+
+it("asks one hold question per goal and holds exactly what the card says", async () => {
+  open({ decisions: [card] });
+  await screen.findByText("Hold $200.00 of this paycheck for Emergency fund?");
+  expect(screen.getByText("Bills before Dec 25")).toBeTruthy();
+  expect(screen.getByText("$1,300.00")).toBeTruthy();
+  h.api.answerFinancePayday.mockResolvedValue(base);
+  h.api.getFinancePayday.mockResolvedValue({ ...base, holds: [hold], heldCents: 20_000 });
+  await press(/^Hold:/);
+  await waitFor(() =>
+    expect(h.api.answerFinancePayday).toHaveBeenCalledWith({
+      id: card.id,
+      expectedRevision: 0,
+      amountCents: 20_000,
+      answer: "hold",
+    }),
+  );
+  await screen.findByText("After bills and $200.00 you’re holding");
+  await waitFor(() =>
+    expect(JSON.stringify([h.toast.mock.calls, h.toast.success.mock.calls])).toContain(
+      "Holding $200.00 for Emergency fund",
+    ),
+  );
+  // The result is a toast, never a line on the page.
+  expect(screen.queryByText("Holding $200.00 for Emergency fund")).toBeNull();
+});
+
+it("lets the person skip a goal and ask again later", async () => {
+  open({ decisions: [card] });
+  h.api.answerFinancePayday.mockResolvedValue(base);
+  h.api.getFinancePayday.mockResolvedValue({
+    ...base,
+    settled: [{ ...card, revision: 1, status: "declined" }],
+  });
+  await press(/^Not this time:/);
+  await screen.findByText("That’s everything for this paycheck.");
+  h.api.undoFinancePaydayAnswer.mockResolvedValue(base);
+  fireEvent.click(await screen.findByText("Emergency fund"));
+  await waitFor(() =>
+    expect(h.api.undoFinancePaydayAnswer).toHaveBeenCalledWith({
+      id: card.id,
+      expectedRevision: 1,
+    }),
+  );
+});
+
+it("marks a hold as moved or lets it go, and reports a failure once in a toast", async () => {
+  open({ holds: [hold], heldCents: 20_000 });
+  h.api.markFinancePaydayMoved.mockRejectedValueOnce(new Error("offline"));
+  await press("I moved the money for Emergency fund");
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1));
+  expect(screen.queryByText("Couldn’t update payday")).toBeNull();
+  h.api.markFinancePaydayMoved.mockResolvedValue(base);
+  await press("I moved the money for Emergency fund");
+  await waitFor(() => expect(h.api.markFinancePaydayMoved).toHaveBeenCalledTimes(2));
+  h.api.undoFinancePaydayAnswer.mockResolvedValue(base);
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Stop holding for Emergency fund" })).toHaveProperty(
+      "disabled",
+      false,
+    ),
+  );
+  await press("Stop holding for Emergency fund");
+  await waitFor(() =>
+    expect(h.api.undoFinancePaydayAnswer).toHaveBeenCalledWith({
+      id: card.id,
+      expectedRevision: 1,
+    }),
+  );
+});
+
+it("says plainly when it is waiting, can't tell or has nothing to ask", async () => {
+  open({ state: "waiting", paycheck: null });
+  await screen.findByText(/Your next paycheck is due Dec 25/);
+  cleanup();
+  open({
+    state: "unavailable",
+    unavailableReason: "no_payday",
+    paycheck: null,
+    nextPayday: null,
+    billsBeforePaydayCents: null,
+    billsBeforePaydayCount: null,
+    safeToSpendCents: null,
+  });
+  await screen.findByText(/can’t tell what’s left until payday yet/);
+  cleanup();
+  open({ safeToSpendCents: -5_000 });
+  await screen.findByText("Short before Dec 25");
+  expect(screen.getByText(/No goal needs part of this paycheck/)).toBeTruthy();
+});
+
+it("shows on Overview only while a paycheck has questions", async () => {
+  open({ decisions: [card] }, <PaydayRow />);
+  fireEvent.click(await screen.findByText("Harbor payroll arrived"));
+  expect(screen.getByText("1 goal could use some of it")).toBeTruthy();
+  expect(h.navigate).toHaveBeenCalledWith("/finances/payday");
+  cleanup();
+  open({}, <PaydayRow />);
+  await waitFor(() => expect(h.api.getFinancePayday).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText("Harbor payroll arrived")).toBeNull();
+});

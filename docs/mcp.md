@@ -836,6 +836,18 @@ Only a token hash is stored. Revoke a host without ending human sessions or affe
 host. Token administration and provider authentication remain signed-in controls; domain-scoped
 Finance connection and account tools follow the boundaries described above.
 
+## Payday
+
+`get_finance_payday` (`finances:read`, `GET /v1/finances/payday`) returns what the Payday screen
+shows: the latest paycheck that arrived, bills before the next payday, Safe to spend, one hold
+question per goal, current holds and settled choices. `state` is `waiting` until a confirmed
+paycheck posts and `unavailable`, with a reason, when Safe to spend can't be worked out.
+
+`answer_finance_payday`, `mark_finance_payday_moved` and `undo_finance_payday_answer` need
+`finances:read` and `finances:write`. They record the person's own choice, never the agent's. Copy
+the question's `id`, `revision` as `expectedRevision` and `amountCents`; a changed question returns
+a conflict, so read again. None of them moves money or changes a budget or goal.
+
 ## Commitments and protection floor
 
 `get_finance_person_facts` (`finances:read`) returns both owner-only position inputs:

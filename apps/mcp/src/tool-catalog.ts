@@ -296,6 +296,17 @@ export const personalOsToolCatalog = {
   get_finance_review_batch_continuation: read("finances", ["finances:read"], "verify"),
   get_finance_attention: read("finances", ["finances:read"]),
   get_finance_glance: read("finances", ["finances:read"]),
+  get_finance_payday: read("finances", ["finances:read"]),
+  answer_finance_payday: write("finances", ["finances:read", "finances:write"], {
+    policy: "approved_rule",
+  }),
+  mark_finance_payday_moved: write("finances", ["finances:read", "finances:write"], {
+    policy: "approved_rule",
+  }),
+  undo_finance_payday_answer: write("finances", ["finances:read", "finances:write"], {
+    policy: "approved_rule",
+    stage: "recover",
+  }),
   get_finance_person_facts: read("finances", ["finances:read"]),
   // Revision-checked estimates; only authenticated owner writes confirm a fact.
   set_finance_person_facts: write("finances", ["finances:read", "finances:write"], {

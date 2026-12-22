@@ -159,6 +159,8 @@ export const financeSetupVerdictSchema = z.discriminatedUnion("state", [
     /** A setup-only preview includes pending bills that still need the owner’s review. */
     billReviewRequired: z.literal(true).optional(),
     protectedFloorCents: centsSchema.nonnegative().optional(),
+    /** What payday holds take off `amountCents`. A hold never makes the estimate negative. */
+    heldCents: centsSchema.nonnegative().optional(),
     pendingCents: centsSchema.optional(),
     reflectedCents: centsSchema.optional(),
     spendingAccounts: z

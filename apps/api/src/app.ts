@@ -98,6 +98,7 @@ import { runFinanceMaintenanceTick } from "./finance/maintenance-tick.js";
 import { createFinanceOnboardingEvidenceLoader } from "./finance/onboarding-evidence.js";
 import { createFinanceOnboardingRepository } from "./finance/onboarding-repository.js";
 import { createFinanceOpeningPositionService } from "./finance/opening-position-service.js";
+import { createFinancePaydayService } from "./finance/payday-service.js";
 import { createFinancePersonFactQuestions } from "./finance/person-fact-questions.js";
 import { createFinancePersonFactsService } from "./finance/person-facts-service.js";
 import { createFinancePositionService } from "./finance/position-service.js";
@@ -175,6 +176,7 @@ import { registerFinanceConversationUnreadRoutes } from "./routes/finance-conver
 import { registerFinanceGlanceRoutes } from "./routes/finance-glance.js";
 import { registerFinanceMaintenanceExecutionRoutes } from "./routes/finance-maintenance-execution.js";
 import { registerFinanceOnboardingRoutes } from "./routes/finance-onboarding.js";
+import { registerFinancePaydayRoutes } from "./routes/finance-payday.js";
 import { registerFinancePersonFactRoutes } from "./routes/finance-person-facts.js";
 import { registerFinanceSetupDraftRoutes } from "./routes/finance-setup-draft.js";
 import { registerFinanceSetupMailAccountRoutes } from "./routes/finance-setup-mail-accounts.js";
@@ -2098,6 +2100,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   registerFinanceGlanceRoutes({
     app,
     glance: financeGlance,
+  });
+  registerFinancePaydayRoutes({
+    app,
+    payday: createFinancePaydayService({ db: dependencies.db, now }),
   });
   registerFinanceSetupMailAccountRoutes({
     app,

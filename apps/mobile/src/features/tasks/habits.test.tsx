@@ -299,6 +299,26 @@ it("logs the minutes shown, corrected or not, and undoes only that entry", async
   );
 });
 
+it("discards a session only after asking, and logs nothing", async () => {
+  h.params = { id: walk };
+  h.data = { habits: [timed()], suggestions: [] };
+  const stopped = session({ status: "stopped", revision: 3, activeMs: 60_000 });
+  h.listTrackerSessions.mockResolvedValue({ sessions: [stopped] });
+  h.discardTrackerSession.mockResolvedValue({ session: stopped });
+  const ask = vi.spyOn(globalThis, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+  show(<HabitEditorScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
+  await waitFor(() => expect(ask).toHaveBeenCalledOnce());
+  expect(h.discardTrackerSession).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Session discarded", expect.anything()),
+  );
+  expect(h.discardTrackerSession).toHaveBeenCalledExactlyOnceWith(stopped.id);
+  expect(h.confirmTrackerSession).not.toHaveBeenCalled();
+  ask.mockRestore();
+});
+
 it("shows a timer on its row, and never offers one to a check-off habit", async () => {
   h.data = { habits: [timed()], suggestions: [] };
   h.listTrackerSessions.mockResolvedValue({ sessions: [session()] });

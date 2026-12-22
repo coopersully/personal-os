@@ -4,6 +4,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { createApp, type PersonalOsApp } from "./app.js";
 import { createAuthService } from "./auth-service.js";
 import { loadConfig } from "./config.js";
+import { createOpenApiDocument } from "./openapi.js";
 
 /**
  * HTTP boundary edges that the main API suite does not reach: unsupported OAuth requests,
@@ -70,6 +71,30 @@ describe.sequential("API boundary edges", { timeout: 30_000 }, () => {
       headers: { authorization: `Session ${token}`, "content-type": "application/json" },
       method,
     });
+
+  it("answers every documented route without a session instead of failing", async () => {
+    // A route registered without the sign-in step fails with a 500 for everyone, signed in or not.
+    const { paths } = createOpenApiDocument("http://localhost:8787");
+    const failed: string[] = [];
+    for (const [path, operations] of Object.entries(paths))
+      for (const method of ["get", "post", "put", "patch", "delete"]) {
+        if (!(method in operations)) continue;
+        const response = await app.request(
+          path.replaceAll(/\{[^}]+\}/g, "00000000-0000-4000-8000-000000000000"),
+          {
+            method: method.toUpperCase(),
+            ...(method === "get"
+              ? {}
+              : { body: "{}", headers: { "content-type": "application/json" } }),
+          },
+        );
+        if (response.status === 500) failed.push(`${method} ${path}`);
+      }
+    expect(failed).toEqual([]);
+    for (const path of ["/v1/habits", "/v1/trackers", "/v1/observations", "/v1/tracker-sessions"])
+      expect((await app.request(path)).status, path).toBe(401);
+    expect((await json("/v1/habits", verifiedToken, "GET")).status).toBe(200);
+  });
 
   it("refuses an OAuth token for an unknown resource or an unsupported grant", async () => {
     const foreign = await app.request(

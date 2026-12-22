@@ -245,6 +245,7 @@ describe.sequential("Today glance", () => {
       principal: Principal,
       fixture: Awaited<ReturnType<typeof thread>>,
       title: string,
+      deadlineAt?: string,
     ) {
       return mail.managed.upsert(
         principal,
@@ -261,6 +262,7 @@ describe.sequential("Today glance", () => {
             },
           ],
           category: "reply",
+          ...(deadlineAt ? { deadlineAt } : {}),
           evidence: "Dana asks for a reply",
           expectedVersion: 0,
           sourceMessageId: fixture.message.id,
@@ -336,6 +338,30 @@ describe.sequential("Today glance", () => {
       expect((await mail.glance(other.userId)).needsReply.map((row) => row.threadId)).toEqual([
         foreign.thread.id,
       ]);
+    });
+
+    it("keeps the newest reply on the page for Today when its deadline is still ahead", async () => {
+      const owner = await register("mail-deadline");
+      const principal: Principal = {
+        actorId: owner.userId,
+        actorType: "user",
+        scopes: new Set(["mail:read", "mail:write"]),
+        userId: owner.userId,
+      };
+      const account = await mailbox(principal);
+      for (let day = 1; day <= 6; day += 1)
+        await thread(principal, account, `Older ${day}`, new Date(`2026-12-0${day}T09:00:00Z`));
+      const deadlineAt = new Date(current.getTime() + 60 * 60_000).toISOString();
+      const dated = await thread(principal, account, "Lease", new Date("2026-12-07T09:00:00Z"));
+      await card(principal, dated, "Jo needs an answer", deadlineAt);
+
+      expect((await mail.glance(owner.userId)).needsReply.map((row) => row.subject)).not.toContain(
+        "Lease",
+      );
+      const today = (await mail.glance(owner.userId, {}, "deadline")).needsReply;
+      expect(today).toHaveLength(6);
+      expect(today[0]).toMatchObject({ subject: "Lease", deadlineAt });
+      expect(today[1]).toMatchObject({ subject: "Older 1", deadlineAt: null });
     });
   });
 });

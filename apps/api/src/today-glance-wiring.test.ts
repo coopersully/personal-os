@@ -110,7 +110,7 @@ describe("createTodayGlanceWiring", () => {
       "UTC",
       "request-3",
     );
-    expect(mail.glance).toHaveBeenCalledExactlyOnceWith(userId);
+    expect(mail.glance).toHaveBeenCalledExactlyOnceWith(userId, {}, "deadline");
     expect(result.needsYou).toEqual([
       expect.objectContaining({
         at: "2026-12-06T12:00:00.000Z",

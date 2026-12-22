@@ -11,7 +11,7 @@ export default function CalendarDecisionsRoute() {
   return (
     <View style={{ gap: 12 }}>
       {review && <ItemReview key={review} workspace="calendar" item={review} returnTo={returnTo} />}
-      <WorkspaceDecisions workspace="calendar" list />
+      <WorkspaceDecisions workspace="calendar" />
     </View>
   );
 }

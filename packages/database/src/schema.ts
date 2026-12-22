@@ -4603,6 +4603,54 @@ export const financeGoals = pgTable(
   ],
 );
 
+/**
+ * The person's answers to payday questions, one per paycheck and goal. A held amount lowers Safe
+ * to spend until `hold_until`; it never moves money or counts as progress on the goal.
+ */
+export const financePaydayChoices = pgTable(
+  "finance_payday_choices",
+  {
+    /** Derived from the paycheck and goal, so every read asks the same question. */
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    transactionId: uuid("transaction_id").notNull(),
+    goalId: uuid("goal_id").notNull(),
+    status: text("status").$type<"declined" | "held" | "moved" | "open">().notNull(),
+    amount: integer("amount_cents").notNull(),
+    holdUntil: text("hold_until").notNull(),
+    revision: integer("revision").notNull().default(1),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("finance_payday_choices_paycheck_goal_idx").on(
+      table.userId,
+      table.transactionId,
+      table.goalId,
+    ),
+    index("finance_payday_choices_held_idx")
+      .on(table.userId, table.holdUntil)
+      .where(sql`${table.status} = 'held'`),
+    foreignKey({
+      name: "finance_payday_choices_transaction_fk",
+      columns: [table.transactionId, table.userId],
+      foreignColumns: [financeTransactions.id, financeTransactions.userId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "finance_payday_choices_goal_fk",
+      columns: [table.userId, table.goalId],
+      foreignColumns: [financeGoals.userId, financeGoals.id],
+    }).onDelete("cascade"),
+    check(
+      "finance_payday_choices_status_check",
+      sql`${table.status} IN ('open', 'held', 'declined', 'moved')`,
+    ),
+    check("finance_payday_choices_amount_check", sql`${table.amount} > 0`),
+    check("finance_payday_choices_revision_check", sql`${table.revision} > 0`),
+  ],
+);
+
 export const financeBudgetVersions = pgTable(
   "finance_budget_versions",
   {

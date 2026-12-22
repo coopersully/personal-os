@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
 import type { User } from "@personal-os/domain";
+import { useQueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { type PropsWithChildren, useEffect } from "react";
+import { type PropsWithChildren, useEffect, useState } from "react";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { WorkspaceClearance } from "../../components/workspace-clearance";
 import { guardConversationComposer } from "../mail/composer-guard";
@@ -649,6 +650,22 @@ it("gives web components Expo's location and routes their navigations through Ex
   expect(h.replace).toHaveBeenCalledWith("/tasks/decisions");
   fireEvent.click(screen.getByRole("button", { name: "renderer web link" }));
   expect(h.replace).toHaveBeenCalledWith("/settings?page=goals");
+});
+
+it("names the signed-in account to web components that share Expo's cache", async () => {
+  h.me = () => json(200, { user: account() });
+  // The Finance setup check reads ["me"] on its first render and never starts without it.
+  function Reader() {
+    const client = useQueryClient();
+    const [owner] = useState(() => client.getQueryData<User>(["me"])?.id);
+    return <p>account {owner}</p>;
+  }
+  render(
+    <ExpoBrowserShell>
+      <Reader />
+    </ExpoBrowserShell>,
+  );
+  expect(await screen.findByText(`account ${account().id}`)).toBeInTheDocument();
 });
 
 it("docks the manager pane beside the routed screen on a wide window, with an app-bar toggle", async () => {

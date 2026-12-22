@@ -207,6 +207,7 @@ import {
 import { createFinanceLedgerService } from "./finance/ledger-service.js";
 import { supersedeFinanceMaintenanceLineage } from "./finance/maintenance-rebuild.js";
 import {
+  exactPayerName,
   normalizedMerchant,
   payrollDescriptor,
   payrollSourceLabel,
@@ -4020,13 +4021,11 @@ export function createFinanceService({
       }
     }
     // A manual source additionally requires the exact original punctuation.
-    const exactName = (name: string) =>
-      name.normalize("NFKC").toLowerCase().trim().replace(/\s+/gu, " ");
     const depositsForStream = (row: PaySource) => {
       const deposits = incomeByPayer.get(sourceKey(row)) ?? [];
       if (!row.payer.startsWith("manual:")) return deposits;
-      const name = exactName(row.displayName);
-      return deposits.filter((deposit) => exactName(deposit.merchant) === name);
+      const name = exactPayerName(row.displayName);
+      return deposits.filter((deposit) => exactPayerName(deposit.merchant) === name);
     };
     // A later receipt match or correction may disqualify the deposit that
     // advanced an existing source. Do not keep using its successor silently.

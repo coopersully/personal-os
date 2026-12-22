@@ -8,6 +8,7 @@ const id = "11111111-1111-4111-8111-111111111111";
 const readTools = [
   "get_finance_attention",
   "get_finance_glance",
+  "get_finance_payday",
   "get_finance_person_facts",
   "get_finance_budget_start",
   "get_finance_budget_start_preview",
@@ -90,6 +91,51 @@ describe("Finance attention MCP authority", () => {
       expect(result.isError).not.toBe(true);
       expect(JSON.stringify(result.content)).toContain("Chase needs you to sign in again");
       expect(api.getFinanceGlance).toHaveBeenCalledWith();
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+  it("reads payday and relays the person's answers with write authority only", async () => {
+    const tools = [
+      "answer_finance_payday",
+      "mark_finance_payday_moved",
+      "undo_finance_payday_answer",
+    ];
+    const names = (...scopes: AccessScope[]) => availableToolNames(new Set(scopes), false);
+    for (const tool of tools) {
+      expect(names("finances:read")).not.toContain(tool);
+      expect(names("finances:read", "finances:write")).toContain(tool);
+    }
+    const api = {
+      getFinancePayday: vi.fn(async () => ({ state: "ready" })),
+      answerFinancePayday: vi.fn(async () => ({ state: "ready" })),
+      markFinancePaydayMoved: vi.fn(async () => ({ state: "ready" })),
+      undoFinancePaydayAnswer: vi.fn(async () => ({ state: "ready" })),
+    };
+    const server = createPersonalOsMcpServer({
+      api: api as unknown as PersonalOsApiClient,
+      scopes: new Set<AccessScope>(["finances:read", "finances:write"]),
+      readOnly: false,
+      timeZone: "UTC",
+    });
+    const client = new Client({ name: "payday-test", version: "1" });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(st), client.connect(ct)]);
+    const change = { id, expectedRevision: 1 };
+    const answer = { id, expectedRevision: 0, answer: "hold", amountCents: 5_000 };
+    try {
+      for (const [name, args] of [
+        ["get_finance_payday", {}],
+        ["answer_finance_payday", answer],
+        ["mark_finance_payday_moved", change],
+        ["undo_finance_payday_answer", change],
+      ] as const)
+        expect((await client.callTool({ name, arguments: args })).isError).not.toBe(true);
+      expect(api.getFinancePayday).toHaveBeenCalledWith();
+      expect(api.answerFinancePayday).toHaveBeenCalledWith(answer);
+      expect(api.markFinancePaydayMoved).toHaveBeenCalledWith(change);
+      expect(api.undoFinancePaydayAnswer).toHaveBeenCalledWith(change);
     } finally {
       await client.close();
       await server.close();

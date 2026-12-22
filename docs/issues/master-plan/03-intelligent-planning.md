@@ -170,6 +170,7 @@ provider verification remain open.
 - [ ] Extend Ask, Show and Decide with Tasks and Calendar sources. Render the native decision inside the ritual when supported. Respect the same version, Undo and permission rules. Save progress on interruption and leave optional steps skippable.
 - [ ] Let an authorized host propose a chart edit or prefill an answer with provenance. Accept, correct or skip with one gesture. A suggestion is never a recorded answer. Honor the history access switch and remove stale proposals after edits.
 - [ ] Display only unresolved F12 choices via M3. Preserve the receipt and decision revisions across refreshes. Retire the legacy payday ritual without losing responses. Preview allocations, route approval to Finances and withdraw reversed pay.
+  - Built December 22 in Finances: the [payday questions](../pr-payday.md) with Undo and reversal. Showing them in Today’s own stack is tracked there.
 - [ ] Connect morning choices, midday repair and evening cleanup. Offer a bounded inbox preview and tomorrow's remaining work. Revalidate on return, support manual preparation and avoid duplicate morning and ritual alerts through M2.
 
 ## P6 · Enter once and compare zones

@@ -426,6 +426,28 @@ Rules:
 **Shipped.** See the 2026-12-07 implementation log entry. The Mac widget, the iPhone widget, Siri,
 a settings screen for the category choice and the refresh push are not built.
 
+### Payday
+
+When a paycheck arrives, nohmi asks one yes/no question per goal: "Hold $200 of this paycheck for
+Emergency fund?" It works by hand and needs no agent.
+
+| Rule | Behavior |
+| --- | --- |
+| Start | Only the posted deposit behind a schedule the person confirmed. A predicted or pending deposit, or two deposits that both fit, starts nothing. |
+| Once | A question belongs to one paycheck and one goal. Reading it again, or replaying a sync, keeps the answer. |
+| Amount | The goal's line in the month's approved budget, split across that month's paychecks by size. A goal the budget doesn't mention uses its target and deadline. A goal with neither, or one a recurring transfer already pays, is not asked about. |
+| Limit | Goals share what Safe to spend has left after bills and the protected minimum, high priority first. A cut amount says what the plan was. Without Safe to spend there are no questions. |
+| Yes | Records a hold that lowers Safe to spend until the next payday. No money moves, and the budget and the goal's progress stay as they are. |
+| After | "I moved it" ends the hold because the balance already shows the move. Otherwise it ends on the next payday. Every answer can be undone. |
+| Reversal | When the deposit is removed, matched as a transfer or refund, or its schedule goes back to review, its questions and holds stop counting at once. |
+| Shortfall | A hold never makes Safe to spend negative, so it can't cause a heads up. |
+
+Today shows one row for the paycheck, without its amount, for three days and needs no agent. The
+questions also sit in the Finances decision stack and the evening chart, ahead of category choices.
+
+Payday sends no notification. Agents read the same view with `get_finance_payday` and record an
+answer only when the person gives it.
+
 ## 5. Architecture and failure behavior
 
 - `packages/domain`: validated shared contracts and money/lifecycle invariants.

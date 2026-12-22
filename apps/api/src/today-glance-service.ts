@@ -6,6 +6,7 @@ import type {
   CoordinatorRanking,
   FinanceAccount,
   FinanceGlance,
+  FinancePayday,
   MailGlance,
   MailGlanceNeedsReply,
   ScheduleProposal,
@@ -99,6 +100,8 @@ export type TodayGlanceServiceOptions = {
   listFinanceAccounts: (userId: string) => Promise<FinanceAccount[]>;
   /** Finance's own "Am I okay?" answer; the money line is its left-to-spend sentence. */
   financeGlance: (userId: string) => Promise<FinanceGlance>;
+  /** The paycheck that arrived and the goals it could go to; Finances owns both. */
+  payday?: (userId: string) => Promise<Pick<FinancePayday, "asOf" | "paycheck" | "decisions">>;
   /** The registered coordinator can reorder live rows without changing workspace data. */
   coordinator?: (
     principal: Principal,
@@ -263,6 +266,11 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
         ? read("finances", () => options.financeGlance(userId))
         : null;
 
+    const paydayGlance =
+      finances?.ok === true && finances.value.length > 0 && options.payday
+        ? read("finances", () => options.payday?.(userId) ?? Promise.resolve(null))
+        : null;
+
     // Schedule decisions belong to Tasks and Calendar. When they cannot be read, or nohmi cannot
     // tell whether an agent is connected, a yes/no may be waiting unseen, so that workspace is
     // failed rather than clear.
@@ -298,6 +306,11 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     }
     const glanceRead = await financeGlance;
     if (glanceRead?.ok) money = moneyLine(glanceRead.value);
+    // Payday needs no agent: its questions come from the person's own schedule, bills and goals.
+    // An unread one may be waiting unseen, so Finances is failed rather than clear.
+    const paydayRead = await paydayGlance;
+    if (paydayRead?.ok && paydayRead.value) items.push(...paydayItems(paydayRead.value));
+    else if (paydayRead) unreadDecisions.add("finances");
     for (const [index, source] of sources.entries()) {
       if (unreadDecisions.has(source.workspace) && source.coverage === "covered") {
         sources[index] = failed(source.workspace);
@@ -661,6 +674,39 @@ function mailItem(thread: MailGlanceNeedsReply, agentConnected: boolean): TodayG
     urgency: "due_today",
     workspace: "mail",
   };
+}
+
+/** Days Today mentions a paycheck, its arrival included. Finances keeps asking until the next one. */
+const PAYDAY_ROW_DAYS = 3;
+
+/** One row for the paycheck, however many goals could use it. No amount: widgets show titles. */
+function paydayItems({
+  asOf,
+  paycheck,
+  decisions,
+}: Pick<FinancePayday, "asOf" | "paycheck" | "decisions">): TodayGlanceItem[] {
+  if (!paycheck || !decisions.length) return [];
+  const age = (Date.parse(asOf) - Date.parse(paycheck.receivedDate)) / 86_400_000;
+  if (age >= PAYDAY_ROW_DAYS) return [];
+  const [only] = decisions;
+  return [
+    {
+      action: "open",
+      at: null,
+      context:
+        decisions.length === 1 && only
+          ? `${only.goalName} could use some of it`
+          : `${decisions.length} goals could use some of it`,
+      id: `finance_review:payday:${paycheck.transactionId}`,
+      kind: "finance_review",
+      path: "/finances/payday",
+      reason: null,
+      recordId: paycheck.transactionId,
+      title: `${oneLine(paycheck.name) ?? "Your paycheck"} arrived`,
+      urgency: "due_today",
+      workspace: "finances",
+    },
+  ];
 }
 
 /** `dueAt` is the linked task's own deadline: one line of context, never a second count. */

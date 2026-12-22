@@ -6,6 +6,7 @@ import type { createCalendarService } from "./calendar-service.js";
 import { activeCoordinator } from "./coordinator-grant.js";
 import { AppError } from "./errors.js";
 import type { createFinanceGlanceService } from "./finance/glance-service.js";
+import type { createFinancePaydayService } from "./finance/payday-service.js";
 import type { createFinanceService } from "./finance-service.js";
 import type { createMailService } from "./mail-service.js";
 import type { createReminderService } from "./reminder-service.js";
@@ -22,6 +23,7 @@ export type TodayGlanceWiringDependencies = {
   agentAccounts: Pick<ReturnType<typeof createAgentAccountService>, "list">;
   calendar: Pick<ReturnType<typeof createCalendarService>, "list" | "listEvents">;
   financeGlance: Pick<ReturnType<typeof createFinanceGlanceService>, "getFinanceGlance">;
+  payday?: Pick<ReturnType<typeof createFinancePaydayService>, "read">;
   finances: Pick<ReturnType<typeof createFinanceService>, "listFinanceAccounts">;
   mail: Pick<ReturnType<typeof createMailService>, "glance" | "listSetupContext">;
   reminders: Pick<ReturnType<typeof createReminderService>, "list">;
@@ -35,7 +37,8 @@ export type TodayGlanceWiringDependencies = {
  * here: every read goes through the owning workspace, and the glance service decides coverage.
  */
 export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependencies) {
-  const { agentAccounts, calendar, db, finances, log, mail, reminders, tasks } = dependencies;
+  const { agentAccounts, calendar, db, finances, log, mail, payday, reminders, tasks } =
+    dependencies;
   return createTodayGlanceService({
     coordinator: async (principal, at, zone) => {
       const date = localDateToIso(localDateAt(at, zone));
@@ -53,6 +56,7 @@ export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependenc
       principal.actorType === "agent" ||
       (await agentAccounts.list(principal)).connections.some((connection) => connection.active),
     financeGlance: (userId) => dependencies.financeGlance.getFinanceGlance(userId),
+    ...(payday ? { payday: (userId: string) => payday.read(userId) } : {}),
     hasCommitmentRecords: (userId) => hasCommitmentRecords(db, userId),
     listCalendars: (userId) => calendar.list(userId),
     listEvents: (userId, range) => calendar.listEvents(userId, range),

@@ -6,6 +6,7 @@ import { byDisplayName } from "../../lib/display-order";
 import { balanceHint, balancesFor } from "./balances";
 import { useFinanceRead, useMonthSpending, useUpcoming } from "./data";
 import { OverviewMetric } from "./overview-metric";
+import { PaydayRow } from "./payday";
 import { expectedAmount, financeLabel, formatLocalDate, formatMoney } from "./presentation";
 import { FinishFinanceSetup } from "./setup";
 import { monthNavigation } from "./spending-data";
@@ -68,6 +69,7 @@ export function FinanceOverviewScreen() {
   return (
     <FinanceScreen title="Overview" tabBar>
       <FinishFinanceSetup />
+      <PaydayRow />
       <ReadState query={spending}>
         {spending.data && (
           <OverviewMetric

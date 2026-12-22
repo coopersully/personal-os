@@ -293,6 +293,7 @@ export async function answerFinanceDecisionReply(
   return current.run(match);
 }
 export { applyMailDecision, readMailDecisions } from "./mail-decision.js";
+export { answerPaydayDecision, undoPaydayDecision } from "./payday-decision.js";
 export {
   composeWorkspaceDecisions,
   FINANCE_BATCH_LIMIT,

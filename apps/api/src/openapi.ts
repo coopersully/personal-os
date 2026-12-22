@@ -5,6 +5,7 @@ import {
   agentAccountRegistrationSchema,
   agentAccountSchema,
   agentAccountUpdateSchema,
+  answerFinancePaydaySchema,
   answerTasksAgentItemSchema,
   applyFinanceBudgetStartInputSchema,
   approveFinanceReviewBatchInputSchema,
@@ -13,6 +14,7 @@ import {
   calendarAgentEventSchema,
   calendarConflictResultSchema,
   calendarHostScopes,
+  changeFinancePaydaySchema,
   changeMailViewSchema,
   closeOutTaskSchema,
   confirmFinanceOpeningStatementInputSchema,
@@ -38,6 +40,7 @@ import {
   financeMonthCloseSchema,
   financeOpeningPositionSchema,
   financeOpeningStatementSchema,
+  financePaydayResponseSchema,
   financePersonFactsSchema,
   financeReviewBacklogAssessmentSchema,
   financeReviewBacklogPageSchema,
@@ -394,6 +397,9 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           io: "input",
         }),
         FinanceGlance: z.toJSONSchema(financeGlanceResponseSchema, { io: "input" }),
+        FinancePayday: z.toJSONSchema(financePaydayResponseSchema, { io: "input" }),
+        AnswerFinancePayday: z.toJSONSchema(answerFinancePaydaySchema, { io: "input" }),
+        ChangeFinancePayday: z.toJSONSchema(changeFinancePaydaySchema, { io: "input" }),
         FinanceBudgetStart: z.toJSONSchema(financeBudgetStartPolicySchema.nullable(), {
           io: "input",
         }),
@@ -735,6 +741,37 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           "One Finances verdict for widgets and Siri, served with Cache-Control: no-store: okay, heads up, can't tell or not set up, with one plain reason and no account numbers or charge list. Each read also records the verdict, storing the previous state when it changes",
           "FinanceGlance",
           ["finances:read"],
+        ),
+      },
+      "/v1/finances/payday": {
+        get: workspaceOperation(
+          "The latest paycheck that arrived, what bills need before the next one, and one question per goal about holding part of it",
+          "FinancePayday",
+          ["finances:read"],
+        ),
+      },
+      "/v1/finances/payday/answer": {
+        post: workspaceOperation(
+          "Hold the card’s exact amount until the next payday, or skip it. Moves no money and changes no budget or goal",
+          "FinancePayday",
+          ["finances:read", "finances:write"],
+          "AnswerFinancePayday",
+        ),
+      },
+      "/v1/finances/payday/moved": {
+        post: workspaceOperation(
+          "Record that the person moved a held amount, so Safe to spend stops subtracting it",
+          "FinancePayday",
+          ["finances:read", "finances:write"],
+          "ChangeFinancePayday",
+        ),
+      },
+      "/v1/finances/payday/undo": {
+        post: workspaceOperation(
+          "Take back the last payday answer",
+          "FinancePayday",
+          ["finances:read", "finances:write"],
+          "ChangeFinancePayday",
         ),
       },
       "/v1/finances/budget-start": {

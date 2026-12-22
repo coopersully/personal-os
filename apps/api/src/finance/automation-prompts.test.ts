@@ -127,17 +127,16 @@ it("loads the profile, goals and playbook before financial work and records stat
 });
 
 describe("Finance instruction steps", () => {
-  // SHA-256 of the text served before the pack was split into steps (version 5). Splitting must
-  // not change a byte; a deliberate wording change bumps FINANCE_HOST_INSTRUCTION_VERSION and
-  // these hashes together.
+  // SHA-256 of the text served at version 6, which added payday. A deliberate wording change
+  // bumps FINANCE_HOST_INSTRUCTION_VERSION and these hashes together.
   const before = {
-    codex: "66c939e055ac2933f8def99fac4c02566c7771c8e83e680f48c681ae279e1e40",
-    claudeScheduled: "afd3ae9d38044e40d587001cd1684e0ef4e31bd40a2646f6be4b22b0b04c819c",
-    claudeEvent: "73f93bf9caf722e418c8abfcacf4c0703d47d64bb2b5d2b12e48467de0e5a018",
+    codex: "68522d161ffd5081cc36043af5a3a39898848d395153fcec4c289335580cdc7a",
+    claudeScheduled: "c843cfc89d08d94013acd8d9be71623d10d891d08f325f1b94090964ac9b6f39",
+    claudeEvent: "1bf4a6727cb7d3831fa30018ec8910fca69eb513e3660b8bcab3fcded6d4e859",
   };
   const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
-  it("renders exactly the instructions served before the split", () => {
+  it("renders exactly the instructions of this version", () => {
     expect(
       sha(renderFinanceHostInstructions({ id: "sched-1", hostSurface: "codex_desktop" })),
     ).toBe(before.codex);
@@ -193,7 +192,7 @@ describe("the person's Finance step overlay", () => {
 
   it("keeps the default text byte-identical without a change", () => {
     expect(sha(renderFinanceHostInstructions(schedule, emptyFinanceAgentStepOverlay))).toBe(
-      "66c939e055ac2933f8def99fac4c02566c7771c8e83e680f48c681ae279e1e40",
+      "68522d161ffd5081cc36043af5a3a39898848d395153fcec4c289335580cdc7a",
     );
     const noOp = {
       defaults: [

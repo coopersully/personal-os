@@ -99,6 +99,7 @@ import { runFinanceMaintenanceTick } from "./finance/maintenance-tick.js";
 import { createFinanceOnboardingEvidenceLoader } from "./finance/onboarding-evidence.js";
 import { createFinanceOnboardingRepository } from "./finance/onboarding-repository.js";
 import { createFinanceOpeningPositionService } from "./finance/opening-position-service.js";
+import { createFinancePaydayService } from "./finance/payday-service.js";
 import { createFinancePersonFactQuestions } from "./finance/person-fact-questions.js";
 import { createFinancePersonFactsService } from "./finance/person-facts-service.js";
 import { createFinancePositionService } from "./finance/position-service.js";
@@ -178,6 +179,7 @@ import { registerFinanceGlanceRoutes } from "./routes/finance-glance.js";
 import { registerFinanceMaintenanceExecutionRoutes } from "./routes/finance-maintenance-execution.js";
 import { registerFinanceMonthCloseRoutes } from "./routes/finance-month-close.js";
 import { registerFinanceOnboardingRoutes } from "./routes/finance-onboarding.js";
+import { registerFinancePaydayRoutes } from "./routes/finance-payday.js";
 import { registerFinancePersonFactRoutes } from "./routes/finance-person-facts.js";
 import { registerFinanceSetupDraftRoutes } from "./routes/finance-setup-draft.js";
 import { registerFinanceSetupMailAccountRoutes } from "./routes/finance-setup-mail-accounts.js";
@@ -1051,6 +1053,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   const agentAccounts = createAgentAccountService({ db: dependencies.db, now });
   const financeCloses = createFinanceBudgetCloseService({ db: dependencies.db, now });
   const financeGlance = createFinanceGlanceService({ db: dependencies.db, now, budgets: finances });
+  const financePayday = createFinancePaydayService({ db: dependencies.db, now });
   const todayGlance = createTodayGlanceWiring({
     agentAccounts,
     calendar,
@@ -1060,6 +1063,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     log: dependencies.log,
     mail,
     now,
+    payday: financePayday,
     reminders,
     tasks,
   });
@@ -2121,6 +2125,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   registerFinanceGlanceRoutes({
     app,
     glance: financeGlance,
+  });
+  registerFinancePaydayRoutes({
+    app,
+    payday: financePayday,
   });
   registerFinanceSetupMailAccountRoutes({
     app,

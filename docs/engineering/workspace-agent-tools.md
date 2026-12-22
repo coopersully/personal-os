@@ -612,6 +612,53 @@ Answer an exact contextual question with provenance and an idempotency key. Do n
 }
 ```
 
+## answer_finance_payday
+
+Record the person's own yes (hold) or no (skip) to one question from get_finance_payday, copying its id, revision as expectedRevision and amountCents. Never answer for them. A hold lowers Safe to spend until the next payday; it moves no money and changes no budget or goal. A changed question is refused; read again. Requires finances:read and finances:write.
+
+- Domain: finances; stage: commit; policy: approved_rule.
+- Grants (all): finances:read, finances:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finance-attention.ts); typed API methods: `answerFinancePayday`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "expectedRevision": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "answer": {
+      "type": "string",
+      "enum": [
+        "hold",
+        "skip"
+      ]
+    },
+    "amountCents": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    }
+  },
+  "required": [
+    "id",
+    "expectedRevision",
+    "answer",
+    "amountCents"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## answer_finance_question
 
 Use the current question revision from list_finance_questions as expectedQuestionRevision. Send a JSON string matching expectedAnswer fields or a typed reimbursement. needs_input still requires more evidence. This never changes Finance review bypass and never approves or dismisses a queued action.
@@ -8668,6 +8715,24 @@ Read finance accounts, budgets, recent transactions, spending, and the uncategor
 }
 ```
 
+## get_finance_payday
+
+Read what the Payday screen shows: the latest paycheck that really arrived, bills before the next payday, Safe to spend, one hold question per goal with its amount and reason, current holds, and choices already settled. A predicted paycheck is never shown as received. Requires finances:read.
+
+- Domain: finances; stage: inspect; policy: read_only.
+- Grants (all): finances:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finance-attention.ts); typed API methods: `getFinancePayday`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## get_finance_period_review
 
 Read one immutable Finance period review, including positions, income, gross and personal spending, reimbursements, budget variance, challenge coverage, exceptions, recommendations, and ongoing monitoring responsibility.
@@ -13210,6 +13275,39 @@ Confirm an exact merchant categorization rule. Preview with list_finance_rules f
       ]
     }
   ]
+}
+```
+
+## mark_finance_payday_moved
+
+Use only when the person says they moved the held money themselves. Safe to spend stops subtracting the hold because the balance already shows it. Moves no money and does not update the goal's progress. Requires finances:read and finances:write.
+
+- Domain: finances; stage: commit; policy: approved_rule.
+- Grants (all): finances:read, finances:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finance-attention.ts); typed API methods: `markFinancePaydayMoved`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "expectedRevision": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    }
+  },
+  "required": [
+    "id",
+    "expectedRevision"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 
@@ -23314,6 +23412,39 @@ Remove the unchanged private local event the Calendar agent added when the perso
     "id"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## undo_finance_payday_answer
+
+Take back the last payday answer when the person asks: a moved amount is held again, and a held or skipped question is asked again while its paycheck is current. Pass the choice's id and current revision from get_finance_payday. Requires finances:read and finances:write.
+
+- Domain: finances; stage: recover; policy: approved_rule.
+- Grants (all): finances:read, finances:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finance-attention.ts); typed API methods: `undoFinancePaydayAnswer`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "expectedRevision": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    }
+  },
+  "required": [
+    "id",
+    "expectedRevision"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 

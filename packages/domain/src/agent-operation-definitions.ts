@@ -1472,6 +1472,15 @@ export const agentOperationDefinitions = {
     supportingRead: false,
     risk: "dangerous",
   },
+  answer_mail_questions: {
+    readOnly: false,
+    legacyScopes: ["mail:write", "mail:execute"],
+    scopeMatch: "all",
+    capabilities: ["records"],
+    workspace: "mail",
+    supportingRead: false,
+    risk: "dangerous",
+  },
   create_mail_stewardship_feedback: {
     readOnly: false,
     legacyScopes: ["mail:write", "mail:execute"],

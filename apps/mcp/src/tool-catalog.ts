@@ -446,6 +446,9 @@ export const personalOsToolCatalog = {
   list_mail_questions: read("mail", ["mail:read"]),
   list_mail_obligations: read("mail", ["mail:read"]),
   answer_mail_question: write("mail", ["mail:write", "mail:execute"], { policy: "approved_rule" }),
+  answer_mail_questions: write("mail", ["mail:write", "mail:execute"], {
+    policy: "approved_rule",
+  }),
   create_mail_stewardship_feedback: write("mail", ["mail:write", "mail:execute"], {
     policy: "approved_rule",
   }),

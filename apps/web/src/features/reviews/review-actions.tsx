@@ -35,7 +35,7 @@ export function ReviewActions({
   if (item.id.startsWith("attention:"))
     return <AttentionActions item={item} onChanged={onChanged} />;
   if (item.id.startsWith("mail-rule:")) return <MailRuleActions id={id} onChanged={onChanged} />;
-  if (item.id.startsWith("mail-run:"))
+  if (item.id.startsWith("mail-run:") || item.id.startsWith("mail-questions:"))
     return <MailStewardshipPage embedded onChanged={onChanged} />;
   if (item.id.startsWith("mail-question:"))
     return <MailQuestionActions id={id} onChanged={onChanged} />;

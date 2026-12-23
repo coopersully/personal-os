@@ -57,6 +57,65 @@ describe("reconcileFinanceAccountBalance", () => {
     });
   });
 
+  describe("movements that post after an edge day's balance was read", () => {
+    const posted = (date: string, effectCents: number) => ({ date, effectCents, pending: false });
+    const check = (
+      last: number,
+      movements: { date: string; effectCents: number | null; pending: boolean }[],
+      accountKind = "cash",
+    ) =>
+      reconcileFinanceAccountBalance({
+        ...base,
+        accountKind,
+        snapshots: [snap("2026-12-05", 100_000), snap("2026-12-12", last)],
+        movements,
+      });
+
+    it("does not report a deposit on the last day and a debit on the first as missing money", () => {
+      // The Dec 23 production check: a +$4,933.00 gap from a $5,000.00 and a $67.00 movement.
+      const movements = [
+        posted("2026-12-05", -6_700),
+        posted("2026-12-08", -2_000),
+        posted("2026-12-12", -500_000),
+      ];
+      expect(check(91_300, movements).state).toBe("reconciled");
+    });
+
+    it("matches some of an edge day's movements, not only all of them", () => {
+      // The same check's card: -$4.63 from three late charges and two early ones.
+      const movements = [
+        ...[1_940, 905, 5_000].map((effect) => posted("2026-12-05", effect)),
+        ...[2_081, 757, 470, 1_200].map((effect) => posted("2026-12-12", effect)),
+      ];
+      expect(check(100_000 + 1_200 + 1_940 + 905, movements, "debt").state).toBe("reconciled");
+    });
+
+    it("still names a transaction that never arrived", () => {
+      const movements = [posted("2026-12-05", -6_700), posted("2026-12-12", -1_000)];
+      expect(check(100_000 - 1_000 - 4_321, movements)).toMatchObject({
+        state: "broken",
+        gapCents: -4_321,
+      });
+    });
+
+    it("ignores pending and unknown edge-day movements as an explanation", () => {
+      expect(
+        check(95_000, [
+          { date: "2026-12-05", effectCents: -5_000, pending: true },
+          { date: "2026-12-05", effectCents: null, pending: false },
+        ]).state,
+      ).toBe("broken");
+    });
+
+    it("tries only whole days when an edge day is busy", () => {
+      const busy = Array.from({ length: 9 }, (_, index) =>
+        posted("2026-12-05", -(index + 1) * 100),
+      );
+      expect(check(100_000 - 4_500, busy).state).toBe("reconciled");
+      expect(check(100_000 - 300, busy).state).toBe("broken");
+    });
+  });
+
   it("tolerates a one-cent rounding difference", () => {
     expect(
       reconcileFinanceAccountBalance({

@@ -160,3 +160,20 @@ it("prevents duplicate starts and preserves the start action after failure", asy
   expect(await screen.findByText(/Couldn’t confirm/)).toBeVisible();
   expect(api.maintainFinances).toHaveBeenCalledTimes(1);
 });
+
+it("says a run that closed unchecked changed nothing, without asking for answers", async () => {
+  const closed = run("completed_with_questions");
+  api.maintainFinances.mockResolvedValue(
+    response({
+      ...closed,
+      run: closed.run && {
+        ...closed.run,
+        settledResult: { code: "finance_challenge_expired" },
+      },
+    }),
+  );
+  mount();
+  fireEvent.click(screen.getByRole("button", { name: "Start initial maintenance" }));
+  expect(await screen.findByText("Maintenance closed without changes")).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Answer in Review" })).not.toBeInTheDocument();
+});

@@ -916,6 +916,20 @@ describe.sequential("durable Finance conversation intake", () => {
         failureMessage: "Review the original host connection before retrying.",
       },
     });
+    // A run that closed unchecked says so instead of claiming it waits on the person.
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({
+        lastSafeError: null,
+        settledResult: { code: "finance_challenge_expired" },
+        status: "completed_with_questions",
+      })
+      .where(eq(workspaceMaintenanceRuns.id, run.id));
+    expect((await f.conversation.getReadiness(f.userId)).host?.latestRun).toMatchObject({
+      status: "completed_with_questions",
+      failureMessage:
+        "No agent finished checking the evidence in time, so this run changed nothing.",
+    });
     expect(await f.conversation.getHostReadiness(f.userId, otherId)).toMatchObject({
       canSend: false,
       host: { scheduleId: otherId, latestRun: null },

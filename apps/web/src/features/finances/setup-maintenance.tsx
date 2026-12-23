@@ -3,7 +3,7 @@ import type {
   FinanceSetupPayload,
   FinanceToolResult,
 } from "@personal-os/domain";
-import { financeMaintenanceInputSchema } from "@personal-os/domain";
+import { financeMaintenanceInputSchema, isExpiredFinanceChallenge } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -64,7 +64,9 @@ export function SetupMaintenance({
     <section className="grid gap-3" aria-label="Initial maintenance">
       <h3 className="font-medium">
         {run?.run
-          ? maintenanceStages[run.run.status]
+          ? isExpiredFinanceChallenge(run.run)
+            ? "Maintenance closed without changes"
+            : maintenanceStages[run.run.status]
           : run?.recovery
             ? "Maintenance recovery"
             : "Maintain transaction evidence"}
@@ -76,7 +78,7 @@ export function SetupMaintenance({
       {run?.recovery ? <p className="text-sm">{run.recovery.reason}</p> : null}
       {run?.nextAction ? <p className="text-sm">{run.nextAction.reason}</p> : null}
       {run?.run?.status === "awaiting_approval" ||
-      run?.run?.status === "completed_with_questions" ? (
+      (run?.run?.status === "completed_with_questions" && !isExpiredFinanceChallenge(run.run)) ? (
         <Button asChild variant="outline">
           <Link to="/finances?review=open">Answer in Review</Link>
         </Button>

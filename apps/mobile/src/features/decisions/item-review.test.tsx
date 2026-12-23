@@ -16,10 +16,7 @@ vi.mock("@tanstack/react-query", async () => {
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
 vi.mock("react-native", () => import("../../../test/native"));
-vi.mock("../../theme", () => ({
-  useTheme: () => ({}),
-  workspaceColor: () => "green",
-}));
+vi.mock("../../components/icons", () => ({ Icon: () => null }));
 const h = vi.hoisted(() => ({
   live: true,
   listAgentAccessWorkItems: vi.fn(),
@@ -27,6 +24,8 @@ const h = vi.hoisted(() => ({
   updateAttentionItem: vi.fn(),
   getMailQuestion: vi.fn(),
   answerMailQuestion: vi.fn(),
+  answerMailQuestions: vi.fn(),
+  listMailQuestions: vi.fn(),
   replace: vi.fn(),
   push: vi.fn(),
   offerLink: vi.fn(),
@@ -680,4 +679,229 @@ it("reports an unreadable Mail source with Retry instead of an empty question li
   options.action.onClick();
   expect(await screen.findByText("Is this a receipt?")).toBeVisible();
   await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("mail-questions-unchecked"));
+});
+
+const stackItem = {
+  ...question,
+  id: "mail-questions:open",
+  title: "Sort 2 Mail conversations",
+  action: { label: "Sort conversations", to: "/mail?view=questions" },
+};
+const places = [
+  { label: "Keep active", value: "active" },
+  { label: "Keep for reference", value: "reference" },
+  { label: "Not important", value: "noise" },
+];
+const filing = (n: number, answer = "reference") => ({
+  ...openQuestion,
+  id: `30000000-0000-4000-8000-00000000000${n}`,
+  kind: "needs_disposition",
+  version: 1,
+  threadId: `40000000-0000-4000-8000-00000000000${n}`,
+  reason: "nohmi doesn't know what you want done with it.",
+  options: places,
+  conversation: {
+    from: `Sender ${n}`,
+    receivedAt: "2025-04-02T12:00:00.000Z",
+    subject: `Subject ${n}`,
+  },
+  suggestion: { answer, reason: "It came from an automated address." },
+});
+const questionPage = (items: unknown[], nextCursor: string | null = null) => ({
+  items,
+  nextCursor,
+  total: items.length,
+});
+
+it("shows filing questions as one card at a time and saves the suggested place", async () => {
+  h.listAgentAccessWorkItems.mockResolvedValue(page([stackItem]));
+  // Every page is read, and other kinds of question are not filed here.
+  h.listMailQuestions
+    .mockResolvedValueOnce(questionPage([filing(1)], "next"))
+    .mockResolvedValueOnce(questionPage([filing(2), { ...filing(3), kind: "needs_owner" }]))
+    .mockResolvedValue(questionPage([filing(2)]));
+  h.answerMailQuestion.mockResolvedValue({});
+  show(<MailQuestionsReview />);
+  expect(await screen.findByRole("heading", { name: "Subject 1" })).toBeVisible();
+  expect(screen.getByText(/Sender 1 · /)).toBeVisible();
+  expect(screen.getByText("It came from an automated address.")).toBeVisible();
+  expect(screen.queryByText("Subject 2")).toBeNull();
+  expect(screen.getByText("1 more waiting")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Open conversation" }));
+  expect(h.push).toHaveBeenCalledWith(`/mail?thread=${filing(1).threadId}`);
+  fireEvent.click(screen.getByRole("button", { name: "Keep for reference: Subject 1" }));
+  expect(await screen.findByRole("heading", { name: "Subject 2" })).toBeVisible();
+  expect(h.answerMailQuestion).toHaveBeenCalledWith(filing(1).id, {
+    answer: "reference",
+    expectedVersion: 1,
+    expectedReceivedAt: filing(1).conversation.receivedAt,
+    generalize: false,
+  });
+  expect(h.toast.success).toHaveBeenCalledWith("Keep for reference", { id: "toast" });
+});
+
+it("accepts every suggestion at once, with the place the person picked instead", async () => {
+  h.listAgentAccessWorkItems.mockResolvedValueOnce(page([stackItem])).mockResolvedValue(page([]));
+  h.listMailQuestions
+    .mockResolvedValueOnce(questionPage([filing(1), filing(2)]))
+    .mockResolvedValue(questionPage([]));
+  h.answerMailQuestions.mockResolvedValue({
+    answered: [{ id: filing(1).id }, { id: filing(2).id }],
+    skipped: [],
+  });
+  show(<MailQuestionsReview />);
+  fireEvent.click(await screen.findByRole("button", { name: "Choose another place" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Not important" }));
+  expect(screen.getByRole("button", { name: "Not important: Subject 1" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Accept all 2 suggestions" }));
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/mail/decisions"));
+  expect(h.answerMailQuestions).toHaveBeenCalledTimes(1);
+  expect(h.answerMailQuestions).toHaveBeenCalledWith({
+    answers: [
+      {
+        questionId: filing(1).id,
+        answer: "noise",
+        expectedVersion: 1,
+        expectedReceivedAt: filing(1).conversation.receivedAt,
+      },
+      {
+        questionId: filing(2).id,
+        answer: "reference",
+        expectedVersion: 1,
+        expectedReceivedAt: filing(2).conversation.receivedAt,
+      },
+    ],
+  });
+  expect(h.toast.loading).toHaveBeenCalledWith("Sorting 2 conversations…");
+  expect(h.toast.success).toHaveBeenCalledWith("2 conversations sorted", { id: "toast" });
+  expect(screen.queryByText(/sorted/)).toBeNull();
+});
+
+it("says when only part of a batch was saved, or none was confirmed", async () => {
+  h.listAgentAccessWorkItems.mockResolvedValue(page([stackItem]));
+  h.listMailQuestions.mockResolvedValue(questionPage([filing(1), filing(2)]));
+  h.answerMailQuestions
+    .mockResolvedValueOnce({ answered: [{ id: "elsewhere" }], skipped: [{}] })
+    .mockRejectedValueOnce(Error("offline"));
+  show(<MailQuestionsReview />);
+  const accept = await screen.findByRole("button", { name: "Accept all 2 suggestions" });
+  fireEvent.click(accept);
+  await waitFor(() =>
+    expect(h.toast.info).toHaveBeenCalledWith("1 of 2 conversations sorted", {
+      id: "toast",
+      description: "The rest changed since they loaded. Check what still waits.",
+    }),
+  );
+  await waitFor(() => expect(accept).toBeEnabled());
+  fireEvent.click(accept);
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t confirm every conversation was sorted", {
+      id: "toast",
+      description: "Check what still waits.",
+    }),
+  );
+  expect(h.replace).not.toHaveBeenCalled();
+});
+
+it("opens a linked question on top, and leaves once every card is left for later", async () => {
+  h.listAgentAccessWorkItems.mockResolvedValue(page([stackItem]));
+  h.listMailQuestions.mockResolvedValue(questionPage([filing(1), filing(2)]));
+  show(<ItemReview workspace="mail" item={`mail-question:${filing(2).id}`} returnTo="/mail" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Later: Subject 2" }));
+  // The batch covers only what still shows, and one card needs no batch.
+  expect(await screen.findByRole("heading", { name: "Subject 1" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Accept all/ })).toBeNull();
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Later: Subject 1" })).toBeEnabled(),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Later: Subject 1" }));
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/mail"));
+  expect(h.answerMailQuestion).not.toHaveBeenCalled();
+});
+
+it("keeps the card design for the last question and finishes without a notice", async () => {
+  let open = [filing(1), filing(2)];
+  h.listAgentAccessWorkItems.mockImplementation(async () => page(open.length ? [stackItem] : []));
+  h.listMailQuestions.mockImplementation(async () => questionPage(open));
+  h.answerMailQuestion.mockImplementation(async (answered: string) => {
+    open = open.filter((entry) => entry.id !== answered);
+    return {};
+  });
+  show(<MailQuestionsReview />);
+  fireEvent.click(await screen.findByRole("button", { name: "Keep for reference: Subject 1" }));
+  const last = await screen.findByRole("button", { name: "Keep for reference: Subject 2" });
+  expect(screen.getByText("It came from an automated address.")).toBeVisible();
+  await waitFor(() => expect(last).toBeEnabled());
+  fireEvent.click(last);
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/mail/decisions"));
+  expect(h.answerMailQuestion).toHaveBeenCalledTimes(2);
+  expect(h.toast.info).not.toHaveBeenCalled();
+});
+
+it("asks any other question after the stack, one at a time", async () => {
+  const other = { ...question, id: `mail-question:${id}` };
+  h.listAgentAccessWorkItems.mockResolvedValue(
+    page([stackItem, other, { ...other, id: "mail-question:second" }]),
+  );
+  h.listMailQuestions.mockResolvedValue(questionPage([filing(1)]));
+  h.getMailQuestion.mockResolvedValue(openQuestion);
+  show(<MailQuestionsReview />);
+  fireEvent.click(await screen.findByRole("button", { name: "Later: Subject 1" }));
+  expect(await screen.findByText("Is this a receipt?")).toBeVisible();
+  expect(screen.getByText("1 more waiting")).toBeVisible();
+  expect(h.replace).not.toHaveBeenCalled();
+});
+
+it("leaves once the other questions are answered and the filing cards were left for later", async () => {
+  const other = { ...question, id: `mail-question:${id}` };
+  let items = [stackItem, other];
+  h.listAgentAccessWorkItems.mockImplementation(async () => page(items));
+  h.listMailQuestions.mockResolvedValue(questionPage([filing(1)]));
+  h.getMailQuestion.mockResolvedValue(openQuestion);
+  h.answerMailQuestion.mockImplementation(async () => {
+    items = [stackItem];
+    return {};
+  });
+  show(<MailQuestionsReview />);
+  fireEvent.click(await screen.findByRole("button", { name: "Later: Subject 1" }));
+  await screen.findByText("Is this a receipt?");
+  const choice = screen.getByRole("button", { name: openQuestion.options[0]?.label ?? "" });
+  await waitFor(() => expect(choice).toBeEnabled());
+  fireEvent.click(choice);
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/mail/decisions"));
+});
+
+it("reports a changed or unconfirmed card, and stays quiet after the account changed", async () => {
+  h.listAgentAccessWorkItems.mockResolvedValue(page([stackItem]));
+  h.listMailQuestions.mockResolvedValue(
+    questionPage([{ ...filing(1), conversation: undefined }, filing(2)]),
+  );
+  h.answerMailQuestion
+    .mockRejectedValueOnce(new ApiClientError({ code: "conflict", message: "x", status: 409 }))
+    .mockRejectedValueOnce(Error("offline"))
+    .mockImplementationOnce(async () => {
+      h.live = false;
+      return {};
+    });
+  show(<MailQuestionsReview />);
+  const yes = await screen.findByRole("button", { name: "Keep for reference: No subject" });
+  fireEvent.click(yes);
+  await waitFor(() =>
+    expect(h.toast.info).toHaveBeenCalledWith(
+      "The decision changed. Check the latest proposal.",
+      expect.objectContaining({ id: "toast" }),
+    ),
+  );
+  await waitFor(() => expect(yes).toBeEnabled());
+  fireEvent.click(yes);
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith(
+      "Couldn’t confirm this decision. You can retry.",
+      expect.objectContaining({ id: "toast" }),
+    ),
+  );
+  await waitFor(() => expect(yes).toBeEnabled());
+  fireEvent.click(yes);
+  await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("toast"));
+  expect(h.toast.success).not.toHaveBeenCalled();
 });

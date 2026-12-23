@@ -9,6 +9,10 @@ import { z } from "zod";
  *
  * Days younger than `settleDays` are left out: a bank can report a balance before the posted
  * transaction that explains it arrives.
+ *
+ * A movement dated on the first or last day can post after that day's balance was read, so the
+ * date alone can't say which side of the balance it falls on. A gap those movements account for
+ * exactly is timing, not missing money.
  */
 export const financeBalanceReconciliationWindowDays = 35;
 export const financeBalanceReconciliationSettleDays = 2;
@@ -92,6 +96,37 @@ function explainedCents(
   return total;
 }
 
+/** Above this many edge-day movements, only whole days are tried, so a match stays meaningful. */
+const maximumEdgeMovements = 8;
+
+/**
+ * Whether movements dated on the opening or closing day, posted after that day's balance was
+ * read, account for a gap. One missing from the opening balance adds its effect to the gap; one
+ * missing from the closing balance removes it.
+ */
+function edgeDayTimingExplains(
+  gapCents: number,
+  movements: readonly FinanceBalanceMovementInput[],
+  opening: string,
+  closing: string,
+) {
+  const effectsOn = (date: string, sign: 1 | -1) =>
+    movements.flatMap((row) =>
+      !row.pending && row.date === date && row.effectCents ? [sign * row.effectCents] : [],
+    );
+  const days = [effectsOn(opening, 1), effectsOn(closing, -1)];
+  const each = days.flat();
+  const shifts =
+    each.length <= maximumEdgeMovements
+      ? each
+      : days.map((day) => day.reduce((sum, effect) => sum + effect, 0));
+  let totals = [0];
+  for (const shift of shifts) totals = totals.flatMap((total) => [total, total + shift]);
+  return totals.some(
+    (total) => Math.abs(gapCents - total) <= financeBalanceReconciliationToleranceCents,
+  );
+}
+
 export function reconcileFinanceAccountBalance(input: {
   accountId: string;
   /** The account's kind; only cash and debt balances move by transactions alone. */
@@ -123,7 +158,7 @@ export function reconcileFinanceAccountBalance(input: {
   const explained = explainedCents(input.movements, first.observedOn, last.observedOn);
   if (explained === null) return unverifiable("direction_unknown");
   const gapCents = last.balanceCents - first.balanceCents - explained;
-  return Math.abs(gapCents) > financeBalanceReconciliationToleranceCents
+  return !edgeDayTimingExplains(gapCents, input.movements, first.observedOn, last.observedOn)
     ? {
         state: "broken",
         accountId: input.accountId,

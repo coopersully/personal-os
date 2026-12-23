@@ -69,14 +69,16 @@ export function PaydayRow() {
 export function PaycheckQuestion() {
   const { api, owner, currentSession } = useFinance();
   const client = useQueryClient();
-  const { data } = usePayday();
+  const query = usePayday();
   const refresh = () =>
     Promise.all(
       [["finances", owner], ["decisions", owner], ["today"]].map((queryKey) =>
         client.invalidateQueries({ queryKey }),
       ),
     );
-  const cards = paycheckCards(owner, data);
+  // Without this read Finances can't ask, so say so instead of looking finished.
+  if (query.isError && !query.data) return <ReadState query={query}>{null}</ReadState>;
+  const cards = paycheckCards(owner, query.data);
   if (!cards.length) return null;
   return (
     <DecisionStack

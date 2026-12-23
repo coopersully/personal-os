@@ -249,3 +249,18 @@ it("explains that pay landing in savings isn’t money to spend", async () => {
   open({ paycheck: null, state: "waiting", payLandsInSavings: true });
   await screen.findByText(/It lands in savings, so nohmi doesn’t count it as money to spend/);
 });
+
+it("offers a retry when the paycheck question can’t load", async () => {
+  h.api.getFinancePayday.mockRejectedValue(new Error("offline"));
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <PaycheckQuestion />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("button", { name: "Retry loading" });
+  h.api.getFinancePayday.mockResolvedValue({ ...base, suggestedPaycheck });
+  await press("Retry loading");
+  await screen.findByText("Is Harbor payroll your paycheck?");
+});

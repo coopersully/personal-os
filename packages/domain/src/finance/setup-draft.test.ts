@@ -180,12 +180,14 @@ describe("projectFinanceSetupDraft", () => {
     const verdict = (row: ReturnType<typeof extra>) =>
       projectFinanceSetupDraft(base({ incomeStreams: [payroll, row] })).verdict;
     expect(verdict(extra("Interest Earned", 400_000)).state).toBe("estimate");
+    expect(verdict(extra("Monthly Interest Paid", 400_000)).state).toBe("estimate");
     expect(verdict(extra("Venmo", 6_000)).state).toBe("estimate");
     // A deposit big enough to be a new job still has to be answered first.
-    expect(verdict(extra("New employer", 180_000))).toEqual({
-      state: "unknown",
-      reason: "unconfirmed_schedule",
-    });
+    for (const employer of ["New employer", "Public Interest Research Payroll"])
+      expect(verdict(extra(employer, 180_000))).toEqual({
+        state: "unknown",
+        reason: "unconfirmed_schedule",
+      });
   });
 
   it("suggests the largest regular deposit as the paycheck until one is confirmed", () => {
@@ -202,6 +204,9 @@ describe("projectFinanceSetupDraft", () => {
     expect(suggestedPaycheck(found, asOf)?.name).toBe("Payroll");
     expect(suggestedPaycheck([...found, row(23, "Job", 1, true)], asOf)).toBeNull();
     expect(suggestedPaycheck([row(22, "Interest Earned", 900_000)], asOf)).toBeNull();
+    // Equal deposits keep one stable order, so the question does not change between visits.
+    const twins = [row(25, "Second", 300_000), row(24, "First", 300_000)];
+    expect(suggestedPaycheck(twins, asOf)?.name).toBe("First");
   });
 
   it.each([2027, 2028])("uses the unclipped day in March after a short February in %i", (year) => {

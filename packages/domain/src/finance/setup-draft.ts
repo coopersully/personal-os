@@ -78,7 +78,9 @@ export function needsCurrentPayReview(row: FinanceSetupPay, asOf: string) {
   );
 }
 
-const interestDeposit = /\binterest\b/i;
+/** Bank wording only: an employer can have "interest" in its name too. */
+const interestDeposit =
+  /\binterest\s+(?:earned|paid|payment|credit|deposit|posted)\b|^(?:(?:monthly|savings|bank|credit|accrued|deposit)\s+)*interest$/i;
 
 /**
  * The deposits that still have to be reviewed before a payday can be trusted. Bank interest is
@@ -94,7 +96,7 @@ export function unresolvedCurrentPay(pay: readonly FinanceSetupPay[], asOf: stri
   return pay.filter(
     (row) =>
       needsCurrentPayReview(row, asOf) &&
-      !interestDeposit.test(row.name) &&
+      !interestDeposit.test(row.name.trim()) &&
       (row.reviewed || (monthly(row) ?? confirmed) * 10 >= confirmed),
   );
 }

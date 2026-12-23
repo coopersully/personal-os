@@ -103,6 +103,8 @@ export function netPostedSpendCents(activity: FinanceActivityRecognition) {
 
 export type RecognitionInput = {
   accounts: RecognitionAccount[];
+  /** Every account the person has, so a destination two of them could match stays unproven. */
+  ownAccounts?: RecognitionAccount[];
   allocations: AllocationProjection[];
   matches: ReimbursementMatch[];
   relationships: RecognitionRelationship[];
@@ -497,7 +499,7 @@ function recognize(input: RecognitionInput): {
     )
       continue;
     const source = accountById.get(row.accountId);
-    const destination = ownTransferDestination(row, source, input.accounts);
+    const destination = ownTransferDestination(row, source, input.ownAccounts ?? input.accounts);
     if (!source || !destination) continue;
     transferTransactionIds.add(row.id);
     if (

@@ -363,6 +363,7 @@ export async function qualifyPayday(
   preview: boolean,
 ) {
   const accounts = facts.rawAccounts;
+  const accountKinds = new Map(accounts.map((row) => [row.id, row.kind]));
   const split = classifyFinanceSpendingAccounts(accounts.map(financeSpendingAccount));
   const spendingAccounts = accounts.filter(
     (account) =>
@@ -374,7 +375,11 @@ export async function qualifyPayday(
   const left: FinanceLeftToSpend = projectFinanceLeftToSpend({
     asOf: today,
     ...facts,
-    obligations: facts.obligations.filter((row) => preview || row.status === "active"),
+    // Setup previews the bills it still has to ask about, but only those checking could owe.
+    obligations: facts.obligations.filter(
+      (row) =>
+        row.status === "active" || (preview && pendingBillCouldBeDue(row, accountKinds, today)),
+    ),
   });
   const unavailable = (reason: Reason) => ({
     ...base,

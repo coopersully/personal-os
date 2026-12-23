@@ -57,6 +57,7 @@ function opensLimited(workspaces: readonly AccountSetupWorkspace[], location: st
   const [root, segment] = path.slice(1).split("/");
   if (root !== "settings") return false;
   const settings = (page: string) => accountSettings.has(page) || (page === "finances" && finances);
+  if (segment === "guidance") return finances && url.searchParams.get("domain") === "finances";
   if (segment) return settings(segment) || deviceSettings.has(segment);
   const pages = ["page", "subpage", "section"].flatMap((key) => url.searchParams.getAll(key));
   return pages.every(settings);

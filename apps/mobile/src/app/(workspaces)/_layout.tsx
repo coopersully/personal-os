@@ -11,8 +11,11 @@ import {
   WorkspaceHeroVisibility,
 } from "../../components/workspace-header-inset";
 import { TodaySkyProvider, useTodaySky } from "../../features/briefing/sky-context";
+import { grantedScreens } from "../../navigation/access";
 import { WorkspaceMotion } from "../../navigation/workspace-motion";
 import { useTheme } from "../../theme";
+
+const screenLayout = grantedScreens();
 
 export default function WorkspaceLayout() {
   const isToday = usePathname() === "/";
@@ -68,6 +71,7 @@ function WorkspacePages({ localMail }: { localMail: boolean }) {
     <DockInsets enabled={docked && !localMail}>
       <View style={{ flex: 1, overflow: "hidden" }}>
         <Stack
+          screenLayout={screenLayout}
           screenOptions={{
             headerShown: false,
             animation: "none",

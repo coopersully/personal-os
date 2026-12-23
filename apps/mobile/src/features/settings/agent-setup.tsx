@@ -1,6 +1,7 @@
 import type { AssistantDomain } from "@personal-os/domain";
 import { useState } from "react";
 import { Section, SectionNote } from "../../components/forms/form-rows";
+import { useWorkspaceAccess } from "../../navigation/access";
 import { Choice, State } from "../tasks/ui";
 import {
   areaLabel,
@@ -85,7 +86,9 @@ const setupDomains = ["tasks", "mail", "calendar", "finances"] as const;
 
 /** One workspace's setup: what the agent may do there, how far setup is, and each step. */
 export function AgentWorkspaceSetup() {
-  const [domain, setDomain] = useState<AssistantDomain>("tasks");
+  const access = useWorkspaceAccess();
+  const domains = setupDomains.filter(access.includes);
+  const [domain, setDomain] = useState<AssistantDomain>(domains[0] ?? "finances");
   const status = useSettingsResource("agent-setup-status", (api) => api.getAssistantSetupStatus());
   const setup = useSettingsResource(`agent-setup-${domain}`, (api) =>
     api.getPersonalOsSetup({ domain }),
@@ -102,7 +105,7 @@ export function AgentWorkspaceSetup() {
           label="Workspace"
           icon="grid"
           value={domain}
-          options={setupDomains.map((value) => ({
+          options={domains.map((value) => ({
             value,
             label: areaLabel(value),
             icon: value,

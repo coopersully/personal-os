@@ -2,6 +2,7 @@ import {
   navigationReturnTarget,
   normalizedPath,
   signInHref,
+  workspaceAccess,
 } from "@personal-os/client-features/navigation";
 import type { User } from "@personal-os/domain";
 import { owns } from "../../navigation/dispatch";
@@ -63,14 +64,16 @@ const written = ({ pathname, search, hash = "" }: WrittenLocation) => `${pathnam
  * apps/web/src/app.tsx), decided for the Expo shell. A verification or reset link wins over the
  * session; public web pages open without a check; a signed-out visit goes to sign-in with its
  * return target; a signed-in visit to a sign-in or registration screen returns to that target; an
- * unfinished account goes to setup, which the shell draws; and a location Expo does not own opens
+ * unfinished account goes to setup, which the shell draws; a location outside the account's
+ * workspaces goes to its home; and a location Expo does not own opens
  * in the web host.
  */
 export function shellGate(state: SessionState, location: WrittenLocation): ShellGate {
   const path = normalizedPath(location.pathname);
   const token = authToken(location.search);
   if (token) return { kind: "token", ...token };
-  if (path === "/" && state.status === "signedIn") return { kind: "redirect", href: "/today" };
+  if (path === "/" && state.status === "signedIn")
+    return { kind: "redirect", href: workspaceAccess(state.user).home };
   if (publicWebPaths.has(path)) return { kind: "web" };
   if (state.status === "checking") return { kind: "checking" };
   if (state.status === "unavailable") return { kind: "unavailable" };
@@ -81,14 +84,16 @@ export function shellGate(state: SessionState, location: WrittenLocation): Shell
   }
   if (state.status !== "signedIn") return { kind: "checking" };
   const user = state.user;
+  const access = workspaceAccess(user);
   if (shellSignInPaths.has(path)) {
     const next =
-      navigationReturnTarget(new URLSearchParams(location.search).get("next")) ?? "/today";
+      navigationReturnTarget(new URLSearchParams(location.search).get("next")) ?? access.home;
     return { kind: "redirect", href: next };
   }
   const unfinished = user.setup.status === "not_started" || user.setup.status === "in_progress";
   if (unfinished && path !== setupPath) return { kind: "redirect", href: setupPath };
   if (path === setupPath) return { kind: "setup", user };
+  if (!access.opens(written(location))) return { kind: "redirect", href: access.home };
   if (!owns(path, location.search)) return { kind: "web" };
   return { kind: "app", user };
 }

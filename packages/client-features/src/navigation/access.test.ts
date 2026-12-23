@@ -34,6 +34,7 @@ describe("workspace access", () => {
       "/settings/security/devices",
       "/settings/finances",
       "/settings/notifications",
+      "/settings/guidance?domain=finances",
     ])
       expect(access.opens(open), open).toBe(true);
     for (const closed of [
@@ -52,6 +53,7 @@ describe("workspace access", () => {
       "/settings?section=memory",
       "/settings?page=notifications",
       "/settings/friends",
+      "/settings/guidance?domain=mail",
       "//elsewhere.example/finances",
       "/\\elsewhere",
     ])

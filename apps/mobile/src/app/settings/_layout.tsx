@@ -4,8 +4,10 @@ import {
   SettingsAccentProvider,
   settingsWorkspaceForRoute,
 } from "../../components/settings-accent";
+import { grantedScreens } from "../../navigation/access";
 import { useTheme } from "../../theme";
 export const unstable_settings = { anchor: "index" };
+const screenLayout = grantedScreens("/settings");
 export default function SettingsLayout() {
   const t = useTheme();
   const path = usePathname();
@@ -13,7 +15,7 @@ export default function SettingsLayout() {
   const workspace = settingsWorkspaceForRoute(path, params);
   return (
     <SettingsAccentProvider workspace={workspace}>
-      <Stack screenOptions={stackChromeOptions(t)}>
+      <Stack screenLayout={screenLayout} screenOptions={stackChromeOptions(t)}>
         <Stack.Screen
           name="index"
           options={{

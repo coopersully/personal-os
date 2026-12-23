@@ -1,4 +1,5 @@
 import type { CalendarAccount } from "@personal-os/api-client";
+import { workspaceAccess } from "@personal-os/client-features/navigation";
 import {
   type AccountSetupStep,
   type AccountSetupWorkspace,
@@ -262,35 +263,40 @@ function useConnectionReturn(
 /**
  * First-time account setup drawn by the Expo shell (the web `SetupPage`, NOH-156): choose the
  * workspaces, verify the email when Calendar or Mail needs it, connect Google, Apple and banks,
- * then open Today. Progress is saved on the server at each step, so a reload or a provider's
+ * then open the account's home. Progress is saved on the server at each step, so a reload or a provider's
  * callback resumes where it left off. From Settings (`?replay=1`) a finished account replays it
  * and only its workspace choice is saved. Feedback is Sonner; a successful save is silent.
  */
 export function AccountSetupScreen({ user, search }: { user: User; search: string }) {
   const { session } = useAuth();
   const client = useQueryClient();
+  const access = workspaceAccess(user);
+  const choose = access.full;
   const [replaying] = useState(() => isReplay(user, search));
   const [replayStep, setReplayStep] = useState<AccountSetupStep>(() => {
     const saved = readSetupReplay(user.id);
     return new URLSearchParams(search).get("replay") !== "1" &&
       saved &&
-      setupSteps(user.setup.selectedWorkspaces, false).includes(saved)
+      setupSteps(user.setup.selectedWorkspaces, false, choose).includes(saved)
       ? saved
       : "welcome";
   });
   useEffect(() => {
     if (replaying) writeSetupReplay(user.id, replayStep);
   }, [replaying, replayStep, user.id]);
-  const [selected, setSelected] = useState<AccountSetupWorkspace[]>(user.setup.selectedWorkspaces);
+  const [selected, setSelected] = useState<AccountSetupWorkspace[]>(
+    user.setup.selectedWorkspaces.filter(access.includes),
+  );
   const [pending, setPending] = useState(false);
   const [leaving, setLeaving] = useState<string | null>(null);
   const providers = selected.includes("calendar") || selected.includes("mail");
+  const saved = replaying ? replayStep : user.setup.currentStep;
   const step = shownStep(
-    replaying ? replayStep : user.setup.currentStep,
+    !choose && saved === "workspaces" ? "welcome" : saved,
     selected,
     user.emailVerified,
   );
-  const steps = setupSteps(selected, user.emailVerified);
+  const steps = setupSteps(selected, user.emailVerified, choose);
   const connectors = useQuery({
     queryKey: ["setup", user.id, "connectors"],
     enabled: providers && ["google", "icloud", "ready"].includes(step),
@@ -336,7 +342,7 @@ export function AccountSetupScreen({ user, search }: { user: User; search: strin
     } else await save({ action: "progress", currentStep: next, selectedWorkspaces: workspaces });
   };
   const leave = async (destination?: string) => {
-    const target = setupExit(replaying, destination);
+    const target = setupExit(replaying, destination, access);
     const saved = replaying
       ? await save({ action: "preferences", selectedWorkspaces: selected })
       : await save({ action: destination === undefined ? "dismiss" : "complete" });
@@ -345,7 +351,7 @@ export function AccountSetupScreen({ user, search }: { user: User; search: strin
   const exit = () => {
     if (replaying) {
       writeSetupReplay(user.id, null);
-      shellNavigate(setupExit(true), { replace: true });
+      shellNavigate(setupExit(true, undefined, access), { replace: true });
     } else void leave();
   };
   const checkVerification = async () => {
@@ -379,14 +385,14 @@ export function AccountSetupScreen({ user, search }: { user: User; search: strin
   const financeAccounts = finances.data ?? [];
   /** Continue past a provider step, asking first when nothing was connected there. */
   const continuePast = (count: number, question: string) => {
-    const next = adjacentStep(step, selected, true, 1);
+    const next = adjacentStep(step, selected, true, 1, choose);
     if (count > 0) return void progress(next);
     confirm(question, "You can connect one later in Settings.", () => void progress(next));
   };
   const back =
     step === "welcome"
       ? undefined
-      : () => void progress(adjacentStep(step, selected, user.emailVerified, -1));
+      : () => void progress(adjacentStep(step, selected, user.emailVerified, -1, choose));
   const forward =
     step === "ready"
       ? undefined
@@ -407,7 +413,7 @@ export function AccountSetupScreen({ user, search }: { user: User; search: strin
               financeAccounts.length,
               "You haven’t added a financial institution. Continue without one?",
             );
-          void progress(adjacentStep(step, selected, user.emailVerified, 1));
+          void progress(adjacentStep(step, selected, user.emailVerified, 1, choose));
         };
   return (
     <SetupFrame
@@ -505,9 +511,9 @@ export function AccountSetupScreen({ user, search }: { user: User; search: strin
             Ready when you connect nohmi from an MCP-compatible agent host.
           </Item>
           <Button
-            label="Open today"
+            label={access.full ? "Open today" : "Open Finances"}
             disabled={pending || leaving !== null}
-            onPress={() => void leave("/today")}
+            onPress={() => void leave(access.home)}
           />
           <Button
             label="Connect an agent"

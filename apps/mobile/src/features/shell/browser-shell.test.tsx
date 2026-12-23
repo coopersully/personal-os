@@ -1121,3 +1121,37 @@ it("keeps the rail and sidebar in a browser even when a collapsed preference is 
   expect(await screen.findByRole("navigation", { name: "Workspace navigation" })).toBeVisible();
   expect(screen.getByRole("navigation", { name: "Tasks pages" })).toBeVisible();
 });
+
+it("shows a Finances-only account no other workspace, conversation or Mac command", async () => {
+  window.localStorage.removeItem("agent-chat-hidden");
+  Object.assign(window, {
+    webkit: { messageHandlers: { nohmiGlass: { postMessage: async () => true } } },
+  });
+  const send = (command: string) => {
+    const event = new CustomEvent("nohmi-command", { detail: command, cancelable: true });
+    act(() => {
+      window.dispatchEvent(event);
+    });
+    return event.defaultPrevented;
+  };
+  try {
+    h.me = () => json(200, { user: account({ workspaces: ["finances"] }) });
+    h.path = "/settings";
+    h.params = { page: "profile" };
+    shell();
+    const rail = await screen.findByRole("navigation", { name: "Workspace navigation" });
+    expect(
+      Array.from(rail.querySelectorAll('[role="link"]')).map((link) =>
+        link.getAttribute("aria-label"),
+      ),
+    ).toEqual(["Finances", "Settings"]);
+    const pane = screen.getByRole("complementary", { name: "Agent chat" });
+    expect(pane.querySelector('[role="heading"], h1, h2')).toHaveTextContent("Finances");
+    for (const command of ["today", "mail", "task", "event"]) expect(send(command)).toBe(false);
+    expect(h.push).not.toHaveBeenCalled();
+    expect(send("finances")).toBe(true);
+    expect(h.push).toHaveBeenLastCalledWith("/finances");
+  } finally {
+    Reflect.deleteProperty(window, "webkit");
+  }
+});

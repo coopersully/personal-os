@@ -11,7 +11,14 @@ vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
-const h = vi.hoisted(() => ({ push: vi.fn(), section: "profile" }));
+const h = vi.hoisted(() => ({
+  push: vi.fn(),
+  section: "profile",
+  workspaces: undefined as string[] | undefined,
+}));
+vi.mock("../auth/context", () => ({
+  useAuth: () => ({ state: { user: { workspaces: h.workspaces } } }),
+}));
 vi.mock("expo-router", () => ({
   router: { push: h.push },
   useLocalSearchParams: () => ({ section: h.section }),
@@ -97,6 +104,7 @@ vi.mock("./workspaces", () => ({
 beforeEach(() => {
   h.push.mockReset();
   h.section = "profile";
+  h.workspaces = undefined;
 });
 afterEach(cleanup);
 
@@ -182,4 +190,22 @@ it("keeps a current row value in the accessible action name", () => {
   render(<SettingsRow label="Timezone" value="America/New York" onPress={open} />);
   fireEvent.click(screen.getByRole("button", { name: "Timezone, America/New York" }));
   expect(open).toHaveBeenCalledOnce();
+});
+
+it("lists only the pages a Finances account can open, with no empty groups", () => {
+  h.workspaces = ["finances"];
+  render(<SettingsHome />);
+  expect(screen.getAllByRole("heading").map((heading) => heading.textContent)).toEqual([
+    "Account",
+    "Workspaces",
+    "Intelligence",
+    "App",
+  ]);
+  expect(screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual([
+    "Profile",
+    "Security & Access",
+    "Finances",
+    "Agents",
+    "Notifications",
+  ]);
 });

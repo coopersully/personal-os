@@ -1,6 +1,6 @@
 import type { CalendarAccount } from "@personal-os/api-client";
 import { connectICloudInputSchema } from "@personal-os/domain";
-import { router, Stack, useLocalSearchParams } from "expo-router";
+import { Redirect, router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { AppState, Linking, Modal, Pressable, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -12,6 +12,7 @@ import { Screen } from "../../components/screen";
 import { SettingDetail, SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { SheetHeader } from "../../components/sheet-header";
 import { byDisplayName } from "../../lib/display-order";
+import { useWorkspaceAccess } from "../../navigation/access";
 import { wordLabel } from "../../presentation-words";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -30,11 +31,14 @@ export async function openAuthorization(url: string) {
 }
 export function ConnectionsSettingsScreen() {
   const { state, session } = useAuth();
+  // These are Mail, Calendar and X accounts; a limited account connects agents and banks elsewhere.
+  if (!useWorkspaceAccess().full) return <Redirect href="/settings/agents" />;
   return state.user ? <Connections key={`${state.user.id}:${session.epoch()}`} /> : null;
 }
 export function ConnectionAccountScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { state, session } = useAuth();
+  if (!useWorkspaceAccess().full) return <Redirect href="/settings/agents" />;
   return state.user ? (
     <Connections key={`${state.user.id}:${session.epoch()}:${id}`} detailId={id} />
   ) : null;

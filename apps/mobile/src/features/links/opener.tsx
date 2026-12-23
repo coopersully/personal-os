@@ -3,6 +3,7 @@ import { type MailThreadSummary, mailThreadSummarySchema } from "@personal-os/do
 import { router, useRootNavigationState } from "expo-router";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { useWorkspaceAccess } from "../../navigation/access";
 import { useAuth } from "../auth/context";
 import { MailReader } from "../mail/reader";
 import { pendingLink, subscribeToLinks, takeLink } from "./pending";
@@ -15,6 +16,7 @@ const feedback = "open-link";
  */
 export function LinkOpener() {
   const { session } = useAuth();
+  const mail = useWorkspaceAccess().includes("mail");
   const ready = !!useRootNavigationState()?.key;
   const link = useSyncExternalStore(subscribeToLinks, pendingLink, pendingLink);
   const [conversation, setConversation] = useState<MailThreadSummary | null>(null);
@@ -36,7 +38,7 @@ export function LinkOpener() {
     if (link.kind === "screen") {
       dismissToast(feedback);
       router.push(link.href);
-    } else if (link.kind === "unsupported") {
+    } else if (link.kind === "unsupported" || !mail) {
       actionToast("This link can’t be opened in nohmi.").error({ id: feedback });
     } else {
       actionToast("Opening conversation…").loading({ id: feedback });
@@ -58,7 +60,7 @@ export function LinkOpener() {
           ).error({ id: feedback });
         });
     }
-  }, [ready, link, session]);
+  }, [ready, link, session, mail]);
   return conversation ? (
     <MailReader
       thread={conversation}

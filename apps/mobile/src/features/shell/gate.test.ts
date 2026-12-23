@@ -89,6 +89,16 @@ describe("shellGate", () => {
       href: "/settings?page=security",
     });
   });
+  it("keeps a Finances-only account in Finances and its own settings", () => {
+    const state: SessionState = {
+      status: "signedIn",
+      user: { ...user(), workspaces: ["finances"] },
+    };
+    for (const closed of ["/", "/login", "/today", "/tasks?view=all", "/messages", "/goals"])
+      expect(shellGate(state, at(closed)), closed).toEqual({ kind: "redirect", href: "/finances" });
+    for (const open of ["/finances", "/finance-account?id=1", "/settings?page=security"])
+      expect(shellGate(state, at(open)), open).toMatchObject({ kind: "app" });
+  });
   it("opens Today for the root, setup for an unfinished account and the web host for web pages", () => {
     expect(shellGate(signedIn(), at("/"))).toEqual({ kind: "redirect", href: "/today" });
     expect(shellGate(signedIn("in_progress"), at("/tasks"))).toEqual({

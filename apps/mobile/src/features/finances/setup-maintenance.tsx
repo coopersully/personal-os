@@ -3,6 +3,7 @@ import type {
   FinanceMaintenancePayload,
   FinanceToolResult,
 } from "@personal-os/domain";
+import { isExpiredFinanceChallenge } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useRef, useState } from "react";
@@ -149,7 +150,9 @@ export function SetupMaintenance() {
         <Card>
           <Copy>
             {run
-              ? stages[run.status]
+              ? isExpiredFinanceChallenge(run)
+                ? "Maintenance closed without changes"
+                : stages[run.status]
               : payload?.recovery
                 ? "Maintenance recovery"
                 : "Maintain transaction evidence"}
@@ -163,7 +166,8 @@ export function SetupMaintenance() {
           {answered?.communication.requiredDisclosures.map((disclosure) => (
             <Copy key={disclosure.message}>{disclosure.message}</Copy>
           ))}
-          {(run?.status === "awaiting_approval" || run?.status === "completed_with_questions") && (
+          {(run?.status === "awaiting_approval" ||
+            (run?.status === "completed_with_questions" && !isExpiredFinanceChallenge(run))) && (
             <FinanceRow
               title="Answer in Review"
               icon="check"

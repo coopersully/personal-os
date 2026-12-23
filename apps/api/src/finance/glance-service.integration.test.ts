@@ -247,6 +247,22 @@ describe.sequential("Finances glance", () => {
     expect((await budgets.getLedgerHealth(person.id)).balanceReconciliation).toEqual([
       { state: "reconciled", accountId: account.id, from: "2026-12-01", through: "2026-12-05" },
     ]);
+    // On the oldest day still read, a charge posted after that day's balance is timing too.
+    await db.insert(financeBalanceSnapshots).values(snapshot("2026-11-02", 265_000));
+    await db.insert(financeTransactions).values({
+      userId: person.id,
+      accountId: account.id,
+      merchant: "Pharmacy",
+      amount: 5_000,
+      direction: "expense",
+      providerDirection: "expense",
+      currencyCode: "USD",
+      pending: false,
+      transactionDate: "2026-11-02",
+    });
+    expect((await budgets.getLedgerHealth(person.id)).balanceReconciliation).toEqual([
+      { state: "reconciled", accountId: account.id, from: "2026-11-02", through: "2026-12-05" },
+    ]);
   });
   it("records a forecast once a day and scores it after payday from later balances", async () => {
     const { person, account } = await ready();

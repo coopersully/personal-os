@@ -1004,6 +1004,7 @@ describe.sequential("private native Finance delivery", () => {
     });
     async function publish(
       status: "awaiting_approval" | "completed_with_questions" | "failed_terminal",
+      settledResult: Record<string, unknown> | null = null,
     ) {
       const [run] = await database.db
         .insert(workspaceMaintenanceRuns)
@@ -1011,6 +1012,7 @@ describe.sequential("private native Finance delivery", () => {
           userId: principal.userId,
           domain: "finances",
           status,
+          settledResult,
           scope: { type: "all_outstanding" },
           rulebookVersion: "1",
           createdAt: clock,
@@ -1039,7 +1041,13 @@ describe.sequential("private native Finance delivery", () => {
       .update(nativePushEvents)
       .set({ kind: "attention" })
       .where(eq(nativePushEvents.sourceId, asked?.id ?? ""));
+    // Closing an unchecked run asked nothing, so it stays silent.
+    clock = new Date(clock.getTime() + 60 * 60_000);
+    const expired = await publish("completed_with_questions", {
+      code: "finance_challenge_expired",
+    });
     const events = await database.db.select().from(nativePushEvents);
+    expect(events.filter((row) => row.sourceId === expired?.id)).toHaveLength(0);
     expect(events.filter((row) => row.sourceId === asked?.id)).toHaveLength(1);
     const askedEvent = events.find((row) => row.sourceId === asked?.id);
     if (!askedEvent) throw new Error("missing question notification");

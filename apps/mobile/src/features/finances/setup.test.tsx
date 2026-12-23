@@ -369,6 +369,20 @@ it("starts maintenance and shows its stage, headline and next action", async () 
   expectNoInlineResult();
 });
 
+it("shows a run that closed unchecked without asking for answers", async () => {
+  const closed = maintenance("completed_with_questions", "Start a new run.");
+  h.api.getFinanceMaintenanceHistory.mockResolvedValue({
+    items: [
+      { ...closed, run: { ...closed.run, settledResult: { code: "finance_challenge_expired" } } },
+    ],
+    nextCursor: null,
+  });
+  await loaded();
+  await screen.findByText("Maintenance closed without changes");
+  expect(screen.queryByText(/Answer in Review/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Start initial maintenance" })).toBeTruthy();
+});
+
 it("resumes the latest unfinished run the server reports", async () => {
   h.api.getFinanceMaintenanceHistory.mockResolvedValue({
     items: [maintenance("awaiting_approval", "Approve the proposed action.")],

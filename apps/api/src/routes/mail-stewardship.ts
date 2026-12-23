@@ -1,6 +1,7 @@
 import type { Database } from "@personal-os/database";
 import {
   answerMailQuestionInputSchema,
+  answerMailQuestionsInputSchema,
   createMailObligationInputSchema,
   createMailStewardshipFeedbackInputSchema,
   idSchema,
@@ -176,6 +177,15 @@ export function registerMailStewardshipRoutes({
         idSchema.parse(context.req.param("id")),
       ),
     }),
+  );
+  app.post("/v1/mail/questions/answers", async (context) =>
+    context.json(
+      await stewardship.answerQuestions(
+        context.get("principal").userId,
+        await parseBody(context, answerMailQuestionsInputSchema),
+        mutationContext(context),
+      ),
+    ),
   );
   app.post("/v1/mail/questions/:id/answer", async (context) =>
     context.json({

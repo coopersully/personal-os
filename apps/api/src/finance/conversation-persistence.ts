@@ -24,6 +24,7 @@ import {
   financeConversationSendInputSchema,
   financeConversationSequenceSchema,
   idSchema,
+  isExpiredFinanceChallenge,
   observeAutomationHostScheduleHealth,
   projectFinanceConversationReadiness,
 } from "@personal-os/domain";
@@ -264,6 +265,7 @@ export function createFinanceConversationService({
           status: workspaceMaintenanceRuns.status,
           updatedAt: workspaceMaintenanceRuns.updatedAt,
           lastSafeError: workspaceMaintenanceRuns.lastSafeError,
+          settledResult: workspaceMaintenanceRuns.settledResult,
         })
         .from(workspaceMaintenanceRuns)
         .where(
@@ -323,7 +325,9 @@ export function createFinanceConversationService({
                 id: latestRun.id,
                 status: latestRun.status,
                 updatedAt: latestRun.updatedAt.toISOString(),
-                failureMessage: latestRun.lastSafeError?.message ?? null,
+                failureMessage: isExpiredFinanceChallenge(latestRun)
+                  ? "No agent finished checking the evidence in time, so this run changed nothing."
+                  : (latestRun.lastSafeError?.message ?? null),
               }
             : null,
         },

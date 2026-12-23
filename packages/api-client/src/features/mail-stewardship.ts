@@ -1,5 +1,7 @@
 import type {
   AnswerMailQuestionInput,
+  AnswerMailQuestionsInput,
+  AnswerMailQuestionsResult,
   CreateMailObligationInput,
   CreateMailStewardshipFeedbackInput,
   MailDisposition,
@@ -132,6 +134,13 @@ export function createMailStewardshipApiClient(request: Request) {
         { body: JSON.stringify(input), method: "POST" },
       );
       return response.question;
+    },
+    /** Answers several questions at once; each one that changed meanwhile comes back skipped. */
+    async answerMailQuestions(input: AnswerMailQuestionsInput): Promise<AnswerMailQuestionsResult> {
+      return request<AnswerMailQuestionsResult>("/v1/mail/questions/answers", {
+        body: JSON.stringify(input),
+        method: "POST",
+      });
     },
     async createMailStewardshipFeedback(
       input: CreateMailStewardshipFeedbackInput,

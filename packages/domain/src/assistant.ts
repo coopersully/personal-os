@@ -162,6 +162,11 @@ export const agentAccessWorkItemQuerySchema = z.object({
   domain: agentAccessDomainSchema.optional(),
   kind: agentAccessWorkItemKindSchema.optional(),
   limit: z.coerce.number().int().min(1).max(10).default(10),
+  /**
+   * Set by a client that can open Mail filing questions as one stack. An installed app from before
+   * the stack doesn't send it, and keeps getting one item per question.
+   */
+  mailQuestions: z.literal("stacked").optional(),
 });
 export type AgentAccessWorkItemQuery = z.infer<typeof agentAccessWorkItemQuerySchema>;
 

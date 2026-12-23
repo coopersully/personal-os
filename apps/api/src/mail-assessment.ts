@@ -109,6 +109,16 @@ const dispositionKinds: MailDispositionKind[] = [
   "resolved",
 ];
 
+const mailDispositionLabels: Record<MailDispositionKind, string> = {
+  active: "Keep active",
+  deferred: "Come back later",
+  waiting: "Waiting on a reply",
+  delegated: "Someone else has it",
+  reference: "Keep for reference",
+  noise: "Not important",
+  resolved: "Done",
+};
+
 function zeroRecord<Key extends string>(keys: Key[]): Record<Key, number> {
   return Object.fromEntries(keys.map((key) => [key, 0])) as Record<Key, number>;
 }
@@ -272,11 +282,11 @@ export function assessMail(
         }),
         kind: "needs_disposition",
         options: dispositionKinds.map((value) => ({
-          label: value.replaceAll("_", " "),
+          label: mailDispositionLabels[value],
           value,
         })),
         reason:
-          "This surfaced thread has no recorded disposition. Choose how nohmi should steward it.",
+          "You or one of your rules marked this conversation as important, but nohmi doesn't know what you want done with it.",
         threadId: thread.id,
       });
       openQuestionCount += 1;

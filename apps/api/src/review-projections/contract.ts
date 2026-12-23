@@ -53,6 +53,8 @@ export type SourceResult = {
 };
 
 export type ProjectionInput = {
+  /** Whether the caller can open Mail filing questions as one stack. */
+  stackMailQuestions?: boolean;
   includePreview: boolean;
   results: Partial<SourceResult>;
 };

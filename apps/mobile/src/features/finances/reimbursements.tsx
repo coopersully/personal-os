@@ -436,7 +436,7 @@ function CorrectionForm({
         }}
       />
       <SettingsAccentProvider workspace="finances">
-        <FinanceScreen title={payerOf(snapshot)}>
+        <FinanceScreen editor title={payerOf(snapshot)}>
           <Copy secondary>
             {match
               ? `Remove the link to a ${formatMoney(match.amount, currency)} credit. The credit stays in your ledger and the correction is kept in this reimbursement's history.`

@@ -6,6 +6,7 @@ import { AppState, Linking, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { FormSave } from "../../components/forms/form-save";
+import { useWorkspaceAccess } from "../../navigation/access";
 import { useAuth } from "../auth/context";
 import { SearchableChoice } from "../tasks/searchable-choice";
 import { Action, confirm, Field, FormBody, Section, ToggleRow } from "../tasks/ui";
@@ -58,6 +59,7 @@ export function profilePatch(
 }
 function Profile({ initial }: { initial: User }) {
   const { session } = useAuth();
+  const access = useWorkspaceAccess();
   const userSettings = useUserSettings();
   const action = useSettingsAction();
   const setupBrowserOpened = useRef(false);
@@ -168,63 +170,67 @@ function Profile({ initial }: { initial: User }) {
             onChange={(value) => update("end", value)}
           />
         </Section>
-        <Section>
-          <ProfileLocation
-            value={draft.location}
-            onChange={(location) =>
-              setDraft((current) => ({
-                ...current,
-                location,
-                timezone: location?.timezone ?? current.timezone,
-              }))
-            }
-          />
-        </Section>
-        <Section title="Workspace setup">
-          <Action
-            label="View setup experience on the web"
-            disabled={action.pending || userSettings.pending}
-            onPress={() =>
-              confirm(
-                "Open guided setup on the web?",
-                "This opens the existing web setup experience. You may need to sign in there. Return to nohmi to refresh account setup status; opening the browser does not complete setup.",
-                () =>
-                  void action.run(async (api) => {
-                    const context = await api.getPersonalOsContext();
-                    await Linking.openURL(setupReplayUrl(context.links.today));
-                    setupBrowserOpened.current = true;
-                  }, "Guided setup opened in browser. Return to nohmi to refresh its status."),
-              )
-            }
-          />
+        {access.full && (
+          <Section>
+            <ProfileLocation
+              value={draft.location}
+              onChange={(location) =>
+                setDraft((current) => ({
+                  ...current,
+                  location,
+                  timezone: location?.timezone ?? current.timezone,
+                }))
+              }
+            />
+          </Section>
+        )}
+        {access.full && (
+          <Section title="Workspace setup">
+            <Action
+              label="View setup experience on the web"
+              disabled={action.pending || userSettings.pending}
+              onPress={() =>
+                confirm(
+                  "Open guided setup on the web?",
+                  "This opens the existing web setup experience. You may need to sign in there. Return to nohmi to refresh account setup status; opening the browser does not complete setup.",
+                  () =>
+                    void action.run(async (api) => {
+                      const context = await api.getPersonalOsContext();
+                      await Linking.openURL(setupReplayUrl(context.links.today));
+                      setupBrowserOpened.current = true;
+                    }, "Guided setup opened in browser. Return to nohmi to refresh its status."),
+                )
+              }
+            />
 
-          {(["tasks", "mail", "calendar", "finances"] as AccountSetupWorkspace[]).map(
-            (workspace) => (
-              <ToggleRow
-                key={workspace}
-                icon={workspace}
-                label={workspace.charAt(0).toUpperCase() + workspace.slice(1)}
-                value={userSettings.user?.setup.selectedWorkspaces.includes(workspace) ?? false}
-                disabled={action.pending}
-                onChange={(enabled) =>
-                  void action.run(async (api) => {
-                    const current = await api.getMe();
-                    const selected = current.setup.selectedWorkspaces.filter(
-                      (item) => item !== workspace,
-                    );
-                    if (enabled) selected.push(workspace);
-                    const epoch = session.epoch();
-                    const user = await api.updateAccountSetup({
-                      action: "preferences",
-                      selectedWorkspaces: selected,
-                    });
-                    session.acceptUserUpdate(user, epoch);
-                  })
-                }
-              />
-            ),
-          )}
-        </Section>
+            {(["tasks", "mail", "calendar", "finances"] as AccountSetupWorkspace[]).map(
+              (workspace) => (
+                <ToggleRow
+                  key={workspace}
+                  icon={workspace}
+                  label={workspace.charAt(0).toUpperCase() + workspace.slice(1)}
+                  value={userSettings.user?.setup.selectedWorkspaces.includes(workspace) ?? false}
+                  disabled={action.pending}
+                  onChange={(enabled) =>
+                    void action.run(async (api) => {
+                      const current = await api.getMe();
+                      const selected = current.setup.selectedWorkspaces.filter(
+                        (item) => item !== workspace,
+                      );
+                      if (enabled) selected.push(workspace);
+                      const epoch = session.epoch();
+                      const user = await api.updateAccountSetup({
+                        action: "preferences",
+                        selectedWorkspaces: selected,
+                      });
+                      session.acceptUserUpdate(user, epoch);
+                    })
+                  }
+                />
+              ),
+            )}
+          </Section>
+        )}
       </FormBody>
       <FormSave
         disabled={!edited || userSettings.pending}

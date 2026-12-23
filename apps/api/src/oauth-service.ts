@@ -292,7 +292,7 @@ export function createOAuthService(options: {
         throw new AppError("invalid_request", "One or more requested scopes are not supported.");
       await getAuthorizationClient(input.clientId, input.redirectUri);
       return db.transaction(async (transaction) => {
-        await requireCredentialIssuance(transaction, input.userId);
+        (await requireCredentialIssuance(transaction, input.userId))(input.scopes);
         const code = generateToken("oauth_code");
         await transaction.insert(oauthAuthorizationCodes).values({
           clientId: input.clientId,
@@ -335,7 +335,7 @@ export function createOAuthService(options: {
         throw new AppError("unauthorized", "The authorization code is invalid or expired.");
       return db.transaction(async (transaction) => {
         await lockOAuthGrant(transaction, code.userId, code.clientId, resource);
-        await requireCredentialIssuance(transaction, code.userId);
+        (await requireCredentialIssuance(transaction, code.userId))(code.scopes);
         const [used] = await transaction
           .update(oauthAuthorizationCodes)
           .set({ usedAt: now() })
@@ -375,7 +375,7 @@ export function createOAuthService(options: {
       if (!record) throw new AppError("unauthorized", "The refresh token is invalid or expired.");
       return db.transaction(async (transaction) => {
         await lockOAuthGrant(transaction, record.userId, record.clientId, resource);
-        await requireCredentialIssuance(transaction, record.userId);
+        const requireGrantedScopes = await requireCredentialIssuance(transaction, record.userId);
         const [replaced] = await transaction
           .update(oauthRefreshTokens)
           .set({ replacedAt: now() })
@@ -404,6 +404,7 @@ export function createOAuthService(options: {
           access.clientId !== record.clientId
         )
           throw new AppError("unauthorized", "The refresh token is no longer valid.");
+        requireGrantedScopes(access.scopes);
         const issued = await issue(
           record.userId,
           record.clientId,

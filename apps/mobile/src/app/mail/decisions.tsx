@@ -1,6 +1,7 @@
 import { decisionRevisionSchema, idSchema } from "@personal-os/domain";
 import { Redirect, useLocalSearchParams } from "expo-router";
-import { Text, View } from "react-native";
+import { Text } from "react-native";
+import { DecisionsPage } from "../../features/decisions/decisions-page";
 import { WorkspaceDecisions } from "../../features/decisions/finance-decisions";
 import { ItemReview, MailQuestionsReview } from "../../features/decisions/item-review";
 import { useMailUpkeep } from "../../features/mail/data";
@@ -28,11 +29,13 @@ export default function MailDecisionsRoute() {
     )
       return <Text>This reply is no longer available.</Text>;
     return (
-      <WorkspaceDecisions
-        key={`${thread}:${revision}`}
-        workspace="mail"
-        requestedMailReply={{ thread, revision }}
-      />
+      <DecisionsPage workspace="mail">
+        <WorkspaceDecisions
+          key={`${thread}:${revision}`}
+          workspace="mail"
+          requestedMailReply={{ thread, revision }}
+        />
+      </DecisionsPage>
     );
   }
   const questions = routeParam(params.view) === "questions";
@@ -44,10 +47,10 @@ export default function MailDecisionsRoute() {
   // A Mail rule review is the rule card the deck shows first, even if it was deferred.
   const rule = review?.startsWith("mail-rule:") ? review.slice("mail-rule:".length) : undefined;
   return (
-    <View style={{ gap: 12 }}>
+    <DecisionsPage workspace="mail">
       {review && <ItemReview key={review} workspace="mail" item={review} returnTo={returnTo} />}
       {questions && !review && <MailQuestionsReview />}
       <WorkspaceDecisions workspace="mail" requestedMailRule={rule || undefined} />
-    </View>
+    </DecisionsPage>
   );
 }

@@ -20,7 +20,7 @@ export function ContextualQuestionReference({ id }: { id: string }) {
   );
   const question = query.data?.state === "available" ? query.data.question : null;
   return (
-    <FinanceScreen title="Finance question">
+    <FinanceScreen editor={question?.status === "open"} title="Finance question">
       <ReadState query={query}>
         {question ? (
           <ContextAnswer question={question} reload={() => void query.refetch()} />

@@ -154,6 +154,7 @@ export function createAuthService(options: AuthServiceOptions) {
   const serializeUserWithCapabilities = (user: typeof users.$inferSelect): User => ({
     ...serializeUser(user),
     entitlementRevision: accountEntitlements(user).revision,
+    workspaces: user.workspaceGrants,
     canManageInvitations: ownerEmails.has(user.email) && unrestricted(user.workspaceGrants),
   });
 
@@ -233,6 +234,7 @@ export function createAuthService(options: AuthServiceOptions) {
       expiresAt: record.expiresAt.toISOString(),
       id: record.id,
       redeemedAt: record.redeemedAt?.toISOString() ?? null,
+      workspaces: record.workspaceGrants,
     };
   }
 
@@ -283,7 +285,7 @@ export function createAuthService(options: AuthServiceOptions) {
         .set({ lastUsedAt: currentTime })
         .where(eq(accessTokens.id, record.id));
       // Do not provision an agent account as a side effect of a restricted request.
-      if (!unrestricted(principal.entitlements.workspaces)) return principal;
+      if (principal.narrowed) return principal;
       await db.transaction((tx) =>
         ensureAgentAccount(
           tx,
@@ -335,7 +337,7 @@ export function createAuthService(options: AuthServiceOptions) {
         );
       }
       return db.transaction(async (tx) => {
-        await requireCredentialIssuance(tx, userId);
+        (await requireCredentialIssuance(tx, userId))(input.scopes);
         const token = generateToken("pos");
         const record = requireDatabaseRecord(
           (
@@ -377,9 +379,16 @@ export function createAuthService(options: AuthServiceOptions) {
       userId: string,
       input: CreateInvitationInput,
     ): Promise<Invitation & { code: string }> {
-      // Keep issuance closed until every background and cross-workspace path honors grants.
-      if (input.workspaces && !unrestricted(input.workspaces))
-        throw new AppError("forbidden", "Restricted invitations are not available yet.");
+      // Finances is the one workspace whose routes, alerts and agents were reviewed to run alone.
+      if (
+        input.workspaces &&
+        !unrestricted(input.workspaces) &&
+        !(input.workspaces.length === 1 && input.workspaces[0] === "finances")
+      )
+        throw new AppError(
+          "invalid_request",
+          "An invitation can open every workspace or only Finances.",
+        );
       const code = generateInvitationCode();
       return db.transaction(async (tx) => {
         if (input.email) {

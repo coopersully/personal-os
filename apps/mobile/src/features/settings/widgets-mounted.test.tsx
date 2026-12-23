@@ -11,6 +11,7 @@ vi.mock("react", async () => {
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
 const h = vi.hoisted(() => ({
+  full: true,
   shown: false,
   saves: true,
   set: vi.fn(),
@@ -26,6 +27,7 @@ vi.mock("../widgets/finance-widget-settings", () => ({
     return h.saves;
   },
 }));
+vi.mock("../../navigation/access", () => ({ useWorkspaceAccess: () => ({ full: h.full }) }));
 vi.mock("../widgets/ritual-live-activity", () => ({ redrawRitualLiveActivity: h.redraw }));
 vi.mock("../widgets/today-widget-settings", () => ({
   showTitlesOnLockScreen: () => h.shown,
@@ -78,6 +80,7 @@ vi.mock("../tasks/ui", () => ({
 }));
 
 beforeEach(() => {
+  h.full = true;
   h.shown = false;
   h.saves = true;
   h.set.mockClear();
@@ -176,4 +179,14 @@ it("keeps amounts off a locked phone by default and reports a failed save throug
   expect(h.setAmounts).toHaveBeenLastCalledWith(true);
   expect(toggle).toBeChecked();
   expect(h.error).not.toHaveBeenCalled();
+});
+
+it("shows a Finances-only account just the money settings", () => {
+  h.full = false;
+  render(<WidgetsSettingsScreen />);
+  expect(screen.getAllByRole("switch")).toEqual([
+    screen.getByRole("switch", { name: "Show amounts when locked" }),
+  ]);
+  expect(screen.getByText(/Am I okay in nohmi\?/)).toBeInTheDocument();
+  expect(screen.queryByText(/briefing/)).toBeNull();
 });

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { refreshDueAlerts } from "./events";
+import { alertPermissionChanged, refreshDueAlerts } from "./events";
 import { NotificationProvider, NotificationSettings } from "./provider.ios";
 
 vi.mock("react", async () => {
@@ -76,7 +76,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.state = { status: "signedIn", user: { id: "owner" } };
   h.permission = { granted: true, canAskAgain: true, ios: { status: 2 } };
-  h.getItem.mockReset().mockResolvedValue(null);
+  h.getItem.mockReset().mockResolvedValue("disabled");
   h.setItem.mockReset().mockResolvedValue(undefined);
   h.list.mockReset().mockResolvedValue({ items: [], nextCursor: null });
   h.scheduled.mockReset().mockResolvedValue([]);
@@ -177,6 +177,26 @@ it("keeps permission denial recoverable without saving an enabled preference", a
   fireEvent.click(screen.getByRole("button", { name: "Open iOS notification settings" }));
   await waitFor(() => expect(h.error).toHaveBeenCalledWith("Couldn’t open iOS Settings."));
 });
+it("is on by default once iOS allows it, and never asks on its own", async () => {
+  h.getItem.mockResolvedValue(null);
+  h.permission = { granted: false, canAskAgain: true, ios: { status: 0 } };
+  render(view());
+  await waitFor(() => expect(screen.getByText(/Not allowed by iOS/)).toBeVisible());
+  expect(toggle()).not.toBeChecked();
+  expect(h.request).not.toHaveBeenCalled();
+  h.permission = { granted: true, canAskAgain: true, ios: { status: 2 } };
+  await act(async () => alertPermissionChanged());
+  await waitFor(() => expect(toggle()).toBeChecked());
+  expect(h.list).toHaveBeenCalled();
+  expect(h.setItem).not.toHaveBeenCalled();
+});
+it("stays off for someone who turned it off, whatever iOS allows", async () => {
+  render(view());
+  await settle();
+  await act(async () => alertPermissionChanged());
+  expect(toggle()).not.toBeChecked();
+  expect(h.list).not.toHaveBeenCalled();
+});
 it("clears previous-account alerts while preserving unrelated notifications, then disables owned alerts", async () => {
   const own = request("owner"),
     other = request("previous"),
@@ -265,7 +285,11 @@ it("clears owned schedules when iOS revokes permission and reports refresh failu
   render(view());
   await waitFor(() => expect(h.cancel).toHaveBeenCalledWith(request("owner").identifier));
   expect(h.list).not.toHaveBeenCalled();
+  // Off on screen while iOS blocks them, and back without another tap once it allows them.
+  expect(toggle()).not.toBeChecked();
   h.permission.granted = true;
+  await act(async () => h.app?.("active"));
+  await waitFor(() => expect(toggle()).toBeChecked());
   h.list.mockRejectedValue(new Error("offline"));
   fireEvent.click(screen.getByRole("button", { name: "Refresh device schedule" }));
   await waitFor(() =>

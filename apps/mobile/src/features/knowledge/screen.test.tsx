@@ -78,7 +78,7 @@ vi.mock("./share", () => ({
   shareMemoryPage: h.share.shareMemoryPage,
 }));
 vi.mock("../../components/screen", async () => {
-  const { PageRefreshControl } = await vi.importActual<
+  const { PageRefreshIndicator, usePageRefresh } = await vi.importActual<
     typeof import("../../components/page-refresh")
   >("../../components/page-refresh");
   return {
@@ -88,12 +88,15 @@ vi.mock("../../components/screen", async () => {
     }: {
       children: ReactNode;
       onRefresh?: () => Promise<unknown>;
-    }) => (
-      <main>
-        {onRefresh && <PageRefreshControl onRefresh={onRefresh} />}
-        {children}
-      </main>
-    ),
+    }) => {
+      const refresh = usePageRefresh(undefined, onRefresh);
+      return (
+        <main>
+          {refresh.enabled && <PageRefreshIndicator refresh={refresh} />}
+          {children}
+        </main>
+      );
+    },
   };
 });
 vi.mock("../../components/editor-header", async () => {

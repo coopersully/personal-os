@@ -4,6 +4,7 @@ import { ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { BackLink } from "../../components/back-link";
 import type { IconName } from "../../components/icons";
 import { SettingsAccentProvider, type SettingsWorkspace } from "../../components/settings-accent";
+import { useWorkspaceAccess } from "../../navigation/access";
 import { expoLocation } from "../../navigation/destinations";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -19,7 +20,12 @@ import { ActivitySettingsScreen } from "./activity";
 import { AgentAccessScreen, AgentsSettingsScreen, ConnectedAgentsScreen } from "./agents";
 import { ConnectionsSettingsScreen } from "./connections";
 import { SettingsHome } from "./home";
-import { type SettingsDestinationId, searchSettings, settingsGroups } from "./navigation";
+import {
+  opensSettings,
+  type SettingsDestinationId,
+  searchSettings,
+  settingsGroups,
+} from "./navigation";
 import { ProfileSettingsScreen } from "./profile";
 import { SecurityInvitationsScreen, SecuritySettingsScreen } from "./security";
 import { SettingsRow } from "./settings-row";
@@ -87,9 +93,16 @@ const workspaceOf = (id: SettingsDestinationId | undefined): SettingsWorkspace |
 function SettingsList({ selected }: { selected?: SettingsDestinationId | undefined }) {
   const t = useTheme();
   const [query, setQuery] = useState("");
-  const rows = searchSettings(query, Object.keys(browserHrefs) as SettingsDestinationId[]);
-  const extra = webHostPages().filter((page) =>
-    page.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+  const access = useWorkspaceAccess();
+  const available = Object.keys(browserHrefs) as SettingsDestinationId[];
+  const rows = searchSettings(
+    query,
+    available.filter((id) => opensSettings(access, id)),
+  );
+  const extra = webHostPages().filter(
+    (page) =>
+      access.opens(`/settings?page=${page.page}`) &&
+      page.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
   );
   const section = (title: string, children: ReactNode) => (
     <View key={title} style={{ gap: 8 }}>

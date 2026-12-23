@@ -10,6 +10,28 @@
 - No migration. Needs new iPhone and Mac builds. See the
   [checklist](../issues/finance-widgets-siri.md). Not yet released.
 
+## 2026-12-23 — Alerts on by default, one permissions page, and the nohmi mark on refresh
+
+- After sign-in the iPhone app shows one page that asks for notifications and location together. It
+  appears once for people already signed in, only for what iOS has not asked yet.
+- Alerts for due tasks, Mail and Finances are on unless the person turned them off. The caps from the
+  December 18 flood are unchanged: 4 an hour and 12 a day, besides the morning briefing.
+- Notification switches read on only while iOS allows notifications.
+- Pulling down refreshes the main pages, record details, decisions and read-only settings, with the nohmi
+  mark pulsing in place of the system spinner. Forms holding a draft and chats have no pull.
+- Decision pages opened from an iPhone notification now scroll and keep clear of the edges.
+- No migration or API change. Needs a new iPhone build. See the
+  [checklist](../issues/iphone-permissions-refresh.md). Not yet released.
+
+## 2026-12-23 — Invite someone to Finances only
+
+- An owner creating an invitation picks "Every workspace" or "Finances only", on web and iPhone.
+- A Finances-only account opens on Finances. Web, Mac and iPhone hide every other workspace, Today,
+  Messages, Memory and their settings, and do not request them. Old links land in Finances.
+- Its agents connect through MCP with Finance permissions only. It gets Finance push and no other alert.
+- Access cannot be changed after sign-up. iPhone needs a new build.
+- No migration. See the [checklist](../issues/per-person-access.md). Not yet released.
+
 ## 2026-12-23 — Finances widgets and Siri on iPhone
 
 - iPhone has four Finances widgets: Am I okay?, Left to spend, Next bill and Goal. Am I okay? and
@@ -1572,7 +1594,6 @@ certified. The native evidence document records exact boundaries and failures.
   SET NULL/ABA, multi-item maintenance, exact replay, caller rollback and retry identity.
   Full verification and browser acceptance remain pending the shared verification slot.
 
-
 This log records delivered vertical slices against the master plan. It does not imply that an epic is complete until all of its listed completion criteria are met.
 
 ## 2026-09-20 — Finance budget-policy management groundwork
@@ -2199,7 +2220,6 @@ This entry records the completion implementation and its limits. The pull reques
 integrated verification and merge evidence. Production SMS activation and separate real
 Codex/Claude unattended latency, usage, and completion trials are not certified by this source.
 
-
 The same completion branch adds explicit signed `Finance:` prospective context capture,
 receipt-confirmed durable SMS acknowledgments and a narrow reversible categorization approval
 port. Migration `0108` preserves the immutable inbound claim and adds a separate completion ledger
@@ -2210,7 +2230,6 @@ deduplication, exact approve/reject replay and stale or stronger proposal refusa
 verification is recorded in the pull request. Host delivery serializes case answers and checks the original
 schedule-bound grant on resumed runs and challenge submission.
 
-
 Independent edge review repaired terminal continuation projection after resume, dispatch
 revalidation during concurrent polling, stale submitting delivery visibility, per-routine credential
 failure isolation, and cursor pagination. Explicit audited human recovery can release an uncertain
@@ -2218,7 +2237,6 @@ pending delivery or move a nonexecuting waiting run to a live polling Codex host
 original binding/timestamp fences prevent silent adoption. Focused host regression tests exercise
 these transitions. Receipt-confirmed acknowledgments also distinguish accepted replies from stale
 approvals for which no decision was applied.
-
 
 The completion branch also recovers a host-accepted session that never invokes nohmi: after the
 routine's declared maximum latency (at least two minutes), a person who checked the host can
@@ -2233,7 +2251,6 @@ A saved contextual answer's exact app link can reopen its owner-scoped read-only
 leaves outstanding work. Browser acceptance creates a real manual transaction and context question,
 checks answer replay and unchanged ledger values, and checks another owner's access is refused.
 Full integrated verification remains required before release.
-
 
 Final integration repairs isolate the ordered context, acknowledgment, host and notification phases:
 a failed phase does not starve the others, and the pass still reports failure. SMS context scanning

@@ -12,9 +12,10 @@ import {
 import { AppState, Linking } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { SectionNote } from "../../components/forms/section-content";
+import { useWorkspaceAccess } from "../../navigation/access";
 import { useAuth } from "../auth/context";
 import { Action, Section, ToggleRow } from "../tasks/ui";
-import { onDueAlertsRefresh } from "./events";
+import { alertsWanted, onAlertPermissionChange, onDueAlertsRefresh } from "./events";
 import { FinancePushProvider, FinancePushSettings } from "./finance-push-provider";
 import { loadAlertItems } from "./load-items";
 import { alertTarget, notificationChanges, notificationPrefix, planAlerts } from "./plan";
@@ -66,7 +67,9 @@ const report = () =>
 
 export function NotificationProvider({ children }: PropsWithChildren) {
   const { state, session } = useAuth();
-  const owner = state.status === "signedIn" ? state.user.id : null;
+  // Due alerts read Tasks, so an account without it never schedules one.
+  const tasks = useWorkspaceAccess().includes("tasks");
+  const owner = state.status === "signedIn" && tasks ? state.user.id : null;
   const ownerRef = useRef(owner);
   ownerRef.current = owner;
   const enabledRef = useRef(false);
@@ -80,6 +83,7 @@ export function NotificationProvider({ children }: PropsWithChildren) {
     const permission = await Notifications.getPermissionsAsync();
     if (ownerRef.current !== id) return;
     setStatus(permitted(permission) ? "Allowed by iOS" : "Not allowed by iOS");
+    setEnabledState(permitted(permission));
     if (!permitted(permission)) {
       await clearOwned();
       return;
@@ -138,8 +142,7 @@ export function NotificationProvider({ children }: PropsWithChildren) {
       if (!owner || ownerRef.current !== owner) return;
       const saved = await SecureStore.getItemAsync(key(owner));
       if (ownerRef.current !== owner) return;
-      enabledRef.current = saved === "enabled";
-      setEnabledState(enabledRef.current);
+      enabledRef.current = alertsWanted(saved);
       if (enabledRef.current) await syncRef.current(owner);
     }).catch(report);
   }, [owner, state.status]);
@@ -152,12 +155,14 @@ export function NotificationProvider({ children }: PropsWithChildren) {
       if (next === "active") refresh();
     });
     const stop = onDueAlertsRefresh(refresh);
+    const stopPermission = onAlertPermissionChange(refresh);
     const timer = setInterval(() => {
       if (AppState.currentState === "active") refresh();
     }, 60_000);
     return () => {
       app.remove();
       stop();
+      stopPermission();
       clearInterval(timer);
     };
   }, []);
@@ -284,21 +289,26 @@ export function NotificationProvider({ children }: PropsWithChildren) {
 }
 export function NotificationSettings() {
   const state = useContext(Context);
+  const tasks = useWorkspaceAccess().includes("tasks");
   if (!state) return null;
   return (
     <>
       <FinancePushSettings />
       <Section title="Notifications on this iPhone">
-        <ToggleRow
-          label="Task & reminder due alerts"
-          value={state.enabled}
-          disabled={state.pending}
-          onChange={state.setEnabled}
-        />
-        <SectionNote>
-          {state.status}. Schedules the next 50 due alerts. Changes made elsewhere update when you
-          reopen nohmi. Focus and Scheduled Summary may delay delivery.
-        </SectionNote>
+        {tasks && (
+          <ToggleRow
+            label="Task & reminder due alerts"
+            value={state.enabled}
+            disabled={state.pending}
+            onChange={state.setEnabled}
+          />
+        )}
+        {tasks && (
+          <SectionNote>
+            {state.status}. Schedules the next 50 due alerts. Changes made elsewhere update when you
+            reopen nohmi. Focus and Scheduled Summary may delay delivery.
+          </SectionNote>
+        )}
         {state.enabled && (
           <Action label="Send test notification" disabled={state.pending} onPress={state.test} />
         )}

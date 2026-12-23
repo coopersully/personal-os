@@ -139,7 +139,7 @@ export function TasksAgentScreen() {
   }
 
   return (
-    <Screen>
+    <Screen refreshScope={["tasks-agent", "tasks"]}>
       <Stack.Screen options={{ title: "Tasks agent" }} />
       <Section title="Your agent">
         {setup.data ? (

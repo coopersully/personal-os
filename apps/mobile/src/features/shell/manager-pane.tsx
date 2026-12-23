@@ -9,6 +9,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { Icon } from "../../components/icons";
+import { useWorkspaceAccess } from "../../navigation/access";
 import { useTheme, workspaceColor } from "../../theme";
 import { DockedConversation } from "../finances/conversation";
 import { ManagerConversation } from "../manager/conversation";
@@ -100,6 +101,7 @@ export function ManagerPaneProvider({ children }: PropsWithChildren) {
 export function ManagerPaneToggle({ docked }: { docked: boolean }) {
   const t = useTheme();
   const pane = useContext(PaneState);
+  const access = useWorkspaceAccess();
   const path = usePathname();
   if (!pane || !managerPaneApplies(path)) return null;
   const expanded = docked && !pane.hidden;
@@ -111,7 +113,9 @@ export function ManagerPaneToggle({ docked }: { docked: boolean }) {
       accessibilityState={docked ? { expanded } : {}}
       aria-expanded={docked ? expanded : undefined}
       aria-controls={expanded ? "agent-chat-pane" : undefined}
-      onPress={() => (docked ? pane.toggle() : shellNavigate("/messages"))}
+      onPress={() =>
+        docked ? pane.toggle() : shellNavigate(access.full ? "/messages" : "/finances/chat")
+      }
       style={({ pressed }) => [
         styles.toggle,
         (expanded || pressed) && { backgroundColor: t.pressed },
@@ -134,11 +138,13 @@ export function ManagerPane({ leading = 0 }: { leading?: number }) {
   const pane = useContext(PaneState);
   const path = usePathname();
   const { width, height } = useWindowDimensions();
+  const access = useWorkspaceAccess();
   const pip = useFloatingChat({ width, height, leading });
   if (!pane || !managerPaneApplies(path)) return null;
   const { floating, hidden } = pane;
   const mac = macGlassBridge() !== undefined;
-  const channel = paneChannel(path);
+  // nohmi speaks for every workspace, so a limited account keeps the Finance channel everywhere.
+  const channel = access.full ? paneChannel(path) : "finances";
   const name = channel ? channelNames[channel] : "nohmi";
   return (
     <View

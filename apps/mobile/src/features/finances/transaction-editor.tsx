@@ -188,7 +188,7 @@ function TransactionForm({
           }),
         }}
       />
-      <FinanceScreen title={record.merchant}>
+      <FinanceScreen editor title={record.merchant}>
         {newer && !submitted && (
           <CurrentTransaction
             record={record}

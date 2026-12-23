@@ -33,6 +33,7 @@ vi.mock("../components/editor-header", () => ({
   stackChromeOptions: () => ({}),
 }));
 const openSync = vi.hoisted(() => vi.fn());
+vi.mock("../features/auth/context", () => ({ useAuth: () => ({ state: { user: null } }) }));
 vi.mock("../features/finances/open-sync", () => ({ useFinanceOpenSync: openSync }));
 vi.mock("../theme", () => ({ useTheme: () => ({ ink: "black", canvas: "white" }) }));
 vi.mock("expo-router", () => {

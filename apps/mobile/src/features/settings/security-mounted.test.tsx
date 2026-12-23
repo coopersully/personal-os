@@ -43,6 +43,9 @@ const h = vi.hoisted(() => ({
   success: vi.fn(),
   dismiss: vi.fn(),
 }));
+vi.mock("../../components/forms/details-body", () => ({
+  DetailsBody: ({ children }: PropsWithChildren) => <div>{children}</div>,
+}));
 vi.mock("../auth/context", () => ({
   useAuth: () => ({
     state: {
@@ -159,6 +162,25 @@ vi.mock("../tasks/ui", () => ({
     <button type="button" disabled={disabled} onClick={onPress}>
       {label}
     </button>
+  ),
+  Choice: ({
+    label,
+    value,
+    options,
+    onChange,
+  }: {
+    label: string;
+    value: string;
+    options: { value: string; label: string }[];
+    onChange: (value: string) => void;
+  }) => (
+    <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value)}>
+      {options.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
   ),
   State: ({ loading, retry, empty }: { loading?: boolean; retry?: () => void; empty?: string }) => (
     <div>
@@ -679,4 +701,20 @@ it("keeps hour wording for 24 elapsed hours on the same date of a 25-hour fall-b
     if (zone === undefined) delete process.env.TZ;
     else process.env.TZ = zone;
   }
+});
+it("invites someone to Finances only, and says so in the list", async () => {
+  const view = show(<SecurityInvitationCreateScreen />);
+  fireEvent.change(await screen.findByLabelText("Can open"), { target: { value: "finances" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create invitation" }));
+  await screen.findByText("synthetic-invite");
+  expect(h.create).toHaveBeenCalledWith({ workspaces: ["finances"], expiresInDays: 14 });
+  view.unmount();
+  const invite = { redeemedAt: null, expiresAt: "2099-12-31" };
+  h.invitations.mockResolvedValue([
+    { ...invite, id: "limited", email: "limited@nohmi.test", workspaces: ["finances"] },
+    { ...invite, id: "full", email: "full@nohmi.test" },
+  ]);
+  show(<SecurityInvitationsScreen />);
+  await screen.findByText("limited@nohmi.test");
+  expect(screen.getAllByText(/^Finances only · Expires /)).toHaveLength(1);
 });

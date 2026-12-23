@@ -20,6 +20,7 @@ import { actionToast, dismissToast } from "../../components/action-toast";
 import { CardHeaderActions } from "../../components/card-header-actions";
 import { CardActionsDropdown } from "../../components/dashboard-ui";
 import { Icon } from "../../components/icons";
+import { isReadFailureOwned } from "../../components/read-feedback-scope";
 import { useTheme, withAlpha, workspaceColor } from "../../theme";
 import { useFinance } from "../finances/data";
 import { formatMoney } from "../finances/presentation";
@@ -120,12 +121,12 @@ function DecisionQueue({
   }, [managed.isSuccess, managed.isError, missingRoute]);
   const unavailable = missingRoute || (managed.isPending && legacyHost);
   useEffect(() => {
-    if (managed.isError && !unavailable)
+    if (managed.isError && !unavailable && !isReadFailureOwned(managed.error))
       actionToast("Couldn’t load Mail decisions.").error({
         id: `managed-mail-load-${owner}`,
         action: { label: "Retry", onClick: () => void managed.refetch() },
       });
-  }, [managed.isError, managed.refetch, owner, unavailable]);
+  }, [managed.isError, managed.error, managed.refetch, owner, unavailable]);
   const calendar = useQuery({
     ...settings,
     enabled: !!owner && show("calendar"),
@@ -156,13 +157,20 @@ function DecisionQueue({
       dismissToast(`decisions-sources-${owner}`);
       return;
     }
+    if (sourceFailure.announced) return;
     actionToast(sourceFailure.message).error({
       id: `decisions-sources-${owner}`,
       ...(sourceFailure.retryable.length
         ? { action: { label: "Retry", onClick: () => retrySources.current() } }
         : {}),
     });
-  }, [owner, sourceFailure.signature, sourceFailure.message, sourceFailure.retryable.length]);
+  }, [
+    owner,
+    sourceFailure.signature,
+    sourceFailure.announced,
+    sourceFailure.message,
+    sourceFailure.retryable.length,
+  ]);
   const [drafts] = useState(() => new Map<string, ReplyConfiguration>());
   const [replyPending, setReplyPending] = useState(false);
   const mailDeck = workspace === "mail";

@@ -1,9 +1,10 @@
 import type { Session } from "@personal-os/api-client";
-import { createInvitationInputSchema } from "@personal-os/domain";
+import { createInvitationInputSchema, hasFullAccess } from "@personal-os/domain";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { type PropsWithChildren, useState } from "react";
 import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
+import { DetailsBody } from "../../components/forms/details-body";
 import { formRow } from "../../components/forms/form-row";
 import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
@@ -11,7 +12,7 @@ import { Icon } from "../../components/icons";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
-import { Action, confirm, Field, FormBody, Section, State, styles } from "../tasks/ui";
+import { Action, Choice, confirm, Field, FormBody, Section, State, styles } from "../tasks/ui";
 import { useSettingsAction, useSettingsResource } from "./data";
 import {
   SettingsActionRow,
@@ -149,6 +150,14 @@ function DeviceRow({ device }: { device: Device }) {
     </Pressable>
   );
 }
+/** Creating an invitation holds a draft, so only that page has no pull to refresh. */
+function SecurityBody({ editing, children }: PropsWithChildren<{ editing: boolean }>) {
+  return editing ? (
+    <FormBody>{children}</FormBody>
+  ) : (
+    <DetailsBody refreshScope={["settings"]}>{children}</DetailsBody>
+  );
+}
 function Security({
   page = "root",
   deviceId,
@@ -170,15 +179,19 @@ function Security({
     state.user?.canManageInvitations === true && (page === "invitations" || page === "create"),
   );
   const [email, setEmail] = useState("");
+  const [opens, setOpens] = useState("all");
   const [expiry, setExpiry] = useState("14");
   const [code, setCode] = useState<string | null>(null);
-  useDirtyDismiss(page === "create" && (!!email || expiry !== "14" || !!code), action.pending);
+  useDirtyDismiss(
+    page === "create" && (!!email || opens !== "all" || expiry !== "14" || !!code),
+    action.pending,
+  );
   const devices = sessions.data ? orderDevices(sessions.data) : undefined;
   const current = devices?.find((device) => device.isCurrent === true);
   const others = devices?.filter((device) => device !== current);
   const device = devices?.find((item) => item.id === deviceId);
   return (
-    <FormBody>
+    <SecurityBody editing={page === "create"}>
       <Stack.Screen
         options={{
           title:
@@ -322,6 +335,16 @@ function Security({
                   keyboardType="email-address"
                   autoCapitalize="none"
                 />
+                <Choice
+                  label="Can open"
+                  value={opens}
+                  disabled={action.pending}
+                  options={[
+                    { value: "all", label: "Every workspace" },
+                    { value: "finances", label: "Finances only" },
+                  ]}
+                  onChange={setOpens}
+                />
                 <Field
                   label="Expires after days"
                   value={expiry}
@@ -335,6 +358,7 @@ function Security({
                   onPress={() => {
                     const parsed = createInvitationInputSchema.safeParse({
                       ...(email.trim() ? { email: email.trim() } : {}),
+                      ...(opens === "finances" ? { workspaces: ["finances"] } : {}),
                       expiresInDays: /^\d+$/.test(expiry) ? Number(expiry) : Number.NaN,
                     });
                     if (!parsed.success) {
@@ -371,6 +395,7 @@ function Security({
                   <View key={invite.id} style={styles.settingRow}>
                     <Text style={{ color: t.ink, flex: 1 }}>{invite.email || "Any recipient"}</Text>
                     <Text style={{ color: t.secondary }}>
+                      {hasFullAccess(invite.workspaces) ? "" : "Finances only · "}
                       {invite.redeemedAt
                         ? "Redeemed"
                         : new Date(invite.expiresAt) < new Date()
@@ -387,6 +412,6 @@ function Security({
             )}
           </>
         )}
-    </FormBody>
+    </SecurityBody>
   );
 }

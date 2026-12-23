@@ -3,11 +3,12 @@ import { useQuery } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
+import { DetailsBody } from "../../components/forms/details-body";
 import { Icon } from "../../components/icons";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
 import { spacing, useTheme } from "../../theme";
 import { useTaskAction, useTaskApi } from "../tasks/data";
-import { FormBody, Group, State, styles } from "../tasks/ui";
+import { Group, State, styles } from "../tasks/ui";
 import { AvatarStack } from "./avatars";
 import { usePendingInvites, useSharedProjects } from "./data";
 import { InviteDecisionCard } from "./invite-card";
@@ -86,7 +87,7 @@ function InviteFromLink({ token }: { token: string }) {
   const close = () => (router.canGoBack() ? router.back() : router.replace("/tasks"));
   const invite: ProjectInvite | undefined = preview.data;
   return (
-    <FormBody>
+    <DetailsBody refreshScope={["sharing"]}>
       <Stack.Screen options={{ title: "Invite" }} />
       {invite && !joined ? (
         <InviteDecisionCard
@@ -116,7 +117,7 @@ function InviteFromLink({ token }: { token: string }) {
           }
         />
       )}
-    </FormBody>
+    </DetailsBody>
   );
 }
 

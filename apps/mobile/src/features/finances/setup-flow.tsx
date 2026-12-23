@@ -22,6 +22,7 @@ import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, Pressable, Text, TextInput, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
+import { useWorkspaceAccess } from "../../navigation/access";
 import { spacing, useTheme } from "../../theme";
 import { useFinancePush } from "../notifications/finance-push-provider";
 import { Field } from "../tasks/ui";
@@ -140,6 +141,7 @@ const money = (cents: number | null, currency: string | null) =>
  */
 export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}) {
   const { api, owner } = useFinance();
+  const access = useWorkspaceAccess();
   const client = useQueryClient();
   const current = useCurrentSession();
   const push = useFinancePush();
@@ -188,7 +190,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
   const mail = useFinanceRead(
     ["setup-mail-accounts"],
     (api) => api.getFinanceMailAccounts(),
-    !!draftQuery.data,
+    !!draftQuery.data && access.includes("mail"),
   );
   const [step, setStep] = useState<Step | null>(payOnly ? "pay" : null);
   /**
@@ -304,7 +306,14 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
     return <SetupReview key={owner} initial={onboarding.data} refetch={onboarding.refetch} />;
   }
   // Waits for the Mail check too, so its page doesn't appear ahead of one already shown.
-  if (checking || !draft || !onboarding.data || !accounts.data || !asks || mail.isPending) {
+  if (
+    checking ||
+    !draft ||
+    !onboarding.data ||
+    !accounts.data ||
+    !asks ||
+    (access.includes("mail") && mail.isPending)
+  ) {
     const failed =
       draftQuery.isError ||
       onboarding.isError ||

@@ -25,8 +25,9 @@ export function GuidedSetupPage({
   title: string;
   back?: (() => void) | undefined;
   backLabel?: string;
-  secondary: () => void;
-  secondaryLabel: string;
+  /** The other way on, when there is one. */
+  secondary?: () => void;
+  secondaryLabel?: string;
   next: () => void;
   nextLabel: string;
   disabled?: boolean;
@@ -90,13 +91,15 @@ export function GuidedSetupPage({
             },
           ]}
         >
-          <Pressable
-            accessibilityRole="button"
-            onPress={secondary}
-            style={[s.control, { backgroundColor: t.surface }]}
-          >
-            <Text style={[s.label, { color: t.ink }]}>{secondaryLabel}</Text>
-          </Pressable>
+          {secondary && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={secondary}
+              style={[s.control, { backgroundColor: t.surface }]}
+            >
+              <Text style={[s.label, { color: t.ink }]}>{secondaryLabel}</Text>
+            </Pressable>
+          )}
           <Pressable
             accessibilityRole="button"
             onPress={next}

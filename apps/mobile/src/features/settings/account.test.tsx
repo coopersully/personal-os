@@ -34,6 +34,9 @@ const h = vi.hoisted(() => ({
   refetch: vi.fn(),
   data: [] as unknown[],
 }));
+vi.mock("../../components/forms/details-body", () => ({
+  DetailsBody: ({ children }: PropsWithChildren) => <div>{children}</div>,
+}));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({ state: { user: h.user }, session: { revalidate: vi.fn(), epoch: () => 1 } }),

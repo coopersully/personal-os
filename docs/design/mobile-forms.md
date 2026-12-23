@@ -296,7 +296,7 @@ launch is not provider authorization; refresh authoritative connection state on 
 states its latest-100 contract and filters only that loaded history; detail omits private before/after
 payloads. iPhone due-alert permission/scheduling and server text-message policy are distinct
 capabilities. Sonner owns every discrete action and error, including explicit refresh commands.
-Routine native pull-to-refresh uses the native spinner, silent success and one Sonner error;
+Routine native pull-to-refresh pulses the nohmi mark, with silent success and one Sonner error;
 it shows no loading or success toast. Successful background autosaves stay silent.
 Configuration state and correction controls are allowed inline,
 not action-result messages. Device acceptance never proves a visible banner, provider grant,

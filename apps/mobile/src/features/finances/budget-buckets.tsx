@@ -238,7 +238,7 @@ function BucketForm({
         }}
       />
       <SettingsAccentProvider workspace="finances">
-        <FinanceScreen title={snapshot ? "Edit bucket" : "Add bucket"}>
+        <FinanceScreen editor title={snapshot ? "Edit bucket" : "Add bucket"}>
           {stale && (
             // The toast reports the conflict; only its recovery control stays on the page.
             <Actions inset={false}>

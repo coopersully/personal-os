@@ -313,7 +313,7 @@ export function FinanceScenarios() {
   return (
     <View style={{ flex: 1 }}>
       <Stack.Screen options={{ title: "Scenarios" }} />
-      <FinanceScreen title="Scenarios">
+      <FinanceScreen editor title="Scenarios">
         <Copy secondary>
           Compare fixed monthly assumptions before changing your plan. Enter every required amount,
           including 0 when a cost does not apply. Amounts are in your plan’s currency.

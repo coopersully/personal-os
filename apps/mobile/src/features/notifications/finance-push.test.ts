@@ -241,3 +241,62 @@ it("routes a verified morning briefing tap to Today for any opted-in device", as
   await push.tap({ ...payload, kind: "today", eventId: "later" });
   expect(ports.open).toHaveBeenCalledTimes(1);
 });
+
+it("shows a default-on channel only while iOS allows it, without asking or saving anything", async () => {
+  const { ports } = setup();
+  const mail = { read: vi.fn(async () => true), save: vi.fn(async () => {}), update: vi.fn() };
+  ports.mail = mail;
+  vi.mocked(ports.readEnabled).mockResolvedValue(true);
+  vi.mocked(ports.permission).mockResolvedValue(false);
+  const push = createFinancePush(ports);
+  await push.restore();
+  expect(ports.update).toHaveBeenLastCalledWith(false);
+  expect(mail.update).toHaveBeenLastCalledWith(false);
+  expect(ports.api.registerNativePushDevice).not.toHaveBeenCalled();
+  vi.mocked(ports.permission).mockResolvedValue(true);
+  await push.refresh();
+  expect(ports.update).toHaveBeenLastCalledWith(true);
+  expect(mail.update).toHaveBeenLastCalledWith(true);
+  expect(ports.api.registerNativePushDevice).toHaveBeenCalledWith(
+    expect.objectContaining({ financeEnabled: true, mailEnabled: true }),
+  );
+  expect(ports.permission).not.toHaveBeenCalledWith(true);
+  expect(ports.saveEnabled).not.toHaveBeenCalled();
+  expect(mail.save).not.toHaveBeenCalled();
+});
+
+it("keeps a saved choice when turning it on is refused, so allowing notifications later works", async () => {
+  const { ports, push } = setup();
+  vi.mocked(ports.readEnabled).mockResolvedValue(true);
+  vi.mocked(ports.permission).mockResolvedValue(false);
+  await push.restore();
+  await expect(push.change(true)).rejects.toThrow("iOS Settings");
+  expect(ports.update).toHaveBeenLastCalledWith(false);
+  vi.mocked(ports.permission).mockResolvedValue(true);
+  await push.refresh();
+  expect(ports.api.registerNativePushDevice).toHaveBeenCalledOnce();
+  expect(ports.update).toHaveBeenLastCalledWith(true);
+});
+
+it("leaves a channel off when it was off before turning it on was refused", async () => {
+  const { ports, push } = setup();
+  vi.mocked(ports.permission).mockResolvedValue(false);
+  await expect(push.change(true)).rejects.toThrow("iOS Settings");
+  vi.mocked(ports.permission).mockResolvedValue(true);
+  await push.refresh();
+  expect(ports.api.registerNativePushDevice).not.toHaveBeenCalled();
+});
+
+it("shows both channels on once permission for one of them is granted", async () => {
+  const { ports } = setup();
+  ports.mail = { read: vi.fn(async () => true), save: vi.fn(async () => {}), update: vi.fn() };
+  vi.mocked(ports.readEnabled).mockResolvedValue(true);
+  vi.mocked(ports.permission).mockResolvedValue(false);
+  const push = createFinancePush(ports);
+  await push.restore();
+  expect(ports.mail.update).toHaveBeenLastCalledWith(false);
+  vi.mocked(ports.permission).mockResolvedValue(true);
+  await push.change(true);
+  expect(ports.update).toHaveBeenLastCalledWith(true);
+  expect(ports.mail.update).toHaveBeenLastCalledWith(true);
+});

@@ -139,7 +139,7 @@ function ProgressForm({ goal }: { goal: FinanceGoal }) {
           }),
         }}
       />
-      <FinanceScreen title="Confirm progress">
+      <FinanceScreen editor title="Confirm progress">
         <Copy secondary>{snapshot.name}</Copy>
         <Card rows>
           <PaddedSurfaceRows>

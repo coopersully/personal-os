@@ -242,7 +242,7 @@ export function FinanceRecurringScheduleEditor() {
           {opened.current ? (
             <ScheduleForm {...opened.current} closed={!open} />
           ) : (
-            <FinanceScreen title="Schedule">
+            <FinanceScreen editor title="Schedule">
               <Copy secondary>
                 {item && !open
                   ? "A paused or cancelled item cannot take a schedule. Resume it first."

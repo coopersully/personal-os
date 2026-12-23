@@ -66,6 +66,8 @@ import {
 import {
   calendarDestinationHref,
   parseCalendarDestination,
+  type WorkspaceAccess,
+  workspaceAccess,
 } from "@personal-os/client-features/navigation";
 import type {
   Calendar,
@@ -466,6 +468,7 @@ import { invalidateMaterial } from "./lib/material-queries.js";
 import { SettingsFeedbackContext } from "./lib/settings-feedback.js";
 import { formatRelativeTime } from "./lib/time-format.js";
 import { useFeedbackMutation } from "./lib/use-feedback-mutation.js";
+import { useWorkspaceAccess, WorkspaceAccessProvider } from "./navigation/access.js";
 import { returnDestination, signInRedirect, webNavigation } from "./navigation/destinations.js";
 import {
   navigationOwnerForLocation,
@@ -693,6 +696,7 @@ function SessionApp() {
       <Toaster theme={typeof window.matchMedia === "function" ? "system" : "light"} />
       <AppRecovery
         owner={tokens.get("verifyEmail") || tokens.get("resetPassword") ? undefined : me.data?.id}
+        access={workspaceAccess(me.data)}
         accountBlocked={!me.isSuccess}
       >
         <AppContent me={me} />
@@ -793,12 +797,16 @@ function AuthenticatedExperience({ user }: { user: User }) {
       ? resolution
       : null;
   const redirectHref = redirect?.href;
+  const access = useMemo(() => workspaceAccess(user), [user]);
   const notice = redirect?.notice;
   useEffect(() => {
     if (!redirectHref) return;
     navigate(redirectHref, { replace: true });
     if (notice) toast.error(notice, { id: "navigation-recovery" });
   }, [redirectHref, notice, navigate]);
+  // Today, another workspace or a saved link the account cannot open lands in its own workspace.
+  if (!access.opens(`${location.pathname}${location.search}`))
+    return <Navigate replace to={access.home} />;
   // A standalone flow owns the whole viewport and must resolve before the
   // redirect that sends unfinished accounts into it, or the redirect chases
   // its own destination and never renders.
@@ -811,14 +819,20 @@ function AuthenticatedExperience({ user }: { user: User }) {
           </main>
         }
       >
-        <SetupPage user={user} />
+        <WorkspaceAccessProvider value={access}>
+          <SetupPage user={user} />
+        </WorkspaceAccessProvider>
       </Suspense>
     );
   }
   if (user.setup.status === "not_started" || user.setup.status === "in_progress") {
     return <Navigate replace to="/setup" />;
   }
-  const content = <AuthenticatedApp user={user} />;
+  const content = (
+    <WorkspaceAccessProvider value={access}>
+      <AuthenticatedApp user={user} />
+    </WorkspaceAccessProvider>
+  );
   return expo ? expo.wrap(user, content) : content;
 }
 
@@ -1416,8 +1430,11 @@ function persistSidebarWidth(width: number) {
 }
 
 function AuthenticatedApp({ user }: { user: User }) {
+  const access = useWorkspaceAccess();
   const [financeUnreadSessionKey] = useState(() => crypto.randomUUID());
-  const [editor, setEditor] = useState<Editor>(null);
+  const [requestedEditor, setEditor] = useState<Editor>(null);
+  // Shortcuts and Mac commands can ask for a task, reminder or event from any page.
+  const editor = access.full ? requestedEditor : null;
   const handleWorkspaceSearchAction = useWorkspaceSearchAction(setEditor);
   const desktopCapture = useCallback(
     (kind: "task" | "reminder" | "event") => setEditor({ kind }),
@@ -1490,6 +1507,8 @@ function AuthenticatedApp({ user }: { user: User }) {
   const isMobileWorkspaceDock = useMediaQuery("(max-width: 900px)");
   const activeWorkspace = workspaceForPath(location.pathname);
   const sectionOwner = activeWorkspace?.id ?? "settings";
+  // The coordinator speaks for every workspace, so a limited account keeps the Finance channel.
+  const chatOwner = access.full ? sectionOwner : access.includes("finances") ? "finances" : null;
   const automationsPath =
     sectionOwner === "mail"
       ? "/mail?managed=setup"
@@ -1504,7 +1523,14 @@ function AuthenticatedApp({ user }: { user: User }) {
   const sectionPages =
     navigationOwnerForLocation(location.pathname).kind === "shared-channel"
       ? []
-      : workspaceSectionPages(sectionOwner, location.search);
+      : workspaceSectionPages(sectionOwner, location.search).filter(
+          ({ id }) =>
+            access.full ||
+            sectionOwner !== "settings" ||
+            visibleSettingsNavigation(user.canManageInvitations === true, access).some(
+              (group) => group.label.toLowerCase() === id,
+            ),
+        );
   const navigationSection = sectionPages.find(
     (page) =>
       page.kind === "section" && page.id === new URLSearchParams(location.search).get("navigation"),
@@ -1513,7 +1539,7 @@ function AuthenticatedApp({ user }: { user: User }) {
   const activeSection =
     navigationSection?.id ??
     (sectionOwner === "settings"
-      ? (visibleSettingsNavigation(user.canManageInvitations === true)
+      ? (visibleSettingsNavigation(user.canManageInvitations === true, access)
           .find((group) =>
             group.items.some(
               (item) => item.id === settingsParent(settingsSectionFromSearch(location.search)),
@@ -1545,11 +1571,16 @@ function AuthenticatedApp({ user }: { user: User }) {
   const routeDirection = routeTransition.direction;
   const isTodayWorkspace = activeWorkspace?.path === "/today";
   const deviceWeatherLocation = useDeviceWeatherLocation(isTodayWorkspace);
-  const calendars = useQuery({ queryFn: api.listCalendars, queryKey: ["calendars"] });
+  const calendars = useQuery({
+    enabled: access.includes("calendar"),
+    queryFn: api.listCalendars,
+    queryKey: ["calendars"],
+  });
   const weather = useQuery({
     enabled:
-      deviceWeatherLocation.coordinates !== null ||
-      (deviceWeatherLocation.status !== "pending" && user.homeLocation !== null),
+      access.full &&
+      (deviceWeatherLocation.coordinates !== null ||
+        (deviceWeatherLocation.status !== "pending" && user.homeLocation !== null)),
     queryFn: () => api.getWeather(deviceWeatherLocation.coordinates ?? undefined),
     queryKey: ["weather", deviceWeatherLocation.coordinates, user.homeLocation],
     // Weather is optional context: its card hides when the provider is down.
@@ -1579,7 +1610,7 @@ function AuthenticatedApp({ user }: { user: User }) {
           ? null
           : navigationOwner.workspace;
   const workspaceSettingsActions = useWorkspaceSettingsActions(sidebarMode === "settings");
-  const settingsCounts = useSettingsSidebarCounts(sidebarMode === "settings");
+  const settingsCounts = useSettingsSidebarCounts(sidebarMode === "settings", access.full);
   const activeSettingsSection = settingsSectionFromSearch(location.search);
   const pageTitle =
     shellPathname === "/finances/plan" && expoWorkspace?.owns(shellPathname, location.search)
@@ -1648,7 +1679,7 @@ function AuthenticatedApp({ user }: { user: User }) {
       else if (command === "automations" && automationsPath) navigate(automationsPath);
       else {
         const destination = workspaceShortcuts.find((item) => item.id === command);
-        if (!destination) return false;
+        if (!destination || !access.includes(destination.id)) return false;
         navigate(workspaceLanding(destination.path));
       }
       return true;
@@ -1853,7 +1884,10 @@ function AuthenticatedApp({ user }: { user: User }) {
                       />
                     ) : (
                       <SettingsSearch
-                        groups={searchableSettingsNavigation(user.canManageInvitations === true)}
+                        groups={searchableSettingsNavigation(
+                          user.canManageInvitations === true,
+                          access,
+                        )}
                       />
                     )
                   }
@@ -2022,7 +2056,7 @@ function AuthenticatedApp({ user }: { user: User }) {
                 owner={user.id}
                 current={sectionOwner}
                 timeZone={user.planningTimezone}
-                settings={searchableSettingsNavigation(user.canManageInvitations === true)}
+                settings={searchableSettingsNavigation(user.canManageInvitations === true, access)}
                 onAction={handleWorkspaceSearchAction}
               />
             </>,
@@ -2040,40 +2074,47 @@ function AuthenticatedApp({ user }: { user: User }) {
             </div>,
             chatTriggerTarget,
           )}
-        {!isMessageView && !isFinanceConversation && shellPathname !== "/finances/chat" && (
-          <AgentChatPane
-            workspace={sectionOwner}
-            triggerTarget={chatTriggerTarget}
-            reviews={
-              hasGlass() &&
-              !isMobileWorkspaceDock &&
-              (isLocalChatDemo(user.email) ? (
-                <DemoChatReviews userId={user.id} timeZone={user.planningTimezone} />
-              ) : (
-                <ChatReviews userId={user.id} />
-              ))
-            }
-            content={
-              sectionOwner === "mail" ? (
-                <Suspense fallback={<PageLoading workspace="mail" />}>
-                  <MailChatPane key={user.id} ownerId={user.id} timeZone={user.planningTimezone} />
-                </Suspense>
-              ) : sectionOwner === "finances" ? (
-                <div className="flex min-h-0 flex-1 flex-col">
-                  <Suspense fallback={<PageLoading workspace="finances" />}>
-                    <FinanceConversationPage embedded key={user.id} ownerId={user.id} />
+        {chatOwner &&
+          !isMessageView &&
+          !isFinanceConversation &&
+          shellPathname !== "/finances/chat" && (
+            <AgentChatPane
+              workspace={chatOwner}
+              triggerTarget={chatTriggerTarget}
+              reviews={
+                hasGlass() &&
+                !isMobileWorkspaceDock &&
+                (isLocalChatDemo(user.email) ? (
+                  <DemoChatReviews userId={user.id} timeZone={user.planningTimezone} />
+                ) : (
+                  <ChatReviews userId={user.id} />
+                ))
+              }
+              content={
+                sectionOwner === "mail" ? (
+                  <Suspense fallback={<PageLoading workspace="mail" />}>
+                    <MailChatPane
+                      key={user.id}
+                      ownerId={user.id}
+                      timeZone={user.planningTimezone}
+                    />
                   </Suspense>
-                </div>
-              ) : (
-                expoWorkspace?.manager()
-              )
-            }
-            demo={isLocalChatDemo(user.email)}
-            key={user.id}
-            userId={user.id}
-            timeZone={user.planningTimezone}
-          />
-        )}
+                ) : chatOwner === "finances" ? (
+                  <div className="flex min-h-0 flex-1 flex-col">
+                    <Suspense fallback={<PageLoading workspace="finances" />}>
+                      <FinanceConversationPage embedded key={user.id} ownerId={user.id} />
+                    </Suspense>
+                  </div>
+                ) : (
+                  expoWorkspace?.manager()
+                )
+              }
+              demo={isLocalChatDemo(user.email)}
+              key={user.id}
+              userId={user.id}
+              timeZone={user.planningTimezone}
+            />
+          )}
         {editor?.kind === "reminder" && (
           <ReminderDialog close={() => setEditor(null)} reminder={editor.reminder} user={user} />
         )}
@@ -2726,6 +2767,7 @@ function WorkspaceRail({
   user: User;
   weather: WeatherSnapshot | undefined;
 }) {
+  const access = useWorkspaceAccess();
   const owner = navigationOwnerForLocation(pathname);
   const glass = hasGlass();
   const pressed = useRef<HTMLAnchorElement | null>(null);
@@ -2743,78 +2785,82 @@ function WorkspaceRail({
     >
       <NavigationHighlight selector='.workspace-rail__link[aria-current="page"]' />
       <div className="workspace-rail__destinations">
-        {workspaceDefinitions.map((workspace) => {
-          const active = owner.kind === "workspace" && owner.workspace === workspace.id;
-          const Icon =
-            workspace.id === "today"
-              ? todayWeatherIcon(weather, user.planningTimezone)
-              : workspace.icon;
-          return (
-            <Tooltip key={workspace.id}>
-              <TooltipTrigger asChild>
-                <ShadcnButton
-                  asChild
-                  className="workspace-rail__link"
-                  size="icon"
-                  variant={active ? "secondary" : "ghost"}
-                >
-                  <Link
-                    aria-current={active ? "page" : undefined}
-                    aria-label={workspace.label}
-                    data-workspace={workspace.id}
-                    draggable={glass ? false : undefined}
-                    onPointerDown={(event) => {
-                      pressed.current =
-                        glass &&
-                        event.button === 0 &&
-                        !event.metaKey &&
-                        !event.ctrlKey &&
-                        !event.shiftKey &&
-                        !event.altKey
-                          ? event.currentTarget
-                          : null;
-                    }}
-                    onPointerUp={(event) => {
-                      const start = pressed.current;
-                      pressed.current = null;
-                      if (start && start !== event.currentTarget && event.button === 0)
-                        event.currentTarget.click();
-                    }}
-                    to={workspaceLanding(workspace.path)}
+        {workspaceDefinitions
+          .filter(({ id }) => access.includes(id))
+          .map((workspace) => {
+            const active = owner.kind === "workspace" && owner.workspace === workspace.id;
+            const Icon =
+              workspace.id === "today"
+                ? todayWeatherIcon(weather, user.planningTimezone)
+                : workspace.icon;
+            return (
+              <Tooltip key={workspace.id}>
+                <TooltipTrigger asChild>
+                  <ShadcnButton
+                    asChild
+                    className="workspace-rail__link"
+                    size="icon"
+                    variant={active ? "secondary" : "ghost"}
                   >
-                    <Icon aria-hidden="true" weight={active ? "Filled" : "Outline"} />
-                  </Link>
-                </ShadcnButton>
-              </TooltipTrigger>
-              <TooltipContent side="right">{workspace.label}</TooltipContent>
-            </Tooltip>
-          );
-        })}
+                    <Link
+                      aria-current={active ? "page" : undefined}
+                      aria-label={workspace.label}
+                      data-workspace={workspace.id}
+                      draggable={glass ? false : undefined}
+                      onPointerDown={(event) => {
+                        pressed.current =
+                          glass &&
+                          event.button === 0 &&
+                          !event.metaKey &&
+                          !event.ctrlKey &&
+                          !event.shiftKey &&
+                          !event.altKey
+                            ? event.currentTarget
+                            : null;
+                      }}
+                      onPointerUp={(event) => {
+                        const start = pressed.current;
+                        pressed.current = null;
+                        if (start && start !== event.currentTarget && event.button === 0)
+                          event.currentTarget.click();
+                      }}
+                      to={workspaceLanding(workspace.path)}
+                    >
+                      <Icon aria-hidden="true" weight={active ? "Filled" : "Outline"} />
+                    </Link>
+                  </ShadcnButton>
+                </TooltipTrigger>
+                <TooltipContent side="right">{workspace.label}</TooltipContent>
+              </Tooltip>
+            );
+          })}
       </div>
       <div className="workspace-rail__settings flex flex-col gap-2">
         {glass ? (
           <MacProfile user={user} pathname={pathname} />
         ) : (
           <>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <ShadcnButton
-                  asChild
-                  className="workspace-rail__link"
-                  size="icon"
-                  variant={owner.kind === "shared-channel" ? "secondary" : "ghost"}
-                >
-                  <Link
-                    aria-current={owner.kind === "shared-channel" ? "page" : undefined}
-                    aria-label="Messages"
-                    to="/messages"
+            {access.full ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <ShadcnButton
+                    asChild
+                    className="workspace-rail__link"
+                    size="icon"
+                    variant={owner.kind === "shared-channel" ? "secondary" : "ghost"}
                   >
-                    <ReplyIcon aria-hidden="true" />
-                  </Link>
-                </ShadcnButton>
-              </TooltipTrigger>
-              <TooltipContent side="right">Messages</TooltipContent>
-            </Tooltip>
+                    <Link
+                      aria-current={owner.kind === "shared-channel" ? "page" : undefined}
+                      aria-label="Messages"
+                      to="/messages"
+                    >
+                      <ReplyIcon aria-hidden="true" />
+                    </Link>
+                  </ShadcnButton>
+                </TooltipTrigger>
+                <TooltipContent side="right">Messages</TooltipContent>
+              </Tooltip>
+            ) : null}
             <Tooltip>
               <TooltipTrigger asChild>
                 <ShadcnButton
@@ -2856,6 +2902,8 @@ function WorkspaceSwitcher({
   user: User;
   weather: WeatherSnapshot | undefined;
 }) {
+  const access = useWorkspaceAccess();
+  const available = workspaceShortcuts.filter(({ id }) => access.includes(id));
   const workspace = workspaceForPath(pathname);
   const isSettings = pathname === "/settings";
   const section =
@@ -2885,7 +2933,7 @@ function WorkspaceSwitcher({
         variant="secondary"
         onClick={(event) =>
           void showGlassMenu(event.currentTarget, [
-            ...workspaceShortcuts.map(({ label, path, id }) => ({
+            ...available.map(({ label, path, id }) => ({
               label,
               active: workspace?.id === id,
               workspace: id,
@@ -2945,40 +2993,48 @@ function WorkspaceSwitcher({
               event.preventDefault();
             }}
           >
+            {access.full ? (
+              <>
+                <DropdownMenuGroup>
+                  <WorkspaceMenuItem
+                    item={workspaceShortcuts[0] as WorkspaceDefinition}
+                    onNavigate={onNavigate}
+                    pathname={pathname}
+                    timeZone={user.planningTimezone}
+                    weather={currentWeather}
+                  />
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator />
+              </>
+            ) : null}
             <DropdownMenuGroup>
-              <WorkspaceMenuItem
-                item={workspaceShortcuts[0] as WorkspaceDefinition}
-                onNavigate={onNavigate}
-                pathname={pathname}
-                timeZone={user.planningTimezone}
-                weather={currentWeather}
-              />
+              {available
+                .filter(({ id }) => id !== "today")
+                .map((item) => (
+                  <WorkspaceMenuItem
+                    item={item}
+                    key={item.path}
+                    onNavigate={onNavigate}
+                    pathname={pathname}
+                    timeZone={user.planningTimezone}
+                    weather={currentWeather}
+                  />
+                ))}
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-              {workspaceShortcuts.slice(1).map((item) => (
-                <WorkspaceMenuItem
-                  item={item}
-                  key={item.path}
-                  onNavigate={onNavigate}
-                  pathname={pathname}
-                  timeZone={user.planningTimezone}
-                  weather={currentWeather}
-                />
-              ))}
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuItem asChild>
-                <Link
-                  to="/messages"
-                  onClick={onNavigate}
-                  aria-current={pathname === "/messages" ? "page" : undefined}
-                >
-                  <textingSettingsNavigationItem.icon aria-hidden="true" />
-                  <span>Messages</span>
-                </Link>
-              </DropdownMenuItem>
+              {access.full ? (
+                <DropdownMenuItem asChild>
+                  <Link
+                    to="/messages"
+                    onClick={onNavigate}
+                    aria-current={pathname === "/messages" ? "page" : undefined}
+                  >
+                    <textingSettingsNavigationItem.icon aria-hidden="true" />
+                    <span>Messages</span>
+                  </Link>
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuItem asChild>
                 <Link
                   aria-current={isSettings ? "page" : undefined}
@@ -6901,13 +6957,14 @@ const settingsSectionIds = new Set<SettingsSectionId>([
 function settingsParent(section: SettingsSectionId): SettingsSectionId {
   return (settingsParents[section] as SettingsSectionId | undefined) ?? section;
 }
-function searchableSettingsNavigation(canManageInvitations: boolean) {
+function searchableSettingsNavigation(canManageInvitations: boolean, access: WorkspaceAccess) {
   return [
-    ...visibleSettingsNavigation(canManageInvitations),
+    ...visibleSettingsNavigation(canManageInvitations, access),
     {
       label: "More settings",
       items: secondarySettings.filter(
         (item) =>
+          access.opens(settingsSectionPath(item.id)) &&
           (item.id !== "invitations" || canManageInvitations) &&
           (!["wallpaper", "pet"].includes(item.id) || isTauri()),
       ),
@@ -6941,12 +6998,13 @@ function settingsSectionLabel(section: SettingsSectionId): string {
 }
 
 /** One permission rule for every surface that lists account sections. */
-function visibleSettingsNavigation(canManageInvitations: boolean) {
+function visibleSettingsNavigation(canManageInvitations: boolean, access: WorkspaceAccess) {
   return settingsNavigation
     .map((group) => ({
       ...group,
       items: group.items.filter(
         (item) =>
+          access.opens(settingsSectionPath(item.id)) &&
           (item.id !== "invitations" || canManageInvitations) &&
           (item.id !== "wallpaper" || isTauri()) &&
           (isTauri() || !["pet", "notifications"].includes(item.id)),
@@ -6979,9 +7037,10 @@ function SettingsSidebarNavigation({
   counts: ReturnType<typeof useSettingsSidebarCounts>;
 }) {
   const navigationSection = useNavigationSection();
+  const access = useWorkspaceAccess();
   return (
     <>
-      {visibleSettingsNavigation(canManageInvitations)
+      {visibleSettingsNavigation(canManageInvitations, access)
         .filter((group) => !navigationSection || group.label.toLowerCase() === navigationSection)
         .map((group) => (
           <ShadcnSidebarGroup key={group.label}>
@@ -6991,6 +7050,12 @@ function SettingsSidebarNavigation({
                 <ShadcnSidebarMenu>
                   {group.items.map(({ icon, id, label }) => {
                     const badge = workspaceActionBadge(id, workspaceActions);
+                    const children = secondarySettings.filter(
+                      (child) =>
+                        child.parent === id &&
+                        access.opens(settingsSectionPath(child.id)) &&
+                        (child.id !== "invitations" || canManageInvitations),
+                    );
                     return (
                       <SidebarNavigationItem
                         {...(badge ? { badge } : {})}
@@ -7003,25 +7068,17 @@ function SettingsSidebarNavigation({
                             : undefined
                         }
                         contextMenu={
-                          secondarySettings.some(
-                            (child) =>
-                              child.parent === id &&
-                              (child.id !== "invitations" || canManageInvitations),
-                          )
-                            ? secondarySettings
-                                .filter(
-                                  (child) =>
-                                    child.parent === id &&
-                                    (child.id !== "invitations" || canManageInvitations),
-                                )
-                                .map(({ id: childId, label: childLabel, icon: ChildIcon }) => (
+                          children.length > 0
+                            ? children.map(
+                                ({ id: childId, label: childLabel, icon: ChildIcon }) => (
                                   <ContextMenuItem key={childId} asChild>
                                     <Link to={settingsSectionPath(childId)} onClick={onNavigate}>
                                       <ChildIcon aria-hidden="true" />
                                       {childLabel}
                                     </Link>
                                   </ContextMenuItem>
-                                ))
+                                ),
+                              )
                             : undefined
                         }
                         icon={icon}
@@ -7057,6 +7114,7 @@ function SettingsPageContent({
   setEditor: (editor: Editor) => void;
   user: User;
 }) {
+  const access = useWorkspaceAccess();
   const location = useLocation();
   const section = settingsSectionFromSearch(location.search);
   const canonical = new URLSearchParams(location.search);
@@ -7117,7 +7175,7 @@ function SettingsPageContent({
       search={
         !hasGlass() && (
           <SettingsSearch
-            groups={searchableSettingsNavigation(user.canManageInvitations === true)}
+            groups={searchableSettingsNavigation(user.canManageInvitations === true, access)}
           />
         )
       }
@@ -7158,7 +7216,7 @@ function SettingsPageContent({
       ) : null}
       {section === "connections" ? (
         <div className="settings-stack">
-          <ConnectorsSettings />
+          {access.full ? <ConnectorsSettings /> : null}
           <RelatedSettings
             title="Assistants"
             items={[
@@ -8810,6 +8868,7 @@ function ConnectorCapabilityBadge({
 }
 
 function ProfileSettings({ user }: { user: User }) {
+  const access = useWorkspaceAccess();
   const queryClient = useQueryClient();
   const [firstName, lastName] = splitProfileName(user.displayName);
   const saveQueue = useRef<Promise<unknown>>(Promise.resolve());
@@ -8897,7 +8956,7 @@ function ProfileSettings({ user }: { user: User }) {
             </div>
           ) : null}
         </ProfileInlineField>
-        <TextingSettings profile inline />
+        {access.full ? <TextingSettings profile inline /> : null}
       </ProfileSection>
       <ProfileSection title="Daily defaults">
         <ProfileChoice
@@ -8924,19 +8983,21 @@ function ProfileSettings({ user }: { user: User }) {
           }
           save={(value) => save({ workdayEndMinute: timeToMinute(value) })}
         />
-        <div className="settings-inline-row px-4 py-0">
-          <HomeLocationField
-            savedLocation={user.homeLocation}
-            onChange={() => {}}
-            onValidityChange={() => {}}
-            onCommit={(location) =>
-              update.mutate({
-                homeLocation: location,
-                ...(location?.timezone ? { planningTimezone: location.timezone } : {}),
-              })
-            }
-          />
-        </div>
+        {access.full ? (
+          <div className="settings-inline-row px-4 py-0">
+            <HomeLocationField
+              savedLocation={user.homeLocation}
+              onChange={() => {}}
+              onValidityChange={() => {}}
+              onCommit={(location) =>
+                update.mutate({
+                  homeLocation: location,
+                  ...(location?.timezone ? { planningTimezone: location.timezone } : {}),
+                })
+              }
+            />
+          </div>
+        ) : null}
         <ProfileChoice
           id="profile-timezone"
           label="Time zone"
@@ -8947,15 +9008,17 @@ function ProfileSettings({ user }: { user: User }) {
       </ProfileSection>
       <AccountOverview />
       <ProfileSection title="Account">
-        <ProfileRow
-          icon={
-            <span className="profile-destination-icon">
-              <SparklesIcon weight="Filled" />
-            </span>
-          }
-          label="Setup"
-          to="/settings?page=profile&subpage=setup"
-        />
+        {access.full ? (
+          <ProfileRow
+            icon={
+              <span className="profile-destination-icon">
+                <SparklesIcon weight="Filled" />
+              </span>
+            }
+            label="Setup"
+            to="/settings?page=profile&subpage=setup"
+          />
+        ) : null}
         <ProfileRow
           icon={
             <span className="profile-destination-icon">
@@ -9178,6 +9241,7 @@ function InvitationsSettings() {
     mutationFn: (form: FormData) =>
       api.createInvitation({
         ...(String(form.get("email")).trim() ? { email: String(form.get("email")).trim() } : {}),
+        ...(form.get("access") === "finances" ? { workspaces: ["finances"] } : {}),
         expiresInDays: Number(form.get("expiresInDays")),
       }),
     onSuccess: (invitation) => {
@@ -9229,7 +9293,7 @@ function InvitationsSettings() {
             <DialogContent showCloseButton={false}>
               <DialogHeader>
                 <DialogTitle>New invitation</DialogTitle>
-                <DialogDescription>Choose a recipient and expiry.</DialogDescription>
+                <DialogDescription>Choose who it’s for and what they can open.</DialogDescription>
               </DialogHeader>
               <FeedbackForm
                 feedback={create.feedback}
@@ -9242,6 +9306,13 @@ function InvitationsSettings() {
                 <ResponsiveDialogBody>
                   <ShadcnFieldGroup className="form-grid">
                     <EmailField id="invite-email" label="Friend’s email (optional)" name="email" />
+                    <ShadcnField>
+                      <ShadcnFieldLabel htmlFor="invite-access">Can open</ShadcnFieldLabel>
+                      <ShadcnNativeSelect defaultValue="all" id="invite-access" name="access">
+                        <NativeSelectOption value="all">Every workspace</NativeSelectOption>
+                        <NativeSelectOption value="finances">Finances only</NativeSelectOption>
+                      </ShadcnNativeSelect>
+                    </ShadcnField>
                     <ShadcnField>
                       <ShadcnFieldLabel htmlFor="invite-expiry">Expires after</ShadcnFieldLabel>
                       <ShadcnNativeSelect defaultValue="14" id="invite-expiry" name="expiresInDays">
@@ -9310,6 +9381,7 @@ function InvitationRow({ invitation }: { invitation: Invitation }) {
         {invitation.email ?? "Unassigned invitation"}
       </span>
       <span className="shrink-0 text-xs text-muted-foreground">
+        {workspaceAccess(invitation).full ? null : "Finances only · "}
         {invitation.redeemedAt
           ? `Redeemed ${formatRelative(invitation.redeemedAt)}`
           : expired

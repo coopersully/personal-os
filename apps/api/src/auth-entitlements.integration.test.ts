@@ -33,6 +33,7 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
   const now = () => new Date("2026-12-18T12:00:00Z");
   const metadata = { ipAddress: null, userAgent: "test" };
   const account = { displayName: "Tester", password: "FixtureOnly123!", planningTimezone: "UTC" };
+  const mcpSecret = "fixture-only-internal-mcp-key-000000000000";
   const key = Buffer.alloc(32, 1).toString("base64");
 
   const startVerification = vi.fn(async () => ({ sid: "VEexample", status: "pending" }));
@@ -55,6 +56,7 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       API_BASE_URL: "http://localhost:8787",
       DATABASE_URL: container.getConnectionUri(),
       APP_ENCRYPTION_KEY: key,
+      MCP_INTERNAL_SECRET: mcpSecret,
       GOOGLE_REDIRECT_URI: "http://localhost:8787/v1/connectors/google/callback",
       X_REDIRECT_URI: "http://localhost:8787/v1/x-bookmarks/callback",
       OWNER_EMAILS: "owner@example.com",
@@ -236,12 +238,12 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
         intendedUse: "Finance",
         verifiedAt: now(),
       });
-    const invitation = await auth.createInvitation(ownerId, { email, expiresInDays: 1 });
-    // Restricted issuance stays closed outside this isolated fixture.
-    await database.db
-      .update(invitations)
-      .set({ workspaceGrants: ["finances"] })
-      .where(eq(invitations.id, invitation.id));
+    const invitation = await auth.createInvitation(ownerId, {
+      email,
+      expiresInDays: 1,
+      workspaces: ["finances"],
+    });
+    expect(invitation.workspaces).toEqual(["finances"]);
     return { ...account, email, inviteCode: invitation.code };
   }
 
@@ -289,10 +291,11 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
     },
   );
 
-  it("keeps issuance closed and fails closed when waitlist proof disappears", async () => {
-    await expect(
-      auth.createInvitation(ownerId, { expiresInDays: 1, workspaces: ["finances"] }),
-    ).rejects.toMatchObject({ code: "forbidden" });
+  it("offers only reviewed access and fails closed when waitlist proof disappears", async () => {
+    for (const workspaces of [["mail"], ["finances", "tasks"]] as const)
+      await expect(
+        auth.createInvitation(ownerId, { expiresInDays: 1, workspaces: [...workspaces] }),
+      ).rejects.toMatchObject({ code: "invalid_request" });
     const input = await invite("lost@example.com", true);
     await database.db
       .update(waitlistEntries)
@@ -356,7 +359,7 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
     expect(principal.scopes.has("finances:write")).toBe(true);
   });
 
-  it("reports account access revisions without exposing grants or trusting profile edits", async () => {
+  it("reports account access and its revisions without trusting profile edits", async () => {
     const email = "revision@example.com";
     const invitation = await auth.createInvitation(ownerId, { email, expiresInDays: 1 });
     const { user, token } = await auth.register(
@@ -364,17 +367,21 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       metadata,
     );
     expect(user.entitlementRevision).toBe(1);
-    const { entitlementRevision, ...legacy } = user;
+    const { entitlementRevision, workspaces: _workspaces, ...legacy } = user;
     expect(userSchema.parse(legacy)).toEqual(legacy);
     expect(userSchema.safeParse({ ...legacy, entitlementRevision: 0 }).success).toBe(false);
     const session = `Session ${token}`;
-    const check = async (revision: number) => {
+    const check = async (
+      revision: number,
+      workspaces = ["calendar", "tasks", "mail", "finances"],
+    ) => {
       const response = await request(session, "/v1/me");
       expect(response.status).toBe(200);
       const current = (await response.json()).user;
       expect(userSchema.parse(current)).toMatchObject({
         id: user.id,
         entitlementRevision: revision,
+        workspaces,
       });
       expect(current).not.toHaveProperty("workspaceGrants");
       expect(current).not.toHaveProperty("entitlements");
@@ -383,6 +390,7 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
     const profile = await request(session, "/v1/me", "PATCH", {
       displayName: "Edited",
       entitlementRevision: 20,
+      workspaces: ["mail"],
     });
     expect((await profile.json()).user).toMatchObject({
       displayName: "Edited",
@@ -393,21 +401,21 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       .update(users)
       .set({ workspaceGrants: ["finances"] })
       .where(eq(users.id, user.id));
-    await check(2);
+    await check(2, ["finances"]);
     const setup = await request(session, "/v1/setup", "PATCH", {
       action: "preferences",
       selectedWorkspaces: ["calendar"],
     });
     expect((await setup.json()).user.entitlementRevision).toBe(2);
-    await check(2);
+    await check(2, ["finances"]);
     expect(
       (await auth.login({ email, password: account.password }, metadata)).user.entitlementRevision,
     ).toBe(2);
     await database.db.update(users).set({ workspaceGrants: [] }).where(eq(users.id, user.id));
-    await check(3);
+    await check(3, []);
   });
 
-  it("rechecks old credentials on downgrade, allowing only personal Finance steps and account basics", async () => {
+  it("rechecks old credentials on downgrade, leaving a wider agent only the Finance steps read", async () => {
     const invitation = await auth.createInvitation(ownerId, { expiresInDays: 1 });
     const { user, token } = await auth.register(
       { ...account, email: "stale@example.com", inviteCode: invitation.code },
@@ -456,7 +464,6 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       expect((await request(credential, steps)).status).toBe(200);
       for (const path of [
         "/v1/calendars",
-        "/v1/finances/person-facts",
         "/v1/knowledge/export",
         "/v1/today/dashboard",
         "/v1/desktop/activity",
@@ -464,10 +471,10 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
         expect((await request(credential, path)).status, path).toBe(403);
       }
       expect((await request(credential, "/v1/knowledge/search", "POST", {})).status).toBe(403);
-      expect((await request(credential, "/v1/native-push/devices/phone", "PUT", {})).status).toBe(
-        403,
-      );
     }
+    expect((await request(session, "/v1/finances/person-facts")).status).toBe(200);
+    for (const path of ["/v1/finances/person-facts", "/v1/assistant/context"])
+      expect((await request(bearer, path)).status, path).toBe(403);
     const edit = {
       expectedVersion: 0,
       overlay: { defaults: [{ id: "monthly", enabled: false, text: null }], added: [] },
@@ -492,6 +499,143 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
     expect(await getAccountEntitlements(database.db, crypto.randomUUID())).toBeNull();
   });
 
+  it("runs a Finances-only account and its agent without opening another workspace", async () => {
+    const { user, token } = await auth.register(
+      await invite("finance-only@example.com", false),
+      metadata,
+    );
+    expect(user.workspaces).toEqual(["finances"]);
+    const session = `Session ${token}`;
+    const status = async (credential: string, path: string, method = "GET", body?: unknown) =>
+      (await request(credential, path, method, body)).status;
+    const closed = [
+      "/v1/calendars",
+      "/v1/tasks",
+      "/v1/mail/threads",
+      "/v1/reminders",
+      "/v1/goals",
+      "/v1/habits",
+      "/v1/knowledge/export",
+      "/v1/today/dashboard",
+      "/v1/manager/chat",
+      "/v1/decisions/schedule/tasks",
+      "/v1/friends",
+      "/v1/rituals",
+      "/v1/connectors",
+      "/v1/audit",
+      "/v1/texting",
+      "/v1/daily-brief",
+      "/v1/weather",
+      "/v1/desktop/activity",
+      "/v1/invitations",
+      "/v1/workspaces/mail/search?q=rent",
+      "/v1/workspaces/tasks/settings",
+      "/v1/assistant/profiles/mail",
+      "/v1/assistant/attention?domain=mail",
+      "/v1/finances/setup/mail-accounts",
+    ];
+    const finance = [
+      "/v1/finances/status",
+      "/v1/finances/transactions",
+      "/v1/finances/person-facts",
+      "/v1/workspaces/finances/settings",
+      "/v1/workspaces/finances/search?q=rent",
+      "/v1/assistant/context",
+      "/v1/assistant/setup-status",
+      "/v1/assistant/work-items",
+      "/v1/assistant/profiles/finances",
+      "/v1/assistant/attention?domain=finances",
+    ];
+    for (const path of closed) expect(await status(session, path), path).toBe(403);
+    for (const path of [...finance, "/v1/me", "/v1/agent-accounts", "/v1/decisions/deferred"])
+      expect(await status(session, path), path).toBe(200);
+    expect(await status(session, "/v1/me", "PATCH", { displayName: "Renamed" })).toBe(200);
+
+    // The person can give an agent Finances and nothing else.
+    const issue = (scopes: string[]) =>
+      request(session, "/v1/access-tokens", "POST", { name: "Finance agent", scopes });
+    for (const scopes of [["mail:read"], ["finances:read", "knowledge:read"]])
+      expect((await issue(scopes)).status).toBe(403);
+    const issued = await issue(["finances:read", "finances:write"]);
+    expect(issued.status).toBe(201);
+    const manual = `Bearer ${(await issued.json()).token.token}`;
+
+    // A client that asks for everything is offered, and granted, only Finances.
+    const oauth = createOAuthService({
+      db: database.db,
+      now,
+      resource: "http://localhost:8787/mcp",
+    });
+    const redirectUri = "https://client.example/callback";
+    const client = await oauth.registerClient("Fixture", [redirectUri]);
+    const codeVerifier = "v".repeat(43);
+    const query = {
+      client_id: client.client_id,
+      redirect_uri: redirectUri,
+      response_type: "code",
+      code_challenge: createHash("sha256").update(codeVerifier).digest("base64url"),
+      code_challenge_method: "S256",
+      resource: "http://localhost:8787/mcp",
+    };
+    const url = `/oauth/authorize?${new URLSearchParams(query)}`;
+    const cookie = `personal_os_session=${token}`;
+    await database.db.update(users).set({ emailVerifiedAt: now() }).where(eq(users.id, user.id));
+    const consent = await app.request(url, { headers: { cookie } });
+    const page = await consent.text();
+    expect(consent.status, page).toBe(200);
+    expect(page).toContain("finances:read");
+    expect(page).not.toMatch(/(?:mail|tasks|calendar|knowledge|today):read/);
+    const approve = (scope?: string) =>
+      app.request("/oauth/authorize", {
+        method: "POST",
+        headers: {
+          cookie,
+          origin: "http://localhost:8787",
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({ ...query, ...(scope ? { scope } : {}), decision: "approve" }),
+      });
+    expect((await approve("mail:read")).status).toBe(403);
+    const approved = await approve();
+    const code = new URL(approved.headers.get("location") ?? "").searchParams.get("code") ?? "";
+    const grant = await oauth.exchangeCode({
+      code,
+      clientId: client.client_id,
+      redirectUri,
+      resource: "http://localhost:8787/mcp",
+      codeVerifier,
+    });
+    const renewed = await oauth.refresh({
+      clientId: client.client_id,
+      resource: "http://localhost:8787/mcp",
+      refreshToken: grant.refresh_token,
+    });
+    const mcp = "http://localhost:8787/mcp";
+    for (const [bearer, resource] of [[manual], [`Bearer ${renewed.access_token}`, mcp]]) {
+      const send = (path: string, method = "GET", body?: unknown) =>
+        app.request(path, {
+          method,
+          headers: {
+            authorization: bearer ?? "",
+            "content-type": "application/json",
+            ...(resource
+              ? { "x-personal-os-mcp-resource": resource, "x-personal-os-mcp-key": mcpSecret }
+              : {}),
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        });
+      for (const path of closed) expect((await send(path)).status, path).toBe(403);
+      for (const path of finance) expect((await send(path)).status, path).toBe(200);
+      const { context } = await (await send("/v1/assistant/context")).json();
+      expect(context.access.grantedScopes).toEqual(["finances:read", "finances:write"]);
+      expect((await send("/v1/access-tokens")).status).toBe(403);
+      expect((await send("/v1/me", "PATCH", { displayName: "Agent" })).status).toBe(403);
+    }
+    const { tokens } = await (await request(session, "/v1/access-tokens")).json();
+    expect(tokens).toMatchObject([{ scopes: ["finances:read", "finances:write"] }]);
+    expect(tokens[0]).not.toHaveProperty("limitedAccess");
+  });
+
   async function inventorySnapshot<T>(read: (db: DatabaseClient["db"]) => Promise<T>) {
     const statements: string[] = [];
     const db = drizzle(database.pool, {
@@ -514,7 +658,12 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
   }
 
   it("never describes an expired or revoked personal token as usable after downgrade", async () => {
-    const { userId, session, agent } = await credentials("inactive@example.com");
+    const { userId, session } = await credentials("inactive@example.com");
+    await database.db.delete(accessTokens).where(eq(accessTokens.userId, userId));
+    const agent = await auth.createAccessToken(userId, {
+      name: "Wide",
+      scopes: ["calendar:read", "finances:read"],
+    });
     await database.db
       .update(users)
       .set({ workspaceGrants: ["finances"] })

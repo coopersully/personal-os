@@ -3,6 +3,8 @@ import {
   accessScopeSchema,
   type CredentialPermissions,
   createAccessTokenInputSchema,
+  hasFullAccess,
+  workspaceScopes,
 } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -92,6 +94,19 @@ export const tokenPresets: Array<{ description: string; name: string; scopes: Ac
     ],
   },
 ];
+/** The presets for an account that can open only Finances. */
+const financeTokenPresets: typeof tokenPresets = [
+  {
+    description: "Read your money without changing it.",
+    name: "Read Finances",
+    scopes: ["finances:read"],
+  },
+  {
+    description: "Read, categorize, and maintain your money.",
+    name: "Full Finances",
+    scopes: ["finances:read", "finances:write", "finances:maintain"],
+  },
+];
 
 export function tokenInput(name: string, scopes: AccessScope[]) {
   return createAccessTokenInputSchema.parse({ name, scopes });
@@ -100,7 +115,6 @@ export function tokenInput(name: string, scopes: AccessScope[]) {
 const selectableScopes = accessScopeSchema.options.filter(
   (scope) => scope !== "automations:write" && scope !== "tracking:write",
 );
-const selectableGroups = scopeGroups(selectableScopes);
 
 /** Review policy: whether eligible agent work may skip the review queue. */
 export function AgentExecutionPolicy() {
@@ -262,22 +276,30 @@ function CredentialAccess({ credential }: { credential: CredentialPermissions })
 
 /** Access: the tokens and apps that can reach nohmi, and creating a new token. */
 export function AgentAccess() {
+  const { workspaces } = useAuth().state.user ?? {};
+  const full = hasFullAccess(workspaces);
+  const granted = (scopes: AccessScope[]) =>
+    full ? scopes : workspaceScopes(scopes, workspaces ?? []);
+  const presets = full ? tokenPresets : financeTokenPresets;
+  const initialScopes = granted(memoryScopes);
+  const selectableGroups = scopeGroups(granted(selectableScopes));
   const action = useSettingsAction();
   const tokens = useSettingsResource("agent-tokens", (api) => api.listAccessTokens());
   const clients = useSettingsResource("agent-oauth-clients", (api) => api.listOAuthClients());
   const [name, setName] = useState("");
   // Memory is on by default for new tokens (spec §5.11). The preselection is the form's initial
   // state, so it never counts as an unsaved draft; the person can still switch it off.
-  const [scopes, setScopes] = useState<AccessScope[]>(() => [...memoryScopes]);
+  const [scopes, setScopes] = useState<AccessScope[]>(() => [...initialScopes]);
   const [secret, setSecret] = useState<string | null>(null);
   const selectedPreset =
-    tokenPresets.find(
+    presets.find(
       (preset) =>
         preset.scopes.length === scopes.length &&
         preset.scopes.every((scope) => scopes.includes(scope)),
     )?.name ?? "custom";
   const scopesChanged =
-    scopes.length !== memoryScopes.length || !memoryScopes.every((scope) => scopes.includes(scope));
+    scopes.length !== initialScopes.length ||
+    !initialScopes.every((scope) => scopes.includes(scope));
   useDirtyDismiss(!!secret || !!name.trim() || scopesChanged, action.pending);
   const revoke = (
     label: string,
@@ -399,10 +421,10 @@ export function AgentAccess() {
               disabled={locked}
               options={[
                 { value: "custom", label: "Custom permissions" },
-                ...tokenPresets.map((preset) => ({ value: preset.name, label: preset.name })),
+                ...presets.map((preset) => ({ value: preset.name, label: preset.name })),
               ]}
               onChange={(name) => {
-                const preset = tokenPresets.find((preset) => preset.name === name);
+                const preset = presets.find((preset) => preset.name === name);
                 if (preset) setScopes([...preset.scopes]);
               }}
             />
@@ -440,7 +462,7 @@ export function AgentAccess() {
                       const created = await api.createAccessToken(tokenInput(name, scopes));
                       setSecret(created.token);
                       setName("");
-                      setScopes([...memoryScopes]);
+                      setScopes([...initialScopes]);
                       await tokens.refetch();
                     }, "Access token created"),
                 )

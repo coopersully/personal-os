@@ -1,4 +1,5 @@
 import { ApiClientError } from "@personal-os/api-client";
+import { isReadFailureOwned } from "../../components/read-feedback-scope";
 import { nameList } from "../search/failure";
 
 export type DecisionSource = {
@@ -29,6 +30,8 @@ export function decisionSourceFailure(sources: readonly DecisionSource[]) {
       `This account doesn’t have access to ${nameList(denied.map((source) => source.workspace))} decisions.`,
     );
   return {
+    /** A pull to refresh already announced every failure here. */
+    announced: failed.length > 0 && failed.every((source) => isReadFailureOwned(source.error)),
     message: parts.join(" "),
     /** Changes when a source fails again, so a repeated failure is reported again. */
     signature: failed.map((source) => `${source.workspace}:${source.errorUpdatedAt}`).join(" "),

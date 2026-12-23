@@ -44,6 +44,9 @@ const h = vi.hoisted(() => ({
     listAgentAccessWorkItems: vi.fn(),
   },
 }));
+vi.mock("../../components/forms/details-body", () => ({
+  DetailsBody: ({ children }: PropsWithChildren) => <div>{children}</div>,
+}));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({

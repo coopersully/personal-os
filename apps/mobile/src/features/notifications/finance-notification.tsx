@@ -117,7 +117,7 @@ function NotificationDetail({
     }
   }
   return (
-    <Screen chrome>
+    <Screen chrome refreshScope={["finances"]}>
       <View style={{ gap: spacing.lg, paddingTop: spacing.sm }}>
         {unavailable ? (
           <Card>

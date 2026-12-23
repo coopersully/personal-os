@@ -28,6 +28,7 @@ import {
   ResponsiveDialogTitle as DialogTitle,
 } from "@/components/responsive-dialog";
 import { SegmentedControl, SegmentedControlItem } from "@/components/segmented-control";
+import { useWorkspaceAccess } from "@/navigation/access";
 import { api } from "../../api.js";
 import { FeedbackForm } from "../../components/feedback-form.js";
 import { MutationFeedback } from "../../components/mutation-feedback.js";
@@ -117,7 +118,21 @@ import { WorkspaceGuidance } from "./workspace-guidance.js";
 /** Memory is on by default for new tokens (spec §5.11); the person can still untick it. */
 const defaultTokenScopes: AccessScope[] = ["mail:read", "mail:write", ...memoryScopes];
 
-const tokenPresets: Array<{ description: string; name: string; scopes: AccessScope[] }> = [
+type TokenPreset = { description: string; name: string; scopes: AccessScope[] };
+/** The presets for an account that can open only Finances. */
+const financeTokenPresets: TokenPreset[] = [
+  {
+    description: "Read your money without changing it.",
+    name: "Read Finances",
+    scopes: ["finances:read"],
+  },
+  {
+    description: "Read, categorize, and maintain your money.",
+    name: "Full Finances",
+    scopes: ["finances:read", "finances:write", "finances:maintain"],
+  },
+];
+const tokenPresets: TokenPreset[] = [
   {
     description: "Learn your inbox preferences, preview rules, and run approved Mail rules.",
     name: "Mail setup",
@@ -237,8 +252,10 @@ export function workspaceSetupNeedsPersonAction(plan: AssistantSetupPlan | undef
 }
 
 export function useWorkspaceSettingsActions(enabled: boolean): WorkspaceSettingsActions {
+  const access = useWorkspaceAccess();
+  const options = setupDomainOptions.filter(({ domain }) => access.includes(domain));
   const results = useQueries({
-    queries: setupDomainOptions.map(({ domain }) => ({
+    queries: options.map(({ domain }) => ({
       enabled,
       queryFn: () => api.getPersonalOsSetup({ domain }),
       queryKey: ["personal-os-setup-plan", domain],
@@ -248,7 +265,7 @@ export function useWorkspaceSettingsActions(enabled: boolean): WorkspaceSettings
   });
 
   return Object.fromEntries(
-    setupDomainOptions.map(({ domain }, index) => [
+    options.map(({ domain }, index) => [
       domain,
       workspaceSetupNeedsPersonAction(results[index]?.data),
     ]),
@@ -262,6 +279,8 @@ function AgentAccessSettings({
   domain?: SetupDomain;
   view: "access" | "connections" | "workspaces";
 }) {
+  const access = useWorkspaceAccess();
+  const domainOptions = setupDomainOptions.filter((option) => access.includes(option.domain));
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const [oauthClientToRevoke, setOauthClientToRevoke] = useState<{
@@ -271,9 +290,11 @@ function AgentAccessSettings({
   const requestedWorkspace = searchParams.get("workspace");
   const selectedDomain: SetupDomain =
     domain ??
-    (setupDomainOptions.some((option) => option.domain === requestedWorkspace)
+    (domainOptions.some((option) => option.domain === requestedWorkspace)
       ? (requestedWorkspace as SetupDomain)
-      : "mail");
+      : access.full
+        ? "mail"
+        : "finances");
 
   function updateSearchParam(name: string, value: string | null) {
     setSearchParams((current) => {
@@ -444,7 +465,7 @@ function AgentAccessSettings({
                 value={selectedDomain}
                 variant="outline"
               >
-                {setupDomainOptions.map((option) => {
+                {domainOptions.map((option) => {
                   const domainGuide = guide.data?.domains.find(
                     (item) => item.domain === option.domain,
                   );
@@ -1056,6 +1077,12 @@ function TokenAccess({
   loading: boolean;
   unavailable?: boolean;
 }) {
+  const access = useWorkspaceAccess();
+  const presets = access.full ? tokenPresets : financeTokenPresets;
+  // The API refuses a permission outside the account's workspaces.
+  const available = selectableScopes.filter(
+    (scope) => access.full || access.includes(scope.split(":")[0] ?? ""),
+  );
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [permissionsOpen, setPermissionsOpen] = useState(false);
@@ -1064,7 +1091,9 @@ function TokenAccess({
     Awaited<ReturnType<typeof api.listAccessTokens>>[number] | null
   >(null);
   const [tokenName, setTokenName] = useState("Local agent");
-  const [scopes, setScopes] = useState<AccessScope[]>(defaultTokenScopes);
+  const [scopes, setScopes] = useState<AccessScope[]>(
+    access.full ? defaultTokenScopes : ["finances:read", "finances:write"],
+  );
   const create = useFeedbackMutation({
     feedback: { action: "create an agent token", safeToRetry: false, form: true },
     mutationFn: () => api.createAccessToken({ name: tokenName.trim(), scopes }),
@@ -1090,7 +1119,7 @@ function TokenAccess({
     },
   });
   const selectedPreset =
-    tokenPresets.find(
+    presets.find(
       (preset) =>
         preset.scopes.length === scopes.length &&
         preset.scopes.every((scope) => scopes.includes(scope)),
@@ -1170,12 +1199,12 @@ function TokenAccess({
                   <SegmentedControl
                     aria-label="Permission preset"
                     onValueChange={(presetName) => {
-                      const preset = tokenPresets.find((item) => item.name === presetName);
+                      const preset = presets.find((item) => item.name === presetName);
                       if (preset) setScopes(preset.scopes);
                     }}
                     value={selectedPreset}
                   >
-                    {tokenPresets.map((preset) => (
+                    {presets.map((preset) => (
                       <SegmentedControlItem
                         aria-label={`${preset.name}: ${preset.description}`}
                         key={preset.name}
@@ -1202,15 +1231,17 @@ function TokenAccess({
                       <FieldLegend className="sr-only" variant="label">
                         Fine-tune permissions
                       </FieldLegend>
-                      <FieldSet>
-                        <FieldLegend variant="label">Memory</FieldLegend>
-                        <FieldDescription>{memoryScopesSummary}</FieldDescription>
-                        <FieldGroup className="token-permissions">
-                          {memoryScopes.map(scopeSwitch)}
-                        </FieldGroup>
-                      </FieldSet>
+                      {access.full ? (
+                        <FieldSet>
+                          <FieldLegend variant="label">Memory</FieldLegend>
+                          <FieldDescription>{memoryScopesSummary}</FieldDescription>
+                          <FieldGroup className="token-permissions">
+                            {memoryScopes.map(scopeSwitch)}
+                          </FieldGroup>
+                        </FieldSet>
+                      ) : null}
                       <FieldGroup className="token-permissions">
-                        {selectableScopes
+                        {available
                           .filter((scope) => !memoryScopes.includes(scope))
                           .map(scopeSwitch)}
                       </FieldGroup>

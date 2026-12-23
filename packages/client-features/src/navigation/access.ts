@@ -30,8 +30,8 @@ const accountSettings: ReadonlySet<string> = new Set([
   "automations",
   "desktop",
 ]);
-/** iPhone alert permission. The browser page of the same name covers Mail and reminders too. */
-const deviceSettings: ReadonlySet<string> = new Set(["notifications"]);
+/** iPhone alerts and widgets. The browser's Notifications page covers Mail and reminders too. */
+const deviceSettings: ReadonlySet<string> = new Set(["notifications", "widgets"]);
 
 const publicPaths: ReadonlySet<string> = new Set([
   "/",

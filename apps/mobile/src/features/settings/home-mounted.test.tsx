@@ -207,5 +207,6 @@ it("lists only the pages a Finances account can open, with no empty groups", () 
     "Finances",
     "Agents",
     "Notifications",
+    "Widgets & Siri",
   ]);
 });

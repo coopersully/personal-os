@@ -9,6 +9,17 @@
 - Access cannot be changed after sign-up. iPhone needs a new build.
 - No migration. See the [checklist](../issues/per-person-access.md). Not yet released.
 
+## 2026-12-23 — Finances widgets and Siri on iPhone
+
+- iPhone has four Finances widgets: Am I okay?, Left to spend, Next bill and Goal. Am I okay? and
+  Next bill also fit the Lock Screen. The Mac gains Next bill and Goal.
+- Siri answers "Am I okay in nohmi?", "How much do I have left in nohmi?" and "Can I afford this in
+  nohmi?". Next bill, payday, savings goal, category and question count are Shortcuts actions.
+- A locked iPhone gives the verdict only. Settings › Widgets & Siri has "Show amounts when locked".
+- The glance carries the person's planning time zone, so "until Friday" is their Friday.
+- No migration. Needs a new iPhone build. See the [checklist](../issues/finance-widgets-siri.md). Not
+  yet released.
+
 ## 2026-12-23 — Payday, spending and net worth read correctly
 
 - Finances asks "Is this your paycheck?" on Overview and Payday until one is confirmed. Pay that lands

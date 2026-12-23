@@ -11,13 +11,23 @@ vi.mock("react", async () => {
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
 const h = vi.hoisted(() => ({
+  full: true,
   shown: false,
   saves: true,
   set: vi.fn(),
   error: vi.fn(),
   setSteps: vi.fn(),
+  setAmounts: vi.fn(),
   redraw: vi.fn(async () => true),
 }));
+vi.mock("../widgets/finance-widget-settings", () => ({
+  showAmountsWhenLocked: () => false,
+  setShowAmountsWhenLocked: (value: boolean) => {
+    h.setAmounts(value);
+    return h.saves;
+  },
+}));
+vi.mock("../../navigation/access", () => ({ useWorkspaceAccess: () => ({ full: h.full }) }));
 vi.mock("../widgets/ritual-live-activity", () => ({ redrawRitualLiveActivity: h.redraw }));
 vi.mock("../widgets/today-widget-settings", () => ({
   showTitlesOnLockScreen: () => h.shown,
@@ -70,11 +80,13 @@ vi.mock("../tasks/ui", () => ({
 }));
 
 beforeEach(() => {
+  h.full = true;
   h.shown = false;
   h.saves = true;
   h.set.mockClear();
   h.error.mockClear();
   h.setSteps.mockClear();
+  h.setAmounts.mockClear();
   h.redraw.mockClear();
 });
 afterEach(cleanup);
@@ -145,4 +157,36 @@ it("explains both briefing automations with the nohmi shortcut instead of faking
     expect(automation.steps).toContain("Play my nohmi briefing");
   }
   expect(screen.getByText(/What needs me today in nohmi\?/)).toBeInTheDocument();
+});
+
+it("keeps amounts off a locked phone by default and reports a failed save through Sonner", () => {
+  render(<WidgetsSettingsScreen />);
+  const toggle = screen.getByRole("switch", { name: "Show amounts when locked" });
+  expect(toggle).not.toBeChecked();
+  h.saves = false;
+  fireEvent.click(toggle);
+  expect(h.error).toHaveBeenCalledWith(
+    "Couldn’t change lock screen amounts",
+    expect.objectContaining({
+      description: "Open nohmi again after it finishes setting up widgets.",
+    }),
+  );
+  expect(toggle).not.toBeChecked();
+  expect(screen.queryByText(/Couldn’t change/)).toBeNull();
+  h.saves = true;
+  h.error.mockClear();
+  fireEvent.click(toggle);
+  expect(h.setAmounts).toHaveBeenLastCalledWith(true);
+  expect(toggle).toBeChecked();
+  expect(h.error).not.toHaveBeenCalled();
+});
+
+it("shows a Finances-only account just the money settings", () => {
+  h.full = false;
+  render(<WidgetsSettingsScreen />);
+  expect(screen.getAllByRole("switch")).toEqual([
+    screen.getByRole("switch", { name: "Show amounts when locked" }),
+  ]);
+  expect(screen.getByText(/Am I okay in nohmi\?/)).toBeInTheDocument();
+  expect(screen.queryByText(/briefing/)).toBeNull();
 });

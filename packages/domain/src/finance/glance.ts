@@ -85,6 +85,11 @@ export const financeGlanceSchema = z.object({
    * sync, a manual account's last edit. The request time only when no spending account exists.
    */
   computedAt: isoDateTimeSchema,
+  /**
+   * The person's planning time zone: `untilDate` and `dueDate` are days there, so a widget or Siri
+   * says "today" for the same day nohmi means. Absent only from servers released before it.
+   */
+  timeZone: z.string().min(1).optional(),
   lastVerdictChange: z
     .object({
       from: financeGlanceStateSchema.nullable(),

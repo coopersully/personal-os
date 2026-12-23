@@ -23,13 +23,25 @@ enum FinanceWidgetBackend {
     }
   }
 
+  /// The session signed in now. Everything drawn or answered belongs to exactly one session.
+  static var identity: String? { NohmiWidgetAPI.current?.cacheKey }
+  static let changedSession = FinanceEntry.Message(
+    title: "Open nohmi to refresh", detail: "Your session changed.")
+
   /// A queued entry shows only while the session it was read for is still the current one.
   static func current(_ entry: FinanceEntry) -> FinanceEntry.State {
-    guard let identity = entry.identity, identity != NohmiWidgetAPI.current?.cacheKey else {
-      return entry.display
+    guard let read = entry.identity, read != identity else { return entry.display }
+    return .message(changedSession)
+  }
+
+  static func message(for error: Error) -> FinanceEntry.Message {
+    switch error {
+    case TodayReadFailure.signedOut: return FinanceEntry.signedOut
+    case TodayReadFailure.locked:
+      return FinanceEntry.Message(
+        title: "Unlock to check", detail: "nohmi reads Finances once your iPhone is unlocked.")
+    default: return FinanceEntry.unavailable
     }
-    return .message(
-      FinanceEntry.Message(title: "Open nohmi to refresh", detail: "Your session changed."))
   }
 
   static func entry(now: Date) async -> FinanceEntry {
@@ -38,17 +50,30 @@ enum FinanceWidgetBackend {
       return FinanceEntry(
         date: now, display: .ready(result.glance, fromCache: result.stale),
         timeZone: result.timeZone, identity: result.session.cacheKey)
-    } catch TodayReadFailure.signedOut {
-      return FinanceEntry(date: now, display: .message(FinanceEntry.signedOut))
-    } catch TodayReadFailure.locked {
-      return FinanceEntry(
-        date: now,
-        display: .message(
-          FinanceEntry.Message(
-            title: "Unlock to check", detail: "nohmi reads Finances once your iPhone is unlocked."))
-      )
     } catch {
-      return FinanceEntry(date: now, display: .message(FinanceEntry.unavailable))
+      return FinanceEntry(date: now, display: .message(message(for: error)))
+    }
+  }
+
+  // MARK: "Needs you"
+
+  static var answers: FinanceAnswerStore? {
+    FinanceWidgetSettings.cache.map { FinanceAnswerStore(container: $0.container) }
+  }
+  static func forgetGlance() { FinanceWidgetSettings.cache?.clear() }
+  static func requireIdentity() throws -> String {
+    guard let identity else {
+      answers?.clear()
+      throw TodayReadFailure.signedOut
+    }
+    return identity
+  }
+  static func client(_ rendered: String) -> FinanceQuestionClient {
+    FinanceQuestionClient(identity: rendered) { method, path, body in
+      guard let session = NohmiWidgetAPI.current, session.cacheKey == rendered else {
+        throw FinanceQuestionFailure.switched
+      }
+      return try await NohmiWidgetAPI.request(method, path, body: body, as: session)
     }
   }
 }

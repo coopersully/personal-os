@@ -7,17 +7,23 @@ import {
   financeProviderItems,
   financesWorkspaceSettings,
   users,
+  workspaceDecisionDeferrals,
 } from "@personal-os/database";
 import {
   type FinanceGlance,
   type FinanceGlanceBudgetLine,
+  type FinanceGlanceNeedsYou,
+  financeGlanceNeedsYouSchema,
   financeGlanceSchema,
+  localDateAt,
+  localDateToIso,
   projectFinanceGlanceVerdict,
   selectFinanceGlanceCategories,
   selectFinanceGlanceGoal,
   selectFinanceGlanceNextBill,
+  selectFinanceGlanceQuestion,
 } from "@personal-os/domain";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { createFinanceService } from "../finance-service.js";
 import { transactionWithRetry } from "../transaction-retry.js";
 import { readFinanceAttentionSnapshot } from "./attention-read.js";
@@ -25,7 +31,7 @@ import { readBudgetPlanContext } from "./budget-plan-projection.js";
 
 type BudgetStatusReader = Pick<
   ReturnType<typeof createFinanceService>,
-  "getBudgetStatus" | "getSafeToSpendBasis"
+  "getBudgetStatus" | "getFinanceInbox" | "getSafeToSpendBasis"
 >;
 
 const toCents = (amount: number) => Math.round(amount * 100);
@@ -45,6 +51,52 @@ export function createFinanceGlanceService({
   budgets: BudgetStatusReader;
 }) {
   return {
+    /** The next question a widget can settle with yes or no. Reading it changes nothing. */
+    async getFinanceNeedsYou(userId: string): Promise<FinanceGlanceNeedsYou> {
+      const at = now();
+      return db.transaction(
+        async (tx) => {
+          const attention = await readFinanceAttentionSnapshot(db, userId, at, tx);
+          const inbox = await budgets.getFinanceInbox(userId, tx);
+          const categories = await tx
+            .select({ id: financeCategories.id, name: financeCategories.name })
+            .from(financeCategories)
+            .where(eq(financeCategories.userId, userId));
+          const [owner] = await tx
+            .select({ timeZone: users.planningTimezone })
+            .from(users)
+            .where(eq(users.id, userId));
+          // "Not now" puts one revision off for the person's own day, as it does in the app.
+          const deferred = owner
+            ? await tx
+                .select({
+                  id: workspaceDecisionDeferrals.id,
+                  revision: workspaceDecisionDeferrals.revision,
+                })
+                .from(workspaceDecisionDeferrals)
+                .where(
+                  and(
+                    eq(workspaceDecisionDeferrals.userId, userId),
+                    eq(workspaceDecisionDeferrals.workspace, "finances"),
+                    eq(
+                      workspaceDecisionDeferrals.planningDate,
+                      localDateToIso(localDateAt(at, owner.timeZone)),
+                    ),
+                  ),
+                )
+            : [];
+          return financeGlanceNeedsYouSchema.parse({
+            question: selectFinanceGlanceQuestion(
+              inbox.data,
+              new Map(categories.map((row) => [row.id, row.name])),
+              new Map(deferred.map((row) => [row.id, row.revision])),
+            ),
+            openQuestions: attention.activeDecisionCount,
+          });
+        },
+        { isolationLevel: "repeatable read" },
+      );
+    },
     async getFinanceGlance(userId: string): Promise<FinanceGlance> {
       const at = now();
       // Today and widgets can notice a new verdict at the same time. If another

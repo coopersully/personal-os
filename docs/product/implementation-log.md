@@ -1,5 +1,15 @@
 # nohmi — Implementation Log
 
+## 2026-12-23 — Answer a Finances question on the widget
+
+- "Finances needs you" on iPhone and Mac asks whether one charge belongs in the proposed category. Yes,
+  No and Undo work on the widget; a question that needs more opens nohmi.
+- `GET /v1/finances/glance/needs-you` and the agent tool `get_finance_needs_you` return that question.
+- An answer counts only when the server's own history confirms it, and a changed charge, proposal or
+  session refuses it.
+- No migration. Needs new iPhone and Mac builds. See the
+  [checklist](../issues/finance-widgets-siri.md). Not yet released.
+
 ## 2026-12-23 — Alerts on by default, one permissions page, and the nohmi mark on refresh
 
 - After sign-in the iPhone app shows one page that asks for notifications and location together. It

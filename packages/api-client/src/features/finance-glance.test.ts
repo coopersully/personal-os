@@ -64,3 +64,10 @@ it("passes balance reconciliation and forecast accuracy through, tolerating new 
   await expect(api.getFinanceForecast()).resolves.toEqual(forecast);
   await expect(api.getFinanceGlance()).resolves.toMatchObject({ reasonCode: "balance_review" });
 });
+
+it("reads the next yes-or-no question", async () => {
+  const request = vi.fn().mockResolvedValueOnce({ question: null, openQuestions: 1 });
+  const api = createFinanceApi(request as unknown as FinanceRequest);
+  await expect(api.getFinanceNeedsYou()).resolves.toEqual({ question: null, openQuestions: 1 });
+  expect(request).toHaveBeenCalledWith("/v1/finances/glance/needs-you");
+});

@@ -112,7 +112,9 @@ enum NohmiWidgetAPI {
       throw Failure.signedOut
     }
     guard (200..<300).contains(response.statusCode), data.count <= 1024 * 1024 else {
-      throw NativeError.message("nohmi could not finish that (\(response.statusCode))")
+      let message = "nohmi could not finish that (\(response.statusCode))"
+      throw RefusedRequest(status: response.statusCode, message: message)
+        ?? NativeError.message(message) as Error
     }
     return data
   }

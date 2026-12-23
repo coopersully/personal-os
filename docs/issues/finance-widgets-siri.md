@@ -7,6 +7,8 @@ earlier: [checklist](../engineering/issues/2026-12-09-mail-widgets-siri.md).
 
 ## Glance on iPhone and Siri
 
+Merged in [PR 738](https://github.com/coopersully/personal-os/pull/738).
+
 - [x] iPhone: Am I okay? (Home and Lock Screen), Left to spend, Next bill (Home and Lock Screen) and
       Goal, in the one shared widget target.
 - [x] Mac: Next bill and Goal beside the two existing widgets, from one shared layout.
@@ -19,7 +21,12 @@ earlier: [checklist](../engineering/issues/2026-12-09-mail-widgets-siri.md).
 
 ## Needs you
 
-- [ ] Show the next Finances yes or no question with Yes, No and Undo on the widget.
+[PR 739](https://github.com/coopersully/personal-os/pull/739).
+
+- [x] `GET /v1/finances/glance/needs-you` and the agent tool `get_finance_needs_you` return the first
+      open category question, skipping one put off for today or waiting on a note.
+- [x] "Finances needs you" on iPhone and Mac: Yes, No and Undo on the widget, bound to the question and
+      session it was drawn for. Anything that needs more than a yes or no opens nohmi.
 
 ## Evidence
 
@@ -27,8 +34,10 @@ earlier: [checklist](../engineering/issues/2026-12-09-mail-widgets-siri.md).
       (`FinanceGlanceSessionTests`), run on Linux and on macOS in CI.
 - [x] The macOS CI job compiles the Mac widgets and type-checks the iPhone extension and the app's
       Siri intents.
+- [x] Swift tests for answers, lost responses, changed questions and Undo (`FinanceQuestionTests`), and
+      an API test that the widget asks the app's first question.
 - [ ] On an iPhone: place each widget, lock it, change the amounts setting, sign out and switch
-      accounts, and speak the three phrases. Needs a new native build.
+      accounts, answer and undo a question, and speak the three phrases. Needs a new native build.
 
 ## Later
 

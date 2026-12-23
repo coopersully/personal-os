@@ -1,9 +1,9 @@
 import {
-  type FinanceInboxCase,
+  type FinanceCategoryProposal,
   type FinanceReviewCase,
   type FinanceReviewHistoryItem,
   type FinanceReviewResolution,
-  financeReviewResolutionSchema,
+  financeCategoryProposal,
   financeReviewUndoUntil,
   idSchema,
   nextDecisionRevision,
@@ -12,14 +12,7 @@ import {
 } from "@personal-os/domain";
 import type { PersonalOsApiClient } from "../client.js";
 
-export type FinanceDecision = {
-  id: string;
-  revision: string;
-  transaction: NonNullable<FinanceInboxCase["context"]>;
-  category: string;
-  note?: string | undefined;
-  proposal: Extract<FinanceReviewResolution, { categoryId: string }>;
-};
+export type FinanceDecision = FinanceCategoryProposal & { category: string };
 type Reader = Pick<PersonalOsApiClient, "getFinanceInbox" | "getFinanceCategories">;
 type Writer = Pick<PersonalOsApiClient, "answerFinanceReview" | "getFinanceReviewHistoryItem">;
 type Undoer = Pick<PersonalOsApiClient, "undoFinanceReviewAnswer" | "getFinanceReviewHistoryItem">;
@@ -27,22 +20,7 @@ type Undoer = Pick<PersonalOsApiClient, "undoFinanceReviewAnswer" | "getFinanceR
 export async function readFinanceDecisions(api: Reader): Promise<FinanceDecision[]> {
   const inbox = await api.getFinanceInbox();
   if (inbox.outcome === "failed") throw Error(inbox.communication.headline);
-  const candidates = inbox.data.flatMap((item) => {
-    const proposal = financeReviewResolutionSchema.safeParse(item.proposedResolution).data;
-    if (
-      item.status !== "open" ||
-      !item.revision ||
-      !item.context?.revision ||
-      !proposal ||
-      !("categoryId" in proposal)
-    )
-      return [];
-    const note =
-      item.resolution?.type === "clarify" && typeof item.resolution.clarification === "string"
-        ? item.resolution.clarification
-        : undefined;
-    return [{ id: item.id, revision: item.revision, transaction: item.context, proposal, note }];
-  });
+  const candidates = inbox.data.flatMap((item) => financeCategoryProposal(item) ?? []);
   if (!candidates.length) return [];
   const categories = await api.getFinanceCategories();
   return candidates.flatMap((item) => {

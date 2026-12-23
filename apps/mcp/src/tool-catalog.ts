@@ -296,6 +296,7 @@ export const personalOsToolCatalog = {
   get_finance_review_batch_continuation: read("finances", ["finances:read"], "verify"),
   get_finance_attention: read("finances", ["finances:read"]),
   get_finance_glance: read("finances", ["finances:read"]),
+  get_finance_needs_you: read("finances", ["finances:read"]),
   get_finance_payday: read("finances", ["finances:read"]),
   answer_finance_payday: write("finances", ["finances:read", "finances:write"], {
     policy: "approved_rule",

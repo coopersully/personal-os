@@ -85,10 +85,19 @@ occurrence in the same transaction, guarded by a unique index on owner, series a
 completing, reopening and completing again adds nothing new. The task editor's **Repeat** choice
 (every day, week, month or year, or days or weeks after done, every N) shows the next three dates
 before saving; a rule an agent set with weekdays or an end date shows as Custom and is kept.
-Editing one occurrence versus the series and explicit skips remain open.
+
+**One occurrence or the series · December 22.** Migration `0247_task_series_content` keeps the
+series' own title, notes, deadline time, priority, tags, estimate and reason while one occurrence
+differs. Once those details change on a repeating Task, the editor asks what to **Apply edits to** and starts
+on **Just this one**. The API and `update_task` take the same `applyTo`, also defaulting to
+one occurrence. A new work day or reserved time never reaches later ones, and a changed repeat rule
+always does. **Skip this one** (`POST /v1/tasks/{id}/skip`, `skip_task_occurrence`) cancels the
+occurrence, records its date in the rule's skipped dates and adds the next. Reopening it undoes the
+skip and takes back the next one unless someone already changed it. `task-recurrence.integration.test.ts`
+covers each case on PostgreSQL. Moving one occurrence to another List still carries forward.
 
 - [ ] **Tasks** define stable series, occurrence and exception identities. Support calendar-based and completion-relative rules, local dates, time zones and skipped dates. Preview the next three occurrences before saving.
-- [ ] Let a person edit one occurrence or the series. Default to “just this one” because series edits affect future work. Keep completed history, explicit skips and detached exceptions. Prove two completions create only one successor.
+- [x] Let a person edit one occurrence or the series. Default to “just this one” because series edits affect future work. Keep completed history, explicit skips and detached exceptions. Prove two completions create only one successor.
 - [ ] Model a reminder as a time on a task. Share delivery mechanics with optional D2 check-in cues without manufacturing a task for a habit. Preserve standalone Reminder reads, links, scopes and IDs until migration acceptance. Map each current reminder to one proposed target or an explicit unresolved decision.
 - [ ] Rehearse an additive backfill and rollback on mixed-version clients. Compare ID counts, orphan links, scheduled alerts and completion history before switching reads. Reconcile pending device alerts by occurrence to prevent duplicate reminders.
 - [ ] Before physically separating shared Task and Reminder storage, prove parity of IDs, scoped reads, Trash, links, exports and writes across old and new clients. Keep a reversible mapping until the compatibility observation window closes.
@@ -286,6 +295,17 @@ It returns no reservation candidates until Tasks persists and locks those revisi
 `evaluateTaskDependencies` from `4b1efb322` for completion. The fixture locks task rows but simulates prerequisite
 links, permissions and the Project change sequence. Persistent links, access checks, revision
 tracking, review storage and production wiring remain open.
+
+**Project templates · Tasks four views owner · December 22.** Migration 0265 adds `task_templates`
+and `task_template_copies`. A person saves a Project from its details, starts a new Project from a
+template, picks the List and the start or finish date, and sees every due date before creating it.
+A copy is one transaction with its own ID, so a retry after an interruption returns the same
+Project. Undo removes only untouched tasks and says how many it kept. Template edits reach future
+copies only. [PostgreSQL tests](../../../apps/api/src/routes/task-templates.integration.test.ts)
+cover the retry, a daylight saving change, concurrent copies and Undo after an edit.
+[Screen tests](../../../apps/mobile/src/features/tasks/templates.test.tsx) cover the preview,
+retry and Undo. Still open: reusable Lists, headings and checklists (Tasks has neither yet),
+editing a template's task text in the app, and carrying a repeat.
 
 - [ ] Save a reusable List or Project with ordered tasks, headings, checklists and optional offsets from a chosen date. Preview the new dates and destination. Exclude completions, reservations, private links, assignees, invitations and previous reminders by default.
 - [ ] Create an independent copy with new IDs in one resumable operation. Apply template edits to future copies only. Test a retry after interruption and Undo after someone edits a child. Retain edits and explain any item that cannot be removed.

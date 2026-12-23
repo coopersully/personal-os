@@ -10,7 +10,7 @@ import {
 /** Increment whenever issued instruction text or supported protocol changes. */
 export const FINANCE_AUTOMATION_PROMPT_VERSION = 6;
 
-export const FINANCE_HOST_INSTRUCTION_VERSION = 5;
+export const FINANCE_HOST_INSTRUCTION_VERSION = 6;
 
 /** Context a Finance step needs: the schedule ID and the host-specific observation rule. */
 type FinanceStepContext = { id: string; observation: string };
@@ -73,7 +73,7 @@ export const financeInstructionSteps: readonly FinanceInstructionStep[] = [
     id: "report",
     title: "Keep context in nohmi and report",
     text: () =>
-      `Keep financial context inside nohmi. Notify me only for decisions, failures, or completion. These instructions support existing maintenance continuations and bounded independent conversation turns; loading instructions does not verify Chat capability. External scheduling remains the host's responsibility.`,
+      `Keep financial context inside nohmi. After a paycheck arrives, get_finance_payday holds one question per goal for the person to answer in nohmi; explain one when asked, and never answer, mark as moved or undo it unless they tell you their choice. Do not message them about payday. Notify me only for decisions, failures, or completion. These instructions support existing maintenance continuations and bounded independent conversation turns; loading instructions does not verify Chat capability. External scheduling remains the host's responsibility.`,
   },
 ];
 

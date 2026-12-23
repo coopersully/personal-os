@@ -2,7 +2,7 @@
 import { ApiClientError } from "@personal-os/api-client";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { RitualEditorScreen } from "./settings";
+import { RitualEditorScreen, timerChoices } from "./settings";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -20,6 +20,7 @@ const h = vi.hoisted(() => ({
   timezone: "America/New_York" as string | undefined,
   definitions: undefined as unknown[] | undefined,
   lateType: undefined as undefined | ((value: string) => void),
+  trackers: [] as unknown[],
 }));
 const ritualId = "22222222-2222-4222-8222-222222222222";
 const definition = {
@@ -54,11 +55,17 @@ vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({
     state: { user: { id: "owner", planningTimezone: h.timezone } },
-    session: { epoch: () => 1, api: () => ({ saveRitual: h.save, listRituals: h.list }) },
+    session: {
+      epoch: () => 1,
+      api: () => ({ saveRitual: h.save, listRituals: h.list, listTrackers: vi.fn() }),
+    },
   }),
 }));
 vi.mock("@tanstack/react-query", () => ({
-  useQuery: () => ({ data: { rituals: h.definitions ?? [definition] } }),
+  useQuery: ({ queryKey }: { queryKey: unknown[] }) =>
+    queryKey[0] === "trackers"
+      ? { data: { trackers: h.trackers } }
+      : { data: { rituals: h.definitions ?? [definition] } },
   useQueryClient: () => ({ invalidateQueries: h.invalidate }),
   useInfiniteQuery: () => ({}),
 }));
@@ -151,6 +158,7 @@ beforeEach(() => {
   h.params = { kind: "evening" };
   h.lateType = undefined;
   h.definitions = undefined;
+  h.trackers = [];
   h.timezone = "America/New_York";
   h.save.mockResolvedValue(definition);
   h.list.mockResolvedValue({ rituals: [{ ...definition, revision: 3 }] });
@@ -387,4 +395,47 @@ it("retains an unconfigured ritual draft but blocks persistence when Profile tim
   expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
   expect(screen.getByLabelText("Title")).toHaveValue("Retained draft");
   expect(h.save).not.toHaveBeenCalled();
+});
+
+const tracker = (id: string, name: string, kind: string, extra: object = {}) => ({
+  id,
+  name,
+  kind,
+  unit: kind === "duration" ? "minutes" : null,
+  sensitive: false,
+  historicalSensitive: false,
+  revision: 1,
+  archived: false,
+  ...extra,
+});
+
+it("gives a checkbox step a timer, and lets a typed step pick from today’s tasks", async () => {
+  render(<RitualEditorScreen />);
+  fireEvent.click(screen.getByText("5 min"));
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() => expect(h.back).toHaveBeenCalled());
+  expect(h.save.mock.calls[0]?.[1].steps[0]).toMatchObject({ kind: "checkbox", timerMinutes: 5 });
+  expect(timerChoices(7).map(({ label }) => label)).toContain("7 min");
+  expect(timerChoices().filter(({ value }) => value === "5")).toHaveLength(1);
+});
+
+it("links a checkbox step to a yes/no tracker and offers no archived or private tracker", async () => {
+  h.trackers = [
+    tracker("33333333-3333-4333-8333-333333333333", "Stretched", "yes_no"),
+    tracker("44444444-4444-4444-8444-444444444444", "Walk", "duration"),
+    tracker("55555555-5555-4555-8555-555555555555", "Old habit", "yes_no", { archived: true }),
+    tracker("66666666-6666-4666-8666-666666666666", "Low days", "yes_no", { sensitive: true }),
+  ];
+  render(<RitualEditorScreen />);
+  expect(screen.queryByText("Walk (minutes)")).toBeNull();
+  expect(screen.queryByText("Old habit")).toBeNull();
+  expect(screen.queryByText("Low days")).toBeNull();
+  fireEvent.click(screen.getByText("Stretched"));
+  expect(screen.getByText(/Each confirmed answer is logged once/)).toBeTruthy();
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() => expect(h.back).toHaveBeenCalled());
+  expect(h.save.mock.calls[0]?.[1].steps[0]).toMatchObject({
+    id: "step",
+    trackerId: "33333333-3333-4333-8333-333333333333",
+  });
 });

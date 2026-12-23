@@ -118,10 +118,47 @@ export type SetMailDispositionInput = z.infer<typeof setMailDispositionInputSche
 
 export const answerMailQuestionInputSchema = z.object({
   answer: z.string().trim().min(1).max(2_000),
+  /** The conversation's `receivedAt` as read; the answer is refused once a newer message arrives. */
+  expectedReceivedAt: isoDateTimeSchema.optional(),
   expectedVersion: z.int().positive(),
   generalize: z.boolean().default(false),
 });
 export type AnswerMailQuestionInput = z.infer<typeof answerMailQuestionInputSchema>;
+
+/** Several answers sent together; each is checked against its own question version. */
+export const answerMailQuestionsInputSchema = z.object({
+  answers: z
+    .array(
+      answerMailQuestionInputSchema
+        .omit({ generalize: true })
+        .extend({
+          questionId: idSchema,
+        })
+        .strict(),
+    )
+    .min(1)
+    .max(100)
+    .refine(
+      (answers) => new Set(answers.map((answer) => answer.questionId)).size === answers.length,
+      "Answer each question once.",
+    ),
+});
+export type AnswerMailQuestionsInput = z.infer<typeof answerMailQuestionsInputSchema>;
+
+/** Where nohmi would file a conversation, and the evidence that points there. */
+export const mailQuestionSuggestionSchema = z.object({
+  answer: mailDispositionKindSchema,
+  reason: z.string().trim().min(1).max(300),
+});
+export type MailQuestionSuggestion = z.infer<typeof mailQuestionSuggestionSchema>;
+
+/** Names the conversation a question is about, so it can be answered without opening it. */
+export const mailQuestionConversationSchema = z.object({
+  from: z.string(),
+  receivedAt: isoDateTimeSchema,
+  subject: z.string(),
+});
+export type MailQuestionConversation = z.infer<typeof mailQuestionConversationSchema>;
 
 export const previewMailResponseBriefInputSchema = z.object({
   expectedThreadUpdatedAt: isoDateTimeSchema,
@@ -171,6 +208,7 @@ export const mailStewardshipQuestionSchema = z
     accountId: idSchema,
     answer: z.string().trim().min(1).max(2_000).nullable(),
     answeredAt: isoDateTimeSchema.nullable(),
+    conversation: mailQuestionConversationSchema.optional(),
     createdAt: isoDateTimeSchema,
     evidence: z.array(materialSourceReferenceSchema).min(1).max(50),
     fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
@@ -181,6 +219,8 @@ export const mailStewardshipQuestionSchema = z
       .max(10),
     reason: z.string().trim().min(1).max(1_000),
     status: z.enum(["open", "answered", "dismissed"]),
+    /** Present on an open disposition question. A suggestion is never applied by itself. */
+    suggestion: mailQuestionSuggestionSchema.optional(),
     threadId: idSchema,
     updatedAt: isoDateTimeSchema,
     version: z.int().positive(),
@@ -200,6 +240,13 @@ export const mailStewardshipQuestionSchema = z
     }
   });
 export type MailStewardshipQuestion = z.infer<typeof mailStewardshipQuestionSchema>;
+
+export const answerMailQuestionsResultSchema = z.object({
+  answered: z.array(mailStewardshipQuestionSchema),
+  /** Questions that were settled, changed or removed since they were read. Nothing was saved. */
+  skipped: z.array(z.object({ questionId: idSchema, reason: z.enum(["changed", "not_found"]) })),
+});
+export type AnswerMailQuestionsResult = z.infer<typeof answerMailQuestionsResultSchema>;
 
 export const mailRuleProposalSchema = z.object({
   approvedRuleId: idSchema.nullable(),
@@ -360,10 +407,12 @@ export const mailStatusDetailsSchema = z.object({
       items: z.array(
         z.object({
           accountId: idSchema,
+          conversation: mailQuestionConversationSchema.optional(),
           fingerprint: z.string().min(1),
           kind: z.literal("needs_disposition"),
           options: z.array(z.object({ label: z.string(), value: z.string() })),
           reason: z.string().min(1),
+          suggestion: mailQuestionSuggestionSchema.optional(),
           threadId: idSchema,
         }),
       ),

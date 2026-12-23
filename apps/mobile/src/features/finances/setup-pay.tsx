@@ -7,10 +7,10 @@ import {
   type FinanceSetupDraft,
   type FinanceSetupPay,
   type ManualFinanceSetupPay,
-  needsCurrentPayReview,
   nextPayCalendarDate,
   reviewedMonthlyIncome,
   splitPayComponents,
+  unresolvedCurrentPay,
   updateFinanceProfileInputSchema,
 } from "@personal-os/domain";
 import { useState } from "react";
@@ -398,8 +398,9 @@ export function SetupPayReview({
     (row) =>
       !ending.has(row.id) && row.id !== transition?.previousId && row.id !== transition?.currentId,
   );
+  const unresolved = unresolvedCurrentPay(draft.pay, draft.asOf);
   const main = openRows.filter(
-    (row) => row.reviewed || decisions[row.id]?.keep || needsCurrentPayReview(row, draft.asOf),
+    (row) => row.reviewed || decisions[row.id]?.keep || unresolved.includes(row),
   );
   const invalidCalendar = kept.some((row) => {
     const choice = decisions[row.id];

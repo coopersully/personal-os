@@ -9,7 +9,9 @@ import { ReconnectBank } from "./bank-link";
 import { categoryIcon, categoryLabel } from "./category-presentation";
 import { csvFed, csvSourceLabel } from "./csv-import";
 import { useFinanceRead } from "./data";
+import { DroppedAccountQuestion, droppedAccounts } from "./dropped-account";
 import { InstitutionLogo } from "./institution-logo";
+import { trackingStopped } from "./mutations";
 import { financeLabel, formatLocalDate, formatMoney, recordAmount } from "./presentation";
 import { Transactions } from "./spending";
 import { activeAllocations, isSplit } from "./splits";
@@ -29,6 +31,8 @@ export function FinanceAccountScreen() {
   const duplicates = query.data?.accountSemantics?.possibleDuplicateGroups?.some((group) =>
     group.accountIds.includes(id),
   );
+  const dropped = droppedAccounts(account ? [account] : []).length > 0;
+  const stopped = !!account && trackingStopped(account);
   return (
     <FinanceScreen title={account?.name ?? "Account"}>
       <ReadState query={query}>
@@ -53,6 +57,7 @@ export function FinanceAccountScreen() {
             >
               <InstitutionLogo account={account} />
             </Metric>
+            {dropped && <DroppedAccountQuestion account={account} />}
             <Card rows>
               <FinanceRow
                 centered
@@ -72,16 +77,24 @@ export function FinanceAccountScreen() {
                   <FinanceRow
                     centered
                     title="Status"
-                    value={financeLabel(account.status)}
-                    valueTone={account.status === "needs_reauth" ? "attention" : undefined}
+                    value={
+                      stopped
+                        ? "Not tracked"
+                        : dropped
+                          ? "Not shared"
+                          : financeLabel(account.status)
+                    }
+                    valueTone={
+                      !stopped && account.status === "needs_reauth" ? "attention" : undefined
+                    }
                     accessibilityHint={
-                      account.status === "needs_reauth"
+                      !stopped && !dropped && account.status === "needs_reauth"
                         ? "Reconnect this account to refresh its data."
                         : undefined
                     }
                     icon="attention"
                   />
-                  <ReconnectBank account={account} />
+                  {!dropped && <ReconnectBank account={account} />}
                   {account.synchronization?.failureCode === "plaid_account_history_gap" && (
                     <>
                       <Copy>{account.synchronization.message}</Copy>

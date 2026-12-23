@@ -17,6 +17,7 @@ import { Text, View } from "react-native";
 import { AppToaster } from "../../components/app-toaster";
 import { editorActionsOptions, editorDismissOptions } from "../../components/editor-header";
 import { Icon } from "../../components/icons";
+import { wordLabel } from "../../presentation-words";
 import { useTheme } from "../../theme";
 import { useTaskAction, useTaskApi, useTaskResources } from "./data";
 import { DateField } from "./date-field";
@@ -25,7 +26,8 @@ import { useDraftField } from "./form-state";
 import { ListAppearance } from "./list-appearance";
 import { RecordIdentity } from "./record-identity";
 import { SearchableChoice } from "./searchable-choice";
-import { Action, confirm, Field, FormBody, Section, State } from "./ui";
+import { useTemplates } from "./template-data";
+import { Action, confirm, Field, FormBody, NavigationRow, Section, State } from "./ui";
 export function ContainerEditorScreen() {
   const params = useLocalSearchParams<{ id?: string; kind?: string }>();
   return <ContainerEditorRecord key={`${params.kind}:${params.id}`} params={params} />;
@@ -99,6 +101,7 @@ function ContainerForm({
   const [stale, setStale] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [key] = useState(randomUUID);
+  const templates = useTemplates({ enabled: kind === "project" && !initial, optional: true });
   const active = (resources.lists.data ?? []).filter(
     (row) => row.availability === "active" && !row.deletedAt,
   );
@@ -162,6 +165,21 @@ function ContainerForm({
       () => router.back(),
       fail,
     );
+  const saveAsTemplate = () => {
+    if (!project) return;
+    void action.run(
+      "Saving template…",
+      () => api.saveTaskTemplate({ id: randomUUID(), projectId: project.id }),
+      undefined,
+      undefined,
+      (template) => ({ message: `${template.name} saved as a template` }),
+      (template) =>
+        api.updateTaskTemplate(template.id, {
+          deleted: true,
+          expectedRevision: template.revision,
+        }),
+    );
+  };
   const lifecycle = (operation: "archive" | "cancel" | "complete", resolution?: string) =>
     void action.run(
       "Updating…",
@@ -203,7 +221,7 @@ function ContainerForm({
     <View style={{ flex: 1 }}>
       <Stack.Screen
         options={{
-          title: `${initial ? "edit" : "new"} ${kind}`,
+          title: `${initial ? "Edit" : "New"} ${kind}`,
           gestureEnabled: false,
           ...editorDismissOptions({
             label: edited ? "Cancel" : "Close",
@@ -225,6 +243,14 @@ function ContainerForm({
               : [
                   ...(project
                     ? [
+                        {
+                          id: "template",
+                          label: "Save as template",
+                          icon: "views" as const,
+                          // The template is read from the saved Project, never from a draft.
+                          disabled: action.pending || stale || edited,
+                          onPress: saveAsTemplate,
+                        },
                         {
                           id: "complete",
                           label: "Complete project",
@@ -299,6 +325,16 @@ function ContainerForm({
               )
             }
           />
+          {!!templates.data?.length && (
+            <Section>
+              <NavigationRow
+                label="Start from a template"
+                icon="views"
+                disabled={edited}
+                onPress={() => router.replace("/task-templates")}
+              />
+            </Section>
+          )}
           {kind === "project" && (
             <Section>
               {!project && (
@@ -362,7 +398,7 @@ function ContainerForm({
           </Section>
         )}
         {preview && project && (
-          <Section title="move preview">
+          <Section title="Move preview">
             <Text style={{ color: t.ink, padding: 12 }}>
               {preview.affectedTaskCount} tasks will move with this project.
             </Text>
@@ -387,7 +423,7 @@ function ContainerForm({
           </Section>
         )}
         {conflict && (
-          <Section title="resolve open contents">
+          <Section title="Resolve open contents">
             <Text style={{ color: t.ink, padding: 12 }}>
               {conflict.openContentCounts.tasks} open tasks · {conflict.openContentCounts.projects}{" "}
               open projects
@@ -429,12 +465,12 @@ function ContainerForm({
               .map((value) => (
                 <Action
                   key={value}
-                  label={value.replaceAll("_", " ")}
+                  label={wordLabel(value)}
                   disabled={action.pending || (value.startsWith("move_") && !destination)}
                   onPress={() =>
                     confirm(
                       "Apply to open contents?",
-                      value.replaceAll("_", " "),
+                      wordLabel(value),
                       () => lifecycle(list ? "archive" : "complete", value),
                       true,
                     )

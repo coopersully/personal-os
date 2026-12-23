@@ -169,9 +169,12 @@ export const updateFinanceAccountAgentInputSchema = financeAccountChanges
   .and(financeMutationMetaSchema);
 export type UpdateFinanceAccountInput = z.infer<typeof updateFinanceAccountInputSchema>;
 
-export const disconnectFinanceAccountInputSchema = financeMutationMetaSchema.pick({
-  idempotencyKey: true,
-});
+export const disconnectFinanceAccountInputSchema = financeMutationMetaSchema
+  .pick({ idempotencyKey: true })
+  .extend({
+    /** The person says the account no longer exists: also leave it out of planning and totals. */
+    closed: z.boolean().optional(),
+  });
 export type DisconnectFinanceAccountInput = z.infer<typeof disconnectFinanceAccountInputSchema>;
 
 export const removeFinanceTransactionInputSchema = financeMutationMetaSchema

@@ -5,6 +5,7 @@ import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-nat
 import { FilterChip } from "../../components/filter-chip";
 import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
+import { wordLabel } from "../../presentation-words";
 import { useTheme, workspaceColor } from "../../theme";
 import { offerLink } from "../links/pending";
 import { nameList as list, useWorkspaceSearch } from "./data";
@@ -30,7 +31,7 @@ export function WorkspaceSearchResults({
   const failed = search.groups.filter((group) => group.status === "failed");
   const answered = search.groups.filter((group) => group.status === "ready");
   return (
-    <View style={[styles.results, { backgroundColor: t.canvas, borderColor: t.line }]}>
+    <View style={[styles.results, { backgroundColor: t.canvas }]}>
       <ScrollView
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -49,7 +50,7 @@ export function WorkspaceSearchResults({
         {shown.map((group) => (
           <View key={group.workspace}>
             <Text accessibilityRole="header" style={[styles.heading, { color: t.secondary }]}>
-              {group.workspace}
+              {wordLabel(group.workspace)}
             </Text>
             {group.items.map((item) => (
               <RecordRow
@@ -107,7 +108,6 @@ const styles = StyleSheet.create({
     right: 0,
     maxHeight: 460,
     borderRadius: 20,
-    borderWidth: StyleSheet.hairlineWidth,
     overflow: "hidden",
   },
   content: { padding: 14, gap: 4 },

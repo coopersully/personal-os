@@ -45,6 +45,11 @@ const h = vi.hoisted(() => ({
   scrollToEnd: vi.fn(),
   activation: undefined as ((state: string) => void) | undefined,
 }));
+vi.mock("../../components/keyboard-avoiding-page", () => ({
+  KeyboardAvoidingPage: ({ children }: PropsWithChildren) => (
+    <div data-testid="keyboard-avoiding">{children}</div>
+  ),
+}));
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
   const { useImperativeHandle } = await import("react");
@@ -98,11 +103,6 @@ vi.mock("react-native", async () => {
   return {
     ...native,
     ScrollView,
-    KeyboardAvoidingView: ({ behavior, children }: PropsWithChildren<{ behavior?: string }>) => (
-      <div data-testid="keyboard-avoiding" data-behavior={behavior}>
-        {children}
-      </div>
-    ),
     Animated: { Value: class {}, View: native.View },
     AppState: {
       currentState: "active",
@@ -215,6 +215,14 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+/** Beside a page the decision waits as one line until it is opened. */
+async function openDecision(label: string) {
+  const toggle = await screen.findByRole("button", { name: "1 item needs your decision" });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(toggle);
+  await screen.findAllByText(label);
+}
+
 it("shares a draft between the embedded pane and focused screen and sends with Enter", async () => {
   const view = mount();
   await ready();
@@ -308,7 +316,6 @@ it("lets the user unlink and relink a decision and retries a failed post without
   h.decision = proposal;
   const view = mount();
   const toggle = await screen.findByRole("button", { name: "1 item needs your decision" });
-  fireEvent.click(toggle);
   type("General question");
   submit();
   await waitFor(() => expect(input().value).toBe(""));
@@ -358,7 +365,7 @@ it.each(["switch", "reauthenticate", "unchanged"])(
       return "applied";
     });
     const view = mount();
-    await screen.findByText("Use Subscriptions?");
+    await openDecision("Use Subscriptions?");
     type("yes");
     submit();
     expect(h.run).toHaveBeenCalledWith("accept");
@@ -410,7 +417,7 @@ it.each(["confirmed", "failed"])(
         }),
     );
     const view = mount();
-    await screen.findByText("Use Subscriptions?");
+    await openDecision("Use Subscriptions?");
     type("yes");
     submit();
     await waitFor(() => expect(h.post).toHaveBeenCalledTimes(1));
@@ -440,7 +447,7 @@ it("drops a saved Finance retry if the same owner signs in again", async () => {
   h.decision = financeProposal;
   h.post.mockRejectedValueOnce(Error("offline"));
   const view = mount();
-  await screen.findByText("Use Subscriptions?");
+  await openDecision("Use Subscriptions?");
   type("yes");
   submit();
   await waitFor(() => expect(h.error).toHaveBeenCalledTimes(1));
@@ -461,7 +468,7 @@ it("drops a saved Finance retry if the same owner signs in again", async () => {
 it("guards a changed decision until the author explicitly unlinks the draft", async () => {
   h.decision = proposal;
   const view = mount();
-  await screen.findByText("Move to 3:30?");
+  await openDecision("Move to 3:30?");
   type("yes");
   h.decision = { ...proposal, key: "different", label: "Different item", count: 2 };
   view.show(true);
@@ -506,7 +513,7 @@ it("pauses background queries and fetches again after activation", async () => {
 it("keeps a denied decision reply private and editable instead of forwarding it to chat", async () => {
   h.decision = proposal;
   mount();
-  await screen.findByText("Move to 3:30?");
+  await openDecision("Move to 3:30?");
   h.run.mockResolvedValueOnce("denied");
   type("yes");
   submit();
@@ -519,7 +526,7 @@ it("keeps a denied decision reply private and editable instead of forwarding it 
 it("keeps a reply editable if the decision could not be applied or its reference exceeds the SMS limit", async () => {
   h.decision = proposal;
   mount();
-  await screen.findByText("Move to 3:30?");
+  await openDecision("Move to 3:30?");
   type("a".repeat(1600));
   submit();
   expect(h.info).toHaveBeenCalledWith("Shorten your reply or unlink the decision.");
@@ -582,7 +589,7 @@ it("keeps the native iOS composer above the keyboard and unlocks it after setup"
     h.history.mockResolvedValueOnce({ ...page, ready: false });
     const { client } = mount(false);
     await screen.findByText("Connect your agent");
-    expect(screen.getByTestId("keyboard-avoiding").getAttribute("data-behavior")).toBe("padding");
+    expect(screen.getByTestId("keyboard-avoiding").contains(input())).toBe(true);
     expect(input().disabled).toBe(true);
     await act(() => client.invalidateQueries({ queryKey: ["manager-conversation"] }));
     await ready();

@@ -95,7 +95,7 @@ rows proves nothing about an inbox with three thousand.
 - Minimal copy. If a word can go without changing the meaning, it goes. If a preview shows the
   result, delete the sentence that describes it.
 - Concrete over abstract. "3 charges need a category" beats "Review your finances."
-- Follow the [voice rules](foundations.md#voice-rules): lowercase, direct verbs, concrete nouns,
+- Follow the [voice rules](foundations.md#voice-rules): sentence case, direct verbs, concrete nouns,
   name the object and the outcome.
 
 ### 6. Make it feel like an instrument

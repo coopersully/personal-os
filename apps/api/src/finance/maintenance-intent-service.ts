@@ -32,6 +32,7 @@ import {
   financePersonFactIdSchema,
   financePositionEvidenceCheckpointSchema,
   idSchema,
+  isExpiredFinanceChallenge,
   localDateAt,
   localDateToIso,
   type MaintenanceRun,
@@ -375,7 +376,14 @@ export function createFinanceMaintenanceIntentService({
                   reason:
                     "Inspect current source and financial blockers before resuming. Legacy action questions use answer_finance_question; contextual question IDs are a separate family.",
                 }
-              : null;
+              : run && isExpiredFinanceChallenge(run)
+                ? {
+                    tool: "get_finance_status",
+                    arguments: { scope: run.scope },
+                    reason:
+                      "Read current status, then start a new run with maintain_finances. This one closed because its evidence was not checked in time; it changed nothing.",
+                  }
+                : null;
     const conversationBatch = run
       ? await postgresConversationBatchStore.findBatch(db as unknown as Transaction, userId, run.id)
       : null;
@@ -399,6 +407,7 @@ export function createFinanceMaintenanceIntentService({
       : !data.run ||
         ["blocked", "awaiting_approval"].includes(data.run.status) ||
         (data.run.status === "completed_with_questions" &&
+          !isExpiredFinanceChallenge(data.run) &&
           (!factGapRun || data.nextAction !== null));
     const failed = data.run?.status === "failed_terminal";
     return {
@@ -413,11 +422,13 @@ export function createFinanceMaintenanceIntentService({
               ? "Finance maintenance completed with a verified period review."
               : data.run && missingPersonFactsOf(data.run).length > 0
                 ? `The last upkeep run recorded gaps (${missingPersonFactsOf(data.run).join(", ")}). Read current facts before deciding what is still needed.`
-                : data.run?.status === "completed_with_questions"
-                  ? "Maintenance finished with unresolved questions; inspect the qualified period review."
-                  : data.challengeId
-                    ? "The Finance candidate is ready for a complete evidence challenge."
-                    : "Finance maintenance is saved. Its current state and remaining work are available below.",
+                : isExpiredFinanceChallenge(data.run)
+                  ? "The last upkeep run closed because no agent finished checking its evidence in time. It changed nothing. Start a new run."
+                  : data.run?.status === "completed_with_questions"
+                    ? "Maintenance finished with unresolved questions; inspect the qualified period review."
+                    : data.challengeId
+                      ? "The Finance candidate is ready for a complete evidence challenge."
+                      : "Finance maintenance is saved. Its current state and remaining work are available below.",
         optionalDetails: [],
         requiredDisclosures:
           monthly && !monthly.attention.budgetReady

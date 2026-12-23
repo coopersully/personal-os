@@ -6,8 +6,10 @@ import { accountKindLabel, accountStructure } from "./account-kind";
 import { ConnectBank } from "./bank-link";
 import { csvFed } from "./csv-import";
 import { useFinanceRead } from "./data";
+import { droppedAccounts } from "./dropped-account";
 import { InstitutionLogo } from "./institution-logo";
 import { useManualCreation } from "./manual-creation";
+import { trackingStopped } from "./mutations";
 import { formatMoney } from "./presentation";
 import {
   Card,
@@ -66,13 +68,17 @@ function AccountList({ canAddAccount }: { canAddAccount: boolean }) {
                     ? "CSV imports"
                     : account.synchronization?.failureCode === "plaid_account_history_gap"
                       ? "History needs checking"
-                      : account.status === "needs_reauth"
-                        ? "Reconnect needed"
-                        : account.status === "manual"
-                          ? "Manual"
-                          : account.lastSyncedAt
-                            ? `Updated ${new Date(account.lastSyncedAt).toLocaleDateString()}`
-                            : "Not synced",
+                      : trackingStopped(account)
+                        ? "Not tracked"
+                        : droppedAccounts([account]).length
+                          ? "Closed or reconnect?"
+                          : account.status === "needs_reauth"
+                            ? "Reconnect needed"
+                            : account.status === "manual"
+                              ? "Manual"
+                              : account.lastSyncedAt
+                                ? `Updated ${new Date(account.lastSyncedAt).toLocaleDateString()}`
+                                : "Not synced",
                   !account.includeInPlanning ? "Excluded from planning" : null,
                 ]
                   .filter(Boolean)

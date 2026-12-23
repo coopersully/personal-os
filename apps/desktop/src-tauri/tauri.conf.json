@@ -28,6 +28,7 @@
         "transparent": false,
         "title": "nohmi",
         "hiddenTitle": true,
+        "titleBarStyle": "Transparent",
         "visible": false,
         "width": 1100
       }

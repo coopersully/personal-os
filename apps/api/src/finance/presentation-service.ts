@@ -7,6 +7,7 @@ import type {
   FinanceStatus,
   FinanceToolResult,
 } from "@personal-os/domain";
+import { financeAccountDropped, financeAccountDroppedCode } from "@personal-os/domain";
 
 const reviewReasonLabels: Record<FinanceReviewReason, string> = {
   budget_variance: "The observed spending differs from the budget.",
@@ -90,6 +91,11 @@ export function buildFinanceSnapshotResult(
       current: status.details.accounts.current,
       needingAttention:
         status.details.accounts.blocked +
+        (status.freshness.blockers.some((blocker) => blocker.code === financeAccountDroppedCode)
+          ? 0
+          : status.details.accounts.items.filter(
+              (account) => account.includeInPlanning && financeAccountDropped(account),
+            ).length) +
         status.details.accounts.retrying +
         status.details.accounts.stale,
     },

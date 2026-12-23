@@ -95,6 +95,7 @@ vi.mock("../../components/forms/form-save", () => ({
 // The briefing setting is tested on its own (briefing/setup.test.tsx); here it only has to be
 // part of the notifications tree.
 vi.mock("../briefing/morning-settings", () => ({
+  DecisionAlertSettings: () => null,
   MorningBriefingSettings: () => <section aria-label="Morning briefing setting" />,
 }));
 vi.mock("../../components/icons", () => ({ Icon: () => <span /> }));
@@ -589,7 +590,7 @@ it("describes texting on a deployment without a provider and refreshes its statu
   };
   const view = render(<TextingSettingsScreen />);
   expect(screen.getByText("Connected number")).toBeTruthy();
-  expect(screen.getByText("opted out")).toBeTruthy();
+  expect(screen.getByText("Opted out")).toBeTruthy();
   expect(screen.getByText("Withdrawn")).toBeTruthy();
   fireEvent.click(screen.getByText("Refresh texting status"));
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Texting status refreshed"));

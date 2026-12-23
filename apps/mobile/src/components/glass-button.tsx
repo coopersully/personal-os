@@ -16,6 +16,7 @@ export function GlassButton({
   icon,
   size = "bar",
   tint,
+  on,
   disabled = false,
   onPress,
   style,
@@ -26,6 +27,8 @@ export function GlassButton({
   size?: keyof typeof glassButtonSize;
   /** Enabled glyph color for icon buttons. Text labels always use primary ink. */
   tint?: string;
+  /** The sky it rests on, where that does not follow the app's light or dark theme. */
+  on?: { ink: string; dark: boolean };
   disabled?: boolean;
   onPress: () => void;
   /** Placement only (margins, position); size and shape are not negotiable. */
@@ -33,10 +36,12 @@ export function GlassButton({
 }) {
   const t = useTheme();
   const height = glassButtonSize[size];
+  const ink = on?.ink ?? t.ink;
   return (
     <GlassSurface
       isInteractive
-      colorScheme={t.dark ? "dark" : "light"}
+      onSky={!!on}
+      colorScheme={(on?.dark ?? t.dark) ? "dark" : "light"}
       style={{
         ...style,
         height,
@@ -64,13 +69,13 @@ export function GlassButton({
           <Icon
             name={icon}
             size={size === "floating" ? 27 : 22}
-            color={disabled ? t.ink : (tint ?? t.ink)}
+            color={disabled ? ink : (tint ?? ink)}
           />
         ) : (
           <Text
             numberOfLines={1}
             maxFontSizeMultiplier={1.3}
-            style={{ color: t.ink, fontSize: 17, fontWeight: "500" }}
+            style={{ color: ink, fontSize: 17, fontWeight: "500" }}
           >
             {label}
           </Text>

@@ -22,16 +22,17 @@ import {
 import {
   ActivityIndicator,
   AppState,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { actionToast, dismissToast, type ToastId } from "../../components/action-toast";
 import { Collapsible } from "../../components/dashboard-ui";
 import { Icon } from "../../components/icons";
+import { KeyboardAvoidingPage } from "../../components/keyboard-avoiding-page";
 import { WorkspaceChatQueue } from "../../components/workspace-chat-queue";
 import { useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -74,7 +75,7 @@ export function ManagerConversation({
     }
   }, [embedded, hidden, setOpen]);
   return embedded ? (
-    <Conversation focused={!hidden} workspace={workspace} />
+    <Conversation embedded focused={!hidden} workspace={workspace} />
   ) : (
     <FocusedConversation workspace={workspace} />
   );
@@ -89,7 +90,15 @@ function FocusedConversation({ workspace }: { workspace: "mail" | undefined }) {
   );
   return <Conversation focused={focused} workspace={workspace} />;
 }
-function Conversation({ focused, workspace }: { focused: boolean; workspace: "mail" | undefined }) {
+function Conversation({
+  embedded = false,
+  focused,
+  workspace,
+}: {
+  embedded?: boolean;
+  focused: boolean;
+  workspace: "mail" | undefined;
+}) {
   const { session, state } = useAuth();
   const theme = useTheme();
   const owner = state.user?.id;
@@ -211,10 +220,14 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
     const tag = draft.decision?.key.match(/^mail-decision:([^@]+)@/);
     if (workspace && tag?.[1]) setTaggedThread(tag[1]);
   }, [workspace, draft.decision?.key]);
+  // Beside a page the decision waits as one line until it is opened; full screen it leads.
+  const [opened, setOpened] = useState(!embedded);
   const linked =
     !!decision &&
     !draft.detached &&
-    (draft.decision ? draft.decision.key === decision.key : !workspace && !draft.text.trim());
+    (draft.decision
+      ? draft.decision.key === decision.key
+      : opened && !workspace && !draft.text.trim());
   function anchor() {
     const ref = currentDecision.current;
     return ref && decision
@@ -343,14 +356,14 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
       buffer.finish(message, sent, posting || message.applied);
     }
   }
+  const shortWindow = useWindowDimensions().height < 500;
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+    <KeyboardAvoidingPage
       style={{
         flex: 1,
         minWidth: 0,
         backgroundColor: theme.canvas,
-        padding: workspace === "mail" ? 0 : 12,
+        padding: workspace === "mail" && !embedded ? 0 : 12,
         ...(Platform.OS === "web" ? { containerType: "inline-size" } : {}),
       }}
     >
@@ -499,7 +512,7 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
             style={{
               gap: 4,
               borderRadius: 12,
-              backgroundColor: theme.information + "12",
+              backgroundColor: theme.surface,
               paddingHorizontal: 10,
             }}
           >
@@ -510,7 +523,7 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
               onPress={() => setShowWeekly(!weeklyOpen)}
               style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8 }}
             >
-              <Icon name="calendar" size={16} color={theme.information} />
+              <Icon name="calendar" size={16} color={theme.secondary} />
               <Text style={{ flex: 1, fontWeight: "500", color: theme.ink }}>
                 Sunday follow-ups
               </Text>
@@ -579,13 +592,15 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
       </ScrollView>
       <View
         style={{
-          maxHeight: linked ? "65%" : undefined,
+          // A landscape phone with its keyboard open has no room to share with the transcript.
+          maxHeight: linked && !shortWindow ? "65%" : undefined,
           flexShrink: 1,
           minHeight: 0,
+          // Anything that still cannot fit is cut from the top, never the message box.
+          justifyContent: "flex-end",
+          overflow: "hidden",
           borderRadius: 16,
-          borderWidth: linked ? 1 : 0,
-          borderColor: decision?.color,
-          backgroundColor: linked ? theme.canvas : undefined,
+          backgroundColor: linked ? theme.surface : undefined,
         }}
       >
         {ready && !draft.conversation && (decision || draft.decision) && (
@@ -597,7 +612,10 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
               linked ? "Collapse and send general replies" : "Expand to reply to this decision"
             }
             disabled={sending || !!draft.attempt}
-            onPress={() => buffer.link(linked ? null : anchor())}
+            onPress={() => {
+              setOpened(!linked);
+              buffer.link(linked ? null : anchor());
+            }}
             style={{
               minHeight: 44,
               paddingHorizontal: 12,
@@ -606,8 +624,8 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
               alignItems: "center",
             }}
           >
-            <Icon name="hand" size={16} color={theme.information} />
-            <Text numberOfLines={1} style={{ flex: 1, color: theme.information, fontSize: 13 }}>
+            <Icon name="hand" size={16} color={theme.secondary} />
+            <Text numberOfLines={1} style={{ flex: 1, color: theme.ink, fontSize: 13 }}>
               {linked && draft.decision
                 ? draft.decision.label
                 : decision
@@ -622,20 +640,18 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
           </Pressable>
         )}
         {ready && (
-          <Collapsible expanded={!draft.conversation && (linked || !decision)}>
-            <ScrollView
-              style={{ flexGrow: 0, flexShrink: 1 }}
-              keyboardShouldPersistTaps="handled"
-              {...(Platform.OS === "web" ? { dataSet: { fadingScroll: "" } } : {})}
-            >
-              <FinanceDecisions
-                workspace={workspace}
-                preferredMailThread={taggedThread}
-                replyRef={currentDecision}
-                onDecision={setDecision}
-                joined={linked}
-              />
-            </ScrollView>
+          <Collapsible
+            expanded={!draft.conversation && (linked || !decision)}
+            keyboardShouldPersistTaps="handled"
+            {...(Platform.OS === "web" ? { dataSet: { fadingScroll: "" } } : {})}
+          >
+            <FinanceDecisions
+              workspace={workspace}
+              preferredMailThread={taggedThread}
+              replyRef={currentDecision}
+              onDecision={setDecision}
+              joined={linked}
+            />
           </Collapsible>
         )}
         <View style={{ backgroundColor: theme.surface, borderRadius: 18, overflow: "hidden" }}>
@@ -737,8 +753,6 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
           <View
             style={{
               padding: 16,
-              borderWidth: 1,
-              borderColor: theme.line,
               borderRadius: 12,
               backgroundColor: theme.surface,
             }}
@@ -750,6 +764,6 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
           </View>
         </View>
       )}
-    </KeyboardAvoidingView>
+    </KeyboardAvoidingPage>
   );
 }

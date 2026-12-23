@@ -3,6 +3,7 @@ import {
   addFinanceSetupBillInputSchema,
   confirmFinanceSetupDraftInputSchema,
   type FinanceSetupDraftInput,
+  type FinanceSetupPay,
   financeSetupBudgetStart,
   financeSetupChargeIsBill,
   financeSetupDraftSchema,
@@ -13,6 +14,7 @@ import {
   matchesFinanceBillDate,
   nextPayCalendarDate,
   projectFinanceSetupDraft,
+  suggestedPaycheck,
   wholeMonthsBetween,
 } from "./setup-draft.js";
 
@@ -135,7 +137,7 @@ describe("projectFinanceSetupDraft", () => {
     }
   });
 
-  it("retains all confirmed pay while only a funded paycheck can set the window", () => {
+  it("retains all confirmed pay and lets savings pay set the window only by itself", () => {
     const savings = { ...checking, id: id(3), name: "Reserve", confirmedRole: "savings" as const };
     const reservePay = {
       ...payroll,
@@ -146,7 +148,12 @@ describe("projectFinanceSetupDraft", () => {
     const accounts = [checking, savings];
     const reserve = projectFinanceSetupDraft(base({ accounts, incomeStreams: [reservePay] }));
     expect(reserve.pay).toHaveLength(1);
-    expect(reserve.verdict).toEqual({ state: "unknown", reason: "no_payday" });
+    // The savings paycheck names the day, before rent is due. Its money never joins the amount.
+    expect(reserve.verdict).toMatchObject({
+      amountCents: 250_000,
+      untilDate: "2026-12-07",
+      payLandsInSavings: true,
+    });
     const split = projectFinanceSetupDraft(
       base({
         accounts,
@@ -157,7 +164,49 @@ describe("projectFinanceSetupDraft", () => {
       }),
     );
     expect(split.verdict).toMatchObject({ amountCents: 130_000, untilDate: "2026-12-11" });
+    expect(split.verdict).not.toHaveProperty("payLandsInSavings");
     expect(split.plan.incomeMonthlyCents).toBe(866_666);
+  });
+
+  it("never lets bank interest or a small deposit withhold a confirmed payday", () => {
+    const extra = (name: string, expectedAmountCents: number) => ({
+      ...payroll,
+      id: id(11),
+      displayName: name,
+      expectedAmountCents,
+      reviewed: false,
+      status: "needs_review" as const,
+    });
+    const verdict = (row: ReturnType<typeof extra>) =>
+      projectFinanceSetupDraft(base({ incomeStreams: [payroll, row] })).verdict;
+    expect(verdict(extra("Interest Earned", 400_000)).state).toBe("estimate");
+    expect(verdict(extra("Monthly Interest Paid", 400_000)).state).toBe("estimate");
+    expect(verdict(extra("Venmo", 6_000)).state).toBe("estimate");
+    // A deposit big enough to be a new job still has to be answered first.
+    for (const employer of ["New employer", "Public Interest Research Payroll"])
+      expect(verdict(extra(employer, 180_000))).toEqual({
+        state: "unknown",
+        reason: "unconfirmed_schedule",
+      });
+  });
+
+  it("suggests the largest regular deposit as the paycheck until one is confirmed", () => {
+    const row = (n: number, name: string, amountCents: number, reviewed = false) => ({
+      ...(projectFinanceSetupDraft(base()).pay[0] as FinanceSetupPay),
+      id: id(n),
+      name,
+      amountCents,
+      reviewed,
+      status: reviewed ? ("active" as const) : ("needs_review" as const),
+    });
+    const asOf = base().asOf;
+    const found = [row(20, "Venmo", 6_000), row(21, "Payroll", 300_000), row(22, "Interest", 9)];
+    expect(suggestedPaycheck(found, asOf)?.name).toBe("Payroll");
+    expect(suggestedPaycheck([...found, row(23, "Job", 1, true)], asOf)).toBeNull();
+    expect(suggestedPaycheck([row(22, "Interest Earned", 900_000)], asOf)).toBeNull();
+    // Equal deposits keep one stable order, so the question does not change between visits.
+    const twins = [row(25, "Second", 300_000), row(24, "First", 300_000)];
+    expect(suggestedPaycheck(twins, asOf)?.name).toBe("First");
   });
 
   it.each([2027, 2028])("uses the unclipped day in March after a short February in %i", (year) => {

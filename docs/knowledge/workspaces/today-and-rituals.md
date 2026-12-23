@@ -16,6 +16,10 @@ their owners. The ranking examples and interaction tests are proposals.
 Today answers **"what needs me today, and is everything else fine?"** It is the home screen and owns
 no records.
 
+**December 22 wins where it differs from the lists below:** the title says what the day needs and is
+never a check time, check times are gone from the page, and the due ritual is a glass card last in
+the header. See the [iPhone page](../../design/pages/today.md#iphone-page-approved-december-22-2026).
+
 Decided Dec 7 (all 20 as recommended), with later changes marked:
 
 1. It owns only the briefing order, the morning and evening chart cards and the morning
@@ -71,6 +75,7 @@ Decide steps (561), Today briefing, glance, setup and morning notification (502 
 
 ## Still open
 
-- Decide steps do not yet use the decision card.
+- Decide steps and the morning and evening charts answer in the shared decision stack (Dec 21).
+  Mail replies and Tasks agent items still open in their own workspace.
 - Ritual pre-fill has no API.
 - Real APNs delivery of the morning notification and the ritual card on a device are not verified.

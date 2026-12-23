@@ -12,6 +12,7 @@ import { Screen } from "../../components/screen";
 import { SettingDetail, SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { SheetHeader } from "../../components/sheet-header";
 import { byDisplayName } from "../../lib/display-order";
+import { wordLabel } from "../../presentation-words";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { SearchableChoice } from "../tasks/searchable-choice";
@@ -229,8 +230,8 @@ function Connections({ detailId }: { detailId?: string } = {}) {
                 {Object.entries(account.capabilities ?? {}).map(([service, capability]) => (
                   <SettingsDetailRow
                     key={service}
-                    label={`${service.replaceAll("_", " ")} status`}
-                    value={capability.health.state.replaceAll("_", " ")}
+                    label={`${wordLabel(service)} status`}
+                    value={wordLabel(capability.health.state)}
                     attention={capability.health.state !== "ready"}
                   />
                 ))}

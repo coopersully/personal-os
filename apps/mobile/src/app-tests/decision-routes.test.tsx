@@ -35,19 +35,17 @@ vi.mock("../components/screen", () => ({
 vi.mock("../features/decisions/finance-decisions", () => ({
   WorkspaceDecisions: ({
     workspace,
-    list,
     preferredMailThread,
     requestedMailReply,
     requestedMailRule,
   }: {
     workspace?: string;
-    list?: boolean;
     preferredMailThread?: string;
     requestedMailReply?: { thread: string; revision?: string };
     requestedMailRule?: string;
   }) => (
     <p>
-      {workspace ?? "all"} {list ? "list" : "stack"}
+      {workspace ?? "all"} stack
       {requestedMailReply
         ? ` exact ${requestedMailReply.thread}@${requestedMailReply.revision ?? "latest"}`
         : ""}
@@ -97,18 +95,15 @@ afterEach(() => {
   params.current = {};
 });
 it.each([
-  [Calendar, "calendar list"],
+  [Calendar, "calendar stack"],
   [Mail, "mail stack"],
-  [Tasks, "tasks list"],
+  [Tasks, "tasks stack"],
   [Finance, "finance stack"],
   [Reviews, "all stack"],
-] as const)(
-  "opens workspace-specific review lists and the cross-workspace stack",
-  (Route, scope) => {
-    render(<Route />);
-    expect(screen.getByText(scope)).toBeVisible();
-  },
-);
+] as const)("opens workspace-specific reviews and the cross-workspace stack", (Route, scope) => {
+  render(<Route />);
+  expect(screen.getByText(scope)).toBeVisible();
+});
 it("keeps both manager bookmarks distinct from the Finance specialist and shows the Today sky on a cold link", () => {
   const view = render(<Chat />);
   expect(screen.getByRole("heading", { name: "Manager conversation" })).toBeVisible();
@@ -141,8 +136,8 @@ it("returns an unconfigured Mail decision link to the inbox", () => {
 });
 
 it.each([
-  [Calendar, "calendar", "calendar list"],
-  [Tasks, "tasks", "tasks list"],
+  [Calendar, "calendar", "calendar stack"],
+  [Tasks, "tasks", "tasks stack"],
 ] as const)("focuses one review item above the workspace decisions", (Route, workspace, scope) => {
   params.current = { review: "attention:abc", return: `/${workspace}?view=day` };
   render(<Route />);
@@ -173,8 +168,8 @@ it("opens Mail reviews and questions without the Mail agent and focuses a rule i
 });
 
 it.each([
-  [Calendar, "calendar list"],
-  [Tasks, "tasks list"],
+  [Calendar, "calendar stack"],
+  [Tasks, "tasks stack"],
 ] as const)("treats repeated or empty review parameters as absent", (Route, scope) => {
   params.current = { review: ["attention:a", "attention:b"], return: "" };
   const view = render(<Route />);

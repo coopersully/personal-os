@@ -32,6 +32,7 @@ vi.mock("../finances/ui", () => ({
 const h = vi.hoisted(() => ({
   owner: "demo",
   getFinanceInbox: vi.fn(),
+  getFinancePayday: vi.fn(async (): Promise<unknown> => ({ paycheck: null, decisions: [] })),
   getFinanceCategories: vi.fn(),
   answerFinanceReview: vi.fn(),
   getFinanceReviewHistoryItem: vi.fn(),
@@ -349,4 +350,122 @@ it("discards a draft on a new proposal revision or account, even when the transa
   fireEvent.click(await screen.findByRole("button", { name: "Add info" }));
   expect(screen.getByLabelText("Transaction note")).toHaveValue("");
   expect(h.answerFinanceReview).not.toHaveBeenCalled();
+});
+
+const batchRow = (id: string, date: string) => {
+  const base = row(id, "Air Co");
+  return {
+    ...base,
+    context: { ...base.context, accountId: "card", direction: "expense", pending: false, date },
+  };
+};
+function batch(failing: string[] = []) {
+  const open = new Set(["one", "two", "three"]);
+  const undo = { until: new Date(Date.now() + 60_000).toISOString() };
+  h.getFinanceInbox.mockImplementation(async () => ({
+    data: [
+      batchRow("one", "2026-12-14"),
+      batchRow("two", "2026-12-15"),
+      batchRow("three", "2026-12-16"),
+    ].filter((item) => open.has(item.id)),
+  }));
+  h.getFinanceCategories.mockResolvedValue([{ id: categoryId, name: "Travel" }]);
+  h.listDecisionDeferrals.mockResolvedValue({ date: "2026-12-17", deferred: [] });
+  h.answerFinanceReview.mockImplementation(async (id: string) => {
+    if (failing.includes(id)) throw new Error("offline");
+    open.delete(id);
+  });
+  h.undoFinanceReviewAnswer.mockImplementation(async (id: string) => {
+    open.add(id);
+  });
+  h.getFinanceReviewHistoryItem.mockImplementation(async (id: string) =>
+    open.has(id)
+      ? { status: "open", revision: "1" }
+      : {
+          status: "resolved",
+          revision: "3",
+          resolution: { ...proposal, answer: "Use Travel" },
+          resolutionProvenance: { undo },
+        },
+  );
+}
+const answered = () => h.answerFinanceReview.mock.calls.map(([id]) => id);
+
+it("settles several records with one answer, leaving out what the person unchecks", async () => {
+  batch();
+  mount();
+  expect(await screen.findByText("Use Travel for 3 transactions?")).toBeVisible();
+  expect(screen.getByText("Air Co · $66.00")).toBeVisible();
+  expect(screen.queryByText(/more waiting/)).toBeNull();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Include 2026-12-15, $22.00" }));
+  expect(screen.getByText("Air Co · $44.00")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Accept: Use Travel for 2 transactions?" }));
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith(
+      "2 categories accepted",
+      expect.objectContaining({ action: expect.objectContaining({ label: "Undo" }) }),
+    ),
+  );
+  expect(answered()).toEqual(["one", "three"]);
+  // The one left out returns as its own question.
+  expect(await screen.findByText("Use Travel?")).toBeVisible();
+  expect(screen.getByText("Checking · 2026-12-15")).toBeVisible();
+  const action = h.toast.success.mock.calls[0]?.[1]?.action as { onClick: () => void };
+  act(() => action.onClick());
+  await waitFor(() =>
+    expect(h.undoFinanceReviewAnswer.mock.calls).toEqual([
+      ["one", { expectedRevision: "3" }],
+      ["three", { expectedRevision: "3" }],
+    ]),
+  );
+  expect(await screen.findByText(/^Use Travel for/)).toBeVisible();
+});
+
+it("never lets a batch answer nothing, and defers only what is included", async () => {
+  batch();
+  h.deferWorkspaceDecision.mockResolvedValue({ date: "2026-12-17" });
+  mount();
+  await screen.findByText("Use Travel for 3 transactions?");
+  for (const date of ["2026-12-14", "2026-12-15"])
+    fireEvent.click(screen.getByRole("checkbox", { name: `Include ${date}, $22.00` }));
+  expect(screen.getByText("Use Travel for 1 transaction?")).toBeVisible();
+  expect(screen.getByRole("checkbox", { name: "Include 2026-12-16, $22.00" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Include 2026-12-15, $22.00" }));
+  fireEvent.click(screen.getByRole("button", { name: "Remind me tomorrow" }));
+  await waitFor(() => expect(h.toast.success).toHaveBeenCalled());
+  expect(h.deferWorkspaceDecision.mock.calls.map(([ref]) => ref.id)).toEqual(["two", "three"]);
+});
+
+it("says how much of a batch was saved and keeps the rest waiting", async () => {
+  batch(["two"]);
+  mount();
+  await screen.findByText("Use Travel for 3 transactions?");
+  fireEvent.click(screen.getByRole("button", { name: "Accept: Use Travel for 3 transactions?" }));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("2 of 3 saved", {
+      id: "toast-1",
+      description: "Couldn’t confirm the rest. Check what still waits.",
+    }),
+  );
+  expect(await screen.findByText("Use Travel?")).toBeVisible();
+  expect(h.toast.success).not.toHaveBeenCalled();
+  expect(screen.queryByText(/2 of 3 saved/)).toBeNull();
+});
+
+it("never claims a half-undone batch was left alone", async () => {
+  batch();
+  mount();
+  await screen.findByText("Use Travel for 3 transactions?");
+  fireEvent.click(screen.getByRole("button", { name: "Accept: Use Travel for 3 transactions?" }));
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith("3 categories accepted", expect.anything()),
+  );
+  h.undoFinanceReviewAnswer.mockImplementation(async (id: string) => {
+    if (id === "two") throw Object.assign(new Error("changed"), { status: 409 });
+  });
+  const action = h.toast.success.mock.calls[0]?.[1]?.action as { onClick: () => void };
+  act(() => action.onClick());
+  await waitFor(() => expect(h.undoFinanceReviewAnswer).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalled());
+  expect(JSON.stringify(h.toast.error.mock.calls)).not.toMatch(/nothing|not undone because/i);
 });

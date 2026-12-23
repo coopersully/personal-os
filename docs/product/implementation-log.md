@@ -1,5 +1,166 @@
 # nohmi — Implementation Log
 
+## 2026-12-23 — Payday, spending and net worth read correctly
+
+- Finances asks "Is this your paycheck?" on Overview and Payday until one is confirmed. Pay that lands
+  in savings can set the payday; it is never counted as money to spend.
+- Bank interest, small regular deposits, unconfirmed charges on a card and unconfirmed bills that missed
+  two dates no longer withhold what's left until payday.
+- A debit whose bank wording names the person's own account by its last four digits, such as
+  "Withdrawal to Brokerage - 4821", is a transfer in every spending, budget and position total, even
+  when the bank never reports the receiving side. It must be on the same bank connection.
+- Cash, investments and net worth on iPhone, Mac and the Expo web app show the total of the accounts nohmi
+  can read and name the ones left out. The API keeps `amount` null and adds `partial`.
+- No migration. See the [checklist](../issues/finance-correctness.md). Not yet released.
+
+## 2026-12-23 — Fixes from the December 23 health check
+
+- A Finance upkeep run whose evidence no agent checks within six hours closes with a stated reason,
+  instead of holding back every later run. It applies nothing, asks nothing and sends no push.
+- A bank balance and a transaction from the same day no longer read as missing money when the
+  transaction posted after the balance was read. A transaction that never arrives
+  still does, unless a movement on that first or last day has exactly the missing amount.
+  With more than eight such movements only whole days are tried, so a late one can still read as a gap.
+- Transactions older than the 24 months a repair can read no longer suggest a repair.
+- Questions about where a Mail conversation belongs carry a suggested place and the evidence for it.
+  They are one review item, answered as a stack one card at a time or all at once. Agents use
+  `answer_mail_questions`. An app installed before this keeps one item per question. Suggestions are never applied by themselves.
+- No migration. See the [checklist](../issues/health-check-2026-12-23.md). Not yet released.
+
+## 2026-12-22 — Expo Mac and web shell closer to the earlier desktop design
+
+- Labels, titles and status words use sentence case; only `nohmi` stays lowercase. Cards, rows and
+  panes lose their outlines and divider lines in the browser and Mac app.
+- Search opens on request from the app bar or Find. There is no standing search bar. In Tasks it
+  now filters the browser list, which it did not before.
+- Mail shows one pane when the sidebar and agent chat leave under 720px for the list and reader.
+- Tasks, Mail and Finances have their sidebar cards, counts, projects and lists again, Mail and
+  Finances show their own conversation beside the page, and Calendar opens on the week when wide.
+- Habits, trackers, tracker sessions and observations failed with a server error for everyone,
+  because their routes were registered without the sign-in step. They now require and accept a
+  session, and a test calls every documented route without one.
+- No migration. See the [checklist](../issues/pr-expo-desktop-polish.md). Not yet released.
+
+## 2026-12-22 — Ritual Live Activity shows what is left
+
+- The Live Activity shows the current step, the steps after it and the day's arc, on the same dawn or
+  night sky as the opened ritual. The Dynamic Island shows the count, and the step when held open.
+- A check button ticks a checkbox step through the rituals API without opening nohmi. A locked
+  iPhone asks for Face ID first. The activity moves on at once; a step that did not save comes back
+  and says so. Questions, decisions and reading steps open nohmi instead.
+- After the last step it says the ritual is done and how many things still need the person, then
+  leaves within 15 minutes.
+- Settings, Widgets has "Show ritual steps on lock screen", on by default. Off, step names never
+  leave the app and the activity shows only how many are left.
+- `personal-os://today?ritual=due` now opens the due ritual, not only Today.
+- Needs a new iPhone build. No migration. See the [checklist](../issues/today-ritual-redesign.md).
+
+## 2026-12-22 — Mail stays current while older history imports
+
+- A Mail account that has read all new mail counts as synced even while older conversations import,
+  so Today and Mail no longer say it stopped updating. Coverage still reads partial until the import
+  ends. Gmail now checks for new mail at least every second pass during the import, not after every
+  100 older conversations. A burst of more than 25 changed conversations is read first.
+- No migration. See the [checklist](../issues/health-check-2026-12-22.md). Not yet released.
+
+## 2026-12-22 — Today and opened rituals redesigned on iPhone
+
+- Today's title says what the day needs (`todayHeadline`) and never shows a check time. The due
+  ritual is a glass card at the foot of the header, and tapping anywhere on it opens the ritual.
+- A source that fell behind and the agent-order question are dismissible alerts. Sections with nothing
+  in them are left out, and the per-source check times are gone. Handled for you lists Mail's recap,
+  tasks agents closed and events they added today, with Undo.
+- Rituals of up to five steps open one step at a time; longer ones open as a path. Steps can run a
+  timer or offer today's tasks as answers, both set in the ritual's settings.
+- From 6 PM the glance adds tomorrow's first timed event (`tomorrowEvent`).
+- The ritual Live Activity is unchanged here and follows separately. No migration. See the
+  [checklist](../issues/today-ritual-redesign.md). Not yet released.
+
+## 2026-12-22 — Fixes from the production health check
+
+- Finance upkeep keeps at most 25 review questions waiting on a person: one per merchant first, by
+  amount. The rest keep their review flag and a later run asks them. The run reports how many it
+  held back in `questions.deferred`.
+- A review question never sends its own push. The run that asked sends one, which opens
+  Finance review, and one alert an hour covers every other Finance ask already waiting. At most three upkeep
+  questions are texted before an answer.
+- When a bank stops sharing an account, Finances asks "Is it closed?" for that account, on Overview
+  and on the account's page. Upkeep keeps running for everything else, and only the totals that
+  account feeds stay unavailable. "It's closed" keeps the history and leaves the account out of
+  planning and totals. "Reconnect" opens the bank's account picker. Agents answer with
+  `disconnect_finance_account` and `closed: true`.
+- Calendar sync no longer records a change when a provider sends a new revision of an event with
+  nothing different in it. The new revision is stored for later conditional writes.
+- No migration. See the [checklist](../issues/health-check-2026-12-22.md). Not yet released.
+
+## 2026-12-22 — Payday questions
+
+- When a confirmed paycheck posts, Finances asks one yes/no question per goal about holding part
+  of it. The amount comes from the month's approved budget, or the goal's deadline, and never
+  passes what is left after bills and the protected minimum.
+- A hold lowers Safe to spend until the next payday. It moves no money and leaves the budget and
+  goal progress alone. "I moved it" ends it early, and every answer can be undone. A reversed
+  paycheck withdraws its questions and holds.
+- Today says a paycheck arrived for three days, with no amount and no agent needed, and the shared
+  decision stack asks its questions ahead of category choices.
+- In the browser and Mac app, the Finances overview, Plan your week, Tasks agent and Calendar agent
+  open directly again. The first stayed on its placeholders and the others opened Today.
+- Payday is a screen in Finances, linked from Overview while a paycheck has questions, a hold or a
+  skipped goal. It works with no agent and sends no notification. Finance host instructions are version 6. Migration
+  `0251_payday_holds`. See the [checklist](../issues/pr-payday.md). Not yet released or tried on a
+  device.
+
+## 2026-12-22 — Finished budget months close by themselves
+
+- A finished month is recorded in `finance_budget_close_revisions` once every account is proven by
+  a checked statement or by the bank's own balances (`finance_balance_snapshots`), every purchase
+  has a category and the month before it is closed. Closing never notifies anyone.
+- Budget room, category status, monthly maintenance and the rollover route carry money from
+  recorded closes, so confirmed carry no longer changes when old records do.
+- `GET`/`POST /v1/finances/budget/close`, `get_finance_month_close` and
+  `record_finance_month_close` show every blocker and close or reopen a month. No migration.
+- Months without a balance from before they began need a checked statement. See the
+  [checklist](../issues/finance-monthly-close.md). Not yet released.
+
+## 2026-12-22 — The Sunday plan
+
+- "Plan your week" in Tasks suggests a free time for up to seven tasks as yes/no cards, using at
+  most half of the week's free time. It works with no agent; with the coordinator connected the
+  same cards are prepared once on Sunday and appear on Today.
+- The plan uses the Tasks agent's picks for the week, or due dates, priority and age. It never
+  guesses how long a task takes: it asks. Yes schedules the task with Undo and is refused when the
+  time has filled up. A week can be skipped and Sunday preparation turned off.
+- It sends no notification. Migration `0250_week_plans`. See the
+  [checklist](../issues/pr-week-plan.md). Not yet released or tried on a device.
+
+## 2026-12-21 — One alert for a burst, and one before a Today choice closes
+
+- Several Finance items that need attention at once send one push. An alert covers what was already
+  waiting when it went out. Later items wait until an hour after it, then share the next one. The 4 an
+  hour and 12 a day limits are unchanged.
+- An optional alert says how many Today choices close within two hours. It is off by default
+  (`today_dashboard_settings.decision_alerts_enabled`, migration 0255) and only the signed-in person can
+  switch it on. Each choice alerts once, ever. It waits for quiet hours, counts against the limits
+  and is checked again just before it is sent.
+- Tested against local PostgreSQL with a fake push transport. See the
+  [checklist](../issues/today/10-decision-inbox.md). Not yet released or seen on a device.
+
+## 2026-12-21 — Today's decision inbox orders the day and answers inside the charts
+
+- With an agent connected, Today orders every need across Mail, Tasks, Calendar and Finances before
+  cutting to five: choices whose window closes within two hours (or before the next event ends),
+  then overdue, then cutoffs later today, then undated work, then reviews. The coordinator can
+  only reorder items that tie. Without an agent the fixed order is unchanged.
+- Decision rows say when they stop being useful, such as “Decide by 10:30 AM”.
+- One Finance card covers up to five purchases when a single answer settles all of them: same
+  merchant, account, direction, currency and proposed category. Each record can be left out and is
+  answered on its own revision. A partial save says how many were saved.
+- The iPhone and Expo morning and evening charts show the decision stack. Morning asks about Calendar
+  and Tasks; evening adds Finances. Waiting choices never hold up a chart.
+- Calendar and Tasks decision pages show one card at a time instead of a list.
+- See the [checklist](../issues/today/10-decision-inbox.md). Tested with simulated clients and local
+  PostgreSQL. Not yet released or tried on a device.
+
 ## 2026-12-17 — Finance balances must reconcile before Safe to spend shows an amount
 
 - Every bank sync records each account's reported balance in the same transaction that projects
@@ -661,7 +822,6 @@ The desktop Expo build is opt-in. Runtime and testing commands are in the
 - Production rollout, installed-client upgrades and complete legacy dependency retirement remain
   tracked in the [workstation execution plan](../implementation/plans/2026-11-25-expo-migration.md).
 
-
 ## 2026-11-18 — Agent-managed memory foundation (PR #419, not merged)
 
 - COO-166, COO-167 — Agents manage memory and the person is the override, per the
@@ -1146,7 +1306,6 @@ certified. The native evidence document records exact boundaries and failures.
   deletion retain immutable owner-scoped review evidence; the first published archive migration is
   upgraded additively. Full verification on the current base remains pending; this branch does not
   activate SMS, matching, or reusable User Knowledge.
-
 
 ## 2026-10-07 — Workspace layout, Finance configuration, and Mail recovery merge
 
@@ -1999,7 +2158,6 @@ See [review interaction standards](../design/pages/reviews.md).
   URL/device state boundaries. Validation evidence is recorded with the change, not implied by this
   entry as a production deployment claim.
 
-
 ## Finance answers and host continuation — source implementation (2026-10-09)
 
 The consolidated completion branch adds immutable case-owned maintenance question issuance,
@@ -2145,7 +2303,6 @@ under the same issue. No live financial records were modified for acceptance.
   reminder and transaction navigation, refresh feedback, and Finance description wrapping. This
   does not establish production/TestFlight acceptance or live Mail/Calendar/monitoring coverage.
 
-
 ## 2026-11-09 — Native Finance fixture refinements (local implementation)
 
 - Local Finance fixtures include realistic named institutions and full-color institution artwork,
@@ -2219,7 +2376,6 @@ server code changed.
 - Snooze, bulk triage, deletion, drafts and sending are not included. This is a local candidate
   covered by focused tests; it was not run on a simulator or device or against a live Gmail or
   iCloud mailbox, and it is not a production or TestFlight release.
-
 
 ## 2026-11-16 — Native Mail drafts, reply and send (local candidate)
 

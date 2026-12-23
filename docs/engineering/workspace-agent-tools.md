@@ -612,6 +612,53 @@ Answer an exact contextual question with provenance and an idempotency key. Do n
 }
 ```
 
+## answer_finance_payday
+
+Record the person's own yes (hold) or no (skip) to one question from get_finance_payday, copying its id, revision as expectedRevision and amountCents. Never answer for them. A hold lowers Safe to spend until the next payday; it moves no money and changes no budget or goal. A changed question is refused; read again. Requires finances:read and finances:write.
+
+- Domain: finances; stage: commit; policy: approved_rule.
+- Grants (all): finances:read, finances:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finance-attention.ts); typed API methods: `answerFinancePayday`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "expectedRevision": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "answer": {
+      "type": "string",
+      "enum": [
+        "hold",
+        "skip"
+      ]
+    },
+    "amountCents": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    }
+  },
+  "required": [
+    "id",
+    "expectedRevision",
+    "answer",
+    "amountCents"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## answer_finance_question
 
 Use the current question revision from list_finance_questions as expectedQuestionRevision. Send a JSON string matching expectedAnswer fields or a typed reimbursement. needs_input still requires more evidence. This never changes Finance review bypass and never approves or dismisses a queued action.
@@ -1065,6 +1112,19 @@ Answer a stewardship question from established evidence; uncertainty is not perm
       "minLength": 1,
       "maxLength": 2000
     },
+    "expectedReceivedAt": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        {
+          "type": "string",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        }
+      ]
+    },
     "expectedVersion": {
       "type": "integer",
       "exclusiveMinimum": 0,
@@ -1084,6 +1144,71 @@ Answer a stewardship question from established evidence; uncertainty is not perm
     "answer",
     "expectedVersion",
     "questionId"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## answer_mail_questions
+
+Answer up to 100 stewardship questions at once, for example by accepting the suggestion on each. Read them with list_mail_questions first. Each answer is checked against its question's version; one that changed is returned as skipped and the rest are saved. Requires mail:write. Agents also require mail:execute and enabled review bypass.
+
+- Domain: mail; stage: commit; policy: approved_rule.
+- Grants (all): mail:write, mail:execute.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail-management.ts); typed API methods: `answerMailQuestions`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "answers": {
+      "minItems": 1,
+      "maxItems": 100,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "answer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "expectedReceivedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              }
+            ]
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "questionId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "answer",
+          "expectedVersion",
+          "questionId"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "answers"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
@@ -4876,7 +5001,7 @@ Create an evidence-bound contextual question for an owned transaction. Requires 
 
 ## create_goal
 
-Create an outcome goal. Use a concrete desired outcome rather than a task list.
+Create a goal from what the person wants to change, not a task list. Add a measure only when they gave a target; a goal without one is fine.
 
 - Domain: goals; stage: commit; policy: approve_each.
 - Grants (all): goals:write.
@@ -4892,6 +5017,7 @@ Create an outcome goal. Use a concrete desired outcome rather than a task list.
       "anyOf": [
         {
           "type": "string",
+          "minLength": 1,
           "maxLength": 10000
         },
         {
@@ -4899,11 +5025,108 @@ Create an outcome goal. Use a concrete desired outcome rather than a task list.
         }
       ]
     },
+    "horizon": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "month",
+            "quarter",
+            "year",
+            "longer"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "measure": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "unit": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "baseline": {
+              "default": 0,
+              "type": "number",
+              "minimum": -1000000000,
+              "maximum": 1000000000
+            },
+            "current": {
+              "default": 0,
+              "type": "number",
+              "minimum": -1000000000,
+              "maximum": 1000000000
+            },
+            "target": {
+              "type": "number",
+              "minimum": -1000000000,
+              "maximum": 1000000000
+            }
+          },
+          "required": [
+            "target"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "priority": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
     "progress": {
       "default": 0,
       "type": "integer",
       "minimum": 0,
       "maximum": 100
+    },
+    "reviewCadence": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "weekly",
+            "monthly",
+            "quarterly"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "targetDate": {
       "default": null,
@@ -6556,7 +6779,7 @@ Disable the exact observed policy revision. Requires finances:write. Agents also
 
 ## disconnect_finance_account
 
-Disconnect an owned financial source while retaining ledger history. Use an idempotency key and verify its returned lifecycle state. Requires finances:write, finances:execute and enabled review bypass for agents.
+Disconnect an owned financial source while retaining ledger history. An account the bank stopped sharing also leaves planning when disconnected. Pass closed: true only when the person says the account is closed; it then also leaves planning and every total, past spending and income included, and reconnecting it later does not put it back in planning. Use an idempotency key and verify its returned lifecycle state. Requires finances:write, finances:execute and enabled review bypass for agents.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write, finances:execute.
@@ -6571,6 +6794,9 @@ Disconnect an owned financial source while retaining ledger history. Use an idem
       "type": "string",
       "minLength": 1,
       "maxLength": 200
+    },
+    "closed": {
+      "type": "boolean"
     },
     "accountId": {
       "type": "string",
@@ -8471,6 +8697,29 @@ Inspect a durable Finance maintenance run by its returned run ID; do not infer c
 }
 ```
 
+## get_finance_month_close
+
+Read one month's budget close; omit month for last month. Returns its state (open, no_budget, waiting, ready or closed), every blocker with the accounts or records behind it, uncategorized purchases, the recorded or projected result with each line's carry in cents, any earlier unclosed month, whether posted records changed since the close, how that month's Safe to spend forecasts held up, all revisions and the selection to send back. nohmi closes finished months by itself about four days after they end, once bank balances or checked statements prove every posted transaction arrived and every purchase has a category. Resolve blockers through the normal Finance tools; a waiting month is not a reason to message the person. Requires finances:read.
+
+- Domain: finances; stage: inspect; policy: read_only.
+- Grants (all): finances:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finance-attention.ts); typed API methods: `getFinanceMonthClose`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "month": {
+      "type": "string",
+      "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## get_finance_onboarding
 
 Read the current owner's durable Finance setup revision, actual source/context evidence and review blockers. Existing access and host registration do not mean setup is completed or Chat is verified. This read never inserts setup state.
@@ -8542,6 +8791,24 @@ Read finance accounts, budgets, recent transactions, spending, and the uncategor
       }
     }
   },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
+## get_finance_payday
+
+Read what the Payday screen shows: the latest paycheck that really arrived, bills before the next payday, Safe to spend, one hold question per goal with its amount and reason, current holds, and choices already settled. A predicted paycheck is never shown as received. Requires finances:read.
+
+- Domain: finances; stage: inspect; policy: read_only.
+- Grants (all): finances:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finance-attention.ts); typed API methods: `getFinancePayday`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false
 }
@@ -9812,6 +10079,29 @@ Read the shared Today glance: the verdict, up to five rows that need the person,
 }
 ```
 
+## get_week_plan
+
+Read the plan for the week ahead, or this week until Thursday: the yes/no cards already asked with their answers, the times nohmi would suggest next, and every task left out with the reason. due is true when the registered coordinator should prepare it. pickedBy says whether the Tasks agent or nohmi’s fixed order chose the tasks. For needs_estimate, ask the person how long the task takes and save it with update_task; never guess.
+
+- Domain: today; stage: inspect; policy: read_only.
+- Grants (all): today:read, tasks:read, calendar:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/activity.ts); typed API methods: `getWeekPlan`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "weekOf": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## get_weekly_check_in
 
 Review the previous complete Sunday through Saturday in the planning timezone, or read a saved week. Unavailable domains return null.
@@ -10051,6 +10341,51 @@ Link transactions that represent one transfer, refund, reimbursement, reversal, 
     "rationale",
     "relationship",
     "transactionIds"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## link_goal
+
+Connect a goal to a parent goal, project, task, habit, motive or Finance goal. A new parent replaces the old one. Needs read access to the linked record; linking never changes it.
+
+- Domain: goals; stage: commit; policy: approve_each.
+- Grants (all): goals:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/planning.ts); typed API methods: `linkGoal`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "parent",
+        "project",
+        "task",
+        "habit",
+        "motive",
+        "finance_goal"
+      ]
+    },
+    "targetId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "nohmi object identifier"
+    }
+  },
+  "required": [
+    "kind",
+    "targetId",
+    "id"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
@@ -11065,12 +11400,29 @@ List ledger transactions for investigation, accounting, or audit. Treat cursor a
 
 ## list_goals
 
-List the user's outcome goals, progress, targets, and status.
+List the user's goals with their measure, progress, dates, priority and links to parent goals, projects, tasks, habits, motives and Finance goals. linksComplete is false when this token cannot read every kind of link. Habit progress comes from list_habits and money from list_finance_goals.
 
 - Domain: goals; stage: inspect; policy: read_only.
 - Grants (all): goals:read.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
 - [Adapter source](../../apps/mcp/src/tools/planning.ts); typed API methods: `listGoals`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## list_habits
+
+List the person's habits with each one's weekly target in days, this week's days and entries, pause and archive state, and any suggested time for a habit that is behind. An open day has nothing recorded: never call it missed, never mention streaks, and never treat a planned Task or calendar event as a logged day. Private habits are never listed. Only the person creates habits, changes targets, logs days or answers a suggestion.
+
+- Domain: tracking; stage: inspect; policy: read_only.
+- Grants (all): tracking:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/observations.ts); typed API methods: `listHabits`.
 
 ```json
 {
@@ -11568,6 +11920,23 @@ List a bounded page of Projects. A Project is a finite outcome within a List, no
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false
+}
+```
+
+## list_task_templates
+
+List reusable Projects with their tasks in order. dueInDays counts from the date chosen when the template is used: the day it starts or finishes, by its anchor.
+
+- Domain: tasks; stage: inspect; policy: read_only.
+- Grants (all): tasks:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/planning.ts); typed API methods: `listTaskTemplates`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
 ```
 
@@ -13007,6 +13376,39 @@ Confirm an exact merchant categorization rule. Preview with list_finance_rules f
 }
 ```
 
+## mark_finance_payday_moved
+
+Use only when the person says they moved the held money themselves. Safe to spend stops subtracting the hold because the balance already shows it. Moves no money and does not update the goal's progress. Requires finances:read and finances:write.
+
+- Domain: finances; stage: commit; policy: approved_rule.
+- Grants (all): finances:read, finances:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finance-attention.ts); typed API methods: `markFinancePaydayMoved`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "expectedRevision": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    }
+  },
+  "required": [
+    "id",
+    "expectedRevision"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## merge_finance_merchants
 
 Merge duplicate merchant identities after evidence shows they are the same real merchant.
@@ -13617,6 +14019,68 @@ Persist an exact-source refresh request using the existing provider scheduler. R
     "sourceRefs",
     "period",
     "idempotencyKey"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
+## prepare_week_plan
+
+Turn the current suggestions into yes/no cards on Today. Nothing is scheduled until the person says yes. Read get_week_plan first and pass its revision. picks optionally narrows and reorders the suggested tasks, most important first, each with a short plain reason; times are worked out again in that order. The registered coordinator must pass its scheduleId and can prepare a week only once, when it is due. Anyone else leaves scheduleId out and prepares only when the person asks.
+
+- Domain: today; stage: commit; policy: approved_rule.
+- Grants (all): today:read, tasks:read, calendar:read, today:publish.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/activity.ts); typed API methods: `prepareWeekPlan`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "weekOf": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+    },
+    "expectedRevision": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "scheduleId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "picks": {
+      "minItems": 1,
+      "maxItems": 7,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "taskId"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "weekOf",
+    "expectedRevision"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false
@@ -16952,6 +17416,72 @@ Resolve an uncertain delivery only after checking Sent Mail evidence. This recor
     "draftId"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## record_finance_month_close
+
+Record a finished month's close, or reopen a closed month to correct it from current posted records. Read get_finance_month_close first and send its selection back unchanged. Use expectedRevision 0 to close. Reopening adds a revision, keeps the earlier one and recalculates the carry of later closed months from their own saved evidence. startFresh closes without an earlier unclosed month's carry; use it only when the person chose that. Reopen when changedSinceClose is true and the change is a real correction. Never moves money. Requires finances:read, finances:write and finances:execute, and the owner's review bypass.
+
+- Domain: finances; stage: commit; policy: approved_rule.
+- Grants (all): finances:read, finances:write, finances:execute.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finance-attention.ts); typed API methods: `recordFinanceMonthClose`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "month": {
+      "type": "string",
+      "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+    },
+    "operation": {
+      "type": "string",
+      "enum": [
+        "close",
+        "reopen"
+      ]
+    },
+    "accountIds": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+      }
+    },
+    "entitlementRevision": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "expectedRevision": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "startFresh": {
+      "default": false,
+      "type": "boolean"
+    },
+    "idempotencyKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    }
+  },
+  "required": [
+    "month",
+    "operation",
+    "accountIds",
+    "entitlementRevision",
+    "expectedRevision",
+    "idempotencyKey"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 
@@ -20690,6 +21220,44 @@ Save memory as soon as the person says something important; do not wait for the 
 }
 ```
 
+## save_task_template
+
+Save one of the person's own Projects as a template. It keeps titles, notes, order, estimates and relative due dates. It leaves out completions, assignees, reserved time, repeats, alerts and links. Reuse id only to retry the same save.
+
+- Domain: tasks; stage: commit; policy: approve_each.
+- Grants (all): tasks:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/planning.ts); typed API methods: `saveTaskTemplate`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "projectId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240
+    }
+  },
+  "required": [
+    "id",
+    "projectId"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## save_weekly_check_in
 
 Save this week's dated check-in once. Goals are measured as of the observation date.
@@ -21758,6 +22326,31 @@ Set the conversation disposition using the current version and cited evidence. R
 }
 ```
 
+## set_week_plan_automatic
+
+Choose whether the coordinator prepares the plan on Sundays, when the person asks. Planning by hand always works. Not available to the coordinator’s hourly run.
+
+- Domain: today; stage: commit; policy: approved_rule.
+- Grants (all): today:read, tasks:read, calendar:read, today:publish.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/activity.ts); typed API methods: `setWeekPlanAutomatic`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "automatic": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "automatic"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## setup_finances
 
 Use this when the user asks to set up their finances, create or finish a financial profile, or make their first budget. Read get_finance_playbook first, then inspect existing state, return one question at a time, persist each answer, preserve unknowns or record an explicit skip, and show the first plan with its missing evidence. Budget activation binds the current profile and proposal. Agents can activate with finances:write, finances:execute and enabled review bypass using agent_self_approval; otherwise the owner approves in nohmi. Do not ask the user to name a tool.
@@ -21949,6 +22542,78 @@ Use this when the user asks to set up their finances, create or finish a financi
       ]
     }
   ]
+}
+```
+
+## skip_task_occurrence
+
+Skip this one occurrence of a loaded repeating Task and add the next one. Returns the skipped Task and next, which is null when the repeat has ended. reopen_task undoes the skip. Use cancel_task to drop a Task without continuing its repeat.
+
+- Domain: tasks; stage: commit; policy: approve_each.
+- Grants (all): tasks:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/planning.ts); typed API methods: `skipTask`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "expectedRevision": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Revision returned by the latest source-by-ID read or move preview"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "nohmi object identifier"
+    }
+  },
+  "required": [
+    "expectedRevision",
+    "id"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
+## skip_week_plan
+
+Skip one week when the person asks: its unanswered cards are hidden and nothing is prepared. skipped false resumes it and brings back the cards that still fit. Not available to the coordinator’s hourly run.
+
+- Domain: today; stage: commit; policy: approved_rule.
+- Grants (all): today:read, tasks:read, calendar:read, today:publish.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/activity.ts); typed API methods: `skipWeekPlan`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "weekOf": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+    },
+    "expectedRevision": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "skipped": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "weekOf",
+    "expectedRevision",
+    "skipped"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 
@@ -22886,6 +23551,39 @@ Remove the unchanged private local event the Calendar agent added when the perso
 }
 ```
 
+## undo_finance_payday_answer
+
+Take back the last payday answer when the person asks: a moved amount is held again, and a held or skipped question is asked again while its paycheck is current. Pass the choice's id and current revision from get_finance_payday. Requires finances:read and finances:write.
+
+- Domain: finances; stage: recover; policy: approved_rule.
+- Grants (all): finances:read, finances:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finance-attention.ts); typed API methods: `undoFinancePaydayAnswer`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "expectedRevision": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    }
+  },
+  "required": [
+    "id",
+    "expectedRevision"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## undo_finance_review_answer
 
 Undo an answer you gave with answer_finance_review, within two minutes of it: a decline reopens the case; a category answer puts back the transaction's earlier category, breakdown and classification and reopens the case with its earlier note. Read get_finance_review_history_item first: only a resolved case whose resolutionProvenance.undo.until is still ahead can be undone, and only by whoever answered. Pass that case's revision as expectedRevision. Refused when the transaction or case changed since; maintenance-issued questions and link or profile answers have no undo.
@@ -22989,6 +23687,33 @@ Undo one recap item when the user asks: a filed conversation returns to the inbo
 }
 ```
 
+## undo_task_template_copy
+
+Undo one use of a template by its copy id. Untouched tasks go to Trash. Tasks the person changed or added stay, with their Project, and keptTasks says how many.
+
+- Domain: tasks; stage: commit; policy: approve_each.
+- Grants (all): tasks:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/planning.ts); typed API methods: `undoTaskTemplateCopy`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "nohmi object identifier"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## undo_tasks_agent_item
 
 Reopen a task the Tasks agent closed (use when the person says it isn't done), or undo your own answer to a card within two minutes. Repeating it is safe.
@@ -23009,6 +23734,51 @@ Reopen a task the Tasks agent closed (use when the person says it isn't done), o
     }
   },
   "required": [
+    "id"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## unlink_goal
+
+Disconnect one record from a goal. The record itself does not change.
+
+- Domain: goals; stage: commit; policy: approve_each.
+- Grants (all): goals:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/planning.ts); typed API methods: `unlinkGoal`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "parent",
+        "project",
+        "task",
+        "habit",
+        "motive",
+        "finance_goal"
+      ]
+    },
+    "targetId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "nohmi object identifier"
+    }
+  },
+  "required": [
+    "kind",
+    "targetId",
     "id"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -24642,7 +25412,7 @@ Persist one confirmed profile answer immediately before asking the next question
 
 ## update_goal
 
-Update a goal's title, context, progress, target date, or lifecycle status.
+Update a goal. A measured goal's progress follows its measure, so send the whole measure with a new current amount instead of progress. Never change a target the person did not ask to change.
 
 - Domain: goals; stage: commit; policy: approve_each.
 - Grants (all): goals:write.
@@ -24653,16 +25423,11 @@ Update a goal's title, context, progress, target date, or lifecycle status.
 {
   "type": "object",
   "properties": {
-    "id": {
-      "type": "string",
-      "format": "uuid",
-      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-      "description": "nohmi object identifier"
-    },
     "description": {
       "anyOf": [
         {
           "type": "string",
+          "minLength": 1,
           "maxLength": 10000
         },
         {
@@ -24670,10 +25435,107 @@ Update a goal's title, context, progress, target date, or lifecycle status.
         }
       ]
     },
+    "horizon": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "month",
+            "quarter",
+            "year",
+            "longer"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "measure": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "unit": {
+              "default": null,
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "baseline": {
+              "default": 0,
+              "type": "number",
+              "minimum": -1000000000,
+              "maximum": 1000000000
+            },
+            "current": {
+              "default": 0,
+              "type": "number",
+              "minimum": -1000000000,
+              "maximum": 1000000000
+            },
+            "target": {
+              "type": "number",
+              "minimum": -1000000000,
+              "maximum": 1000000000
+            }
+          },
+          "required": [
+            "target"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "priority": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
     "progress": {
       "type": "integer",
       "minimum": 0,
       "maximum": 100
+    },
+    "reviewCadence": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "weekly",
+            "monthly",
+            "quarterly"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "status": {
       "type": "string",
@@ -24699,6 +25561,12 @@ Update a goal's title, context, progress, target date, or lifecycle status.
       "type": "string",
       "minLength": 1,
       "maxLength": 240
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "nohmi object identifier"
     }
   },
   "required": [
@@ -26528,7 +27396,7 @@ Change one reminder after reading it. Pass expectedUpdatedAt from get_reminder s
 
 ## update_task
 
-Update one loaded Task's executable content or timing. Set workDay to a YYYY-MM-DD day to work on it, separate from dueAt; null clears it. Set recurrence to make it repeat or null to stop repeating; past and already added occurrences stay. Only the planner of a shared Task sets workDay or scheduledAt. Lifecycle changes use complete_task, reopen_task, or cancel_task; organization moves use preview_task_move then move_task.
+Update one loaded Task's executable content or timing. Set workDay to a YYYY-MM-DD day to work on it, separate from dueAt; null clears it. Set recurrence to make it repeat or null to stop repeating; past and already added occurrences stay. On a repeating Task, applyTo decides what the other edits reach: occurrence (the default) changes just this one, and series also changes later ones; use series only when the person asked for that. Only the planner of a shared Task sets workDay or scheduledAt. Lifecycle changes use complete_task, reopen_task, or cancel_task; organization moves use preview_task_move then move_task.
 
 - Domain: tasks; stage: commit; policy: approve_each.
 - Grants (all): tasks:write.
@@ -26760,6 +27628,13 @@ Update one loaded Task's executable content or timing. Set workDay to a YYYY-MM-
         {
           "type": "null"
         }
+      ]
+    },
+    "applyTo": {
+      "type": "string",
+      "enum": [
+        "occurrence",
+        "series"
       ]
     },
     "expectedRevision": {
@@ -27041,6 +27916,225 @@ Patch only supplied tasks preferences using the observed expectedRevision. Omitt
   "required": [
     "expectedRevision",
     "preferences"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
+## update_task_template
+
+Change a template's name, notes or whole task list, or delete it with deleted: true and bring it back with deleted: false. Only later copies change.
+
+- Domain: tasks; stage: commit; policy: approve_each.
+- Grants (all): tasks:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/planning.ts); typed API methods: `updateTaskTemplate`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "expectedRevision": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240
+    },
+    "notes": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 10000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "why": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 10000
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "tasks": {
+      "maxItems": 200,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "notes": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "why": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priority": {
+            "default": "medium",
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ]
+          },
+          "estimateMinutes": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tags": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dueInDays": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -3650,
+                "maximum": 3650
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dueMinute": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1439
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "title"
+        ]
+      }
+    },
+    "deleted": {
+      "type": "boolean"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "nohmi object identifier"
+    }
+  },
+  "required": [
+    "expectedRevision",
+    "id"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
+## use_task_template
+
+Create one new Project with its own tasks from a template. First tell the person the List and the dates, worked out from date and each dueInDays. Reuse id only to retry the same copy; keep it for undo_task_template_copy.
+
+- Domain: tasks; stage: commit; policy: approve_each.
+- Grants (all): tasks:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/planning.ts); typed API methods: `copyTaskTemplate`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "listId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240
+    },
+    "date": {
+      "default": null,
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "templateId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "nohmi object identifier"
+    }
+  },
+  "required": [
+    "id",
+    "listId",
+    "name",
+    "templateId"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false

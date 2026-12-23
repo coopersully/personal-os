@@ -120,6 +120,7 @@ describe("canonical Tasks OpenAPI surface", () => {
       "/v1/tasks/{id}/move/preview": ["post"],
       "/v1/tasks/{id}/reopen": ["post"],
       "/v1/tasks/{id}/restore": ["post"],
+      "/v1/tasks/{id}/skip": ["post"],
       "/v1/tasks/{id}/trash": ["post"],
       "/v1/tasks/agent/chat": ["get"],
       "/v1/tasks/agent/chat/messages": ["post"],

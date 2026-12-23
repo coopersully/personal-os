@@ -204,6 +204,7 @@ export function createAgentAccessWorkItemService({
         accessibleDomains,
         results,
         includePreview: principal.actorType === "user",
+        stackMailQuestions: query.mailQuestions === "stacked",
       }).toSorted(compareItems);
       const unavailableDomains = [
         ...new Set([...failedSources].flatMap((source) => sourceImpact[source].domains)),

@@ -428,6 +428,7 @@ describe.sequential("daily morning briefing notification", () => {
     const read = async () => (await (await app.request("/v1/today/setup")).json()) as TodaySetup;
     expect(await read()).toEqual({
       morningBriefing: { enabled: true, minute: 450 },
+      decisionAlerts: { enabled: false },
       status: "not_started",
       agentOrderAskedAt: null,
       agents: { finances: false, mail: false, tasks: false, calendar: false, coordinator: false },

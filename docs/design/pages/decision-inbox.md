@@ -2,6 +2,9 @@
 
 [Master plan](../../product/master-plan.md#today-and-the-decision-inbox) · [Today](today.md) · [Reviews](reviews.md) · [Upkeep](../../product/workspace-stewardship.md#upkeep-by-workspace)
 
+**Built so far.** The [checklist](../../issues/today/10-decision-inbox.md) tracks which parts of this
+page are in the app.
+
 **Proposed experience · December 18, 2026.** On a short break between commitments, a person
 should know in ten seconds what needs attention first, why it matters and what can wait. Give
 them one tap to act or see the exact evidence. Let them leave after one answer.

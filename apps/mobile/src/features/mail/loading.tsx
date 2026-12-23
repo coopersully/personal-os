@@ -1,4 +1,5 @@
 import { View } from "react-native";
+import { separatorWidth } from "../../components/separator";
 import { spacing, useTheme } from "../../theme";
 
 export function MailLoading({
@@ -39,7 +40,7 @@ export function MailLoading({
               flexDirection: "row",
               alignItems: "center",
               gap: spacing.md,
-              borderBottomWidth: 0.5,
+              borderBottomWidth: separatorWidth(0.5),
               borderColor: t.line,
             }}
           >

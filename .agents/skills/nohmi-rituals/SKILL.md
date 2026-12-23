@@ -23,8 +23,9 @@ Both exist to remove effort from the day. If a ritual becomes something to dread
   breaks anything or triggers nagging.
 - **Never take over the screen.** The full-screen morning ritual failed: Cooper snoozed it every
   day. A due ritual rests as a card the person opens when ready, and it never expands by itself
-  (NOH-59). On iPhone and the web it sits at the top of Today, above needs you; nothing floats on
-  the web. On the Mac a floating card is opt-in and off by default; the menu bar dot is the signal.
+  (NOH-59). On iPhone it is a glass card last in Today's header, under the title, and tapping
+  anywhere on it opens the ritual (Dec 22). On the web it sits at the top of Today; nothing floats
+  there. On the Mac a floating card is opt-in and off by default; the menu bar dot is the signal.
 - **No guilt mechanics.** Skip is one tap with Undo: no dialog, no hold, no count. Snooze is gone.
   A quiet streak number stays; it never warns, and a missed day resets it quietly. The 7-day dots
   go. History stays as quiet information.
@@ -47,10 +48,12 @@ December 8 answers win. The target is recorded in
 the ritual part of 6.6 and the [Today page spec](../../../docs/design/pages/today.md#briefing-decisions-december-7-2026).
 None of it is shipped until the implementation log says so. In short:
 
-- Verdict first (“2 things need you”, “You're clear”, or “Last checked 6:10” when stale), then
+- Title first, saying what the day needs (“2 things need you before 10:30”, “You’re clear until
+  4:00”) and never a check time, then
   needs you (at most 5), up to 3 checkable Tasks checklist items, the next event with leave-by
   (no timeline), and handled for you.
-- Unconnected or failed sources never count as clear; every source shows when it was checked.
+- Unconnected or failed sources never count as clear. A source that fell behind is a dismissible
+  alert; the page has no check-time lines and no section title without something under it.
 - No agent: fixed order (overdue, timed today, due today). Ranking with reasons, the decision
   stack and ritual pre-fill appear only after an agent is added.
 - Rituals are resting cards everywhere, including iPhone. People can make their own rituals;

@@ -1,5 +1,6 @@
 import { Redirect, router } from "expo-router";
-import { KeyboardAvoidingView, Platform, Text, View } from "react-native";
+import { Text, View } from "react-native";
+import { KeyboardAvoidingPage } from "../../../components/keyboard-avoiding-page";
 import { RowActions } from "../../../components/row-actions";
 import { Screen } from "../../../components/screen";
 import { SettingsAccentProvider } from "../../../components/settings-accent";
@@ -15,10 +16,7 @@ export default function MailReview() {
   return (
     <SettingsAccentProvider workspace="mail">
       <Screen chrome tabBar scroll={false}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-          style={{ flex: 1, minHeight: 0 }}
-        >
+        <KeyboardAvoidingPage style={{ flex: 1, minHeight: 0 }}>
           <View
             style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
           >
@@ -48,7 +46,7 @@ export default function MailReview() {
             />
           </View>
           <WorkspaceDecisions workspace="mail" bounded />
-        </KeyboardAvoidingView>
+        </KeyboardAvoidingPage>
       </Screen>
     </SettingsAccentProvider>
   );

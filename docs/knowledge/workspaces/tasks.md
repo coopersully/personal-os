@@ -55,6 +55,15 @@ Rules:
 - Inbox, Lists, Projects and Tasks; due and scheduled dates kept separate.
 - Mac checklist widget (499), iPhone checklist widget (508), goals fold-in docs (501), Tasks agent
   (641), Friends and shared projects (554).
+- "Plan your week": the Sunday plan by hand or prepared by the coordinator
+  ([checklist](../../issues/pr-week-plan.md)).
+
+- Habits view (December 22): weekly targets, one-tap logging with Undo, and at most one suggested
+  free time per habit and week. A habit in minutes can be timed; stopping asks before it logs. Lists, Projects and Browse now share one page.
+- Goals view (December 22): goals with an optional measure, linked to projects, habits, tasks,
+  motives, a parent goal and Finance goals. Money amounts stay in Finances.
+- Project templates (December 22): save a Project, preview its dates and make a new one with Undo.
+  Lists cannot be saved yet, and a repeating task is copied without its repeat.
 
 ## December 18 defaults
 
@@ -69,8 +78,7 @@ weekly reviews with monthly and quarterly perspectives.
 
 ## Still open
 
-- Draft PRs 466 (onboarding), 470 (checklist on Today) and 473 (Sunday planning) are still open and
+- Draft PRs 466 (onboarding) and 470 (checklist on Today) are still open and
   need rebasing onto the agents spec and the Dec 13 to 14 decisions.
-- The four-view UI (Habits, Goals) and slipping alerts are not built.
 - The iPhone checklist widget has not been built in a simulator or on a device since merging.
 - Not built: lock screen widgets, Siri phrases, new-task control, week-plan widget.

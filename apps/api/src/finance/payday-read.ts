@@ -15,7 +15,10 @@ import {
   type FinanceLeftToSpend,
   type FinanceRecurringOccurrencesView,
   type FinanceSetupVerdict,
+  financeAccountDroppedCode,
+  financeAccountFeedsSpending,
   financeOwnedBalanceCents,
+  financePaydaySources,
   financeSetupOccurrencesBetween,
   financeSpendingAccount,
   localDateAt,
@@ -32,6 +35,7 @@ import { effectiveFinanceAccountSync } from "./account-source-current.js";
 import { selectApplicableBudgetVersion } from "./applicable-budget.js";
 import { readFinanceBalanceReconciliation } from "./balance-evidence.js";
 import { protectedCashFloor, readBalanceReservations } from "./balance-reservations.js";
+import { readPaydayHolds } from "./payday-holds.js";
 import { ownerPostingDay, readFinancePlanningDate } from "./posting-day.js";
 import { createFinanceRecurringOccurrenceService } from "./recurring-occurrence-service.js";
 
@@ -96,7 +100,9 @@ export async function readFinanceLeftToSpendRows(
         row.balance === null
       ) &&
       row.syncErrorCode !== "finance_account_disconnected" &&
-      row.syncErrorCode !== "finance_account_legacy_disconnected",
+      row.syncErrorCode !== "finance_account_legacy_disconnected" &&
+      // An investment the bank stopped sharing holds nothing Safe to spend counts.
+      (row.syncErrorCode !== financeAccountDroppedCode || financeAccountFeedsSpending(row)),
   );
   const duplicates = new Set(
     financeProviderDuplicateGroups(relevant.filter((row) => row.includeInPlanning)).flat(),
@@ -174,6 +180,8 @@ export async function readFinanceLeftToSpendRows(
     rawAccounts: relevant,
     accounts: setupAccounts,
     incomeStreams,
+    /** Each stored schedule's payer and tolerance, to recognize its own deposit. */
+    paySchedules: new Map(streams.map((row) => [row.id, row])),
     obligations: obligationRows,
     obligationRecords: obligations.map((row) => row.bill),
   };
@@ -188,11 +196,42 @@ export async function readPaydayBasis(db: Database, tx: Reader, userId: string, 
   return qualifyPayday(db, tx, userId, at, today, facts, false);
 }
 
+const cadenceDays: Record<string, number> = {
+  weekly: 7,
+  biweekly: 14,
+  monthly: 31,
+  quarterly: 92,
+  yearly: 366,
+};
+/** How long a charge can take to post before its date counts as missed. */
+const postingGraceDays = 5;
+
+/**
+ * Whether a detected bill nobody has confirmed could still take money from checking by payday. A
+ * charge on a card is paid with the card, whose balance is already named as left out. One that
+ * missed its date and the next one too was a pattern that ended, not a bill that is owed.
+ */
+export function pendingBillCouldBeDue(
+  bill: { accountId: string | null; cadence: string; nextExpectedDate: string | null },
+  accountKinds: ReadonlyMap<string, string>,
+  today: string,
+) {
+  if (bill.accountId && accountKinds.get(bill.accountId) === "debt") return false;
+  const cycle = cadenceDays[bill.cadence];
+  if (!cycle || !bill.nextExpectedDate) return true;
+  const late = (Date.parse(today) - Date.parse(bill.nextExpectedDate)) / 86_400_000;
+  return late <= cycle + postingGraceDays;
+}
+
 /** Pay can be confirmed before the first bill review. Once setup is complete, only active
  * bills affect the verdict and a new suggestion cannot take a working estimate away. */
-async function pendingSetupBills(tx: Reader, userId: string, facts: Facts) {
+async function pendingSetupBills(tx: Reader, userId: string, facts: Facts, today: string) {
+  const kinds = new Map(facts.rawAccounts.map((row) => [row.id, row.kind]));
   const candidates = facts.obligations.filter(
-    (row) => row.status === "needs_review" && row.kind !== "savings",
+    (row) =>
+      row.status === "needs_review" &&
+      row.kind !== "savings" &&
+      pendingBillCouldBeDue(row, kinds, today),
   );
   if (!candidates.length) return [];
   const [onboarding] = await tx
@@ -324,6 +363,7 @@ export async function qualifyPayday(
   preview: boolean,
 ) {
   const accounts = facts.rawAccounts;
+  const accountKinds = new Map(accounts.map((row) => [row.id, row.kind]));
   const split = classifyFinanceSpendingAccounts(accounts.map(financeSpendingAccount));
   const spendingAccounts = accounts.filter(
     (account) =>
@@ -335,7 +375,11 @@ export async function qualifyPayday(
   const left: FinanceLeftToSpend = projectFinanceLeftToSpend({
     asOf: today,
     ...facts,
-    obligations: facts.obligations.filter((row) => preview || row.status === "active"),
+    // Setup previews the bills it still has to ask about, but only those checking could owe.
+    obligations: facts.obligations.filter(
+      (row) =>
+        row.status === "active" || (preview && pendingBillCouldBeDue(row, accountKinds, today)),
+    ),
   });
   const unavailable = (reason: Reason) => ({
     ...base,
@@ -353,15 +397,7 @@ export async function qualifyPayday(
         spendingAccounts.find((account) => account.id === check.accountId)?.name ?? "An account",
       );
   if (unreconciledAccounts.length) return unavailable("balance_review");
-  const funding = new Set(ids);
-  const pay = left.pay.filter(
-    (row) =>
-      row.reviewed &&
-      row.status === "active" &&
-      row.cadence !== "irregular" &&
-      row.accountId &&
-      funding.has(row.accountId),
-  );
+  const { pay, landsInSavings } = financePaydaySources(left.pay, split);
   const approved = await selectApplicableBudgetVersion(tx, userId, today.slice(0, 7));
   const selected = approved && selectedBudgetPayday(approved.resources as FinanceBudgetResource[]);
   const horizon = selected
@@ -377,7 +413,7 @@ export async function qualifyPayday(
   // A confirmed bill only advances after settlement. Walk back to its
   // outstanding due date without pulling other bills or old paychecks back
   // into this forecast. Fail closed if the full range cannot be inspected.
-  const candidates = await pendingSetupBills(tx, userId, facts);
+  const candidates = await pendingSetupBills(tx, userId, facts, today);
   const readBills = preview
     ? left.bills
     : [...left.bills, ...candidates.map((row) => ({ id: row.id, nextDate: row.nextExpectedDate }))];
@@ -419,7 +455,8 @@ export async function qualifyPayday(
       if (isPay) {
         const dates = payDatesThrough(row.nextDate, row.cadence, row.payCalendarDays, horizon);
         if (!dates) return unavailable("unconfirmed_schedule");
-        for (const date of dates) income.push({ date, amount: row.amountCents, kind: "income" });
+        if (!landsInSavings)
+          for (const date of dates) income.push({ date, amount: row.amountCents, kind: "income" });
       } else {
         for (const date of financeSetupOccurrencesBetween(
           row.nextDate,
@@ -466,13 +503,15 @@ export async function qualifyPayday(
         return unavailable("unconfirmed_schedule");
       for (const id of event.matchIds) matched.add(id);
       if (!event.remainingExpectedCents) continue;
-      if (isPay)
-        income.push({
-          date: event.localDate,
-          amount: event.remainingExpectedCents,
-          kind: "income",
-        });
-      else
+      if (isPay) {
+        // Pay that lands in savings marks the day. It never becomes money to spend by itself.
+        if (!landsInSavings)
+          income.push({
+            date: event.localDate,
+            amount: event.remainingExpectedCents,
+            kind: "income",
+          });
+      } else
         billEvents.push({
           key: event.key,
           name: row.name,
@@ -559,12 +598,19 @@ export async function qualifyPayday(
   }));
   if (cash !== spending.reduce((sum, row) => sum + row.amountCents, 0))
     return unavailable("missing_source");
+  // A hold only sets aside what is there: a later shortfall is the bills' story, not the hold's.
+  const room = forecast.lowestBalance - (floor ?? 0);
+  const heldCents = Math.min(
+    (await readPaydayHolds(tx, userId, today, ids)).reduce((sum, row) => sum + row.amount, 0),
+    Math.max(0, room),
+  );
   const verdict: FinanceSetupVerdict = {
     ...left.verdict,
     untilDate: horizon,
     // A selected payday can be later than another deposit. The forecast reserves every
     // same-day debit first and never lets a future deposit raise today's spending limit.
-    amountCents: forecast.lowestBalance - (floor ?? 0),
+    amountCents: room - heldCents,
+    ...(heldCents ? { heldCents } : {}),
     ...(floor !== undefined ? { protectedFloorCents: floor } : {}),
     ...(billReviewRequired ? { billReviewRequired: true } : {}),
     billsBeforePaydayCents: forecast.upcomingObligations,

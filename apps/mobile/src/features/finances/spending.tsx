@@ -618,7 +618,6 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
           {query.data && saved && request && (
             <>
               <Metric
-                accent
                 label={
                   request.scope.from === request.scope.through
                     ? formatLocalDate(request.scope.from)

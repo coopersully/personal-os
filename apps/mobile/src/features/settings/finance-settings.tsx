@@ -26,6 +26,7 @@ import { PlanningPicker } from "../../components/forms/planning-picker";
 import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { byDisplayName } from "../../lib/display-order";
+import { wordLabel } from "../../presentation-words";
 import { useAuth } from "../auth/context";
 import { Action, Choice, confirm, Field, FormBody, Section, State, ToggleRow } from "../tasks/ui";
 import { useSettingsAction, useSettingsResource } from "./data";
@@ -35,7 +36,7 @@ function financeAccountLabel(account: Pick<FinanceAccount, "institution" | "name
   return `${account.name} · ${account.institution}`;
 }
 
-const human = (value: string) => value.replaceAll("_", " ");
+const human = wordLabel;
 const statement: FinanceProvenance = {
   actorId: null,
   actorType: "user",

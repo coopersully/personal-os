@@ -28,6 +28,7 @@ import { effectiveFinanceAccountSync } from "./account-source-current.js";
 import { protectedCashFloor, readBalanceReservations } from "./balance-reservations.js";
 import { budgetPlanningDate } from "./budget-plan-projection.js";
 import type { FinanceTransaction } from "./context.js";
+import { transferDestinationMask } from "./own-account-transfer.js";
 import {
   financePersonFactMoneyFacts,
   missingFinancePersonFacts,
@@ -186,6 +187,8 @@ export function createFinancePositionService(input: { db: Database; now: () => D
           };
           return {
             ...projection,
+            providerAccountMask: row.providerAccountMask,
+            providerItemRecordId: row.providerItemRecordId,
             source: {
               id: row.id,
               revision: positionRevision({
@@ -306,8 +309,10 @@ export function createFinancePositionService(input: { db: Database; now: () => D
               currencyCode,
               direction,
               id,
+              merchant,
               pending,
               pendingTransactionId,
+              providerCategory,
               providerDirection,
               providerTransactionId,
               reconciliationStatus,
@@ -332,6 +337,10 @@ export function createFinancePositionService(input: { db: Database; now: () => D
               // Preserve the exact imported timestamp in the evidence hash,
               // even when a changed posting stays on the same local day.
               ...(transactionDate.length > 10 ? { postedAt: transactionDate } : {}),
+              // Only wording that names an account is evidence, so other rows keep their hash.
+              ...(transferDestinationMask({ category, categorySource, merchant, providerCategory })
+                ? { merchant, providerCategory }
+                : {}),
               transferGroupId,
               userId,
             }),

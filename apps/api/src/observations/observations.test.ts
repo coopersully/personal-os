@@ -640,3 +640,48 @@ describe("revisioned observations", () => {
     }
   });
 });
+
+describe("Trash and restore", () => {
+  const move = (kind: "trash" | "restore", id: string, expectedRevision: number) =>
+    ({ kind, id, requestId: `${kind}-${expectedRevision}`, expectedRevision }) as const;
+
+  it("undoes a log into Trash, keeps corrections there and restores the latest value", () => {
+    let state = applyObservation({ records: [] }, chart("18", true, 1), context);
+    const id = state.records[0]?.id ?? "missing";
+    state = applyObservation(state, move("trash", id, 1), context);
+    expect(total(state)).toBe(0);
+    expect(readObservationHistory(state, { ...read, view: "trash" })).toMatchObject({
+      total: null,
+      entries: [{ id, value: 18, trashed: true }],
+    });
+    // A retry on another device is a no-op, and a correction stays in Trash.
+    expect(applyObservation(state, move("trash", id, 1), context)).toBe(state);
+    state = applyObservation(state, chart("15", true, 2), context);
+    expect(total(state)).toBe(0);
+    state = applyObservation(state, move("restore", id, 3), context);
+    expect(total(state)).toBe(15);
+    expect(state.records[0]).toMatchObject({ revision: 4, trashed: false });
+    expect(readObservationHistory(state, { ...read, view: "all" }).entries).toHaveLength(1);
+  });
+
+  it("rejects a stale restore, an erased record and a denied tracker", () => {
+    let state = applyObservation({ records: [] }, chart("18", true, 1), context);
+    const id = state.records[0]?.id ?? "missing";
+    state = applyObservation(state, move("trash", id, 1), context);
+    expect(() => applyObservation(state, move("restore", id, 1), context)).toThrow(
+      "Observation revision conflict",
+    );
+    expect(() =>
+      applyObservation(state, move("restore", id, 2), { ...context, writableTrackerIds: [] }),
+    ).toThrow("Tracker write denied");
+    state = applyObservation(
+      state,
+      { kind: "erase", id, requestId: "erase", expectedRevision: 2 },
+      context,
+    );
+    expect(() => applyObservation(state, move("restore", id, 3), context)).toThrow(
+      "Observation unavailable",
+    );
+    expect(readObservationHistory(state, { ...read, view: "all" }).entries).toEqual([]);
+  });
+});

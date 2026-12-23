@@ -74,7 +74,7 @@ export function createAssistantApiClient(request: Request, toQuery: ToQuery) {
       query: AgentAccessWorkItemQuery = { limit: 10 },
     ): Promise<AgentAccessWorkItemPage> {
       const response = await request<AgentAccessWorkItemPage>(
-        `/v1/assistant/work-items?${toQuery(query)}`,
+        `/v1/assistant/work-items?${toQuery({ ...query, mailQuestions: "stacked" })}`,
       );
       return agentAccessWorkItemPageSchema.parse(response);
     },

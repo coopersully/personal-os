@@ -5,6 +5,7 @@ import { View } from "react-native";
 import { editorActionsOptions, editorDismissOptions } from "../../components/editor-header";
 import { FormSave } from "../../components/forms/form-save";
 import { SectionNote } from "../../components/forms/section-content";
+import { wordLabel } from "../../presentation-words";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { useTaskAction, useTaskApi, useTaskResources } from "./data";
@@ -253,7 +254,7 @@ function Preferences({
                         : "Inbox";
                     if (typeof value === "boolean") return value ? "On" : "Off";
                     if (Array.isArray(value)) return value.join(", ") || "None";
-                    return String(value ?? "None").replaceAll("_", " ");
+                    return wordLabel(String(value ?? "None"));
                   };
                   const summary = changes
                     .map(

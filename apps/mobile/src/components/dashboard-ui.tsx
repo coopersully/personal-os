@@ -5,11 +5,12 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  type ScrollViewProps,
   Text,
   useWindowDimensions,
   View,
 } from "react-native";
-import { motion, radius, spacing, useReduceMotion, useTheme } from "../theme";
+import { motion, radius, spacing, useReduceMotion, useTheme, withAlpha } from "../theme";
 import { Icon } from "./icons";
 export function SecondaryItem({
   children,
@@ -22,7 +23,7 @@ export function SecondaryItem({
     borderRadius: radius.control,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-    ...(attention ? { borderWidth: 1, borderColor: t.warning + "99" } : {}),
+    ...(attention ? { backgroundColor: withAlpha(t.warning, 0.14) } : {}),
   };
   return onPress ? (
     <Pressable accessibilityRole="button" onPress={onPress} style={style}>
@@ -33,7 +34,18 @@ export function SecondaryItem({
   );
 }
 /** A measured disclosure; it opens instantly when the system asks for reduced motion. */
-export function Collapsible({ expanded, children }: PropsWithChildren<{ expanded: boolean }>) {
+/**
+ * Opens to its content's height, scrolling when its parent leaves less room than that. The height
+ * comes from scroll content, which native layout measures in full even while the region is closed;
+ * a plain child of a zero-height region measures zero and could never open.
+ */
+export function Collapsible({
+  expanded,
+  children,
+  ...scroll
+}: PropsWithChildren<
+  { expanded: boolean } & Omit<ScrollViewProps, "style" | "onContentSizeChange">
+>) {
   const progress = useRef(new Animated.Value(expanded ? 1 : 0)).current;
   const [contentHeight, setContentHeight] = useState(0);
   const reduceMotion = useReduceMotion();
@@ -53,13 +65,20 @@ export function Collapsible({ expanded, children }: PropsWithChildren<{ expanded
       importantForAccessibility={expanded ? "auto" : "no-hide-descendants"}
       style={{
         height: progress.interpolate({ inputRange: [0, 1], outputRange: [0, contentHeight] }),
+        flexShrink: 1,
+        minHeight: 0,
         opacity: progress,
         overflow: "hidden",
       }}
     >
-      <View onLayout={(event) => setContentHeight(event.nativeEvent.layout.height)}>
+      <ScrollView
+        bounces={false}
+        {...scroll}
+        style={{ flex: 1 }}
+        onContentSizeChange={(_width, height) => setContentHeight(height)}
+      >
         {children}
-      </View>
+      </ScrollView>
     </Animated.View>
   );
 }

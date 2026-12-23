@@ -1213,6 +1213,7 @@ export function createConnectorService({
     const blockedCapabilityErrors = new Set<unknown>();
     let changed = 0;
     let pendingMailState: ConnectorCapabilitySync | undefined;
+    let mailCaughtUp = false;
     let googleMailAttemptStarted = false;
     const provider = mailProviderOf(claimedAccount.provider);
     const runCapability = async (capability: "calendar" | "mail", work: () => Promise<void>) => {
@@ -1337,7 +1338,9 @@ export function createConnectorService({
       capabilityStates[capability] = {
         lastAttemptAt: capabilityAttemptedAt.toISOString(),
         lastSyncedAt:
-          failure || partial ? (previous?.lastSyncedAt ?? null) : settledAt.toISOString(),
+          failure || partial
+            ? ((partial ?? previous)?.lastSyncedAt ?? null)
+            : settledAt.toISOString(),
         failureCount,
         errorCode: failure?.code ?? null,
         errorCategory: failure?.category ?? null,
@@ -1539,12 +1542,16 @@ export function createConnectorService({
           }
           throwIfQuiescing();
           if (mail.continuation) {
+            mailCaughtUp = mail.continuation.caughtUp === true;
             const nextSyncAt = new Date(
               Math.max(now().getTime() + 5 * 60_000, Date.parse(mail.continuation.notBefore)),
             );
             pendingMailState = {
               lastAttemptAt: capabilityStates.mail?.lastAttemptAt ?? attemptedAt.toISOString(),
-              lastSyncedAt: capabilityStates.mail?.lastSyncedAt ?? null,
+              // Importing older mail does not make the inbox out of date.
+              lastSyncedAt: mail.continuation.caughtUp
+                ? now().toISOString()
+                : (capabilityStates.mail?.lastSyncedAt ?? null),
               failureCount: 0,
               errorCode: null,
               errorCategory: null,
@@ -1554,11 +1561,12 @@ export function createConnectorService({
                 recovery: null,
                 message: mail.continuation.deferred
                   ? "Mail synchronization is waiting for its next permitted batch."
-                  : "Mail synchronization continues in batches; more conversations remain.",
+                  : mail.continuation.caughtUp
+                    ? "New mail is up to date. Older conversations are still importing."
+                    : "Mail synchronization continues in batches; more conversations remain.",
                 nextSyncAt: nextSyncAt.toISOString(),
               },
             };
-            capabilityStates.mail = pendingMailState;
           }
           const projected = await projectMail(
             account,
@@ -1567,8 +1575,11 @@ export function createConnectorService({
             requestId,
             googleCredentials,
             syncClaim,
-            mail.continuation ? capabilityStates : undefined,
+            pendingMailState ? { ...capabilityStates, mail: pendingMailState } : undefined,
           );
+          // The batch commits this state with its mail. Adopt it here only once the rule handoff is
+          // also done, so that settling a failure restores the old success time.
+          if (pendingMailState) capabilityStates.mail = pendingMailState;
           changed += projected.changed;
           mailCredentialsPersisted = mailCredentialsPersisted || projected.credentials !== null;
           googleCredentials = projected.credentials ?? googleCredentials;
@@ -1611,7 +1622,7 @@ export function createConnectorService({
           ...(googleCredentials && !mailCredentialsPersisted
             ? { encryptedCredentials: encryptJson(googleCredentials, encryptionKey) }
             : {}),
-          lastSyncedAt: mailPending ? claimedAccount.lastSyncedAt : completedAt,
+          lastSyncedAt: mailPending && !mailCaughtUp ? claimedAccount.lastSyncedAt : completedAt,
           nextSyncAt,
           syncClaimId: null,
           syncError: null,
@@ -1861,6 +1872,15 @@ export function createConnectorService({
       )
         continue;
       const values = remoteEventValues(userId, calendar.id, calendar.provider, change.event, now());
+      if (before && !before.deletedAt && sameRemoteEventContent(before, values)) {
+        // Providers move an event's revision without changing it, for example across a recurring
+        // series. Keep the new revision for later conditional writes, but it is not a change.
+        await transaction
+          .update(calendarEvents)
+          .set({ raw: values.raw, remoteEtag: values.remoteEtag, syncedAt: values.syncedAt })
+          .where(eq(calendarEvents.id, before.id));
+        continue;
+      }
       const [after] = before
         ? await transaction
             .update(calendarEvents)
@@ -4862,4 +4882,29 @@ function remoteEventValues(
     updatedAt: timestamp,
     userId,
   };
+}
+
+/** Provider bookkeeping that moves with every revision, whether or not the event changed. */
+const revisionOnlyRawFields = new Set(["etag", "updated", "sequence"]);
+
+/** Whether a provider's new revision leaves everything nohmi stores about the event the same. */
+function sameRemoteEventContent(
+  before: EventRow,
+  values: typeof calendarEvents.$inferInsert,
+): boolean {
+  const { raw, remoteEtag: _etag, syncedAt: _synced, updatedAt: _updated, ...content } = values;
+  return (
+    Object.entries(content).every(([key, value]) =>
+      isDeepStrictEqual(before[key as keyof EventRow] ?? null, value ?? null),
+    ) && isDeepStrictEqual(rawContent(before.raw), rawContent(raw))
+  );
+}
+
+/** Compare as stored JSON, so undefined keys and dates match what PostgreSQL returns. */
+function rawContent(raw: unknown): unknown {
+  const stored: unknown = JSON.parse(JSON.stringify(raw ?? null));
+  if (!stored || typeof stored !== "object" || Array.isArray(stored)) return stored;
+  return Object.fromEntries(
+    Object.entries(stored).filter(([key]) => !revisionOnlyRawFields.has(key)),
+  );
 }

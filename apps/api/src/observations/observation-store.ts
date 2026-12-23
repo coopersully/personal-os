@@ -62,7 +62,7 @@ async function loadRecords(tx: Transaction, ownerId: string, trackerIds?: readon
 }
 
 export async function createTrackerDefinition(
-  db: Database,
+  db: Database | Transaction,
   ownerId: string,
   input: {
     name: string;
@@ -205,7 +205,7 @@ export async function applyStoredObservation(
     }
     if (command.kind === "draft") return null;
     const id =
-      command.kind === "erase"
+      command.kind !== "record"
         ? command.id
         : next.records.find(
             (record) =>
@@ -262,4 +262,17 @@ export async function deleteChartObservations(
     .delete(observationRecords)
     .where(and(eq(observationRecords.userId, ownerId), inArray(observationRecords.id, ids)));
   return ids.length;
+}
+
+/** The owner's records for the given trackers, as the habit-week adapter takes them. */
+export async function readStoredObservationState(
+  db: Database | Transaction,
+  ownerId: string,
+  trackerIds: readonly string[],
+) {
+  const definitions = await loadDefinitions(db as Transaction, ownerId);
+  return {
+    definitions,
+    state: { records: await loadRecords(db as Transaction, ownerId, trackerIds) },
+  };
 }

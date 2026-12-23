@@ -1,12 +1,8 @@
 import { Text, View } from "react-native";
 import { Actions } from "../../components/forms/form-rows";
 import { spacing, useTheme } from "../../theme";
-import {
-  formatFocusClock,
-  type TaskFocusPlan,
-  type TaskFocusTimer,
-  taskFocusPlanOptions,
-} from "./task-focus";
+import { formatFocusClock } from "./clock";
+import { type TaskFocusPlan, type TaskFocusTimer, taskFocusPlanOptions } from "./task-focus";
 import { Action, confirm, Section } from "./ui";
 
 type Focus = {

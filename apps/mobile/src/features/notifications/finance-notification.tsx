@@ -29,6 +29,7 @@ const statusPresentation: Record<string, { label: string; tone: "attention" | "i
   open: { label: "Needs your input", tone: "attention" },
   pending: { label: "Approval needed", tone: "attention" },
   awaiting_approval: { label: "Approval needed", tone: "attention" },
+  completed_with_questions: { label: "Needs your input", tone: "attention" },
   blocked: { label: "Needs attention", tone: "attention" },
   failed_recoverable: { label: "Retry needed", tone: "attention" },
   failed_terminal: { label: "Bookkeeping failed", tone: "incorrect" },

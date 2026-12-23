@@ -147,6 +147,11 @@ vi.mock("expo-router", async () => {
 });
 vi.mock("expo-crypto", () => ({ randomUUID: () => "request-id" }));
 vi.mock("react-native-reanimated", () => ({ useReducedMotion: () => true }));
+vi.mock("../../components/keyboard-avoiding-page", () => ({
+  KeyboardAvoidingPage: ({ children }: PropsWithChildren) => (
+    <div data-testid="keyboard-avoiding">{children}</div>
+  ),
+}));
 vi.mock("../../components/dashboard-ui", async (load) => ({
   ...(await load<typeof import("../../components/dashboard-ui")>()),
   Collapsible: ({ children }: PropsWithChildren) => children,
@@ -216,7 +221,7 @@ it("keeps a failed chat decision visible everywhere, retries the same command, t
   const ref = createRef<FinanceDecisionReply>();
   render(
     <QueryClientProvider client={client}>
-      <FinanceDecisions list />
+      <FinanceDecisions workspace="finances" />
       <FinanceDecisions />
       <FinanceDecisions replyRef={ref} />
     </QueryClientProvider>,
@@ -281,6 +286,8 @@ it.each(["failed", "confirmed"])(
     );
     const input = () => screen.getByRole("textbox", { name: "Reply to your agent" });
     const view = render(tree(true));
+    // Beside a page the decision waits as one line until it is opened.
+    fireEvent.click(await screen.findByRole("button", { name: "1 item needs your decision" }));
     await screen.findByText("Use Groceries?");
     fireEvent.change(input(), { target: { value: "yes" } });
     fireEvent.click(btn("Send message"));
@@ -1518,7 +1525,7 @@ it("keeps other workspaces' decisions when one source fails and another is denie
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <WorkspaceDecisions list />
+      <WorkspaceDecisions />
     </QueryClientProvider>,
   );
   expect(await screen.findByText("Draft talk")).toBeVisible();

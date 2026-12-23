@@ -79,14 +79,43 @@ export const createTaskInputSchema = taskContentFieldsSchema
   .strict();
 export type CreateTaskInput = z.infer<typeof createTaskInputSchema>;
 
+/**
+ * The details a repeating Task hands to its next occurrence. Kept apart from the Task only while
+ * one occurrence differs from its series. Work day and reserved time never carry over.
+ */
+export const taskSeriesContentSchema = taskContentFieldsSchema.pick({
+  activeReminder: true,
+  dueAt: true,
+  estimateMinutes: true,
+  notes: true,
+  priority: true,
+  tags: true,
+  timezone: true,
+  title: true,
+  why: true,
+});
+export type TaskSeriesContent = z.infer<typeof taskSeriesContentSchema>;
+
+/**
+ * Which occurrences an edit to a repeating Task reaches: just this one, or this and later ones.
+ * A changed repeat rule always applies to later ones.
+ */
+export const taskEditScopeSchema = z.enum(["occurrence", "series"]);
+export type TaskEditScope = z.infer<typeof taskEditScopeSchema>;
+
 export const updateTaskInputSchema = taskContentFieldsSchema
   .partial()
-  .extend({ expectedRevision: revisionSchema.optional() })
+  .extend({
+    /** Repeating Tasks only. Just this one unless "series". */
+    applyTo: taskEditScopeSchema.optional(),
+    expectedRevision: revisionSchema.optional(),
+  })
   .strict()
   .refine(
     (value) =>
       Object.entries(value).some(
-        ([key, fieldValue]) => key !== "expectedRevision" && fieldValue !== undefined,
+        ([key, fieldValue]) =>
+          key !== "expectedRevision" && key !== "applyTo" && fieldValue !== undefined,
       ),
     "At least one task field is required",
   );
@@ -121,6 +150,8 @@ export const taskSchema = taskContentFieldsSchema.extend({
    * this date identify the occurrence; null for a one-off.
    */
   occurrenceDate: taskWorkDaySchema.nullable().optional(),
+  /** True while this occurrence was edited on its own, so later ones keep the series details. */
+  occurrenceEdited: z.boolean().optional(),
   /** The ID of the first Task in its repeat series; null for a one-off. */
   seriesId: idSchema.nullable().optional(),
 });
@@ -135,6 +166,10 @@ export type CompleteTaskInput = z.infer<typeof completeTaskInputSchema>;
 
 export const cancelTaskInputSchema = taskTransitionInputSchema;
 export type CancelTaskInput = z.infer<typeof cancelTaskInputSchema>;
+
+/** Skip one occurrence of a repeating Task. Reopening it undoes the skip. */
+export const skipTaskInputSchema = taskTransitionInputSchema;
+export type SkipTaskInput = z.infer<typeof skipTaskInputSchema>;
 
 export const reopenTaskInputSchema = taskTransitionInputSchema;
 export type ReopenTaskInput = z.infer<typeof reopenTaskInputSchema>;

@@ -1,5 +1,5 @@
 import type { TaskList, TaskProject } from "@personal-os/domain";
-import { FlatList, Pressable, Text, View } from "react-native";
+import { FlatList, Platform, Pressable, Text, View } from "react-native";
 import { Icon, type IconName } from "../../components/icons";
 import { RowActions } from "../../components/row-actions";
 import { entityDictionary } from "../../product/entities";
@@ -27,11 +27,11 @@ function ContainerRow({
   editable = true,
   permanent = false,
   state,
-  subtitleBelowActions = true,
+  subtitleBelowActions = Platform.OS !== "web",
   ...actions
 }: ContainerRowActions & {
   /**
-   * A long description reserves the action button's height so it can use the full width below
+   * On a phone, a long description reserves the action button's height so it can use the full width below
    * it. A short metadata line sits directly under the name instead and stays clear of the button.
    */
   subtitleBelowActions?: boolean;

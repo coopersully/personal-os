@@ -14,7 +14,7 @@ async function login(page: Page, key: "demo-full" | "qa-loaded") {
   // Today opens on the briefing's one-line verdict, read from the shared glance.
   await expect(
     page.locator(".expo-workspace-content").getByRole("heading", {
-      name: /things? needs? you|You're clear|Last checked|Not checked yet|Couldn't check|Set up a workspace|can't see your workspaces/,
+      name: /things? needs? you|quick decisions?|You’re clear|Nothing needs you so far|That’s everything for today|Set up a workspace|can't see your workspaces/,
     }),
   ).toBeVisible({ timeout: 30_000 });
 }
@@ -27,6 +27,9 @@ test("Expo Finances keeps a single page title and usable controls at phone and d
   page.setDefaultTimeout(30_000);
   await login(page, "demo-full");
   const workspace = page.locator(".expo-workspace-content");
+  // Opened directly, the overview gets past the Finance setup check to its own content.
+  await page.goto("/finances");
+  await expect(workspace.getByText("Spent this month", { exact: true })).toBeVisible();
   await page.goto("/finances/accounts");
   const bar = page.getByRole("navigation", { name: "Top navigation" });
   const detailed = bar.getByRole("link", { name: "Detailed view" });

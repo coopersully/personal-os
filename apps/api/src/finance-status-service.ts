@@ -26,6 +26,9 @@ import {
 } from "@personal-os/database";
 import {
   type FinanceStatus,
+  financeAccountDropped,
+  financeAccountDroppedCode,
+  financeAccountFeedsSpending,
   financeDomainProfileSchema,
   financeGuidedPreferencesSchema,
   financeStatusSchema,
@@ -720,7 +723,15 @@ export function createFinanceStatusService({ db, now }: Options) {
               group.synchronization = synchronization;
           }
         }
-        const sourceSynchronizations = [...grouped.values()].sort(
+        // An account the bank stopped sharing waits on one answer: closed, or reconnect. It
+        // stays blocked itself, but the sources still working must not wait with it.
+        const working = [...grouped.values()].filter(
+          (source) => source.synchronization.failureCode !== financeAccountDroppedCode,
+        );
+        const droppedAccounts = serializedAccounts.filter(
+          (account) => account.includeInPlanning && financeAccountDropped(account),
+        );
+        const sourceSynchronizations = (working.length ? working : [...grouped.values()]).sort(
           (left, right) =>
             Number(
               left.synchronization.failureCode === "finance_provider_item_migration_required",
@@ -1061,11 +1072,14 @@ export function createFinanceStatusService({ db, now }: Options) {
             scopedTransactions.filter((row) => row.needsReview && !reviewTransactionIds.has(row.id))
               .length,
           awaitingApproval: latestRun?.status === "awaiting_approval" ? 1 : 0,
-          awaitingInput: pendingQuestionCount + unreadableQuestions.length,
+          awaitingInput: pendingQuestionCount + unreadableQuestions.length + droppedAccounts.length,
           blocked: blockedCount + legacyEffects.length + (latestRun?.status === "blocked" ? 1 : 0),
           oldestOutstandingAt,
         };
-        const evidenceCurrent = freshnessState === "current" && verifiedExports.size === 0;
+        // Spending and income figures stay withheld while an account that feeds them is missing.
+        const sourcesCurrent =
+          freshnessState === "current" && !droppedAccounts.some(financeAccountFeedsSpending);
+        const evidenceCurrent = sourcesCurrent && verifiedExports.size === 0;
         const state =
           blockers.length > 0
             ? "blocked"
@@ -1160,23 +1174,32 @@ export function createFinanceStatusService({ db, now }: Options) {
                 label: `Review ${legacyEffects.length} unverified Finance change(s)`,
                 operation: "review_finance_unverified_effects",
               }
-          : blockers.length > 0
+          : blockers.some((blocker) => blocker.code !== financeAccountDroppedCode)
             ? {
                 href: "/finances/accounts",
                 label: "Reconnect Finance account",
                 operation: "reconnect_finance",
               }
-            : questions.length > 0
+            : droppedAccounts[0]
               ? {
-                  href: "/finances",
-                  label: "Answer Finance question",
-                  operation: "answer_finance_question",
+                  href: "/finances/accounts",
+                  label:
+                    droppedAccounts.length === 1
+                      ? `Closed or reconnect? ${droppedAccounts[0].name}`
+                      : `Closed or reconnect? ${droppedAccounts.length} accounts`,
+                  operation: "answer_finance_dropped_account",
                 }
-              : {
-                  href: "/finances",
-                  label: "Maintain finances",
-                  operation: "maintain_finances",
-                };
+              : questions.length > 0
+                ? {
+                    href: "/finances",
+                    label: "Answer Finance question",
+                    operation: "answer_finance_question",
+                  }
+                : {
+                    href: "/finances",
+                    label: "Maintain finances",
+                    operation: "maintain_finances",
+                  };
         return financeStatusSchema.parse({
           attention: await readFinanceAttentionSnapshot(db, userId, asOfDate, tx),
           activeRun,
@@ -1198,7 +1221,7 @@ export function createFinanceStatusService({ db, now }: Options) {
               stale: staleCount,
               tracked: accounts.length,
             },
-            activeGoals: goals.map(serializeGoal),
+            activeGoals: goals.map((goal) => serializeGoal(goal)),
             activeMotives: motives.map(serializeMotive),
             budget: {
               approved: planContext.current !== null,
@@ -1237,8 +1260,8 @@ export function createFinanceStatusService({ db, now }: Options) {
               ).length,
             },
             evidence: {
-              cutoff: freshnessState === "current" ? evidenceCutoff : null,
-              current: freshnessState === "current",
+              cutoff: sourcesCurrent ? evidenceCutoff : null,
+              current: sourcesCurrent,
             },
             health,
             income: {

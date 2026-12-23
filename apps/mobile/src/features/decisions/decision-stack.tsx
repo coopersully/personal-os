@@ -43,6 +43,8 @@ export type DecisionResult =
       title: string;
       undo?: (() => Promise<UndoOutcome>) | undefined;
     }
+  /** Some of a batch was saved. `title` says how much; the rest stays in the stack. */
+  | { outcome: "partial"; title: string }
   | { outcome: "stale" | "denied" | "unconfirmed" | "abandoned" };
 
 const workspaceName: Record<DecisionWorkspace, string> = {
@@ -64,8 +66,18 @@ const PEEK = 2;
 export function DecisionStack<T extends StackDecision>({
   decisions,
   decide,
+  current,
+  captionColor,
 }: {
   decisions: readonly T[];
+  /**
+   * Whether the signed-in session that answered is still the one showing. A stack inside a sheet
+   * passes it so closing the sheet keeps the result and its Undo; otherwise both end with the
+   * stack.
+   */
+  current?: () => boolean;
+  /** The quiet text color of what the stack rests on, when that is not the page. */
+  captionColor?: string | undefined;
   decide: (decision: T, side: DecisionSide) => Promise<DecisionResult>;
 }) {
   const t = useTheme();
@@ -81,6 +93,7 @@ export function DecisionStack<T extends StackDecision>({
       mounted.current = false;
     };
   }, []);
+  const reporting = current ?? (() => mounted.current);
   const keys = decisions.map((decision) => decision.key).join("\n");
   useEffect(() => {
     // Forget answers whose question is gone, so a later question with the same key shows.
@@ -148,7 +161,7 @@ export function DecisionStack<T extends StackDecision>({
     }
     busy.current = false;
     if (mounted.current) setPending(false);
-    if (result.outcome === "abandoned" || !mounted.current) {
+    if (result.outcome === "abandoned" || !reporting()) {
       dismissToast(id);
       return;
     }
@@ -162,7 +175,7 @@ export function DecisionStack<T extends StackDecision>({
           result.title,
           { id },
           {
-            current: () => mounted.current,
+            current: reporting,
             revert: async () => {
               const outcome = await revert();
               if (outcome === "undone" && mounted.current) {
@@ -180,6 +193,11 @@ export function DecisionStack<T extends StackDecision>({
       actionToast("Decision access required").error({
         id,
         description: "Check your signed-in account and workspace permissions.",
+      });
+    else if (result.outcome === "partial")
+      actionToast(result.title).error({
+        id,
+        description: "Couldn’t confirm the rest. Check what still waits.",
       });
     else if (result.outcome === "stale")
       actionToast("The decision changed. Check the latest proposal.").info({ id });
@@ -246,8 +264,6 @@ export function DecisionStack<T extends StackDecision>({
                 bottom: (Math.min(behind, PEEK) - depth - 1) * 6,
                 borderRadius: radius.panel,
                 backgroundColor: t.surface,
-                borderColor: t.line,
-                borderWidth: 1,
                 opacity: 1 - 0.3 * (depth + 1),
               }}
             />
@@ -334,7 +350,7 @@ export function DecisionStack<T extends StackDecision>({
         </Animated.View>
       </View>
       {behind > 0 && (
-        <Text style={{ color: t.secondary, fontSize: 13, textAlign: "center" }}>
+        <Text style={{ color: captionColor ?? t.secondary, fontSize: 13, textAlign: "center" }}>
           {behind} more waiting
         </Text>
       )}

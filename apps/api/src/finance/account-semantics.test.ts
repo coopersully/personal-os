@@ -195,6 +195,27 @@ describe("independent balance positions", () => {
     });
     expect(summary(accounts).netWorth.amount).toBe(35.01);
   });
+  it("totals the readable accounts and names the ones it leaves out", () => {
+    const closing = account({ name: "Closing", kind: "investment", balance: null });
+    const accounts = [
+      account({ balance: 900 }),
+      account({ name: "Card", kind: "debt", balance: 100 }),
+      account({ name: "Brokerage", kind: "investment", balance: 250.5 }),
+      closing,
+    ];
+    const result = summary(accounts);
+    // `amount` still refuses to pass an incomplete total off as net worth.
+    expect(result.netWorth).toMatchObject({
+      amount: null,
+      partial: { amount: 1_050.5, missingAccountIds: [closing.id] },
+    });
+    expect(result.investments.partial?.amount).toBe(250.5);
+    expect(result.cash).toEqual({ amount: 900, currency: "USD", issues: [] });
+    expect(summary([closing]).netWorth.partial).toBeUndefined();
+    expect(summary([...accounts, account({ currencyCode: "EUR" })]).netWorth.partial).toBe(
+      undefined,
+    );
+  });
   it("keeps vaults and savings in total cash but out of spending cash", () => {
     const result = summary([
       synced({ name: "Checking", providerSubtype: "checking", balance: 8_425.34 }),

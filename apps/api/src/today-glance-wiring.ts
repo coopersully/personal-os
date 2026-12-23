@@ -1,8 +1,4 @@
-import {
-  type Database,
-  todayDashboardDays,
-  workspaceDecisionDeferrals,
-} from "@personal-os/database";
+import { type Database, todayDashboardDays } from "@personal-os/database";
 import { localDateAt, localDateToIso } from "@personal-os/domain";
 import { and, eq } from "drizzle-orm";
 import type { createAgentAccountService } from "./agent-account-service.js";
@@ -10,11 +6,12 @@ import type { createCalendarService } from "./calendar-service.js";
 import { activeCoordinator } from "./coordinator-grant.js";
 import { AppError } from "./errors.js";
 import type { createFinanceGlanceService } from "./finance/glance-service.js";
+import type { createFinancePaydayService } from "./finance/payday-service.js";
 import type { createFinanceService } from "./finance-service.js";
 import type { createMailService } from "./mail-service.js";
 import type { createReminderService } from "./reminder-service.js";
-import { listPendingScheduleProposals } from "./routes/schedule-proposals.js";
 import type { createTaskService } from "./task-service.js";
+import { listTodayChoices } from "./today-choices.js";
 import { collectPages, createTodayGlanceService } from "./today-glance-service.js";
 import { hasCommitmentRecords } from "./today-morning-briefing.js";
 import type { RequestLog } from "./types.js";
@@ -26,6 +23,7 @@ export type TodayGlanceWiringDependencies = {
   agentAccounts: Pick<ReturnType<typeof createAgentAccountService>, "list">;
   calendar: Pick<ReturnType<typeof createCalendarService>, "list" | "listEvents">;
   financeGlance: Pick<ReturnType<typeof createFinanceGlanceService>, "getFinanceGlance">;
+  payday?: Pick<ReturnType<typeof createFinancePaydayService>, "read">;
   finances: Pick<ReturnType<typeof createFinanceService>, "listFinanceAccounts">;
   mail: Pick<ReturnType<typeof createMailService>, "glance" | "listSetupContext">;
   reminders: Pick<ReturnType<typeof createReminderService>, "list">;
@@ -39,7 +37,8 @@ export type TodayGlanceWiringDependencies = {
  * here: every read goes through the owning workspace, and the glance service decides coverage.
  */
 export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependencies) {
-  const { agentAccounts, calendar, db, finances, log, mail, reminders, tasks } = dependencies;
+  const { agentAccounts, calendar, db, finances, log, mail, payday, reminders, tasks } =
+    dependencies;
   return createTodayGlanceService({
     coordinator: async (principal, at, zone) => {
       const date = localDateToIso(localDateAt(at, zone));
@@ -57,6 +56,7 @@ export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependenc
       principal.actorType === "agent" ||
       (await agentAccounts.list(principal)).connections.some((connection) => connection.active),
     financeGlance: (userId) => dependencies.financeGlance.getFinanceGlance(userId),
+    ...(payday ? { payday: (userId: string) => payday.read(userId) } : {}),
     hasCommitmentRecords: (userId) => hasCommitmentRecords(db, userId),
     listCalendars: (userId) => calendar.list(userId),
     listEvents: (userId, range) => calendar.listEvents(userId, range),
@@ -92,30 +92,7 @@ export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependenc
       })),
     listScheduleDecisions:
       dependencies.listScheduleDecisions ??
-      (async (userId, workspace, at, zone) => {
-        const pending = await listPendingScheduleProposals(db, userId, workspace, at);
-        if (!pending.length) return pending;
-        // Show later applies to this planning day and revision only. Undo reopens
-        // the same proposal ID with a new revision.
-        const date = localDateToIso(localDateAt(at, zone));
-        const rows = await db
-          .select({
-            id: workspaceDecisionDeferrals.id,
-            revision: workspaceDecisionDeferrals.revision,
-          })
-          .from(workspaceDecisionDeferrals)
-          .where(
-            and(
-              eq(workspaceDecisionDeferrals.userId, userId),
-              eq(workspaceDecisionDeferrals.workspace, workspace),
-              eq(workspaceDecisionDeferrals.planningDate, date),
-            ),
-          );
-        const deferred = new Map(rows.map((row) => [row.id, row.revision]));
-        return pending.filter(
-          (choice) => deferred.get(choice.id) !== (choice.decisionRevision ?? "1"),
-        );
-      }),
+      ((userId, workspace, at, zone) => listTodayChoices(db, userId, workspace, at, zone)),
     listTasks: async (userId, signal) =>
       (
         await collectPages(
@@ -132,7 +109,7 @@ export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependenc
           scheduledAt: task.scheduledAt,
           title: task.title,
         })),
-    mailGlance: (userId) => mail.glance(userId),
+    mailGlance: (userId) => mail.glance(userId, {}, "deadline"),
     now: dependencies.now,
     // The response is still 200: the log records the source's outcome, not an HTTP status.
     observeSourceFailure: (entry) =>

@@ -69,7 +69,9 @@ import { createFinanceActivityService } from "./finance/activity-service.js";
 import { createFinanceAgentStepsService } from "./finance/agent-steps-service.js";
 import { createFinanceAttentionService } from "./finance/attention-service.js";
 import { createFinanceBudgetBaselineQualificationService } from "./finance/baseline-qualification-service.js";
+import { createFinanceBudgetCloseService } from "./finance/budget-close-service.js";
 import { createFinanceBudgetPolicyService } from "./finance/budget-policy-service.js";
+import { createFinanceChallengeExpiry } from "./finance/challenge-expiry.js";
 import {
   drainFinanceChannelOutbox,
   type FinanceChannelOutboxDrainResult,
@@ -98,6 +100,7 @@ import { runFinanceMaintenanceTick } from "./finance/maintenance-tick.js";
 import { createFinanceOnboardingEvidenceLoader } from "./finance/onboarding-evidence.js";
 import { createFinanceOnboardingRepository } from "./finance/onboarding-repository.js";
 import { createFinanceOpeningPositionService } from "./finance/opening-position-service.js";
+import { createFinancePaydayService } from "./finance/payday-service.js";
 import { createFinancePersonFactQuestions } from "./finance/person-fact-questions.js";
 import { createFinancePersonFactsService } from "./finance/person-facts-service.js";
 import { createFinancePositionService } from "./finance/position-service.js";
@@ -127,6 +130,7 @@ import { createFinanceSmsAcknowledgementDispatcher } from "./finance-sms-acknowl
 import { createFinanceStatusService } from "./finance-status-service.js";
 import { createGoalsService } from "./goals-service.js";
 import { createGooglePubSubAuth, GooglePubSubAuthError } from "./google-pubsub-auth.js";
+import { createHabitService } from "./habit-service.js";
 import { invitationPhoneInput, invitationPhoneVerification } from "./invitation-phone.js";
 import { createKnowledgeContextService } from "./knowledge/context-service.js";
 import { createKnowledgeCoreService } from "./knowledge/core-service.js";
@@ -174,13 +178,16 @@ import { registerFinanceConversationEvidenceRoutes } from "./routes/finance-conv
 import { registerFinanceConversationUnreadRoutes } from "./routes/finance-conversation-unread.js";
 import { registerFinanceGlanceRoutes } from "./routes/finance-glance.js";
 import { registerFinanceMaintenanceExecutionRoutes } from "./routes/finance-maintenance-execution.js";
+import { registerFinanceMonthCloseRoutes } from "./routes/finance-month-close.js";
 import { registerFinanceOnboardingRoutes } from "./routes/finance-onboarding.js";
+import { registerFinancePaydayRoutes } from "./routes/finance-payday.js";
 import { registerFinancePersonFactRoutes } from "./routes/finance-person-facts.js";
 import { registerFinanceSetupDraftRoutes } from "./routes/finance-setup-draft.js";
 import { registerFinanceSetupMailAccountRoutes } from "./routes/finance-setup-mail-accounts.js";
 import { registerFinanceStatedDecisionRoutes } from "./routes/finance-stated-decisions.js";
 import { registerFinanceRoutes } from "./routes/finances.js";
 import { registerGoalsRoutes } from "./routes/goals.js";
+import { registerHabitRoutes } from "./routes/habits.js";
 import { registerKnowledgeRoutes } from "./routes/knowledge.js";
 import { registerMailRoutes } from "./routes/mail.js";
 import { registerManagedMailHostRoutes } from "./routes/mail-hosts.js";
@@ -207,6 +214,7 @@ import {
 } from "./routes/support.js";
 import { registerTaskListRoutes } from "./routes/task-lists.js";
 import { registerTaskProjectRoutes } from "./routes/task-projects.js";
+import { registerTaskTemplateRoutes } from "./routes/task-templates.js";
 import { registerTaskWorkspaceRoutes } from "./routes/task-workspace.js";
 import { registerTaskRoutes } from "./routes/tasks.js";
 import { registerTasksAgentRoutes } from "./routes/tasks-agent.js";
@@ -216,6 +224,7 @@ import { registerTextingRecoveryRoutes } from "./routes/texting-recovery.js";
 import { registerTodayDashboard } from "./routes/today-dashboard.js";
 import { registerTodayGlance } from "./routes/today-glance.js";
 import { registerTodaySetup, workspaceSetUpSignal } from "./routes/today-setup.js";
+import { registerWeekPlanRoutes } from "./routes/week-plan.js";
 import { registerWeeklyReview } from "./routes/weekly-review.js";
 import { registerWorkspaceAgentChatRoutes } from "./routes/workspace-agent-chat.js";
 import { registerWorkspaceSearchRoutes } from "./routes/workspace-search.js";
@@ -223,6 +232,7 @@ import { createSharingService } from "./sharing-service.js";
 import { createTaskListService } from "./task-list-service.js";
 import { createTaskProjectService } from "./task-project-service.js";
 import { createTaskService } from "./task-service.js";
+import { createTaskTemplateService } from "./task-template-service.js";
 import { createTaskWorkspaceService } from "./task-workspace-service.js";
 import { createTasksAgentHostService, createTasksAgentService } from "./tasks-agent-service.js";
 import { createTextingAgentDispatcher } from "./texting-agent-dispatcher.js";
@@ -233,12 +243,14 @@ import { createTextingRecoveryRuntime } from "./texting-recovery-runtime.js";
 import { createTextingRecoveryService } from "./texting-recovery-service.js";
 import { createTextingService } from "./texting-service.js";
 import { createSmsAdmission, createSmsApprovalAdmission } from "./texting-sms-admission.js";
+import { listClosingChoices } from "./today-choices.js";
 import { createDashboardNotices } from "./today-dashboard-notices.js";
 import { createTodayGlanceWiring } from "./today-glance-wiring.js";
 import { createTodayBriefingBody } from "./today-morning-briefing.js";
-import type { AppDependencies, AppEnv } from "./types.js";
+import type { AppDependencies, AppEnv, Principal } from "./types.js";
 import { createWaitlist, waitlistConfirmInput, waitlistInput } from "./waitlist.js";
 import { createWeatherService } from "./weather-service.js";
+import { createWeekPlanService } from "./week-plan-service.js";
 import { requireWorkspaceSourceExecution } from "./workspace-execution.js";
 import { createWorkspaceMaintenanceService } from "./workspace-maintenance-service.js";
 import { createXBookmarksService } from "./x-bookmarks-service.js";
@@ -253,6 +265,7 @@ export type PersonalOsApp = Hono<AppEnv> & {
   }>;
   backfillFinanceCashflowInsights: () => Promise<{ processed: number }>;
   runFinanceAccountRepairs: () => Promise<{ processed: number }>;
+  closeDueFinanceMonths: () => Promise<{ closed: number; failed: number }>;
   backfillFinanceLedgerIntegrity: () => Promise<{
     confirmedMovements: number;
     paired: number;
@@ -906,6 +919,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     recoverHandoff: financeActions.recoverFinanceMaintenanceHandoff,
     now,
   });
+  const expireUnreviewedChallenges = createFinanceChallengeExpiry({ db: dependencies.db, now });
   const pinterest = createPinterestService({ db: dependencies.db, now });
   const twilio =
     dependencies.twilio ??
@@ -1041,7 +1055,9 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   };
   // Built before the push service: the morning briefing reads the same glance Today shows.
   const agentAccounts = createAgentAccountService({ db: dependencies.db, now });
+  const financeCloses = createFinanceBudgetCloseService({ db: dependencies.db, now });
   const financeGlance = createFinanceGlanceService({ db: dependencies.db, now, budgets: finances });
+  const financePayday = createFinancePaydayService({ db: dependencies.db, now });
   const todayGlance = createTodayGlanceWiring({
     agentAccounts,
     calendar,
@@ -1051,9 +1067,18 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     log: dependencies.log,
     mail,
     now,
+    payday: financePayday,
     reminders,
     tasks,
   });
+  // Today shows schedule choices only while an agent is connected; the alert follows it.
+  const closingChoices = async (userId: string, zone: string) => {
+    const owner: Principal = { actorId: userId, actorType: "user", scopes: new Set(), userId };
+    const { connections } = await agentAccounts.list(owner);
+    return connections.some((connection) => connection.active)
+      ? listClosingChoices(dependencies.db, userId, now(), zone)
+      : [];
+  };
   const nativePush = createNativePushService({
     appBaseUrl: dependencies.config.appBaseUrl,
     db: dependencies.db,
@@ -1064,11 +1089,13 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     log: dependencies.log,
     // The briefing reads the glance as the account owner would see it on Today.
     todayBriefingBody: createTodayBriefingBody(todayGlance),
+    closingChoices,
   });
   const nativePushRuntime = createNativePushRuntime({
     db: dependencies.db,
     enabled: () => pushConfig.enabled,
     dispatch: nativePush.dispatch,
+    closingChoices,
     now,
     ...(dependencies.log ? { log: dependencies.log } : {}),
   });
@@ -1514,6 +1541,9 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/task-lists", authenticate);
   app.use("/v1/task-projects/*", authenticate);
   app.use("/v1/task-projects", authenticate);
+  app.use("/v1/task-templates/*", authenticate);
+  app.use("/v1/task-templates", authenticate);
+  app.use("/v1/task-template-copies/*", authenticate);
   app.use("/v1/tasks/*", authenticate);
   app.use("/v1/tasks", authenticate);
   app.use("/v1/task-workspace", authenticate);
@@ -1525,6 +1555,14 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     "/v1/project-invites/*",
     "/v1/friends",
     "/v1/friends/*",
+    "/v1/habits",
+    "/v1/habits/*",
+    "/v1/trackers",
+    "/v1/trackers/*",
+    "/v1/tracker-sessions",
+    "/v1/tracker-sessions/*",
+    "/v1/observations",
+    "/v1/observations/*",
   ]) {
     app.use(path, authenticate);
   }
@@ -1969,9 +2007,19 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     calendar: { hosts: calendarAgentHosts, scope: "calendar:write" },
     tasks: { hosts: tasksAgentHosts, scope: "tasks:write" },
   });
-  registerTasksAgentRoutes(app, {
+  const tasksAgent = createTasksAgentService({
+    db: dependencies.db,
+    tasks,
     hosts: tasksAgentHosts,
-    agent: createTasksAgentService({ db: dependencies.db, tasks, hosts: tasksAgentHosts, now }),
+    now,
+  });
+  registerTasksAgentRoutes(app, { hosts: tasksAgentHosts, agent: tasksAgent, mutationContext });
+  registerWeekPlanRoutes(app, {
+    plans: createWeekPlanService({
+      db: dependencies.db,
+      now,
+      weekPicks: tasksAgent.weekPicks,
+    }),
     mutationContext,
   });
   registerCalendarAgentRoutes(app, {
@@ -2014,6 +2062,11 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   registerGoalsRoutes({ app, goals: goalService, mutationContext });
   registerObservationRoutes(app, dependencies.db);
+  registerHabitRoutes({
+    app,
+    habits: createHabitService({ db: dependencies.db, now, tasks }),
+    mutationContext,
+  });
   registerRitualRoutes({
     app,
     rituals: createRitualService({ db: dependencies.db, now }),
@@ -2031,6 +2084,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     now,
     getFinanceStatus: (userId, scope) => financeStatus.getFinanceStatus(userId, scope),
   });
+  registerFinanceMonthCloseRoutes({ app, db: dependencies.db, service: financeCloses });
   registerFinancePersonFactRoutes({ app, service: financePersonFacts });
   registerFinanceStatedDecisionRoutes({
     app,
@@ -2087,6 +2141,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     app,
     glance: financeGlance,
   });
+  registerFinancePaydayRoutes({
+    app,
+    payday: financePayday,
+  });
   registerFinanceSetupMailAccountRoutes({
     app,
     mailAccounts: financeMailAccounts,
@@ -2109,6 +2167,11 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   registerTaskListRoutes({ app, mutationContext, taskLists });
 
   registerTaskProjectRoutes({ app, mutationContext, taskProjects });
+  registerTaskTemplateRoutes({
+    app,
+    mutationContext,
+    templates: createTaskTemplateService({ db: dependencies.db, now }),
+  });
 
   registerTaskRoutes({ app, mutationContext, tasks });
   registerSharingRoutes({ app, mutationContext, sharing });
@@ -2384,6 +2447,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     runFinanceAccountRepairs() {
       return finances.accountRepairs.runDue();
     },
+    /** Records finished months whose posted records are proven. Never notifies anyone. */
+    closeDueFinanceMonths() {
+      return financeCloses.closeDue();
+    },
     async syncDueFinances() {
       const startedAt = Date.now();
       try {
@@ -2409,6 +2476,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     async dispatchDueFinanceMaintenance() {
       await runFinanceMaintenanceTick({
         recoverAcceptedWork: () => canonicalFinanceMaintenance.recoverAcceptedWork(),
+        expireUnreviewedChallenges: () => expireUnreviewedChallenges(5),
         resumeClearedBlockedRuns: () => canonicalFinanceMaintenance.resumeClearedBlockedRuns(5),
         dispatchDue: () => financeMaintenance.dispatchDue(5),
         processApprovedBatches: () => financeReviewBatches.processApproved(),

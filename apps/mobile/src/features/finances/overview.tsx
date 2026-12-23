@@ -3,9 +3,11 @@ import { router } from "expo-router";
 import { View } from "react-native";
 import { AgentPortrait } from "../../components/agent-portrait";
 import { byDisplayName } from "../../lib/display-order";
-import { balanceHint, balancesFor } from "./balances";
+import { balanceHint, balancesFor, balanceTotal } from "./balances";
 import { useFinanceRead, useMonthSpending, useUpcoming } from "./data";
+import { DroppedAccountQuestion, droppedAccounts } from "./dropped-account";
 import { OverviewMetric } from "./overview-metric";
+import { PaycheckQuestion, PaydayRow } from "./payday";
 import { expectedAmount, financeLabel, formatLocalDate, formatMoney } from "./presentation";
 import { FinishFinanceSetup } from "./setup";
 import { monthNavigation } from "./spending-data";
@@ -19,7 +21,15 @@ export function FinanceOverviewScreen() {
     !!upcoming.data?.occurrences.some((item) => item.source?.kind === "obligation"),
   );
   const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
+  const dropped = droppedAccounts(accounts.data?.accounts);
   const balances = accounts.data ? balancesFor(accounts.data) : null;
+  const totals =
+    balances && accounts.data
+      ? {
+          cash: balanceTotal(balances.cash, accounts.data.accounts),
+          netWorth: balanceTotal(balances.netWorth, accounts.data.accounts),
+        }
+      : null;
   const activity = useFinanceRead(["recent-activity"], (api) =>
     api.listFinanceActivity({ limit: 3 }),
   );
@@ -68,12 +78,16 @@ export function FinanceOverviewScreen() {
   return (
     <FinanceScreen title="Overview" tabBar>
       <FinishFinanceSetup />
+      {dropped[0] && (
+        <DroppedAccountQuestion key={dropped[0].id} account={dropped[0]} waiting={dropped.length} />
+      )}
+      <PaycheckQuestion />
+      <PaydayRow />
       <ReadState query={spending}>
         {spending.data && (
           <OverviewMetric
             label="Spent this month"
             basis={financeMonthSpendingBasis}
-            accent
             value={formatMoney(spending.data.snapshot.netCents / 100, "USD")}
             status={
               spending.data.snapshot.coverage !== "complete" ||
@@ -128,11 +142,11 @@ export function FinanceOverviewScreen() {
               <OverviewMetric
                 label="Cash"
                 value={
-                  balances?.cash.amount == null
+                  totals?.cash.amount == null
                     ? "—"
-                    : formatMoney(balances.cash.amount, balances.cash.currency)
+                    : formatMoney(totals.cash.amount, balances?.cash.currency)
                 }
-                status={balances?.cash.issues.length ? "Unavailable" : undefined}
+                status={totals?.cash.note}
                 details={accountDetails("cash")}
                 onPress={() => router.navigate("/finances/accounts")}
                 compact
@@ -141,12 +155,12 @@ export function FinanceOverviewScreen() {
             <View style={{ flex: 1, minWidth: 140 }}>
               <OverviewMetric
                 label="Net worth"
-                status={balances?.netWorth.issues.length ? "Unavailable" : undefined}
+                status={totals?.netWorth.note}
                 details={accountDetails("netWorth")}
                 value={
-                  balances?.netWorth.amount == null
+                  totals?.netWorth.amount == null
                     ? "—"
-                    : formatMoney(balances.netWorth.amount, balances.netWorth.currency)
+                    : formatMoney(totals.netWorth.amount, balances?.netWorth.currency)
                 }
                 onPress={() =>
                   router.navigate({ pathname: "/finances/plan", params: { view: "Wealth" } })

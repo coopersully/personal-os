@@ -6,6 +6,7 @@ import type {
   CoordinatorRanking,
   FinanceAccount,
   FinanceGlance,
+  FinancePayday,
   MailGlance,
   MailGlanceNeedsReply,
   ScheduleProposal,
@@ -18,7 +19,12 @@ import type {
   TodayGlanceWorkspace,
 } from "@personal-os/domain";
 import {
+  dayClock,
+  financeAccountDropped,
+  financeAccountFeedsSpending,
+  isTodayEvening,
   localDayRange,
+  scheduleActBy,
   TODAY_GLANCE_CHECKLIST_LIMIT,
   TODAY_GLANCE_VERSION,
   todayGlanceSchema,
@@ -97,6 +103,8 @@ export type TodayGlanceServiceOptions = {
   listFinanceAccounts: (userId: string) => Promise<FinanceAccount[]>;
   /** Finance's own "Am I okay?" answer; the money line is its left-to-spend sentence. */
   financeGlance: (userId: string) => Promise<FinanceGlance>;
+  /** The paycheck that arrived and the goals it could go to; Finances owns both. */
+  payday?: (userId: string) => Promise<Pick<FinancePayday, "asOf" | "paycheck" | "decisions">>;
   /** The registered coordinator can reorder live rows without changing workspace data. */
   coordinator?: (
     principal: Principal,
@@ -165,6 +173,10 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     const current = now();
     const generatedAt = current.toISOString();
     const today = localDayRange(current, timeZone);
+    // Once the day winds down, Today also says how tomorrow starts.
+    const tomorrow = isTodayEvening(current, timeZone)
+      ? localDayRange(new Date(today.to), timeZone)
+      : null;
     const { userId, scopes } = principal;
     // A workspace the grant can only partly read is `no_access` and contributes no rows: a
     // partial view could neither speak for the workspace nor be counted without it.
@@ -194,13 +206,17 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     }
 
     const skip = <T>(): Promise<SourceRead<T> | null> => Promise.resolve(null);
-    const [tasks, calendar, mail, finances, agent] = await Promise.all([
+    const [tasks, calendar, upcoming, mail, finances, agent] = await Promise.all([
       readable("tasks")
         ? read("tasks", () => readTasks(userId, today.to, signal))
         : skip<TodayGlanceCommitment[]>(),
       readable("calendar")
         ? read("calendar", () => readCalendar(userId, today))
         : skip<Awaited<ReturnType<typeof readCalendar>>>(),
+      // Read on its own: how tomorrow starts is extra, and must not cost today's event.
+      tomorrow && readable("calendar")
+        ? read("calendar", () => options.listEvents(userId, tomorrow))
+        : skip<Awaited<ReturnType<typeof options.listEvents>>>(),
       readable("mail")
         ? read("mail", () => readMail(userId, signal))
         : skip<Awaited<ReturnType<typeof readMail>>>(),
@@ -217,6 +233,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     // Rows found beyond the ones returned, so the verdict counts everything (Mail is capped).
     let uncountedItems = 0;
     let nextEvent: TodayGlanceNextEvent | null = null;
+    let tomorrowEvent: TodayGlanceNextEvent | null = null;
     let money: TodayGlanceMoney | null = null;
     let handledCount = 0;
 
@@ -233,6 +250,8 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     else {
       sources.push(calendarCoverage(calendar.value.calendars, current, generatedAt));
       nextEvent = nextTimedEvent(calendar.value.events, current, today);
+      if (tomorrow && upcoming?.ok)
+        tomorrowEvent = nextTimedEvent(upcoming.value, current, tomorrow);
     }
 
     if (!mail) sources.push(noAccess("mail"));
@@ -261,11 +280,19 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
         ? read("finances", () => options.financeGlance(userId))
         : null;
 
+    const paydayGlance =
+      finances?.ok === true && finances.value.length > 0 && options.payday
+        ? read("finances", () => options.payday?.(userId) ?? Promise.resolve(null))
+        : null;
+
     // Schedule decisions belong to Tasks and Calendar. When they cannot be read, or nohmi cannot
     // tell whether an agent is connected, a yes/no may be waiting unseen, so that workspace is
     // failed rather than clear.
     const decisionWorkspaces = (["tasks", "calendar"] as const).filter(readable);
     const linkedTasks = new Set<string>();
+    const dueByTask = new Map(
+      tasks?.ok ? tasks.value.map((task) => [task.id, task.dueAt] as const) : [],
+    );
     const unreadDecisions = new Set<TodayGlanceWorkspace>();
     if (!agent.ok) for (const workspace of decisionWorkspaces) unreadDecisions.add(workspace);
     else if (agentConnected) {
@@ -284,20 +311,27 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
         }
         for (const proposal of result.value) {
           if (proposal.workspace !== workspace || proposal.status !== "pending") continue;
-          items.push(decisionItem(proposal, timeZone));
+          items.push(
+            decisionItem(proposal, current, timeZone, dueByTask.get(proposal.sourceId) ?? null),
+          );
           if (workspace === "tasks") linkedTasks.add(`task:${proposal.sourceId}`);
         }
       });
     }
     const glanceRead = await financeGlance;
     if (glanceRead?.ok) money = moneyLine(glanceRead.value);
+    // Payday needs no agent: its questions come from the person's own schedule, bills and goals.
+    // An unread one may be waiting unseen, so Finances is failed rather than clear.
+    const paydayRead = await paydayGlance;
+    if (paydayRead?.ok && paydayRead.value) items.push(...paydayItems(paydayRead.value));
+    else if (paydayRead) unreadDecisions.add("finances");
     for (const [index, source] of sources.entries()) {
       if (unreadDecisions.has(source.workspace) && source.coverage === "covered") {
         sources[index] = failed(source.workspace);
       }
     }
 
-    const selection = selectToday(items, agentConnected);
+    const selection = selectToday(items, agentConnected, dayClock(current, today.to, nextEvent));
     const { coordinator } = options;
     const coordination =
       agentConnected && coordinator
@@ -318,6 +352,14 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
             today,
           )
         : [];
+    // Every counted row the caller cannot see here, so clients can say where the rest live.
+    const unlisted = new Map<TodayGlanceWorkspace, number>();
+    if (canReadQueue) {
+      const listed = new Set([...needsYou, ...(decisions ?? [])].map((item) => item.id));
+      for (const { id, workspace } of selection.ordered)
+        if (!listed.has(id)) unlisted.set(workspace, (unlisted.get(workspace) ?? 0) + 1);
+      if (uncountedItems) unlisted.set("mail", (unlisted.get("mail") ?? 0) + uncountedItems);
+    }
     return todayGlanceSchema.parse({
       agentConnected,
       ...(canReadQueue && decisions ? { decisions } : {}),
@@ -325,8 +367,12 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
       generatedAt,
       handledCount,
       money,
+      ...(unlisted.size
+        ? { more: [...unlisted].map(([workspace, count]) => ({ workspace, count })) }
+        : {}),
       needsYou,
       nextEvent,
+      ...(tomorrowEvent ? { tomorrowEvent } : {}),
       sources,
       timeZone,
       verdict: todayGlanceVerdict(
@@ -370,14 +416,20 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
   /**
    * Finance accounts that are part of the claim. Accounts the person disconnected on purpose no
    * longer sync, and a bank account still being linked (never synced, not connected) isn't waited
-   * on, as the Finances glance does; neither may fail or stale Finances.
+   * on, as the Finances glance does; neither may fail or stale Finances. An investment the
+   * bank stopped sharing waits on the person's answer in Finances and feeds nothing Today shows, so
+   * it counts only when no other bank account works. A spending account always counts.
    */
   async function readFinances(userId: string) {
-    return (await options.listFinanceAccounts(userId)).filter(
+    const tracked = (await options.listFinanceAccounts(userId)).filter(
       (account) =>
         account.synchronization.failureCode !== FINANCE_ACCOUNT_DISCONNECTED &&
         !stillLinking(account),
     );
+    const shared = tracked.filter(
+      (account) => !financeAccountDropped(account) || financeAccountFeedsSpending(account),
+    );
+    return shared.some((account) => account.status !== "manual") ? shared : tracked;
   }
 
   /**
@@ -612,11 +664,11 @@ function commitmentPath(commitment: TodayGlanceCommitment) {
   return `/tasks?${commitment.kind}=${encodeURIComponent(commitment.id)}`;
 }
 
-/** The next timed, uncancelled event that starts later today. No travel estimate exists yet. */
+/** The next timed, uncancelled event that starts within the range and after now. No travel estimate exists yet. */
 function nextTimedEvent(
   events: readonly CalendarEvent[],
   current: Date,
-  today: TodayGlanceRange,
+  range: TodayGlanceRange,
 ): TodayGlanceNextEvent | null {
   const next = events
     .filter(
@@ -624,7 +676,8 @@ function nextTimedEvent(
         !event.allDay &&
         event.status !== "cancelled" &&
         Date.parse(event.startsAt) > current.getTime() &&
-        Date.parse(event.startsAt) < Date.parse(today.to),
+        Date.parse(event.startsAt) >= Date.parse(range.from) &&
+        Date.parse(event.startsAt) < Date.parse(range.to),
     )
     .sort((left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt))[0];
   if (!next) return null;
@@ -642,6 +695,7 @@ function nextTimedEvent(
 function mailItem(thread: MailGlanceNeedsReply, agentConnected: boolean): TodayGlanceItem {
   return {
     action: "open",
+    ...(agentConnected && thread.deadlineAt ? { actBy: thread.deadlineAt } : {}),
     at: thread.waitingSince,
     context: `From ${thread.from.name ?? thread.from.address}`,
     id: `mail_thread:${thread.threadId}`,
@@ -655,16 +709,62 @@ function mailItem(thread: MailGlanceNeedsReply, agentConnected: boolean): TodayG
   };
 }
 
-function decisionItem(proposal: ScheduleProposal, timeZone: string): TodayGlanceItem {
+/** Days Today mentions a paycheck, its arrival included. Finances keeps asking until the next one. */
+const PAYDAY_ROW_DAYS = 3;
+
+/** One row for the paycheck, however many goals could use it. No amount: widgets show titles. */
+function paydayItems({
+  asOf,
+  paycheck,
+  decisions,
+}: Pick<FinancePayday, "asOf" | "paycheck" | "decisions">): TodayGlanceItem[] {
+  if (!paycheck || !decisions.length) return [];
+  const age = (Date.parse(asOf) - Date.parse(paycheck.receivedDate)) / 86_400_000;
+  if (age >= PAYDAY_ROW_DAYS) return [];
+  const [only] = decisions;
+  return [
+    {
+      action: "open",
+      at: null,
+      context:
+        decisions.length === 1 && only
+          ? `${only.goalName} could use some of it`
+          : `${decisions.length} goals could use some of it`,
+      id: `finance_review:payday:${paycheck.transactionId}`,
+      kind: "finance_review",
+      path: "/finances/payday",
+      reason: null,
+      recordId: paycheck.transactionId,
+      title: `${oneLine(paycheck.name) ?? "Your paycheck"} arrived`,
+      urgency: "due_today",
+      workspace: "finances",
+    },
+  ];
+}
+
+/** `dueAt` is the linked task's own deadline: one line of context, never a second count. */
+function decisionItem(
+  proposal: ScheduleProposal,
+  current: Date,
+  timeZone: string,
+  dueAt: string | null,
+): TodayGlanceItem {
   const verb = proposal.workspace === "calendar" ? "Move" : "Schedule";
+  const actBy = scheduleActBy(proposal, current);
+  const context = [
+    `${verb} to ${dateTimeLabel(proposal.scheduledAt, timeZone)}?`,
+    ...(actBy === proposal.scheduledAt ? [] : [`Decide by ${dateTimeLabel(actBy, timeZone)}`]),
+    ...(dueAt && proposal.workspace === "tasks" ? [`Due ${dateTimeLabel(dueAt, timeZone)}`] : []),
+  ].join(" · ");
   return {
     action: "yes_no",
     // Preserve legacy reads so clients distinguish an unversioned receipt from a stale one.
     ...(proposal.decisionRevision === undefined
       ? {}
       : { decisionRevision: proposal.decisionRevision }),
+    actBy,
     at: proposal.scheduledAt,
-    context: `${verb} to ${dateTimeLabel(proposal.scheduledAt, timeZone)}?`,
+    context,
     id: `decision:${proposal.workspace}:${proposal.id}`,
     kind: "decision",
     path: "/reviews",

@@ -8,7 +8,7 @@ import { actionToast } from "../../components/action-toast";
 import { agentMessageText } from "../../components/agent-message-text";
 import { WorkspaceChatQueue } from "../../components/workspace-chat-queue";
 import { radius, spacing, useTheme, withAlpha } from "../../theme";
-import { ConversationComposer } from "./conversation-composer";
+import { ConversationComposer, DockedConversationComposer } from "./conversation-composer";
 import { conversationUnreadKey, useConversationUnread } from "./conversation-unread";
 import { useFinance } from "./data";
 import { Copy, FinanceRow, ReadState } from "./ui";
@@ -48,6 +48,31 @@ export function withSourceMessages(
  * neighbours, marked, and scrolled into view instead of the latest message.
  */
 export function Conversation({ target }: { target?: string } = {}) {
+  const [focused, setFocused] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      return () => setFocused(false);
+    }, []),
+  );
+  return <Transcript focused={focused} target={target} />;
+}
+
+/** The latest messages beside a page. A pane the person hid reads nothing and stays quiet. */
+export const DockedConversation = ({ hidden }: { hidden: boolean }) => (
+  <Transcript focused={!hidden} target={undefined} docked />
+);
+
+function Transcript({
+  focused,
+  target,
+  docked = false,
+}: {
+  focused: boolean;
+  target: string | undefined;
+  docked?: boolean;
+}) {
+  const paused = docked && !focused;
   const { api, owner } = useFinance();
   const t = useTheme();
   const frame = useRef<ComponentRef<typeof View>>(null);
@@ -63,7 +88,7 @@ export function Conversation({ target }: { target?: string } = {}) {
   const query = useInfiniteQuery({
     meta: { scopedReadFeedback: true },
     queryKey: ["finances", owner, "conversation"],
-    enabled: !!owner,
+    enabled: !!owner && !paused,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
       api.getFinanceConversationHistory(
@@ -108,27 +133,25 @@ export function Conversation({ target }: { target?: string } = {}) {
   }, [source.isError]);
   // Replies arrive after the send receipt. Refresh only while this transcript is visible.
   const refresh = query.refetch;
-  useFocusEffect(
-    useCallback(() => {
-      if (!owner) return;
-      let active = AppState.currentState === "active";
+  useEffect(() => {
+    if (!owner || !focused) return;
+    let active = AppState.currentState === "active";
+    setVisible(active);
+    const poll = () => {
+      if (active) void refresh();
+    };
+    const timer = setInterval(poll, 5_000);
+    const listener = AppState.addEventListener("change", (state) => {
+      active = state === "active";
       setVisible(active);
-      const poll = () => {
-        if (active) void refresh();
-      };
-      const timer = setInterval(poll, 5_000);
-      const listener = AppState.addEventListener("change", (state) => {
-        active = state === "active";
-        setVisible(active);
-        if (active) poll();
-      });
-      return () => {
-        setVisible(false);
-        clearInterval(timer);
-        listener.remove();
-      };
-    }, [owner, refresh]),
-  );
+      if (active) poll();
+    });
+    return () => {
+      setVisible(false);
+      clearInterval(timer);
+      listener.remove();
+    };
+  }, [owner, focused, refresh]);
   const messages = withSourceMessages(
     query.data?.pages
       .slice()
@@ -185,6 +208,7 @@ export function Conversation({ target }: { target?: string } = {}) {
         <View style={{ flex: 1, minHeight: 0 }}>
           <ReadState
             query={{ ...query, feedbackKey: JSON.stringify(["finances", owner, "conversation"]) }}
+            notifyErrors={!paused}
           >
             <ScrollView
               ref={transcript}
@@ -322,11 +346,9 @@ export function Conversation({ target }: { target?: string } = {}) {
           style={{
             paddingTop: spacing.sm,
             paddingBottom: spacing.sm,
-            borderTopWidth: 1,
-            borderTopColor: t.line,
           }}
         >
-          <ConversationComposer />
+          {docked ? <DockedConversationComposer active={!paused} /> : <ConversationComposer />}
         </View>
       </View>
     </View>

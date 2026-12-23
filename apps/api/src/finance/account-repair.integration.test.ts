@@ -454,7 +454,7 @@ describe.sequential("Finance account repair and diagnostics", () => {
       now,
       getFinanceStatus: async () =>
         ({
-          details: {},
+          details: { accounts: { items: [] } },
           freshness: {
             blockers: blocked
               ? [{ code: "independent_source", message: "Reconnect bank", recovery: "reconnect" }]
@@ -572,6 +572,7 @@ describe.sequential("Finance account repair and diagnostics", () => {
             ],
           },
           details: {
+            accounts: { items: [] },
             unverifiedEffects: {
               total: 2,
               items: [
@@ -611,6 +612,50 @@ describe.sequential("Finance account repair and diagnostics", () => {
       ],
     });
 
+    // Accounts the bank stopped sharing are asked about one by one and block nothing else.
+    const droppedCode = "plaid_account_missing_from_item";
+    const dropped = (id: string, name: string) => ({
+      id,
+      includeInPlanning: true,
+      institution: "Fixture Bank",
+      name,
+      synchronization: {
+        failureCode: droppedCode,
+        message: name === "Closing A" ? `Fixture Bank stopped sharing ${name}.` : null,
+      },
+    });
+    const ids = [crypto.randomUUID(), crypto.randomUUID()] as const;
+    const explainDropped = (blockers: unknown[]) =>
+      createFinanceDiagnosticsService({
+        db: database.db,
+        now,
+        getFinanceStatus: async () =>
+          ({
+            details: {
+              accounts: { items: [dropped(ids[0], "Closing A"), dropped(ids[1], "Closing B")] },
+            },
+            freshness: { blockers },
+          }) as never,
+      }).explainUpkeep(user.id);
+    const droppedOnly = await explainDropped([]);
+    expect(droppedOnly.state).toBe("waiting_on_you");
+    expect(droppedOnly.blockers.filter((row) => row.code === droppedCode)).toEqual(
+      ids.map((accountId, index) => ({
+        code: droppedCode,
+        count: 1,
+        message: `Fixture Bank stopped sharing Closing ${index ? "B" : "A"}.`,
+        nextStep: {
+          accountId,
+          label: expect.stringContaining("closed: true"),
+          tool: "disconnect_finance_account",
+        },
+        source: "account",
+      })),
+    );
+    const only = await explainDropped([{ code: droppedCode, message: "", recovery: "reconnect" }]);
+    expect(only.state).toBe("blocked");
+    expect(only.blockers.filter((row) => row.code === droppedCode)).toHaveLength(2);
+
     // Leftover: same mask/name, no provider item.
     const [legacy] = await database.db
       .insert(financeAccounts)
@@ -641,7 +686,8 @@ describe.sequential("Finance account repair and diagnostics", () => {
     const blockedByLeftover = await createFinanceDiagnosticsService({
       db: database.db,
       now,
-      getFinanceStatus: async () => ({ details: {}, freshness: { blockers: [] } }) as never,
+      getFinanceStatus: async () =>
+        ({ details: { accounts: { items: [] } }, freshness: { blockers: [] } }) as never,
     }).explainUpkeep(user.id);
     expect(blockedByLeftover).toMatchObject({
       state: "blocked",
@@ -695,6 +741,18 @@ describe.sequential("Finance account repair and diagnostics", () => {
     const suggestions = await diagnostics.repairSuggestions(user.id);
     expect(suggestions).toEqual([
       expect.objectContaining({ accountId: account.id, reason: "missing_source_facts" }),
+    ]);
+    // Older than a repair can read: still counted, never offered a repair that can't help.
+    await database.db
+      .update(financeTransactions)
+      .set({ transactionDate: "2020-01-01" })
+      .where(eq(financeTransactions.providerTransactionId, "no-facts"));
+    expect(await diagnostics.missingSourceFacts(user.id)).toMatchObject({
+      total: 1,
+      accounts: [{ accountId: account.id, repairable: false, nextStep: { tool: null } }],
+    });
+    expect(await diagnostics.repairSuggestions(user.id)).toEqual([
+      expect.objectContaining({ reason: "history_gap" }),
     ]);
     await database.db
       .update(financeTransactions)
@@ -843,7 +901,8 @@ describe.sequential("Finance account repair and diagnostics", () => {
     const clearDiagnostics = createFinanceDiagnosticsService({
       db: database.db,
       now,
-      getFinanceStatus: async () => ({ details: {}, freshness: { blockers: [] } }) as never,
+      getFinanceStatus: async () =>
+        ({ details: { accounts: { items: [] } }, freshness: { blockers: [] } }) as never,
     });
     const explanation = await clearDiagnostics.explainUpkeep(user.id);
     expect(explanation).toMatchObject({
@@ -1549,7 +1608,8 @@ describe.sequential("Finance account repair and diagnostics", () => {
     const diagnostics = createFinanceDiagnosticsService({
       db: database.db,
       now,
-      getFinanceStatus: async () => ({ details: {}, freshness: { blockers: [] } }) as never,
+      getFinanceStatus: async () =>
+        ({ details: { accounts: { items: [] } }, freshness: { blockers: [] } }) as never,
     });
     const [item] = await database.db
       .update(financeProviderItems)
@@ -1619,7 +1679,8 @@ describe.sequential("Finance account repair and diagnostics", () => {
     const diagnostics = createFinanceDiagnosticsService({
       db: database.db,
       now,
-      getFinanceStatus: async () => ({ details: {}, freshness: { blockers: [] } }) as never,
+      getFinanceStatus: async () =>
+        ({ details: { accounts: { items: [] } }, freshness: { blockers: [] } }) as never,
     });
     const app = new Hono<AppEnv>();
     app.use("*", async (c, next) => {

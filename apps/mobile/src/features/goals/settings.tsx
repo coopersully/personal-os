@@ -283,7 +283,8 @@ function PersonalEditor({
               value={draft.targetDate}
               onChange={(targetDate) => change({ targetDate })}
             />
-            {record && (
+            {/* A measured goal's progress follows its measure, edited under Tasks. */}
+            {record && !("measure" in record && record.measure) && (
               <Field
                 disabled={pending}
                 label="Progress (%)"

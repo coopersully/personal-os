@@ -18,7 +18,11 @@ import {
   type FinanceStaleBalances,
   type FinanceStatus,
   type FinanceUpkeepExplanation,
+  financeAccountDropped,
+  financeAccountDroppedCode,
+  financeChallengeExpiredCode,
   financePersonFactIdSchema,
+  isExpiredFinanceChallenge,
   type MaintenanceScope,
 } from "@personal-os/domain";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
@@ -30,6 +34,7 @@ import {
   inspectFinanceAccountDuplicate,
 } from "./account-duplicate-service.js";
 import { repairPreviewTtlMs } from "./account-repair-service.js";
+import { financeChallengeExpiryHours } from "./challenge-expiry.js";
 import { activeMissingFinancePersonFacts } from "./person-fact-recovery.js";
 
 type Options = {
@@ -67,11 +72,26 @@ function recoveryStep(recovery: string | null): FinanceDiagnosticNextStep {
   return step(recovery, null);
 }
 
+/** Only the person knows whether an account the bank stopped sharing was closed. */
+const droppedAccountStep = (accountId: string) =>
+  step(
+    "Ask the person whether this account is closed. If it is, disconnect it with closed: true; its history stays. If it is still open, they reconnect it from the account's page in nohmi.",
+    "disconnect_finance_account",
+    accountId,
+  );
+
 const repairable = (account: AccountRow) =>
   account.provider === "plaid" &&
   account.status === "connected" &&
   account.providerItemRecordId !== null &&
   account.providerAccountId !== null;
+
+/** The oldest day a repair reads: it covers at most the bank's last 24 months. */
+function repairReachesBackTo(now: Date) {
+  const start = new Date(`${now.toISOString().slice(0, 10)}T00:00:00Z`);
+  start.setUTCMonth(start.getUTCMonth() - 24);
+  return start.toISOString().slice(0, 10);
+}
 
 /** Codes the status service uses for a source; anything else is ledger or maintenance work. */
 const sourceCodePattern = /^(plaid_|finance_account_|finance_source_|connector_)/u;
@@ -188,7 +208,10 @@ export function createFinanceDiagnosticsService({
       const account = accounts.find((entry) => entry.id === row.accountId);
       /* v8 ignore next -- transactions cascade with their account. */
       if (!account) return [];
-      const canRepair = repairable(account);
+      const connected = repairable(account);
+      // A repair can't reach these rows, so suggesting one would never clear them.
+      const tooOld = row.newestDate !== null && row.newestDate < repairReachesBackTo(now());
+      const canRepair = connected && !tooOld;
       return [
         {
           accountId: account.id,
@@ -204,11 +227,17 @@ export function createFinanceDiagnosticsService({
                 "request_finance_account_repair",
                 account.id,
               )
-            : step(
-                "Reconnect this account before it can be repaired.",
-                "start_finance_account_connection",
-                account.id,
-              ),
+            : connected
+              ? step(
+                  "Nothing to do. These are older than the 24 months of history a repair can read.",
+                  null,
+                  account.id,
+                )
+              : step(
+                  "Reconnect this account before it can be repaired.",
+                  "start_finance_account_connection",
+                  account.id,
+                ),
         },
       ];
     });
@@ -389,7 +418,22 @@ export function createFinanceDiagnosticsService({
     const blockers: FinanceUpkeepExplanation["blockers"] = [];
     // Status already lists every unverified historical effect; count from it, never re-derive.
     const unverified = status.details.unverifiedEffects?.items ?? [];
+    // Listed account by account: one answer never stands for another account.
+    const dropped = status.details.accounts.items.filter(
+      (account) => account.includeInPlanning && financeAccountDropped(account),
+    );
+    for (const account of dropped)
+      blockers.push({
+        code: financeAccountDroppedCode,
+        source: "account",
+        message:
+          account.synchronization?.message ??
+          `${account.institution} stopped sharing ${account.name}.`,
+        count: 1,
+        nextStep: droppedAccountStep(account.id),
+      });
     for (const blocker of status.freshness.blockers) {
+      if (blocker.code === financeAccountDroppedCode) continue;
       const effects = unverified.filter((effect) => effect.code === blocker.code);
       const leftover =
         blocker.code === "finance_account_superseded" ||
@@ -446,6 +490,15 @@ export function createFinanceDiagnosticsService({
         count: 1,
         nextStep: step("Start upkeep again.", "maintain_finances"),
       });
+    const challengeExpired = isExpiredFinanceChallenge(run);
+    if (challengeExpired)
+      blockers.push({
+        code: financeChallengeExpiredCode,
+        source: "maintenance",
+        message: `The last upkeep run closed because no agent finished checking its evidence within ${financeChallengeExpiryHours} hours. It changed nothing.`,
+        count: 1,
+        nextStep: step("Start upkeep again.", "maintain_finances"),
+      });
     // Every missing owner-only fact is its own item, so an agent sees them all at once.
     const personFactRecovery =
       (run?.settledResult as { recovery?: unknown } | null)?.recovery === "needs_person_facts";
@@ -480,6 +533,7 @@ export function createFinanceDiagnosticsService({
         .sort()[0] ?? null;
     const waiting =
       (run?.status === "completed_with_questions" &&
+        !challengeExpired &&
         (!personFactRecovery || personFacts.length > 0)) ||
       run?.status === "awaiting_approval" ||
       run?.status === "awaiting_agent_challenge";
@@ -492,10 +546,12 @@ export function createFinanceDiagnosticsService({
         nextStep: step("Answer the oldest review items first.", "get_finance_review_queue"),
       });
     if (missing.total > 0) {
+      // The next step is the repair that can work, not the largest gap when that one is out of reach.
       const worst = missing.accounts.toSorted(
         (left, right) =>
+          Number(right.repairable) - Number(left.repairable) ||
           Math.max(right.missingDirection, right.missingCurrency) -
-          Math.max(left.missingDirection, left.missingCurrency),
+            Math.max(left.missingDirection, left.missingCurrency),
       )[0];
       blockers.push({
         code: "missing_source_facts",
@@ -509,14 +565,20 @@ export function createFinanceDiagnosticsService({
       status.freshness.blockers.length > 0 ||
       planningLeftovers.length > 0 ||
       run?.status === "blocked";
-    const state = hardBlocked ? "blocked" : waiting || open > 0 ? "waiting_on_you" : "clear";
+    const state = hardBlocked
+      ? "blocked"
+      : waiting || open > 0 || dropped.length > 0
+        ? "waiting_on_you"
+        : "clear";
     const first = blockers[0];
     return {
       asOf: now().toISOString(),
       state,
       summary:
         state === "clear"
-          ? "Upkeep is not blocked."
+          ? challengeExpired
+            ? `Upkeep is not blocked. ${first?.message} Next: ${first?.nextStep.label}`
+            : "Upkeep is not blocked."
           : `${state === "blocked" ? "Upkeep is blocked" : "Upkeep is waiting on you"}: ${first?.message ?? "see the items below."} Next: ${first?.nextStep.label ?? "review the items below."}`,
       latestRun: run
         ? { id: run.id, status: run.status, code: runCode, updatedAt: run.updatedAt.toISOString() }
@@ -581,7 +643,7 @@ export function createFinanceDiagnosticsService({
           reason: "repair_ready",
           message: "A repair preview is ready. Apply it to add what the bank has and nohmi lacks.",
         });
-      else if (facts)
+      else if (facts?.repairable)
         suggestions.push({
           accountId: account.id,
           name: account.name,

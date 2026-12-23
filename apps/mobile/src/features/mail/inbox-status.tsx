@@ -5,6 +5,7 @@ import { Modal, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
+import { separatorWidth } from "../../components/separator";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";
 import { useMail } from "./data";
@@ -115,7 +116,12 @@ export function StatusHistory({ latest, close }: { latest: MailInboxStatus; clos
           {statuses.map((s) => (
             <View
               key={s.writtenAt}
-              style={{ gap: 6, paddingVertical: 16, borderBottomWidth: 1, borderColor: t.line }}
+              style={{
+                gap: 6,
+                paddingVertical: 16,
+                borderBottomWidth: separatorWidth(1),
+                borderColor: t.line,
+              }}
             >
               <Text style={{ color: t.secondary, fontSize: 13 }}>{writtenTime(s.writtenAt)}</Text>
               <Text selectable style={{ fontSize: 17, lineHeight: 24, color: t.ink }}>

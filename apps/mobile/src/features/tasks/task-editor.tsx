@@ -8,8 +8,10 @@ import {
   type CreateTaskInput,
   createReminderInputSchema,
   createTaskInputSchema,
+  formatDateOnly,
   type Reminder,
   type Task,
+  type TaskEditScope,
   type TaskMovePreview,
   type TaskWorkspaceItem,
 } from "@personal-os/domain";
@@ -42,6 +44,7 @@ import { leaveTaskEditor, taskEditorDestination } from "./editor-return";
 import { FocusPanel } from "./focus-panel";
 import { FormSave } from "./form-save";
 import { useDraftField } from "./form-state";
+import { TaskGoalLine } from "./goal-line";
 import { loadTrashedRecord } from "./logic";
 import { RecordIdentity } from "./record-identity";
 import {
@@ -51,7 +54,7 @@ import {
   repeatRuleFrom,
   sameRepeat,
 } from "./repeat-draft";
-import { RepeatField } from "./repeat-field";
+import { RepeatField, RepeatScopeField } from "./repeat-field";
 import { SearchableChoice } from "./searchable-choice";
 import { TagsField } from "./tags-field";
 import { useTaskCompletion } from "./task-completion";
@@ -138,7 +141,7 @@ export function TaskEditorRecord({
         <Stack.Screen
           options={{
             ...(close ? { headerShown: true } : {}),
-            title: `${kind} details`,
+            title: `${kind === "task" ? "Task" : "Reminder"} details`,
             ...editorActionsOptions("Record actions", [], t),
             ...editorDismissOptions({ label: "Close", onPress: () => leave() }),
           }}
@@ -215,6 +218,7 @@ function TaskEditor({
     repeatDraftFrom(task?.recurrence),
     markEdited,
   );
+  const [applyTo, setApplyTo] = useState<TaskEditScope>("occurrence");
   const repeatRule =
     kind === "task" && timezone
       ? repeatRuleFrom(repeat, {
@@ -233,6 +237,16 @@ function TaskEditor({
     task?.projectId ?? params.projectId ?? "",
     markEdited,
   );
+  // The details later occurrences share. A work day and reserved time never carry over.
+  const detailsEdited =
+    !!task &&
+    (title !== task.title ||
+      (notes.trim() || null) !== task.notes ||
+      priority !== task.priority ||
+      dueAt !== task.dueAt ||
+      (why.trim() || null) !== task.why ||
+      (estimate.trim() ? Number(estimate) : null) !== task.estimateMinutes ||
+      tags.join("\n") !== task.tags.join("\n"));
   const [uncertain, setUncertain] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [move, setMove] = useState<TaskMovePreview | null>(null);
@@ -348,15 +362,18 @@ function TaskEditor({
     const repeats = sameRepeat(recurrence, task?.recurrence)
       ? {}
       : { recurrence: recurrence ?? null };
+    // Only an edited repeating task has later ones to include or leave alone.
+    const reach = task?.recurrence && detailsEdited ? { applyTo } : {};
     // The work day is the planner's own, like reserved time; others never send it.
     const day =
       plansThisTask && plannedDay !== (task?.workDay ?? null) ? { workDay: plannedDay } : {};
     if (movedSeparately && scheduledAt === task?.scheduledAt && dueAt === task.dueAt)
-      return { ...content, ...day, ...repeats };
+      return { ...content, ...day, ...repeats, ...reach };
     return {
       ...content,
       ...day,
       ...repeats,
+      ...reach,
       ...(plansThisTask ? { scheduledAt } : {}),
       ...(plansThisTask || dueAt !== task?.dueAt ? { dueAt, timezone } : {}),
     };
@@ -457,6 +474,20 @@ function TaskEditor({
       setConflict(true);
     } else if (result.kind === "not_applied") setPersisted(result.task);
   };
+  /** Skipping is reversible, so it acts at once and offers Undo. */
+  const skipOccurrence = (current: Task) =>
+    void action.run(
+      "Skipping…",
+      () => api.skipTask(current.id, { expectedRevision: current.revision }),
+      finish,
+      handleError,
+      ({ next }) => ({
+        message: next?.occurrenceDate
+          ? `Skipped. Next is ${formatDateOnly(next.occurrenceDate, { day: "numeric", month: "short", weekday: "short" })}`
+          : "Skipped. No more dates",
+      }),
+      ({ task: skipped }) => api.reopenTask(skipped.id, { expectedRevision: skipped.revision }),
+    );
   const transition = (operation: ItemAction) => {
     if (!persisted) return;
     if (operation === "complete" && task && !deleted && !readOnly) {
@@ -505,7 +536,7 @@ function TaskEditor({
       <Stack.Screen
         options={{
           ...(close ? { headerShown: true } : {}),
-          title: persisted ? `${kind} details` : `new ${kind}`,
+          title: persisted ? `${kind === "task" ? "Task" : "Reminder"} details` : `New ${kind}`,
           gestureEnabled: false,
           ...editorDismissOptions({
             label: edited ? "Cancel" : "Close",
@@ -552,6 +583,17 @@ function TaskEditor({
                             icon: "clock" as const,
                             disabled: busy || readOnly || conflict,
                             onPress: () => setChoosingFocus(true),
+                          },
+                        ]
+                      : []),
+                    ...(task?.lifecycle === "open" && task.recurrence
+                      ? [
+                          {
+                            id: "skip",
+                            label: "Skip this one",
+                            icon: "calendar" as const,
+                            disabled: busy || readOnly || conflict || edited,
+                            onPress: () => skipOccurrence(task),
                           },
                         ]
                       : []),
@@ -663,6 +705,13 @@ function TaskEditor({
                 onChange={setRepeat}
                 disabled={busy || readOnly}
               />
+              {task?.recurrence && repeatRule && detailsEdited && (
+                <RepeatScopeField
+                  value={applyTo}
+                  onChange={setApplyTo}
+                  disabled={busy || readOnly}
+                />
+              )}
               <Field
                 label="Estimate (minutes)"
                 value={estimate}
@@ -738,6 +787,7 @@ function TaskEditor({
               />
             </Section>
           )}
+          {task && kind === "task" && !deleted && <TaskGoalLine task={task} disabled={busy} />}
           {!persisted && (
             <Section>
               <Choice
@@ -764,7 +814,7 @@ function TaskEditor({
           <Action label="Retry projects" onPress={() => void resources.projects.refetch()} />
         )}
         {uncertain && (
-          <Section title="recovery">
+          <Section title="Recovery">
             <Action
               label={
                 kind === "task"
@@ -778,7 +828,7 @@ function TaskEditor({
                   : () =>
                       router.replace({
                         pathname: "/task-browser",
-                        params: { kind: "reminder", view: "all", title: "reminders" },
+                        params: { kind: "reminder", view: "all", title: "Reminders" },
                       })
               }
             />
@@ -796,7 +846,7 @@ function TaskEditor({
           />
         )}
         {move && (
-          <Section title="move preview">
+          <Section title="Move preview">
             <Text style={{ color: t.ink, padding: 12 }}>
               {reviewingRelease
                 ? "Leaving this project removes the assignment and releases any time the assignee reserved. Save your other edits separately after the move."

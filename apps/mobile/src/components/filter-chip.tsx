@@ -2,7 +2,7 @@ import { Pressable, Text } from "react-native";
 import { spacing, useTheme } from "../theme";
 import { Icon, type IconName } from "./icons";
 
-/** Compact reversible filters; selection is conveyed by tint, border and check. */
+/** Compact reversible filters; selection is conveyed by tint, weight and check. */
 export function FilterChip({
   label,
   icon,
@@ -34,8 +34,6 @@ export function FilterChip({
         alignItems: "center",
         gap: spacing.sm,
         backgroundColor: selected ? `${color}22` : t.surface,
-        borderWidth: 1,
-        borderColor: selected ? color : "transparent",
         opacity: disabled ? 0.4 : 1,
       }}
     >

@@ -598,6 +598,15 @@ describe.sequential("Finance position persistence boundary", () => {
         kind: "debt",
         providerType: "credit",
       },
+      {
+        ...bank,
+        name: "Brokerage",
+        providerAccountId: "brokerage",
+        providerAccountMask: "4821",
+        balance: 0,
+        kind: "investment",
+        providerType: "investment",
+      },
     ]);
     const payment = {
       userId: owner,
@@ -607,7 +616,7 @@ describe.sequential("Finance position persistence boundary", () => {
       merchant: "Payment",
       providerCategoryDetailed: "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
     };
-    const [debit, receipt] = await db
+    const [debit, receipt, , move] = await db
       .insert(financeTransactions)
       .values([
         { ...payment, accountId: checking, direction: "expense" },
@@ -618,6 +627,15 @@ describe.sequential("Finance position persistence boundary", () => {
           direction: "expense",
           merchant: "Other purchase",
           amount: 700,
+          providerCategoryDetailed: null,
+        },
+        {
+          ...payment,
+          accountId: checking,
+          direction: "expense",
+          merchant: "Withdrawal to Brokerage - 4821",
+          amount: 900,
+          providerCategory: "TRANSFER_OUT",
           providerCategoryDetailed: null,
         },
       ])
@@ -665,12 +683,37 @@ describe.sequential("Finance position persistence boundary", () => {
       const selected = await readScopedFinanceLedger(tx, owner, scope);
       if (selected.state !== "complete") throw new Error("Missing scoped evidence");
       expect(selected.ledger.transactions.map((row) => row.id).sort()).toEqual(
-        [required(debit).id, required(receipt).id].sort(),
+        [required(debit).id, required(receipt).id, required(move).id].sort(),
       );
       const scoped = await service.readPosition(owner, scope, tx, selected.ledger);
       expect(scoped.postedSpend).toMatchObject({ quality: "verified", cents: 0 });
       expect(scoped.netWorth.cents).toBe(10000);
     });
+    // The bank reports only the sending side of the move to the owner's own brokerage. Without
+    // wording that names one account of theirs, the same debit is spending again.
+    const rename = (merchant: string) =>
+      db
+        .update(financeTransactions)
+        .set({ merchant })
+        .where(eq(financeTransactions.id, required(move).id));
+    await rename("Withdrawal to Someone - 9999");
+    await compare([checking], 900);
+    await rename("Withdrawal to Brokerage - 4821");
+    await compare([checking], 0);
+    // An account left out of planning can still make the destination ambiguous.
+    await db.insert(financeAccounts).values({
+      ...bank,
+      id: crypto.randomUUID(),
+      name: "Old brokerage",
+      providerAccountId: "old-brokerage",
+      providerAccountMask: "4821",
+      balance: 0,
+      kind: "investment",
+      providerType: "investment",
+      includeInPlanning: false,
+    });
+    await compare([checking], 900);
+    await db.delete(financeAccounts).where(eq(financeAccounts.providerAccountId, "old-brokerage"));
     // Confirmed purchases must not be swallowed by provider labels.
     await db
       .update(financeTransactions)

@@ -1,0 +1,289 @@
+import { undoPaydayDecision } from "@personal-os/api-client/decisions";
+import type { FinancePayday, FinancePaydayHold } from "@personal-os/domain";
+import { useQueryClient } from "@tanstack/react-query";
+import { router } from "expo-router";
+import { useEffect, useRef, useState } from "react";
+import { View } from "react-native";
+import { actionToast, confirmWithUndo, dismissToast } from "../../components/action-toast";
+import { Action } from "../../components/forms/form-rows";
+import { DecisionStack } from "../decisions/decision-stack";
+import {
+  decidePaycheckCard,
+  decidePaydayCard,
+  paycheckCards,
+  paydayCards,
+  paydayMoney,
+} from "../decisions/payday-cards";
+import { useFinance, useFinanceRead } from "./data";
+import { formatLocalDate } from "./presentation";
+import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
+
+export const usePayday = () => useFinanceRead(["payday"], (api) => api.getFinancePayday());
+
+const count = (total: number, one: string) => `${total} ${one}${total === 1 ? "" : "s"}`;
+
+const skippedGoals = (data: FinancePayday) =>
+  data.settled.filter((row) => row.status === "declined");
+
+/**
+ * Overview's way in. Questions come first; after that it stays only while a hold can be ended or a
+ * skipped goal asked again, so a quiet day stays quiet.
+ */
+export function PaydayRow() {
+  const { data } = usePayday();
+  if (!data) return null;
+  if (!data.paycheck || !data.decisions.length) {
+    const held = data.holds.reduce((sum, row) => sum + row.amountCents, 0);
+    const skipped = skippedGoals(data).length;
+    if (!held && !skipped) return null;
+    return (
+      <Card rows>
+        <FinanceRow
+          title="Payday"
+          subtitle={
+            held
+              ? `Holding for ${count(data.holds.length, "goal")}`
+              : `${count(skipped, "goal")} skipped`
+          }
+          value={held ? paydayMoney(held) : undefined}
+          icon="finances"
+          onPress={() => router.navigate("/finances/payday")}
+        />
+      </Card>
+    );
+  }
+  return (
+    <Card rows>
+      <FinanceRow
+        title={`${data.paycheck.name} arrived`}
+        subtitle={`${count(data.decisions.length, "goal")} could use some of it`}
+        value={paydayMoney(data.paycheck.amountCents)}
+        icon="finances"
+        onPress={() => router.navigate("/finances/payday")}
+      />
+    </Card>
+  );
+}
+
+/** "Is this your paycheck?", asked once while nohmi has no current pay to work from. */
+export function PaycheckQuestion() {
+  const { api, owner, currentSession } = useFinance();
+  const client = useQueryClient();
+  const query = usePayday();
+  const refresh = () =>
+    Promise.all(
+      [["finances", owner], ["decisions", owner], ["today"]].map((queryKey) =>
+        client.invalidateQueries({ queryKey }),
+      ),
+    );
+  // Without this read Finances can't ask, so say so instead of looking finished.
+  if (query.isError && !query.data) return <ReadState query={query}>{null}</ReadState>;
+  const cards = paycheckCards(owner, query.data);
+  if (!cards.length) return null;
+  return (
+    <DecisionStack
+      decisions={cards}
+      current={currentSession}
+      decide={(card, side) =>
+        decidePaycheckCard(card, side, { api, current: currentSession, refresh })
+      }
+    />
+  );
+}
+
+/**
+ * Payday by hand: what arrived, one hold question per goal, and what is left until the next
+ * payday. Holding lowers Safe to spend and nothing else; the person moves the money themselves.
+ */
+export function FinancePaydayScreen() {
+  const { api, owner, currentSession } = useFinance();
+  const client = useQueryClient();
+  const query = usePayday();
+  const [busy, setBusy] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  // Undo outlives this screen, but never the signed-in person.
+  const current = currentSession;
+  const refresh = () =>
+    Promise.all(
+      [["finances", owner], ["decisions", owner], ["today"]].map((queryKey) =>
+        client.invalidateQueries({ queryKey }),
+      ),
+    );
+  async function change(
+    pending: string,
+    done: string,
+    work: () => Promise<FinancePayday>,
+    undo?: { id: string; revision: number },
+  ) {
+    if (busy) return;
+    setBusy(true);
+    const id = actionToast(pending).loading();
+    try {
+      await work();
+      if (!current()) return void dismissToast(id);
+      if (undo)
+        confirmWithUndo(
+          done,
+          { id },
+          {
+            current,
+            revert: async () => {
+              const outcome = await undoPaydayDecision(api, { ...undo, to: "held" });
+              await refresh();
+              return outcome;
+            },
+          },
+        );
+      else actionToast(done).success({ id });
+    } catch {
+      if (!current()) return void dismissToast(id);
+      actionToast("Couldn’t update payday").error({
+        id,
+        description: "Check the latest amounts and try again.",
+      });
+    } finally {
+      if (mounted.current) setBusy(false);
+      if (current()) await refresh();
+    }
+  }
+  const moved = (hold: FinancePaydayHold) =>
+    change(
+      "Saving…",
+      `${paydayMoney(hold.amountCents)} for ${hold.goalName} is moved`,
+      () => api.markFinancePaydayMoved({ id: hold.id, expectedRevision: hold.revision }),
+      { id: hold.id, revision: hold.revision + 1 },
+    );
+  const askAgain = (choice: { id: string; revision: number }, done: string) =>
+    change("Saving…", done, () =>
+      api.undoFinancePaydayAnswer({ id: choice.id, expectedRevision: choice.revision }),
+    );
+
+  const data = query.data;
+  const next = data?.nextPayday ? formatLocalDate(data.nextPayday) : null;
+  const skipped = data ? skippedGoals(data) : [];
+  return (
+    <FinanceScreen title="Payday">
+      <ReadState query={query}>
+        {data && (
+          <>
+            {data.paycheck ? (
+              <Card rows>
+                <FinanceRow
+                  title={data.paycheck.name}
+                  subtitle={`${data.paycheck.accountName} · ${formatLocalDate(data.paycheck.receivedDate)}`}
+                  value={paydayMoney(data.paycheck.amountCents)}
+                  icon="finances"
+                />
+                {data.billsBeforePaydayCents !== null && next && (
+                  <FinanceRow
+                    title={`Bills before ${next}`}
+                    subtitle={count(data.billsBeforePaydayCount ?? 0, "bill")}
+                    value={paydayMoney(data.billsBeforePaydayCents)}
+                    icon="calendar"
+                  />
+                )}
+                {data.safeToSpendCents !== null && next && (
+                  <FinanceRow
+                    title={
+                      data.safeToSpendCents < 0 ? `Short before ${next}` : `Left until ${next}`
+                    }
+                    subtitle={
+                      data.heldCents
+                        ? `After bills and ${paydayMoney(data.heldCents)} you’re holding`
+                        : "After bills"
+                    }
+                    value={paydayMoney(Math.abs(data.safeToSpendCents))}
+                    valueTone={data.safeToSpendCents < 0 ? "attention" : undefined}
+                    icon="receipt"
+                  />
+                )}
+              </Card>
+            ) : data.state === "waiting" && next ? (
+              <Copy>
+                {data.payLandsInSavings
+                  ? `Your next paycheck is due ${next}. It lands in savings, so nohmi doesn’t count it as money to spend. Move some to checking to cover bills after that day.`
+                  : `Your next paycheck is due ${next}. Once it arrives, nohmi asks which goals should get some of it.`}
+              </Copy>
+            ) : null}
+            <PaycheckQuestion />
+            {data.state === "unavailable" && (
+              <Copy>
+                nohmi can’t tell what’s left until payday yet. Check your accounts, pay and bills in
+                Finances.
+              </Copy>
+            )}
+            <DecisionStack
+              decisions={paydayCards(owner, data)}
+              decide={(card, side) => decidePaydayCard(card, side, { api, current, refresh })}
+            />
+            {data.state === "ready" && !data.decisions.length && !data.holds.length && (
+              <Copy secondary>
+                {skipped.length || data.settled.length
+                  ? "That’s everything for this paycheck."
+                  : "No goal needs part of this paycheck. Give a goal a monthly amount in your budget, or a deadline, to be asked."}
+              </Copy>
+            )}
+            {data.holds.length > 0 && (
+              <Section title="Holding">
+                <Copy secondary>
+                  Your money hasn’t moved. Move it at your bank, then mark it here once your balance
+                  shows it. Each hold ends by itself on payday.
+                </Copy>
+                {data.holds.map((hold) => (
+                  <Card rows key={hold.id}>
+                    <FinanceRow
+                      title={hold.goalName}
+                      subtitle={`Until ${formatLocalDate(hold.untilDate)}`}
+                      value={paydayMoney(hold.amountCents)}
+                      icon="save"
+                    />
+                    <View>
+                      <Action
+                        label="I moved it"
+                        accessibilityLabel={`I moved the money for ${hold.goalName}`}
+                        disabled={busy}
+                        onPress={() => void moved(hold)}
+                      />
+                      <Action
+                        label="Stop holding"
+                        accessibilityLabel={`Stop holding for ${hold.goalName}`}
+                        disabled={busy}
+                        onPress={() =>
+                          void askAgain(hold, `No longer holding for ${hold.goalName}`)
+                        }
+                      />
+                    </View>
+                  </Card>
+                ))}
+              </Section>
+            )}
+            {skipped.length > 0 && (
+              <Section title="Skipped">
+                <Card rows>
+                  {skipped.map((row) => (
+                    <FinanceRow
+                      key={row.id}
+                      title={row.goalName}
+                      subtitle="Ask again"
+                      value={paydayMoney(row.amountCents)}
+                      icon="history"
+                      onPress={() =>
+                        void askAgain(row, `${row.goalName} is back in your questions`)
+                      }
+                    />
+                  ))}
+                </Card>
+              </Section>
+            )}
+          </>
+        )}
+      </ReadState>
+    </FinanceScreen>
+  );
+}

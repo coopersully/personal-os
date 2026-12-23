@@ -3,6 +3,7 @@ import type { PersonalOsApiClient } from "@personal-os/api-client";
 import {
   activateMailRuleInputSchema,
   answerMailQuestionInputSchema,
+  answerMailQuestionsInputSchema,
   createMailDraftInputSchema,
   createMailObligationInputSchema,
   createMailStewardshipFeedbackInputSchema,
@@ -248,6 +249,16 @@ export function registerMailManagementTools(server: McpServer, api: PersonalOsAp
       inputSchema: answerMailQuestionInputSchema.safeExtend({ questionId: idSchema }),
     },
     async ({ questionId, ...input }) => apiResult(() => api.answerMailQuestion(questionId, input)),
+  );
+  server.registerTool(
+    "answer_mail_questions",
+    {
+      title: "Answer several mail questions",
+      description:
+        "Answer up to 100 stewardship questions at once, for example by accepting the suggestion on each. Read them with list_mail_questions first. Each answer is checked against its question's version; one that changed is returned as skipped and the rest are saved. Requires mail:write. Agents also require mail:execute and enabled review bypass.",
+      inputSchema: answerMailQuestionsInputSchema,
+    },
+    async (input) => apiResult(() => api.answerMailQuestions(input)),
   );
   server.registerTool(
     "create_mail_stewardship_feedback",

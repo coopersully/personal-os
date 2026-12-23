@@ -43,17 +43,6 @@ export function focusStorageKey(accountId: string) {
   return `personal-os.task-focus.v1.${accountId.replace(/[^A-Za-z0-9._-]/g, "_")}`;
 }
 
-/** Minutes and seconds, with hours only once a session passes an hour. */
-export function formatFocusClock(ms: number) {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const seconds = String(total % 60).padStart(2, "0");
-  return hours > 0
-    ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}`
-    : `${minutes}:${seconds}`;
-}
-
 export function focusMinutesWorked(timer: TaskFocusTimer) {
   return Math.round(timer.workMs / 60_000);
 }

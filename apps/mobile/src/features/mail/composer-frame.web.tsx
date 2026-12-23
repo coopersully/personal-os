@@ -43,7 +43,7 @@ export function ComposerFrame({ title, onRequestClose, children }: ComposerFrame
       ref={region}
       role="dialog"
       aria-label={title}
-      className="flex min-h-0 min-w-0 flex-1 flex-col border-t md:border-t-0 md:border-l"
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
     >
       {children}
     </div>

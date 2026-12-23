@@ -1,6 +1,7 @@
+import type { AccountBalanceMetric } from "@personal-os/domain";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { BalanceAttention, balanceHint, balancesFor } from "./balances";
+import { BalanceAttention, balanceHint, balancesFor, balanceTotal } from "./balances";
 import { BudgetOverview } from "./budget-overview";
 import { BudgetPace } from "./budget-pace";
 import { BudgetPlanDestinations } from "./budget-plan";
@@ -72,6 +73,8 @@ function Budget() {
 function Wealth() {
   const query = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
   const balances = query.data ? balancesFor(query.data) : null;
+  const total = (metric: AccountBalanceMetric) => balanceTotal(metric, query.data?.accounts ?? []);
+  const netWorth = balances ? total(balances.netWorth) : null;
   return (
     <>
       <ReadState query={query}>
@@ -79,8 +82,14 @@ function Wealth() {
           <>
             <Metric
               label="Net worth"
-              value={formatMoney(balances?.netWorth.amount, balances?.netWorth.currency)}
-              hint={balances ? balanceHint(balances.netWorth) : undefined}
+              value={formatMoney(netWorth?.amount, balances?.netWorth.currency)}
+              hint={
+                balances
+                  ? balances.netWorth.partial
+                    ? netWorth?.note
+                    : balanceHint(balances.netWorth)
+                  : undefined
+              }
             />
             <BalanceAttention data={query.data} />
             <Card>
@@ -90,8 +99,17 @@ function Wealth() {
                   title={
                     key === "otherAssets" ? "Other assets" : key[0].toUpperCase() + key.slice(1)
                   }
-                  value={formatMoney(balances?.[key].amount, balances?.[key].currency)}
-                  subtitle={balances?.[key].issues.length ? balanceHint(balances[key]) : undefined}
+                  value={formatMoney(
+                    balances ? total(balances[key]).amount : null,
+                    balances?.[key].currency,
+                  )}
+                  subtitle={
+                    balances?.[key].partial
+                      ? total(balances[key]).note
+                      : balances?.[key].issues.length
+                        ? balanceHint(balances[key])
+                        : undefined
+                  }
                   valueTone={balances?.[key].issues.length ? "attention" : undefined}
                   icon="finances"
                 />

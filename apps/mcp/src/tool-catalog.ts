@@ -296,12 +296,30 @@ export const personalOsToolCatalog = {
   get_finance_review_batch_continuation: read("finances", ["finances:read"], "verify"),
   get_finance_attention: read("finances", ["finances:read"]),
   get_finance_glance: read("finances", ["finances:read"]),
+  get_finance_payday: read("finances", ["finances:read"]),
+  answer_finance_payday: write("finances", ["finances:read", "finances:write"], {
+    policy: "approved_rule",
+  }),
+  mark_finance_payday_moved: write("finances", ["finances:read", "finances:write"], {
+    policy: "approved_rule",
+  }),
+  undo_finance_payday_answer: write("finances", ["finances:read", "finances:write"], {
+    policy: "approved_rule",
+    stage: "recover",
+  }),
   get_finance_person_facts: read("finances", ["finances:read"]),
   // Revision-checked estimates; only authenticated owner writes confirm a fact.
   set_finance_person_facts: write("finances", ["finances:read", "finances:write"], {
     idempotent: true,
     policy: "approved_rule",
   }),
+  get_finance_month_close: read("finances", ["finances:read"]),
+  // Bookkeeping only: it freezes a finished month and never moves money.
+  record_finance_month_close: write(
+    "finances",
+    ["finances:read", "finances:write", "finances:execute"],
+    { idempotent: true, policy: "approved_rule" },
+  ),
   get_finance_budget_start: read("finances", ["finances:read"]),
   get_finance_budget_start_preview: read("finances", ["finances:read"]),
   get_finance_opening_position: read("finances", ["finances:read"]),
@@ -428,6 +446,9 @@ export const personalOsToolCatalog = {
   list_mail_questions: read("mail", ["mail:read"]),
   list_mail_obligations: read("mail", ["mail:read"]),
   answer_mail_question: write("mail", ["mail:write", "mail:execute"], { policy: "approved_rule" }),
+  answer_mail_questions: write("mail", ["mail:write", "mail:execute"], {
+    policy: "approved_rule",
+  }),
   create_mail_stewardship_feedback: write("mail", ["mail:write", "mail:execute"], {
     policy: "approved_rule",
   }),
@@ -455,6 +476,11 @@ export const personalOsToolCatalog = {
   archive_task_project: write("tasks", ["tasks:write"], { destructive: true }),
   preview_task_project_move: preview("tasks", ["tasks:read"]),
   move_task_project: write("tasks", ["tasks:write"], { destructive: true }),
+  list_task_templates: read("tasks", ["tasks:read"]),
+  save_task_template: write("tasks", ["tasks:write"], { idempotent: true }),
+  update_task_template: write("tasks", ["tasks:write"]),
+  use_task_template: write("tasks", ["tasks:write"], { idempotent: true }),
+  undo_task_template_copy: write("tasks", ["tasks:write"], { idempotent: true }),
   list_tasks: read("tasks", ["tasks:read"]),
   list_task_workspace: { ...read("tasks", ["tasks:read", "reminders:read"]), scopeMatch: "all" },
   get_task: read("tasks", ["tasks:read"]),
@@ -464,6 +490,7 @@ export const personalOsToolCatalog = {
   assign_task: write("tasks", ["tasks:write"]),
   reopen_task: write("tasks", ["tasks:write"]),
   cancel_task: write("tasks", ["tasks:write"]),
+  skip_task_occurrence: write("tasks", ["tasks:write"]),
   trash_task: write("tasks", ["tasks:write"], { destructive: true }),
   restore_task: write("tasks", ["tasks:write"]),
   preview_task_move: preview("tasks", ["tasks:read"]),
@@ -491,6 +518,8 @@ export const personalOsToolCatalog = {
   list_goals: read("goals", ["goals:read"]),
   create_goal: write("goals", ["goals:write"]),
   update_goal: write("goals", ["goals:write"]),
+  link_goal: write("goals", ["goals:write"]),
+  unlink_goal: write("goals", ["goals:write"]),
   list_motives: read("goals", ["goals:read"]),
   create_motive: write("goals", ["goals:write"]),
   list_activity: read("activity", ["audit:read"], "verify"),
@@ -508,6 +537,26 @@ export const personalOsToolCatalog = {
   save_weekly_check_in: write("today", ["today:read", "today:publish"], {
     policy: "approved_rule",
   }),
+  get_week_plan: read("today", ["today:read", "tasks:read", "calendar:read"]),
+  prepare_week_plan: write(
+    "today",
+    ["today:read", "tasks:read", "calendar:read", "today:publish"],
+    {
+      policy: "approved_rule",
+    },
+  ),
+  skip_week_plan: write("today", ["today:read", "tasks:read", "calendar:read", "today:publish"], {
+    policy: "approved_rule",
+    idempotent: true,
+  }),
+  set_week_plan_automatic: write(
+    "today",
+    ["today:read", "tasks:read", "calendar:read", "today:publish"],
+    {
+      policy: "approved_rule",
+      idempotent: true,
+    },
+  ),
   get_today_dashboard: read("today", ["today:read"]),
   get_today_glance: read("today", ["today:read"]),
   propose_schedule_decision: write("today", ["today:publish"], { policy: "approved_rule" }),
@@ -670,6 +719,7 @@ export const personalOsToolCatalog = {
 
   list_reminders: read("reminders", ["reminders:read"]),
   list_trackers: read("tracking", ["tracking:read"]),
+  list_habits: read("tracking", ["tracking:read"]),
   list_observation_history: read("tracking", ["tracking:read"]),
   get_reminder: read("reminders", ["reminders:read"]),
   preview_overdue_reminder_deferral: preview("reminders", ["reminders:read"]),

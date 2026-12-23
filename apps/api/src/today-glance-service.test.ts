@@ -256,6 +256,8 @@ describe("createTodayGlanceService", () => {
     ]);
     // Four task rows plus Mail's full total of four, not only the two rows returned.
     expect(result.verdict).toMatchObject({ count: 8, kind: "needs_you" });
+    // The three rows past the cap are all Mail: one returned and two only counted.
+    expect(result.more).toEqual([{ workspace: "mail", count: 3 }]);
     expect(result.handledCount).toBe(12);
     expect(result.needsYou[0]).toMatchObject({
       action: "complete",
@@ -353,6 +355,48 @@ describe("createTodayGlanceService", () => {
     });
   });
 
+  it("adds how tomorrow starts once the day winds down, and only then", async () => {
+    const listEvents = vi.fn(async (_user: string, range: { from: string; to: string }) =>
+      range.from === today.from
+        ? [event(40, "2026-12-07T18:00:00.000Z")]
+        : [
+            event(41, "2026-12-08T16:00:00.000Z"),
+            event(42, "2026-12-08T14:00:00.000Z"),
+            // Already running at midnight: it belongs to today.
+            event(43, "2026-12-08T04:30:00.000Z"),
+          ],
+    );
+    const daytime = await glance({ listEvents });
+    expect(daytime).not.toHaveProperty("tomorrowEvent");
+    expect(listEvents).toHaveBeenCalledOnce();
+    const evening = await glance({ listEvents, now: () => new Date("2026-12-07T23:30:00.000Z") });
+    expect(evening.nextEvent).toBeNull();
+    expect(evening.tomorrowEvent?.recordId).toBe(uuid(42));
+    expect(listEvents).toHaveBeenLastCalledWith(expect.any(String), {
+      from: "2026-12-08T05:00:00.000Z",
+      to: "2026-12-09T05:00:00.000Z",
+    });
+    const free = await glance({ now: () => new Date("2026-12-07T23:30:00.000Z") });
+    expect(free).not.toHaveProperty("tomorrowEvent");
+  });
+
+  it("keeps today's event when tomorrow cannot be read", async () => {
+    const observeSourceFailure = vi.fn();
+    const result = await glance({
+      now: () => new Date("2026-12-07T23:30:00.000Z"),
+      observeSourceFailure,
+      listEvents: async (_user: string, range: { from: string }) => {
+        if (range.from !== today.from) throw new Error("tomorrow failed");
+        return [event(40, "2026-12-08T01:00:00.000Z")];
+      },
+    });
+    expect(result.nextEvent?.recordId).toBe(uuid(40));
+    expect(result).not.toHaveProperty("tomorrowEvent");
+    expect(observeSourceFailure).toHaveBeenCalledWith(
+      expect.objectContaining({ source: "calendar" }),
+    );
+  });
+
   it("calls stale provider data stale, failed connectors failed, and never clear", async () => {
     const old = new Date(current.getTime() - TODAY_GLANCE_STALE_AFTER_MS.mail - 1).toISOString();
     const result = await glance({
@@ -441,6 +485,37 @@ describe("createTodayGlanceService", () => {
     }
   });
 
+  it("stays covered while an investment the bank stopped sharing waits for an answer", async () => {
+    const dropped = {
+      ...financeAccount(
+        "needs_reauth",
+        "2026-12-01T00:00:00.000Z",
+        "blocked",
+        "plaid_account_missing_from_item",
+      ),
+      kind: "investment" as const,
+    };
+    const result = await glance({
+      listFinanceAccounts: async () => [
+        dropped,
+        financeAccount("connected", "2026-12-07T14:00:00.000Z"),
+      ],
+    });
+    expect(coverage(result).finances).toBe("covered");
+    // A checking account or card feeds what Today shows, so Today can't call this clear.
+    const spending = await glance({
+      listFinanceAccounts: async () => [
+        { ...dropped, kind: "cash" },
+        financeAccount("connected", "2026-12-07T14:00:00.000Z"),
+      ],
+    });
+    expect(coverage(spending).finances).toBe("failed");
+    expect(spending.verdict.kind).not.toBe("clear");
+    // With no other bank account there is nothing current to vouch for.
+    const only = await glance({ listFinanceAccounts: async () => [dropped] });
+    expect(coverage(only).finances).toBe("failed");
+  });
+
   it("ignores bank accounts the person disconnected on purpose", async () => {
     const disconnected = financeAccount(
       "needs_reauth",
@@ -502,6 +577,72 @@ describe("createTodayGlanceService", () => {
     expect(observeSourceFailure).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ source: "finances" }),
     );
+  });
+
+  it("shows an arrived paycheck for three days, with or without an agent, and never its amount", async () => {
+    const payday = (receivedDate: string, goals: string[]) => async () =>
+      ({
+        asOf: "2026-12-07",
+        paycheck: {
+          transactionId: uuid(900),
+          incomeStreamId: uuid(901),
+          name: "Harbor  payroll",
+          accountName: "Checking",
+          amountCents: 200_000,
+          receivedDate,
+        },
+        decisions: goals.map((goalName, index) => ({
+          id: uuid(910 + index),
+          revision: 0,
+          goalId: uuid(920 + index),
+          goalName,
+          amountCents: 20_000,
+          plannedCents: 20_000,
+          basis: "budget" as const,
+          reason: "Bills are covered.",
+        })),
+      }) satisfies Awaited<ReturnType<NonNullable<TodayGlanceServiceOptions["payday"]>>>;
+    const accounts = {
+      listFinanceAccounts: async () => [financeAccount("connected", "2026-12-07T14:00:00.000Z")],
+    };
+    for (const connected of [false, true]) {
+      const result = await glance({
+        ...accounts,
+        agentConnected: async () => connected,
+        payday: payday("2026-12-05", ["Emergency fund", "Trip"]),
+      });
+      expect(result.needsYou).toEqual([
+        expect.objectContaining({
+          action: "open",
+          context: "2 goals could use some of it",
+          id: `finance_review:payday:${uuid(900)}`,
+          path: "/finances/payday",
+          title: "Harbor payroll arrived",
+          workspace: "finances",
+        }),
+      ]);
+      expect(result.verdict).toMatchObject({ kind: "needs_you", count: 1 });
+      expect(JSON.stringify(result.needsYou)).not.toContain("2,000");
+    }
+    const one = await glance({ ...accounts, payday: payday("2026-12-07", ["Trip"]) });
+    expect(one.needsYou[0]?.context).toBe("Trip could use some of it");
+    for (const quiet of [payday("2026-12-04", ["Trip"]), payday("2026-12-07", [])])
+      expect((await glance({ ...accounts, payday: quiet })).verdict.kind).toBe("clear");
+  });
+
+  it("never calls Finances clear when payday can't be read, and skips it without accounts", async () => {
+    const payday = vi.fn(async () => {
+      throw new Error("unavailable");
+    });
+    const result = await glance({
+      listFinanceAccounts: async () => [financeAccount("connected", "2026-12-07T14:00:00.000Z")],
+      payday,
+    });
+    expect(coverage(result).finances).toBe("failed");
+    expect(result.verdict.kind).toBe("stale");
+    payday.mockClear();
+    await glance({ payday });
+    expect(payday).not.toHaveBeenCalled();
   });
 
   it("decides Calendar failure from the source's health alone", async () => {
@@ -601,11 +742,11 @@ describe("createTodayGlanceService", () => {
     expect(withAgent.agentConnected).toBe(true);
     expect(withAgent.verdict.count).toBe(3);
     expect(withAgent.needsYou.map((row) => [row.kind, row.reason])).toEqual([
+      ["decision", "Your afternoon is open and this is due Friday."],
+      ["decision", "Your afternoon is open and this is due Friday."],
       ["mail_thread", "Dana is waiting on the contract"],
-      ["decision", "Your afternoon is open and this is due Friday."],
-      ["decision", "Your afternoon is open and this is due Friday."],
     ]);
-    expect(withAgent.needsYou[1]).toMatchObject({
+    expect(withAgent.needsYou[0]).toMatchObject({
       action: "yes_no",
       context: "Schedule to Dec 7, 2:00 PM?",
       id: `decision:tasks:${uuid(40)}`,
@@ -614,7 +755,7 @@ describe("createTodayGlanceService", () => {
       urgency: "decision",
       workspace: "tasks",
     });
-    expect(withAgent.needsYou[2]?.context).toBe("Move to Dec 7, 2:00 PM?");
+    expect(withAgent.needsYou[1]?.context).toBe("Move to Dec 7, 2:00 PM?");
   });
 
   it("keeps every live decision in one stack and drops stale ordering on a new row", async () => {
@@ -728,6 +869,51 @@ describe("createTodayGlanceService", () => {
     expect(scoped.reviewCoverage).toBe("incomplete");
   });
 
+  it("puts the last fetched closing choice first, before the cut", async () => {
+    const shared = {
+      agentConnected: async () => true,
+      // At 10:00: a flight-time clash, five overdue tasks, one reply needed at 11 and one undated.
+      listTasks: async () => [
+        ...[1, 2, 3, 4, 5].map((n) => task(n, "2026-12-07T14:00:00.000Z")),
+        task(41, "2026-12-07T22:00:00.000Z"),
+      ],
+      listMailAccounts: async () => [
+        { health: "ready" as const, lastSyncedAt: "2026-12-07T14:30:00.000Z" },
+      ],
+      mailGlance: mailGlance(
+        [
+          mailThread(21, "2026-12-01T12:00:00.000Z"),
+          { ...mailThread(22, "2026-12-07T12:00:00.000Z"), deadlineAt: "2026-12-07T16:00:00.000Z" },
+        ],
+        { handledToday: 0, needReply: 2 },
+      ),
+      listScheduleDecisions: async (_user: string, workspace: "tasks" | "calendar") =>
+        workspace === "tasks"
+          ? [
+              // Tomorrow's slot loses nothing by waiting.
+              { ...proposal(44, workspace), scheduledAt: "2026-12-08T19:00:00.000Z" },
+              proposal(40, workspace),
+            ]
+          : [{ ...proposal(42, workspace), previousAt: "2026-12-07T15:30:00.000Z" }],
+    };
+    const result = await glance(shared);
+    expect(result.needsYou.map((row) => row.recordId)).toEqual(
+      [42, 22, 1, 2, 3].map((n) => uuid(n)),
+    );
+    expect(result.needsYou[0]).toMatchObject({
+      actBy: "2026-12-07T15:30:00.000Z",
+      context: "Move to Dec 7, 2:00 PM? · Decide by Dec 7, 10:30 AM",
+    });
+    expect(result.verdict.count).toBe(11);
+    expect(result.decisions?.map((row) => row.recordId)).toEqual([42, 40, 44].map((n) => uuid(n)));
+    // The linked task's own deadline is context on the choice, not a second decision.
+    expect(result.decisions?.[1]?.context).toBe("Schedule to Dec 7, 2:00 PM? · Due Dec 7, 5:00 PM");
+    // Without an agent the fixed order stands and deadlines read from a card are not used.
+    const fixed = await glance({ ...shared, agentConnected: async () => false });
+    expect(fixed.needsYou.map((row) => row.recordId)).toEqual([1, 2, 3, 4, 5].map((n) => uuid(n)));
+    expect(JSON.stringify(fixed)).not.toContain("actBy");
+  });
+
   it("rejects a partial ranking, invalid reason or swap across live cutoffs", async () => {
     const shared = {
       agentConnected: async () => true,
@@ -763,7 +949,7 @@ describe("createTodayGlanceService", () => {
       }),
     });
     expect(result.verdict.count).toBe(5);
-    expect(result.needsYou.map((row) => row.recordId)).toEqual([uuid(1), uuid(40)]);
+    expect(result.needsYou.map((row) => row.recordId)).toEqual([uuid(40), uuid(1)]);
     expect(result.decisions).toHaveLength(1);
     expect(result.checklist.map((i) => i.recordId)).toEqual([uuid(43), uuid(45)]);
   });

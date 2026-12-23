@@ -505,12 +505,12 @@ export function AccountSetupScreen({ user, search }: { user: User; search: strin
             Ready when you connect nohmi from an MCP-compatible agent host.
           </Item>
           <Button
-            label="open today"
+            label="Open today"
             disabled={pending || leaving !== null}
             onPress={() => void leave("/today")}
           />
           <Button
-            label="connect an agent"
+            label="Connect an agent"
             secondary
             disabled={pending || leaving !== null}
             onPress={() => void leave("/settings?page=connections&subpage=agent-connections")}
@@ -555,12 +555,12 @@ function SetupFrame({
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="exit setup"
+          accessibilityLabel="Exit setup"
           disabled={pending}
           onPress={exit}
           style={styles.exit}
         >
-          <Text style={{ color: t.secondary }}>exit setup</Text>
+          <Text style={{ color: t.secondary }}>Exit setup</Text>
         </Pressable>
       </View>
       <ScrollView contentContainerStyle={styles.stage}>

@@ -40,6 +40,11 @@
 
 ## M2 · One interruption policy
 
+**December 21 · bursts and closing choices.** One push now covers a burst of Finance items, and an
+optional alert, off by default, warns once before a Today choice closes. The
+[Today checklist](../today/10-decision-inbox.md) lists the rules. The boxes below stay open for Mail,
+email, SMS, workspace overrides and custom repeat intervals.
+
 - [ ] Extend notification resolution beyond Finance. Hold Mail, Finance and a repair overnight, revoke repair access and restart dispatch. Deliver one Reviews alert for the two remaining items with exact reply bindings and no hidden count. Preserve the separate morning prompt exception.
 - [ ] Set one interruption preference, override it for a workspace and add an individual exception. Preview which applies and why. Verify removal restores inheritance and a more permissive setting cannot bypass privacy, consent or delivery limits.
 - [ ] Schedule the enabled morning briefing inside quiet hours in the local zone. Verify one daily alert even on a clear day, no extra chart prompt, no bundled unrelated alert and silence when switched off or denied. Repeat across a clock change.
@@ -431,6 +436,13 @@ Mail service owner. The seven [upkeep checks](../../../apps/api/src/mail-upkeep.
 ## M9 · Group the inbox and preserve the route
 
 [Grouping rules](../../design/pages/decision-inbox.md#group-by-what-the-person-can-resolve) · Extend M3 and the [Expo item review](../../../apps/mobile/src/features/decisions/item-review.tsx). Keep actions and permissions in their owners.
+
+**December 21 · order, batches and chart cards.** The [Today checklist](../today/10-decision-inbox.md)
+tracks what is built for M3, M9, P5 and P9 and what is left. Local tests cover the
+[full-day order](../../../packages/domain/src/day-order.test.ts), the
+[Finance batch](../../../apps/mobile/src/features/decisions/finance-stack.test.tsx) and the
+[shared stack](../../../apps/mobile/src/features/decisions/inbox-stack.test.tsx). The boxes below stay
+open where Mail, filters, devices or snapshot paging are not covered.
 
 - [ ] Use navigation summaries for Needs you and one decision stack for all entry points. Filter to a single owner and back without creating a second queue. Check that no screen presents a vertical list of decision cards.
 - [ ] Project each decision once from its owner, stable ID and current revision. Keep source references and presentations separate. Test Mail, Tasks, Calendar and Finances on one set of live choices, including a message that produces two legitimate outcomes.

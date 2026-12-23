@@ -9,6 +9,34 @@ Today is not a dashboard and does not compete with Calendar, Tasks, Mail, or
 Finances. It is an ordered operating surface that links to those domains when a
 deeper decision is needed.
 
+## iPhone page (approved December 22, 2026)
+
+Cooper approved this [design](https://claude.ai/artifact/ENGKjo3wfVk6ecb9jyzJxj) for iPhone. It wins
+over the older sections below where they differ. The Expo page on the web shares it, and keeps
+the arrangeable cards for the checklist, schedule and weather.
+
+- **Header, on the sky:** the date and weather in one quiet line, then the title, one line of
+  detail, and the due ritual's glass card last. The whole card opens the ritual.
+- **Title:** what the day needs, as the most important text on the page: “3 things need you before
+  10:30”, “2 quick decisions, then the dentist”, “You’re clear until 4:00”, “That’s everything for
+  today”. It is never a time something was checked. When a source fell behind and nothing is
+  known to need the person, it says “Nothing needs you so far”, which is not an all-clear.
+- **Alerts:** one at a time: setup first, then a connected source that fell behind, then the agent's
+  order.
+  Each has a title, one line on what it means, an X at the top right, and at most two buttons with
+  the likelier one at the bottom right. A dismissed alert returns only for new trouble.
+- **Sections, in order:** Decide (with “1 of 2”), Needs you, Coming up (the next event, checkable
+  tasks, one money line), Tomorrow (evenings only) and Handled for you. A section with nothing in
+  it is left out, title included.
+- **Handled for you:** real rows. Mail's work opens its recap; a task an agent closed or an event it
+  added can be undone in place.
+- **No check times at the bottom.** Workspaces that are not connected are offered only during
+  setup.
+- **Buttons everywhere:** sorted from most secondary on the left to primary at the bottom right,
+  under the thumb.
+
+The morning notification, widgets, Siri and the Mac still use the shared one-line verdict.
+
 ## Proposed decision experience
 
 Use the [worked briefing and card](decision-inbox.md) for the next increment. Apply the
@@ -126,7 +154,7 @@ rituals spec cite them. The onboarding flow above is recorded separately and has
 | 10 | Without an agent, fixed order. Ranking with reasons, the decision stack and ritual pre-fill appear only after an agent is added. |
 | 11 | iPhone widgets, with the medium widget able to check off a task or answer a yes/no without opening the app. |
 | 12 | First widget families: lock screen inline and rectangular, home small and medium. Large and circular come later. |
-| 13 | A locked phone (widgets, Siri, Live Activity) shows counts only; titles are an opt-in setting. |
+| 13 | A locked phone (widgets, Siri, Live Activity) shows counts only; titles are an opt-in setting. Changed December 22 for the ritual Live Activity: it names its steps, with a setting to hide them. |
 | 14 | Siri phrases, each containing “nohmi”: “What needs me today in nohmi?”, “Play my nohmi briefing”, “Add to nohmi: …” (Tasks inbox without an agent). |
 | 15 | Mac: the “Today at a Glance” desktop widget becomes verdict-first, and a menu bar count drops down the briefing. “Tasks & Reminders Today” is unchanged. |
 | 16 | The December 8 Live Activity defaults now apply to morning and evening only. Respect each switch and combine the morning prompt with the briefing. The enabled morning briefing can cross quiet hours at its chosen time. Other proactive alerts retain their own limits. |

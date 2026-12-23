@@ -474,6 +474,36 @@ it("signs in again for an account that needs it and verifies with the server", a
   expectNoInlineResult();
 });
 
+it("reconnects an account the bank stopped sharing from its question", async () => {
+  h.params = { id: linked.id };
+  h.api.listFinanceAccounts.mockResolvedValue(
+    accounts([
+      {
+        ...lapsed,
+        synchronization: { failureCode: "plaid_account_missing_from_item", state: "blocked" },
+      },
+    ]),
+  );
+  h.api.completePlaidReconnect.mockResolvedValue({
+    accountId: linked.id,
+    authorizationVerified: true,
+    synchronizationScheduled: true,
+  });
+  mount(<FinanceAccountScreen />);
+  await screen.findByText(/stopped sharing .+ Is it closed\?/);
+  // The question is the only way to reconnect here, so the action never shows twice.
+  expect(screen.queryByText("Reconnect account")).toBeNull();
+  press(/^Reconnect /);
+  await finishLink("success");
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Bank sign-in verified. A sync is scheduled.", {
+      id: "feedback",
+    }),
+  );
+  expect(h.api.getPlaidLinkToken).toHaveBeenCalledWith(linked.id, "ios");
+  expectNoInlineResult();
+});
+
 it("keeps the reconnect key while the outcome is unknown and renews it after a refusal", async () => {
   h.params = { id: linked.id };
   h.api.listFinanceAccounts.mockResolvedValue(accounts([lapsed]));

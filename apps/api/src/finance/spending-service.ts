@@ -15,6 +15,8 @@ import {
   type FinanceSpendingGroup,
   type FinanceSpendingQuery,
   type FinanceSpendingReferenceFilter,
+  financeAccountDroppedCode,
+  financeAccountFeedsSpending,
   financeGroupIcon,
   financeSpendingDashboardSchema,
   financeSpendingQuerySchema,
@@ -383,6 +385,11 @@ export function createFinanceSpendingService(input: {
           );
           const selectedSources = selected
             .filter((row) => row.includeInPlanning && row.provider === "plaid")
+            // An investment account the bank stopped sharing holds no spending to wait for.
+            .filter(
+              (row) =>
+                row.syncErrorCode !== financeAccountDroppedCode || financeAccountFeedsSpending(row),
+            )
             .map((row) =>
               effectiveFinanceAccountSync(
                 row,

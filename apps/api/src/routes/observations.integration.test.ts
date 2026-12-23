@@ -171,4 +171,104 @@ describe("tracker and observation routes", () => {
     });
     expect((await stranger.post(`/v1/trackers/${steps}/archive`)).status).toBe(404);
   });
+
+  it("undoes into Trash, restores, exports full history and keeps sensitive data from agents", async () => {
+    const api = session(other);
+    const walk = await createTracker(api, { name: "Walk", kind: "duration", unit: "minutes" });
+    const mood = await createTracker(api, { name: "Mood", kind: "rating", sensitive: true });
+    await api.post("/v1/observations", entry(mood, 1, 4, "mood-trash"));
+    const logged = (await (await api.post("/v1/observations", entry(walk, 1, 18, "w"))).json()) as {
+      observation: { id: string };
+    };
+    await api.post("/v1/observations", entry(walk, 2, 15, "w"));
+    const read = async (view = "active") =>
+      (await (await api.get(`/v1/observations?trackerId=${walk}&view=${view}`)).json()) as {
+        total: number | null;
+        entries: { id: string; value: number; revision: number }[];
+      };
+    const move = (kind: string, expectedRevision: number) =>
+      api.post(`/v1/observations/${kind}`, {
+        id: logged.observation.id,
+        requestId: `${kind}-${expectedRevision}`,
+        expectedRevision,
+      });
+
+    const trashed = await move("trash", 2);
+    expect(await trashed.json()).toMatchObject({ observation: { trashed: true, value: 15 } });
+    expect((await move("trash", 2)).status).toBe(200);
+    expect(await read()).toMatchObject({ total: 0, entries: [] });
+    expect(await read("trash")).toMatchObject({ total: null, entries: [{ value: 15 }] });
+    expect((await move("restore", 2)).status).toBe(409);
+    // A fresh Trash read supplies the revision a restore needs.
+    const [inTrash] = (await read("trash")).entries;
+    expect(inTrash?.revision).toBe(3);
+    expect((await move("restore", inTrash?.revision ?? 0)).status).toBe(200);
+    expect(await read()).toMatchObject({ total: 15, entries: [{ value: 15 }] });
+
+    const exported = (await (await api.get("/v1/observations/export")).json()) as {
+      trackers: { id: string }[];
+      observations: { trackerId: string; trashed: boolean; history: { value: number }[] }[];
+    };
+    expect(exported.trackers.map((tracker) => tracker.id)).toEqual([walk, mood]);
+    expect(exported.observations.find((entry) => entry.trackerId === walk)).toMatchObject({
+      trashed: false,
+      history: [{ value: 18 }, { value: 15 }],
+    });
+    expect(exported.observations.some((entry) => entry.trackerId === mood)).toBe(true);
+
+    const agent = session(other, "agent", new Set(["tracking:read", "tracking:write"]));
+    expect(
+      (
+        await agent.post("/v1/observations/trash", {
+          id: logged.observation.id,
+          requestId: "a",
+          expectedRevision: 4,
+        })
+      ).status,
+    ).toBe(403);
+    const agentExport = JSON.stringify(await (await agent.get("/v1/observations/export")).json());
+    expect(agentExport).not.toContain(mood);
+    expect(agentExport).toContain(walk);
+  });
+
+  it("starts, stops and confirms a timed session over HTTP for people only", async () => {
+    const api = session(other);
+    const walk = await createTracker(api, {
+      name: "Timed walk",
+      kind: "duration",
+      unit: "minutes",
+    });
+    const id = crypto.randomUUID();
+    const started = await api.post("/v1/tracker-sessions", {
+      id,
+      trackerId: walk,
+      timeZone: "UTC",
+    });
+    expect(await started.json()).toMatchObject({ session: { id, status: "running", revision: 1 } });
+    const agent = session(other, "agent", new Set(["tracking:read", "tracking:write"]));
+    expect(
+      (await agent.post(`/v1/tracker-sessions/${id}/stop`, { expectedRevision: 1 })).status,
+    ).toBe(403);
+    const listed = (await (await agent.get("/v1/tracker-sessions")).json()) as {
+      sessions: { id: string }[];
+    };
+    expect(listed.sessions.map((entry) => entry.id)).toEqual([id]);
+    expect(
+      (await api.post(`/v1/tracker-sessions/${id}/confirm`, { confirmationRevision: 1 })).status,
+    ).toBe(409);
+    const stopped = await api.post(`/v1/tracker-sessions/${id}/stop`, { expectedRevision: 1 });
+    expect(await stopped.json()).toMatchObject({ session: { status: "stopped", revision: 2 } });
+    const confirmed = await api.post(`/v1/tracker-sessions/${id}/confirm`, {
+      confirmationRevision: 1,
+      correctedMinutes: 12,
+    });
+    expect(await confirmed.json()).toMatchObject({
+      session: { outcome: "confirmed", confirmationRevision: 1 },
+      observation: { trackerId: walk, value: 12, revision: 1 },
+    });
+    expect(
+      (await api.post(`/v1/tracker-sessions/${crypto.randomUUID()}/stop`, { expectedRevision: 1 }))
+        .status,
+    ).toBe(404);
+  });
 });

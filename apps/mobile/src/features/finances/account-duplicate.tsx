@@ -276,7 +276,7 @@ export function FinanceAccountDuplicate() {
   );
   return (
     <FinanceScreen title="Review duplicate">
-      <Stack.Screen options={{ title: "duplicate account" }} />
+      <Stack.Screen options={{ title: "Duplicate account" }} />
       <ReadState query={query}>
         {!account ? (
           <Copy secondary>This account is unavailable.</Copy>

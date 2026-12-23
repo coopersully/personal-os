@@ -66,9 +66,11 @@ import { createFinanceConversationApi } from "./features/finance-conversation.js
 import { createFinanceConversationEvidenceApi } from "./features/finance-conversation-evidence.js";
 import { createFinanceConversationUnreadApi } from "./features/finance-conversation-unread.js";
 import { createFinanceMaintenanceExecutionApi } from "./features/finance-maintenance-execution.js";
+import { createFinancePaydayApi } from "./features/finance-payday.js";
 import { createFinanceReviewBacklogApi } from "./features/finance-review-backlog.js";
 import { createFinanceApi } from "./features/finances.js";
 import { createGoalsApiClient } from "./features/goals.js";
+import { createHabitsApiClient } from "./features/habits.js";
 import { createKnowledgeApiClient } from "./features/knowledge.js";
 import { createMailApiClient } from "./features/mail.js";
 import { createManagedMailApiClient } from "./features/mail-managed.js";
@@ -78,11 +80,13 @@ import { createObservationsApiClient } from "./features/observations.js";
 import { createReminderApiClient } from "./features/reminders.js";
 import { createRitualsApiClient } from "./features/rituals.js";
 import { createSharingApiClient } from "./features/sharing.js";
+import { createTaskTemplatesApiClient } from "./features/task-templates.js";
 import { createTaskWorkspaceApiClient } from "./features/task-workspace.js";
 import { createTaskApiClient } from "./features/tasks.js";
 import { createTasksAgentApiClient } from "./features/tasks-agent.js";
 import { createTextingApiClient } from "./features/texting.js";
 import { createTodayGlanceApi } from "./features/today-glance.js";
+import { createWeekPlanApi } from "./features/week-plan.js";
 
 export class ApiClientError extends Error {
   public readonly code: string;
@@ -252,6 +256,7 @@ export function createApiClient(options: ClientOptions) {
     ...createFinanceApi(request),
     ...createFinanceReviewBacklogApi(request),
     ...createFinanceAttentionApi(request),
+    ...createFinancePaydayApi(request),
     ...createFinanceConversationApi(request),
     ...createFinanceConversationUnreadApi(request),
     ...createNativePushApi(request),
@@ -264,9 +269,12 @@ export function createApiClient(options: ClientOptions) {
     ...createCalendarApiClient(request),
     ...createCalendarAgentApiClient(request),
     ...createTasksAgentApiClient(request),
+    ...createWeekPlanApi(request),
     ...createGoalsApiClient(request),
     ...createKnowledgeApiClient(request),
     ...createRitualsApiClient(request),
+    ...createHabitsApiClient(request),
+    ...createTaskTemplatesApiClient(request),
     ...createObservationsApiClient(request),
     ...createDesktopReleaseApiClient(request),
     ...createMailApiClient(request, toQuery),
@@ -772,6 +780,7 @@ export {
   applyReviewedFinanceBatch,
   financeReviewBatchApprovalBlocker,
 } from "./features/finance-review-backlog.js";
+export type { TrackerSession } from "./features/observations.js";
 export * from "./features/question-fields.js";
 export * from "./features/review-manifest.js";
 export { financeRegistrationIntent } from "./finance-registration-intent.js";

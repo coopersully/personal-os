@@ -8,8 +8,9 @@ import { editorDismissOptions } from "../../components/editor-header";
 import { FormSave } from "../../components/forms/form-save";
 import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
+import { wordLabel } from "../../presentation-words";
 import { useAuth } from "../auth/context";
-import { MorningBriefingSettings } from "../briefing/morning-settings";
+import { DecisionAlertSettings, MorningBriefingSettings } from "../briefing/morning-settings";
 import { NotificationSettings } from "../notifications/provider";
 import { Choice, confirm, Field, FormBody, Section, State, ToggleRow } from "../tasks/ui";
 import { useSettingsAction, useSettingsResource } from "./data";
@@ -32,6 +33,7 @@ function Notifications() {
       <Stack.Screen options={{ title: "Notifications" }} />
       <NotificationSettings />
       <MorningBriefingSettings />
+      <DecisionAlertSettings />
       <Section title="Text Messages">
         <SettingsRow
           label="Global Policy"
@@ -161,10 +163,7 @@ function NotificationPolicy({
             value={initial.capability === "available" ? "Available" : "Unavailable"}
           />
           {initial.reason && (
-            <SettingsDetailRow
-              label="Delivery Reason"
-              value={initial.reason.replaceAll("_", " ")}
-            />
+            <SettingsDetailRow label="Delivery Reason" value={wordLabel(initial.reason)} />
           )}
         </Section>
         <Section

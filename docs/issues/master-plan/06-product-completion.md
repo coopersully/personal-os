@@ -57,11 +57,13 @@ timezone and verified statement coverage for the period.
   A temporary copy allowed 360s for setup. The committed timeout remains 120s.
   Rebase onto `6455c5361` preserved the tested code and tests at `77772b25e`.
 - **Storage.** Migration 0242 adds `finance_budget_close_revisions` after the F8 entitlement
-  migration (0241). Nothing writes to it yet: no route or reader calls the close service.
-- **Still open.** The tests supply the access grants. Connect F8 entitlements and I1 source and operation grants,
-  and verify the existing readers against stored history. Repeat the tests with real adapters,
-  including authorization loss, concurrent reopen and lost-response replay. Client, export,
-  upgrade and deployment acceptance remain open.
+  migration (0241).
+- **Writes.** Finished months close by themselves once checked statements or the bank's own
+  balances prove them. The API and agent tools read every blocker and close or reopen a month.
+  Live F8 entitlements replaced the test grants, and all rollover readers use recorded closes.
+  See the [monthly close checklist](../finance-monthly-close.md).
+- **Still open.** Client controls for reopening, export, and production acceptance of the first
+  real close.
 
 ## F4 · Finish the shared channel
 
@@ -304,6 +306,7 @@ verification. Full acceptance below remains open; evidence is tracked in
 - [ ] Group unresolved purchases only where one answer applies. Show amount, merchant, reason and an exclusion control. Keep the bounded question view linked to every pending item. A corrected exception must survive regrouping. Recheck the affected spending, upcoming bills and goal progress after settlement.
 - [ ] Check commitments and protection floor provenance before forecasting. Where supported, expose the estimate and one confirm-or-correct question. Never replace a supplied fact. Verify the fallback when the estimate is unavailable. Continue unaffected analysis and withhold unsupported figures.
 - [ ] Upsert one versioned decision set per eligible F1 receipt through M3. On replay keep prior answers, withdraw invalid choices on reversal and show no card when settled. Show only unresolved tradeoffs or required approval. Distinguish a forecast suggestion from an active budget change. Recheck reversed pay, a price increase, a threatened bill and a late refund across month end. Record the new verdict, coverage and first low day. Only actionable exceptions reach M3.
+  - Built December 22: one hold question per paycheck and goal, kept on replay and withdrawn on reversal. See the [payday checklist](../pr-payday.md). The price increase, threatened bill and late refund rechecks remain.
 - [ ] Produce a brief close with totals, forecast misses and unresolved cases linked to F3 and I8. Keep a clean close in Activity. Verify a bank handoff, cancellation link or savings recommendation never creates a financial effect or invented confirmation.
 
 ## Acceptance journey

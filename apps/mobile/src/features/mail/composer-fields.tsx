@@ -14,6 +14,7 @@ import { GlassSurface } from "../../components/glass-surface";
 import { Icon } from "../../components/icons";
 import { KeyboardScrollView } from "../../components/keyboard-scroll-view";
 import { RowActions } from "../../components/row-actions";
+import { separatorWidth } from "../../components/separator";
 import { byDisplayName } from "../../lib/display-order";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import {
@@ -105,7 +106,7 @@ export function CompactComposer({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: separatorWidth(StyleSheet.hairlineWidth),
     borderBottomColor: t.line,
   } as const;
   const label = { color: t.secondary, fontSize: 16, minWidth: 46 };
@@ -155,7 +156,7 @@ export function CompactComposer({
               minHeight: 54,
               gap: 2,
               justifyContent: "center",
-              borderBottomWidth: StyleSheet.hairlineWidth,
+              borderBottomWidth: separatorWidth(StyleSheet.hairlineWidth),
               borderBottomColor: t.line,
             }}
           >

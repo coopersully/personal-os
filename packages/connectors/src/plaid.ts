@@ -15,6 +15,8 @@ export type PlaidLinkTokenInput = {
   transactions: { daysRequested: number };
   userId: string;
   accessToken?: string;
+  /** Existing Item only: let the person choose again which accounts the bank shares. */
+  accountSelection?: boolean;
   /** OAuth return address for a native client; omitted, the request is unchanged. */
   redirectUri?: string;
   /** Transaction webhook destination for a new Item; omitted, the request is unchanged. */
@@ -913,6 +915,9 @@ export function createPlaidConnector(options: PlaidConnectorOptions): PlaidConne
           ...(input.accessToken
             ? {}
             : { transactions: { days_requested: input.transactions.daysRequested } }),
+          ...(input.accessToken && input.accountSelection
+            ? { update: { account_selection_enabled: true } }
+            : {}),
           ...(input.redirectUri ? { redirect_uri: input.redirectUri } : {}),
           // Existing Items change destination only through /item/webhook/update.
           ...(input.webhook && !input.accessToken ? { webhook: input.webhook } : {}),

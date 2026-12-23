@@ -24,6 +24,7 @@ now supersedes the original Today exception.
 | 07 | Mac "Today at a Glance" desktop widget and menu bar briefing | #513 | #505 |
 | [08](08-iphone-widgets-siri.md) | iPhone widgets, Siri and Shortcuts | [#517 — iPhone briefing](https://github.com/coopersully/personal-os/pull/517) | main |
 | 09 | Ritual Live Activity | #518 | #517 |
+| [10](10-decision-inbox.md) | Full-day order, batches, chart cards and interruptions | [718](https://github.com/coopersully/personal-os/pull/718) and its follow-up | main |
 
 ## Stack and merge order
 

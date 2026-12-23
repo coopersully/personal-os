@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { separatorWidth } from "../../components/separator";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";
 import { useMail } from "./data";
@@ -107,7 +108,7 @@ export function RecapSheet({
                       alignItems: "center",
                       gap: spacing.sm,
                       minHeight: 52,
-                      borderBottomWidth: 0.5,
+                      borderBottomWidth: separatorWidth(0.5),
                       borderColor: t.line,
                     }}
                   >

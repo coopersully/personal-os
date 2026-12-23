@@ -43,7 +43,7 @@ export function CalendarEventBlocksScreen() {
     <SettingsAccentProvider workspace="calendar">
       <Stack.Screen
         options={{
-          title: "block time",
+          title: "Block time",
           ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
         }}
       />

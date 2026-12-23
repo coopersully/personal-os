@@ -26,7 +26,11 @@ const keys = new Set<string>([
   "containerSort",
 ]);
 export function isExpoTaskRoute(pathname: string, search: string | URLSearchParams = ""): boolean {
-  if (["/tasks/views", "/tasks/lists", "/tasks/projects"].includes(pathname))
+  if (
+    ["/tasks/views", "/tasks/lists", "/tasks/projects", "/tasks/habits", "/tasks/goals"].includes(
+      pathname,
+    )
+  )
     return !String(search).replace(/^\?/, "");
   if (pathname !== "/tasks" && pathname !== "/reminders") return false;
   const p = canonicalWorkspaceParams(new URLSearchParams(search), pathname === "/reminders");

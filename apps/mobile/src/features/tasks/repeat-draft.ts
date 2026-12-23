@@ -46,8 +46,7 @@ export function repeatDraftFrom(rule: TaskRecurrenceRule | null | undefined): Re
     preset === "custom" ||
     rule.weekdays !== null ||
     rule.endsOn !== null ||
-    rule.minuteOfDay !== null ||
-    rule.skippedDates.length > 0;
+    rule.minuteOfDay !== null;
   return { interval: String(rule.interval), preset: custom ? "custom" : preset };
 }
 

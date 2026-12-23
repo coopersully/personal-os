@@ -211,7 +211,10 @@ Plaid requires a `redirect_uri` on the link token for institutions that sign in 
 iOS, in update mode too. The iPhone app names itself (`client: "ios"`) when it asks for a token,
 and the API adds the optional `PLAID_IOS_REDIRECT_URI` to that token only. The setting must be an
 HTTPS URL without credentials, query or fragment; startup fails otherwise. Unset, or for any other
-caller, the request to Plaid is byte-for-byte what it was, so web is unaffected. The intended value
+caller, the request to Plaid is byte-for-byte what it was, so web is unaffected. One exception: for
+an account the bank stopped sharing, every caller's update-mode token also sets
+`update.account_selection_enabled`, so the person can choose the account again. Only mocked requests
+cover it; no live bank has restored an account this way yet. The intended value
 is `https://<production web origin>/plaid/return`, the path COO-233 reserves. The Mac mini stack
 forwards the variable.
 

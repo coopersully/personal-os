@@ -74,6 +74,8 @@ export const todayGlanceItemSchema = z.object({
   urgency: todayGlanceUrgencySchema,
   /** The moment that orders the row: due time, event start or waiting-since. */
   at: isoDateTimeSchema.nullable(),
+  /** The last moment acting on this row is still useful, when a source gives one. */
+  actBy: isoDateTimeSchema.nullable().optional(),
   /** In-app path; native clients prefix `personal-os://`. */
   path: z.string().startsWith("/"),
   /** What a glance surface may do without opening the app. */
@@ -166,9 +168,15 @@ export const todayGlanceSchema = z.object({
   /** All current yes/no rows, including decisions below the glance limit. */
   decisions: z.array(todayGlanceItemSchema).optional(),
   needsYou: z.array(todayGlanceItemSchema).max(TODAY_GLANCE_NEEDS_YOU_LIMIT),
+  /** Rows counted in the verdict but not listed here or in `decisions`, by workspace. */
+  more: z
+    .array(z.object({ workspace: todayGlanceWorkspaceSchema, count: z.int().positive() }))
+    .optional(),
   /** Tasks daily-checklist seam: up to three items, checkable in place (writes to Tasks). */
   checklist: z.array(todayGlanceChecklistItemSchema).max(TODAY_GLANCE_CHECKLIST_LIMIT),
   nextEvent: todayGlanceNextEventSchema.nullable(),
+  /** Tomorrow's first timed event. Sent only in the evening, when Today looks ahead. */
+  tomorrowEvent: todayGlanceNextEventSchema.optional(),
   money: todayGlanceMoneySchema.nullable(),
   /** Work handled for the person since local midnight: rule-filed mail, agent actions. */
   handledCount: z.int().nonnegative(),

@@ -26,9 +26,18 @@ accepted custom interaction using native glass. Avoid fake glass shaders or cust
 
 ## Shell, navigation and motion
 
-Keep shell chrome small and stable. The top search row spans available width; its leading
+Keep shell chrome small and stable. On iPhone and Android the top search row spans available width; its leading
 workspace icon opens the workspace selector and replaces the magnifier. Its trailing account
 control opens account identity, Settings, Workspace settings, Agent settings and Log out.
+
+The Expo browser and Mac shell has no standing search bar (Cooper, December 21, 2026). Its app bar
+holds the page title and a search button that opens the field in place; Escape, the close button or
+leaving it empty closes it. In the Mac app the title bar's Find opens the same field. Wide windows
+show the workspace rail, with the account at its foot, and a sidebar whose main destinations are
+colored cards above their collections and counts. The page title is written once, in the app bar.
+The docked chat is the workspace's own conversation in Mail and Finances and nohmi elsewhere, and
+each keeps its own unsent draft. Narrow windows keep the page dock and put the workspace switcher
+and account in the app bar.
 
 The workspace selector supports tap-to-open/tap-to-select and press/drag/release selection,
 with native haptic selection feedback on meaningful changes. Leading menu icons align with the

@@ -61,6 +61,11 @@ export async function readFinanceMonthlyWork(db: Database, userId: string, at: D
           "Use the current month window for discovery, plus every unresolved active-period item and exact dependency in attention. A date window alone is not the active inbox.",
           "If this month has no approved budget, reuse its existing proposal or prepare one through the existing budget tools. Use the previous approved allocations only as a template, with current income, bills and source evidence; ask one precise question for a material unknown.",
           `Rollover follows the owner's settings: flexible lines ${settings.flexible === "carry_over" ? "carry over" : "reset"}, goal lines ${settings.goals === "carry_over" ? "carry over" : "reset"}, set-asides ${settings.setAsides === "carry_over" ? "carry over" : "reset"}; other leftover goes to ${settings.leftover === "goal" ? "the chosen goal (savings if it is gone)" : "savings"}. ${carried === null ? "Carried amounts are unavailable right now; do not assume any carry." : `${carried} carried into this month's lines.`} Carried money is room on those lines only, never extra spendable cash, and nothing is borrowed from next month. Opening balances, expected resources and allocations are distinct.`,
+          ...(rollover?.lastClosed?.budget && !rollover.lastClosed.revision
+            ? [
+                `${rollover.lastClosed.month} is not recorded as closed yet. Read get_finance_month_close and clear its blockers with the normal tools. It closes by itself once its records are proven; do not message the person about the wait.`,
+              ]
+            : []),
           "Present the exact saved budget version in Finance Chat for owner approval. Recheck revisions and approved rules before applying any separate financial decision.",
           "After every committed batch reread attention. Keep historical unresolved counts, current human decisions, processing and technical blockers separate; incomplete assessment is never zero work.",
         ],

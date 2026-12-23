@@ -66,9 +66,13 @@ export function createMailReviewReaders(
   };
 }
 
+/** The one work item that stands for every open filing question. */
+export const mailQuestionStackId = "mail-questions:open";
+
 export function projectMailWork({
   results,
   includePreview,
+  stackMailQuestions = false,
 }: ProjectionInput): AgentAccessWorkItem[] {
   const items = projectAttention("mail", "Mail", "/mail", { results, includePreview });
   const representedRun = (results.mailRuns ?? []).toSorted(
@@ -78,9 +82,18 @@ export function projectMailWork({
     (question) =>
       representedRun && question.updatedAt.getTime() <= representedRun.updatedAt.getTime(),
   );
+  // Filing questions arrive together (an import can raise dozens), so they are one item that opens
+  // them as a stack, down to the last one. Everything else, and a filing question that takes a typed answer, is still asked on its own.
+  const filing = stackMailQuestions
+    ? (results.mailQuestions ?? []).filter(
+        (question) => question.kind === "needs_disposition" && question.options.length > 0,
+      )
+    : [];
+  const stacked = new Set(filing.map((question) => question.id));
   if (
     representedRun?.status === "blocked" ||
-    (representedRun?.status === "completed_with_questions" && representedOpenQuestions.length > 0)
+    (representedRun?.status === "completed_with_questions" &&
+      representedOpenQuestions.some((question) => !stacked.has(question.id)))
   ) {
     const blocked = representedRun.status === "blocked";
     items.push({
@@ -100,7 +113,9 @@ export function projectMailWork({
               ["What stopped", blocked ? representedRun.lastSafeError?.message : null],
               [
                 "Needs your input",
-                representedOpenQuestions.map((question) => question.reason).join("; "),
+                [...new Set(representedOpenQuestions.map((question) => question.reason))].join(
+                  "; ",
+                ),
               ],
             ]),
           }
@@ -109,9 +124,32 @@ export function projectMailWork({
       updatedAt: representedRun.updatedAt.toISOString(),
     });
   }
+  if (stacked.size > 0) {
+    items.push({
+      action: {
+        label: stacked.size === 1 ? "Sort conversation" : "Sort conversations",
+        to: "/mail?view=questions",
+      },
+      actionAt: null,
+      domain: "mail",
+      id: mailQuestionStackId,
+      kind: "review",
+      priority: "person_review",
+      source: null,
+      summary:
+        stacked.size === 1
+          ? "A conversation needs a place. nohmi suggests one."
+          : `${stacked.size} conversations need a place. nohmi suggests one for each, and you can accept them together.`,
+      title: `Sort ${stacked.size} Mail conversation${stacked.size === 1 ? "" : "s"}`,
+      updatedAt: new Date(
+        Math.max(...filing.map((question) => question.updatedAt.getTime())),
+      ).toISOString(),
+    });
+  }
   // A later run can cover another thread or a bounded window. Its timestamp
   // cannot prove that an unresolved question was included or answered.
   for (const question of results.mailQuestions ?? []) {
+    if (stacked.has(question.id)) continue;
     items.push({
       action: { label: "Answer in Mail", to: `/mail/review?question=${question.id}` },
       actionAt: null,

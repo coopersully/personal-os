@@ -8,16 +8,16 @@ import type { Scenario } from "../features/briefing/sample";
 import { useTheme } from "../theme";
 
 const options: { id: Scenario; title: string }[] = [
-  { id: "attention", title: "needs attention" },
-  { id: "quiet", title: "quiet day" },
-  { id: "interrupted", title: "monitoring interrupted" },
+  { id: "attention", title: "Needs attention" },
+  { id: "quiet", title: "Quiet day" },
+  { id: "interrupted", title: "Monitoring interrupted" },
 ];
 export default function Profile() {
   const t = useTheme();
   const { scenario, setScenario } = usePreview();
   return (
     <Screen>
-      <Heading>try your briefing</Heading>
+      <Heading>Try your briefing</Heading>
       <Body>
         This build uses a sample day. Sign-in, your profile photo and live monitoring will arrive in
         a later build.
@@ -40,7 +40,7 @@ export default function Profile() {
         The scenarios change only this preview. No accounts are read and no messages or tasks are
         changed.
       </Body>
-      <Button onPress={() => router.back()}>back to briefing</Button>
+      <Button onPress={() => router.back()}>Back to briefing</Button>
     </Screen>
   );
 }

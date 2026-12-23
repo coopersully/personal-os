@@ -31,6 +31,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { eq, inArray } from "drizzle-orm";
 import { readFinanceAttentionSnapshot } from "./finance/attention-read.js";
 import { readBudgetPlanContext } from "./finance/budget-plan-projection.js";
+import { buildFinanceSnapshotResult } from "./finance/presentation-service.js";
 import { createProfileBudgetService } from "./finance/profile-budget-service.js";
 import { createFinanceActionService } from "./finance-action-service.js";
 import { createFinanceStatusService } from "./finance-status-service.js";
@@ -1643,6 +1644,82 @@ describe.sequential("Finance status service", () => {
         state: "blocked",
       },
     });
+  });
+
+  it("asks about an account the bank stopped sharing without blocking the other sources", async () => {
+    const userId = await makeUser("Dropped Plaid Finance");
+    const working = await account(userId, "current", "plaid");
+    const dropped = await account(userId, "blocked", "plaid");
+    const [item] = await database.db
+      .insert(financeProviderItems)
+      .values({
+        encryptedCredentials: { ciphertext: "fixture", iv: "fixture", tag: "fixture", version: 1 },
+        lastSyncedAt: new Date("2026-08-15T11:00:00.000Z"),
+        nextSyncAt: new Date("2026-08-16T11:00:00.000Z"),
+        provider: "plaid",
+        providerItemId: `item-${crypto.randomUUID()}`,
+        syncState: "current",
+        userId,
+      })
+      .returning();
+    if (!item) throw new Error("Dropped fixture Provider Item was not created.");
+    const link = { providerItemId: item.providerItemId, providerItemRecordId: item.id };
+    await database.db.update(financeAccounts).set(link).where(eq(financeAccounts.id, working.id));
+    const drop = {
+      ...link,
+      kind: "investment" as const,
+      name: "Closing - 2065",
+      syncError: "Plaid no longer reports this account for the connection.",
+      syncErrorCategory: "not_found" as const,
+      syncErrorCode: "plaid_account_missing_from_item",
+      syncRecovery: "operator" as const,
+    };
+    const read = () => service().getFinanceStatus(userId, { type: "all_outstanding" });
+    const awaitingBefore = (await read()).work.awaitingInput;
+    await database.db.update(financeAccounts).set(drop).where(eq(financeAccounts.id, dropped.id));
+
+    const status = await read();
+    expect(status.state).not.toBe("blocked");
+    expect(status.freshness).toMatchObject({ blockers: [], state: "current" });
+    expect(status.details.accounts).toMatchObject({ blocked: 0, current: 1, tracked: 2 });
+    expect(status.work.awaitingInput).toBe(awaitingBefore + 1);
+    expect(status.recommendedNextOperation).toMatchObject({
+      label: "Closed or reconnect? Closing - 2065",
+      operation: "answer_finance_dropped_account",
+    });
+    expect(status.details.accounts.items.find((row) => row.id === dropped.id)).toMatchObject({
+      balance: null,
+      synchronization: {
+        message:
+          "Test Bank stopped sharing Closing - 2065. Is it closed, or should it be reconnected?",
+        recovery: "reconnect",
+        state: "blocked",
+      },
+    });
+    expect(status.details.cashFlow.net).not.toBeNull();
+    expect(status.details.evidence.current).toBe(true);
+
+    // A second one is counted, and a missing spending account withholds the figures it feeds.
+    const second = await account(userId, "blocked", "plaid");
+    await database.db
+      .update(financeAccounts)
+      .set({ ...drop, kind: "cash", name: "Old checking" })
+      .where(eq(financeAccounts.id, second.id));
+    const both = await read();
+    expect(both.recommendedNextOperation?.label).toBe("Closed or reconnect? 2 accounts");
+    expect(both.freshness.blockers).toEqual([]);
+    expect(both.details.cashFlow.net).toBeNull();
+    expect(both.details.evidence).toEqual({ current: false, cutoff: null });
+    expect(buildFinanceSnapshotResult(both).data.accounts.needingAttention).toBe(2);
+
+    // With no working source left there is nothing for upkeep to run on.
+    await database.db.delete(financeAccounts).where(eq(financeAccounts.id, working.id));
+    const none = await read();
+    expect(none.freshness.blockers).toEqual([
+      expect.objectContaining({ code: "plaid_account_missing_from_item" }),
+    ]);
+    // It still says which answer would help.
+    expect(none.recommendedNextOperation?.operation).toBe("answer_finance_dropped_account");
   });
 
   it("treats a legacy Plaid account replaced by a current connection as a duplicate, not a blocker", async () => {

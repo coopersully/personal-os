@@ -1378,6 +1378,104 @@ describe("Google Calendar connector", () => {
     );
   });
 
+  it("checks for new Gmail on every pass while older history imports", async () => {
+    let clock = now;
+    let arrival: string | null = null;
+    let page = 0;
+    const older = Array.from({ length: 75 }, (_, index) => `old-${index}`);
+    const fetch = vi.fn(async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/labels")) return response({ labels: [] });
+      if (url.pathname.endsWith("/history")) {
+        const id = arrival;
+        arrival = null;
+        return response({
+          historyId: "live",
+          history: id
+            ? [{ id: "h", messagesAdded: [{ message: { id: `m-${id}`, threadId: id } }] }]
+            : [],
+        });
+      }
+      if (url.pathname.endsWith("/threads")) {
+        const size = Number(url.searchParams.get("maxResults"));
+        const ids = older.slice(page, page + size);
+        page += size;
+        return response({
+          threads: ids.map((id) => ({ id })),
+          ...(page < older.length ? { nextPageToken: `page-${page}` } : {}),
+        });
+      }
+      const id = url.pathname.split("/").at(-1);
+      return response({ id, messages: [{ id: `m-${id}`, payload: { mimeType: "text/plain" } }] });
+    });
+    const sync = connector(fetch, true, () => clock).syncMail;
+    if (!sync) throw new Error("Missing Gmail connector");
+    let token: string | null = `nohmi:gmail-sync:v1:${Buffer.from(
+      JSON.stringify({
+        version: 1,
+        historyId: "live",
+        remainingThreadIds: [],
+        reset: false,
+        notBefore: clock.toISOString(),
+        traversal: "started",
+        nextPageToken: "page-0",
+      }),
+    ).toString("base64url")}`;
+    const next = async () => {
+      const { value } = await sync(fresh, token);
+      token = value.nextSyncToken;
+      clock = new Date(clock.getTime() + 65_000);
+      return value;
+    };
+    // Nothing new: the same pass confirms that and imports one batch of history.
+    const quiet = await next();
+    expect(quiet.threads).toHaveLength(25);
+    expect(quiet.continuation?.caughtUp).toBe(true);
+    // The next pass delivers new mail instead of waiting for a hundred older conversations.
+    arrival = "fresh";
+    const delivered = await next();
+    expect(delivered.threads).toMatchObject([{ remoteThreadId: "fresh", arrivals: ["m-fresh"] }]);
+    expect(delivered.continuation?.caughtUp).toBe(true);
+    // A history turn that did not check for new mail makes no freshness claim.
+    const history = await next();
+    expect(history.threads).toHaveLength(25);
+    expect(history.continuation).toBeDefined();
+    expect(history.continuation?.caughtUp).toBeUndefined();
+    const last = await next();
+    expect(last.threads).toHaveLength(25);
+    expect(last.continuation).toBeUndefined();
+    expect(gmailTraversal(token)).toBe("traversed");
+  });
+
+  it("does not call Gmail caught up while a burst of new mail is still queued", async () => {
+    const fetch = vi.fn(async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/labels")) return response({ labels: [] });
+      if (url.pathname.endsWith("/history"))
+        return response({
+          historyId: "live",
+          history: [
+            {
+              id: "h",
+              messagesAdded: Array.from({ length: 26 }, (_, index) => ({
+                message: { id: `m-${index}`, threadId: `t-${index}` },
+              })),
+            },
+          ],
+        });
+      return response({
+        id: url.pathname.split("/").at(-1),
+        messages: [{ id: "m", payload: { mimeType: "text/plain" } }],
+      });
+    });
+    const sync = connector(fetch, true, () => now).syncMail;
+    if (!sync) throw new Error("Missing Gmail connector");
+    const { value } = await sync(fresh, "legacy");
+    expect(value.threads).toHaveLength(25);
+    expect(value.continuation).toBeDefined();
+    expect(value.continuation?.caughtUp).toBeUndefined();
+  });
+
   it.each([400, 404])(
     "retains the live Gmail fence across an expired listing page (%i)",
     async (status) => {

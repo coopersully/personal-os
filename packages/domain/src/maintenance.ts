@@ -256,3 +256,14 @@ export const financeMaintenanceDispatchResultSchema = z.object({
 export type FinanceMaintenanceDispatchResult = z.infer<
   typeof financeMaintenanceDispatchResultSchema
 >;
+
+/** Stable code on the settled result of a run whose agent never finished its evidence check. */
+export const financeChallengeExpiredCode = "finance_challenge_expired";
+
+/** True when a run closed only because its evidence check was never finished. */
+export function isExpiredFinanceChallenge(run: { settledResult?: unknown } | null | undefined) {
+  return (
+    (run?.settledResult as { code?: unknown } | null | undefined)?.code ===
+    financeChallengeExpiredCode
+  );
+}

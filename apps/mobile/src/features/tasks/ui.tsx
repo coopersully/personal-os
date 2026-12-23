@@ -2,6 +2,7 @@ import type { PropsWithChildren } from "react";
 import { ActivityIndicator, Alert, Platform, Text, View } from "react-native";
 import { Action } from "../../components/forms/form-rows";
 import { Icon, type IconName } from "../../components/icons";
+import { useShellTitle } from "../../components/shell-title";
 import { spacing, useTheme } from "../../theme";
 
 // Form and settings rows are shared chrome; Tasks composes them rather than owning copies.
@@ -47,6 +48,10 @@ export function Heading({
       </Text>
     </View>
   );
+}
+/** A page's own name, left out where the browser frame already shows it. */
+export function PageHeading({ title }: { title: string }) {
+  return useShellTitle() ? null : <Heading compact>{title}</Heading>;
 }
 export type Option = {
   value: string;

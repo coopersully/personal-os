@@ -1109,6 +1109,7 @@ describe.sequential("Personal OS API", () => {
       agentOrderAskedAt: null,
       agents: { finances: false, mail: false, tasks: false, calendar: false, coordinator: false },
       morningBriefing: { enabled: true, minute: 450 },
+      decisionAlerts: { enabled: false },
       status: "not_started",
       workspaceSetUp: false,
     });
@@ -8009,6 +8010,7 @@ describe.sequential("Personal OS API", () => {
     expect(JSON.stringify(volume)).not.toContain("knowledge.");
     expect((await request("/v1/audit/volume?days=99", { auth: "agent" })).status).toBe(400);
     expect(await app.runFinanceAccountRepairs()).toEqual({ processed: 0 });
+    expect(await app.closeDueFinanceMonths()).toEqual({ closed: 0, failed: 0 });
 
     expect(
       JSON.stringify(

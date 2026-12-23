@@ -597,8 +597,6 @@ export function MailReplyCard({
         gap: 12,
         borderRadius: 18,
         backgroundColor: theme.surface,
-        borderWidth: 1,
-        borderColor: theme.line,
         transform: [
           { translateX: drag },
           {
@@ -643,7 +641,7 @@ export function MailReplyCard({
           close={() => setThread(null)}
         />
       )}
-      <View style={{ borderTopWidth: 1, borderColor: theme.line, paddingTop: 12, gap: 8 }}>
+      <View style={{ paddingTop: 4, gap: 8 }}>
         <View
           onTouchStart={() => {
             choosingReply.current = true;

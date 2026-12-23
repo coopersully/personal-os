@@ -150,6 +150,7 @@ vi.mock("../../components/forms/form-save", () => ({
 // The briefing setting is tested on its own (briefing/setup.test.tsx); here it only has to be
 // part of the notifications tree.
 vi.mock("../briefing/morning-settings", () => ({
+  DecisionAlertSettings: () => null,
   MorningBriefingSettings: () => <section aria-label="Morning briefing setting" />,
 }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
@@ -1047,7 +1048,7 @@ it("creates first-time global policy from defaults and propagates accepted globa
   });
   const view = show(<GlobalNotificationPolicyScreen />);
   await screen.findByText("Save policy");
-  expect(screen.getByText("producer not registered")).toBeTruthy();
+  expect(screen.getByText("Producer not registered")).toBeTruthy();
   fireEvent.click(screen.getAllByLabelText("Repeat reminders")[0]);
   fireEvent.click(screen.getAllByLabelText("Repeat reminders")[0]);
   fireEvent.change(screen.getAllByLabelText("Repeat after days")[0], { target: { value: "12" } });

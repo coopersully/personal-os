@@ -5,6 +5,7 @@ import {
   financeTransactionCoverage as statement,
   users,
 } from "@personal-os/database";
+import { financeAccountDroppedCode } from "@personal-os/domain";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
 /** Before sibling projection, an advanced Item cursor could hide lost postings.
@@ -76,7 +77,7 @@ function historyBlock(row: { currency: string | null; from: string; through: str
   } as const;
 }
 
-export const missingAccountCode = "plaid_account_missing_from_item";
+export const missingAccountCode = financeAccountDroppedCode;
 
 export function rememberLegacyGaps(
   tx: Pick<Database, "insert">,

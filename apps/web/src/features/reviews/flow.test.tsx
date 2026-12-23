@@ -108,6 +108,19 @@ it("does not substitute another decision for an unavailable deep link", async ()
   expect(screen.queryByText("Protect travel time")).not.toBeInTheDocument();
 });
 
+it.each(["mail-question:one", "mail-run:one"])(
+  "opens the item that holds every Mail question for a link to %s",
+  async (link) => {
+    pending = [
+      { ...first, id: "mail-questions:open", domain: "mail", title: "Sort 2 Mail conversations" },
+    ];
+    setup(`/mail?review=${link}`, "mail");
+    await waitFor(() => expect(mocks.listAgentAccessWorkItems).toHaveBeenCalled());
+    expect(await screen.findByText(/0 completed · 1 left · 1 total/)).toBeVisible();
+    expect(screen.queryByText(/This review is no longer available/)).not.toBeInTheDocument();
+  },
+);
+
 it("reopens an answered Finance context link read-only after it leaves outstanding work", async () => {
   const id = "11111111-1111-4111-8111-111111111111";
   mocks.getFinanceContextualQuestion.mockResolvedValue({

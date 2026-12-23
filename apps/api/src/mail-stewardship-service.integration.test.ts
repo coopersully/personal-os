@@ -1337,6 +1337,143 @@ describe.sequential("Mail stewardship service", () => {
     ).resolves.toMatchObject({ items: [], total: 0 });
   });
 
+  it("suggests a place for each question and files several answers at once", async () => {
+    const later = new Date(initialNow.getTime() + 60_000);
+    const [second] = await database.db
+      .insert(mailThreads)
+      .values({
+        accountId,
+        bodyText: "Private",
+        from: { address: "friend@example.com", name: "Friend" },
+        provider: "google",
+        receivedAt: now,
+        remoteThreadId: "second-thread",
+        snippet: "Private",
+        starred: true,
+        subject: "Dinner",
+        updatedAt: later,
+        userId: principal.userId,
+      })
+      .returning();
+    if (!second) throw new Error("Thread fixture was not created.");
+    // The owner wrote last in the second conversation.
+    await database.db.insert(mailMessages).values([
+      {
+        bodyText: "Private",
+        from: { address: "friend@example.com", name: "Friend" },
+        receivedAt: new Date(now.getTime() - 120_000),
+        remoteMessageId: "inbound",
+        threadId: second.id,
+      },
+      {
+        bodyText: "Private",
+        from: { address: "owner@example.com", name: "Owner" },
+        providerMailboxIds: ["SENT"],
+        receivedAt: new Date(now.getTime() - 60_000),
+        remoteMessageId: "outbound",
+        threadId: second.id,
+      },
+    ]);
+    const pending = await service.getStatus(principal.userId);
+    expect(pending.details.pendingQuestions?.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          conversation: expect.objectContaining({ from: "Sender", subject: "Private subject" }),
+          suggestion: expect.objectContaining({ answer: "active" }),
+          threadId,
+        }),
+        expect.objectContaining({
+          suggestion: expect.objectContaining({ answer: "waiting" }),
+          threadId: second.id,
+        }),
+      ]),
+    );
+
+    const snapshot = await service.snapshot(principal.userId, { type: "all_outstanding" });
+    await service.reconcileAssessment(
+      principal.userId,
+      snapshot,
+      assessMail(snapshot, MAIL_PLAYBOOK),
+    );
+    const { items } = await service.listQuestions(principal.userId, { limit: 100, status: "open" });
+    expect(items).toHaveLength(2);
+    const [first, last] = items;
+    if (!first?.suggestion || !last?.suggestion) throw new Error("Expected suggestions.");
+    await expect(service.getQuestion(principal.userId, first.id)).resolves.toMatchObject({
+      suggestion: first.suggestion,
+    });
+    const context = { principal, requestId: "accept-all" };
+    const missing = crypto.randomUUID();
+    // A message that arrived after the card was read is not answered with the older suggestion.
+    await expect(
+      service.answerQuestions(
+        principal.userId,
+        {
+          answers: [
+            {
+              answer: "noise",
+              expectedReceivedAt: "2020-01-01T00:00:00.000Z",
+              expectedVersion: first.version,
+              questionId: first.id,
+            },
+          ],
+        },
+        context,
+      ),
+    ).resolves.toEqual({
+      answered: [],
+      skipped: [{ questionId: first.id, reason: "changed" }],
+    });
+    // One changed and one missing question never discard the answer that still applies.
+    const result = await service.answerQuestions(
+      principal.userId,
+      {
+        answers: [
+          { answer: "noise", expectedVersion: last.version + 1, questionId: last.id },
+          { answer: "noise", expectedVersion: 1, questionId: missing },
+          {
+            answer: first.suggestion.answer,
+            expectedReceivedAt: first.conversation?.receivedAt,
+            expectedVersion: first.version,
+            questionId: first.id,
+          },
+        ],
+      },
+      context,
+    );
+    expect(result.answered.map((question) => question.id)).toEqual([first.id]);
+    expect(result.answered[0]).not.toHaveProperty("suggestion");
+    expect(result.skipped).toEqual([
+      { questionId: last.id, reason: "changed" },
+      { questionId: missing, reason: "not_found" },
+    ]);
+    const dispositions = await database.db.select().from(mailThreadDispositions);
+    expect(dispositions).toEqual([
+      expect.objectContaining({
+        disposition: first.suggestion.answer,
+        threadId: first.threadId,
+      }),
+    ]);
+    await expect(
+      service.answerQuestions(
+        otherPrincipal.userId,
+        { answers: [{ answer: "noise", expectedVersion: 1, questionId: last.id }] },
+        { principal: otherPrincipal, requestId: "foreign" },
+      ),
+    ).resolves.toEqual({ answered: [], skipped: [{ questionId: last.id, reason: "not_found" }] });
+    // A failure that is not about one question is never reported as a skipped answer.
+    await expect(
+      service.answerQuestions(
+        principal.userId,
+        { answers: [{ answer: "noise", expectedVersion: last.version, questionId: last.id }] },
+        {
+          principal: { ...principal, actorId: crypto.randomUUID(), actorType: "agent" },
+          requestId: "agent-without-execution",
+        },
+      ),
+    ).rejects.toMatchObject({ code: "forbidden" });
+  });
+
   it("lists every unresolved obligation with its total and a cursor", async () => {
     const created = await database.db
       .insert(mailObligations)

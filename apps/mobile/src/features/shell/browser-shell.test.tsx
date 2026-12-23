@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 
 import type { User } from "@personal-os/domain";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { type PropsWithChildren, useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { type PropsWithChildren, useEffect, useState } from "react";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { WorkspaceClearance } from "../../components/workspace-clearance";
+import type { CompactHeader } from "../../components/workspace-header";
 import { guardConversationComposer } from "../mail/composer-guard";
 import { ExpoBrowserShell } from "./browser-shell";
 import { useMacCompose } from "./mac-window";
@@ -37,6 +39,9 @@ const h = vi.hoisted(() => ({
   },
   financeBadge: undefined as { value: string; label: string } | undefined,
   mailHosts: undefined as { schedules: { state: string }[] } | undefined,
+  compact: undefined as CompactHeader | undefined,
+  lists: [] as object[],
+  projects: [] as object[],
 }));
 vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
@@ -64,7 +69,11 @@ vi.mock("../../components/icons", () => ({
   ),
 }));
 vi.mock("../../components/workspace-header", () => ({
-  WorkspaceHeader: () => <p>workspace header</p>,
+  WorkspaceHeader: ({ compact }: { compact?: CompactHeader }) => {
+    h.compact = compact;
+    return <p>{compact?.searching ? "workspace search" : "workspace header"}</p>;
+  },
+  AccountMenuPanel: () => <p>account panel</p>,
 }));
 vi.mock("../../components/workspace-dock", () => ({ WorkspaceDock: () => <p>page dock</p> }));
 vi.mock("../../navigation/workspace-motion", () => ({
@@ -81,14 +90,40 @@ vi.mock("../tasks/data", async () => {
       const [client] = useState(() => new QueryClient());
       return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
     },
+    useTaskResources: () => ({
+      lists: { data: h.lists },
+      projects: { data: h.projects },
+      settings: { data: undefined },
+    }),
   };
 });
+vi.mock("../tasks/navigation-counts", () => ({
+  browseScopes: { all: {}, upcoming: {}, history: {}, trash: {} },
+  useItemCounts: () => [13, 25, 9, 0, undefined],
+}));
+vi.mock("../finances/conversation", () => ({
+  DockedConversation: ({ hidden }: { hidden: boolean }) => (
+    <textarea aria-label="Message Finances" data-hidden={String(hidden)} />
+  ),
+}));
 vi.mock("../finances/bank-link", () => ({
   useBankLink: () => ({ pending: false, start: vi.fn() }),
 }));
 vi.mock("../finances/plaid-link", () => ({ canLinkBank: () => false }));
 vi.mock("../finances/conversation-unread", () => ({ useAssistantBadge: () => h.financeBadge }));
-vi.mock("../mail/data", () => ({ useMailUpkeep: () => ({ data: h.mailHosts }) }));
+vi.mock("../mail/data", () => ({
+  useMailUpkeep: () => ({ data: h.mailHosts }),
+  useMailAccounts: () => ({
+    data: [
+      {
+        mailboxes: [
+          { role: "inbox", unreadCount: 2 },
+          { role: "archive", unreadCount: 40 },
+        ],
+      },
+    ],
+  }),
+}));
 vi.mock("../manager/conversation-draft", () => ({ resetManagerDraft: h.resetDraft }));
 vi.mock("../auth/sign-in", async () => {
   const { useAuth } = await import("../auth/context");
@@ -107,8 +142,11 @@ vi.mock("../auth/sign-in", async () => {
   };
 });
 vi.mock("../manager/conversation", () => ({
-  ManagerConversation: ({ embedded }: { embedded?: boolean }) => (
-    <textarea aria-label="Message agent" data-embedded={String(!!embedded)} />
+  ManagerConversation: ({ embedded, workspace }: { embedded?: boolean; workspace?: string }) => (
+    <textarea
+      aria-label={workspace ? `Message ${workspace}` : "Message agent"}
+      data-embedded={String(!!embedded)}
+    />
   ),
 }));
 vi.mock("@personal-os/web/expo-host", () => ({
@@ -201,6 +239,8 @@ afterEach(() => {
   h.financeBadge = undefined;
   h.mailHosts = undefined;
   h.webClients = 0;
+  h.lists = [];
+  h.projects = [];
   window.localStorage.clear();
   document.documentElement.className = "";
 });
@@ -411,7 +451,7 @@ it("sends an unfinished account to setup, which the shell draws and saves on the
   expect(screen.getByRole("checkbox", { name: "Tasks" })).toHaveAttribute("aria-checked", "true");
   // Leaving setup saves the dismissal first, then opens Today.
   saved = setup({ status: "dismissed", currentStep: "workspaces" });
-  fireEvent.click(screen.getByRole("button", { name: "exit setup" }));
+  fireEvent.click(screen.getByRole("button", { name: "Exit setup" }));
   await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/today"));
   // A successful save is silent.
   expect(h.toast.success).not.toHaveBeenCalled();
@@ -481,13 +521,39 @@ it("offers account recovery while the account is unreachable and retries with So
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Couldn’t reconnect to your account.", {
-      id: "toast-id",
+      id: "account-reconnect",
       duration: Number.POSITIVE_INFINITY,
     }),
   );
+  h.toast.dismiss.mockClear();
   h.me = () => json(200, { user: account() });
   fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
   expect(await screen.findByText("routed screen")).toBeInTheDocument();
+  // Both attempts used one notice, so the success also clears the earlier failure.
+  expect(h.toast.loading.mock.calls).toEqual([
+    ["Reconnecting to your account…", { id: "account-reconnect" }],
+    ["Reconnecting to your account…", { id: "account-reconnect" }],
+  ]);
+  await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("account-reconnect"));
+});
+
+it("clears a failed reconnect notice when the session turns out to have ended", async () => {
+  h.me = () => json(200, { user: account() });
+  shell();
+  expect(await screen.findByText("routed screen")).toBeInTheDocument();
+  h.me = () => json(503, { error: { code: "unavailable", message: "Down" } });
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalled());
+  h.toast.dismiss.mockClear();
+  h.me = unauthorized;
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(h.toast.dismiss).toHaveBeenCalledWith("account-reconnect");
 });
 
 it("blocks a signed-in account whose revalidation fails, until a retry succeeds", async () => {
@@ -503,7 +569,7 @@ it("blocks a signed-in account whose revalidation fails, until a retry succeeds"
   h.me = () => json(200, { user: account() });
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
-  expect(h.toast.dismiss).toHaveBeenCalledWith("toast-id");
+  expect(h.toast.dismiss).toHaveBeenCalledWith("account-reconnect");
 });
 
 it("follows the system theme, not a stored account choice, and resets on sign-out", async () => {
@@ -573,23 +639,25 @@ it("draws the rail and the workspace's page sidebar on a wide window", async () 
   const links = Array.from(rail.querySelectorAll('[role="link"]')).map((link) =>
     link.getAttribute("aria-label"),
   );
-  expect(links).toEqual(["today", "tasks", "mail", "finances", "calendar", "Messages", "Settings"]);
-  expect(screen.getByRole("link", { name: "tasks" }).querySelector("[data-icon]")).toHaveAttribute(
+  expect(links).toEqual(["Today", "Calendar", "Tasks", "Mail", "Finances", "Messages", "Settings"]);
+  expect(screen.getByRole("link", { name: "Tasks" }).querySelector("[data-icon]")).toHaveAttribute(
     "data-filled",
     "true",
   );
-  expect(screen.getByRole("navigation", { name: "tasks pages" })).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "projects" })).toBeInTheDocument();
+  expect(screen.getByRole("navigation", { name: "Tasks pages" })).toBeInTheDocument();
+  // Counts appear once read; an unread total shows none rather than a zero.
+  expect(screen.getByRole("link", { name: "Upcoming, 9" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Trash" })).toBeInTheDocument();
   expect(screen.getByText("workspace header")).toBeInTheDocument();
   expect(screen.queryByText("page dock")).toBeNull();
   // One page title above the content, named plainly outside the Mac app.
   expect(screen.getByRole("heading", { name: "To-do" })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("link", { name: "mail" }));
+  fireEvent.click(screen.getByRole("link", { name: "Mail" }));
   expect(h.push).toHaveBeenCalledWith("/mail");
-  fireEvent.click(screen.getByRole("link", { name: "today" }));
+  fireEvent.click(screen.getByRole("link", { name: "Today" }));
   expect(h.push).toHaveBeenLastCalledWith("/today");
-  fireEvent.click(screen.getByRole("link", { name: "projects" }));
-  expect(h.push).toHaveBeenLastCalledWith("/tasks/projects");
+  fireEvent.click(screen.getByRole("link", { name: "All lists" }));
+  expect(h.push).toHaveBeenLastCalledWith("/tasks/lists");
   // Settings opens through the central dispatch, which canonicalizes the bare address.
   fireEvent.click(screen.getByRole("link", { name: "Settings" }));
   expect(h.replace).toHaveBeenCalledWith(expect.stringMatching(/^\/settings\?page=/));
@@ -601,15 +669,19 @@ it("shows Finance counts and Mail decisions in the sidebar like the iPhone dock"
   h.financeBadge = { value: "3", label: "3 unread messages" };
   const view = shell();
   expect(
-    await screen.findByRole("link", { name: "assistant, 3 unread messages" }),
+    await screen.findByRole("link", { name: "Assistant, 3 unread messages" }),
   ).toHaveTextContent("3");
   expect(
-    screen.getByRole("link", { name: "spending" }).querySelector("[data-icon]"),
+    screen.getByRole("link", { name: "Spending" }).querySelector("[data-icon]"),
   ).toHaveAttribute("data-filled", "true");
   view.unmount();
   h.path = "/mail";
   const mail = shell();
-  await screen.findByRole("navigation", { name: "mail pages" });
+  await screen.findByRole("navigation", { name: "Mail pages" });
+  // Only inboxes count as unread mail.
+  expect(
+    screen.getByRole("link", { name: "Inbox, 2" }).querySelector("[data-icon]"),
+  ).toHaveAttribute("data-filled", "true");
   expect(screen.queryByRole("link", { name: "Decisions" })).toBeNull();
   mail.unmount();
   h.mailHosts = { schedules: [{ state: "active" }] };
@@ -651,6 +723,22 @@ it("gives web components Expo's location and routes their navigations through Ex
   expect(h.replace).toHaveBeenCalledWith("/settings?page=goals");
 });
 
+it("names the signed-in account to web components that share Expo's cache", async () => {
+  h.me = () => json(200, { user: account() });
+  // The Finance setup check reads ["me"] on its first render and never starts without it.
+  function Reader() {
+    const client = useQueryClient();
+    const [owner] = useState(() => client.getQueryData<User>(["me"])?.id);
+    return <p>account {owner}</p>;
+  }
+  render(
+    <ExpoBrowserShell>
+      <Reader />
+    </ExpoBrowserShell>,
+  );
+  expect(await screen.findByText(`account ${account().id}`)).toBeInTheDocument();
+});
+
 it("docks the manager pane beside the routed screen on a wide window, with an app-bar toggle", async () => {
   window.localStorage.removeItem("agent-chat-hidden");
   h.me = () => json(200, { user: account() });
@@ -662,7 +750,7 @@ it("docks the manager pane beside the routed screen on a wide window, with an ap
   expect(toggle).toHaveAttribute("aria-expanded", "true");
   // Moving between routes keeps the same pane (and its draft) mounted.
   const draft = screen.getByRole("textbox", { name: "Message agent" });
-  h.path = "/mail";
+  h.path = "/calendar";
   view.rerender(
     <ExpoBrowserShell>
       <p>routed screen</p>
@@ -687,6 +775,132 @@ it("docks the manager pane beside the routed screen on a wide window, with an ap
   );
   expect(screen.queryByRole("complementary", { name: "Agent chat" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Hide agent chat" })).toBeNull();
+});
+
+it("shows the workspace's own conversation in Mail and Finances, and nohmi elsewhere", async () => {
+  h.me = () => json(200, { user: account() });
+  const view = shell();
+  const pane = await screen.findByRole("complementary", { name: "Agent chat" });
+  const visit = (path: string) => {
+    h.path = path;
+    view.rerender(
+      <ExpoBrowserShell>
+        <p>routed screen</p>
+      </ExpoBrowserShell>,
+    );
+  };
+  for (const [path, title, field] of [
+    ["/tasks", "nohmi", "Message agent"],
+    ["/mail", "Mail", "Message mail"],
+    ["/finances", "Finances", "Message Finances"],
+    // Records the conversation links to keep it beside them.
+    ["/finance-transaction", "Finances", "Message Finances"],
+    ["/finance-account", "Finances", "Message Finances"],
+    ["/finance-chat-reference", "Finances", "Message Finances"],
+    // The assistant page holds the Finances conversation itself.
+    ["/finances/assistant", "nohmi", "Message agent"],
+  ] as const) {
+    visit(path);
+    expect(within(pane).getByRole("heading", { name: title })).toBeInTheDocument();
+    expect(within(pane).getAllByRole("textbox")).toEqual([
+      screen.getByRole("textbox", { name: field }),
+    ]);
+  }
+  visit("/finances");
+  fireEvent.click(screen.getByRole("button", { name: "Hide agent chat" }));
+  expect(screen.getByLabelText("Message Finances")).toHaveAttribute("data-hidden", "true");
+});
+
+it("lists open projects and lists in the sidebar and keeps a folded group folded", async () => {
+  h.me = () => json(200, { user: account() });
+  const record = {
+    availability: "active",
+    deletedAt: null,
+    lifecycle: "open",
+    position: 0,
+    updatedAt: "2026-12-01T00:00:00.000Z",
+  };
+  h.lists = [{ ...record, id: "10000000-0000-4000-8000-000000000001", name: "Work" }];
+  h.projects = [
+    {
+      ...record,
+      id: "10000000-0000-4000-8000-000000000002",
+      listId: "10000000-0000-4000-8000-000000000001",
+      name: "Quarterly reset",
+    },
+  ];
+  const view = shell();
+  expect(await screen.findByRole("link", { name: "Quarterly reset" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Work" })).toBeInTheDocument();
+  const fold = screen.getByRole("button", { name: "Projects" });
+  expect(fold).toHaveAttribute("aria-expanded", "true");
+  fireEvent.click(fold);
+  expect(screen.queryByRole("link", { name: "Quarterly reset" })).toBeNull();
+  view.unmount();
+  shell();
+  expect(await screen.findByRole("button", { name: "Projects" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  expect(screen.getByRole("link", { name: "Work" })).toBeInTheDocument();
+});
+
+it("marks the open scope in the sidebar, default views included", async () => {
+  h.me = () => json(200, { user: account() });
+  const filled = (name: string) =>
+    screen.getByRole("link", { name }).querySelector("[data-icon]")?.getAttribute("data-filled");
+  h.path = "/mail";
+  h.params = { view: "all" };
+  const inbox = shell();
+  await screen.findByRole("navigation", { name: "Mail pages" });
+  expect(filled("Inbox, 2")).toBe("true");
+  expect(filled("Starred")).toBe("false");
+  inbox.unmount();
+  h.params = { view: "starred" };
+  shell();
+  await screen.findByRole("navigation", { name: "Mail pages" });
+  expect(filled("Inbox, 2")).toBe("false");
+  expect(filled("Starred")).toBe("true");
+});
+
+it("gives the Inbox list its own icon in the Tasks sidebar", async () => {
+  h.me = () => json(200, { user: account() });
+  h.lists = [
+    {
+      availability: "active",
+      deletedAt: null,
+      lifecycle: "open",
+      position: 0,
+      updatedAt: "2026-12-01T00:00:00.000Z",
+      id: "10000000-0000-4000-8000-000000000003",
+      kind: "inbox",
+      name: "Loose ends",
+    },
+  ];
+  shell();
+  const link = await screen.findByRole("link", { name: "Loose ends" });
+  expect(link.querySelector("[data-icon]")).toHaveAttribute("data-icon", "inbox");
+});
+
+it("opens the account menu from the rail and closes it with Escape or a new page", async () => {
+  h.me = () => json(200, { user: account() });
+  const view = shell();
+  const button = await screen.findByRole("button", { name: "Account menu" });
+  fireEvent.click(button);
+  expect(screen.getByText("account panel")).toBeInTheDocument();
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.queryByText("account panel")).toBeNull();
+  fireEvent.click(button);
+  fireEvent.click(screen.getByLabelText("Dismiss account menu"));
+  expect(screen.queryByText("account panel")).toBeNull();
+  fireEvent.click(button);
+  h.path = "/calendar";
+  view.rerender(
+    <ExpoBrowserShell>
+      <p>routed screen</p>
+    </ExpoBrowserShell>,
+  );
+  expect(screen.queryByText("account panel")).toBeNull();
 });
 
 it("opens the full conversation from the app bar on a narrow window", async () => {
@@ -738,7 +952,7 @@ it("drives the Mac title bar and menus, and reports which panes are open", async
   try {
     h.me = () => json(200, { user: account() });
     shell();
-    await screen.findByRole("navigation", { name: "tasks pages" });
+    await screen.findByRole("navigation", { name: "Tasks pages" });
     // The Mac app qualifies the shared page name.
     expect(screen.getByRole("heading", { name: "To Do List" })).toBeInTheDocument();
     await waitFor(() =>
@@ -754,7 +968,7 @@ it("drives the Mac title bar and menus, and reports which panes are open", async
       expect(screen.queryByRole("button", { name: "Hide agent chat" })).toBeNull(),
     );
     expect(send("sidebar")).toBe(true);
-    expect(screen.queryByRole("navigation", { name: "tasks pages" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Tasks pages" })).toBeNull();
     expect(send("rail")).toBe(true);
     expect(screen.queryByRole("navigation", { name: "Workspace navigation" })).toBeNull();
     expect(window.localStorage.getItem("nohmi.workspace-rail-collapsed.v1")).toBe("true");
@@ -774,8 +988,10 @@ it("drives the Mac title bar and menus, and reports which panes are open", async
       pathname: "/task-editor",
       params: { kind: "reminder" },
     });
-    // Without the app bar's field, Find has no owner.
-    expect(send("find")).toBe(false);
+    // Find opens the search field when none is on screen, and AppKit supplies its button.
+    expect(h.compact).toMatchObject({ searching: false, searchButton: false });
+    expect(send("find")).toBe(true);
+    expect(h.compact?.searching).toBe(true);
     const field = document.createElement("input");
     field.id = "nohmi-search";
     field.value = "draft";
@@ -903,5 +1119,5 @@ it("keeps the rail and sidebar in a browser even when a collapsed preference is 
   h.me = () => json(200, { user: account() });
   shell();
   expect(await screen.findByRole("navigation", { name: "Workspace navigation" })).toBeVisible();
-  expect(screen.getByRole("navigation", { name: "tasks pages" })).toBeVisible();
+  expect(screen.getByRole("navigation", { name: "Tasks pages" })).toBeVisible();
 });

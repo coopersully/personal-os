@@ -247,6 +247,22 @@ describe.sequential("Finances glance", () => {
     expect((await budgets.getLedgerHealth(person.id)).balanceReconciliation).toEqual([
       { state: "reconciled", accountId: account.id, from: "2026-12-01", through: "2026-12-05" },
     ]);
+    // On the oldest day still read, a charge posted after that day's balance is timing too.
+    await db.insert(financeBalanceSnapshots).values(snapshot("2026-11-02", 265_000));
+    await db.insert(financeTransactions).values({
+      userId: person.id,
+      accountId: account.id,
+      merchant: "Pharmacy",
+      amount: 5_000,
+      direction: "expense",
+      providerDirection: "expense",
+      currencyCode: "USD",
+      pending: false,
+      transactionDate: "2026-11-02",
+    });
+    expect((await budgets.getLedgerHealth(person.id)).balanceReconciliation).toEqual([
+      { state: "reconciled", accountId: account.id, from: "2026-11-02", through: "2026-12-05" },
+    ]);
   });
   it("records a forecast once a day and scores it after payday from later balances", async () => {
     const { person, account } = await ready();
@@ -401,7 +417,7 @@ describe.sequential("Finances glance", () => {
     });
   });
 
-  it("retains reserve deposits in pay history but never treats them as checking income or a payday", async () => {
+  it("retains reserve deposits in pay history but counts them as money to spend", async () => {
     const { person, account } = await ready();
     const db = database.db;
     const reserve = await checking(person.id, {
@@ -484,18 +500,21 @@ describe.sequential("Finances glance", () => {
       .update(financeIncomeStreams)
       .set({ status: "paused" })
       .where(eq(financeIncomeStreams.accountId, account.id));
+    // With no checking paycheck left, the savings one still marks the day and adds no money.
     await expect(forecast()).resolves.toMatchObject({
-      untilDate: null,
-      unavailableReason: "no_payday",
-      safeToSpend: null,
+      untilDate: "2026-12-11",
+      safeToSpend: 1300,
+      upcomingIncome: 0,
+      projectedBalanceAtNextPayday: 1300,
     });
-    expect((await setup.getFinanceSetupDraft(person.id)).verdict).toEqual({
-      state: "unknown",
-      reason: "no_payday",
+    expect((await setup.getFinanceSetupDraft(person.id)).verdict).toMatchObject({
+      state: "estimate",
+      amountCents: 130_000,
+      payLandsInSavings: true,
     });
     await expect(service().getFinanceGlance(person.id)).resolves.toMatchObject({
-      leftToSpend: null,
-      reasonCode: "no_payday",
+      leftToSpend: { amountCents: 130_000, untilDate: "2026-12-11" },
+      reasonCode: "okay",
     });
   });
 
@@ -870,6 +889,32 @@ describe.sequential("Finances glance", () => {
     };
     await db.insert(financeTransactions).values(pending);
     expect(await read()).toMatchObject({ amountCents: 130000, pendingCents: 0 });
+    // An investment the bank stopped sharing doesn't hold up Safe to spend; a card does.
+    const [dropped] = await db
+      .insert(financeAccounts)
+      .values({
+        userId: person.id,
+        provider: "plaid",
+        kind: "investment",
+        name: "Closing",
+        institution: "Fixture Bank",
+        currencyCode: "USD",
+        providerAccountId: crypto.randomUUID(),
+        lastSyncedAt: lastSynced,
+        status: "needs_reauth",
+        syncError: "Missing account",
+        syncErrorCategory: "not_found",
+        syncErrorCode: "plaid_account_missing_from_item",
+        syncFailureCount: 1,
+        syncRecovery: "operator",
+        syncState: "blocked",
+      })
+      .returning();
+    const droppedRow = eq(financeAccounts.id, required(dropped).id);
+    expect(await read()).toMatchObject({ amountCents: 130000 });
+    await db.update(financeAccounts).set({ kind: "debt" }).where(droppedRow);
+    expect(await read()).toEqual({ state: "unknown", reason: "missing_source" });
+    await db.delete(financeAccounts).where(droppedRow);
     const rows = await db
       .insert(financeTransactions)
       .values(

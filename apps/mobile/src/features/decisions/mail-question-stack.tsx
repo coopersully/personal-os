@@ -22,6 +22,10 @@ const day = (value: string) =>
 
 const revision = (question: MailStewardshipQuestion) => `${question.id}:${question.version}`;
 
+/** Ties an answer to the message its card showed, so a newer one is looked at first. */
+const asRead = ({ conversation }: MailStewardshipQuestion) =>
+  conversation ? { expectedReceivedAt: conversation.receivedAt } : {};
+
 /** Every open question about where a conversation belongs, oldest first. */
 async function readFilingQuestions(api: Api) {
   const items: MailStewardshipQuestion[] = [];
@@ -31,7 +35,10 @@ async function readFilingQuestions(api: Api) {
     items.push(...page.items);
     cursor = page.nextCursor;
   } while (cursor);
-  return items.filter((question) => question.kind === "needs_disposition");
+  // One without choices takes a typed answer, so it is asked on its own card instead.
+  return items.filter(
+    (question) => question.kind === "needs_disposition" && question.options.length > 0,
+  );
 }
 
 /**
@@ -105,7 +112,16 @@ export function MailQuestionStack({
     const id = actionToast(`Sorting ${conversations(ready.length)}…`).loading();
     const answers = ready.flatMap((question) => {
       const answer = place(question)?.value;
-      return answer ? [{ questionId: question.id, answer, expectedVersion: question.version }] : [];
+      return answer
+        ? [
+            {
+              questionId: question.id,
+              answer,
+              expectedVersion: question.version,
+              ...asRead(question),
+            },
+          ]
+        : [];
     });
     let saved = 0;
     try {
@@ -198,6 +214,7 @@ export function MailQuestionStack({
               await api.answerMailQuestion(source.id, {
                 answer: chosen.value,
                 expectedVersion: source.version,
+                ...asRead(source),
                 generalize: false,
               });
             } catch (error) {

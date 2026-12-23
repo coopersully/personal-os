@@ -734,6 +734,7 @@ it("shows filing questions as one card at a time and saves the suggested place",
   expect(h.answerMailQuestion).toHaveBeenCalledWith(filing(1).id, {
     answer: "reference",
     expectedVersion: 1,
+    expectedReceivedAt: filing(1).conversation.receivedAt,
     generalize: false,
   });
   expect(h.toast.success).toHaveBeenCalledWith("Keep for reference", { id: "toast" });
@@ -757,8 +758,18 @@ it("accepts every suggestion at once, with the place the person picked instead",
   expect(h.answerMailQuestions).toHaveBeenCalledTimes(1);
   expect(h.answerMailQuestions).toHaveBeenCalledWith({
     answers: [
-      { questionId: filing(1).id, answer: "noise", expectedVersion: 1 },
-      { questionId: filing(2).id, answer: "reference", expectedVersion: 1 },
+      {
+        questionId: filing(1).id,
+        answer: "noise",
+        expectedVersion: 1,
+        expectedReceivedAt: filing(1).conversation.receivedAt,
+      },
+      {
+        questionId: filing(2).id,
+        answer: "reference",
+        expectedVersion: 1,
+        expectedReceivedAt: filing(2).conversation.receivedAt,
+      },
     ],
   });
   expect(h.toast.loading).toHaveBeenCalledWith("Sorting 2 conversations…");

@@ -10,7 +10,7 @@ const question = (id: string, kind: Question["kind"] = "needs_disposition") =>
     createdAt: at,
     id,
     kind,
-    options: [],
+    options: [{ label: "Keep active", value: "active" }],
     reason: `Reason ${kind}.`,
     status: "open",
     threadId: `thread-${id}`,
@@ -58,6 +58,14 @@ describe("Mail questions in the review list", () => {
       results: { mailQuestions: [question("a"), question("b")], mailRuns: [] },
     });
     expect(items.map((item) => item.id)).toEqual(["mail-question:a", "mail-question:b"]);
+  });
+
+  it("asks a filing question without choices on its own, where it takes a typed answer", () => {
+    const typed = { ...question("typed"), options: [] } as Question;
+    expect(project([question("a"), typed], "completed").map((item) => item.id)).toEqual([
+      "mail-questions:open",
+      "mail-question:typed",
+    ]);
   });
 
   it("still reports a blocked run beside the stack, and names a shared reason once", () => {

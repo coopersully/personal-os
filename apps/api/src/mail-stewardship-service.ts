@@ -682,6 +682,13 @@ export function createMailStewardshipService({ db, now }: Options) {
       if (before.status !== "open") {
         throw new AppError("conflict", "The Mail question has already been settled.");
       }
+      if (input.expectedReceivedAt) {
+        // The suggestion came from the latest message, so a newer one needs a fresh look.
+        const read = await readMailQuestionContext(tx, userId, [before.threadId], now());
+        const latest = read.get(before.threadId)?.conversation.receivedAt;
+        if (!latest || Date.parse(latest) !== Date.parse(input.expectedReceivedAt))
+          throw new AppError("conflict", "A newer message arrived. Refresh and try again.");
+      }
       const row = requireDatabaseRecord(
         (
           await tx

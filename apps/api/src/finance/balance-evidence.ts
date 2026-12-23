@@ -12,7 +12,7 @@ import {
   reconcileFinanceAccountBalance,
   reconcileFinanceBalancePeriod,
 } from "@personal-os/domain";
-import { and, eq, gt, gte, inArray, lte } from "drizzle-orm";
+import { and, eq, gte, inArray, lte } from "drizzle-orm";
 import { ownerPostingDay, readFinancePlanningDate } from "./posting-day.js";
 import type { SpendingCoverageInterval } from "./spending-coverage.js";
 
@@ -96,7 +96,8 @@ async function readBalanceEvidence(
         eq(financeTransactions.userId, userId),
         inArray(financeTransactions.accountId, ids),
         eq(financeTransactions.pending, false),
-        gt(postingDay, since),
+        // Included even on the first day: a balance read then can predate that day's postings.
+        gte(postingDay, since),
         through ? lte(postingDay, through) : undefined,
       ),
     );

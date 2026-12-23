@@ -7,6 +7,7 @@
 - A bank balance and a transaction from the same day no longer read as missing money when the
   transaction posted after the balance was read. A transaction that never arrives
   still does, unless a movement on that first or last day has exactly the missing amount.
+  With more than eight such movements only whole days are tried, so a late one can still read as a gap.
 - Transactions older than the 24 months a repair can read no longer suggest a repair.
 - Questions about where a Mail conversation belongs carry a suggested place and the evidence for it.
   They are one review item, answered as a stack one card at a time or all at once. Agents use

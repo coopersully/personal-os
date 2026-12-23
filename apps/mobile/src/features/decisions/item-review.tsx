@@ -245,7 +245,11 @@ function MailQuestions({
   const query = useWorkItems("mail");
   const [sorted, setSorted] = useState(false);
   // Filing cards left for later keep their item listed, so nothing else would end this visit.
-  const done = sorted && freshlyRead(query) && !(query.data?.items ?? []).some(isQuestion);
+  const done =
+    sorted &&
+    freshlyRead(query) &&
+    !query.data?.unavailable &&
+    !(query.data?.items ?? []).some(isQuestion);
   const report = useRef(onEmpty);
   report.current = onEmpty;
   useEffect(() => {

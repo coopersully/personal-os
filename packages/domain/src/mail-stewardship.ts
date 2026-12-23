@@ -118,6 +118,8 @@ export type SetMailDispositionInput = z.infer<typeof setMailDispositionInputSche
 
 export const answerMailQuestionInputSchema = z.object({
   answer: z.string().trim().min(1).max(2_000),
+  /** The conversation's `receivedAt` as read; the answer is refused once a newer message arrives. */
+  expectedReceivedAt: isoDateTimeSchema.optional(),
   expectedVersion: z.int().positive(),
   generalize: z.boolean().default(false),
 });
@@ -129,7 +131,9 @@ export const answerMailQuestionsInputSchema = z.object({
     .array(
       answerMailQuestionInputSchema
         .omit({ generalize: true })
-        .extend({ questionId: idSchema })
+        .extend({
+          questionId: idSchema,
+        })
         .strict(),
     )
     .min(1)

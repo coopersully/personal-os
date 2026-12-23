@@ -83,9 +83,11 @@ export function projectMailWork({
       representedRun && question.updatedAt.getTime() <= representedRun.updatedAt.getTime(),
   );
   // Filing questions arrive together (an import can raise dozens), so they are one item that opens
-  // them as a stack, down to the last one. Everything else is still asked on its own.
+  // them as a stack, down to the last one. Everything else, and a filing question that takes a typed answer, is still asked on its own.
   const filing = stackMailQuestions
-    ? (results.mailQuestions ?? []).filter((question) => question.kind === "needs_disposition")
+    ? (results.mailQuestions ?? []).filter(
+        (question) => question.kind === "needs_disposition" && question.options.length > 0,
+      )
     : [];
   const stacked = new Set(filing.map((question) => question.id));
   if (

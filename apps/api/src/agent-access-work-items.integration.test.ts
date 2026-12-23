@@ -1017,7 +1017,10 @@ describe.sequential("Agent Access work-item projection", () => {
     // A filing question is a stack only for a client that says it can open one.
     await database.db
       .update(mailStewardshipQuestions)
-      .set({ kind: "needs_disposition" })
+      .set({
+        kind: "needs_disposition",
+        options: [{ label: "Keep active", value: "active" }],
+      })
       .where(eq(mailStewardshipQuestions.id, question.id));
     const idsFor = async (mailQuestions?: "stacked") =>
       (

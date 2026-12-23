@@ -1404,6 +1404,26 @@ describe.sequential("Mail stewardship service", () => {
     });
     const context = { principal, requestId: "accept-all" };
     const missing = crypto.randomUUID();
+    // A message that arrived after the card was read is not answered with the older suggestion.
+    await expect(
+      service.answerQuestions(
+        principal.userId,
+        {
+          answers: [
+            {
+              answer: "noise",
+              expectedReceivedAt: "2020-01-01T00:00:00.000Z",
+              expectedVersion: first.version,
+              questionId: first.id,
+            },
+          ],
+        },
+        context,
+      ),
+    ).resolves.toEqual({
+      answered: [],
+      skipped: [{ questionId: first.id, reason: "changed" }],
+    });
     // One changed and one missing question never discard the answer that still applies.
     const result = await service.answerQuestions(
       principal.userId,
@@ -1413,6 +1433,7 @@ describe.sequential("Mail stewardship service", () => {
           { answer: "noise", expectedVersion: 1, questionId: missing },
           {
             answer: first.suggestion.answer,
+            expectedReceivedAt: first.conversation?.receivedAt,
             expectedVersion: first.version,
             questionId: first.id,
           },

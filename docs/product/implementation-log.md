@@ -1,5 +1,14 @@
 # nohmi — Implementation Log
 
+## 2026-12-23 — Invite someone to Finances only
+
+- An owner creating an invitation picks "Every workspace" or "Finances only", on web and iPhone.
+- A Finances-only account opens on Finances. Web, Mac and iPhone hide every other workspace, Today,
+  Messages, Memory and their settings, and do not request them. Old links land in Finances.
+- Its agents connect through MCP with Finance permissions only. It gets Finance push and no other alert.
+- Access cannot be changed after sign-up. iPhone needs a new build.
+- No migration. See the [checklist](../issues/per-person-access.md). Not yet released.
+
 ## 2026-12-23 — Payday, spending and net worth read correctly
 
 - Finances asks "Is this your paycheck?" on Overview and Payday until one is confirmed. Pay that lands

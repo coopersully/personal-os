@@ -7,7 +7,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { DragEvent as ReactDragEvent } from "react";
 import { calendarDragGrabOffset, FatalState, overlapOrbitPoint, startCalendarDrag } from "./app.js";
-import { configureFinanceWorkspace, event, mocks, setup } from "./app.test-support.js";
+import { configureFinanceWorkspace, event, mocks, setup, user } from "./app.test-support.js";
 
 // Whole-app renders under coverage instrumentation need more than the default five seconds.
 vi.setConfig({ testTimeout: 20_000 });
@@ -185,5 +185,39 @@ describe("desktop settings panels", () => {
     expect(
       await screen.findByRole("heading", { name: title, level: 1 }, { timeout: 5_000 }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("a Finances-only account", () => {
+  beforeEach(() => {
+    configureFinanceWorkspace();
+    mocks.getMe.mockResolvedValue({ ...user, workspaces: ["finances"] });
+  });
+
+  it.each(["/today", "/tasks?view=all", "/messages", "/settings?page=mail"])(
+    "sends %s to Finances",
+    async (path) => {
+      const { location } = setup(path);
+      await waitFor(() => expect(location.value).toBe("/finances"));
+      const rail = await screen.findByRole("navigation", { name: "Workspace navigation" });
+      expect(
+        within(rail)
+          .getAllByRole("link")
+          .map((link) => link.getAttribute("aria-label")),
+      ).toEqual(["Finances", "Settings"]);
+    },
+  );
+
+  it("offers only its own settings and reads no other workspace", async () => {
+    for (const read of [mocks.listConnectors, mocks.listCalendars]) read.mockClear();
+    setup("/settings?page=profile");
+    await screen.findAllByRole("link", { name: "Security & Access" });
+    const links = (name: string) => screen.queryAllByRole("link", { name: new RegExp(`^${name}`) });
+    for (const kept of ["Profile", "Connections", "Finances", "Desktop App"])
+      expect(links(kept).length, kept).toBeGreaterThan(0);
+    for (const hidden of ["Mail", "Tasks", "Calendar", "Memory", "Rituals", "Activity Log"])
+      expect(links(hidden), hidden).toEqual([]);
+    expect(mocks.listConnectors).not.toHaveBeenCalled();
+    expect(mocks.listCalendars).not.toHaveBeenCalled();
   });
 });

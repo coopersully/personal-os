@@ -242,8 +242,9 @@ OAuth inventory with its account grants in one statement per audience. Malformed
 disclosed no waitlist details and triggered no new verification or confirmation in the HTTP
 tests. Redemption checked the locked invitation again.
 
-Keep restricted invitations, direct grant expansion and live downgrades of connected accounts
-disabled. First review grant provisioning and let owners identify their own connections and
+Owners can create Finances-only invitations since December 23. The
+[checklist](../per-person-access.md) covers the clients, agents and alerts. Keep direct grant expansion
+and live downgrades of connected accounts disabled. First let owners identify their own connections and
 confirm a safe disconnect. I1 must recheck
 [account grants and revision](../../../apps/api/src/account-entitlements.ts) at dispatch.
 Browser, device, background delivery, MCP and export acceptance remain open.

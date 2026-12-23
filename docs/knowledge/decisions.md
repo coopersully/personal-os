@@ -201,3 +201,8 @@ for all six epics. Keep implementation and release evidence separate.
   Activity shows what is left, can be acted on, and shares one design across rituals.
 - Details: [Today](../design/pages/today.md#iphone-page-approved-december-22-2026) and
   [rituals](../design/redesigns/rituals/spec.md#card-and-opened-ritual-on-iphone-cooper-december-22-2026).
+
+## December 23: access per person
+
+- Friends get access per person through their invitation. The first choice is Finances only, for the
+  first outside tester. See the [checklist](../issues/per-person-access.md).

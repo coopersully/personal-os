@@ -432,3 +432,43 @@ it("offers a retry for a failed account read and never treats it as nothing conn
   expect(h.toast.dismiss).toHaveBeenCalledWith("setup-connectors-read");
   expect(screen.getByRole("button", { name: "Continue" })).not.toBeDisabled();
 });
+
+it("takes a Finances-only account from welcome to its bank and then to Finances", async () => {
+  const limited = (step: User["setup"]["currentStep"], status: User["setup"]["status"]) =>
+    person(
+      { currentStep: step, status, selectedWorkspaces: ["finances"] },
+      { workspaces: ["finances"] },
+    );
+  saving((input) =>
+    input.action === "complete"
+      ? limited("ready", "complete")
+      : limited((input as unknown as { currentStep: "finances" }).currentStep, "in_progress"),
+  );
+  render(<Harness initial={limited("welcome", "in_progress")} />);
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  await waitFor(() =>
+    expect(h.api.updateAccountSetup).toHaveBeenCalledWith({
+      action: "progress",
+      currentStep: "finances",
+      selectedWorkspaces: ["finances"],
+    }),
+  );
+  cleanup();
+  render(<Harness initial={limited("ready", "in_progress")} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Open Finances" }));
+  await waitFor(() => expect(h.navigate).toHaveBeenCalledWith("/finances", { replace: true }));
+  expect(h.api.listConnectors).not.toHaveBeenCalled();
+});
+
+it("starts a Finances-only account over when an older app saved another workspace's step", () => {
+  render(
+    <Harness
+      initial={person(
+        { currentStep: "google", selectedWorkspaces: ["mail", "finances"] },
+        { workspaces: ["finances"] },
+      )}
+    />,
+  );
+  expect(screen.getByText(/^Hi, /)).toBeInTheDocument();
+  expect(h.api.listConnectors).not.toHaveBeenCalled();
+});

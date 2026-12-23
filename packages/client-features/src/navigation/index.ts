@@ -2,6 +2,7 @@
 // Renderer-neutral: no React, DOM, React Native or router imports. The Expo Router and React
 // Router adapters in the apps turn these into navigation calls; the Tasks pilot contract
 // (`../tasks/destination.ts`) supplies the task and reminder record destination.
+export { type WorkspaceAccess, workspaceAccess } from "./access.js";
 export {
   type CalendarDestination,
   type CalendarView,

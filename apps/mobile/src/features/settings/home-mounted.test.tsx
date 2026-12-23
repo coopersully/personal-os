@@ -11,7 +11,15 @@ vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
-const h = vi.hoisted(() => ({ push: vi.fn(), section: "profile" }));
+const h = vi.hoisted(() => ({
+  push: vi.fn(),
+  section: "profile",
+  workspaces: undefined as string[] | undefined,
+  platform: { OS: "ios" },
+}));
+vi.mock("../auth/context", () => ({
+  useAuth: () => ({ state: { user: { workspaces: h.workspaces } } }),
+}));
 vi.mock("expo-router", () => ({
   router: { push: h.push },
   useLocalSearchParams: () => ({ section: h.section }),
@@ -30,6 +38,7 @@ vi.mock("../../components/icons", () => ({
   Icon: ({ name }: { name: string }) => <span data-testid={`icon-${name}`} />,
 }));
 vi.mock("react-native", () => ({
+  Platform: h.platform,
   useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1, scale: 3 }),
   ScrollView: ({ children }: PropsWithChildren) => <div>{children}</div>,
   View: ({ children }: PropsWithChildren) => <div>{children}</div>,
@@ -97,6 +106,8 @@ vi.mock("./workspaces", () => ({
 beforeEach(() => {
   h.push.mockReset();
   h.section = "profile";
+  h.workspaces = undefined;
+  h.platform.OS = "ios";
 });
 afterEach(cleanup);
 
@@ -182,4 +193,31 @@ it("keeps a current row value in the accessible action name", () => {
   render(<SettingsRow label="Timezone" value="America/New York" onPress={open} />);
   fireEvent.click(screen.getByRole("button", { name: "Timezone, America/New York" }));
   expect(open).toHaveBeenCalledOnce();
+});
+
+it("lists only the pages a Finances account can open, with no empty groups", () => {
+  h.workspaces = ["finances"];
+  render(<SettingsHome />);
+  expect(screen.getAllByRole("heading").map((heading) => heading.textContent)).toEqual([
+    "Account",
+    "Workspaces",
+    "Intelligence",
+    "App",
+  ]);
+  expect(screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual([
+    "Profile",
+    "Security & Access",
+    "Finances",
+    "Agents",
+    "Notifications",
+    "Widgets & Siri",
+  ]);
+});
+
+it("leaves Notifications out of a Finances account's browser list, which covers Mail", () => {
+  h.workspaces = ["finances"];
+  h.platform.OS = "web";
+  render(<SettingsHome />);
+  expect(screen.queryByRole("button", { name: "Notifications" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Agents" })).toBeInTheDocument();
 });

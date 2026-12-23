@@ -225,6 +225,33 @@ describe.sequential("private native Finance delivery", () => {
       { code: "not_found" },
     );
   });
+  it("alerts a Finances-only account about Finances alone, and stops when that is taken away", async () => {
+    const principal = await owner();
+    const grant = (workspaceGrants: ("finances" | "tasks")[]) =>
+      database.db.update(users).set({ workspaceGrants }).where(eq(users.id, principal.userId));
+    await grant(["finances"]);
+    await service().register(principal, { ...deviceInput(), mailEnabled: true });
+    await database.db
+      .insert(mailWorkspaceSettings)
+      .values({ userId: principal.userId, notifySummary: true });
+    for (const sourceType of ["mail_summary", "today_briefing"] as const)
+      await database.db.transaction((tx) =>
+        enqueueNativePushEvent(tx, {
+          userId: principal.userId,
+          sourceId: principal.userId,
+          sourceType,
+          kind: "activity",
+          sourceRevision: clock.toISOString(),
+          createdAt: clock,
+        }),
+      );
+    expect(await database.db.select().from(nativePushEvents)).toEqual([]);
+    await event(principal);
+    await grant(["tasks"]);
+    await service().dispatch();
+    expect(transport).not.toHaveBeenCalled();
+    expect((await database.db.select().from(nativePushDeliveries))[0]?.state).toBe("suppressed");
+  });
   it("encrypts tokens, preserves enrollment identity on replay, dedupes and sends only private IDs", async () => {
     const principal = await owner(),
       input = deviceInput();

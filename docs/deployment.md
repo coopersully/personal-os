@@ -119,7 +119,8 @@ API requires both `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` at startup.
 Production requires invite-only sign-up and refuses to start in open mode or
 without at least one `OWNER_EMAILS` address. An owner signs in, opens Settings →
 Invitations, creates a one-time code (optionally bound to a friend's email), and
-shares the code privately. Codes are hashed at rest, expire after 14 days by
+shares the code privately. **Can open** limits the new account to Finances; it cannot
+be changed after sign-up. Codes are hashed at rest, expire after 14 days by
 default, and cannot be reused.
 
 The application has an in-process authentication rate-limit backstop. Configure an equivalent shared rate limit at the public edge before running more than one API replica. Never expose PostgreSQL or container-only ports; place the API behind the same authenticated HTTPS edge used by the web app.

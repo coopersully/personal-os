@@ -11,6 +11,7 @@ vi.mock("react", async () => {
 });
 const h = vi.hoisted(() => ({
   ready: true,
+  workspaces: undefined as string[] | undefined,
   push: vi.fn(),
   getMailThread: vi.fn(),
   toast: { loading: vi.fn(), error: vi.fn(), dismiss: vi.fn(), success: vi.fn() },
@@ -22,7 +23,7 @@ vi.mock("expo-router", () => ({
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("../auth/context", () => {
   const session = { api: () => ({ getMailThread: h.getMailThread }) };
-  return { useAuth: () => ({ session }) };
+  return { useAuth: () => ({ session, state: { user: { workspaces: h.workspaces } } }) };
 });
 vi.mock("../mail/reader", () => ({
   MailReader: ({ thread, close }: { thread: { subject: string }; close: () => void }) => (
@@ -168,4 +169,17 @@ it("drops a conversation read that a newer link, a close or sign-out has replace
   expect(h.toast.dismiss).toHaveBeenCalledWith("open-link");
   await act(async () => fail(new TypeError("Network request failed")));
   expect(h.toast.error).not.toHaveBeenCalled();
+});
+
+it("reads no conversation for an account without Mail", async () => {
+  h.workspaces = ["finances"];
+  try {
+    offerLink({ kind: "conversation", id: uuid(1) });
+    render(<LinkOpener />);
+    await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
+    expect(h.toast.error.mock.calls[0]?.[0]).toBe("This link can’t be opened in nohmi.");
+    expect(h.getMailThread).not.toHaveBeenCalled();
+  } finally {
+    h.workspaces = undefined;
+  }
 });

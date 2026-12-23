@@ -8,6 +8,7 @@ import { editorDismissOptions } from "../../components/editor-header";
 import { FormSave } from "../../components/forms/form-save";
 import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
+import { useWorkspaceAccess } from "../../navigation/access";
 import { wordLabel } from "../../presentation-words";
 import { useAuth } from "../auth/context";
 import { DecisionAlertSettings, MorningBriefingSettings } from "../briefing/morning-settings";
@@ -27,7 +28,20 @@ function policySummary(status: NotificationStatus, scope: "global" | "finances")
   return `${preferences.enabled ? "On" : "Off"} · ${preferences.quietMode === "any_time" ? "Any Time" : "Quiet Hours"}`;
 }
 function Notifications() {
-  const status = useSettingsResource("notification-policy", (api) => api.getNotificationStatus());
+  const access = useWorkspaceAccess();
+  const status = useSettingsResource(
+    "notification-policy",
+    (api) => api.getNotificationStatus(),
+    access.full,
+  );
+  // The rest covers Today and text messages, which speak for every workspace.
+  if (!access.full)
+    return (
+      <FormBody>
+        <Stack.Screen options={{ title: "Notifications" }} />
+        <NotificationSettings />
+      </FormBody>
+    );
   return (
     <FormBody>
       <Stack.Screen options={{ title: "Notifications" }} />

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { workspaceAccess } from "@personal-os/client-features/navigation";
 import type { User } from "@personal-os/domain";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -68,6 +69,13 @@ describe("replay", () => {
     expect(setupExit(false)).toBe("/today");
     expect(setupExit(true)).toBe("/settings?page=profile&subpage=setup");
     expect(setupExit(true, "/settings?page=connections")).toBe("/settings?page=connections");
+  });
+  it("gives a Finances-only account no workspace choice and ends in Finances", () => {
+    expect(setupSteps(["finances"], false, false)).toEqual(["welcome", "finances", "ready"]);
+    expect(adjacentStep("welcome", ["finances"], false, 1, false)).toBe("finances");
+    const access = workspaceAccess({ workspaces: ["finances"] });
+    expect(setupExit(false, undefined, access)).toBe("/finances");
+    expect(setupExit(true, "/finances", access)).toBe("/settings?page=profile");
   });
 });
 

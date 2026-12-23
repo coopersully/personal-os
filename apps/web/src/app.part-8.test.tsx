@@ -74,6 +74,35 @@ describe("Personal OS web app", () => {
     expect(writeText).toHaveBeenCalledWith("invite-code");
   });
 
+  it("invites someone to Finances only and marks that invitation in the list", async () => {
+    mocks.getMe.mockResolvedValue({ ...user, canManageInvitations: true });
+    const invitation = {
+      createdAt: now,
+      createdBy: id,
+      email: "limited@example.com",
+      expiresAt: "2026-07-27T12:00:00.000Z",
+      id: secondId,
+      redeemedAt: null,
+      redeemedBy: null,
+    };
+    mocks.listInvitations.mockResolvedValue([
+      { ...invitation, workspaces: ["finances"] },
+      { ...invitation, id: thirdId, email: "full@example.com" },
+    ]);
+    const browser = userEvent.setup();
+    setup("/settings?page=security&subpage=invitations");
+    expect(await screen.findAllByText(/Finances only · /)).toHaveLength(1);
+    await browser.click(screen.getByRole("button", { name: "New invitation" }));
+    await browser.click(screen.getByLabelText("Can open"));
+    await browser.click(await screen.findByRole("menuitemradio", { name: "Finances only" }));
+    await browser.click(screen.getByRole("button", { name: "Create invitation" }));
+    expect(await screen.findByText("Invitation ready")).toBeInTheDocument();
+    expect(mocks.createInvitation).toHaveBeenLastCalledWith({
+      expiresInDays: 14,
+      workspaces: ["finances"],
+    });
+  });
+
   it("keeps invitation and email-confirmation failures actionable", async () => {
     const browser = userEvent.setup();
     mocks.getMe.mockResolvedValue({ ...user, canManageInvitations: true });

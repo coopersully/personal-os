@@ -11,6 +11,7 @@ import {
 } from "../../components/workspace-clearance";
 import { WorkspaceDock } from "../../components/workspace-dock";
 import { AccountMenuPanel, WorkspaceHeader } from "../../components/workspace-header";
+import { useWorkspaceAccess } from "../../navigation/access";
 import { workspaceOrder } from "../../navigation/workspace-motion";
 import { type WorkspaceWithPages, workspacePages } from "../../navigation/workspace-pages";
 import { radius, useTheme, workspaceColor, workspaces } from "../../theme";
@@ -138,28 +139,33 @@ export function ShellRail() {
   const t = useTheme();
   const path = usePathname();
   const owner = shellOwner(path);
+  const access = useWorkspaceAccess();
   return (
     <View role="navigation" aria-label="Workspace navigation" style={styles.rail}>
       <View style={styles.railGroup}>
-        {railWorkspaces.map((workspace) => (
-          <RailLink
-            key={workspace.id}
-            label={workspace.label}
-            icon={workspace.icon}
-            href={workspaceHref(workspace.id)}
-            active={owner === workspace.id}
-            tint={workspaceColor(t, workspace.id)}
-          />
-        ))}
+        {railWorkspaces
+          .filter(({ id }) => access.includes(id))
+          .map((workspace) => (
+            <RailLink
+              key={workspace.id}
+              label={workspace.label}
+              icon={workspace.icon}
+              href={workspaceHref(workspace.id)}
+              active={owner === workspace.id}
+              tint={workspaceColor(t, workspace.id)}
+            />
+          ))}
       </View>
       <View style={styles.railGroup}>
-        <RailLink
-          label="Messages"
-          icon="reply"
-          href="/messages"
-          active={path === "/messages" || path.endsWith("/messages")}
-          tint={t.ink}
-        />
+        {access.full ? (
+          <RailLink
+            label="Messages"
+            icon="reply"
+            href="/messages"
+            active={path === "/messages" || path.endsWith("/messages")}
+            tint={t.ink}
+          />
+        ) : null}
         <RailLink
           label="Settings"
           icon="settings"
@@ -204,9 +210,13 @@ function focusSearch() {
 }
 
 /** Runs the Mac app's queued quick actions while the frame is shown. */
-function useDesktopActions() {
+function useDesktopActions(capture: boolean) {
+  const captures = useRef(capture);
+  captures.current = capture;
   const run = useRef((action: DesktopAction) => {
-    if (action.action === "open") leaveEditor(() => shellNavigate(action.path));
+    if (action.action === "capture" && !captures.current)
+      actionToast("Quick action").error("This account opens Finances only.");
+    else if (action.action === "open") leaveEditor(() => shellNavigate(action.path));
     else if (action.action === "capture")
       leaveEditor(() => router.push(macCaptureRoutes[action.kind] as Href));
     else actionToast("Quick action").error("The desktop action failed. Try again from nohmi.");
@@ -235,6 +245,7 @@ export function ShellFrame({ children }: PropsWithChildren) {
   const docked = width >= dockedManagerWidth;
   const owner = shellOwner(path);
   const showDock = !wide && hasWorkspaceDock(path);
+  const access = useWorkspaceAccess();
   const paged = owner !== null && owner in workspacePages ? (owner as WorkspaceWithPages) : null;
   // Only the Mac title bar can reopen a collapsed pane, so browsers always show both.
   const mac = macGlassBridge() !== undefined;
@@ -258,7 +269,7 @@ export function ShellFrame({ children }: PropsWithChildren) {
   };
   const titleBar = useMacWindowControls(controls);
   const title = shellPageTitle(path, mac);
-  useDesktopActions();
+  useDesktopActions(access.full);
   useMacWindowCommands((command) => {
     if (command === "rail" && controls.rail) toggleRail();
     else if (command === "sidebar" && controls.sidebar) toggleSidebar();
@@ -266,11 +277,14 @@ export function ShellFrame({ children }: PropsWithChildren) {
     else if (command === "find") {
       if (!focusSearch()) setSearching(true);
     } else if (command === "compose") return runMacCompose();
-    else if (Object.hasOwn(macCaptureRoutes, command))
+    else if (Object.hasOwn(macCaptureRoutes, command)) {
+      if (!access.full) return false;
       leave(() => router.push(macCaptureRoutes[command] as Href));
-    else if (Object.hasOwn(macDestinations, command))
-      leave(() => shellNavigate(macDestinations[command as keyof typeof macDestinations]));
-    else return false;
+    } else if (Object.hasOwn(macDestinations, command)) {
+      const destination = macDestinations[command as keyof typeof macDestinations];
+      if (!access.opens(destination)) return false;
+      leave(() => shellNavigate(destination));
+    } else return false;
     return true;
   });
   return (

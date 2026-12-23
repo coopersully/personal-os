@@ -858,6 +858,9 @@ before issuing audience-bound access and rotating refresh tokens. Provider
 credentials remain inside nohmi. Local or manual hosts that cannot complete OAuth
 can use an explicitly scoped personal access token from the advanced section.
 
+An account invited to Finances only can grant only Finance permissions. Consent
+drops anything else the host requested, and a token asking for more is refused.
+
 Grant only the scopes the host needs:
 
 - `reminders:read`, `reminders:write`

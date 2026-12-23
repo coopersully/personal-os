@@ -2,7 +2,12 @@ import {
   type WorkspaceSettingsChangedDetail,
   workspaceSettingsChangedEvent,
 } from "@personal-os/client-features/query";
-import type { Workspace, WorkspacePreferences, WorkspaceSettings } from "@personal-os/domain";
+import {
+  resolveWorkspaceSettings,
+  type Workspace,
+  type WorkspacePreferences,
+  type WorkspaceSettings,
+} from "@personal-os/domain";
 import {
   type MutateOptions,
   type QueryClient,
@@ -13,6 +18,7 @@ import { useId, useSyncExternalStore } from "react";
 import { api } from "@/api";
 import { classifyMutationError } from "@/lib/feedback";
 import { useFeedbackMutation } from "@/lib/use-feedback-mutation";
+import { useWorkspaceAccess } from "@/navigation/access";
 import {
   type PreferenceSession,
   preferenceSession,
@@ -32,12 +38,15 @@ function announceWorkspaceSettingsChanged(workspace: Workspace) {
 export function useWorkspacePreferences<W extends Workspace>(workspace: W) {
   const cache = useQueryClient();
   const session = usePreferenceSession(cache);
+  const available = useWorkspaceAccess().includes(workspace);
   return useQuery({
     queryKey: workspaceSettingsKey(workspace),
     enabled: !!session.owner,
     queryFn: async () => {
       const started = { ...preferenceSession(cache) };
       if (!started.owner) throw new Error("Load your account before reading preferences.");
+      // Finances also reads the week start from Calendar; without Calendar it keeps the default.
+      if (!available) return resolveWorkspaceSettings(workspace, undefined);
       const settings = await api.getWorkspaceSettings(workspace);
       if (!sameSession(cache, started))
         throw new Error("Your account session changed. Reload preferences.");

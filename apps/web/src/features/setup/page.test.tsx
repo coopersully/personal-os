@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
+import { workspaceAccess } from "@personal-os/client-features/navigation";
 import "@testing-library/jest-dom/vitest";
 import type { User } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { WorkspaceAccessProvider } from "@/navigation/access";
 import { SetupPage } from "./page.js";
 
 const api = vi.hoisted(() => ({
@@ -80,7 +82,14 @@ function renderSetup(user: User, path = "/setup") {
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
-          <Route path="/setup" element={<SetupPage user={user} />} />
+          <Route
+            path="/setup"
+            element={
+              <WorkspaceAccessProvider value={workspaceAccess(user)}>
+                <SetupPage user={user} />
+              </WorkspaceAccessProvider>
+            }
+          />
           <Route path="*" element={<Where />} />
         </Routes>
       </MemoryRouter>
@@ -96,6 +105,39 @@ beforeEach(() => {
 });
 
 describe("SetupPage", () => {
+  it("takes a Finances-only account past the workspace choice and into Finances", async () => {
+    const limited = (currentStep: User["setup"]["currentStep"]) =>
+      makeUser({ currentStep, selectedWorkspaces: ["finances"] }, { workspaces: ["finances"] });
+    api.updateAccountSetup.mockResolvedValue(limited("finances"));
+    const { browser, view } = renderSetup(limited("welcome"));
+    await browser.click(await screen.findByRole("button", { name: /continue|get started/i }));
+    await waitFor(() =>
+      expect(api.updateAccountSetup).toHaveBeenCalledWith(
+        {
+          action: "progress",
+          currentStep: "finances",
+          selectedWorkspaces: ["finances"],
+        },
+        expect.anything(),
+      ),
+    );
+    view.unmount();
+    renderSetup(limited("ready"));
+    expect(await screen.findByRole("button", { name: "open finances" })).toBeInTheDocument();
+    expect(api.listConnectors).not.toHaveBeenCalled();
+  });
+
+  it("starts a Finances-only account over when an older app saved another workspace's step", async () => {
+    renderSetup(
+      makeUser(
+        { currentStep: "google", selectedWorkspaces: ["mail", "finances"] },
+        { workspaces: ["finances"] },
+      ),
+    );
+    expect(await screen.findByRole("heading", { name: /^hi, /i })).toBeInTheDocument();
+    expect(api.listConnectors).not.toHaveBeenCalled();
+  });
+
   it("describes each Google account by its enabled services or as connected", async () => {
     api.listConnectors.mockResolvedValue([
       account("google", "g1", false, true, null),

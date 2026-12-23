@@ -1,7 +1,7 @@
 import { ApiClientError } from "@personal-os/api-client";
 import { passwordSchema } from "@personal-os/domain";
 import { router } from "expo-router";
-import { type PropsWithChildren, type ReactNode, useRef, useState } from "react";
+import { type PropsWithChildren, type ReactNode, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -89,6 +89,9 @@ export function SessionChecking() {
   );
 }
 
+/** Every reconnect attempt updates this one notice, so a later success clears an earlier failure. */
+const reconnectNotice = "account-reconnect";
+
 /**
  * The account-recovery surface (the web `AccountRecoveryDialog`): nohmi can't verify the account,
  * so nothing behind it is usable until a retry succeeds. Progress and failure are one Sonner toast.
@@ -97,17 +100,25 @@ export function AccountRecovery({ retry }: { retry: () => Promise<void> }) {
   const t = useTheme();
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
+  // Leaving without an attempt under way means the account settled another way, such as a sign-out
+  // or a server change. An attempt can replace this screen while it runs, and settles its own notice.
+  useEffect(
+    () => () => {
+      if (!running.current) dismissToast(reconnectNotice);
+    },
+    [],
+  );
   const run = async () => {
     if (running.current) return;
     running.current = true;
     setBusy(true);
-    const id = actionToast("Reconnecting to your account…").loading();
+    actionToast("Reconnecting to your account…").loading({ id: reconnectNotice });
     try {
       await retry();
-      dismissToast(id);
+      dismissToast(reconnectNotice);
     } catch {
       actionToast("Couldn’t reconnect to your account.").error({
-        id,
+        id: reconnectNotice,
         duration: Number.POSITIVE_INFINITY,
       });
     } finally {

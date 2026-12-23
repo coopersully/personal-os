@@ -31,7 +31,12 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
       // Across a desktop window a notice stays the width of its words, clear of the page title.
       style={Platform.OS === "web" ? { maxWidth: 480, marginHorizontal: "auto" } : undefined}
       // In a browser, notices stay above the account recovery screen, whose only feedback they are.
-      positionerStyle={Platform.OS === "web" ? { zIndex: 200 } : undefined}
+      // Their layer is no wider than a notice, so the title row beside one still takes clicks.
+      positionerStyle={
+        Platform.OS === "web"
+          ? { zIndex: 200, maxWidth: 480, left: 0, right: 0, marginHorizontal: "auto" }
+          : undefined
+      }
       offset={insets.top + spacing.md}
       enableStacking
       visibleToasts={3}

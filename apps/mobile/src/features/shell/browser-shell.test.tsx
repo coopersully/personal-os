@@ -521,13 +521,39 @@ it("offers account recovery while the account is unreachable and retries with So
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Couldn’t reconnect to your account.", {
-      id: "toast-id",
+      id: "account-reconnect",
       duration: Number.POSITIVE_INFINITY,
     }),
   );
+  h.toast.dismiss.mockClear();
   h.me = () => json(200, { user: account() });
   fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
   expect(await screen.findByText("routed screen")).toBeInTheDocument();
+  // Both attempts used one notice, so the success also clears the earlier failure.
+  expect(h.toast.loading.mock.calls).toEqual([
+    ["Reconnecting to your account…", { id: "account-reconnect" }],
+    ["Reconnecting to your account…", { id: "account-reconnect" }],
+  ]);
+  await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("account-reconnect"));
+});
+
+it("clears a failed reconnect notice when the session turns out to have ended", async () => {
+  h.me = () => json(200, { user: account() });
+  shell();
+  expect(await screen.findByText("routed screen")).toBeInTheDocument();
+  h.me = () => json(503, { error: { code: "unavailable", message: "Down" } });
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalled());
+  h.toast.dismiss.mockClear();
+  h.me = unauthorized;
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(h.toast.dismiss).toHaveBeenCalledWith("account-reconnect");
 });
 
 it("blocks a signed-in account whose revalidation fails, until a retry succeeds", async () => {
@@ -543,7 +569,7 @@ it("blocks a signed-in account whose revalidation fails, until a retry succeeds"
   h.me = () => json(200, { user: account() });
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
-  expect(h.toast.dismiss).toHaveBeenCalledWith("toast-id");
+  expect(h.toast.dismiss).toHaveBeenCalledWith("account-reconnect");
 });
 
 it("follows the system theme, not a stored account choice, and resets on sign-out", async () => {

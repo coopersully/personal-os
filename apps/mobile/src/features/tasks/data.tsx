@@ -1,5 +1,5 @@
 import { ApiClientError } from "@personal-os/api-client";
-import { isReadFeedbackHeld } from "../../components/read-feedback-scope";
+import { isReadFeedbackHeld, ownReadFailure } from "../../components/read-feedback-scope";
 import { RefreshClient } from "../../components/refresh-context";
 import { refreshDueAlerts } from "../notifications/events";
 import { allPages } from "./logic";
@@ -50,8 +50,8 @@ export function createMobileQueryClient() {
         // A rejected session ends its scope once; scoped reads of it are discarded.
         if (error instanceof ApiClientError && error.status === 401)
           queryClientSession(client)?.reject();
-        if (!query.meta?.scopedReadFeedback && !isReadFeedbackHeld(query))
-          actionToast(errorMessage(error)).error();
+        if (isReadFeedbackHeld(query)) ownReadFailure(error);
+        else if (!query.meta?.scopedReadFeedback) actionToast(errorMessage(error)).error();
       },
     }),
     defaultOptions: {

@@ -13,6 +13,15 @@ restore the iPhone app's polish. Cooper asked for all three on December 23.
 - [x] One failure message per pull, however many reads fail.
 - [x] Design rules updated: `AGENTS.md`, `docs/design/feedback.md`, `mobile-forms.md`, `mobile-frontend.md`.
 
+## Evidence
+
+- `features/permissions/permissions.test.tsx`: one page, one button, asks only for what is missing, and
+  never holds the app behind a prompt that fails.
+- `features/notifications/finance-push.test.ts` and `finance-push-provider.test.tsx`: on by default, an explicit
+  off is kept, switches follow iOS permission.
+- `components/page-refresh.test.tsx`, `details-body.test.tsx` and `features/tasks/data.test.ts`: scope of a
+  pull, the mark, and one announcement when a page also reports its own failures.
+
 ## Decisions
 
 - The page has one button, Continue. Apple asks apps not to add their own way out before an iOS
@@ -22,12 +31,15 @@ restore the iPhone app's polish. Cooper asked for all three on December 23.
 
 ## Remaining
 
-- [ ] Look at the mark's position on a simulator or iPhone: Today, Mail, Tasks lists, Settings.
-- [ ] New iPhone build, then check the page on Cooper's phone.
+- [ ] Claude, in the plan thread: look at the mark's position on a simulator or iPhone: Today, Mail, Tasks lists, Settings.
+- [ ] Cooper: new iPhone build. Claude, then check the page on Cooper's phone.
 
 ## What could still fail
 
 - The mark sits in the 60 points iOS holds open while refreshing. That number is Apple's, not read from
   the system, so a future iOS could move the gap.
+- Due alerts are scheduled on the phone and do not follow nohmi's quiet hours, as before. With alerts on
+  by default this reaches more people: a task timed for the night alerts at that time.
+- If the phone cannot save an "off", the app says so and the alert comes back at the next launch.
 - Alerts depend on Apple's push service and the person's Focus settings. The app confirms registration,
   not delivery.

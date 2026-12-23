@@ -1,7 +1,7 @@
 import type { Session } from "@personal-os/api-client";
 import { createInvitationInputSchema } from "@personal-os/domain";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { type PropsWithChildren, useState } from "react";
 import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { DetailsBody } from "../../components/forms/details-body";
@@ -12,7 +12,7 @@ import { Icon } from "../../components/icons";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
-import { Action, confirm, Field, Section, State, styles } from "../tasks/ui";
+import { Action, confirm, Field, FormBody, Section, State, styles } from "../tasks/ui";
 import { useSettingsAction, useSettingsResource } from "./data";
 import {
   SettingsActionRow,
@@ -150,6 +150,14 @@ function DeviceRow({ device }: { device: Device }) {
     </Pressable>
   );
 }
+/** Creating an invitation holds a draft, so only that page has no pull to refresh. */
+function SecurityBody({ editing, children }: PropsWithChildren<{ editing: boolean }>) {
+  return editing ? (
+    <FormBody>{children}</FormBody>
+  ) : (
+    <DetailsBody refreshScope={["settings"]}>{children}</DetailsBody>
+  );
+}
 function Security({
   page = "root",
   deviceId,
@@ -179,7 +187,7 @@ function Security({
   const others = devices?.filter((device) => device !== current);
   const device = devices?.find((item) => item.id === deviceId);
   return (
-    <DetailsBody refreshScope={["settings"]}>
+    <SecurityBody editing={page === "create"}>
       <Stack.Screen
         options={{
           title:
@@ -388,6 +396,6 @@ function Security({
             )}
           </>
         )}
-    </DetailsBody>
+    </SecurityBody>
   );
 }

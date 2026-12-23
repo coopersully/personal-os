@@ -61,13 +61,12 @@ export function PermissionsScreen() {
       if (off.length)
         actionToast(answerLine(off, "off")).message("You can change this in iOS Settings.");
       else actionToast(answerLine(on, "on")).success();
-      if (router.canGoBack()) router.back();
-      else router.replace("/");
     } catch {
-      actionToast("Couldn’t ask for permission").error("Try again.");
-      busy.current = false;
-      setAsking(false);
+      // Never hold the app behind a prompt iOS cannot show. Unanswered, it is asked next launch.
+      actionToast("Couldn’t ask for permission").error("nohmi will ask again next time it opens.");
     }
+    if (router.canGoBack()) router.back();
+    else router.replace("/");
   }
   return (
     <SetupAvatarMotion>

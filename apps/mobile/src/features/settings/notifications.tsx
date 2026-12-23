@@ -30,7 +30,7 @@ function policySummary(status: NotificationStatus, scope: "global" | "finances")
 function Notifications() {
   const status = useSettingsResource("notification-policy", (api) => api.getNotificationStatus());
   return (
-    <DetailsBody refreshScope={["settings"]}>
+    <DetailsBody refreshScope={["settings", "today"]}>
       <Stack.Screen options={{ title: "Notifications" }} />
       <NotificationSettings />
       <MorningBriefingSettings />

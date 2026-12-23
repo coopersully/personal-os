@@ -124,6 +124,7 @@ export function createFinancePush(ports: FinancePushPorts) {
         const mail = channel === "mail";
         const persist = mail ? ports.mail?.save : ports.saveEnabled;
         const update = mail ? ports.mail?.update : ports.update;
+        const previous = mail ? mailEnabled : enabled;
         if (!persist || !update) throw new Error("Notification settings are unavailable.");
         if (mail) mailEnabled = value;
         else enabled = value;
@@ -143,10 +144,11 @@ export function createFinancePush(ports: FinancePushPorts) {
           check();
           await persist(true);
           check();
-          update(true);
+          publish(true);
         } catch (error) {
-          if (mail) mailEnabled = false;
-          else enabled = false;
+          // The saved choice did not change, so it takes effect again once iOS allows it.
+          if (mail) mailEnabled = previous;
+          else enabled = previous;
           audience = null;
           if (current()) {
             update(false);

@@ -20,8 +20,9 @@ import { Action, FormBody, NavigationRow, Section, State, TitleField } from "./u
 export function TaskTemplatesScreen() {
   const t = useTheme();
   const query = useTemplates();
-  const [chosen, setChosen] = useState<string | null>(null);
-  const template = query.data?.find((item) => item.id === chosen);
+  const [chosen, setChosen] = useState<TaskTemplate | null>(null);
+  // A reread that no longer lists the template must not discard the project being set up.
+  const template = query.data?.find((item) => item.id === chosen?.id) ?? chosen;
   if (template)
     return <UseTemplate key={template.id} template={template} onBack={() => setChosen(null)} />;
   return (
@@ -41,7 +42,7 @@ export function TaskTemplatesScreen() {
                 key={item.id}
                 label={`${item.name} · ${templateTaskCount(item)}`}
                 icon="target"
-                onPress={() => setChosen(item.id)}
+                onPress={() => setChosen(item)}
               />
             ))}
           </Section>

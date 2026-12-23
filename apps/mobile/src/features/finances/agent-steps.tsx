@@ -194,7 +194,7 @@ export function FinanceAgentStepsScreen() {
   const data = query.data;
   const overlay = data?.overlay ?? { defaults: [], added: [] };
   return (
-    <FinanceScreen title="Finance agent steps">
+    <FinanceScreen editor={open !== null} title="Finance agent steps">
       <SettingsAccentProvider workspace="finances">
         <Copy secondary>
           What the Finance agent does each hour, in order. Turn a step off, put it in your own words

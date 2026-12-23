@@ -180,18 +180,20 @@ it("asks only for what is missing", async () => {
   expect(h.askAlerts).not.toHaveBeenCalled();
 });
 
-it("keeps the page and reports through Sonner when iOS cannot be asked", async () => {
-  h.askAlerts.mockRejectedValueOnce(new Error("unavailable"));
+it("reports a prompt iOS cannot show and lets the person into the app", async () => {
+  const changed = vi.fn();
+  const stop = onAlertPermissionChange(changed);
+  h.askPlace.mockRejectedValueOnce(new Error("unavailable"));
   render(<PermissionsScreen />);
   await proceed();
-  await waitFor(() =>
-    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t ask for permission", {
-      description: "Try again.",
-    }),
-  );
-  expect(h.router.back).not.toHaveBeenCalled();
-  expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
+  await waitFor(() => expect(h.router.back).toHaveBeenCalledOnce());
+  expect(h.toast.error).toHaveBeenCalledExactlyOnceWith("Couldn’t ask for permission", {
+    description: "nohmi will ask again next time it opens.",
+  });
+  expect(changed).toHaveBeenCalledOnce();
+  expect(h.setItem).not.toHaveBeenCalled();
   expect(screen.queryByText("Couldn’t ask for permission")).not.toBeInTheDocument();
+  stop();
 });
 
 it("goes to Today when there is nothing to ask or the state cannot be read", async () => {

@@ -2,6 +2,7 @@ import type { TaskList, TaskProject, TaskWorkspaceQuery } from "@personal-os/dom
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { actionToast } from "../../components/action-toast";
+import { isReadFailureOwned } from "../../components/read-feedback-scope";
 import type { ContainerRow } from "./container-directory";
 import { errorMessage, useTaskApi } from "./data";
 
@@ -79,6 +80,7 @@ export function useItemCounts(scopes: TaskScope[]): (number | undefined)[] {
   useEffect(() => {
     if (!settled || !failure || failedAt <= reported.current) return;
     reported.current = failedAt;
+    if (isReadFailureOwned(failure.error)) return;
     // Tab screens stay mounted, so one id keeps several directories to a single toast.
     actionToast(errorMessage(failure.error)).error({ id: "task-counts" });
   }, [settled, failure, failedAt]);

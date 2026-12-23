@@ -242,7 +242,7 @@ export function BudgetScope({ month }: { month: string }) {
   const qualification = read.data?.state === "qualified" ? read.data.qualification : null;
   return (
     <SettingsAccentProvider workspace="finances">
-      <FinanceScreen editor title="Budget scope">
+      <FinanceScreen editor={!qualification} title="Budget scope">
         <Copy secondary>
           {`${monthName(month)} · ${timezone}. This confirms what the month’s spending is compared with. It does not approve or change a budget.`}
         </Copy>

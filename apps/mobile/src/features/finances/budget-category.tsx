@@ -62,6 +62,7 @@ export function FinanceBudgetCategoryScreen() {
     );
   return (
     <FinanceScreen
+      editor={editing}
       title={
         item
           ? categoryLabel(item.evidence?.categoryLabel ?? item.budget.category)

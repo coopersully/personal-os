@@ -15,6 +15,7 @@ import {
   PageRefreshMark,
   usePageRefresh,
 } from "../../components/page-refresh";
+import { isReadFailureOwned } from "../../components/read-feedback-scope";
 import { SheetHeader } from "../../components/sheet-header";
 import { useWorkspaceListPadding } from "../../components/workspace-clearance";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
@@ -261,7 +262,8 @@ export function TaskListScreen({
     if (!archivedFailed || !mainSettled || reportedArchivedError.current === archivedErrorAt)
       return;
     reportedArchivedError.current = archivedErrorAt;
-    if (!mainFailed) actionToast(errorMessage(archivedError)).error();
+    if (!mainFailed && !isReadFailureOwned(archivedError))
+      actionToast(errorMessage(archivedError)).error();
   }, [archivedFailed, mainSettled, mainFailed, archivedErrorAt, archivedError]);
   const matches = uniqueItems(page.data?.pages.flatMap((result) => result.items) ?? []);
   // Archived matches follow the complete set of other matches, never interleave with a page.

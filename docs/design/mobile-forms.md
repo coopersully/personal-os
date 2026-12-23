@@ -57,9 +57,9 @@ These live in `apps/mobile/src/components` and are the only way to build form an
   screen's theme so a destructive action stays red. Never set `headerRight: () => null`.
 - `SheetHeader` is the header of an in-content sheet. Both side slots reserve the wider side's
   width, so the title is centered on the sheet and a long title truncates between the controls;
-  the title is hidden until both sides are measured. A sheet that can be abandoned keeps Close
-  or Cancel leading and passes its confirming control as `trailing`. A sheet that only confirms
-  puts Done on the trailing side with `dismiss="trailing"`.
+  the title is hidden until both sides are measured. Its way out is always at the top right: an X
+  for Close and Cancel, or the word Done when closing keeps the changes. `leading` holds an optional
+  secondary control. The confirming control is never in the header: use `FormSave` at the bottom right.
 - Name the task in the stack header, such as “Edit transaction.” A record title keeps its spelling. A screen has one title: the bar names the kind of screen and the
   page heading, when there is one, shows the record's own name. Never repeat the bar title as
   the page heading; set the bar title to `""` when the page heading already says it.
@@ -121,12 +121,29 @@ the title and opens one appearance sheet for icon and color. Cancel dismisses th
 changing the draft; Done applies to the draft, and the form's Save persists it. Records without
 appearance fields use their semantic icon rather than offering unsupported customization.
 
+`LookRow` and `LookButton` offer the same icon, color and description for calendars, rituals, habits,
+goals, budget buckets, categories, accounts and mail lists. On a saved record a look is saved when the
+person taps Done, apart from the form's own Save. On a new record it waits until the record exists. An
+icon suggested by the name shows until one is chosen.
+
+A list is a slim row with a round icon and a count. A project is a larger card with a square icon, its
+progress, the next step and a target date. Keep the two shapes apart wherever both can appear.
+
+## What a create form asks first
+
+- Show only what most people fill in: a new task asks for its title, description, day and list. A budget
+  asks what and how much. A bill asks what, how much and how often. A memory is one sentence.
+- Everything else goes in one `MoreOptions`, which opens by itself when a hidden field already has a value.
+- An ordered list, such as a ritual's steps, uses `ReorderList`: hold and drag to move a row, tap to open
+  its own sheet. Move up and Move down stay in that sheet and as VoiceOver actions.
+
 `TagsField` renders individual removable badges in a wrapping grid with a 44-point plus button.
 Adding opens a focused text entry; submit/Add commits a trimmed tag to the draft, Cancel abandons
 it. Preserve domain limits (20 tags, 60 characters each), prevent duplicate tags, and allow long
 badges to wrap. Do not ask people to enter comma-delimited metadata.
 
-Keep Close/Cancel at the top left and an icon-only floating checkmark Save at the bottom right. Existing-record lifecycle actions
+On a sheet, keep the X at the top right and `FormSave` at the bottom right. A stack screen keeps its
+native leading Close or Cancel. Existing-record lifecycle actions
 (complete, reopen, cancel record, archive, trash, restore) share the top-right action
 control, reachable without scrolling. One action gets its own icon button; multiple actions use
 the standard native vertical-ellipsis menu. Header glyphs are centered in their touch target;

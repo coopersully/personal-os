@@ -7,7 +7,8 @@ import { actionToast, dismissToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
-import { categoryIcon } from "./category-presentation";
+
+import { useCategoryIcon } from "./category-look";
 import { useFinance, useFinanceRead } from "./data";
 import { financeLabel, recordAmount } from "./presentation";
 import { ReadState } from "./ui";
@@ -58,6 +59,7 @@ function MessageDraft({
   onAttach,
   active: shown,
 }: Attachment & { active: boolean }) {
+  const categoryIcon = useCategoryIcon();
   const { api, owner } = useFinance();
   const client = useQueryClient();
   const attachment = useFinanceRead(

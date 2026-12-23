@@ -385,7 +385,6 @@ export function FinanceScenarios() {
         workspace="finances"
         keyboardOffset={keyboardOffset}
         label="Compare"
-        icon="views"
         disabled={pending || !("input" in prepared)}
         onPress={() => void compare()}
       />

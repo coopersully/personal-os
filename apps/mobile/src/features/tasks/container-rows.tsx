@@ -1,11 +1,17 @@
 import type { TaskList, TaskProject } from "@personal-os/domain";
-import { FlatList, Platform, Pressable, Text, View } from "react-native";
-import { Icon, type IconName } from "../../components/icons";
+import { FlatList, Pressable, Text, View } from "react-native";
 import { RowActions } from "../../components/row-actions";
-import { entityDictionary } from "../../product/entities";
 import { radius, spacing, touchTarget, useTheme, workspaceColor } from "../../theme";
+import { useLooks } from "../appearance/data";
+import { containerLook, RecordIcon } from "../appearance/record-icon";
 import { finishedProjectLabel } from "./container-directory";
-import { type TaskScope, useItemCounts } from "./navigation-counts";
+import { listTint } from "./list-presentation";
+import {
+  type TaskScope,
+  tracksProgress,
+  useItemCounts,
+  useProjectProgress,
+} from "./navigation-counts";
 import { formatTargetDate, itemCount } from "./presentation";
 import { Action, groupEdges, styles } from "./ui";
 
@@ -20,144 +26,175 @@ type ContainerRowActions = {
   onPin: () => void;
   onEdit: () => void;
 };
-function ContainerRow({
+/** Pin and edit, in one menu at the row's trailing corner. */
+function RecordMenu({
   name,
-  subtitle,
-  icon,
   editable = true,
-  permanent = false,
-  state,
-  subtitleBelowActions = Platform.OS !== "web",
-  ...actions
-}: ContainerRowActions & {
-  /**
-   * On a phone, a long description reserves the action button's height so it can use the full width below
-   * it. A short metadata line sits directly under the name instead and stays clear of the button.
-   */
-  subtitleBelowActions?: boolean;
+  pinned,
+  disabled,
+  onPin,
+  onEdit,
+}: Pick<ContainerRowActions, "pinned" | "disabled" | "onPin" | "onEdit"> & {
   name: string;
-  subtitle?: string;
-  /** A status announced with the row, such as "Completed". */
-  state?: string | null;
-  icon: IconName;
   editable?: boolean;
-  permanent?: boolean;
 }) {
+  return (
+    <RowActions
+      label={`Actions for ${name}`}
+      actions={[
+        {
+          id: "pin",
+          label: `${pinned ? "Unpin" : "Pin"} ${name}`,
+          icon: "pin",
+          onPress: onPin,
+          disabled,
+        },
+        ...(editable
+          ? [{ id: "edit", label: `Edit ${name}`, icon: "settings" as const, onPress: onEdit }]
+          : []),
+      ]}
+    />
+  );
+}
+
+/** A list is a place to keep things: a slim row with a round icon and how much is in it. */
+export function ListRow({ record, ...actions }: ContainerRowActions & { record: TaskList }) {
   const t = useTheme();
   const [count] = useItemCounts([actions.scope]);
+  const look = containerLook("list", record, useLooks()("task_list", record.id));
+  const permanent = record.kind === "inbox";
   return (
     <View
       style={[
         styles.row,
         groupEdges(actions.first, actions.last),
-        { backgroundColor: t.surface, alignItems: "flex-start" },
+        { backgroundColor: t.surface, paddingRight: spacing.sm },
       ]}
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Open ${name}${state ? `, ${state.toLocaleLowerCase()}` : ""}`}
+        accessibilityLabel={`Open ${record.name}`}
         accessibilityValue={count === undefined ? undefined : { text: itemCount(count) }}
         onPress={actions.onOpen}
         style={{
           flex: 1,
-          flexDirection: "row",
-          gap: spacing.md,
+          minWidth: 0,
           minHeight: touchTarget,
-          alignItems: "flex-start",
+          flexDirection: "row",
+          alignItems: "center",
+          gap: spacing.md,
         }}
       >
-        <Icon name={icon} size={24} color={t.secondary} />
-        <View style={{ flex: 1, gap: spacing.xs }}>
-          <View
-            style={{
-              flexDirection: "row",
-              flexWrap: "wrap",
-              alignItems: "flex-start",
-              gap: spacing.sm,
-              paddingRight: touchTarget + spacing.sm,
-              minHeight: subtitleBelowActions ? touchTarget : undefined,
-            }}
-          >
-            <Text style={{ color: t.ink, fontSize: 17 }}>{name}</Text>
-            {permanent && <Text style={{ color: t.secondary, fontSize: 12 }}>Permanent</Text>}
-            {count !== undefined && (
-              <Text style={{ color: t.secondary, fontSize: 12 }}>{itemCount(count)}</Text>
-            )}
-          </View>
-          {!!subtitle && (
-            <Text
-              numberOfLines={2}
-              style={{
-                color: t.secondary,
-                fontSize: 12,
-                paddingRight: subtitleBelowActions ? 0 : touchTarget + spacing.sm,
-              }}
-            >
-              {subtitle}
+        <RecordIcon {...look} shape="round" size={36} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={{ color: t.ink, fontSize: 17 }}>{record.name}</Text>
+          {!!record.description && (
+            <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 13 }}>
+              {record.description}
             </Text>
           )}
+          {permanent && <Text style={{ color: t.secondary, fontSize: 13 }}>Permanent</Text>}
         </View>
+        {count !== undefined && (
+          <Text style={{ color: t.secondary, fontSize: 13, fontVariant: ["tabular-nums"] }}>
+            {itemCount(count)}
+          </Text>
+        )}
       </Pressable>
-      <View style={{ position: "absolute", top: spacing.md, right: spacing.lg }}>
-        <RowActions
-          label={`Actions for ${name}`}
-          actions={[
-            {
-              id: "pin",
-              label: `${actions.pinned ? "Unpin" : "Pin"} ${name}`,
-              icon: "pin",
-              onPress: actions.onPin,
-              disabled: actions.disabled,
-            },
-            ...(editable
-              ? [
-                  {
-                    id: "edit",
-                    label: `Edit ${name}`,
-                    icon: "settings" as const,
-                    onPress: actions.onEdit,
-                  },
-                ]
-              : []),
-          ]}
-        />
-      </View>
+      <RecordMenu name={record.name} editable={!permanent} {...actions} />
     </View>
   );
 }
 
-export function ListRow({ record, ...actions }: ContainerRowActions & { record: TaskList }) {
-  return (
-    <ContainerRow
-      {...actions}
-      name={record.name}
-      subtitle={record.description ?? undefined}
-      icon={entityDictionary.list.icon}
-      editable={record.kind !== "inbox"}
-      permanent={record.kind === "inbox"}
-    />
-  );
-}
+/** A project has an end: a card with a square icon, how far it is, the next step and its date. */
 export function ProjectRow({
   record,
   listName,
   ...actions
 }: ContainerRowActions & { record: TaskProject; listName?: string }) {
+  const t = useTheme();
+  const progress = useProjectProgress(record);
+  // An open project says how much is done instead, so only the others need their total.
+  const [count] = useItemCounts(tracksProgress(record) ? [] : [actions.scope]);
+  const look = containerLook("project", record, useLooks()("task_project", record.id));
+  const state = finishedProjectLabel(record);
+  const color = listTint(look.color, t.dark, workspaceColor(t, "tasks"));
+  const measured = !!progress && progress.total > 0;
+  const amount = measured
+    ? `${progress.done} of ${progress.total} done`
+    : progress
+      ? itemCount(0)
+      : count === undefined
+        ? null
+        : itemCount(count);
   return (
-    <ContainerRow
-      {...actions}
-      name={record.name}
-      state={finishedProjectLabel(record)}
-      subtitleBelowActions={false}
-      subtitle={[
-        finishedProjectLabel(record),
-        listName,
-        record.targetDate ? `Target ${formatTargetDate(record.targetDate)}` : null,
-      ]
-        .filter(Boolean)
-        .join(" · ")}
-      icon={entityDictionary.project.icon}
-    />
+    <View
+      style={{
+        padding: spacing.lg,
+        gap: spacing.md,
+        marginBottom: actions.last ? 0 : spacing.md,
+        borderRadius: radius.panel,
+        borderCurve: "continuous",
+        backgroundColor: t.surface,
+      }}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Open ${record.name}${state ? `, ${state.toLocaleLowerCase()}` : ""}`}
+        accessibilityValue={amount ? { text: amount } : undefined}
+        accessibilityHint={progress?.next ? `Next: ${progress.next}` : undefined}
+        onPress={actions.onOpen}
+        style={{ gap: spacing.md }}
+      >
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: spacing.md,
+            paddingRight: touchTarget,
+          }}
+        >
+          <RecordIcon {...look} size={44} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={{ color: t.ink, fontSize: 18, fontWeight: "600" }}>{record.name}</Text>
+            <Text numberOfLines={2} style={{ color: t.secondary, fontSize: 13 }}>
+              {[
+                state,
+                listName,
+                record.targetDate ? `By ${formatTargetDate(record.targetDate)}` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </Text>
+          </View>
+        </View>
+        {measured && (
+          <View
+            testID={`project-progress-${record.id}`}
+            style={{ height: 6, borderRadius: 3, backgroundColor: t.line, overflow: "hidden" }}
+          >
+            <View
+              style={{
+                width: `${(progress.done / progress.total) * 100}%`,
+                height: 6,
+                backgroundColor: color,
+              }}
+            />
+          </View>
+        )}
+        {(amount || progress?.next) && (
+          <View style={{ flexDirection: "row", gap: spacing.md }}>
+            <Text numberOfLines={1} style={{ flex: 1, color: t.ink, fontSize: 15 }}>
+              {progress?.next ? `Next: ${progress.next}` : ""}
+            </Text>
+            {amount && <Text style={{ color: t.secondary, fontSize: 13 }}>{amount}</Text>}
+          </View>
+        )}
+      </Pressable>
+      <View style={{ position: "absolute", top: spacing.lg, right: spacing.md }}>
+        <RecordMenu name={record.name} {...actions} />
+      </View>
+    </View>
   );
 }
 export function PinnedContainers({
@@ -237,6 +274,8 @@ function PinnedCard({
   const t = useTheme();
   const state = "lifecycle" in item ? finishedProjectLabel(item) : null;
   const [count] = useItemCounts([scope]);
+  const chosen = useLooks()(kind === "list" ? "task_list" : "task_project", item.id);
+  const look = containerLook(kind, item, chosen);
   return (
     <View
       style={{
@@ -255,7 +294,7 @@ function PinnedCard({
           justifyContent: "space-between",
         }}
       >
-        <Icon name={entityDictionary[kind].icon} color={workspaceColor(t, "tasks")} size={22} />
+        <RecordIcon {...look} shape={kind === "list" ? "round" : "square"} size={36} />
         <RowActions
           label={`Actions for ${item.name}`}
           actions={[

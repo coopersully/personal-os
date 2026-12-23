@@ -98,6 +98,9 @@ vi.mock("./icons", () => ({
     <span data-icon={name} data-color={color} data-filled={String(!!filled)} />
   ),
 }));
+vi.mock("./workspace-status", () => ({
+  useWorkspaceStatuses: (open: boolean) => (open ? { tasks: "2 need you" } : {}),
+}));
 vi.mock("./workspace-picker", () => ({
   WorkspacePicker: ({ selected }: { selected: string }) => (
     <span data-testid="native-picker" data-selected={selected} />
@@ -115,6 +118,7 @@ vi.mock("expo-glass-effect", () => ({
   isLiquidGlassAvailable: () => true,
   GlassView: ({ children }: PropsWithChildren) => <div data-testid="glass">{children}</div>,
 }));
+vi.mock("react-native-svg", async () => import("../../test/svg"));
 vi.mock("react-native", async () => {
   const native = await import("../../test/native");
   const { useEffect, useImperativeHandle } = await import("react");
@@ -727,12 +731,14 @@ it("offers workspace-specific tabs and contextual capture while leaving previews
   await act(async () => {});
   expect(screen.getAllByRole("tab").map((tab) => tab.getAttribute("aria-label"))).toEqual([
     "To-do",
-    "Lists & projects",
-    "Habits",
-    "Goals",
+    "Projects",
+    "Lists",
+    "Browse",
   ]);
-  fireEvent.click(screen.getByRole("tab", { name: "Habits" }));
-  expect(h.navigate).toHaveBeenLastCalledWith("/tasks/habits");
+  // Each icon carries its name.
+  expect(screen.getByText("Projects")).toBeVisible();
+  fireEvent.click(screen.getByRole("tab", { name: "Browse" }));
+  expect(h.navigate).toHaveBeenLastCalledWith("/tasks/views");
   fireEvent.click(screen.getByRole("button", { name: "Add task" }));
   expect(h.push).toHaveBeenLastCalledWith({ pathname: "/task-editor", params: { kind: "task" } });
   for (const [path, kind] of [
@@ -741,11 +747,15 @@ it("offers workspace-specific tabs and contextual capture while leaving previews
   ]) {
     h.path = path;
     rerender(<Shell />);
-    // Projects and Browse open inside Lists & Projects, so that page stays selected.
-    expect(selectedPage(path)).toBe("lists");
     fireEvent.click(screen.getByRole("button", { name: `Add ${kind}` }));
     expect(h.push).toHaveBeenLastCalledWith({ pathname: "/task-container", params: { kind } });
   }
+  // Habits and Goals open from Browse, so that page stays selected.
+  expect(["/tasks/habits", "/tasks/goals", "/tasks"].map(selectedPage)).toEqual([
+    "views",
+    "views",
+    "index",
+  ]);
   h.path = "/tasks/habits";
   rerender(<Shell />);
   fireEvent.click(screen.getByRole("button", { name: "Add habit" }));
@@ -780,7 +790,7 @@ it("routes dock dragging to a page and ignores a release outside its bounds", as
     dock.onPanResponderMove?.(event(), gesture(100, 80));
     dock.onPanResponderRelease?.(event(), gesture(100, 80));
   });
-  expect(h.navigate).toHaveBeenLastCalledWith("/tasks/lists");
+  expect(h.navigate).toHaveBeenLastCalledWith("/tasks/projects");
   h.navigate.mockClear();
   act(() => dock.onPanResponderRelease?.(event(), gesture(500, 500)));
   expect(h.navigate).not.toHaveBeenCalled();
@@ -795,7 +805,7 @@ it("keeps shared search chrome around the page stack and the page-backed dock on
     </MobileDataProvider>,
   );
   expect(screen.getByTestId("page-stack")).toBeVisible();
-  expect(screen.getByRole("tab", { name: "Habits" })).toBeVisible();
+  expect(screen.getByRole("tab", { name: "Browse" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Add task" })).toBeNull();
   h.platform.OS = "ios";
   rerender(
@@ -805,10 +815,10 @@ it("keeps shared search chrome around the page stack and the page-backed dock on
   );
   expect(screen.getByTestId("page-stack")).toBeVisible();
   // iPhone uses the same dock as the browser now: no Liquid Glass tab bar and no capsule.
-  expect(screen.getByRole("tab", { name: "Habits" })).toBeVisible();
+  expect(screen.getByRole("tab", { name: "Browse" })).toBeVisible();
   expect(screen.getByTestId("page-bar-backdrop")).toBeInTheDocument();
   // Pages scroll under the dock, and its icon row joins the home indicator inset.
-  expect(screen.getByTestId("page-insets")).toHaveAttribute("data-bottom", String(52 + 34));
+  expect(screen.getByTestId("page-insets")).toHaveAttribute("data-bottom", String(56 + 34));
   for (const glass of screen.queryAllByTestId("glass"))
     expect(glass.contains(screen.getByRole("tablist"))).toBe(false);
   expect(screen.getByRole("button", { name: "Add task" })).toBeVisible();
@@ -822,7 +832,7 @@ it("shows no dock on Today and badges only the named Finance page", () => {
   h.path = "/finances";
   h.financeBadge = { value: "3", label: "3 unread messages" };
   render(<WorkspaceDock />);
-  expect(screen.getByRole("tab", { name: "Assistant, 3 unread messages" })).toHaveTextContent("3");
+  expect(screen.getByRole("tab", { name: "Ask, 3 unread messages" })).toHaveTextContent("3");
   expect(screen.getByRole("tab", { name: "Spending" })).not.toHaveTextContent(/\d/);
   expect(
     screen.getByRole("tab", { name: "Overview" }).querySelector("[data-icon]"),
@@ -832,7 +842,7 @@ it("shows no dock on Today and badges only the named Finance page", () => {
 
 it.each([
   ["mail", "review", "Decisions", "Mail"],
-  ["finances", "assistant", "Assistant", "Finances"],
+  ["finances", "plan", "Plan", "Finances"],
 ] as const)(
   "uses the solid %s fill for white badge text and the navigation tint for the selected glyph",
   (workspace, page, label, token) => {
@@ -1014,7 +1024,7 @@ it.each([0, 4, 34])(
     h.path = "/finances/assistant";
     const view = render(<WorkspaceDock />);
     const slot = () => screen.getByTestId("page-bar-backdrop").parentElement;
-    const reserved = 52 + Math.max(8, bottom);
+    const reserved = 56 + Math.max(8, bottom);
     expect(screen.getByTestId("page-bar-backdrop")).toHaveAttribute("data-overlap", "0");
     expect(slot()).toHaveStyle({ height: `${reserved}px`, marginTop: "0px" });
     expect(slot()).not.toHaveStyle({ position: "absolute" });
@@ -1026,10 +1036,10 @@ it.each([0, 4, 34])(
 );
 
 it.each([
-  ["/tasks", 0, 120],
-  ["/tasks/projects", 34, 154],
-  ["/tasks/lists", 50, 170],
-  ["/tasks/views", 34, 142],
+  ["/tasks", 0, 124],
+  ["/tasks/projects", 34, 158],
+  ["/tasks/lists", 50, 174],
+  ["/tasks/views", 34, 146],
   ["/", 34, 100],
 ] as const)(
   "allows the final row on %s to scroll past the dock and capture with inset %i",
@@ -1046,7 +1056,7 @@ it.each([
     expect(screen.getByTestId("page-stack")).toHaveAttribute("data-list-padding", String(padding));
     expect(screen.getByTestId("page-insets")).toHaveAttribute(
       "data-bottom",
-      String(bottom + (path === "/" ? 0 : 52)),
+      String(bottom + (path === "/" ? 0 : 56)),
     );
   },
 );
@@ -1123,4 +1133,42 @@ it("ignores a reduced-motion answer that arrives after the shell closed", async 
   view.unmount();
   await act(async () => {});
   expect(h.remove).toHaveBeenCalled();
+});
+
+it("puts Ask in one round button on iPhone, and never over the conversation it opens", async () => {
+  h.platform.OS = "ios";
+  h.financeBadge = { value: "3", label: "3 unread messages" };
+  const layout = () => (
+    <MobileDataProvider>
+      <WorkspaceLayout />
+    </MobileDataProvider>
+  );
+  h.path = "/";
+  const view = render(layout());
+  await act(async () => {});
+  fireEvent.click(screen.getByRole("button", { name: "Ask nohmi" }));
+  expect(h.push).toHaveBeenLastCalledWith("/agent-chat");
+  h.path = "/finances";
+  view.rerender(layout());
+  expect(screen.queryByRole("tab", { name: /Ask/ })).toBeNull();
+  const ask = screen.getByRole("button", { name: "Ask about your finances, 3 unread messages" });
+  expect(ask).toHaveTextContent("3");
+  fireEvent.click(ask);
+  expect(h.navigate).toHaveBeenLastCalledWith("/finances/assistant");
+  h.financeBadge = undefined;
+  view.rerender(layout());
+  expect(screen.getByRole("button", { name: "Ask about your finances" })).toBeVisible();
+  for (const path of ["/finances/assistant", "/tasks", "/calendar"]) {
+    h.path = path;
+    view.rerender(layout());
+    expect(screen.queryByRole("button", { name: /^Ask/ })).toBeNull();
+  }
+});
+
+it("says how each workspace is doing while the switcher is open", async () => {
+  render(<Shell />);
+  await act(async () => {});
+  expect(screen.queryByText("2 need you")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Today" }));
+  expect(screen.getByText("2 need you")).toBeVisible();
 });

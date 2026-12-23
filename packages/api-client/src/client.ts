@@ -54,6 +54,7 @@ import {
 import { createActiveReminderApiClient } from "./features/active-reminders.js";
 
 import { createAgentAccountApi } from "./features/agent-accounts.js";
+import { createAppearancesApiClient } from "./features/appearances.js";
 import { createAssistantApiClient } from "./features/assistant.js";
 import { createAutomationHostApi } from "./features/automation-hosts.js";
 import { createCalendarApiClient } from "./features/calendar.js";
@@ -273,6 +274,7 @@ export function createApiClient(options: ClientOptions) {
     ...createGoalsApiClient(request),
     ...createKnowledgeApiClient(request),
     ...createRitualsApiClient(request),
+    ...createAppearancesApiClient(request),
     ...createHabitsApiClient(request),
     ...createTaskTemplatesApiClient(request),
     ...createObservationsApiClient(request),
@@ -780,6 +782,7 @@ export {
   applyReviewedFinanceBatch,
   financeReviewBatchApprovalBlocker,
 } from "./features/finance-review-backlog.js";
+export type { MailAttachmentContent } from "./features/mail.js";
 export type { TrackerSession } from "./features/observations.js";
 export * from "./features/question-fields.js";
 export * from "./features/review-manifest.js";

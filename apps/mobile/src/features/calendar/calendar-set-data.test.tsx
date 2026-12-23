@@ -80,7 +80,8 @@ it("applies one atomic snapshot despite repeated clicks", async () => {
     ],
     selectedIds: ["b"],
   });
-  expect(h.success).toHaveBeenCalledWith("Calendars applied", { id: "toast" });
+  // A saved tap stays silent.
+  expect(h.success).not.toHaveBeenCalled();
   read.client.clear();
 });
 it("reconciles an uncertain write by reading without retrying or claiming unchanged", async () => {
@@ -93,7 +94,10 @@ it("reconciles an uncertain write by reading without retrying or claiming unchan
   });
   expect(read.client.getQueryData(["settings", "owner-a", 1, "calendar-sources"])).toEqual(latest);
   expect(h.apply).toHaveBeenCalledOnce();
-  expect(h.error).toHaveBeenCalledWith("Couldn’t confirm calendar selection.", expect.anything());
+  expect(h.error).toHaveBeenCalledWith(
+    "Couldn’t confirm which calendars are shown.",
+    expect.anything(),
+  );
   read.client.clear();
 });
 

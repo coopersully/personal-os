@@ -10,6 +10,7 @@ export function RecordIdentity({
   placeholder,
   descriptionPlaceholder,
   icon,
+  autoFocus,
 }: {
   title: string;
   onTitleChange: (value: string) => void;
@@ -18,6 +19,8 @@ export function RecordIdentity({
   placeholder: string;
   descriptionPlaceholder: string;
   icon?: ReactNode;
+  /** A new record opens with the keyboard on its name. */
+  autoFocus?: boolean;
 }) {
   return (
     <Section>
@@ -27,6 +30,7 @@ export function RecordIdentity({
         value={title}
         onChangeText={onTitleChange}
         placeholder={placeholder}
+        autoFocus={autoFocus}
       />
       <Field
         compact={false}

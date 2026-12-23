@@ -12,7 +12,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Href, router } from "expo-router";
 import { type PropsWithChildren, type ReactNode, useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Linking,
   Pressable,
   ScrollView,
@@ -23,6 +22,7 @@ import {
 } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Icon, type IconName } from "../../components/icons";
+import { Placeholder } from "../../components/placeholder";
 import { radius, spacing, useTheme } from "../../theme";
 import { AuthField } from "../auth/auth-field";
 import { useAuth } from "../auth/context";
@@ -685,8 +685,7 @@ function AccountList({
   empty: string;
 }) {
   const t = useTheme();
-  if (state === "loading")
-    return <ActivityIndicator accessibilityLabel="Loading accounts" color={t.ink} />;
+  if (state === "loading") return <Placeholder label="Loading accounts" />;
   // A failed read is reported by its Retry toast; it never reads as "nothing connected".
   if (state === "failed") return null;
   if (!accounts.length) return <Text style={{ color: t.secondary }}>{empty}</Text>;

@@ -7,7 +7,8 @@ import { router, useLocalSearchParams } from "expo-router";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Button } from "../../components/detail-content";
-import { categoryIcon } from "./category-presentation";
+
+import { useCategoryIcon } from "./category-look";
 import { ContextualQuestionReference } from "./contextual-answer";
 import { useFinance, useFinanceRead } from "./data";
 import { financeLabel, formatMoney } from "./presentation";
@@ -67,6 +68,7 @@ async function refreshReferenceData(
 }
 
 function BudgetReference({ id, versionId }: { id: string; versionId: string }) {
+  const categoryIcon = useCategoryIcon();
   const { api } = useFinance();
   const query = useFinanceRead(["chat-budget-plan", id], (api) => api.getFinanceBudget(id));
   const currentPlan = query.data?.data;
@@ -285,6 +287,7 @@ function BudgetReference({ id, versionId }: { id: string; versionId: string }) {
 }
 
 function BatchReference({ id }: { id: string }) {
+  const categoryIcon = useCategoryIcon();
   const { api } = useFinance();
   const query = useFinanceRead(["chat-review-batch", id], (api) => api.getFinanceReviewBatch(id));
   const [confirmed, setConfirmed] = useState<typeof query.data>();

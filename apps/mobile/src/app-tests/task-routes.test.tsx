@@ -37,6 +37,7 @@ vi.mock("../features/tasks/task-list", () => ({
 vi.mock("../features/tasks/hub", () => ({
   TasksHub: ({ mode }: { mode: string }) => <span>{mode}</span>,
 }));
+vi.mock("../features/tasks/habits-left", () => ({ HabitsLeft: () => null }));
 afterEach(() => {
   cleanup();
   h.params = {};

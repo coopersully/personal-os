@@ -9,6 +9,7 @@ import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
+import { relativeTime } from "../../components/when";
 import { useAuth } from "../auth/context";
 import { useFinance } from "./data";
 import {
@@ -206,7 +207,7 @@ export function ConnectBank() {
       {receipts.data?.map((receipt) => (
         <Action
           key={receipt.id}
-          label={`${receipt.busy ? "Saving bank accounts" : "Finish connecting bank"} · ${new Date(receipt.createdAt).toLocaleString()} · ${receipt.id.slice(-8)}`}
+          label={`${receipt.busy ? "Saving bank accounts" : "Finish connecting bank"} · ${relativeTime(receipt.createdAt)} · ${receipt.id.slice(-8)}`}
           disabled={receipt.busy || link.pending}
           onPress={() => void link.resume(receipt.id)}
         />

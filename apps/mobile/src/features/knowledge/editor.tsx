@@ -12,6 +12,7 @@ import { randomUUID } from "expo-crypto";
 import { useState } from "react";
 import { View } from "react-native";
 import { FormSave } from "../../components/forms/form-save";
+import { MoreOptions } from "../../components/forms/more-options";
 import { Field, Section, ToggleRow } from "../goals/controls";
 import { SettingsActionRow } from "../settings/settings-row";
 import { MemoryChoice, MemoryNote, MemoryText } from "./controls";
@@ -20,12 +21,15 @@ import {
   contentFields,
   type DraftConflict,
   fieldDraft,
+  isSentence,
   type Kind,
   memoryContent,
   memoryKinds,
   memoryLabel,
   memorySummary,
   rebaseClaim,
+  sentenceDraft,
+  sentenceTitle,
   valueTypes,
 } from "./presentation";
 
@@ -33,7 +37,8 @@ type Purpose = KnowledgeRecord["purposes"][number];
 type Scope = KnowledgeRecord["scope"]["workspace"];
 type Sensitivity = KnowledgeRecord["sensitivity"];
 export type EditMode = "edit" | "supersede";
-const visibilityLabels = { standard: "Standard", sensitive: "Sensitive" };
+/** Every memory carries a tag; one the person leaves blank is filed here. */
+const standardTag = "personal";
 
 /** Tags typed as a comma-separated list; the API normalizes and files them. */
 function tagsDraft(text: string, record?: KnowledgeRecord) {
@@ -74,7 +79,7 @@ function Permissions({
 }) {
   return (
     <>
-      <Section title="Access">
+      <Section title="Who can use it">
         <MemoryChoice
           label="Workspace"
           value={value.workspace ?? ""}
@@ -83,26 +88,11 @@ function Permissions({
           onChange={(workspace) => change({ ...value, workspace: workspace || null })}
           disabled={disabled}
         />
-        <MemoryChoice
-          label="Sensitivity"
-          value={value.sensitivity}
-          choices={["standard", "sensitive"]}
-          labels={visibilityLabels}
-          onChange={(sensitivity) =>
-            // Sensitive memory never loads at session start, so it is never core.
-            change({
-              ...value,
-              sensitivity,
-              core: sensitivity === "sensitive" ? false : value.core,
-            })
-          }
-          disabled={disabled}
-        />
         <ToggleRow
           label="Core memory"
           detail={
             value.sensitivity === "sensitive"
-              ? "Sensitive memories never load at session start."
+              ? "Private memories never load at session start."
               : "Agents load it at the start of every session."
           }
           value={value.core}
@@ -155,6 +145,8 @@ export function MemoryEditor({
   const original = record && memoryContent(record);
   const start = initial ?? original;
   const [kind, setKind] = useState<Kind>(start?.kind ?? "fact");
+  // Most memories are one sentence. The typed forms agents use stay under More options.
+  const [sentence, setSentence] = useState(!start || isSentence(start));
   const [draft, setDraft] = useState(() => fieldDraft(start));
   const [permissions, setPermissions] = useState(emptyPermissions);
   const [replacementId, setReplacementId] = useState("");
@@ -177,6 +169,11 @@ export function MemoryEditor({
         mine.changed && tagsDraft(theirs, base).changed && tagsDraft(tagText, record).changed;
       setKind(claim.kind);
       setDraft(claim.fields);
+      if (
+        claim.kind !== "fact" ||
+        claim.fields.predicate !== sentenceTitle(claim.fields.value ?? "")
+      )
+        setSentence(false);
       if (!mine.changed) setTagText(theirs);
       setChoices([
         ...claim.conflicts,
@@ -186,7 +183,7 @@ export function MemoryEditor({
     setBase(record);
   }
   const parsed = contentDraft(kind, draft, original);
-  const tags = tagsDraft(tagText, record);
+  const tags = tagsDraft(record || tagText.trim() ? tagText : standardTag, record);
   const claimUnchanged = parsed.success && JSON.stringify(parsed.data) === JSON.stringify(original);
   const unchanged = mode === "edit" && claimUnchanged && !tags.changed;
 
@@ -207,6 +204,7 @@ export function MemoryEditor({
         const content = memoryContent(record);
         setKind(content.kind);
         setDraft(fieldDraft(content));
+        setSentence(isSentence(content));
       } else setDraft((fields) => ({ ...fields, ...conflict.fields }));
     });
   }
@@ -273,96 +271,144 @@ export function MemoryEditor({
           />
         </Section>
       ) : (
-        <Section title="Memory">
-          <MemoryChoice
-            label="Memory type"
-            value={kind}
-            choices={memoryKinds}
-            onChange={(value) =>
-              change(() => {
-                setKind(value);
-                setDraft(fieldDraft());
-              })
-            }
-            disabled={disabled}
-          />
-          {contentFields[kind].map(({ name, label, choices, multi }) =>
-            choices ? (
-              <MemoryChoice
-                key={name}
-                label={label}
-                value={draft[name] ?? choices[0] ?? ""}
-                choices={choices}
-                onChange={(value) =>
-                  change(() => setDraft((fields) => ({ ...fields, [name]: value })))
-                }
-                disabled={disabled}
-              />
-            ) : (
+        <>
+          <Section>
+            {sentence && (
               <Field
-                key={name}
-                label={label}
-                value={draft[name] ?? ""}
-                multiline={multi}
-                onChange={(value) =>
-                  change(() => setDraft((fields) => ({ ...fields, [name]: value })))
+                label="What should nohmi remember?"
+                value={draft.value ?? ""}
+                multiline
+                autoFocus={mode === "add"}
+                placeholder="I’m allergic to peanuts."
+                onChange={(value) => change(() => setDraft(sentenceDraft(value)))}
+                disabled={disabled}
+              />
+            )}
+            {!sentence && (
+              <>
+                {contentFields[kind].map(({ name, label, choices, multi }) =>
+                  choices ? (
+                    <MemoryChoice
+                      key={name}
+                      label={label}
+                      value={draft[name] ?? choices[0] ?? ""}
+                      choices={choices}
+                      onChange={(value) =>
+                        change(() => setDraft((fields) => ({ ...fields, [name]: value })))
+                      }
+                      disabled={disabled}
+                    />
+                  ) : (
+                    <Field
+                      key={name}
+                      label={label}
+                      value={draft[name] ?? ""}
+                      multiline={multi}
+                      onChange={(value) =>
+                        change(() => setDraft((fields) => ({ ...fields, [name]: value })))
+                      }
+                      disabled={disabled}
+                    />
+                  ),
+                )}
+                {typed && (
+                  <>
+                    <MemoryChoice
+                      label="Value type"
+                      value={draft.valueType ?? "string"}
+                      choices={valueTypes}
+                      onChange={(value) =>
+                        change(() =>
+                          setDraft((fields) => ({ ...fields, valueType: value, value: "" })),
+                        )
+                      }
+                      disabled={disabled}
+                    />
+                    {draft.valueType === "boolean" ? (
+                      <ToggleRow
+                        label="Value"
+                        value={draft.value !== "false"}
+                        onChange={(value) =>
+                          change(() => setDraft((fields) => ({ ...fields, value: String(value) })))
+                        }
+                        disabled={disabled}
+                      />
+                    ) : (
+                      <Field
+                        label="Value"
+                        value={draft.value ?? ""}
+                        onChange={(value) =>
+                          change(() => setDraft((fields) => ({ ...fields, value })))
+                        }
+                        disabled={disabled}
+                        placeholder={draft.valueType === "date" ? "2026-01-31" : undefined}
+                      />
+                    )}
+                  </>
+                )}
+              </>
+            )}
+            {mode === "add" && (
+              <ToggleRow
+                label="Keep private"
+                detail="Marked sensitive, and never loaded at the start of a session."
+                value={permissions.sensitivity === "sensitive"}
+                onChange={(on) =>
+                  change(() =>
+                    // Sensitive memory never loads at session start, so it is never core.
+                    setPermissions((now) => ({
+                      ...now,
+                      sensitivity: on ? "sensitive" : "standard",
+                      core: on ? false : now.core,
+                    })),
+                  )
                 }
                 disabled={disabled}
               />
-            ),
-          )}
-          {typed && (
-            <>
+            )}
+          </Section>
+          <MoreOptions open={!sentence}>
+            <Section>
               <MemoryChoice
-                label="Value type"
-                value={draft.valueType ?? "string"}
-                choices={valueTypes}
+                label="Memory type"
+                value={sentence ? "sentence" : kind}
+                choices={["sentence", ...memoryKinds]}
                 onChange={(value) =>
-                  change(() => setDraft((fields) => ({ ...fields, valueType: value, value: "" })))
+                  change(() => {
+                    setSentence(value === "sentence");
+                    setKind(value === "sentence" ? "fact" : value);
+                    setDraft(value === "sentence" ? sentenceDraft("") : fieldDraft());
+                  })
                 }
                 disabled={disabled}
               />
-              {draft.valueType === "boolean" ? (
-                <ToggleRow
-                  label="Value"
-                  value={draft.value !== "false"}
-                  onChange={(value) =>
-                    change(() => setDraft((fields) => ({ ...fields, value: String(value) })))
-                  }
-                  disabled={disabled}
-                />
-              ) : (
-                <Field
-                  label="Value"
-                  value={draft.value ?? ""}
-                  onChange={(value) => change(() => setDraft((fields) => ({ ...fields, value })))}
-                  disabled={disabled}
-                  placeholder={draft.valueType === "date" ? "2026-01-31" : undefined}
-                />
-              )}
-            </>
-          )}
-          <Field
-            label="Tags"
-            value={tagText}
-            onChange={(value) => change(() => setTagText(value))}
-            disabled={disabled}
-            placeholder="family, planning"
-          />
-        </Section>
-      )}
-      {mode === "add" && (
-        <Permissions
-          value={permissions}
-          change={(value) => change(() => setPermissions(value))}
-          disabled={disabled}
-        />
+              <Field
+                label="Tags"
+                value={tagText}
+                onChange={(value) => change(() => setTagText(value))}
+                disabled={disabled}
+                placeholder="family, planning"
+              />
+            </Section>
+            {mode === "add" && (
+              <Permissions
+                value={permissions}
+                change={(value) => change(() => setPermissions(value))}
+                disabled={disabled}
+              />
+            )}
+          </MoreOptions>
+        </>
       )}
       {invalid && mode !== "supersede" && !tags.tags && (
         <MemoryText>Enter 1 to 8 tags, separated by commas.</MemoryText>
       )}
     </>,
-    <FormSave disabled={disabled || !dirty || unchanged || choices.length > 0} onPress={submit} />,
+    <FormSave
+      label={mode === "add" ? "Add memory" : "Save changes"}
+      disabled={disabled || !dirty || unchanged || choices.length > 0}
+      onPress={submit}
+    />,
   );
 }
 

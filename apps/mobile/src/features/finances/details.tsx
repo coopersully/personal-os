@@ -1,12 +1,14 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { View } from "react-native";
 import { editorActionsOptions } from "../../components/editor-header";
+import { relativeTime } from "../../components/when";
 import { useTheme } from "../../theme";
 import { AccountActions } from "./account-actions";
 import { accountKindLabel, accountStructure } from "./account-kind";
 import { AccountPreferences } from "./account-preferences";
 import { ReconnectBank } from "./bank-link";
-import { categoryIcon, categoryLabel } from "./category-presentation";
+import { useCategoryIcon } from "./category-look";
+import { categoryLabel } from "./category-presentation";
 import { csvFed, csvSourceLabel } from "./csv-import";
 import { useFinanceRead } from "./data";
 import { DroppedAccountQuestion, droppedAccounts } from "./dropped-account";
@@ -117,11 +119,7 @@ export function FinanceAccountScreen() {
                         ? "attention"
                         : undefined
                     }
-                    value={
-                      account.lastSyncedAt
-                        ? new Date(account.lastSyncedAt).toLocaleString()
-                        : "Not synced"
-                    }
+                    value={account.lastSyncedAt ? relativeTime(account.lastSyncedAt) : "Not synced"}
                     icon="clock"
                   />
                 </>
@@ -161,6 +159,7 @@ export function FinanceTransactionScreen() {
  * browser link (`/finances/transactions?transactionId=`).
  */
 export function FinanceTransactionDetail({ id }: { id: string }) {
+  const categoryIcon = useCategoryIcon();
   const t = useTheme();
   const query = useFinanceRead(["transaction", id], (api) => api.getFinanceTransaction(id), !!id);
   const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());

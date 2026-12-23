@@ -62,6 +62,36 @@ export function weekDays(day: LocalDate, weekStartsOn: WeekStart = "sunday"): Lo
   return Array.from({ length: 7 }, (_, index) => addLocalDays(start, index));
 }
 
+/** The whole weeks that hold a month, so a grid can start on the account's first weekday. */
+export function monthDays(month: LocalDate, weekStartsOn: WeekStart = "sunday"): LocalDate[] {
+  const first = { ...month, day: 1 };
+  const days: LocalDate[] = [];
+  let week = weekDays(first, weekStartsOn);
+  while (week.some((date) => date.month === month.month)) {
+    days.push(...week);
+    week = weekDays(addLocalDays(week[6] as LocalDate, 1), weekStartsOn);
+  }
+  return days;
+}
+
+export function monthTitle({ year, month }: LocalDate) {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC",
+    month: "long",
+    year: "numeric",
+  }).format(new Date(Date.UTC(year, month - 1, 1)));
+}
+
+/** "Today", "Tomorrow", "Yesterday", or the weekday; the date itself goes beneath. */
+export function dayTitle(day: LocalDate, today: LocalDate) {
+  if (sameLocalDate(day, today)) return "Today";
+  if (sameLocalDate(day, addLocalDays(today, 1))) return "Tomorrow";
+  if (sameLocalDate(day, addLocalDays(today, -1))) return "Yesterday";
+  return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "long" }).format(
+    new Date(Date.UTC(day.year, day.month - 1, day.day)),
+  );
+}
+
 /** Bounded instant range for `count` local days starting at `from`. */
 export function calendarRange(from: LocalDate, count: number, timeZone: string) {
   return localDateRange(from, addLocalDays(from, count), timeZone);
@@ -329,6 +359,12 @@ export function calendarFreshness(
     label: `Updated ${formatDay(day, "short")}, ${formatClock(calendar.lastSyncedAt, timeZone)}`,
     attention: false,
   };
+}
+
+/** The event's place, or null when the location only holds the call's web address. */
+export function eventPlace(event: Pick<CalendarEvent, "location">): string | null {
+  const location = event.location?.trim();
+  return location && !/^https?:\/\/\S+$/i.test(location) ? location : null;
 }
 
 const responseLabels = {

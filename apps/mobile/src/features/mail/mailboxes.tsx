@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import {
   Action,
   NavigationRow,
@@ -9,6 +9,7 @@ import {
   SectionNote,
 } from "../../components/forms/form-rows";
 import { Icon } from "../../components/icons";
+import { Placeholder } from "../../components/placeholder";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
 import { SettingsAccentProvider } from "../../components/settings-accent";
@@ -81,7 +82,7 @@ export function MailboxesScreen({
   const draftSection = (
     <Section title="Drafts">
       {drafts.isPending || restored.state === "pending" ? (
-        <ActivityIndicator accessibilityLabel="Loading drafts" />
+        <Placeholder label="Loading drafts" />
       ) : !unsent || restored.state === "failed" ? (
         <SettingsAccentProvider workspace="mail">
           <View style={{ flexDirection: "row", paddingHorizontal: spacing.sm }}>
@@ -162,7 +163,7 @@ export function MailboxesScreen({
           />
         </Section>
         {accounts.isPending ? (
-          <ActivityIndicator accessibilityLabel="Loading mailboxes" />
+          <Placeholder label="Loading mailboxes" />
         ) : !accounts.data ? (
           <View style={{ gap: spacing.sm, alignItems: "center", paddingTop: spacing.xl }}>
             <Text style={{ color: t.ink, fontSize: 20, fontWeight: "600" }}>

@@ -1,6 +1,7 @@
 import type { PropsWithChildren, ReactNode } from "react";
-import { ActivityIndicator, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { EnumChoice } from "../../components/forms/enum-choice";
+import { Placeholder } from "../../components/placeholder";
 import { Screen } from "../../components/screen";
 import { useTheme } from "../../theme";
 import { SettingsActionRow } from "../settings/settings-row";
@@ -90,7 +91,7 @@ export function MemoryReadState({
 }) {
   return (
     <>
-      {loading && <ActivityIndicator accessibilityLabel={`Loading ${label}`} />}
+      {loading && <Placeholder label={`Loading ${label}`} />}
       {failed && (
         <SettingsActionRow
           label={`Retry loading ${label}`}

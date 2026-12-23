@@ -551,7 +551,7 @@ it("opens and edits active projects while keeping archived and deleted records s
     </MobileDataProvider>,
   );
   fireEvent.click(await screen.findByRole("button", { name: "Open Trip" }));
-  expect(screen.getByText(/^Inbox · Target .*2026$/)).toBeVisible();
+  expect(screen.getByText(/^Inbox · By .*2026$/)).toBeVisible();
   expect(screen.queryByText(/2026-12-01/)).not.toBeInTheDocument();
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/task-browser",
@@ -1502,7 +1502,7 @@ it("draws a list's icon beside each list but none beside Any list", async () => 
   filters();
   fireEvent.click(await screen.findByRole("button", { name: "List, Any list" }));
   expect(
-    screen.getByRole("button", { name: "Home" }).querySelector('[data-icon="views"]'),
+    screen.getByRole("button", { name: "Home" }).querySelector('[data-icon="home"]'),
   ).not.toBeNull();
   expect(
     screen.getByRole("button", { name: "Any list" }).querySelector('[data-icon="views"]'),
@@ -2011,23 +2011,26 @@ it("shows item counts on list rows and pinned cards, matching the list each one 
     params: { title: "Home", view: "all", kind: "task", listId: "home" },
   });
 });
-it("counts a finished project's tasks in every status, as its page lists them", async () => {
+it("shows how far an open project is and its next step, and counts a finished one in every status", async () => {
   h.projects = [
     project("open", "Open project"),
     project("done", "Done project", { lifecycle: "completed" }),
   ];
-  totals((query) => (query.projectId === "done" ? 6 : 2));
+  h.listTaskWorkspace.mockImplementation(async (query) => ({
+    items: query.status === "open" ? [{ kind: "task", record: { title: "Buy pots" } }] : [],
+    total: query.projectId === "done" ? 6 : query.status === "open" ? 5 : 8,
+    nextCursor: null,
+  }));
   hub("projects");
-  expect(
-    await within(await screen.findByRole("button", { name: "Open Open project" })).findByText(
-      "2 items",
-    ),
-  ).toBeVisible();
+  const card = within(await screen.findByRole("button", { name: "Open Open project" }));
+  expect(await card.findByText("3 of 8 done")).toBeVisible();
+  expect(card.getByText("Next: Buy pots")).toBeVisible();
   expect(h.listTaskWorkspace).toHaveBeenCalledWith({
     view: "all",
     kind: "task",
     projectId: "open",
     listId: "inbox",
+    status: "open_and_completed",
     limit: 1,
   });
   fireEvent.click(screen.getByRole("button", { name: "Completed · 1" }));

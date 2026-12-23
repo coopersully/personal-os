@@ -3,6 +3,7 @@ import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useRef, useState } from "react";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { PaddedSurfaceRows } from "../../components/forms/form-rows";
+import { MoreOptions } from "../../components/forms/more-options";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { DateField } from "../tasks/date-field";
 import { TextRow } from "./account-editor";
@@ -27,8 +28,8 @@ import { useFinance } from "./data";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState } from "./ui";
 
 const bases = [
-  { value: "fixed", label: "Fixed" },
-  { value: "variable", label: "Variable" },
+  { value: "fixed", label: "The same every time" },
+  { value: "variable", label: "It changes" },
 ];
 
 function ScheduleForm(props: {
@@ -89,14 +90,15 @@ function ScheduleForm(props: {
   }
   return (
     <CashflowForm
-      title={previous ? "Revise schedule" : "Confirm schedule"}
+      title={item.displayName}
+      saveLabel={previous ? "Save schedule" : "Confirm schedule"}
       edited={edited}
       pending={write.pending}
       invalid={!statement || props.closed}
       discard="Your schedule statement has not been recorded."
       onSave={() => void save()}
     >
-      <Copy secondary>{item.displayName}</Copy>
+      <Copy secondary>How much, how often, and when does it start?</Copy>
       {props.closed && (
         <Copy>
           This item is now paused, cancelled or unavailable, so a schedule cannot be recorded for
@@ -105,43 +107,47 @@ function ScheduleForm(props: {
       )}
       <Card rows>
         <PaddedSurfaceRows>
-          <FinanceRow
-            centered
-            title="Account"
-            value={account?.name ?? (item.accountId ? "Unavailable" : "None established")}
-            icon="finances"
+          <EnumChoice
+            label="Does it change?"
+            icon="wallet"
+            value={draft.amountBasis || null}
+            valueLabel={draft.amountBasis ? undefined : "Choose"}
+            disabled={write.pending}
+            options={bases}
+            onChange={set("amountBasis")}
+          />
+          <TextRow
+            label="How much"
+            value={draft.amount}
+            onChangeText={set("amount")}
+            editable={!write.pending}
+            correction={
+              draft.amount.trim() || draft.amountBasis === "fixed" ? errors.amount : undefined
+            }
+            keyboardType="decimal-pad"
+            placeholder={draft.amountBasis === "fixed" ? "Required" : "Optional"}
           />
           <EnumChoice
-            label="Repeats"
+            label="How often"
             icon="refresh"
             value={draft.cadence || null}
-            valueLabel={draft.cadence ? undefined : "Required"}
+            valueLabel={draft.cadence ? undefined : "Choose"}
             disabled={write.pending}
             options={scheduleCadences}
             onChange={set("cadence")}
-          />
-          <TextRow
-            label="Timezone"
-            value={draft.timezone}
-            onChangeText={set("timezone")}
-            editable={!write.pending}
-            correction={draft.timezone.trim() ? errors.timezone : undefined}
-            autoCapitalize="none"
-            autoCorrect={false}
-            placeholder="Required"
           />
           <SettingsAccentProvider workspace="finances">
             <DateField
               label="First date"
               dateOnly
               value={draft.anchorLocalDate}
-              onChange={(value) => set("anchorLocalDate")(value ? value.slice(0, 10) : null)}
-            />
-            <DateField
-              label="Effective from"
-              dateOnly
-              value={draft.effectiveFrom}
-              onChange={(value) => set("effectiveFrom")(value ? value.slice(0, 10) : null)}
+              onChange={(value) => {
+                const first = value ? value.slice(0, 10) : null;
+                // A new schedule applies from its first date unless the person says otherwise.
+                if (!previous && draft.effectiveFrom === draft.anchorLocalDate)
+                  set("effectiveFrom")(first);
+                set("anchorLocalDate")(first);
+              }}
             />
           </SettingsAccentProvider>
           {draft.cadence === "semimonthly" && (
@@ -167,47 +173,62 @@ function ScheduleForm(props: {
               />
             </>
           )}
-          <EnumChoice
-            label="Amount type"
-            icon="wallet"
-            value={draft.amountBasis || null}
-            valueLabel={draft.amountBasis ? undefined : "Required"}
-            disabled={write.pending}
-            options={bases}
-            onChange={set("amountBasis")}
-          />
-          <TextRow
-            label="Expected amount"
-            value={draft.amount}
-            onChangeText={set("amount")}
-            editable={!write.pending}
-            correction={
-              draft.amount.trim() || draft.amountBasis === "fixed" ? errors.amount : undefined
-            }
-            keyboardType="decimal-pad"
-            placeholder={draft.amountBasis === "fixed" ? "Required" : "Optional"}
-          />
-          <TextRow
-            label="Currency"
-            value={draft.currencyCode}
-            onChangeText={(value) => set("currencyCode")(value.toUpperCase())}
-            editable={!write.pending}
-            correction={draft.currencyCode ? errors.currencyCode : undefined}
-            maxLength={3}
-            autoCapitalize="characters"
-            autoCorrect={false}
-            placeholder="Required"
-          />
         </PaddedSurfaceRows>
       </Card>
+      <MoreOptions
+        open={
+          !draft.timezone.trim() ||
+          !!errors.timezone ||
+          !!errors.currencyCode ||
+          !!(draft.anchorLocalDate && errors.effectiveFrom) ||
+          !!previous
+        }
+      >
+        <Card rows>
+          <PaddedSurfaceRows>
+            <FinanceRow
+              centered
+              title="Account"
+              value={account?.name ?? (item.accountId ? "Unavailable" : "None yet")}
+              icon="finances"
+            />
+            <SettingsAccentProvider workspace="finances">
+              <DateField
+                label="Use this schedule from"
+                dateOnly
+                value={draft.effectiveFrom}
+                onChange={(value) => set("effectiveFrom")(value ? value.slice(0, 10) : null)}
+              />
+            </SettingsAccentProvider>
+            <TextRow
+              label="Timezone"
+              value={draft.timezone}
+              onChangeText={set("timezone")}
+              editable={!write.pending}
+              correction={draft.timezone.trim() ? errors.timezone : undefined}
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder="Required"
+            />
+            <TextRow
+              label="Currency"
+              value={draft.currencyCode}
+              onChangeText={(value) => set("currencyCode")(value.toUpperCase())}
+              editable={!write.pending}
+              correction={draft.currencyCode ? errors.currencyCode : undefined}
+              maxLength={3}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              placeholder="Required"
+            />
+          </PaddedSurfaceRows>
+        </Card>
+      </MoreOptions>
       {draft.anchorLocalDate && errors.anchorLocalDate && <Copy>{errors.anchorLocalDate}</Copy>}
       {draft.effectiveFrom && errors.effectiveFrom && <Copy>{errors.effectiveFrom}</Copy>}
       <Copy secondary>
-        State the schedule you know: how often it repeats, the first date it follows and the date
-        this statement takes effect. Every field is required except the amount of a variable
-        schedule. No date is taken from the next expected payment, and confirming does not schedule
-        a payment with your bank. Saving starts a new version of this item, so a cost statement will
-        need confirming again.
+        This tells nohmi what to expect. It doesn’t schedule a payment with your bank. If you
+        confirmed what it costs, nohmi will ask you to confirm that again.
         {previous
           ? ` This replaces the schedule in effect since ${cashflowDate(previous.effectiveFrom)}; earlier history is kept, and matched dates on or after the new effective date must be reversed first.`
           : ""}

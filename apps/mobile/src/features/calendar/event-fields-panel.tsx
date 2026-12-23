@@ -1,10 +1,23 @@
 import type { Calendar } from "@personal-os/domain";
 import { EnumChoice } from "../../components/forms/enum-choice";
-import { Action, Field, Section, SectionNote } from "../../components/forms/form-rows";
+import { Action, Section, SectionNote } from "../../components/forms/form-rows";
+import { MoreOptions } from "../../components/forms/more-options";
 import type { EventDraft } from "./event-draft";
-import { parseEventReminderMinutes } from "./event-fields";
+import { reminderLabel } from "./logic";
 
-/** Advanced metadata is editable only where the existing write boundary supports it. */
+const reminderChoices = [0, 5, 10, 30, 60, 1_440];
+
+/** Whether the draft holds choices only a nohmi calendar can keep. */
+export function hasLocalOptions(draft: EventDraft) {
+  return (
+    draft.transparency === "free" ||
+    (!!draft.visibility && draft.visibility !== "default") ||
+    (!!draft.eventType && draft.eventType !== "default") ||
+    !!draft.reminderMinutes?.length
+  );
+}
+
+/** Only the options the chosen calendar supports; a connected calendar's stay with its provider. */
 export function EventFieldsPanel({
   draft,
   calendar,
@@ -18,88 +31,91 @@ export function EventFieldsPanel({
   locked: boolean;
   onChange: (change: Partial<EventDraft>) => void;
 }) {
-  const local = calendar?.provider === "local";
-  return (
-    <Section title="Event options">
-      {!local && (
+  if (calendar?.provider !== "local") {
+    if (editing || !hasLocalOptions(draft)) return null;
+    return (
+      <Section title="More options">
         <SectionNote>
-          These options can only be changed on a nohmi calendar. Connected calendar reminders and
-          advanced options stay as they are. Edit them in the calendar provider.
+          {`Reminders, visibility and event types only work on a nohmi calendar${calendar ? `, not ${calendar.name}` : ""}.`}
         </SectionNote>
-      )}
-      {!local &&
-        !editing &&
-        (draft.transparency === "free" ||
-          (draft.visibility && draft.visibility !== "default") ||
-          (draft.eventType && draft.eventType !== "default")) && (
-          <>
-            <SectionNote>
-              These draft options cannot be applied here. Return to a nohmi calendar or explicitly
-              reset them before saving.
-            </SectionNote>
-            <Action
-              label="Reset unsupported draft options"
-              disabled={locked}
-              onPress={() =>
-                onChange({ transparency: "busy", visibility: "default", eventType: "default" })
-              }
-            />
-          </>
-        )}
-      <EnumChoice
-        label="Show time as"
-        value={draft.transparency ?? "busy"}
-        disabled={locked || !local}
-        options={[
-          { value: "busy", label: "Busy" },
-          { value: "free", label: "Free" },
-        ]}
-        onChange={(value) => onChange({ transparency: value as "busy" | "free" })}
-      />
-      <EnumChoice
-        label="Visibility"
-        value={draft.visibility ?? "default"}
-        disabled={locked || !local}
-        options={[
-          { value: "default", label: "Calendar default" },
-          { value: "private", label: "Private" },
-          { value: "public", label: "Public" },
-        ]}
-        onChange={(value) => onChange({ visibility: value as "default" | "private" | "public" })}
-      />
-      <EnumChoice
-        label="Event type"
-        value={draft.eventType ?? "default"}
-        disabled={locked || !local}
-        options={[
-          { value: "default", label: "Standard" },
-          { value: "focus", label: "Focus" },
-          { value: "out_of_office", label: "Out of office" },
-        ]}
-        onChange={(value) =>
-          onChange({ eventType: value as "default" | "focus" | "out_of_office" })
-        }
-      />
-      {editing && local && (
-        <Field
-          label="Reminder minutes before"
-          value={draft.reminderInput ?? draft.reminderMinutes?.join(", ") ?? ""}
-          placeholder="10, 30"
-          editable={!locked}
-          onChangeText={(reminderInput) => {
-            const parsed = parseEventReminderMinutes(reminderInput);
-            onChange({ reminderInput, ...(parsed !== null && { reminderMinutes: parsed }) });
-          }}
+        <Action
+          label="Clear these options"
+          disabled={locked}
+          onPress={() =>
+            onChange({
+              transparency: "busy",
+              visibility: "default",
+              eventType: "default",
+              reminderMinutes: [],
+            })
+          }
         />
-      )}
-      {local && (
-        <SectionNote>
-          Visibility is saved with this event. It does not publish or share it. Event type labels do
-          not send responses or create automatic declines. Reminders are saved offsets, not
-          confirmation that a device notification will appear. Guests, repeat rules, meeting links
-          and attachments stay unchanged in this editor.
-        </SectionNote>
-      )}
-    </Section>
+      </Section>
+    );
+  }
+  const reminders = draft.reminderMinutes ?? [];
+  const reminder =
+    reminders.length === 0
+      ? "none"
+      : reminders.length === 1 && reminderChoices.includes(reminders[0] as number)
+        ? String(reminders[0])
+        : null;
+  return (
+    <MoreOptions open={hasLocalOptions(draft)}>
+      <Section title="More options">
+        <EnumChoice
+          label="Reminder"
+          icon="notification"
+          value={reminder}
+          // An agent or another client can set several; they stay until one is chosen here.
+          valueLabel={reminder === null ? reminders.map(reminderLabel).join(" · ") : undefined}
+          disabled={locked}
+          options={[
+            { value: "none", label: "None" },
+            ...reminderChoices.map((minutes) => ({
+              value: String(minutes),
+              label: reminderLabel(minutes),
+            })),
+          ]}
+          onChange={(value) =>
+            onChange({ reminderMinutes: value === "none" ? [] : [Number(value)] })
+          }
+        />
+        <EnumChoice
+          label="Show time as"
+          value={draft.transparency ?? "busy"}
+          disabled={locked}
+          options={[
+            { value: "busy", label: "Busy" },
+            { value: "free", label: "Free" },
+          ]}
+          onChange={(value) => onChange({ transparency: value as "busy" | "free" })}
+        />
+        <EnumChoice
+          label="Visibility"
+          value={draft.visibility ?? "default"}
+          disabled={locked}
+          options={[
+            { value: "default", label: "Calendar default" },
+            { value: "private", label: "Private" },
+            { value: "public", label: "Public" },
+          ]}
+          onChange={(value) => onChange({ visibility: value as "default" | "private" | "public" })}
+        />
+        <EnumChoice
+          label="Event type"
+          value={draft.eventType ?? "default"}
+          disabled={locked}
+          options={[
+            { value: "default", label: "Standard" },
+            { value: "focus", label: "Focus" },
+            { value: "out_of_office", label: "Out of office" },
+          ]}
+          onChange={(value) =>
+            onChange({ eventType: value as "default" | "focus" | "out_of_office" })
+          }
+        />
+      </Section>
+    </MoreOptions>
   );
 }

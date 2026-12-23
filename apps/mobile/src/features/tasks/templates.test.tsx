@@ -92,7 +92,7 @@ vi.mock("expo-router", () => ({
 vi.mock("sonner-native", () => ({ toast: h }));
 type HeaderAction = { label: string; disabled?: boolean; onPress: () => void };
 vi.mock("../../components/editor-header", () => ({
-  editorActionsOptions: (_label: string, actions: HeaderAction[]) => ({
+  editorOppositeActionsOptions: (_label: string, actions: HeaderAction[]) => ({
     headerRight: () =>
       actions.map((action) => (
         <button

@@ -15,6 +15,7 @@ export function DateField({
   onChange,
   dateOnly = false,
   due = false,
+  open = false,
 }: DateFieldProps) {
   const t = useTheme();
   const accent = useSettingsAccent();
@@ -23,7 +24,7 @@ export function DateField({
     const timer = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(timer);
   }, []);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(open);
   const { state } = useAuth();
   const timezone = state.user?.planningTimezone;
   const dateString = (date: Date) => {

@@ -1,0 +1,110 @@
+// @vitest-environment jsdom
+import type { TodayGlance, TodayGlanceItem } from "@personal-os/domain";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { renderHook, waitFor } from "@testing-library/react";
+import type { PropsWithChildren } from "react";
+import { expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({ glance: vi.fn(), workspaces: undefined as string[] | undefined }));
+vi.mock("expo-router", () => ({ Redirect: () => null }));
+vi.mock("../features/auth/context", () => ({
+  useAuth: () => ({
+    state: { user: { id: "owner", workspaces: h.workspaces } },
+    session: { api: () => ({ getTodayGlance: h.glance }) },
+  }),
+}));
+vi.mock("../features/briefing/live-data", () => ({
+  glanceKey: (owner: string) => ["today", owner, "glance"],
+  glanceClock: () => "3:00 PM",
+}));
+
+import { useWorkspaceStatuses, workspaceStatuses } from "./workspace-status";
+
+const item = (id: string, workspace: string) => ({ id, workspace }) as TodayGlanceItem;
+const source = (workspace: string, coverage = "covered") => ({ workspace, coverage });
+const glance = (change: object = {}) =>
+  ({
+    verdict: { kind: "clear", count: 0 },
+    needsYou: [],
+    nextEvent: null,
+    money: null,
+    sources: ["tasks", "calendar", "mail", "finances"].map((name) => source(name)),
+    timeZone: "America/Chicago",
+    ...change,
+  }) as unknown as TodayGlance;
+
+it("counts what needs the person once, wherever Today lists it", () => {
+  expect(
+    workspaceStatuses(
+      glance({
+        verdict: { kind: "needs_you", count: 5 },
+        needsYou: [item("a", "tasks"), item("b", "mail")],
+        decisions: [item("b", "mail"), item("c", "finances")],
+        more: [{ workspace: "tasks", count: 2 }],
+        nextEvent: { startsAt: "2026-12-23T21:00:00Z" },
+      }),
+    ),
+  ).toEqual({
+    index: "5 need you",
+    tasks: "3 need you",
+    mail: "1 needs you",
+    calendar: "Next at 3:00 PM",
+    finances: "1 needs you",
+  });
+});
+
+it("is calm when clear and says nothing about a workspace it could not check", () => {
+  expect(workspaceStatuses(glance({ money: { text: "On pace this month" } }))).toEqual({
+    index: "Nothing needs you",
+    tasks: "Nothing due",
+    mail: "Nothing needs you",
+    calendar: "Nothing else today",
+    finances: "On pace this month",
+  });
+  expect(
+    workspaceStatuses(
+      glance({
+        verdict: { kind: "stale", count: 1 },
+        sources: [
+          source("tasks", "failed"),
+          source("mail", "stale"),
+          source("finances", "not_connected"),
+        ],
+      }),
+    ),
+  ).toEqual({ finances: "Not set up yet" });
+  expect(workspaceStatuses(glance({ verdict: { kind: "needs_you", count: 1 } }))).toMatchObject({
+    index: "1 needs you",
+    finances: "Nothing needs you",
+  });
+});
+
+it("reads Today's glance only while the switcher is open", async () => {
+  h.glance.mockResolvedValue(glance());
+  const client = new QueryClient();
+  const wrapper = ({ children }: PropsWithChildren) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  const view = renderHook(({ open }) => useWorkspaceStatuses(open), {
+    wrapper,
+    initialProps: { open: false },
+  });
+  expect(view.result.current).toEqual({});
+  expect(h.glance).not.toHaveBeenCalled();
+  view.rerender({ open: true });
+  await waitFor(() => expect(view.result.current.tasks).toBe("Nothing due"));
+  expect(client.getQueryCache().find({ queryKey: ["today", "owner", "glance"] })).toBeDefined();
+});
+
+it("never asks for Today's glance on an account without Today", () => {
+  h.workspaces = ["finances"];
+  h.glance.mockClear();
+  const view = renderHook(() => useWorkspaceStatuses(true), {
+    wrapper: ({ children }: PropsWithChildren) => (
+      <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
+    ),
+  });
+  expect(view.result.current).toEqual({});
+  expect(h.glance).not.toHaveBeenCalled();
+  h.workspaces = undefined;
+});

@@ -457,7 +457,7 @@ it("creates a habit from its name and target, and says when a new target starts"
   h.createHabit.mockResolvedValue(habit());
   const { unmount } = show(<HabitEditorScreen />);
   fireEvent.change(screen.getByLabelText("Habit"), { target: { value: "Walk" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add habit" }));
   await waitFor(() => expect(h.back).toHaveBeenCalled());
   expect(h.createHabit).toHaveBeenCalledWith(
     expect.objectContaining({ name: "Walk", daysPerWeek: 3, kind: "yes_no", unit: null }),

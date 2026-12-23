@@ -28,6 +28,7 @@ import { InboxReview } from "../decisions/inbox-review";
 import { BrowserMailWorkspace } from "./browser-workspace.web";
 import { forgetUnconfirmedSends } from "./drafts";
 import { InboxControls } from "./inbox-controls";
+import { InboxCounts } from "./inbox-counts";
 import { InboxStatus } from "./inbox-status";
 import { MailListFilters } from "./list-controls";
 import { MAIL_PAGE_SIZE, MAIL_SELECTION_LIMIT, snoozeChoices, snoozeTime } from "./logic";
@@ -105,6 +106,7 @@ vi.mock("../../components/setup-avatar", () => ({
   SetupAvatarMotion: ({ children }: PropsWithChildren) => children,
   SetupAvatar: ({ step }: { step: number }) => <span data-testid="avatar-step">{step}</span>,
 }));
+vi.mock("react-native-svg", async () => import("../../../test/svg"));
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
   type ListProps = Parameters<typeof native.FlatList>[0] & { onEndReached?: () => void };
@@ -1230,6 +1232,10 @@ it("opens a conversation, reads its messages on demand and discards them on clos
   expect(reader.getByRole("progressbar")).toBeTruthy();
   expect(await reader.findByText("Please review before Thursday.")).toBeTruthy();
   expect(h.messages).toHaveBeenCalledExactlyOnceWith("one", "rich");
+  // Only the newest message is open; the one before it shows how it starts.
+  expect(reader.getByText("This message has no text content.")).toBeTruthy();
+  expect(reader.queryByText(/To me@example\.test/)).toBeNull();
+  fireEvent.click(reader.getByRole("button", { name: /Please review before Thursday/ }));
   expect(reader.getByText(/To me@example\.test/)).toBeTruthy();
   expect(reader.getByText(/Cc Sam/)).toBeTruthy();
   expect(reader.getByText("agenda.pdf")).toBeTruthy();
@@ -2921,7 +2927,9 @@ it("sorts the iPhone inbox by plain rules and moves a filed conversation back wi
       </InboxControls.Provider>,
     ),
   );
-  expect(await screen.findByText("3 need a reply, 1 waiting, 41 handled today")).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "3 need a reply" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "1 waiting on others" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "41 handled today" })).toBeTruthy();
   expect(h.summaries).toHaveBeenCalledWith(
     expect.objectContaining({ mailboxRole: "inbox", rules: "sorted" }),
   );
@@ -2932,7 +2940,7 @@ it("sorts the iPhone inbox by plain rules and moves a filed conversation back wi
     ),
   );
   // The status line belongs to the sorted inbox, not the Filed view.
-  expect(screen.queryByText("3 need a reply, 1 waiting, 41 handled today")).toBeNull();
+  expect(screen.queryByText("3 need a reply")).toBeNull();
   fireEvent.click(await screen.findByRole("button", { name: "Actions for Board packet" }));
   fireEvent.click(screen.getByRole("button", { name: "Move to inbox" }));
   await waitFor(() => expect(h.keep).toHaveBeenCalledWith("one", true));
@@ -2983,9 +2991,10 @@ it("asks once about a new sender, records the answer and undoes it from the toas
       </InboxControls.Provider>,
     ),
   );
-  expect(await screen.findByText("New sender · 2 waiting")).toBeTruthy();
-  expect(screen.getByText("Hello from Pat")).toBeTruthy();
-  expect(screen.getByText("Let them into your inbox?")).toBeTruthy();
+  expect(await screen.findByText("Hello from Pat · 1 more waiting")).toBeTruthy();
+  expect(screen.getByLabelText("New sender: Pat Rivera")).toHaveTextContent(
+    "Pat Rivera is new. Let them in?",
+  );
   fireEvent.click(screen.getByRole("button", { name: "No" }));
   await waitFor(() => expect(h.screen).toHaveBeenCalledWith("pat@new.example", "blocked"));
   await waitFor(() =>
@@ -3056,10 +3065,7 @@ it("opens today's recap from the status line and undoes one item with Sonner", a
       </InboxControls.Provider>,
     ),
   );
-  const line = await screen.findByRole("button", {
-    name: /1 needs a reply, 2 handled today · Checked/,
-  });
-  fireEvent.click(line);
+  fireEvent.click(await screen.findByRole("button", { name: "2 handled today" }));
   expect(await screen.findByText("1 filed, 1 archived")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Open Your receipt" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Undo archived Board packet" }));
@@ -3184,26 +3190,60 @@ it("lists unnamed and undone recap items plainly and explains an Undo that faile
   expect(h.undoRecap).toHaveBeenCalledWith("snoozed", "gone");
 });
 
-it("keeps the status line plain when nothing was handled today", async () => {
+it("opens the conversations behind each count and says why they are there", async () => {
   h.ruleSummary.mockResolvedValue({
-    needReply: 0,
+    needReply: 1,
     waiting: 2,
     filedToday: 0,
     handledToday: 0,
     checkedAt: null,
   });
-  render(
+  const inbox = () =>
     wrap(
       <InboxControls.Provider
         value={{ accountIds: undefined, title: "Inboxes", heading: <span>Choose inboxes</span> }}
       >
         <InboxRoute />
       </InboxControls.Provider>,
+    );
+  render(inbox());
+  expect(await screen.findByRole("button", { name: "2 waiting on others" })).toBeTruthy();
+  expect(screen.queryByText(/handled today/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Search filters" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "1 needs a reply" }));
+  expectPrivateSearch("reply:needed");
+  expect(h.recap).not.toHaveBeenCalled();
+});
+
+it("says plainly when nothing needs the person", () => {
+  render(
+    <InboxCounts
+      summary={{ needReply: 0, waiting: 0, filedToday: 0, handledToday: 0, checkedAt: null }}
+      search={vi.fn()}
+      recap={vi.fn()}
+    />,
+  );
+  expect(screen.getByText("Nothing needs you right now")).toBeVisible();
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+it("folds a long conversation to its newest message and opens the rest on request", async () => {
+  h.messages.mockResolvedValue(
+    ["one", "two", "three", "four", "five", "six"].map((id) =>
+      message(id, { bodyText: `Text ${id}` }),
     ),
   );
-  expect(await screen.findByText("2 waiting")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "2 waiting" })).toBeNull();
-  expect(h.recap).not.toHaveBeenCalled();
+  render(wrap(<MailReader thread={summary("one")} sourceMessageId="five" close={vi.fn()} />));
+  const reader = within(screen.getByRole("dialog"));
+  // The message a decision points at stays open with the newest.
+  expect(await reader.findByText("Text six")).toBeVisible();
+  expect(reader.getByText("Text five")).toBeVisible();
+  expect(reader.queryByText("Text four")).toBeNull();
+  fireEvent.click(reader.getByRole("button", { name: "4 earlier messages" }));
+  expect(reader.getAllByRole("button", { name: /Text (one|two|three|four)$/ })).toHaveLength(4);
+  fireEvent.click(reader.getByRole("button", { name: /Text two/ }));
+  expect(reader.queryByRole("button", { name: /Text two/ })).toBeNull();
+  expect(reader.getByText("Text two")).toBeVisible();
 });
 
 it("sends one answer for a double tap and hides the new-sender card until it settles", async () => {
@@ -3529,7 +3569,7 @@ it("keeps a failed list draft open, then selects the confirmed new list after re
   h.createList.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(travelList);
   render(wrap(<MailListFilters lists={[]} choose={choose} />));
   fireEvent.click(screen.getByRole("button", { name: "New list" }));
-  const save = screen.getByRole("button", { name: "Save" });
+  const save = screen.getByRole("button", { name: "Add list" });
   expect(save).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: " Travel " } });
   const fields = screen.getByTestId("mail-list-fields");
@@ -3565,7 +3605,7 @@ it("renames, edits and pauses agent management from the list filter without sele
     fireEvent.contextMenu(chip);
     fireEvent.click(screen.getByRole("button", { name: option }));
     fireEvent.change(screen.getByLabelText(field), { target: { value } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(h.updateList).toHaveBeenLastCalledWith("travel", expected);
   }

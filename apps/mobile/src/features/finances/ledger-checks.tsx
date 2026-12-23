@@ -8,6 +8,7 @@ import { View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { relativeTime } from "../../components/when";
 import { RepairSuggestions } from "./account-repair";
 import { useFinance, useFinanceRead } from "./data";
 import { appliedRecord, confirmedRejection } from "./mutations";
@@ -186,7 +187,7 @@ export function LedgerChecks() {
                   ) : null}
                   <Copy secondary>{evidence?.forecast.description}</Copy>
                 </Section>
-                <Copy secondary>{`Checked ${new Date(checks.asOf).toLocaleString()}.`}</Copy>
+                <Copy secondary>{`Checked ${relativeTime(checks.asOf)}.`}</Copy>
                 <RepairSuggestions suggestions={checks.repairSuggestions ?? []} disabled={locked} />
               </>
             ) : (

@@ -66,22 +66,13 @@ export function NewSenderCard({
           backgroundColor: t.surface,
         }}
       >
-        <Text style={{ color: t.secondary, fontSize: 12, fontWeight: "600" }}>
-          {pending > 1 ? `New sender · ${pending} waiting` : "New sender"}
+        <Text numberOfLines={2} style={{ color: t.ink, fontSize: 15 }}>
+          <Text style={{ fontWeight: "600" }}>{who}</Text> is new. Let them in?
         </Text>
-        <Text numberOfLines={1} style={{ color: t.ink, fontSize: 17, fontWeight: "600" }}>
-          {who}
-        </Text>
-        {sender.name && (
-          <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 13 }}>
-            {sender.address}
-          </Text>
-        )}
-        <Text numberOfLines={2} style={{ color: t.ink, fontSize: 14 }}>
-          {sender.subject || sender.snippet}
-        </Text>
-        <Text style={{ color: t.ink, fontSize: 15, marginTop: spacing.xs }}>
-          Let them into your inbox?
+        <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 14 }}>
+          {[sender.subject || sender.snippet, pending > 1 ? `${pending - 1} more waiting` : ""]
+            .filter(Boolean)
+            .join(" · ")}
         </Text>
         <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.xs }}>
           {button(

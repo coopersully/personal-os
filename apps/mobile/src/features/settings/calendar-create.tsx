@@ -6,8 +6,10 @@ import { View } from "react-native";
 import { editorDismissOptions } from "../../components/editor-header";
 import { FormSave } from "../../components/forms/form-save";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
+import { useRecordLook } from "../appearance/data";
+import { LookButton } from "../appearance/look-editor";
 import { useAuth } from "../auth/context";
-import { Field, FormBody, Section } from "../tasks/ui";
+import { FormBody, Section, TitleField } from "../tasks/ui";
 import { useSettingsAction } from "./data";
 
 /** Creation stays explicit and revision-independent; opening or dismissing never writes. */
@@ -16,8 +18,8 @@ export function CalendarCreateScreen() {
   const cache = useQueryClient();
   const action = useSettingsAction();
   const [name, setName] = useState("");
-  const [color, setColor] = useState("");
-  const dirty = !!name.trim() || !!color.trim();
+  const look = useRecordLook("calendar", undefined);
+  const dirty = !!name.trim() || look.drafted;
   const permitDismiss = useDirtyDismiss(dirty, action.pending);
   return (
     <View style={{ flex: 1 }}>
@@ -33,21 +35,24 @@ export function CalendarCreateScreen() {
       />
       <FormBody>
         <Section>
-          <Field
+          <TitleField
             label="Calendar name"
-            icon="calendar"
+            leading={
+              <LookButton
+                record={look}
+                name={name}
+                fallback="calendar"
+                shape="round"
+                describe="Practices and matches."
+                disabled={action.pending}
+              />
+            }
             value={name}
             onChangeText={setName}
             maxLength={120}
             editable={!action.pending}
+            autoFocus
             placeholder="Personal projects"
-          />
-          <Field
-            label="Color (optional)"
-            value={color}
-            onChangeText={setColor}
-            editable={!action.pending}
-            placeholder="#7928ff"
           />
         </Section>
       </FormBody>
@@ -58,13 +63,14 @@ export function CalendarCreateScreen() {
         onPress={() => {
           void action
             .run(async (api) => {
-              await api.createCalendar(
+              const created = await api.createCalendar(
                 createLocalCalendarInputSchema.parse({
                   name,
-                  color: color.trim() || null,
+                  color: look.look.color,
                   timezone: state.user?.planningTimezone,
                 }),
               );
+              await look.saveFor(created.id);
               await cache.invalidateQueries({ queryKey: ["settings"] });
               await cache.invalidateQueries({ queryKey: ["calendar"] });
             }, "Calendar created")

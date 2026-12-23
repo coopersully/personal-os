@@ -17,7 +17,12 @@ export function dockOverlap(path: string) {
 /** The native inset already includes the row and home indicator. */
 export function nativePageClearance(path: string, bottom: number) {
   const [, workspace, page] = path.split("/");
-  const capture = workspace === "tasks" && page !== "views" ? captureSize + captureGap : 0;
+  const capture =
+    (workspace === "tasks" && page !== "views") ||
+    (workspace === "mail" && dockOverlap(path) > 0) ||
+    (workspace === "finances" && dockOverlap(path) > 0)
+      ? captureSize + captureGap
+      : 0;
   return bottom + Math.max(dockOverlap(path), capture);
 }
 

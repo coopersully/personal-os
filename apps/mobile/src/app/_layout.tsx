@@ -1,9 +1,11 @@
 import { Stack } from "expo-router";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { useCallback, useEffect, useState } from "react";
+import { Pressable, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { actionToast } from "../components/action-toast";
 import { AppToaster } from "../components/app-toaster";
 import { stackChromeOptions } from "../components/editor-header";
+import { LaunchMark, LaunchMarkStill } from "../components/launch-mark";
 import { AuthProvider, useAuth } from "../features/auth/context";
 import { PreviewProvider } from "../features/briefing/context";
 import { LinkOpener } from "../features/links/opener";
@@ -30,36 +32,45 @@ export default function RootLayout() {
 function AuthenticatedLayout() {
   const t = useTheme();
   const { state, session } = useAuth();
-  if (state.status === "checking" || state.status === "unavailable") {
-    return (
-      <View
-        style={{
-          flex: 1,
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 20,
-          backgroundColor: t.canvas,
-        }}
-      >
-        <Text style={{ color: t.ink, fontSize: 26, fontWeight: "600" }}>nohmi</Text>
-        {state.status === "checking" ? (
-          <ActivityIndicator accessibilityLabel="Checking your session" color={t.ink} />
-        ) : (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() =>
-              void session
-                .restore()
-                .catch(() => actionToast("Couldn’t check your session. Please try again.").error())
-            }
-            style={{ padding: 20 }}
-          >
-            <Text style={{ color: t.ink }}>Retry connection</Text>
-          </Pressable>
-        )}
-      </View>
-    );
-  }
+  const checking = state.status === "checking";
+  const settled = !checking && state.status !== "unavailable";
+  // The mark plays once per session check: it returns if the session is checked again.
+  const [opened, setOpened] = useState(false);
+  useEffect(() => {
+    if (checking) setOpened(false);
+  }, [checking]);
+  const finish = useCallback(() => setOpened(true), []);
+  return (
+    <View style={{ flex: 1, backgroundColor: t.canvas }}>
+      {settled ? (
+        <AppRoutes />
+      ) : (
+        !checking && (
+          <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 20 }}>
+            <LaunchMarkStill />
+            <Pressable
+              accessibilityRole="button"
+              onPress={() =>
+                void session
+                  .restore()
+                  .catch(() =>
+                    actionToast("Couldn’t check your session. Please try again.").error(),
+                  )
+              }
+              style={{ padding: 20 }}
+            >
+              <Text style={{ color: t.ink }}>Retry connection</Text>
+            </Pressable>
+          </View>
+        )
+      )}
+      {(checking || (settled && !opened)) && <LaunchMark ready={settled} onDone={finish} />}
+    </View>
+  );
+}
+function AppRoutes() {
+  const t = useTheme();
+  const { state } = useAuth();
   return (
     <MobileDataProvider key={state.user?.id ?? "signed-out"}>
       <PreviewProvider>

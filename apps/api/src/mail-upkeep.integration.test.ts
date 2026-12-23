@@ -743,6 +743,42 @@ describe.sequential("Mail follow-up and correction", () => {
     await service.keepInInbox(owner.userId, thread.id, { kept: true });
     expect(await inbox(thread.id)).toBe(false);
   });
+  it("asks for replies only to people, and files expired codes but never account notices", async () => {
+    const needed = async (threadId: string) =>
+      (
+        await service.listThreads(owner.userId, {
+          mailboxRole: "inbox",
+          query: "reply:needed",
+        } as never)
+      ).some((item) => item.id === threadId);
+    const day = 86_400_000;
+    const change = (threadId: string, set: Partial<typeof mailThreads.$inferInsert>) =>
+      client.db.update(mailThreads).set(set).where(eq(mailThreads.id, threadId));
+
+    const person = (await fixture("person@example.com")).thread.id;
+    await change(person, { unread: true, starred: false, receivedAt: current });
+    expect(await needed(person)).toBe(true);
+    await change(person, { receivedAt: new Date(current.getTime() - 31 * day) });
+    expect(await needed(person)).toBe(false);
+    await change(person, { starred: true });
+    expect(await needed(person)).toBe(true);
+
+    const machine = (await fixture("friends-noreply@example.com")).thread.id;
+    await change(machine, { unread: true, subject: "Security alert", receivedAt: current });
+    expect(await inbox(machine)).toBe(true);
+    expect(await needed(machine)).toBe(false);
+    await change(machine, { subject: "Someone posted" });
+    expect(await inbox(machine)).toBe(false);
+    await service.keepInInbox(owner.userId, machine, { kept: true });
+    expect(await inbox(machine)).toBe(true);
+    expect(await needed(machine)).toBe(false);
+
+    const code = (await fixture("no_reply@example.com")).thread.id;
+    await change(code, { subject: "Your verification code is 000000", receivedAt: current });
+    expect(await inbox(code)).toBe(true);
+    await change(code, { receivedAt: new Date(current.getTime() - 60 * 60_000) });
+    expect(await inbox(code)).toBe(false);
+  });
   it("guards recap Undo when a newer manual snooze commits during the delete", async () => {
     const { thread } = await fixture();
     await service.snoozeThread(owner.userId, thread.id, at(1), {

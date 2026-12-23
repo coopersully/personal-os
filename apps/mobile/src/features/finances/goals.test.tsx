@@ -225,7 +225,7 @@ function confirm(label: string) {
 const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
-const save = () => screen.getByRole("button", { name: "Save changes" });
+const save = () => screen.getByRole("button", { name: /^(Save changes|Add goal)$/ });
 const sent = (call = 0) => h.api.manageFinanceGoal.mock.calls[call]?.[0];
 /** Action results are Sonner-only: no rendered copy may repeat a toast message. */
 function expectNoInlineResult() {
@@ -701,7 +701,7 @@ it("adds a goal only once its fields are valid", async () => {
   await screen.findByLabelText("Name");
   expect(save()).toHaveProperty("disabled", true);
   expect(screen.getByRole("button", { name: "Close" })).toBeTruthy();
-  expect(screen.getAllByText("Add goal").length).toBe(1);
+  expect(screen.getAllByText("Add goal").length).toBe(2);
   expect(h.screen.mock.lastCall?.[0]).toMatchObject({ title: "", headerBackVisible: false });
   expect(screen.getByText(/Name and Target are required\./)).toBeTruthy();
   type("Name", "  House deposit ");
@@ -1242,7 +1242,7 @@ it("accepts only real calendar dates written as YYYY-MM-DD", () => {
 
 it("holds Save and asks for a correction while the deadline is not a calendar date", async () => {
   mount(<FinanceGoalEditor />);
-  await screen.findByText("Add goal");
+  await screen.findAllByText("Add goal");
   type("Name", "House deposit");
   type("Target", "5000");
   type("Deadline (ISO date/time)", "2028-02-30");

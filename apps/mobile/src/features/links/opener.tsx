@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { useAuth } from "../auth/context";
-import { MailReader } from "../mail/reader";
+import { LinkedConversation } from "../mail/linked-conversation";
 import { pendingLink, subscribeToLinks, takeLink } from "./pending";
 
 const feedback = "open-link";
@@ -62,7 +62,7 @@ export function LinkOpener() {
     }
   }, [ready, link, session, mail]);
   return conversation ? (
-    <MailReader
+    <LinkedConversation
       thread={conversation}
       close={() => {
         request.current += 1;

@@ -19,7 +19,8 @@ import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Actions, Group } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
-import { categoryIcon, categoryLabel } from "./category-presentation";
+import { useCategoryIcon } from "./category-look";
+import { categoryLabel } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
 import { useManualCreation } from "./manual-creation";
 import { financeLabel, formatLocalDate, formatMoney, recordAmount } from "./presentation";
@@ -67,6 +68,7 @@ export function Transactions({
   accountId?: string;
   reference?: FinanceSpendingReferenceFilter;
 }) {
+  const categoryIcon = useCategoryIcon();
   const { api, owner } = useFinance();
   const client = useQueryClient();
   const t = useTheme();

@@ -11,6 +11,8 @@ import { EnumChoice } from "../../components/forms/enum-choice";
 import { PaddedSurfaceRows } from "../../components/forms/form-rows";
 import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { useRecordLook } from "../appearance/data";
+import { LookRow } from "../appearance/look-editor";
 import { DateField } from "../tasks/date-field";
 import { TextRow } from "./account-editor";
 import { useFinance, useFinanceRead } from "./data";
@@ -30,6 +32,7 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
   const [target, setTarget] = useState(snapshot ? String(snapshot.targetAmount) : "");
   const [deadline, setDeadline] = useState(snapshot?.deadline ?? null);
   const [priority, setPriority] = useState<FinanceGoal["priority"]>(snapshot?.priority ?? "medium");
+  const look = useRecordLook("finance_goal", snapshot?.id);
   const [edited, setEdited] = useState(false);
   const [pending, setPending] = useState(false);
   const lock = useRef(false);
@@ -123,6 +126,7 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
       attempt.current = null;
       unconfirmed.current = null;
       if (!applied(result, id)) return;
+      if (result.data) await look.saveFor(result.data.id);
     } catch (error) {
       if (!current()) return void dismissToast(id);
       const rejected = confirmedRejection(error);
@@ -223,6 +227,14 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
               editable={!pending}
               maxLength={240}
               placeholder="Required"
+              autoFocus={!snapshot}
+            />
+            <LookRow
+              record={look}
+              name={name}
+              fallback="target"
+              describe="Three months of expenses."
+              disabled={pending}
             />
             <TextRow
               label="Target"
@@ -265,6 +277,7 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
         <View style={{ height: 80 }} />
       </FinanceScreen>
       <FormSave
+        label={snapshot ? "Save changes" : "Add goal"}
         workspace="finances"
         keyboardOffset={keyboardOffset}
         disabled={!edited || pending || invalid}

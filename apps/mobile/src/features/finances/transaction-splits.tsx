@@ -12,7 +12,8 @@ import { Action, Actions, PaddedSurfaceRows } from "../../components/forms/form-
 import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { TextRow } from "./account-editor";
-import { categoryIcon, categoryLabel } from "./category-presentation";
+import { useCategoryIcon } from "./category-look";
+import { categoryLabel } from "./category-presentation";
 import { CurrentTransaction } from "./current-transaction";
 import { useFinance, useFinanceRead } from "./data";
 import { appliedTransaction, confirmedRejection, parseAmount } from "./mutations";
@@ -44,6 +45,7 @@ export function TransactionSplitForm({
   record: FinanceTransaction;
   readFailed: boolean;
 }) {
+  const categoryIcon = useCategoryIcon();
   const { api, owner } = useFinance();
   const client = useQueryClient();
   const keyboardOffset = useFormKeyboardOffset();

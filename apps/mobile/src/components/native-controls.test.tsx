@@ -416,11 +416,10 @@ it("selects filled icons when available and keeps unsupported glyphs as outlines
   expect(screen.getByRole("img")).toHaveAttribute("src", expect.stringContaining("Trash.png"));
   expect(screen.getByRole("img")).toHaveAttribute("data-tint", "red");
 });
-it("hosts stacked high-contrast feedback only on the active screen layer", () => {
+it("hosts one high-contrast notice at a time, only on the active screen layer", () => {
   const { rerender } = render(<AppToaster />);
   expect(h.toaster).toMatchObject({
-    enableStacking: true,
-    visibleToasts: 3,
+    visibleToasts: 1,
     fullWindowOverlay: true,
     closeButton: true,
     theme: "dark",

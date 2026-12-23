@@ -24,6 +24,7 @@ import FinanceChatRoute from "../../app/(workspaces)/finances/chat";
 import FinanceTransactionLinkRoute from "../../app/(workspaces)/finances/transactions.web";
 import BudgetCategoryRoute from "../../app/finance-budget-category";
 import BudgetEditRoute from "../../app/finance-budget-edit";
+import { relativeTime } from "../../components/when";
 import { FinanceAccountsScreen } from "./accounts";
 import { FinanceAssistantScreen } from "./assistant";
 import { FinanceBrowserFrame } from "./browser-frame";
@@ -138,6 +139,9 @@ const h = vi.hoisted(() => ({
     getFinanceCategories: vi.fn(),
     updateFinanceTransaction: vi.fn(),
   },
+}));
+vi.mock("../../components/placeholder", () => ({
+  Placeholder: ({ label }: { label: string }) => <span role="progressbar" aria-label={label} />,
 }));
 vi.mock("react-native", () => {
   const Box = ({
@@ -3892,7 +3896,7 @@ it.each(["needs_reauth", "active"])(
     });
     mount(<FinanceAccountScreen />);
     await screen.findByText("Bank account · ••4321");
-    expect(screen.getByText(new Date(synced).toLocaleString())).toBeTruthy();
+    expect(screen.getByText(relativeTime(synced))).toBeTruthy();
     if (status === "needs_reauth") expect(screen.getByText("Reconnect needed")).toBeTruthy();
   },
 );

@@ -7,18 +7,25 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack } from "expo-router";
-import { useRef, useState } from "react";
+import { type PropsWithChildren, type ReactNode, useRef, useState } from "react";
 import { View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
+import { MoreOptions } from "../../components/forms/more-options";
 import { PaddedSurfaceRows } from "../../components/forms/section-content";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { byDisplayName } from "../../lib/display-order";
 import { TextRow } from "./account-editor";
-import { amountCents, budgetMonth, useCurrentSession, writeFailure } from "./budget-write";
+import {
+  amountCents,
+  budgetMonth,
+  monthName,
+  useCurrentSession,
+  writeFailure,
+} from "./budget-write";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import { formatMoney } from "./presentation";
@@ -50,16 +57,16 @@ interface AllocationDraft {
 
 const resourceKinds = [
   { value: "income", label: "Income" },
-  { value: "reserve_draw", label: "Reserve draw" },
+  { value: "reserve_draw", label: "From savings" },
   { value: "borrowing", label: "Borrowing" },
-  { value: "other", label: "Other resource" },
+  { value: "other", label: "Something else" },
 ] as const;
 const allocationKinds = [
   { value: "spending", label: "Spending" },
   { value: "savings", label: "Savings" },
   { value: "debt", label: "Debt payment" },
-  { value: "goal", label: "Goal contribution" },
-  { value: "buffer", label: "Buffer" },
+  { value: "goal", label: "Goal" },
+  { value: "buffer", label: "Cushion" },
 ] as const;
 
 /** Says plainly whether the version being revised is the approved budget or not. */
@@ -136,6 +143,58 @@ function allocationInput(row: AllocationDraft): FinanceBudgetAllocation {
   return { ...base, kind: "buffer" };
 }
 
+/** The months a plan can start in: this one, the next six, and the one it already starts in. */
+function monthOptions(current: string, thisMonth: string) {
+  const [year = 0, month = 1] = thisMonth.split("-").map(Number);
+  const months = thisMonth
+    ? Array.from({ length: 7 }, (_, index) =>
+        new Date(Date.UTC(year, month - 1 + index, 1)).toISOString().slice(0, 7),
+      )
+    : [];
+  return [...new Set([...(current ? [current] : []), ...months])]
+    .sort()
+    .map((value) => ({ value, label: monthName(value) }));
+}
+
+/** What a plan line asks for by default, with the rest one tap away. */
+function LineCard({
+  name,
+  open = false,
+  details,
+  onRemove,
+  children,
+}: PropsWithChildren<{
+  name: string;
+  open?: boolean;
+  details: ReactNode;
+  onRemove?: (() => void) | undefined;
+}>) {
+  const [shown, setShown] = useState(open);
+  return (
+    <Card rows>
+      <PaddedSurfaceRows>
+        {children}
+        {shown && details}
+      </PaddedSurfaceRows>
+      <Actions>
+        {onRemove && (
+          <Action
+            label="Remove"
+            accessibilityLabel={`Remove ${name}`}
+            destructive
+            onPress={onRemove}
+          />
+        )}
+        <Action
+          label={shown ? "Fewer options" : "More options"}
+          accessibilityLabel={`${shown ? "Fewer" : "More"} options for ${name}`}
+          onPress={() => setShown((value) => !value)}
+        />
+      </Actions>
+    </Card>
+  );
+}
+
 /** A saved link stays selectable even when its record can no longer be listed. */
 function linkOptions(records: Named[], value: string, none: string) {
   return [
@@ -145,6 +204,14 @@ function linkOptions(records: Named[], value: string, none: string) {
       : []),
     ...records.map((item) => ({ value: item.id, label: item.name })),
   ];
+}
+
+/** A line linked to a category takes its name, unless the person named the line themselves. */
+function namedAfter(row: AllocationDraft, categoryId: string, categories: Named[]) {
+  const find = (id: string) => categories.find((item) => item.id === id)?.name;
+  const own = row.key.trim() && row.key !== "Spending" && row.key !== find(row.categoryId);
+  const key = find(categoryId);
+  return key && !own ? { key } : {};
 }
 
 function PlanForm({
@@ -208,19 +275,17 @@ function PlanForm({
     list.every((row) => row.key.trim()) &&
     new Set(list.map((row) => row.key.trim())).size === list.length;
   const problem = !budgetMonth(month)
-    ? "Enter the effective month, such as 2026-12."
+    ? "Choose the month this budget starts."
     : !unique(resources) || !unique(allocations)
-      ? "Give each resource and each allocation its own name."
+      ? "Give each line its own name."
       : allocations.some(
             (row) =>
               (row.kind === "debt" && !row.accountId) || (row.kind === "goal" && !row.goalId),
           )
-        ? "Choose the account for each debt payment and the goal for each goal contribution."
-        : !rationale.trim()
-          ? "Add a rationale for this plan."
-          : assumptions.some((row) => !row.value.trim())
-            ? "Fill in or remove empty assumptions."
-            : null;
+        ? "Choose the account for each debt payment and the goal for each goal."
+        : assumptions.some((row) => !row.value.trim())
+          ? "Fill in or remove the empty notes."
+          : null;
   const balance = !amountsValid
     ? "Enter amounts with up to two decimal places"
     : balanced
@@ -254,7 +319,8 @@ function PlanForm({
       allocations: allocations.map(allocationInput),
       assumptions: assumptions.map((row) => row.value.trim()),
       effectiveFrom: month,
-      rationale: rationale.trim(),
+      // The note is optional here; the budget’s history always says where it came from.
+      rationale: rationale.trim() || `Budget for ${monthName(month)}.`,
       resources: resources.map(resourceInput),
       idempotencyKey: "validate",
     });
@@ -344,12 +410,12 @@ function PlanForm({
         }}
       />
       <SettingsAccentProvider workspace="finances">
-        <FinanceScreen editor title={snapshot ? "Revise plan" : "Create plan"}>
+        <FinanceScreen editor title={snapshot ? "Change your budget" : "Make a budget"}>
           <Copy secondary>
             {snapshot
-              ? `Revising version ${snapshot.version} · ${versionStatus[snapshot.status]}. `
+              ? `You’re changing version ${snapshot.version}, ${versionStatus[snapshot.status]}. `
               : ""}
-            Saving creates a proposal. It takes effect only after you approve it.
+            Nothing changes until you approve it on the next page.
           </Copy>
           {stale && (
             // The toast reports the conflict; only its recovery control stays on the page.
@@ -359,93 +425,98 @@ function PlanForm({
           )}
           <Card rows>
             <PaddedSurfaceRows>
-              <TextRow
-                label="Effective month"
+              <EnumChoice
+                label="Starts in"
+                icon="calendar"
                 value={month}
-                onChangeText={(value) => {
+                valueLabel={month ? undefined : "Choose"}
+                disabled={pending}
+                options={monthOptions(month, timezone ? spendingMonth(timezone) : "")}
+                onChange={(value) => {
                   setMonth(value);
                   setEdited(true);
                 }}
-                editable={!pending}
-                placeholder="YYYY-MM"
-                maxLength={7}
-                correction={
-                  month && !budgetMonth(month) ? "Enter a month such as 2026-12." : undefined
-                }
               />
             </PaddedSurfaceRows>
           </Card>
-          <Section title="Resources">
+          <Section title="Money coming in">
             {resources.map((row, index) => {
-              const name = `Resource ${index + 1}`;
+              const name = `income ${index + 1}`;
               return (
-                <Card rows key={row.rowId}>
-                  <PaddedSurfaceRows>
-                    <TextRow
-                      label={`${name} name`}
-                      value={row.key}
-                      onChangeText={(key) => changeResource(row.rowId, { key })}
-                      editable={!pending}
-                      maxLength={120}
-                      placeholder="Required"
-                    />
-                    <EnumChoice
-                      label={`${name} kind`}
-                      icon="categoryLayers"
-                      value={row.kind}
-                      disabled={pending}
-                      options={resourceKinds}
-                      onChange={(kind) =>
-                        changeResource(row.rowId, { kind: kind as ResourceDraft["kind"] })
-                      }
-                    />
-                    <TextRow
-                      label={`${name} amount`}
-                      value={row.amount}
-                      onChangeText={(amount) => changeResource(row.rowId, { amount })}
-                      editable={!pending}
-                      keyboardType="decimal-pad"
-                      placeholder="0.00"
-                      correction={
-                        row.amount && amountCents(row.amount) === null
-                          ? "Enter an amount such as 3000.00."
-                          : undefined
-                      }
-                    />
-                    <EnumChoice
-                      label={`${name} source`}
-                      icon="wallet"
-                      value={row.sourceId}
-                      disabled={pending}
-                      options={linkOptions(accounts, row.sourceId, "No linked source")}
-                      onChange={(sourceId) => changeResource(row.rowId, { sourceId })}
-                    />
-                    <TextRow
-                      label={`${name} description`}
-                      value={row.description}
-                      onChangeText={(description) => changeResource(row.rowId, { description })}
-                      editable={!pending}
-                      maxLength={500}
-                      placeholder="Optional"
-                    />
-                  </PaddedSurfaceRows>
-                  <Actions>
-                    <Action
-                      label={`Remove resource ${index + 1}`}
-                      destructive
-                      disabled={pending || resources.length === 1}
-                      onPress={() => {
-                        setResources((list) => list.filter((item) => item.rowId !== row.rowId));
-                        setEdited(true);
-                      }}
-                    />
-                  </Actions>
-                </Card>
+                <LineCard
+                  key={row.rowId}
+                  name={name}
+                  onRemove={
+                    pending || resources.length === 1
+                      ? undefined
+                      : () => {
+                          setResources((list) => list.filter((item) => item.rowId !== row.rowId));
+                          setEdited(true);
+                        }
+                  }
+                  details={
+                    <>
+                      <EnumChoice
+                        label="Type"
+                        accessibilityLabel={`Type of ${name}`}
+                        icon="categoryLayers"
+                        value={row.kind}
+                        disabled={pending}
+                        options={resourceKinds}
+                        onChange={(kind) =>
+                          changeResource(row.rowId, { kind: kind as ResourceDraft["kind"] })
+                        }
+                      />
+                      <EnumChoice
+                        label="Account"
+                        accessibilityLabel={`Account of ${name}`}
+                        icon="wallet"
+                        value={row.sourceId}
+                        disabled={pending}
+                        options={linkOptions(accounts, row.sourceId, "None")}
+                        onChange={(sourceId) => changeResource(row.rowId, { sourceId })}
+                      />
+                      <TextRow
+                        label="Note"
+                        accessibilityLabel={`Note on ${name}`}
+                        value={row.description}
+                        onChangeText={(description) => changeResource(row.rowId, { description })}
+                        editable={!pending}
+                        maxLength={500}
+                        placeholder="Optional"
+                      />
+                    </>
+                  }
+                >
+                  <TextRow
+                    label="Name"
+                    accessibilityLabel={`Name of ${name}`}
+                    value={row.key}
+                    onChangeText={(key) => changeResource(row.rowId, { key })}
+                    editable={!pending}
+                    maxLength={120}
+                    placeholder="Paycheck"
+                  />
+                  <TextRow
+                    label="Amount"
+                    accessibilityLabel={`Amount of ${name}`}
+                    value={row.amount}
+                    onChangeText={(amount) => changeResource(row.rowId, { amount })}
+                    editable={!pending}
+                    keyboardType="decimal-pad"
+                    placeholder="0.00"
+                    correction={
+                      row.amount && amountCents(row.amount) === null
+                        ? "Enter an amount such as 3000.00."
+                        : undefined
+                    }
+                  />
+                </LineCard>
               );
             })}
             <Actions inset={false}>
               <Action
-                label="Add resource"
+                label="Add income"
                 disabled={pending || resources.length >= 100}
                 onPress={() => {
                   setResources((list) => [...list, resourceDraft()]);
@@ -454,115 +525,122 @@ function PlanForm({
               />
             </Actions>
           </Section>
-          <Section title="Allocations">
+          <Section title="Where it goes">
             {allocations.map((row, index) => {
-              const name = `Allocation ${index + 1}`;
+              const name = `line ${index + 1}`;
+              const linked = row.kind === "spending" && !!row.categoryId;
+              const nameRow = (
+                <TextRow
+                  label="Name"
+                  accessibilityLabel={`Name of ${name}`}
+                  value={row.key}
+                  onChangeText={(key) => changeAllocation(row.rowId, { key })}
+                  editable={!pending}
+                  maxLength={120}
+                  placeholder="Required"
+                />
+              );
               return (
-                <Card rows key={row.rowId}>
-                  <PaddedSurfaceRows>
-                    <TextRow
-                      label={`${name} name`}
-                      value={row.key}
-                      onChangeText={(key) => changeAllocation(row.rowId, { key })}
-                      editable={!pending}
-                      maxLength={120}
-                      placeholder="Required"
-                    />
+                <LineCard
+                  key={row.rowId}
+                  name={name}
+                  onRemove={
+                    pending || allocations.length === 1
+                      ? undefined
+                      : () => {
+                          setAllocations((list) => list.filter((item) => item.rowId !== row.rowId));
+                          setEdited(true);
+                        }
+                  }
+                  details={
+                    <>
+                      <EnumChoice
+                        label="Type"
+                        accessibilityLabel={`Type of ${name}`}
+                        icon="categoryLayers"
+                        value={row.kind}
+                        disabled={pending}
+                        options={allocationKinds}
+                        onChange={(kind) =>
+                          changeAllocation(row.rowId, { kind: kind as AllocationKind })
+                        }
+                      />
+                      {linked && nameRow}
+                      <TextRow
+                        label="Note"
+                        accessibilityLabel={`Note on ${name}`}
+                        value={row.description}
+                        onChangeText={(description) => changeAllocation(row.rowId, { description })}
+                        editable={!pending}
+                        maxLength={500}
+                        placeholder="Optional"
+                      />
+                    </>
+                  }
+                >
+                  {row.kind === "spending" && (
                     <EnumChoice
-                      label={`${name} kind`}
-                      icon="categoryLayers"
-                      value={row.kind}
+                      label="Category"
+                      accessibilityLabel={`Category of ${name}`}
+                      icon="categoryTags"
+                      value={row.categoryId}
                       disabled={pending}
-                      options={allocationKinds}
-                      onChange={(kind) =>
-                        changeAllocation(row.rowId, { kind: kind as AllocationKind })
+                      options={linkOptions(categories, row.categoryId, "None")}
+                      onChange={(categoryId) =>
+                        changeAllocation(row.rowId, {
+                          categoryId,
+                          ...namedAfter(row, categoryId, categories),
+                        })
                       }
                     />
-                    <TextRow
-                      label={`${name} amount`}
-                      value={row.amount}
-                      onChangeText={(amount) => changeAllocation(row.rowId, { amount })}
-                      editable={!pending}
-                      keyboardType="decimal-pad"
-                      placeholder="0.00"
-                      correction={
-                        row.amount && amountCents(row.amount) === null
-                          ? "Enter an amount such as 600.00."
-                          : undefined
-                      }
+                  )}
+                  {!linked && nameRow}
+                  <TextRow
+                    label="Amount"
+                    accessibilityLabel={`Amount of ${name}`}
+                    value={row.amount}
+                    onChangeText={(amount) => changeAllocation(row.rowId, { amount })}
+                    editable={!pending}
+                    keyboardType="decimal-pad"
+                    placeholder="0.00"
+                    correction={
+                      row.amount && amountCents(row.amount) === null
+                        ? "Enter an amount such as 600.00."
+                        : undefined
+                    }
+                  />
+                  {row.kind === "debt" && (
+                    <EnumChoice
+                      label="Account"
+                      accessibilityLabel={`Account of ${name}`}
+                      icon="finances"
+                      value={row.accountId}
+                      disabled={pending}
+                      options={linkOptions(accounts, row.accountId, "Choose")}
+                      onChange={(accountId) => changeAllocation(row.rowId, { accountId })}
                     />
-                    {row.kind === "spending" && (
-                      <>
-                        <EnumChoice
-                          label={`${name} category`}
-                          icon="categoryTags"
-                          value={row.categoryId}
-                          disabled={pending}
-                          options={linkOptions(categories, row.categoryId, "No category linked")}
-                          onChange={(categoryId) => changeAllocation(row.rowId, { categoryId })}
-                        />
-                        <TextRow
-                          label={`${name} category label`}
-                          value={row.legacyCategory}
-                          onChangeText={(legacyCategory) =>
-                            changeAllocation(row.rowId, { legacyCategory })
-                          }
-                          editable={!pending}
-                          maxLength={240}
-                          placeholder="Optional"
-                        />
-                      </>
-                    )}
-                    {row.kind === "debt" && (
-                      <EnumChoice
-                        label={`${name} account`}
-                        icon="finances"
-                        value={row.accountId}
-                        disabled={pending}
-                        options={linkOptions(accounts, row.accountId, "Choose an account")}
-                        onChange={(accountId) => changeAllocation(row.rowId, { accountId })}
-                      />
-                    )}
-                    {(row.kind === "goal" || row.kind === "savings") && (
-                      <EnumChoice
-                        label={`${name} goal`}
-                        icon="target"
-                        value={row.goalId}
-                        disabled={pending}
-                        options={linkOptions(
-                          goals,
-                          row.goalId,
-                          row.kind === "goal" ? "Choose a goal" : "No goal linked",
-                        )}
-                        onChange={(goalId) => changeAllocation(row.rowId, { goalId })}
-                      />
-                    )}
-                    <TextRow
-                      label={`${name} description`}
-                      value={row.description}
-                      onChangeText={(description) => changeAllocation(row.rowId, { description })}
-                      editable={!pending}
-                      maxLength={500}
-                      placeholder="Optional"
+                  )}
+                  {(row.kind === "goal" || row.kind === "savings") && (
+                    <EnumChoice
+                      label="Goal"
+                      accessibilityLabel={`Goal of ${name}`}
+                      icon="target"
+                      value={row.goalId}
+                      disabled={pending}
+                      options={linkOptions(
+                        goals,
+                        row.goalId,
+                        row.kind === "goal" ? "Choose" : "None",
+                      )}
+                      onChange={(goalId) => changeAllocation(row.rowId, { goalId })}
                     />
-                  </PaddedSurfaceRows>
-                  <Actions>
-                    <Action
-                      label={`Remove allocation ${index + 1}`}
-                      destructive
-                      disabled={pending || allocations.length === 1}
-                      onPress={() => {
-                        setAllocations((list) => list.filter((item) => item.rowId !== row.rowId));
-                        setEdited(true);
-                      }}
-                    />
-                  </Actions>
-                </Card>
+                  )}
+                </LineCard>
               );
             })}
             <Actions inset={false}>
               <Action
-                label="Add allocation"
+                label="Add a line"
                 disabled={pending || allocations.length >= 500}
                 onPress={() => {
                   setAllocations((list) => [...list, allocationDraft()]);
@@ -575,75 +653,79 @@ function PlanForm({
             <Copy>{balance}</Copy>
             {amountsValid && (
               <Copy secondary>
-                {`Resources ${formatMoney(total(resourceCents) / 100, "USD")} · Allocations ${formatMoney(total(allocationCents) / 100, "USD")}`}
+                {`Coming in ${formatMoney(total(resourceCents) / 100, "USD")} · Planned ${formatMoney(total(allocationCents) / 100, "USD")}`}
               </Copy>
             )}
           </Card>
-          <Section title="Reasoning">
-            <Card rows>
-              <PaddedSurfaceRows>
-                <TextRow
-                  label="Rationale"
-                  value={rationale}
-                  onChangeText={(value) => {
-                    setRationale(value);
-                    setEdited(true);
-                  }}
-                  editable={!pending}
-                  multiline
-                  maxLength={4000}
-                  placeholder="Required"
-                />
-                {assumptions.map((row, index) => (
-                  <View key={row.rowId}>
-                    <TextRow
-                      label={`Assumption ${index + 1}`}
-                      value={row.value}
-                      onChangeText={(value) => {
-                        setAssumptions((list) =>
-                          list.map((item) =>
-                            item.rowId === row.rowId ? { ...item, value } : item,
-                          ),
-                        );
-                        setEdited(true);
-                      }}
-                      editable={!pending}
-                      multiline
-                      maxLength={1000}
-                      placeholder="Required"
-                    />
-                    <Actions>
-                      <Action
-                        label={`Remove assumption ${index + 1}`}
-                        destructive
-                        disabled={pending}
-                        onPress={() => {
-                          setAssumptions((list) => list.filter((item) => item.rowId !== row.rowId));
+          <MoreOptions open={assumptions.length > 0 || !!rationale}>
+            <Section title="Notes">
+              <Card rows>
+                <PaddedSurfaceRows>
+                  <TextRow
+                    label="Why this plan"
+                    value={rationale}
+                    onChangeText={(value) => {
+                      setRationale(value);
+                      setEdited(true);
+                    }}
+                    editable={!pending}
+                    multiline
+                    maxLength={4000}
+                    placeholder="Optional"
+                  />
+                  {assumptions.map((row, index) => (
+                    <View key={row.rowId}>
+                      <TextRow
+                        label={`Note ${index + 1}`}
+                        value={row.value}
+                        onChangeText={(value) => {
+                          setAssumptions((list) =>
+                            list.map((item) =>
+                              item.rowId === row.rowId ? { ...item, value } : item,
+                            ),
+                          );
                           setEdited(true);
                         }}
+                        editable={!pending}
+                        multiline
+                        maxLength={1000}
+                        placeholder="Required"
                       />
-                    </Actions>
-                  </View>
-                ))}
-              </PaddedSurfaceRows>
-            </Card>
-            <Actions inset={false}>
-              <Action
-                label="Add assumption"
-                disabled={pending || assumptions.length >= 100}
-                onPress={() => {
-                  setAssumptions((list) => [...list, { rowId: nextRow(), value: "" }]);
-                  setEdited(true);
-                }}
-              />
-            </Actions>
-          </Section>
+                      <Actions>
+                        <Action
+                          label={`Remove note ${index + 1}`}
+                          destructive
+                          disabled={pending}
+                          onPress={() => {
+                            setAssumptions((list) =>
+                              list.filter((item) => item.rowId !== row.rowId),
+                            );
+                            setEdited(true);
+                          }}
+                        />
+                      </Actions>
+                    </View>
+                  ))}
+                </PaddedSurfaceRows>
+              </Card>
+              <Actions inset={false}>
+                <Action
+                  label="Add note"
+                  disabled={pending || assumptions.length >= 100}
+                  onPress={() => {
+                    setAssumptions((list) => [...list, { rowId: nextRow(), value: "" }]);
+                    setEdited(true);
+                  }}
+                />
+              </Actions>
+            </Section>
+          </MoreOptions>
           {edited && problem && <Copy secondary>{problem}</Copy>}
           <View style={{ height: 80 }} />
         </FinanceScreen>
         <FormSave
           workspace="finances"
-          label="Save proposal"
+          label="Review budget"
           keyboardOffset={keyboardOffset}
           disabled={!edited || pending || stale || !balanced || !!problem}
           onPress={() => void save()}

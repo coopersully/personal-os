@@ -7,6 +7,13 @@ import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";
 
 const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+/** "Every day", or the short names of the chosen days. */
+export const daysLabel = (selected: readonly number[]) =>
+  selected.length === 7
+    ? "Every day"
+    : selected.length === 0
+      ? "Choose days"
+      : selected.map((day) => days[day]?.slice(0, 3)).join(", ");
 export function DaySelection({
   label,
   value,
@@ -27,7 +34,7 @@ export function DaySelection({
     <View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${label}, ${selected.length === 7 ? "Every day" : selected.length === 0 ? "Choose days" : selected.map((day) => days[day]?.slice(0, 3)).join(", ")}`}
+        accessibilityLabel={`${label}, ${daysLabel(selected)}`}
         disabled={disabled}
         accessibilityState={{ expanded, disabled }}
         onPress={() => {
@@ -36,13 +43,7 @@ export function DaySelection({
         style={({ pressed }) => [formRow, { opacity: disabled ? 0.4 : pressed ? 0.6 : 1 }]}
       >
         <SettingLabel>{label}</SettingLabel>
-        <SettingValue>
-          {selected.length === 7
-            ? "Every day"
-            : selected.length === 0
-              ? "Choose days"
-              : selected.map((day) => days[day]?.slice(0, 3)).join(", ")}
-        </SettingValue>
+        <SettingValue>{daysLabel(selected)}</SettingValue>
         <Icon name="chevron" color={t.secondary} size={16} />
       </Pressable>
       <Modal
@@ -52,12 +53,7 @@ export function DaySelection({
         onRequestClose={() => setExpanded(false)}
       >
         <View accessibilityViewIsModal style={{ flex: 1, backgroundColor: t.canvas }}>
-          <SheetHeader
-            title={label}
-            label="Done"
-            dismiss="trailing"
-            onClose={() => setExpanded(false)}
-          />
+          <SheetHeader title={label} label="Done" onClose={() => setExpanded(false)} />
           <ScrollView contentContainerStyle={{ padding: spacing.page }}>
             <Group>
               {days.map((day, index) => (

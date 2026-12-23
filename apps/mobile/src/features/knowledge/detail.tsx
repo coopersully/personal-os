@@ -618,7 +618,7 @@ function RecordSession({
       />
       <View>
         <Heading>{summary.title}</Heading>
-        <Body>{summary.text}</Body>
+        {summary.text !== summary.title && <Body>{summary.text}</Body>}
         <Body>
           {[...memoryLabels(baseline), memoryStatus(baseline), memoryFreshness(baseline)]
             .filter(Boolean)

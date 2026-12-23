@@ -155,6 +155,9 @@ const financeRoutes: readonly RegExp[] = [
 /** Finance alerts on the person's own iPhone; Today and Mail alerts are never queued for them. */
 const devicePath = /^\/v1\/native-push\/(?:devices|events)\/[^/]+$/;
 
+/** Icons and colors a person picks. The service returns and changes only kinds in their scopes. */
+const lookPath = /^\/v1\/appearances(?:\/|$)/;
+
 /** Only reviewed, single-workspace paths can run for a restricted account. */
 export function requireEntitledRoute(
   principal: AuthenticatedPrincipal,
@@ -173,7 +176,7 @@ export function requireEntitledRoute(
       )
         return;
     } else if (financeRoutes.some((route) => route.test(path))) return;
-    else if (human && devicePath.test(path)) return;
+    else if (human && (devicePath.test(path) || lookPath.test(path))) return;
   }
   throw new AppError("forbidden", "This operation is unavailable for this account.");
 }

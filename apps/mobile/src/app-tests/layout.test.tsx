@@ -10,6 +10,17 @@ vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
+vi.mock("../components/launch-mark", () => ({
+  LaunchMark: ({ ready, onDone }: { ready: boolean; onDone: () => void }) =>
+    ready ? (
+      <button type="button" onClick={onDone}>
+        Opening
+      </button>
+    ) : (
+      <div role="progressbar" />
+    ),
+  LaunchMarkStill: () => null,
+}));
 vi.mock("react-native", () => import("../../test/native"));
 vi.mock("react-native-gesture-handler", () => ({
   GestureHandlerRootView: ({ children }: PropsWithChildren) => <div>{children}</div>,
@@ -104,4 +115,19 @@ it("admits only the correct routes and remounts account data when the owner chan
   rerender(<RootLayout />);
   expect(h.mounts).toContain("clear:two");
   expect(screen.queryByText("task-editor")).not.toBeInTheDocument();
+});
+it("opens onto the app once per session check", () => {
+  h.status = "signedIn";
+  h.user = { id: "one" };
+  const { rerender } = render(<RootLayout />);
+  // The app is already behind the mark while it plays.
+  expect(screen.getByText("(workspaces)")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Opening" }));
+  expect(screen.queryByRole("button", { name: "Opening" })).not.toBeInTheDocument();
+  h.status = "checking";
+  rerender(<RootLayout />);
+  expect(screen.getByRole("progressbar")).toBeVisible();
+  h.status = "signedIn";
+  rerender(<RootLayout />);
+  expect(screen.getByRole("button", { name: "Opening" })).toBeVisible();
 });

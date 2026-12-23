@@ -1,5 +1,52 @@
 # nohmi — Implementation Log
 
+## 2026-12-23 — Creating and editing asks for less, and things can look like yours
+
+- Lists, projects, calendars, rituals, habits, goals, budget buckets, categories, accounts and mail lists can
+  have their own icon, color and description. Lists and projects no longer look alike.
+- New task, budget, bill and memory forms open on the few fields most people fill in. The rest is under
+  More options. Every sheet closes with an X at the top right and saves at the bottom right.
+- Ritual steps are put in order by dragging, and each step opens on its own sheet.
+- The + on Accounts opens the bank sign-in on iPhone. Adding by hand is a button on the page.
+- The launch animation, first-load placeholders, one notice at a time and plain times are back.
+- Migration 0271 adds one table and changes no existing data. Needs an API deploy and a new iPhone
+  build. See the [checklist](../issues/iphone-create-edit.md). Not yet released.
+
+## 2026-12-23 — The app bar names its pages again
+
+- Each icon in the iPhone app bar has its name under it. Tasks is back to To-do, Projects, Lists and
+  Browse, with Habits and Goals inside Browse and a link from To-do while a habit is left.
+- One round button above the bar: add in Tasks, write in Mail, ask nohmi on Today and Finances.
+- The workspace switcher shows one status line for each workspace.
+- No migration. Needs a new iPhone build. See the [checklist](../issues/iphone-app-bar.md). Not yet released.
+
+## 2026-12-23 — Mail counts only what a person is waiting for
+
+- "Needs a reply" leaves out machine senders however their no-reply address is written, and unstarred mail
+  older than thirty days. Each count in the status line opens its own list.
+- Security and account notices stay in the inbox. Sign-in codes are filed after an hour. App build and
+  test notices are now recognized as machine mail and filed.
+- Attachments open in the iPhone's viewer. Conversations open on the newest message.
+- Email opened from a link or from Today can be answered, archived and snoozed.
+- Chat waits for a connected Mail agent, as Decisions already did. Snippets, which were erased when the
+  composer closed, are no longer offered on iPhone.
+- No migration. Needs an API deploy and a new iPhone build. See the
+  [checklist](../issues/iphone-calendar-mail.md). Not yet released.
+
+## 2026-12-23 — Calendar shows each event once, and says when you're free
+
+- Copies made by Notion Calendar, Luma and Partiful pairs, and one flight added by two apps now show as
+  one event, with every calendar it is on.
+- Repeating iCloud events are read in full, with moved, edited and deleted occurrences. Before, one of
+  them hid free time for the whole day and none of them appeared on Next.
+- Next starts with what is happening now. Join is always there when an event has a call.
+- A new event opens on its title. A day and time typed there is offered as one tap. The safe template,
+  clock comparison and quick entry box are removed.
+- Choosing calendars saves on tap. The Day title opens a month to jump to any date, and today's timeline
+  has a line at the current time.
+- No migration. Needs an API deploy and a new iPhone build. See the
+  [checklist](../issues/iphone-calendar-mail.md). Not yet released.
+
 ## 2026-12-23 — Alerts on by default, one permissions page, and the nohmi mark on refresh
 
 - After sign-in the iPhone app shows one page that asks for notifications and location together. It

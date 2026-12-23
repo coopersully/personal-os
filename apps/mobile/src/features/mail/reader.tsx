@@ -2,15 +2,7 @@ import type { MailAddress, MailDraft, MailThreadSummary } from "@personal-os/dom
 import { decodeHTMLStrict } from "entities";
 import { router } from "expo-router";
 import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-} from "react-native";
+import { Modal, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
@@ -21,12 +13,15 @@ import {
   PageRefreshMark,
   usePageRefresh,
 } from "../../components/page-refresh";
+import { Placeholder } from "../../components/placeholder";
 import { type RowAction, RowActionButton } from "../../components/row-action-button";
 import { RowActions } from "../../components/row-actions";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
+import { relativeTime } from "../../components/when";
 import { spacing, touchTarget, useTheme } from "../../theme";
 import { mailChatDraft } from "../manager/conversation-draft";
+import { MessageAttachments } from "./attachments";
 import { MailComposer } from "./composer";
 import { type ComposerGuard, guardConversationComposer } from "./composer-guard";
 import {
@@ -36,6 +31,7 @@ import {
   useMailAccounts,
   useMailMessages,
   useMailStewardship,
+  useMailUpkeep,
 } from "./data";
 import {
   type ComposeStart,
@@ -46,6 +42,7 @@ import {
   replyStart,
 } from "./draft-logic";
 import { useUnconfirmedSendsRestored } from "./drafts";
+import { EARLIER_SHOWN, EarlierMessages, FoldedMessage } from "./folded-message";
 import { actionsKey, senderName } from "./logic";
 import { MailMessageBody } from "./message-body";
 import { SenderAvatar } from "./sender-avatar";
@@ -121,6 +118,8 @@ function ConversationReader({
     Promise.all([confirmMailRead(messages.refetch()), confirmMailRead(found.reread())]),
   );
   const agentSeenAt = found.data?.agentSeenAt;
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+  const [showEarlier, setShowEarlier] = useState(false);
   const [composing, setComposing] = useState<ComposeStart | null>(null);
   const loaded = messages.data;
   // A failed/empty read leaves the flag alone. Marking unread manually in this sheet
@@ -242,8 +241,14 @@ function ConversationReader({
         },
       ]
     : [];
+  // The newest message is what the person came to read, so the ones before it fold to a line.
+  const newest = loaded?.at(-1)?.id;
+  const folded = (id: string) => id !== newest && id !== sourceMessageId && !unfolded.has(id);
+  const earlier = loaded?.findIndex((message) => !folded(message.id)) ?? 0;
+  const foldedAway = !showEarlier && earlier > EARLIER_SHOWN ? earlier : 0;
   const { owner } = useMail();
-  const discuss: RowAction = {
+  const agent = useMailUpkeep().data?.schedules.some((s) => s.state === "active");
+  const discussion: RowAction = {
     id: "discuss",
     label: "Ask agent",
     icon: "comment",
@@ -260,6 +265,7 @@ function ConversationReader({
       router.navigate("/mail/chat");
     },
   };
+  const discuss = agent ? [discussion] : [];
   const offered: readonly RowAction[] = [
     ...(compose && loaded?.length && own
       ? [
@@ -282,7 +288,7 @@ function ConversationReader({
           },
         ]
       : []),
-    discuss,
+    ...discuss,
     ...groupAction,
     ...(actions ?? []),
   ];
@@ -291,7 +297,7 @@ function ConversationReader({
   const toolbar = (actions ?? []).filter(
     (action) => action.id === "archive" || action.id === "unread",
   );
-  const extra = [discuss, ...(actions ?? []).filter((action) => !toolbar.includes(action))];
+  const extra = [...discuss, ...(actions ?? []).filter((action) => !toolbar.includes(action))];
   const content = (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.canvas }}>
       <View style={{ flex: 1 }}>
@@ -343,7 +349,7 @@ function ConversationReader({
           <SheetHeader
             title="Conversation"
             onClose={close}
-            trailing={
+            leading={
               offered.length ? (
                 <RowActions
                   key={inline ? thread.id : actionsKey(offered)}
@@ -380,9 +386,7 @@ function ConversationReader({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Seen by agent"
-                onPress={() =>
-                  actionToast(`Seen by agent · ${new Date(agentSeenAt).toLocaleString()}`).info()
-                }
+                onPress={() => actionToast(`Seen by agent · ${relativeTime(agentSeenAt)}`).info()}
                 style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
               >
                 <Icon name="agent" size={17} color={t.secondary} />
@@ -390,7 +394,7 @@ function ConversationReader({
             )}
           </View>
           <ThreadStewardship threadId={thread.id} />
-          {messages.isPending && <ActivityIndicator accessibilityLabel="Loading conversation" />}
+          {messages.isPending && <Placeholder label="Loading conversation" />}
           {messages.isError && !messages.data && (
             <View style={{ gap: spacing.sm }}>
               <Text style={{ color: t.ink, fontSize: 17, fontWeight: "600" }}>
@@ -417,81 +421,84 @@ function ConversationReader({
               This conversation has no messages to show.
             </Text>
           )}
-          {messages.data?.map((message) => (
-            <View
-              key={message.id}
-              style={{ gap: spacing.md }}
-              onLayout={
-                sourceMessageId === message.id
-                  ? ({ nativeEvent }) => {
-                      if (!userScrolled.current)
-                        scroll.current?.scrollTo({
-                          y: Math.max(0, nativeEvent.layout.y - (native ? 68 : spacing.md)),
-                          animated: false,
-                        });
-                    }
-                  : undefined
-              }
-            >
-              <View style={{ gap: spacing.xs }}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-                  <SenderAvatar from={message.from} size={32} />
-                  <Text style={{ flex: 1, color: t.ink, fontSize: 17, fontWeight: "600" }}>
-                    {senderName(message.from)}
-                  </Text>
-                  <Text style={{ color: t.secondary, fontSize: 13 }}>
-                    {new Date(message.receivedAt).toLocaleString(undefined, {
-                      month: "short",
-                      day: "numeric",
-                      hour: "numeric",
-                      minute: "2-digit",
-                    })}
-                  </Text>
-                </View>
-                {Boolean(message.from.name?.trim()) && (
-                  <Text selectable style={{ color: t.secondary, fontSize: 14 }}>
-                    {message.from.address}
-                  </Text>
-                )}
-                {message.to.length > 0 && (
-                  <Text style={{ color: t.secondary, fontSize: 14 }}>To {people(message.to)}</Text>
-                )}
-                {message.cc.length > 0 && (
-                  <Text style={{ color: t.secondary, fontSize: 14 }}>Cc {people(message.cc)}</Text>
-                )}
-              </View>
-              <MailMessageBody
-                source={message.bodyText}
-                html={message.bodyHtml}
+          {foldedAway > 0 && (
+            <EarlierMessages count={foldedAway} show={() => setShowEarlier(true)} />
+          )}
+          {messages.data?.slice(foldedAway).map((message) =>
+            folded(message.id) ? (
+              <FoldedMessage
+                key={message.id}
                 message={message}
-                onComposeEmail={
-                  compose
-                    ? (url) => {
-                        try {
-                          setComposing(mailtoStart(thread.accountId, url));
-                        } catch {
-                          actionToast("Couldn’t open this email address.").error();
-                        }
+                open={() => setUnfolded((current) => new Set(current).add(message.id))}
+              />
+            ) : (
+              <View
+                key={message.id}
+                style={{ gap: spacing.md }}
+                onLayout={
+                  sourceMessageId === message.id
+                    ? ({ nativeEvent }) => {
+                        if (!userScrolled.current)
+                          scroll.current?.scrollTo({
+                            y: Math.max(0, nativeEvent.layout.y - (native ? 68 : spacing.md)),
+                            animated: false,
+                          });
                       }
                     : undefined
                 }
-              />
-              {message.attachments.map((file) => (
-                <View
-                  key={file.id}
-                  accessible
-                  accessibilityLabel={`Attachment ${file.filename || "untitled"}`}
-                  style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}
-                >
-                  <Icon name="receipt" size={16} color={t.secondary} />
-                  <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 15, flex: 1 }}>
-                    {file.filename || "Untitled attachment"}
-                  </Text>
+              >
+                <View style={{ gap: spacing.xs }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+                    <SenderAvatar from={message.from} size={32} />
+                    <Text style={{ flex: 1, color: t.ink, fontSize: 17, fontWeight: "600" }}>
+                      {senderName(message.from)}
+                    </Text>
+                    <Text style={{ color: t.secondary, fontSize: 13 }}>
+                      {new Date(message.receivedAt).toLocaleString(undefined, {
+                        month: "short",
+                        day: "numeric",
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })}
+                    </Text>
+                  </View>
+                  {Boolean(message.from.name?.trim()) && (
+                    <Text selectable style={{ color: t.secondary, fontSize: 14 }}>
+                      {message.from.address}
+                    </Text>
+                  )}
+                  {message.to.length > 0 && (
+                    <Text style={{ color: t.secondary, fontSize: 14 }}>
+                      To {people(message.to)}
+                    </Text>
+                  )}
+                  {message.cc.length > 0 && (
+                    <Text style={{ color: t.secondary, fontSize: 14 }}>
+                      Cc {people(message.cc)}
+                    </Text>
+                  )}
                 </View>
-              ))}
-              {Platform.OS !== "web" && <View style={{ height: 0.5, backgroundColor: t.line }} />}
-            </View>
-          ))}
+                <MailMessageBody
+                  source={message.bodyText}
+                  html={message.bodyHtml}
+                  message={message}
+                  onComposeEmail={
+                    compose
+                      ? (url) => {
+                          try {
+                            setComposing(mailtoStart(thread.accountId, url));
+                          } catch {
+                            actionToast("Couldn’t open this email address.").error();
+                          }
+                        }
+                      : undefined
+                  }
+                />
+                <MessageAttachments message={message} />
+                {Platform.OS !== "web" && <View style={{ height: 0.5, backgroundColor: t.line }} />}
+              </View>
+            ),
+          )}
         </ScrollView>
         {native && replies.length > 0 && (
           <View
@@ -536,12 +543,12 @@ function ConversationReader({
                     {action.label}
                   </Text>
                 </Pressable>
-                {action.id === "reply" && (
+                {action.id === "reply" && groupAction.length + discuss.length > 0 && (
                   <RowActions
                     placement="header"
                     chevron
                     label="Reply and conversation options"
-                    actions={[action, ...groupAction, discuss]}
+                    actions={[action, ...groupAction, ...discuss]}
                   />
                 )}
               </GlassSurface>

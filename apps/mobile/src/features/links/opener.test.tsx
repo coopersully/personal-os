@@ -25,8 +25,8 @@ vi.mock("../auth/context", () => {
   const session = { api: () => ({ getMailThread: h.getMailThread }) };
   return { useAuth: () => ({ session, state: { user: { workspaces: h.workspaces } } }) };
 });
-vi.mock("../mail/reader", () => ({
-  MailReader: ({ thread, close }: { thread: { subject: string }; close: () => void }) => (
+vi.mock("../mail/linked-conversation", () => ({
+  LinkedConversation: ({ thread, close }: { thread: { subject: string }; close: () => void }) => (
     <div>
       <h1>{thread.subject}</h1>
       <button type="button" onClick={close}>

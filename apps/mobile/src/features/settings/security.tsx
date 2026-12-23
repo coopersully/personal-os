@@ -10,6 +10,7 @@ import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { Icon } from "../../components/icons";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
+import { dayAndTime } from "../../components/when";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { Action, Choice, confirm, Field, FormBody, Section, State, styles } from "../tasks/ui";
@@ -121,8 +122,7 @@ function orderDevices(sessions: Session[]) {
         Number(b.isCurrent === true) - Number(a.isCurrent === true) || seenAt(b) - seenAt(a),
     );
 }
-const exactTime = (value: string) =>
-  new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const exactTime = (value: string) => dayAndTime(value);
 /**
  * The name keeps the row's full width and the summary sits under it, so neither wraps early.
  * At accessibility text sizes each line may take a second line rather than lose its end.

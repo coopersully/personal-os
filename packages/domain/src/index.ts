@@ -1,6 +1,7 @@
 export * from "./active-reminders.js";
 
 export * from "./agent-account.js";
+export * from "./appearance.js";
 export * from "./assistant.js";
 export * from "./auth.js";
 export * from "./automation.js";
@@ -67,6 +68,7 @@ export * from "./maintenance.js";
 export * from "./native-push.js";
 export * from "./notification-production.js";
 export * from "./pinterest.js";
+export { readableText } from "./readable-text.js";
 export * from "./reflection.js";
 export * from "./reminder.js";
 export * from "./ritual.js";

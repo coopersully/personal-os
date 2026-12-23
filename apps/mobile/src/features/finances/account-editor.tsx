@@ -18,6 +18,8 @@ import { formRow, PaddedSurfaceRows } from "../../components/forms/form-rows";
 import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { SettingLabel } from "../../components/settings-row-content";
 import { spacing, useTheme } from "../../theme";
+import { useRecordLook } from "../appearance/data";
+import { LookRow } from "../appearance/look-editor";
 import { type CreationChoice, useFinanceCreation } from "./creation-intent";
 import { type CsvProvider, csvFed, csvProviders } from "./csv-import";
 import { useFinance, useFinanceRead } from "./data";
@@ -112,6 +114,7 @@ function AccountForm({
   const [provider, setProvider] = useState<AccountSource>("manual");
   const [currency, setCurrency] = useState("");
   const [balance, setBalance] = useState(snapshot?.balance == null ? "" : String(snapshot.balance));
+  const look = useRecordLook("finance_account", snapshot?.id);
   const [edited, setEdited] = useState(false);
   const [pending, setPending] = useState(false);
   const lock = useRef(false);
@@ -261,6 +264,9 @@ function AccountForm({
               maxLength={160}
               placeholder="Required"
             />
+            {snapshot && (
+              <LookRow record={look} name={name} fallback="finances" disabled={pending} colorless />
+            )}
             <TextRow
               label="Institution"
               value={institution}
@@ -357,6 +363,7 @@ function AccountForm({
         <View style={{ height: 120 + keyboardOffset }} />
       </FinanceScreen>
       <FormSave
+        label={snapshot ? "Save changes" : "Add account"}
         workspace="finances"
         keyboardOffset={keyboardOffset}
         disabled={!edited || pending || invalid}

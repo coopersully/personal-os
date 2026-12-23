@@ -4,6 +4,7 @@ import type {
   AgentAccount,
   AssistantSetupPlan,
 } from "@personal-os/domain";
+import { dayAndTime } from "../../components/when";
 
 /**
  * Plain-language names for each permission, following the web Agents settings. A permission
@@ -205,4 +206,4 @@ export const workItemPriorityLabels: Record<AgentAccessWorkItem["priority"], str
   person_review: "Needs your review",
 };
 
-export const dateTime = (value: string) => new Date(value).toLocaleString();
+export const dateTime = (value: string) => dayAndTime(value);

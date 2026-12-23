@@ -1,5 +1,6 @@
 import {
   calendarAccounts,
+  calendarEvents as calendarEventRows,
   calendars as calendarRows,
   type Database,
   users,
@@ -15,8 +16,9 @@ import type {
   TaskListQuery,
 } from "@personal-os/domain";
 import { addLocalDays, localDateAt, localDateRange } from "@personal-os/domain";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { readCalendarAvailability } from "./calendar-availability.js";
+import { type IcloudOccurrence, icloudSeriesOccurrences } from "./calendar-icloud-series.js";
 import { applyCalendarTodayPrivacy, buildCalendarToday, nextWeekStart } from "./calendar-today.js";
 import { AppError } from "./errors.js";
 import { createWorkspaceSettingsService } from "./workspace-settings/service.js";
@@ -64,6 +66,28 @@ async function openTasksDue(
     cursor = result.nextCursor;
   }
   throw new AppError("internal_error", `Task pagination exceeded ${maximumTaskPages} pages.`);
+}
+
+/** The occurrences in `range` of each repeating iCloud event, read from its stored document. */
+async function icloudSeries(
+  db: Database,
+  userId: string,
+  events: readonly CalendarEvent[],
+  range: { from: string; to: string },
+  timeZone: string,
+): Promise<Map<string, IcloudOccurrence[] | null>> {
+  const ids = events
+    .filter((event) => event.provider === "icloud" && event.recurrence.length > 0)
+    .map((event) => event.id);
+  if (!ids.length) return new Map();
+  const rows = await db
+    .select({ id: calendarEventRows.id, data: sql<unknown>`${calendarEventRows.raw} -> 'data'` })
+    .from(calendarEventRows)
+    .where(and(eq(calendarEventRows.userId, userId), inArray(calendarEventRows.id, ids)));
+  const span = { from: Date.parse(range.from), to: Date.parse(range.to) };
+  return new Map(
+    rows.map(({ id, data }) => [id, icloudSeriesOccurrences(data, span, timeZone)] as const),
+  );
 }
 
 /** Calendar's today answer: next commitment, the rest of today, this week's deadlines, free time. */
@@ -140,6 +164,7 @@ export function createCalendarTodayService(options: CalendarTodayServiceOptions)
       const calendarEmails = new Map(
         accountEmails.flatMap(({ calendarId, email }) => (email ? [[calendarId, email]] : [])),
       );
+      const series = await icloudSeries(options.db, userId, events, range, user.timeZone);
       const answer = buildCalendarToday({
         now,
         timeZone: user.timeZone,
@@ -150,6 +175,7 @@ export function createCalendarTodayService(options: CalendarTodayServiceOptions)
         tasks,
         calendarEmails,
         occupancy,
+        icloudSeries: series,
       });
       return applyCalendarTodayPrivacy(answer, privacy);
     },

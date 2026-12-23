@@ -5,14 +5,10 @@ import { actionToast, dismissToast } from "../../components/action-toast";
 import { holdReadFeedback } from "../../components/read-feedback-scope";
 import { useCalendarScope } from "./data";
 
-export function calendarSelectionRevision(calendars: readonly Calendar[]) {
-  return JSON.stringify(
-    calendars
-      .map(({ id, isSelected }) => ({ id, isSelected }))
-      .sort((a, b) => a.id.localeCompare(b.id)),
-  );
-}
-/** The server applies one versioned set; there is no optimistic toggle or partial selection. */
+/**
+ * The server applies one versioned set, so a selection lands whole or not at all. Saving is silent;
+ * only a selection that could not be confirmed is reported.
+ */
 export function useCalendarSetApply() {
   const { api, owner, epoch } = useCalendarScope();
   const cache = useQueryClient();
@@ -98,7 +94,6 @@ export function useCalendarSetApply() {
       const current = () => active.current && currentScope.current === scope;
       busy.current = true;
       setPending(true);
-      const id = actionToast("Applying calendars…").loading();
       const key = ["settings", owner, epoch, "calendar-sources"];
       const release = holdReadFeedback(
         cache.getQueryCache().findAll({ queryKey: key, exact: true }),
@@ -108,48 +103,26 @@ export function useCalendarSetApply() {
           expected: expected.map(({ id, isSelected }) => ({ id, isSelected })),
           selectedIds,
         });
-        if (!current()) {
-          dismissToast(id);
-          return false;
-        }
+        if (!current()) return false;
         await cache.cancelQueries({ queryKey: key, exact: true });
-        if (!current()) {
-          dismissToast(id);
-          return false;
-        }
+        if (!current()) return false;
         await retireDisplay();
-        if (!current()) {
-          dismissToast(id);
-          return false;
-        }
+        if (!current()) return false;
         cache.setQueryData<Calendar[]>(key, calendars);
         void cache.invalidateQueries({ queryKey: ["calendar", owner, epoch] }).catch(() => {});
-        if (!current()) {
-          dismissToast(id);
-          return false;
-        }
-        actionToast("Calendars applied").success({ id });
+        if (!current()) return false;
         return true;
       } catch {
-        if (!current()) {
-          dismissToast(id);
-          return false;
-        }
+        if (!current()) return false;
         await retireDisplay();
-        if (!current()) {
-          dismissToast(id);
-          return false;
-        }
+        if (!current()) return false;
         try {
           const latest = await api.listCalendars();
           if (current()) {
             await cache.cancelQueries({ queryKey: key, exact: true });
             if (current()) {
               await retireDisplay();
-              if (!current()) {
-                dismissToast(id);
-                return false;
-              }
+              if (!current()) return false;
               cache.setQueryData<Calendar[]>(key, latest);
               void cache
                 .invalidateQueries({ queryKey: ["calendar", owner, epoch] })
@@ -172,12 +145,9 @@ export function useCalendarSetApply() {
               });
         }
         if (current())
-          actionToast("Couldn’t confirm calendar selection.").error({
-            id,
-            description:
-              "Your preview is still here. Reload to check what was applied before trying again.",
-          });
-        else dismissToast(id);
+          actionToast("Couldn’t confirm which calendars are shown.").error(
+            "Check the list, then try again.",
+          );
         return false;
       } finally {
         release();

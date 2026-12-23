@@ -6,7 +6,8 @@ import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { AgentPortrait } from "../../components/agent-portrait";
 import { ActivityEvidence } from "./activity-evidence";
-import { categoryIcon, categoryLabel } from "./category-presentation";
+import { useCategoryIcon } from "./category-look";
+import { categoryLabel } from "./category-presentation";
 import { Conversation } from "./conversation";
 import { unreadMessages, useConversationUnread } from "./conversation-unread";
 import { useFinance, useFinanceRead } from "./data";
@@ -101,6 +102,7 @@ function Activity({ onConversation }: { onConversation: () => void }) {
   );
 }
 function Attention() {
+  const categoryIcon = useCategoryIcon();
   const query = useFinanceRead(["reviews"], (api) => api.getFinanceReviewQueue());
   return (
     <Section title="Needs your input">

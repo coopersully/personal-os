@@ -18,7 +18,7 @@ export function EnumChoice(props: EnumChoiceProps) {
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${label}, ${selected}`}
+        accessibilityLabel={`${props.accessibilityLabel ?? label}, ${selected}`}
         accessibilityState={{ disabled: !!disabled, expanded: open }}
         disabled={disabled}
         onPress={() => setOpen(true)}

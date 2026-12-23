@@ -10,6 +10,8 @@ import { Action, Actions } from "../../components/forms/form-rows";
 import type { RowAction } from "../../components/row-action-button";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useTheme } from "../../theme";
+import { useLooks } from "../appearance/data";
+import { lookIcon, RecordIcon } from "../appearance/record-icon";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import {
@@ -28,6 +30,11 @@ function useGoals() {
   const { owner, timezone } = useFinance();
   const query = useFinanceRead(["goals"], (api) => api.listFinanceGoals());
   return { query, owner, today: timezone ? localToday(timezone) : undefined };
+}
+
+function GoalIcon({ goal }: { goal: FinanceGoal }) {
+  const look = useLooks()("finance_goal", goal.id);
+  return <RecordIcon icon={lookIcon(look, goal.name, "target")} color={look.color} size={32} />;
 }
 
 /** Plan › Wealth: every goal that has not been removed, and the command that adds one. */
@@ -56,7 +63,7 @@ export function FinanceGoals() {
                   title={goal.name}
                   subtitle={goalSummary(goal, progress)}
                   value={progress?.percent == null ? undefined : `${progress.percent}%`}
-                  icon="target"
+                  leading={<GoalIcon goal={goal} />}
                   onPress={() =>
                     router.push({ pathname: "/finance-goal", params: { id: goal.id } })
                   }

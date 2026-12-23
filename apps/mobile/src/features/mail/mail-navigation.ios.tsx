@@ -2,6 +2,7 @@ import { QueryClientContext } from "@tanstack/react-query";
 import { router, usePathname } from "expo-router";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
+import { RoundButton } from "../../components/round-button";
 import { Dock, DockInsets } from "../../components/workspace-dock";
 import { WorkspaceTabs } from "../../components/workspace-tabs";
 import { byDisplayName } from "../../lib/display-order";
@@ -178,13 +179,22 @@ function MailPages() {
         scope,
       }}
     >
-      <DockInsets>
+      {/* Without an agent Inbox is the only page, so there is no bar to clear. */}
+      <DockInsets enabled={installed}>
         <WorkspaceTabs workspace="mail" />
+        {(path === "/mail" || path === "/mail/review") && (
+          <RoundButton
+            icon="edit"
+            workspace="mail"
+            label="New message"
+            disabled={!sender}
+            onPress={() => router.navigate("/mail/compose")}
+          />
+        )}
       </DockInsets>
       {path.split("/")[1] === "mail" && (
         <Dock
-          hideDecisions={!installed}
-          composeEnabled={!!sender}
+          agentPages={installed}
           // Only a real ask earns a badge; an unread count is not one (brand kit, No hooks).
           badges={{ review: mailBadge(pending, "pending") }}
         />

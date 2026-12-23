@@ -242,6 +242,7 @@ integration supplies current evidence.
 - Evidence-based event creation is candidate-first. The exact destination, time, source, provider
   effect, possible exact-match hint, policy reason, and warnings are visible in the proposal
   contract before a person creates the event. Exact matching is not durable source deduplication.
+  How the views fold copies of one event is in [Workspaces](../../product/workspaces.md#next-and-glances).
 - The bounded intake path never adds attendees or recurrence, creates buffer events, scans Mail, or
   silently rearranges an existing non-flexible event.
 - Caller-supplied evidence remains preview-only. Rule-authorized apply waits for durable,

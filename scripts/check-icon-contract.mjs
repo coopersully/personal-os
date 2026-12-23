@@ -32,6 +32,8 @@ const mobileRoot = resolve(repositoryRoot, "apps", "mobile");
 // listed here; a new glyph belongs in the mobile icon registry instead.
 const nativeSvgAllowlist = new Set(
   [
+    // The nohmi app mark, drawn in theme colors at any size.
+    "apps/mobile/src/components/nohmi-mark.tsx",
     // Spending progress ring.
     "apps/mobile/src/features/briefing/today-spending.tsx",
     // Budget progress rings.

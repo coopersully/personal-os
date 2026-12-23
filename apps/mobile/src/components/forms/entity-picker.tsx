@@ -47,6 +47,8 @@ export function EntityPicker({
           accessibilityLabel={`Search ${title.toLowerCase()}`}
           value={search}
           onChangeText={setSearch}
+          // A long list is searched, not scrolled; a short one stays clear of the keyboard.
+          autoFocus={options.length > 8}
           placeholder={`Search ${title.toLowerCase()}`}
           style={{ marginTop: spacing.md }}
         />

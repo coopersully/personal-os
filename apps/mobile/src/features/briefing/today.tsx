@@ -16,6 +16,7 @@ import { Platform, Pressable, Text, View } from "react-native";
 import { Icon, type IconName } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
+import { captureGap, captureSize } from "../../components/workspace-clearance";
 import {
   useWorkspaceHeaderInset,
   WorkspaceHeroVisibility,
@@ -496,7 +497,8 @@ export default function TodayHome() {
             borderTopRightRadius: 26,
             paddingHorizontal: wide ? 0 : 18,
             paddingTop: 22,
-            paddingBottom: spacing.xl,
+            // The last row scrolls clear of the round Ask button.
+            paddingBottom: wide ? spacing.xl : captureSize + captureGap * 2,
             gap: 24,
           }}
         >

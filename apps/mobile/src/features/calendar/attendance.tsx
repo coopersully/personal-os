@@ -1,11 +1,9 @@
-import type { Calendar, CalendarEvent } from "@personal-os/domain";
-import { onlineManager } from "@tanstack/react-query";
-import { useSyncExternalStore } from "react";
+import type { CalendarEvent } from "@personal-os/domain";
 import { Linking, Platform } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
-import { useTheme } from "../../theme";
+import { useTheme, workspaceColor } from "../../theme";
 import { useCalendarScope } from "./data";
 
 /** Match Calendar's join-link policy even when a cached/older client payload is used. */
@@ -86,102 +84,80 @@ export function attendanceLinks(
   };
 }
 
-export function attendanceSourceReady(calendar: Calendar | undefined) {
-  if (!calendar) return false;
-  if (calendar.provider === "local") return true;
-  const age = Date.now() - Date.parse(calendar.lastSyncedAt ?? "");
-  return (
-    calendar.source?.health?.state === "ready" &&
-    calendar.source.syncStatus === "idle" &&
-    Number.isFinite(age) &&
-    age >= 0 &&
-    age < 6 * 3_600_000
-  );
+/** How long a tap waits for the event's latest link before using the one on screen. */
+const freshLinkWaitMs = 2_500;
+
+/**
+ * The link to open: the event's latest one when nohmi can read it quickly, otherwise the one the
+ * person tapped. Joining late is worse than a link that may have changed, so a slow, offline or
+ * out-of-date read never stands in the way. Null when the event no longer has this link.
+ */
+async function currentLink(
+  event: CalendarEvent,
+  shown: string,
+  kind: "join" | "directions",
+  api: ReturnType<typeof useCalendarScope>["api"],
+): Promise<string | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const fresh = await Promise.race([
+      api.getEvent(event.id),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), freshLinkWaitMs);
+      }),
+    ]);
+    return fresh ? attendanceLinks(fresh)[kind] : shown;
+  } catch {
+    return shown;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function handoff(
   event: CalendarEvent,
-  url: string,
-  kind: "meeting link" | "directions",
+  shown: string,
+  kind: "join" | "directions",
   api: ReturnType<typeof useCalendarScope>["api"],
 ) {
-  const id = actionToast("Checking event…").loading();
+  const noun = kind === "join" ? "the call" : "directions";
   let tab: Window | null = null;
   try {
     if (Platform.OS === "web") {
       // Reserve a tab during the user gesture; a blocked popup must not be reported as success.
       tab = window.open("about:blank", "_blank");
       if (!tab) {
-        actionToast("Allow popups to open this link.").error({
-          id,
-          description: "Keep this event open, allow popups, then try again.",
-        });
+        actionToast("Allow popups to open this link.").error("Then try again.");
         return;
       }
       tab.opener = null;
     }
-    const [fresh, calendars] = await Promise.all([api.getEvent(event.id), api.listCalendars()]);
-    const source = calendars.find((candidate) => candidate.id === fresh.calendarId);
-    const keys = [
-      "id",
-      "calendarId",
-      "updatedAt",
-      "startsAt",
-      "endsAt",
-      "conferenceUrl",
-      "conferenceStatus",
-      "location",
-      "status",
-    ] as const;
-    const freshLinks = attendanceLinks(fresh);
-    if (
-      !attendanceSourceReady(source) ||
-      keys.some((key) => fresh[key] !== event[key]) ||
-      (kind === "meeting link" ? freshLinks.join : freshLinks.directions) !== url
-    )
-      throw new Error("Event or source changed");
-    if (tab) {
-      tab.location.replace(url);
-      actionToast("Link requested").success({ id, description: "Check the opened browser tab." });
-    } else {
+    const url = await currentLink(event, shown, kind, api);
+    if (!url) {
+      tab?.close();
+      actionToast(`Couldn’t open ${noun}.`).error("This event changed. Refresh Calendar.");
+      return;
+    }
+    if (tab) tab.location.replace(url);
+    else {
       // React Native types this as void, but a native bridge can resolve an explicit refusal.
       const accepted: unknown = await Linking.openURL(url);
       if (accepted === false) throw new Error("Handoff refused");
-      actionToast("Link handed off").success({
-        id,
-        description: `Your device accepted the ${kind}.`,
-      });
     }
   } catch {
     tab?.close();
-    actionToast(`Couldn’t open ${kind}.`).error({
-      id,
-      description: "Refresh the event and its calendar, then try again.",
-    });
+    actionToast(`Couldn’t open ${noun}.`).error("Try again.");
   }
 }
 
-/** Navigation only: no event mutation, guest message or attendance inference. */
-const subscribeOnline = (changed: () => void) => onlineManager.subscribe(changed);
-
-export function AttendanceActions({
-  event,
-  enabled = true,
-  calendar,
-}: {
-  event: CalendarEvent;
-  enabled?: boolean;
-  calendar?: Calendar;
-}) {
+/**
+ * Join and Directions, whenever the event has them. Opening the other app is its own confirmation,
+ * so only a failure is reported. No event mutation, guest message or attendance inference.
+ */
+export function AttendanceActions({ event }: { event: CalendarEvent }) {
   const t = useTheme();
   const { api } = useCalendarScope();
-  const online = useSyncExternalStore(
-    subscribeOnline,
-    () => onlineManager.isOnline(),
-    () => true,
-  );
   const { join, directions } = attendanceLinks(event);
-  if (!enabled || !online || !attendanceSourceReady(calendar)) return null;
   return (
     <>
       {join && (
@@ -189,8 +165,8 @@ export function AttendanceActions({
           title="Join video call"
           subtitle={new URL(join).hostname}
           accessibilityHint="Opens the meeting link"
-          leading={<Icon name="people" color={t.secondary} />}
-          onPress={() => void handoff(event, join, "meeting link", api)}
+          leading={<Icon name="people" color={workspaceColor(t, "calendar")} />}
+          onPress={() => void handoff(event, join, "join", api)}
         />
       )}
       {directions && (

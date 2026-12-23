@@ -11,6 +11,7 @@ import { Icon } from "../../components/icons";
 import { Screen } from "../../components/screen";
 import { SettingDetail, SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { SheetHeader } from "../../components/sheet-header";
+import { relativeTime } from "../../components/when";
 import { byDisplayName } from "../../lib/display-order";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { wordLabel } from "../../presentation-words";
@@ -206,9 +207,7 @@ function Connections({ detailId }: { detailId?: string } = {}) {
                 />
                 <SettingsDetailRow
                   label="Last synced"
-                  value={
-                    account.lastSyncedAt ? new Date(account.lastSyncedAt).toLocaleString() : "Never"
-                  }
+                  value={account.lastSyncedAt ? relativeTime(account.lastSyncedAt) : "Never"}
                   icon="clock"
                 />
                 {account.health.message && (

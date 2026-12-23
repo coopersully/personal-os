@@ -22,6 +22,7 @@ export function decisionSourceFailure(sources: readonly DecisionSource[]) {
   const failed = sources.filter((source) => source.isError);
   const retryable = failed.filter((source) => !deniedSource(source.error));
   const denied = failed.filter((source) => deniedSource(source.error));
+  const newest = Math.max(...failed.map((source) => source.errorUpdatedAt));
   const parts: string[] = [];
   if (retryable.length)
     parts.push(`Couldn’t load ${nameList(retryable.map((source) => source.workspace))} decisions.`);
@@ -30,8 +31,10 @@ export function decisionSourceFailure(sources: readonly DecisionSource[]) {
       `This account doesn’t have access to ${nameList(denied.map((source) => source.workspace))} decisions.`,
     );
   return {
-    /** A pull to refresh already announced every failure here. */
-    announced: failed.length > 0 && failed.every((source) => isReadFailureOwned(source.error)),
+    /** A pull to refresh announced the newest failure; any older one was reported when it happened. */
+    announced: failed.some(
+      (source) => source.errorUpdatedAt === newest && isReadFailureOwned(source.error),
+    ),
     message: parts.join(" "),
     /** Changes when a source fails again, so a repeated failure is reported again. */
     signature: failed.map((source) => `${source.workspace}:${source.errorUpdatedAt}`).join(" "),

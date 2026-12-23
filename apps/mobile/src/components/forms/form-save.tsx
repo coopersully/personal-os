@@ -4,13 +4,16 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../../theme";
 import { GlassButton } from "../glass-button";
 import type { IconName } from "../icons";
-/** Floating bottom-right form action; the shared glass button owns its size and contrast. */
+/**
+ * Floating bottom-right form action. It says what it does in words; pass an icon only for a page's
+ * own floating button, never for the button that saves a form.
+ */
 export function FormSave({
   disabled,
   onPress,
   keyboardOffset,
   label = "Save changes",
-  icon = "save",
+  icon,
 }: {
   label?: string;
   icon?: IconName;

@@ -26,6 +26,7 @@ import {
 } from "@personal-os/domain";
 import ICAL from "ical.js";
 import type { CalendarAvailability } from "./calendar-availability.js";
+import type { IcloudOccurrence } from "./calendar-icloud-series.js";
 
 /*
  * Calendar's today answer (NOH-187) and free time (NOH-188), computed from records the API
@@ -40,7 +41,7 @@ type Series = Pick<
 type Occurrence<T extends Series> = Omit<CalendarOccurrence, "event"> & { event: T };
 
 /** Most occurrences one repeating event may yield while expanding; a guard against runaway rules. */
-const maximumIterations = 5_000;
+const maximumIterations = 20_000;
 
 /**
  * Whether a shown calendar is the person's own. Calendars nohmi can write to, and the primary
@@ -209,28 +210,38 @@ export function eventOccurrences<T extends Series>(
   return null;
 }
 
+/** One iCloud occurrence as an event of its own, with any details that occurrence changed. */
+function icloudOccurrence(event: CalendarEvent, found: IcloudOccurrence): CalendarOccurrence {
+  const { startsAt, endsAt, declinedBy: _declinedBy, ...details } = found;
+  return { event: { ...event, ...details }, startsAt, endsAt, repeating: true };
+}
+
 /**
  * Every occurrence on shown calendars that overlaps `range`, earliest first. A Google series is
  * already synced as one record per occurrence, so a Google record that still carries a rule is
- * the series itself and is left out rather than counted twice. An iCloud series is stored with
- * its rule only: its deleted dates (EXDATE) and moved occurrences (RECURRENCE-ID) are not kept,
- * so expanding it would show deleted or moved meetings at their old times. It is reported as not
- * counted instead, until the iCloud sync keeps those exceptions.
+ * the series itself and is left out rather than counted twice. An iCloud record holds only the
+ * rule; its moved, edited and deleted occurrences come from `icloudSeries`, read from the stored
+ * document. A series that cannot be read in full is reported as not counted.
  */
 export function expandOccurrences(
   events: readonly CalendarEvent[],
   range: Range,
   timeZone: string,
+  icloudSeries?: ReadonlyMap<string, readonly IcloudOccurrence[] | null>,
 ) {
   const occurrences: CalendarOccurrence[] = [];
   let unexpanded = 0;
   for (const event of events) {
     if (event.recurrence.length && event.provider === "google") continue;
+    if (event.recurrence.length && event.provider === "icloud") {
+      const found = icloudSeries?.get(event.id);
+      if (found) occurrences.push(...found.map((each) => icloudOccurrence(event, each)));
+      else if (eventOccurrences(event, range, timeZone)?.length !== 0) unexpanded += 1;
+      continue;
+    }
     const found = eventOccurrences(event, range, timeZone);
     if (found === null) unexpanded += 1;
-    else if (event.recurrence.length && event.provider === "icloud") {
-      if (found.length) unexpanded += 1;
-    } else occurrences.push(...found);
+    else occurrences.push(...found);
   }
   occurrences.sort(
     (left, right) =>
@@ -326,6 +337,8 @@ export type CalendarTodayInput = {
   tasks: readonly Task[] | null;
   /** The connected account's address for each calendar id, to spot invitations it declined. */
   calendarEmails?: ReadonlyMap<string, string>;
+  /** Occurrences of each repeating iCloud event by event id; null when its document is unreadable. */
+  icloudSeries?: ReadonlyMap<string, readonly IcloudOccurrence[] | null>;
 };
 
 /**
@@ -456,6 +469,9 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
   const span = { from: Date.parse(todayRange.from), to: Date.parse(aheadRange.to) };
   const own = new Set(input.calendars.filter(isOwnCalendar).map((calendar) => calendar.id));
   const shown = new Set(input.calendars.map((calendar) => calendar.id));
+  // An event also found on one of the person's own calendars is theirs, whichever copy is shown.
+  const isOwn = (event: CalendarEvent) =>
+    own.has(event.calendarId) || !!event.sourceCalendarIds?.some((id) => own.has(id));
   const { occurrences, unexpanded } = expandOccurrences(
     input.events
       .filter(
@@ -476,6 +492,7 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
       }),
     span,
     timeZone,
+    input.icloudSeries,
   );
   // A linked block mirrors its source event on another calendar; the source speaks for both.
   const sources = new Set(occurrences.map(({ event }) => event.id));
@@ -501,7 +518,7 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
   const notEnded = timed.filter((occurrence) => Date.parse(occurrence.endsAt) > current);
   const happeningNow = notEnded.filter((occurrence) => Date.parse(occurrence.startsAt) <= current);
   const countsAsNext = (occurrence: CalendarOccurrence) =>
-    own.has(occurrence.event.calendarId) &&
+    isOwn(occurrence.event) &&
     occurrence.event.status !== "cancelled" &&
     (occurrence.event.transparency ?? "busy") === "busy";
   for (const occurrence of listed) occurrence.countsAsNext = countsAsNext(occurrence);
@@ -519,7 +536,7 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
       to: to.getTime(),
     })) ??
     occurrences
-      .filter((occurrence) => own.has(occurrence.event.calendarId) && occupiesTime(occurrence))
+      .filter((occurrence) => isOwn(occurrence.event) && occupiesTime(occurrence))
       .map((occurrence) => ({
         from: Date.parse(occurrence.startsAt),
         to: Date.parse(occurrence.endsAt),
@@ -547,7 +564,7 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
     });
   }
   for (const occurrence of listed) {
-    if (!occurrence.event.allDay || !own.has(occurrence.event.calendarId)) continue;
+    if (!occurrence.event.allDay || !isOwn(occurrence.event)) continue;
     if (occurrence.event.status === "cancelled") continue;
     const { first } = allDayDays(occurrence, timeZone);
     if (first < tomorrowIso || first >= weekEndIso) continue;
@@ -572,9 +589,7 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
       occurrences
         .filter(
           (occurrence) =>
-            !occurrence.event.allDay &&
-            own.has(occurrence.event.calendarId) &&
-            occupiesTime(occurrence),
+            !occurrence.event.allDay && isOwn(occurrence.event) && occupiesTime(occurrence),
         )
         .map((occurrence) => ({
           from: Date.parse(occurrence.startsAt),

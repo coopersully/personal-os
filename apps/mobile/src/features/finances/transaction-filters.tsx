@@ -244,13 +244,7 @@ export function TransactionFilters({
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View accessibilityViewIsModal style={{ flex: 1, backgroundColor: t.canvas }}>
-        <SheetHeader
-          title="Filters"
-          disabled={invalid}
-          label="Done"
-          dismiss="trailing"
-          onClose={onClose}
-        />
+        <SheetHeader title="Filters" disabled={invalid} label="Done" onClose={onClose} />
         <SettingsAccentProvider workspace="finances">
           <ScrollView
             keyboardShouldPersistTaps="handled"
@@ -463,7 +457,7 @@ export function MultiChoice({
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View accessibilityViewIsModal style={{ flex: 1, backgroundColor: t.canvas }}>
-        <SheetHeader title={title} label="Done" dismiss="trailing" onClose={onClose} />
+        <SheetHeader title={title} label="Done" onClose={onClose} />
         <ScrollView
           contentContainerStyle={{
             gap: spacing.lg,

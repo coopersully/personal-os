@@ -2,7 +2,7 @@ import { Stack, useGlobalSearchParams, usePathname } from "expo-router";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { WorkspaceAddButton } from "../../components/workspace-add-button";
+import { WorkspaceAddButton, WorkspaceAskButton } from "../../components/workspace-add-button";
 import { hasWorkspaceDock } from "../../components/workspace-clearance";
 import { DockInsets, WorkspaceDock } from "../../components/workspace-dock";
 import { WorkspaceHeader } from "../../components/workspace-header";
@@ -81,6 +81,7 @@ function WorkspacePages({ localMail }: { localMail: boolean }) {
         />
       </View>
       <WorkspaceAddButton browserOwnsTaskCapture={Platform.OS === "web"} />
+      <WorkspaceAskButton />
     </DockInsets>
   );
 }

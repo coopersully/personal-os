@@ -1,9 +1,10 @@
 import type { CalendarEvent, LocalDate, TaskWorkspaceItem } from "@personal-os/domain";
-import { addLocalDays, localDateToIso, sameLocalDate } from "@personal-os/domain";
+import { addLocalDays, localDateAt, localDateToIso, sameLocalDate } from "@personal-os/domain";
 import { router } from "expo-router";
 import { useContext, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Icon } from "../../components/icons";
+import { Placeholder } from "../../components/placeholder";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
 import { radius, spacing, touchTarget, useTheme, workspaceColor } from "../../theme";
@@ -16,6 +17,7 @@ import {
   useCalendars,
   useCalendarTaskItems,
   useCalendarToday,
+  useNow,
   useTasksInCalendar,
   useToday,
   useWeekStart,
@@ -26,15 +28,18 @@ import {
   calendarFreshness,
   type DayEventLayout,
   dayEvents,
+  dayTitle,
   eventOccursOnDay,
   eventTimeLabel,
   formatDay,
   formatHour,
   itemsDueOnDay,
+  localMinuteAt,
   timelineHours,
   timelineTitleLines,
   weekDays,
 } from "./logic";
+import { MonthPicker } from "./month-picker";
 import { DayTaskItems } from "./task-items";
 import { TodayView } from "./today-view";
 import {
@@ -52,6 +57,8 @@ import {
 const views = ["Day", "Agenda", "Next"] as const;
 const hourHeight = 56;
 const gutter = 52;
+/** Tasks and reminders Day lists above the timeline before they fold into one row. */
+const dueRowLimit = 2;
 
 /** Calendar on iPhone: one day's timeline or a rolling agenda, never the web week grid. */
 export function CalendarScreen({
@@ -71,6 +78,7 @@ export function CalendarScreen({
   const [nativePicked, setNativePicked] = useState<LocalDate | null>(null);
   const [nativeView, setNativeView] = useState<(typeof views)[number]>(calendarOpeningView);
   const [choosing, setChoosing] = useState(false);
+  const [jumping, setJumping] = useState(false);
   const picked = browser ? browser.day : nativePicked;
   const setPicked = browser?.setDay ?? setNativePicked;
   const view = browser?.view ?? nativeView;
@@ -120,15 +128,39 @@ export function CalendarScreen({
       <Screen chrome onRefresh={refresh}>
         <View style={{ gap: spacing.lg, paddingTop: 8 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
-            <View style={{ flex: 1 }}>
+            <Pressable
+              accessible={false}
+              disabled={next}
+              onPress={() => setJumping(true)}
+              style={{ flex: 1 }}
+            >
               <Text
                 accessibilityRole="header"
                 accessibilityLabel={next ? `Today, ${formatDay(today)}` : formatDay(day)}
                 style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}
               >
-                {next ? "Today" : formatDay(day, "short")}
+                {next ? "Today" : dayTitle(day, today)}
               </Text>
-            </View>
+              {!next && (
+                <Text
+                  accessible={false}
+                  importantForAccessibility="no"
+                  style={{ color: t.secondary, fontSize: 15 }}
+                >
+                  {formatDay(day, "short")}
+                </Text>
+              )}
+            </Pressable>
+            {!next && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Choose a date"
+                onPress={() => setJumping(true)}
+                style={[styles.iconButton, { transform: [{ rotate: "90deg" }] }]}
+              >
+                <Icon name="chevron" color={tint} />
+              </Pressable>
+            )}
             {!next && (
               <>
                 <IconButton
@@ -291,11 +323,7 @@ export function CalendarScreen({
           ) : next ? (
             <TodayView calendars={calendarsById} />
           ) : events.isPending ? (
-            <ActivityIndicator
-              color={t.secondary}
-              accessibilityLabel="Loading calendar"
-              style={{ padding: 24 }}
-            />
+            <Placeholder label="Loading calendar" />
           ) : !events.data ? (
             <RecordRow
               title="Retry loading"
@@ -326,11 +354,27 @@ export function CalendarScreen({
         {/* Keeps the last event clear of the floating add button. */}
         {canAdd && <View style={{ height: 72 }} />}
         {choosing && <CalendarPicker onClose={() => setChoosing(false)} />}
+        {jumping && (
+          <MonthPicker
+            day={day}
+            today={today}
+            timeZone={timeZone}
+            onPick={(date) => {
+              setPicked(date);
+              setJumping(false);
+            }}
+            onClose={() => setJumping(false)}
+          />
+        )}
       </Screen>
       {canAdd && (
         <AddEventButton
           onPress={() =>
-            router.push({ pathname: "/calendar-event-edit", params: { day: localDateToIso(day) } })
+            // Next always answers for today, whatever day was last picked in another view.
+            router.push({
+              pathname: "/calendar-event-edit",
+              params: { day: localDateToIso(next ? today : day) },
+            })
           }
         />
       )}
@@ -372,15 +416,7 @@ type ViewProps = {
 
 /** Kept events cannot prove a day is empty; say it is loading instead. */
 function Empty({ loading, children }: { loading: boolean; children: string }) {
-  const t = useTheme();
-  if (loading)
-    return (
-      <ActivityIndicator
-        color={t.secondary}
-        accessibilityLabel="Loading calendar"
-        style={{ padding: 24 }}
-      />
-    );
+  if (loading) return <Placeholder label="Loading calendar" />;
   return (
     <Card>
       <Copy>{children}</Copy>
@@ -396,16 +432,31 @@ function DayView({
   calendars,
   loading,
 }: ViewProps & { day: LocalDate }) {
+  const t = useTheme();
   const { allDay, timed } = useMemo(
     () => dayEvents(events, day, timeZone),
     [events, day, timeZone],
   );
   const due = useMemo(() => itemsDueOnDay(items, day, timeZone), [items, day, timeZone]);
+  const [listing, setListing] = useState(false);
   if (!allDay.length && !timed.length && !due.length)
     return <Empty loading={loading}>Nothing scheduled.</Empty>;
   return (
     <>
-      <DayTaskItems items={due} />
+      {/* A long list would push the day itself off the first screen. */}
+      {due.length > dueRowLimit && (
+        <Card rows>
+          <RecordRow
+            title={`${due.length} due`}
+            subtitle={listing ? "Hide tasks and reminders" : "Show tasks and reminders"}
+            leading={<Icon name="tasks" color={t.secondary} />}
+            onPress={() => setListing(!listing)}
+          />
+        </Card>
+      )}
+      {(listing || due.length <= dueRowLimit) && (
+        <DayTaskItems items={due} {...(due.length > dueRowLimit && { title: null })} />
+      )}
       {!!allDay.length && (
         <View style={{ gap: spacing.sm }}>
           <SectionTitle>All day</SectionTitle>
@@ -445,6 +496,14 @@ function Timeline({
   const t = useTheme();
   const openEvent = useContext(CalendarEventNavigation);
   const { startHour, endHour } = timelineHours(layouts);
+  const now = useNow();
+  const minuteNow = sameLocalDate(localDateAt(now, timeZone), day)
+    ? localMinuteAt(now, timeZone)
+    : null;
+  const nowTop =
+    minuteNow !== null && minuteNow >= startHour * 60 && minuteNow <= endHour * 60
+      ? (minuteNow / 60 - startHour) * hourHeight
+      : null;
   const [eventsWidth, setEventsWidth] = useState(0);
   const hours = Array.from({ length: endHour - startHour }, (_, index) => startHour + index);
   return (
@@ -534,6 +593,27 @@ function Timeline({
             </Pressable>
           );
         })}
+        {nowTop !== null && (
+          <View
+            testID="calendar-now-line"
+            pointerEvents="none"
+            accessible={false}
+            importantForAccessibility="no-hide-descendants"
+            style={{
+              position: "absolute",
+              top: nowTop - 1,
+              left: -4,
+              right: 0,
+              flexDirection: "row",
+              alignItems: "center",
+            }}
+          >
+            <View
+              style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: t.destructive }}
+            />
+            <View style={{ flex: 1, height: 2, backgroundColor: t.destructive }} />
+          </View>
+        )}
       </View>
     </View>
   );

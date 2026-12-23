@@ -4,13 +4,16 @@ import { type ComponentRef, useEffect, useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
-import { Action, Field, ToggleRow } from "../../components/forms/form-rows";
+import { Field, ToggleRow } from "../../components/forms/form-rows";
+import { FormSave } from "../../components/forms/form-save";
 import { GlassSurface } from "../../components/glass-surface";
 import { Icon, type IconName } from "../../components/icons";
 import { KeyboardSheetBody } from "../../components/keyboard-scroll-view";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";
+import { useRecordLook } from "../appearance/data";
+import { LookRow } from "../appearance/look-editor";
 import { useMail } from "./data";
 import { FILED_VIEW } from "./rules";
 
@@ -61,6 +64,7 @@ export function MailListEditor({
   const [agent, setAgent] = useState(list?.agentManaged ?? true);
   const [permanent, setPermanent] = useState(list?.retention === "permanent");
   const { api, save, busy } = useSaveList();
+  const look = useRecordLook("mail_list", list?.id);
   function submit() {
     const fields = {
       title: title.trim(),
@@ -81,7 +85,10 @@ export function MailListEditor({
                     ),
                   ),
             )
-          : api.createManagedMailList(fields),
+          : api.createManagedMailList(fields).then(async (created) => {
+              await look.saveFor(created.id);
+              return created;
+            }),
       saved,
     );
   }
@@ -100,7 +107,6 @@ export function MailListEditor({
             title={mode === "create" ? "New list" : mode === "rename" ? "Rename list" : "Edit list"}
             onClose={close}
             disabled={busy}
-            trailing={<Action label="Save" disabled={busy || !title.trim()} onPress={submit} />}
           />
           <KeyboardSheetBody
             testID="mail-list-fields"
@@ -117,6 +123,14 @@ export function MailListEditor({
             />
             {mode !== "rename" && (
               <>
+                <LookRow
+                  record={look}
+                  name={title}
+                  fallback="mail"
+                  shape="round"
+                  disabled={busy}
+                  colorless
+                />
                 <Field
                   label="Description"
                   compact={false}
@@ -131,7 +145,13 @@ export function MailListEditor({
                 <ToggleRow label="Allow agent management" value={agent} onChange={setAgent} />
               </>
             )}
+            <View style={{ height: 80 }} />
           </KeyboardSheetBody>
+          <FormSave
+            label={mode === "create" ? "Add list" : "Save changes"}
+            disabled={busy || !title.trim()}
+            onPress={submit}
+          />
         </SafeAreaView>
       </SettingsAccentProvider>
     </Modal>

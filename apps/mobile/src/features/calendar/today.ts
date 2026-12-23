@@ -22,6 +22,12 @@ export function startsInLabel(startsAt: string, now: Date) {
   return `In ${durationLabel(minutes)}`;
 }
 
+/** "Until 11:30 AM · 20 min left", for an event in progress. */
+export function untilLabel(endsAt: string, timeZone: string, now: Date) {
+  const minutes = Math.max(1, Math.ceil((new Date(endsAt).getTime() - now.getTime()) / 60_000));
+  return `Until ${formatClock(endsAt, timeZone)} · ${durationLabel(minutes)} left`;
+}
+
 /** An occurrence as an event record with the occurrence's own span, for rows and labels. */
 export function occurrenceEvent(occurrence: CalendarOccurrence): CalendarEvent {
   return { ...occurrence.event, startsAt: occurrence.startsAt, endsAt: occurrence.endsAt };
@@ -35,7 +41,7 @@ export function freeBlockLabel(
 }
 
 export type TodayRow =
-  | { kind: "event"; key: string; occurrence: CalendarOccurrence; now: boolean }
+  | { kind: "event"; key: string; occurrence: CalendarOccurrence }
   | { kind: "free"; key: string; block: CalendarFreeBlock };
 
 /** Only current, complete occupancy can support a capacity conclusion. */
@@ -44,23 +50,15 @@ export function hasCompleteAvailability(today: CalendarToday) {
 }
 
 /**
- * The rest of today in time order: events in progress, the events after the next commitment,
- * and each free block placed where it falls between them.
+ * The rest of today in time order: the events after the next commitment, and each free block
+ * placed where it falls between them. Events in progress have their own section.
  */
 export function restOfToday(today: CalendarToday): TodayRow[] {
   const rows: (TodayRow & { at: number })[] = [
-    ...today.happeningNow.map((occurrence) => ({
-      kind: "event" as const,
-      key: `now-${occurrence.event.id}-${occurrence.startsAt}`,
-      occurrence,
-      now: true,
-      at: new Date(occurrence.startsAt).getTime(),
-    })),
     ...today.later.map((occurrence) => ({
       kind: "event" as const,
       key: `later-${occurrence.event.id}-${occurrence.startsAt}`,
       occurrence,
-      now: false,
       at: new Date(occurrence.startsAt).getTime(),
     })),
     ...(hasCompleteAvailability(today) ? today.freeTime.blocks : []).map((block) => ({

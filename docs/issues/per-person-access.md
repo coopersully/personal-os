@@ -27,6 +27,7 @@ until someone opens it. Clients hide what the API would refuse and do not reques
 - [x] Push: check the account's workspaces when an alert is recorded and again when it is sent.
 - [x] Web and Mac: rail, switcher, search, settings, setup, chat and quick capture.
 - [x] Expo on iPhone, Mac and web: the same, and a screen outside the account never mounts.
+- [x] iPhone Widgets & Siri settings show only the money parts.
 - [x] Finance setup skips its "Check Mail" step without Mail.
 - [x] Full accounts, and clients or servers that predate this, behave as before.
 

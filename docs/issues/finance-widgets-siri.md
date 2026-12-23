@@ -7,6 +7,8 @@ earlier: [checklist](../engineering/issues/2026-12-09-mail-widgets-siri.md).
 
 ## Glance on iPhone and Siri
 
+Merged in [PR 738](https://github.com/coopersully/personal-os/pull/738).
+
 - [x] iPhone: Am I okay? (Home and Lock Screen), Left to spend, Next bill (Home and Lock Screen) and
       Goal, in the one shared widget target.
 - [x] Mac: Next bill and Goal beside the two existing widgets, from one shared layout.
@@ -18,6 +20,8 @@ earlier: [checklist](../engineering/issues/2026-12-09-mail-widgets-siri.md).
 - [x] The glance sends the planning time zone.
 
 ## Needs you
+
+[PR 739](https://github.com/coopersully/personal-os/pull/739).
 
 - [x] `GET /v1/finances/glance/needs-you` and the agent tool `get_finance_needs_you` return the first
       open category question, skipping one put off for today or waiting on a note.

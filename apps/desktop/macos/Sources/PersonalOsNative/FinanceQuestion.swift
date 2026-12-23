@@ -107,8 +107,8 @@ struct FinanceNeedsYou: Codable, Equatable {
   var emptyDetail: String {
     guard openQuestions > 0 else { return "Finances has no open questions." }
     return openQuestions == 1
-      ? "1 question needs more than a yes or no."
-      : "\(openQuestions) questions need more than a yes or no."
+      ? "Finances has 1 open question."
+      : "Finances has \(openQuestions) open questions."
   }
 }
 
@@ -128,7 +128,11 @@ struct FinanceAnswerStore {
   var url: URL { container.appendingPathComponent("personal-os-finance-answer-v1.json") }
 
   func read(identity: String, now: Date = Date()) -> FinanceAnswer? {
-    guard let saved = stored(), saved.identity == identity, now < saved.until else { return nil }
+    guard let saved = stored(), saved.identity == identity else { return nil }
+    guard now < saved.until else {
+      clear()
+      return nil
+    }
     return saved
   }
   /// Keeps `answer`, or forgets the older one when this answer can't be kept or undone, so Undo is
@@ -168,6 +172,17 @@ enum FinanceQuestionFailure: LocalizedError, Equatable {
     case .unconfirmed: return "nohmi couldn\u{2019}t confirm that. Open nohmi to check."
     case .undoRefused: return "That answer can\u{2019}t be undone anymore. Change it in nohmi."
     }
+  }
+}
+
+/// The server answered and said no, unlike a request that may never have reached it.
+struct RefusedRequest: LocalizedError {
+  let errorDescription: String?
+  /// Nil when `status` doesn't settle the request: a success, a server error, a timeout, a rate
+  /// limit or an expired session.
+  init?(status: Int, message: String) {
+    guard (400..<500).contains(status), ![401, 408, 429].contains(status) else { return nil }
+    errorDescription = message
   }
 }
 
@@ -213,17 +228,28 @@ struct FinanceQuestionClient {
 
   func undo(reviewId: String, revision: String) async throws {
     let id = try Self.segment(reviewId)
+    var refused = false
     do {
       _ = try await send(
         "POST", "/v1/finances/inbox/\(id)/undo", ["expectedRevision": revision])
     } catch {
-      // As above: the history decides.
+      // As above: the history decides. A refusal only says whether trying again could help.
+      refused = error is RefusedRequest
     }
     let history = try await history(id)
     if history.status == "resolved" {
-      throw history.revision == revision
-        ? FinanceQuestionFailure.undoRefused : FinanceQuestionFailure.changed
+      guard history.revision == revision else { throw FinanceQuestionFailure.changed }
+      throw refused ? FinanceQuestionFailure.undoRefused : FinanceQuestionFailure.unconfirmed
     }
+  }
+
+  /// False once the case's history shows `answer` was undone or replaced elsewhere. When the
+  /// history can't be read the offer stays; the server still decides when Undo is pressed.
+  func stands(_ answer: FinanceAnswer) async -> Bool {
+    guard let id = try? Self.segment(answer.reviewId), let history = try? await history(id) else {
+      return true
+    }
+    return history.status == "resolved" && history.revision == answer.revision
   }
 
   private struct History: Decodable {

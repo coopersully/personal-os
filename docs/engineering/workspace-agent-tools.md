@@ -8722,7 +8722,7 @@ Read one month's budget close; omit month for last month. Returns its state (ope
 
 ## get_finance_needs_you
 
-Read the one question the Finances "Needs you" widget asks: a proposed category for one charge, with the revisions its answer needs, or null when nothing open is a plain yes or no. Also returns how many Finance questions are open in all; get_finance_inbox lists them. Relay the person's own answer with answer_finance_review; never answer for them. Requires finances:read.
+Read the one question the Finances "Needs you" widget asks: a proposed category for one charge, with the revisions its answer needs, or null when none of the questions the Inbox highlights now is a plain yes or no, or each was put off for today. Also returns how many Finance questions are open in all; page get_finance_review_queue for every open review. Relay the person's own answer with answer_finance_review; never answer for them. Requires finances:read.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.

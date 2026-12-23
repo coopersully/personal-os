@@ -53,7 +53,7 @@ final class FinanceQuestionTests: XCTestCase {
     XCTAssertEqual(none.emptyTitle, "Nothing needs you")
     XCTAssertEqual(
       FinanceNeedsYou(question: nil, openQuestions: 2).emptyDetail,
-      "2 questions need more than a yes or no.")
+      "Finances has 2 open questions.")
   }
 
   func testYesSendsTheExactProposalAndOffersUndo() async throws {
@@ -121,13 +121,39 @@ final class FinanceQuestionTests: XCTestCase {
     try await client({ _, _ in #"{"status":"open","revision":"5"}"# }, seen: { body = $1 ?? body })
       .undo(reviewId: id, revision: "4")
     XCTAssertEqual(body?["expectedRevision"] as? String, "4")
-    for (revision, expected) in [("4", FinanceQuestionFailure.undoRefused), ("6", .changed)] {
+    let refusal = try XCTUnwrap(RefusedRequest(status: 409, message: "no"))
+    // Only a refusal ends the offer; a request that never landed can be tried again.
+    let cases: [(String, Error, FinanceQuestionFailure)] = [
+      ("4", refusal, .undoRefused), ("4", Lost(), .unconfirmed), ("6", refusal, .changed),
+    ]
+    for (revision, error, expected) in cases {
       let saved = resolved(accepted, revision: revision)
       let result = await failure {
-        try await self.client { _, _ in saved }.undo(reviewId: self.id, revision: "4")
+        try await self.client { method, _ in
+          if method == "POST" { throw error }
+          return saved
+        }.undo(reviewId: self.id, revision: "4")
       }
       XCTAssertEqual(result, expected)
     }
+    for status in [200, 401, 408, 429, 500, 503] {
+      XCTAssertNil(RefusedRequest(status: status, message: "no"))
+    }
+  }
+
+  func testAnAnswerUndoneOrReplacedElsewhereNoLongerStands() async {
+    let answer = FinanceAnswer(
+      identity: "me", reviewId: id, revision: "4", summary: "s", until: Date())
+    let same = resolved(accepted)
+    let replaced = resolved(accepted, revision: "6")
+    let kept = await client { _, _ in same }.stands(answer)
+    let gone = await client { _, _ in replaced }.stands(answer)
+    let reopened = await client { _, _ in #"{"status":"open","revision":"5"}"# }.stands(answer)
+    let unread = await client { _, _ in throw Lost() }.stands(answer)
+    XCTAssertTrue(kept)
+    XCTAssertFalse(gone)
+    XCTAssertFalse(reopened)
+    XCTAssertTrue(unread)
   }
 
   func testASessionSwitchStopsTheAnswer() async {
@@ -149,7 +175,11 @@ final class FinanceQuestionTests: XCTestCase {
     store.record(answer)
     XCTAssertEqual(store.read(identity: "me", now: now), answer)
     XCTAssertNil(store.read(identity: "someone else", now: now))
+    XCTAssertNil(store.read(identity: "someone else", now: now.addingTimeInterval(60)))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: store.url.path))
     XCTAssertNil(store.read(identity: "me", now: now.addingTimeInterval(60)))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: store.url.path))
+    store.record(answer)
     store.clear(reviewId: id, revision: "3")
     XCTAssertNotNil(store.read(identity: "me", now: now))
     store.clear(reviewId: id, revision: "4")

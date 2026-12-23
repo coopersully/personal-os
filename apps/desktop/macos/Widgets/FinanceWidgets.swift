@@ -89,6 +89,10 @@ enum FinanceWidgetBackend {
       guard mailSignedInAccountId(me) == snapshot.accountId else {
         throw FinanceQuestionFailure.switched
       }
+      // Finances may have been turned off, or the session replaced, while `/v1/me` was pending.
+      guard identity == rendered, try SessionKeychain.getCurrent(origin) == token else {
+        throw FinanceQuestionFailure.switched
+      }
       let json = try await transport.request(
         origin: origin, path: path, token: token, method: method,
         body: try body.map { try JSONSerialization.data(withJSONObject: $0) })

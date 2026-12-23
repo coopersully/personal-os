@@ -125,7 +125,7 @@ export const financeGlanceQuestionSchema = z.object({
 });
 export type FinanceGlanceQuestion = z.infer<typeof financeGlanceQuestionSchema>;
 export const financeGlanceNeedsYouSchema = z.object({
-  /** Null when nothing open can be settled by a yes or no. */
+  /** Null when no question the Inbox shows now can be settled by a yes or no. */
   question: financeGlanceQuestionSchema.nullable(),
   /** The same count as the glance: everything in Finances waiting on the person. */
   openQuestions: z.number().int().nonnegative(),
@@ -134,7 +134,8 @@ export type FinanceGlanceNeedsYou = z.infer<typeof financeGlanceNeedsYouSchema>;
 
 /**
  * The first open category question, in Inbox order. Skips a case the person put off for today,
- * one already waiting on a note they left, and one whose category is gone.
+ * one already waiting on a note they left, and one whose category is gone. `cases` is the Inbox's
+ * own short list, so putting its questions off never brings up more than the app would ask.
  */
 export function selectFinanceGlanceQuestion(
   cases: readonly FinanceInboxCase[],

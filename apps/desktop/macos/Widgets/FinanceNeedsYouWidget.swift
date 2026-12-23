@@ -125,7 +125,13 @@ struct FinanceNeedsYouProvider: TimelineProvider {
     }
     do {
       // A question is never shown from a cache: its buttons must match what the server would take.
-      let read = try await FinanceWidgetBackend.client(identity).read()
+      let client = FinanceWidgetBackend.client(identity)
+      let read = try await client.read()
+      if let saved = FinanceWidgetBackend.answers?.read(identity: identity),
+        await !client.stands(saved)
+      {
+        FinanceWidgetBackend.answers?.clear(reviewId: saved.reviewId, revision: saved.revision)
+      }
       let now = Date()
       return FinanceNeedsYouEntry(
         date: now, display: .ready(read),

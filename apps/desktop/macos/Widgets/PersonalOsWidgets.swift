@@ -102,10 +102,11 @@ final class WidgetTransport: NSObject, URLSessionTaskDelegate {
         try SharedSnapshotStore.invalidateRevokedSession(
           server: origin, account: account, rejectedToken: token)
       }
-      throw NativeError.message(
+      let message =
         response.statusCode == 401
-          ? "Sign in to nohmi again" : "nohmi could not complete this item (\(response.statusCode))"
-      )
+        ? "Sign in to nohmi again" : "nohmi could not complete this item (\(response.statusCode))"
+      throw RefusedRequest(status: response.statusCode, message: message)
+        ?? NativeError.message(message) as Error
     }
     guard data.count <= 1024 * 1024,
       let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]

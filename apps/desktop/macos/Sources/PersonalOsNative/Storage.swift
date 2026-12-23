@@ -396,3 +396,8 @@ struct WidgetSnapshotFileStore {
     }
   }
 }
+
+extension FinanceWidgetResult {
+  /// Whether the snapshot still belongs to the person, and the Finances choice, this was read for.
+  func isVisible(in snapshot: NativeSnapshot?) -> Bool { snapshot?.financeIdentity == identity }
+}

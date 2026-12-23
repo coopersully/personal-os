@@ -1390,6 +1390,7 @@ describe.sequential("Finances glance", () => {
       },
       // The balance's own time, not the request's.
       computedAt: lastSynced.toISOString(),
+      timeZone: "America/New_York",
       lastVerdictChange: { from: "cant_tell", to: "okay", changedAt: firstRead.toISOString() },
     });
     expect(glance.categories).toEqual([

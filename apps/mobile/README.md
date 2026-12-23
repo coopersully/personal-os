@@ -69,11 +69,12 @@ decode each glance the same way. `TodayGlance.swift` matches the Mac briefing de
 iPhone-only wording, links and the cache live in `TodayGlanceWidget.swift`. `TodayChecklist.swift`
 and `TodayChecklistRequest.swift` link to the Mac package for the Tasks checklist's model and
 session tests. `swift test` in `apps/desktop/macos` covers all of them, and
-`bash apps/mobile/scripts/typecheck-widgets.sh` type-checks the whole extension on a Mac without a
-build.
+`bash apps/mobile/scripts/typecheck-widgets.sh` type-checks the whole extension and the app's
+Siri intents on a Mac without a build.
 `plugins/with-app-shortcuts.cjs` builds `native/app-shortcuts` into the app, because App Shortcuts
-must be registered by the app, and an app has one provider (`NohmiShortcuts`). Mail and Calendar
-may each use at most their two phrases. Today adds three for seven of the ten available.
+must be registered by the app, and an app has one provider (`NohmiShortcuts`). Mail, Calendar
+and Finances may each use at most two App Shortcuts. Today adds three, for nine of the ten Apple
+allows.
 `_shared/CalendarToday.swift` mirrors the Mac's `CalendarNow` (it lives inside the Mac snapshot
 file, so it cannot be shared by symlink); keep the two in step. "Hide titles on the Lock Screen" in
 Calendar settings is a device-only App Group value, written in
@@ -91,6 +92,17 @@ invalidates cached briefings and old buttons even when the original token return
 may use the same generation’s cache for up to 15 minutes. Unknown Keychain state blocks the read.
 A second timeline entry expires private rows if WidgetKit defers the refresh. After an authorization
 failure, reopen the signed-in app to reestablish the handoff. Siri omits money while locked.
+
+Finances has four widgets: Am I okay? (home small; lock screen inline, circular and rectangular),
+Left to spend (home small and medium), Next bill (home small, lock screen rectangular) and Goal
+(home small). They read `GET /v1/finances/glance` with Today's session generation and share one
+answer for five minutes. `FinanceWidgetContent.swift`, `FinanceGlance.swift` and
+`FinanceGlanceSession.swift` are symlinks to the Mac package, so both platforms use one layout, one
+decoder and one tested set of spoken answers. An old answer says "As of …". While the iPhone is
+locked, widgets and Siri give the verdict only. "Show amounts when locked" (Settings › Widgets &
+Siri, `finance-widget-settings.ios.ts`) allows amounts and bill names there. "Am I okay in nohmi?"
+and "Can I afford this in nohmi?" are its App Shortcuts; next bill, payday, goal, category and
+question count are plain Shortcuts actions. All of them only read.
 
 The small and medium Tasks checklist uses the signed-in session’s canonical API origin and
 `GET /v1/task-workspace` with both read scopes. The open personal view covers assigned work,

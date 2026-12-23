@@ -16,7 +16,15 @@ const h = vi.hoisted(() => ({
   set: vi.fn(),
   error: vi.fn(),
   setSteps: vi.fn(),
+  setAmounts: vi.fn(),
   redraw: vi.fn(async () => true),
+}));
+vi.mock("../widgets/finance-widget-settings", () => ({
+  showAmountsWhenLocked: () => false,
+  setShowAmountsWhenLocked: (value: boolean) => {
+    h.setAmounts(value);
+    return h.saves;
+  },
 }));
 vi.mock("../widgets/ritual-live-activity", () => ({ redrawRitualLiveActivity: h.redraw }));
 vi.mock("../widgets/today-widget-settings", () => ({
@@ -75,6 +83,7 @@ beforeEach(() => {
   h.set.mockClear();
   h.error.mockClear();
   h.setSteps.mockClear();
+  h.setAmounts.mockClear();
   h.redraw.mockClear();
 });
 afterEach(cleanup);
@@ -145,4 +154,26 @@ it("explains both briefing automations with the nohmi shortcut instead of faking
     expect(automation.steps).toContain("Play my nohmi briefing");
   }
   expect(screen.getByText(/What needs me today in nohmi\?/)).toBeInTheDocument();
+});
+
+it("keeps amounts off a locked phone by default and reports a failed save through Sonner", () => {
+  render(<WidgetsSettingsScreen />);
+  const toggle = screen.getByRole("switch", { name: "Show amounts when locked" });
+  expect(toggle).not.toBeChecked();
+  h.saves = false;
+  fireEvent.click(toggle);
+  expect(h.error).toHaveBeenCalledWith(
+    "Couldn’t change lock screen amounts",
+    expect.objectContaining({
+      description: "Open nohmi again after it finishes setting up widgets.",
+    }),
+  );
+  expect(toggle).not.toBeChecked();
+  expect(screen.queryByText(/Couldn’t change/)).toBeNull();
+  h.saves = true;
+  h.error.mockClear();
+  fireEvent.click(toggle);
+  expect(h.setAmounts).toHaveBeenLastCalledWith(true);
+  expect(toggle).toBeChecked();
+  expect(h.error).not.toHaveBeenCalled();
 });

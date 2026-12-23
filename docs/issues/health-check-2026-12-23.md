@@ -26,7 +26,7 @@ Four items from the daily read-only check of production. Follows
   candidate is retired unapplied, its questions are not asked, and no push is sent. Status, history and
   `explain_finance_upkeep_blocker` say why and what to do next.
 - [x] An answer that was waiting on such a run is not marked as handled. Finance chat messages it never
-  acknowledged go back to waiting, so the next run or reply still answers them.
+  replied to go back to waiting, so the next run or reply still answers them.
 - [x] Finance screens say such a run closed without changes, not that it has questions.
 - [x] Treat first-day and last-day transactions as timing when they account for the gap within a cent.
   Up to eight are tried in any combination; above that, only whole days. Monthly closes are unchanged.
@@ -45,6 +45,7 @@ No Finance record was changed by hand, and no migration was needed.
   would read as timing until the window moves past those days.
 - If the scheduled agent keeps skipping the check, each run closes after six hours and the next starts.
   Making the evidence smaller is the next step if that happens.
+- An iPhone app installed before this change keeps one item per question until its next build.
 - The older web app opens the existing Mail stewardship page for the stack, without suggestions.
 - Answering a question changes only where nohmi files the conversation. Stars in Gmail stay.
 

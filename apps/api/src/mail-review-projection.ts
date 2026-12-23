@@ -72,6 +72,7 @@ export const mailQuestionStackId = "mail-questions:open";
 export function projectMailWork({
   results,
   includePreview,
+  stackMailQuestions = false,
 }: ProjectionInput): AgentAccessWorkItem[] {
   const items = projectAttention("mail", "Mail", "/mail", { results, includePreview });
   const representedRun = (results.mailRuns ?? []).toSorted(
@@ -83,9 +84,9 @@ export function projectMailWork({
   );
   // Filing questions arrive together (an import can raise dozens), so they are one item that opens
   // them as a stack, down to the last one. Everything else is still asked on its own.
-  const filing = (results.mailQuestions ?? []).filter(
-    (question) => question.kind === "needs_disposition",
-  );
+  const filing = stackMailQuestions
+    ? (results.mailQuestions ?? []).filter((question) => question.kind === "needs_disposition")
+    : [];
   const stacked = new Set(filing.map((question) => question.id));
   if (
     representedRun?.status === "blocked" ||

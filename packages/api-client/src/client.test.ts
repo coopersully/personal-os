@@ -1236,6 +1236,7 @@ function apiFetch() {
         },
       });
     if (url.pathname === "/v1/assistant/work-items") {
+      expect(url.searchParams.get("mailQuestions")).toBe("stacked");
       expect(url.searchParams.get("cursor")).toBe("opaque-next");
       expect(url.searchParams.get("kind")).toBe("review");
       return json({

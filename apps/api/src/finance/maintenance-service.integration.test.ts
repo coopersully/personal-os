@@ -1263,9 +1263,9 @@ describe.sequential("canonical Finance intent and historical adoption", () => {
       ).toMatchObject({ state: "unavailable" });
     });
 
-    it("gives the next run the chat messages this one never acknowledged", async () => {
+    it("gives the next run the chat messages this one never answered", async () => {
       const f = await acceptedFixture("prepared", hoursAgo(7));
-      const [handled, unanswered] = (
+      const [answered, received] = (
         await insertFinanceChatMessages(
           database.db,
           [1n, 2n].map((sequence) => ({
@@ -1280,8 +1280,8 @@ describe.sequential("canonical Finance intent and historical adoption", () => {
       ).map((message) => message.id);
       await database.db
         .insert(financeConversations)
-        .values({ userId: f.userId, nextSequence: 2n })
-        .onConflictDoUpdate({ target: financeConversations.userId, set: { nextSequence: 2n } });
+        .values({ userId: f.userId, nextSequence: 3n })
+        .onConflictDoUpdate({ target: financeConversations.userId, set: { nextSequence: 3n } });
       const batch = (runId: string) => ({
         runId,
         automationScheduleId: null,
@@ -1307,12 +1307,25 @@ describe.sequential("canonical Finance intent and historical adoption", () => {
         .update(financeConversationBatchMessages)
         .set({ deliveredAt: now() })
         .where(eq(financeConversationBatchMessages.runId, f.runId));
+      // One was acknowledged and never answered; the other was answered without an acknowledgement.
       await database.db
         .update(financeConversationBatchMessages)
         .set({ acknowledgedAt: now() })
-        .where(eq(financeConversationBatchMessages.messageId, required(handled)));
+        .where(eq(financeConversationBatchMessages.messageId, required(received)));
+      await insertFinanceChatMessages(database.db, [
+        {
+          userId: f.userId,
+          sequence: 3n,
+          authorKind: "agent",
+          text: "Here is your answer.",
+          runId: f.runId,
+          sourceMessageIds: [required(answered)],
+          idempotencyKey: "reply",
+          createdAt: now(),
+        },
+      ]);
       await expire();
-      expect(await messagesOf(f.runId)).toEqual([handled]);
+      expect(await messagesOf(f.runId)).toEqual([answered]);
       const next = await f.service.maintainFinances(
         { operation: "start", scope: { type: "all_outstanding" } },
         f.principal,
@@ -1322,7 +1335,7 @@ describe.sequential("canonical Finance intent and historical adoption", () => {
         await database.db.transaction((tx) =>
           postgresConversationBatchStore.insertBatch(tx, f.userId, batch(nextRunId)),
         );
-      expect(await messagesOf(nextRunId)).toEqual([unanswered]);
+      expect(await messagesOf(nextRunId)).toEqual([received]);
     });
 
     it("explains the closed run and its next step", async () => {

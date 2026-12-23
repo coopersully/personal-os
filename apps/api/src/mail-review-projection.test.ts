@@ -21,6 +21,7 @@ const run = (status: string) =>
 const project = (mailQuestions: Question[], status = "completed_with_questions") =>
   projectMailWork({
     includePreview: true,
+    stackMailQuestions: true,
     results: { mailQuestions, mailRuns: [run(status)] },
   });
 
@@ -49,6 +50,14 @@ describe("Mail questions in the review list", () => {
         (item) => item.id,
       ),
     ).toEqual(["mail-run:run", "mail-questions:open", "mail-question:owner"]);
+  });
+
+  it("keeps one item per question for an app that can't open the stack", () => {
+    const items = projectMailWork({
+      includePreview: true,
+      results: { mailQuestions: [question("a"), question("b")], mailRuns: [] },
+    });
+    expect(items.map((item) => item.id)).toEqual(["mail-question:a", "mail-question:b"]);
   });
 
   it("still reports a blocked run beside the stack, and names a shared reason once", () => {

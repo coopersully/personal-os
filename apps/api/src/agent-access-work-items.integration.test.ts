@@ -1013,6 +1013,23 @@ describe.sequential("Agent Access work-item projection", () => {
     const search = await service.searchItems(principal, "mail", "targeted-run-question");
     expect(search.items).toContainEqual(expectedQuestion);
     expect(search.unavailableSources).toEqual([]);
+
+    // A filing question is a stack only for a client that says it can open one.
+    await database.db
+      .update(mailStewardshipQuestions)
+      .set({ kind: "needs_disposition" })
+      .where(eq(mailStewardshipQuestions.id, question.id));
+    const idsFor = async (mailQuestions?: "stacked") =>
+      (
+        await service.list(
+          principal,
+          { domain: "mail", kind: "review", limit: 10, mailQuestions },
+          publishedDomains,
+        )
+      ).items.map((item) => item.id);
+    expect(await idsFor()).toContain(`mail-question:${question.id}`);
+    expect(await idsFor("stacked")).toContain("mail-questions:open");
+    expect(await idsFor("stacked")).not.toContain(`mail-question:${question.id}`);
   });
   it("projects exact Finance work once, preserves notes, and retires resolved work", async () => {
     const [owner] = await database.db

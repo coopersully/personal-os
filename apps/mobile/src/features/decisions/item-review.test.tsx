@@ -744,7 +744,10 @@ it("accepts every suggestion at once, with the place the person picked instead",
   h.listMailQuestions
     .mockResolvedValueOnce(questionPage([filing(1), filing(2)]))
     .mockResolvedValue(questionPage([]));
-  h.answerMailQuestions.mockResolvedValue({ answered: [{}, {}], skipped: [] });
+  h.answerMailQuestions.mockResolvedValue({
+    answered: [{ id: filing(1).id }, { id: filing(2).id }],
+    skipped: [],
+  });
   show(<MailQuestionsReview />);
   fireEvent.click(await screen.findByRole("button", { name: "Choose another place" }));
   fireEvent.click(screen.getByRole("radio", { name: "Not important" }));
@@ -767,7 +770,7 @@ it("says when only part of a batch was saved, or none was confirmed", async () =
   h.listAgentAccessWorkItems.mockResolvedValue(page([stackItem]));
   h.listMailQuestions.mockResolvedValue(questionPage([filing(1), filing(2)]));
   h.answerMailQuestions
-    .mockResolvedValueOnce({ answered: [{}], skipped: [{}] })
+    .mockResolvedValueOnce({ answered: [{ id: "elsewhere" }], skipped: [{}] })
     .mockRejectedValueOnce(Error("offline"));
   show(<MailQuestionsReview />);
   const accept = await screen.findByRole("button", { name: "Accept all 2 suggestions" });
@@ -836,6 +839,25 @@ it("asks any other question after the stack, one at a time", async () => {
   expect(await screen.findByText("Is this a receipt?")).toBeVisible();
   expect(screen.getByText("1 more waiting")).toBeVisible();
   expect(h.replace).not.toHaveBeenCalled();
+});
+
+it("leaves once the other questions are answered and the filing cards were left for later", async () => {
+  const other = { ...question, id: `mail-question:${id}` };
+  let items = [stackItem, other];
+  h.listAgentAccessWorkItems.mockImplementation(async () => page(items));
+  h.listMailQuestions.mockResolvedValue(questionPage([filing(1)]));
+  h.getMailQuestion.mockResolvedValue(openQuestion);
+  h.answerMailQuestion.mockImplementation(async () => {
+    items = [stackItem];
+    return {};
+  });
+  show(<MailQuestionsReview />);
+  fireEvent.click(await screen.findByRole("button", { name: "Later: Subject 1" }));
+  await screen.findByText("Is this a receipt?");
+  const choice = screen.getByRole("button", { name: openQuestion.options[0]?.label ?? "" });
+  await waitFor(() => expect(choice).toBeEnabled());
+  fireEvent.click(choice);
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/mail/decisions"));
 });
 
 it("reports a changed or unconfirmed card, and stays quiet after the account changed", async () => {

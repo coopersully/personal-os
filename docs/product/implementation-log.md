@@ -10,7 +10,7 @@
 - Transactions older than the 24 months a repair can read no longer suggest a repair.
 - Questions about where a Mail conversation belongs carry a suggested place and the evidence for it.
   They are one review item, answered as a stack one card at a time or all at once. Agents use
-  `answer_mail_questions`. Suggestions are never applied by themselves.
+  `answer_mail_questions`. An app installed before this keeps one item per question. Suggestions are never applied by themselves.
 - No migration. See the [checklist](../issues/health-check-2026-12-23.md). Not yet released.
 
 ## 2026-12-22 — Expo Mac and web shell closer to the earlier desktop design

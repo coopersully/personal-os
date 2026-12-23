@@ -114,6 +114,9 @@ export function MailQuestionStack({
           answers: answers.slice(start, start + batchSize),
         });
         saved += result.answered.length;
+        const done = new Set(result.answered.map((question) => question.id));
+        const sent = ready.filter((question) => done.has(question.id)).map(revision);
+        setAnswered((current) => new Set([...current, ...sent]));
       }
       if (!currentSession()) return void dismissToast(id);
       if (saved === answers.length) actionToast(`${conversations(saved)} sorted`).success({ id });

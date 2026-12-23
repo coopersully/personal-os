@@ -1,6 +1,7 @@
 import {
   auditEvents,
   type Database,
+  financeChatMessages,
   financeConversationBatchMessages,
   financeLedgerChallenges,
   financeMaintenanceCandidateItems,
@@ -8,7 +9,7 @@ import {
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
 import { financeChallengeExpiredCode } from "@personal-os/domain";
-import { and, count, eq, inArray, isNull, notExists, sql } from "drizzle-orm";
+import { and, count, eq, inArray, notExists, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { guardFinanceExecutionTransaction } from "./execution-owner-guard.js";
 
@@ -101,17 +102,19 @@ export function createFinanceChallengeExpiry({ db, now }: { db: Database; now: (
           updatedAt: sql`NOW()`,
         })
         .where(eq(workspaceMaintenanceRuns.id, run.id));
-      // A message belongs to one run's batch. The ones this run never acknowledged go back to
-      // waiting, so the next run or conversation turn still answers the person.
-      await tx
-        .delete(financeConversationBatchMessages)
-        .where(
-          and(
-            eq(financeConversationBatchMessages.userId, userId),
-            eq(financeConversationBatchMessages.runId, run.id),
-            isNull(financeConversationBatchMessages.acknowledgedAt),
-          ),
-        );
+      // A message belongs to one run's batch. The ones this run never replied to go back to waiting,
+      // so the next run or conversation turn still answers the person. An acknowledgement only
+      // says the agent received a message, so it does not count as an answer.
+      await tx.delete(financeConversationBatchMessages).where(
+        and(
+          eq(financeConversationBatchMessages.userId, userId),
+          eq(financeConversationBatchMessages.runId, run.id),
+          sql`NOT EXISTS (SELECT 1 FROM ${financeChatMessages} reply
+              WHERE reply.user_id = ${userId}::uuid AND reply.run_id = ${run.id}::uuid
+              AND reply.author_kind = 'agent'
+              AND reply.source_message_ids @> to_jsonb(${financeConversationBatchMessages.messageId}::text))`,
+        ),
+      );
       await tx.insert(auditEvents).values(
         auditValues({
           action: "finance.maintenance_challenge_expired",

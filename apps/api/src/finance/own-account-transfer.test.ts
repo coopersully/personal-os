@@ -32,7 +32,12 @@ const find = (
 it("reads the account a bank names as the destination", () => {
   expect(transferDestinationMask(move)).toBe("4821");
   expect(transferDestinationMask({ ...move, merchant: "To Savings • 7730" })).toBe("7730");
-  for (const merchant of ["Example Bank", "Withdrawal from Brokerage - 4821", "To Store 4821", null])
+  for (const merchant of [
+    "Example Bank",
+    "Withdrawal from Brokerage - 4821",
+    "To Store 4821",
+    null,
+  ])
     expect(transferDestinationMask({ ...move, merchant })).toBeNull();
   expect(find()?.id).toBe("brokerage");
 });

@@ -19,6 +19,7 @@ import {
 import {
   decisionAlertBody,
   defaultNotificationPreferences,
+  hasFullAccess,
   morningBriefingDueDate,
   type NativePushDeviceInput,
   type NativePushDeviceRegistration,
@@ -156,6 +157,16 @@ function deviceAllows(
   if (isToday(source)) return device.financeEnabled || device.mailEnabled;
   return mailAlert(source) ? device.mailEnabled : device.financeEnabled;
 }
+/** Today needs the whole account; Mail and Finance alerts need only their own workspace. */
+async function workspaceGranted(tx: Store, userId: string, source: string | undefined) {
+  const [owner] = await tx
+    .select({ workspaces: users.workspaceGrants })
+    .from(users)
+    .where(eq(users.id, userId));
+  if (!owner) return false;
+  if (isToday(source)) return hasFullAccess(owner.workspaces);
+  return owner.workspaces.includes(mailAlert(source) ? "mail" : "finances");
+}
 /** The person's morning setting; an account without a settings row has the default (on). */
 async function morningEnabled(tx: Store, userId: string) {
   const [settings] = await tx
@@ -203,6 +214,7 @@ export async function enqueueNativePushEvent(
     createdAt: Date;
   },
 ) {
+  if (!(await workspaceGranted(tx, input.userId, input.sourceType))) return;
   const alert = mailAlert(input.sourceType);
   if (alert && !(await optedIn(tx, input.userId, alert))) return;
   if (isBriefing(input.sourceType) && !(await morningEnabled(tx, input.userId))) return;
@@ -385,6 +397,7 @@ export function createNativePushService(options: {
     }
   }
   async function sourceCurrent(tx: Store, event: typeof nativePushEvents.$inferSelect) {
+    if (!(await workspaceGranted(tx, event.userId, event.sourceType))) return false;
     if (event.sourceType === TODAY_DECISION) return decisionAlertsEnabled(tx, event.userId);
     if (isBriefing(event.sourceType)) {
       // Only this morning's briefing, while the person still wants it and inside the same grace

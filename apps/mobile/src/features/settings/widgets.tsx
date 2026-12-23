@@ -2,6 +2,10 @@ import { useState } from "react";
 import { actionToast } from "../../components/action-toast";
 import { SectionNote } from "../../components/forms/section-content";
 import { FormBody, Section, ToggleRow } from "../tasks/ui";
+import {
+  setShowAmountsWhenLocked,
+  showAmountsWhenLocked,
+} from "../widgets/finance-widget-settings";
 import { redrawRitualLiveActivity } from "../widgets/ritual-live-activity";
 import {
   setShowRitualStepsOnLockScreen,
@@ -27,10 +31,11 @@ export const briefingAutomations = [
   },
 ] as const;
 
-/** Widgets and Siri on iPhone: who may see titles on a locked phone, and briefing automations. */
+/** Widgets and Siri on iPhone: what a locked phone may show, and briefing automations. */
 export function WidgetsSettingsScreen() {
   const [showTitles, setShowTitles] = useState(showTitlesOnLockScreen);
   const [showSteps, setShowSteps] = useState(showRitualStepsOnLockScreen);
+  const [showAmounts, setShowAmounts] = useState(showAmountsWhenLocked);
   return (
     <FormBody>
       <Section title="Lock Screen">
@@ -42,6 +47,18 @@ export function WidgetsSettingsScreen() {
             if (setShowTitlesOnLockScreen(value)) setShowTitles(value);
             else
               actionToast("Couldn’t change lock screen titles").error(
+                "Open nohmi again after it finishes setting up widgets.",
+              );
+          }}
+        />
+        <ToggleRow
+          label="Show amounts when locked"
+          detail="Off: Finances widgets and Siri give only the verdict while your iPhone is locked."
+          value={showAmounts}
+          onChange={(value) => {
+            if (setShowAmountsWhenLocked(value)) setShowAmounts(value);
+            else
+              actionToast("Couldn’t change lock screen amounts").error(
                 "Open nohmi again after it finishes setting up widgets.",
               );
           }}
@@ -70,6 +87,10 @@ export function WidgetsSettingsScreen() {
         <SectionNote>
           Say “What needs me today in nohmi?”, “Play my nohmi briefing” or “Add to nohmi”. Siri
           reads only; answer yes or no in the app or the medium widget.
+        </SectionNote>
+        <SectionNote>
+          For money, say “Am I okay in nohmi?”, “How much do I have left in nohmi?” or “Can I afford
+          this in nohmi?”. Siri never moves money or changes a budget.
         </SectionNote>
       </Section>
       {briefingAutomations.map((automation) => (

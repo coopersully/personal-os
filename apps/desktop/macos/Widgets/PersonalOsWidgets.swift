@@ -499,5 +499,7 @@ struct CalendarNowWidget: Widget {
     MailWaitingOnWidget()
     FinanceVerdictWidget()
     FinanceLeftToSpendWidget()
+    FinanceNextBillWidget()
+    FinanceGoalWidget()
   }
 }

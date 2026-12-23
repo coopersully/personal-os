@@ -275,6 +275,17 @@ struct NohmiWidgets: WidgetBundle {
     CalendarNowWidget()
     TodayChecklistWidget()
     RitualLiveActivity()
+    // A bundle's body takes ten widgets, so Finances' four are grouped.
+    FinanceWidgetGroup().body
+  }
+}
+
+struct FinanceWidgetGroup: WidgetBundle {
+  var body: some Widget {
+    FinanceVerdictWidget()
+    FinanceLeftToSpendWidget()
+    FinanceNextBillWidget()
+    FinanceGoalWidget()
   }
 }
 

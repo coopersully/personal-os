@@ -373,8 +373,8 @@ immutable snapshot with a superseding review when necessary.
 
 ### F8 — Glance: "Am I okay?"
 
-**Target.** A person can tell whether they are okay without opening Finances. Widgets (Mac first,
-iPhone later) and Siri read one small server answer per person. The verdict leads, words come
+**Target.** A person can tell whether they are okay without opening Finances. Mac and iPhone
+widgets and Siri read one small server answer per person. The verdict leads, words come
 before numbers, and no number is made up. When nohmi can't tell, it says so and why; it never sends
 an old figure as if it were current. The glance carries no account numbers and no list of charges.
 
@@ -391,6 +391,7 @@ The contract is `financeGlanceSchema` in `packages/domain/src/finance/glance.ts`
 | `nextBill` | The next confirmed bill or subscription. When due by payday, covered is whether left-to-spend is not negative; after payday or without an amount it is null |
 | `openQuestions` | The Finance attention snapshot's active decisions waiting on the person |
 | `goal` | The highest-priority active Finance goal |
+| `timeZone` | The person's planning time zone; `untilDate` and `dueDate` are days there. A client without it shows no answer rather than the wrong day |
 | `computedAt`, `lastVerdictChange` | When the oldest spending balance behind it was read (a bank account's last sync, a manual account's last edit), and the last stored change of `state` |
 
 Rules:
@@ -429,8 +430,15 @@ Rules:
   records the previous state and the change time in the same transaction. A later widget refresh push will key off that
   change; no push is sent yet.
 
-**Shipped.** See the 2026-12-07 implementation log entry. The Mac widget, the iPhone widget, Siri,
-a settings screen for the category choice and the refresh push are not built.
+- On a locked iPhone, widgets and Siri give the verdict only, with no amounts or bill names, unless
+  the person turns on "Show amounts when locked".
+- Siri only reads. "Can I afford this?" always says what is left afterwards or how short it would
+  leave the person, never a bare yes or no. Left to spend is the lowest balance before payday, so a
+  purchase now lowers it by the whole price. Siri can't move money or change a budget.
+
+**Shipped.** See the 2026-12-07 and 2026-12-23 implementation log entries. Mac and iPhone have Am I
+okay?, Left to spend, Next bill and Goal widgets; iPhone has two Siri phrases and five Shortcuts
+actions. A settings screen for the category choice and the refresh push are not built.
 
 ### Payday
 

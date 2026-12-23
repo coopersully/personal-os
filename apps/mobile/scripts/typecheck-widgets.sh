@@ -1,6 +1,6 @@
 #!/bin/bash
-# Type-checks the iPhone widget extension (widgets and Live Activity) and the app's Siri intents, without an Xcode
-# project, so Swift that cannot compile is caught before someone builds the app.
+# Type-checks the iPhone widget extension (widgets and Live Activity) and the app's Siri intents,
+# without an Xcode project, so Swift that cannot compile is caught before someone builds the app.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 target="$(sed -n 's/.*deploymentTarget: "\(.*\)".*/\1/p' "$root/targets/widgets/expo-target.config.js")"

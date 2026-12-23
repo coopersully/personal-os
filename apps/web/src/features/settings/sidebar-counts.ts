@@ -23,7 +23,9 @@ export function connectedAgentCount(
   );
 }
 
-export function useSettingsSidebarCounts(enabled: boolean) {
+/** `full` is false for an account without Goals or connected providers to count. */
+export function useSettingsSidebarCounts(visible: boolean, full = true) {
+  const enabled = visible && full;
   const goals = useQuery({ enabled, queryKey: ["goals"], queryFn: api.listGoals });
   const motives = useQuery({ enabled, queryKey: ["motives"], queryFn: api.listMotives });
   const connectors = useQuery({ enabled, queryKey: ["connectors"], queryFn: api.listConnectors });
@@ -32,7 +34,7 @@ export function useSettingsSidebarCounts(enabled: boolean) {
     queryKey: ["x-bookmarks", "account"],
     queryFn: api.getXBookmarkAccount,
   });
-  const agents = useAgentAccountDirectory(enabled);
+  const agents = useAgentAccountDirectory(visible);
   return {
     goals:
       enabled && goals.isSuccess && motives.isSuccess
@@ -44,6 +46,6 @@ export function useSettingsSidebarCounts(enabled: boolean) {
         ? connectors.data.length + (bookmarks.data ? 1 : 0)
         : undefined,
     "agent-connections":
-      enabled && agents.isSuccess ? boundAgentAccountIds(agents.data).size : undefined,
+      visible && agents.isSuccess ? boundAgentAccountIds(agents.data).size : undefined,
   };
 }

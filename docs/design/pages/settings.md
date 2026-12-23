@@ -202,7 +202,8 @@ small external labels and continuous cards. SettingsSelect and SettingsTimeInput
 shadcn Combobox and retain each feature's native change/form contract; they show at
 most six matching options. Settings form fields use compact rows and trailing controls,
 with text-like resting surfaces and visible focus treatment. RelatedSettings owns
-destination rows. Invitations open a focused creation dialog; iCloud credentials
+destination rows. Invitations open a focused creation dialog
+that asks for recipient, what the person can open, and expiry; iCloud credentials
 and service selection use separate modal steps; Texting reuses the stepped Phone editor. Workspace screens outside Settings retain their existing controls.
 
 This applies to Profile, Setup, Connections, Security, Activity, Appearance, Rituals,

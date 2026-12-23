@@ -20,6 +20,7 @@ import { searchWorkspaces } from "../features/search/data";
 import { WorkspaceSearchResults } from "../features/search/results";
 import { workspaceSettingsPath } from "../features/settings/navigation";
 import { useTaskSearch } from "../features/tasks/data";
+import { useWorkspaceAccess } from "../navigation/access";
 import { useStablePan } from "../navigation/use-stable-pan";
 import { regionMotion, useWorkspaceMotion, workspaceOrder } from "../navigation/workspace-motion";
 import { useTheme, workspaceColor, workspaces } from "../theme";
@@ -28,21 +29,29 @@ import { GlassSurface } from "./glass-surface";
 import { Icon } from "./icons";
 import { WorkspacePicker } from "./workspace-picker";
 
-const menuWorkspaces = workspaceOrder.flatMap((id) =>
+const orderedWorkspaces = workspaceOrder.flatMap((id) =>
   workspaces.filter((workspace) => workspace.id === id),
 );
 type Workspace = (typeof workspaces)[number];
 
-/** The workspace a location shows; Today covers every location outside a workspace. */
-function workspaceAt(path: string): Workspace {
+/** The workspace a location shows; the first one covers every location outside a workspace. */
+function workspaceAt(path: string, available: readonly Workspace[]): Workspace {
   return (
-    workspaces.find(
+    available.find(
       (workspace) =>
         path === `/${workspace.id}` ||
         path.startsWith(`/${workspace.id}/`) ||
         (workspace.id === "finances" && path.startsWith("/finance-")),
-    ) ?? workspaces[0]
+    ) ??
+    available[0] ??
+    workspaces[0]
   );
+}
+
+/** The workspaces this account can open, in the switcher's order. */
+function useMenuWorkspaces() {
+  const access = useWorkspaceAccess();
+  return orderedWorkspaces.filter(({ id }) => access.includes(id));
 }
 
 /** The signed-in account with its settings and sign-out, shown under an account button. */
@@ -55,7 +64,8 @@ export function AccountMenuPanel({
 }) {
   const t = useTheme();
   const { state: auth, session } = useAuth();
-  const current = workspaceAt(usePathname());
+  const access = useWorkspaceAccess();
+  const current = workspaceAt(usePathname(), useMenuWorkspaces());
   const [signingOut, setSigningOut] = useState(false);
   const logout = async () => {
     if (signingOut) return;
@@ -79,26 +89,32 @@ export function AccountMenuPanel({
         </View>
         {(
           [
-            { label: "Agent chat", icon: "star", path: "/agent-chat" },
+            {
+              label: "Agent chat",
+              icon: "star",
+              path: access.full ? "/agent-chat" : "/finances/chat",
+            },
             { label: "Settings", icon: "settings", path: "/settings" },
             { label: "Workspace settings", icon: "grid", path: workspaceSettingsPath(current.id) },
             { label: "Agent settings", icon: "target", path: "/settings/agents" },
           ] as const
-        ).map((item) => (
-          <Pressable
-            key={item.label}
-            accessibilityRole="button"
-            accessibilityLabel={item.label}
-            onPress={() => {
-              onClose();
-              router.navigate(item.path);
-            }}
-            style={({ pressed }) => [styles.option, pressed && { backgroundColor: t.surface }]}
-          >
-            <Icon name={item.icon} color={t.secondary} size={21} />
-            <Text style={[styles.label, { color: t.ink }]}>{item.label}</Text>
-          </Pressable>
-        ))}
+        )
+          .filter((item) => access.opens(item.path))
+          .map((item) => (
+            <Pressable
+              key={item.label}
+              accessibilityRole="button"
+              accessibilityLabel={item.label}
+              onPress={() => {
+                onClose();
+                router.navigate(item.path);
+              }}
+              style={({ pressed }) => [styles.option, pressed && { backgroundColor: t.surface }]}
+            >
+              <Icon name={item.icon} color={t.secondary} size={21} />
+              <Text style={[styles.label, { color: t.ink }]}>{item.label}</Text>
+            </Pressable>
+          ))}
         <Pressable
           disabled={signingOut}
           onPress={() => void logout()}
@@ -156,7 +172,9 @@ export function WorkspaceHeader({
     q?: string;
     mailSearch?: string;
   }>();
-  const current = workspaceAt(path);
+  const access = useWorkspaceAccess();
+  const menuWorkspaces = useMenuWorkspaces();
+  const current = workspaceAt(path, menuWorkspaces);
   // The browser task list keeps its search in the address, so links and reloads restore it.
   const isTaskAddress = Platform.OS === "web" && (path === "/tasks" || path === "/reminders");
   const isSettings = path === "/settings" || path.startsWith("/settings/");
@@ -322,7 +340,8 @@ export function WorkspaceHeader({
   };
   const searchLabel = `Search ${isFinanceAccounts ? "accounts" : isSettings ? "settings" : current.label}`;
   const searchScope = searchWorkspaces.filter(
-    (workspace) => current.id === "index" || workspace === current.id,
+    (workspace) =>
+      access.includes(workspace) && (current.id === "index" || workspace === current.id),
   );
   const searchGroup = useRef<ComponentRef<typeof View>>(null);
   const refocusSearch = useRef(false);

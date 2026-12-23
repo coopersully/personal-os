@@ -10,7 +10,10 @@ import { LinkOpener } from "../features/links/opener";
 import { NotificationProvider } from "../features/notifications/provider";
 import { PermissionPrompt } from "../features/permissions/prompt";
 import { MobileDataProvider } from "../features/tasks/data";
+import { grantedScreens } from "../navigation/access";
 import { useTheme } from "../theme";
+
+const screenLayout = grantedScreens();
 
 export default function RootLayout() {
   return (
@@ -60,7 +63,7 @@ function AuthenticatedLayout() {
   return (
     <MobileDataProvider key={state.user?.id ?? "signed-out"}>
       <PreviewProvider>
-        <Stack screenOptions={stackChromeOptions(t)}>
+        <Stack screenLayout={screenLayout} screenOptions={stackChromeOptions(t)}>
           <Stack.Protected guard={state.status === "signedOut"}>
             <Stack.Screen name="sign-in" options={{ headerShown: false }} />
           </Stack.Protected>

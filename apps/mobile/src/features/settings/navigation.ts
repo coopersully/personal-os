@@ -1,3 +1,4 @@
+import type { WorkspaceAccess } from "@personal-os/client-features/navigation";
 import type { IconName } from "../../components/icons";
 
 export const settingsGroups = ["Account", "Personal", "Workspaces", "Intelligence", "App"] as const;
@@ -138,6 +139,10 @@ export function settingsPath(
 }
 export function findSettingsDestination(id: string | undefined) {
   return settingsDestinations.find((destination) => destination.id === id);
+}
+/** Whether an account has this settings page. Connections holds only Mail, Calendar and X accounts. */
+export function opensSettings(access: WorkspaceAccess, id: SettingsDestinationId) {
+  return access.full || (id !== "connections" && access.opens(settingsPath(id)));
 }
 /** Pure filtering: searching never reads or writes a domain service. */
 export function searchSettings(query: string, available: readonly SettingsDestinationId[]) {

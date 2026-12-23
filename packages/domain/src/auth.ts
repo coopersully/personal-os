@@ -104,6 +104,25 @@ const workspaceGrantsSchema = z
   .max(accountSetupWorkspaceSchema.options.length)
   .refine((items) => new Set(items).size === items.length, "Workspace grants must be unique.");
 
+/** Whether these grants open every workspace, and with them Today, Memory and the other shared pages. */
+export function hasFullAccess(workspaces: readonly AccountSetupWorkspace[] | undefined): boolean {
+  // Servers from before per-person access omit the grants; those accounts have every workspace.
+  return (
+    workspaces === undefined ||
+    accountSetupWorkspaceSchema.options.every((workspace) => workspaces.includes(workspace))
+  );
+}
+
+/** The scopes an account limited to these workspaces may hold or grant to an agent. */
+export function workspaceScopes<Scope extends string>(
+  scopes: Iterable<Scope>,
+  workspaces: readonly AccountSetupWorkspace[],
+): Scope[] {
+  return [...scopes].filter(
+    (scope) => hasFullAccess(workspaces) || workspaces.some((item) => scope.startsWith(`${item}:`)),
+  );
+}
+
 export const accountEntitlementsSchema = z.object({
   userId: idSchema,
   revision: z.int().positive(),
@@ -165,6 +184,8 @@ export const invitationSchema = z.object({
   expiresAt: isoDateTimeSchema,
   id: idSchema,
   redeemedAt: isoDateTimeSchema.nullable(),
+  /** What the invited account can open. Older servers omit it. */
+  workspaces: workspaceGrantsSchema.optional(),
 });
 export type Invitation = z.infer<typeof invitationSchema>;
 
@@ -174,6 +195,8 @@ export const userSchema = z
     canManageInvitations: z.boolean().optional(),
     // Cache invalidation only. Older servers omit the revision.
     entitlementRevision: accountEntitlementsSchema.shape.revision.optional(),
+    /** The workspaces this account can open, set by its invitation. The API enforces them. */
+    workspaces: workspaceGrantsSchema.optional(),
     id: idSchema,
     displayName: z.string(),
     email: z.email(),

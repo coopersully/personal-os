@@ -20,6 +20,7 @@ vi.mock("@tanstack/react-query", async () => {
 });
 const h = vi.hoisted(() => ({
   owner: "owner",
+  workspaces: undefined as string[] | undefined,
   epoch: 1,
   prevent: false,
   push: vi.fn(),
@@ -46,7 +47,7 @@ const h = vi.hoisted(() => ({
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({
-    state: { user: { id: h.owner } },
+    state: { user: { id: h.owner, workspaces: h.workspaces } },
     session: { epoch: () => h.epoch, api: () => h.api },
   }),
 }));
@@ -143,6 +144,7 @@ const disconnected = {
 beforeEach(() => {
   vi.clearAllMocks();
   h.owner = "owner";
+  h.workspaces = undefined;
   h.epoch = 1;
   h.buttons = [];
   h.api.getNotificationStatus.mockResolvedValue(notificationStatus());
@@ -418,4 +420,11 @@ it("opens Terms and SMS legal disclosures from an unavailable Texting deployment
   fireEvent.click(screen.getByText("SMS terms"));
   await waitFor(() => expect(h.open).toHaveBeenCalledWith("https://nohmi.coopersully.me/sms/"));
   expect(h.api.startTextingVerification).not.toHaveBeenCalled();
+});
+it("gives a Finances-only account its iPhone alerts and reads no cross-workspace policy", () => {
+  h.workspaces = ["finances"];
+  render(wrap(<NotificationsSettingsScreen />));
+  expect(screen.getByText("iPhone device notifications")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Policy|Texting/ })).toBeNull();
+  expect(h.api.getNotificationStatus).not.toHaveBeenCalled();
 });

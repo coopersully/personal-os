@@ -15,6 +15,7 @@ vi.mock("react", async () => {
 const h = vi.hoisted(() => ({
   ready: true,
   saved: null as string | null,
+  workspaces: undefined as string[] | undefined,
   setItem: vi.fn(async () => {}),
   alerts: vi.fn(),
   askAlerts: vi.fn(),
@@ -24,6 +25,9 @@ const h = vi.hoisted(() => ({
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
 }));
 vi.mock("react-native", () => import("../../../test/native"));
+vi.mock("../auth/context", () => ({
+  useAuth: () => ({ state: { user: { workspaces: h.workspaces } } }),
+}));
 vi.mock("expo-router", () => ({
   router: h.router,
   Redirect: ({ href }: { href: string }) => <span>Redirect {href}</span>,
@@ -81,6 +85,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.ready = true;
   h.saved = null;
+  h.workspaces = undefined;
   h.router.canGoBack.mockReturnValue(true);
   alerts(0);
   place("undetermined");
@@ -178,6 +183,17 @@ it("asks only for what is missing", async () => {
   await proceed();
   await waitFor(() => expect(h.toast.success).toHaveBeenCalledWith("Location is on"));
   expect(h.askAlerts).not.toHaveBeenCalled();
+});
+
+it("asks a Finances-only account for its own alerts and never for location", async () => {
+  h.workspaces = ["finances"];
+  render(<PermissionsScreen />);
+  expect(await screen.findByText(/^Changes in your money/)).toBeVisible();
+  expect(screen.queryByText("Location")).not.toBeInTheDocument();
+  cleanup();
+  alerts(2);
+  await prompt();
+  expect(h.router.push).not.toHaveBeenCalled();
 });
 
 it("reports a prompt iOS cannot show and lets the person into the app", async () => {

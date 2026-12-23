@@ -56,6 +56,7 @@ vi.mock("@tanstack/react-query", async () => {
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
 const h = vi.hoisted(() => ({
+  workspaces: undefined as string[] | undefined,
   owner: "owner-a",
   canLink: true,
   reduced: true,
@@ -156,6 +157,7 @@ vi.mock("../auth/context", () => ({
     state: {
       user: {
         id: h.owner,
+        workspaces: h.workspaces,
         planningTimezone: "America/New_York",
         homeLocation: { label: "Durham, NC", coordinates: { latitude: 36, longitude: -79 } },
       },
@@ -536,6 +538,17 @@ it("keeps a failed draft request retryable", async () => {
   await screen.findByText(/Setup couldn’t be loaded/);
   press("Try again");
   await screen.findByText("About $1,300.00 left until Dec 11");
+});
+
+it("never asks about Mail when the account has no Mail", async () => {
+  h.workspaces = ["finances"];
+  try {
+    mount();
+    await screen.findByText("About $1,300.00 left until Dec 11");
+    expect(h.api.getFinanceMailAccounts).not.toHaveBeenCalled();
+  } finally {
+    h.workspaces = undefined;
+  }
 });
 
 it("opens on a marked draft verdict with what nohmi found", async () => {

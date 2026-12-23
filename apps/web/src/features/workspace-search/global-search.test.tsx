@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { workspaceAccess } from "@personal-os/client-features/navigation";
+import type { User } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -6,6 +8,7 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import { api } from "@/api";
 import { SettingsIcon } from "@/components/icons";
+import { WorkspaceAccessProvider } from "@/navigation/access";
 import { GlobalSearch } from "./global-search";
 import { WorkspaceFinder } from "./search";
 
@@ -17,7 +20,7 @@ vi.mock("../workspace-settings/preferences", () => ({
 }));
 const search = () => screen.getByRole("combobox", { name: "Search nohmi" });
 const button = (name: string) => screen.getByRole("button", { name });
-const start = async () => {
+const start = async (workspaces?: User["workspaces"]) => {
   const user = userEvent.setup();
   const onAction = vi.fn();
   function Route() {
@@ -34,15 +37,20 @@ const start = async () => {
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
       <MemoryRouter initialEntries={["/mail"]}>
-        <GlobalSearch
-          owner="owner"
-          current="mail"
-          timeZone="America/New_York"
-          settings={[
-            { label: "Account", items: [{ id: "profile", label: "Profile", icon: SettingsIcon }] },
-          ]}
-          onAction={onAction}
-        />
+        <WorkspaceAccessProvider value={workspaceAccess({ workspaces })}>
+          <GlobalSearch
+            owner="owner"
+            current="mail"
+            timeZone="America/New_York"
+            settings={[
+              {
+                label: "Account",
+                items: [{ id: "profile", label: "Profile", icon: SettingsIcon }],
+              },
+            ]}
+            onAction={onAction}
+          />
+        </WorkspaceAccessProvider>
         <Route />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -208,4 +216,14 @@ it("finds Coordinator as a single Agent Chat destination", async () => {
   await user.click(result);
   expect(reveal).toHaveBeenCalledTimes(1);
   expect(screen.getByLabelText("Route")).toHaveTextContent("/mail");
+});
+
+it("searches only the workspaces the account can open", async () => {
+  const { user } = await start(["finances"]);
+  await user.type(search(), "tasks");
+  await waitFor(() => expect(api.searchWorkspace).toHaveBeenCalled());
+  expect(
+    new Set(vi.mocked(api.searchWorkspace).mock.calls.map(([workspace]) => workspace)),
+  ).toEqual(new Set(["finances"]));
+  expect(screen.queryByRole("option", { name: /^Tasks/ })).not.toBeInTheDocument();
 });

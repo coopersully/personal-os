@@ -32,6 +32,7 @@ import {
   validateInvitationInputSchema,
   weatherLocationSearchQuerySchema,
   weatherQuerySchema,
+  workspaceScopes,
 } from "@personal-os/domain";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
@@ -1428,6 +1429,19 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       throw new AppError("forbidden", "Verify your email before authorizing an MCP client.");
     return principal;
   };
+  /** What this account can grant of what the client asked for; the consent page shows the same. */
+  const grantableScopes = (
+    grant: ReturnType<typeof oauthForResource>,
+    principal: AuthenticatedPrincipal,
+    requested: string | undefined,
+  ) => {
+    const scopes = grant.parseScopes(requested);
+    const granted = workspaceScopes(scopes, principal.entitlements.workspaces);
+    // The texting connector works only with its exact scope set.
+    if (!granted.length || (grant === textingOAuth && granted.length !== scopes.length))
+      throw new AppError("forbidden", "This account cannot grant the requested access.");
+    return granted;
+  };
   app.get("/.well-known/oauth-authorization-server", (context) =>
     context.json({
       authorization_endpoint: `${dependencies.config.apiBaseUrl}/oauth/authorize`,
@@ -1446,9 +1460,9 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.get("/oauth/authorize", async (context) => {
     const query = oauthAuthorizeSchema.parse(context.req.query());
     const grant = oauthForResource(query.resource);
-    await oauthSession(context);
+    const principal = await oauthSession(context);
     const client = await grant.getAuthorizationClient(query.client_id, query.redirect_uri);
-    const scopes = grant.parseScopes(query.scope);
+    const scopes = grantableScopes(grant, principal, query.scope);
     return context.html(oauthConsentPage({ clientName: client.name, query, scopes }));
   });
   app.post("/oauth/authorize", async (context) => {
@@ -1459,7 +1473,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       clientId: input.client_id,
       codeChallenge: input.code_challenge,
       redirectUri: input.redirect_uri,
-      scopes: grant.parseScopes(input.scope),
+      scopes: grantableScopes(grant, principal, input.scope),
       userId: principal.userId,
     });
     const redirect = new URL(input.redirect_uri);

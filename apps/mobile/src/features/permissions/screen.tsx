@@ -5,15 +5,11 @@ import { actionToast } from "../../components/action-toast";
 import { GuidedSetupPage } from "../../components/guided-setup-page";
 import { Icon, type IconName } from "../../components/icons";
 import { SetupAvatarMotion } from "../../components/setup-avatar";
+import { useWorkspaceAccess } from "../../navigation/access";
 import { spacing, useTheme } from "../../theme";
 import { alertPermissionChanged } from "../notifications/events";
-import {
-  type PendingPermissions,
-  pendingPermissions,
-  requestLocation,
-  requestNotifications,
-} from "./device";
-import { rememberAsked } from "./prompt";
+import { type PendingPermissions, requestLocation, requestNotifications } from "./device";
+import { permissionsToAsk, rememberAsked } from "./prompt";
 
 /** "Notifications and location are on": one line for one or both answers. */
 function answerLine(names: string[], state: "on" | "off") {
@@ -27,19 +23,20 @@ function answerLine(names: string[], state: "on" | "off") {
  * the iOS prompts, where the person can still say no, so the page needs no second way out.
  */
 export function PermissionsScreen() {
+  const everything = useWorkspaceAccess().full;
   const [pending, setPending] = useState<PendingPermissions | null>(null);
   const [asking, setAsking] = useState(false);
   const busy = useRef(false);
   useEffect(() => {
     let live = true;
-    pendingPermissions().then(
+    permissionsToAsk(everything).then(
       (value) => live && setPending(value),
       () => live && setPending({ notifications: false, location: false }),
     );
     return () => {
       live = false;
     };
-  }, []);
+  }, [everything]);
   if (!pending) return null;
   if (!pending.notifications && !pending.location) return <Redirect href="/" />;
 
@@ -82,7 +79,11 @@ export function PermissionsScreen() {
             <Reason
               icon="notification"
               title="Notifications"
-              detail="Due tasks, mail that needs you and changes in your money. Mail and Finances together send at most 4 an hour and 12 a day, besides the morning briefing. Turn any of them off in Settings."
+              detail={
+                everything
+                  ? "Due tasks, mail that needs you and changes in your money. Mail and Finances together send at most 4 an hour and 12 a day, besides the morning briefing. Turn any of them off in Settings."
+                  : "Changes in your money. At most 4 an hour and 12 a day. Turn them off in Settings."
+              }
             />
           )}
           {pending.location && (

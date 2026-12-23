@@ -19,6 +19,7 @@ vi.mock("@tanstack/react-query", () => ({
 }));
 vi.hoisted(() => vi.stubGlobal("require", (path: string) => path));
 const h = vi.hoisted(() => ({
+  workspaces: undefined as string[] | undefined,
   resources: {} as Record<string, unknown>,
   pending: false,
   navigate: vi.fn(),
@@ -49,7 +50,10 @@ vi.mock("../../components/forms/details-body", () => ({
 }));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
-  useAuth: () => ({ state: { user: { id: "fixture" } }, session: { epoch: () => 1 } }),
+  useAuth: () => ({
+    state: { user: { id: "fixture", workspaces: h.workspaces } },
+    session: { epoch: () => 1 },
+  }),
 }));
 vi.mock("./data", () => ({
   useSettingsResource: (key: string) => ({
@@ -184,6 +188,7 @@ vi.mock("expo-router", () => ({
   usePreventRemove: () => vi.fn(),
   router: { push: h.navigate, back: vi.fn() },
   useLocalSearchParams: () => ({ id: "account" }),
+  Redirect: ({ href }: { href: string }) => <p>redirected to {href}</p>,
   Stack: { Screen: () => null },
 }));
 vi.mock("../notifications/provider", () => ({
@@ -638,4 +643,16 @@ it("checks the phone number before requesting a code and rereads only when the a
   expect(h.refetch).not.toHaveBeenCalled();
   for (const listener of h.listeners) listener("active");
   expect(h.refetch).toHaveBeenCalled();
+});
+it("sends a Finances-only account from Mail and Calendar connections to its agents", () => {
+  h.workspaces = ["finances"];
+  try {
+    const list = render(<ConnectionsSettingsScreen />);
+    expect(screen.getByText("redirected to /settings/agents")).toBeInTheDocument();
+    list.unmount();
+    render(<ConnectionAccountScreen />);
+    expect(screen.getByText("redirected to /settings/agents")).toBeInTheDocument();
+  } finally {
+    h.workspaces = undefined;
+  }
 });

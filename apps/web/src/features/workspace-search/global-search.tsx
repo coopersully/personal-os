@@ -1,3 +1,4 @@
+import type { WorkspaceAccess } from "@personal-os/client-features/navigation";
 import { localDateToIso, type SearchableWorkspace } from "@personal-os/domain";
 import { useQueries } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -15,6 +16,7 @@ import {
   SettingsIcon,
 } from "@/components/icons";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { useWorkspaceAccess } from "@/navigation/access";
 import { workspaceDefinitions } from "@/navigation/manifest";
 import { parseCalendarDateQuery } from "../calendar/search-date";
 import { settingsFieldId } from "../settings/settings-fields";
@@ -24,7 +26,7 @@ import { useWorkspacePreferences } from "../workspace-settings/preferences";
 import { type SearchAction, type SearchOption, workspaceCatalog } from "./catalog";
 import { openSearchResult } from "./search";
 
-const workspaces = ["calendar", "tasks", "mail", "finances"] as const;
+const searchable = ["calendar", "tasks", "mail", "finances"] as const;
 const labels = {
   all: "All",
   calendar: "Calendar",
@@ -102,10 +104,13 @@ function destinations(
   scope: Scope,
   settings: SettingsSearchGroup[],
   timeZone: string,
+  access: WorkspaceAccess,
 ) {
+  const workspaces = searchable.filter(access.includes);
   const rows: Result[] = [];
   if (scope === "all") {
     for (const item of shortcuts) {
+      if (!access.opens(item.path)) continue;
       const preview = item.path === "/agent-chat" ? "Coordinator" : "";
       const term = query.toLowerCase();
       if (item.label.toLowerCase().includes(term) || preview.toLowerCase().includes(term))
@@ -118,7 +123,7 @@ function destinations(
         });
     }
   }
-  if (scope === "all" || scope === "calendar") {
+  if (access.includes("calendar") && (scope === "all" || scope === "calendar")) {
     const date = query && parseCalendarDateQuery(query, timeZone);
     if (date)
       rows.unshift({
@@ -169,6 +174,8 @@ function SearchPanel({
   onAction,
   close,
 }: Props & { close: () => void }) {
+  const access = useWorkspaceAccess();
+  const workspaces = searchable.filter(access.includes);
   const navigate = useNavigate();
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -238,8 +245,8 @@ function SearchPanel({
     }
   });
   const links = useMemo(
-    () => destinations(term, scope, settings, timeZone),
-    [term, scope, settings, timeZone],
+    () => destinations(term, scope, settings, timeZone, access),
+    [term, scope, settings, timeZone, access],
   );
   if (!offset) rows.push(...links);
   const busy = !!term && sources.length > 0 && (!ready || records.some((r) => r.isPending));

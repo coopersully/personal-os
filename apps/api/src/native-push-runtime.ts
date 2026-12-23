@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { Database } from "@personal-os/database";
 import {
+  financeChallengeExpiredCode,
   morningBriefingDueDate,
   TODAY_MORNING_DEFAULT_MINUTE,
   TODAY_MORNING_GRACE_MINUTES,
 } from "@personal-os/domain";
 import { sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
-import { financeChallengeExpiredCode } from "./finance/challenge-expiry.js";
 import { enqueueNativePushEvent } from "./native-push-service.js";
 import { createTextingRecoveryRuntime } from "./texting-recovery-runtime.js";
 import { closingAlertCandidates } from "./today-choices.js";

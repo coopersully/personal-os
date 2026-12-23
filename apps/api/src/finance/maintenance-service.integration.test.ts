@@ -11,6 +11,8 @@ import {
   financeAnswerContinuations,
   financeBudgetStartPolicies,
   financeConversationBatches,
+  financeConversationBatchMessages,
+  financeConversations,
   financeEconomicEvents,
   financeLedgerChallenges,
   financeMaintenanceCandidates,
@@ -36,8 +38,10 @@ import type { FinanceStatusService } from "../finance-status-service.js";
 import type { Principal } from "../types.js";
 import { answerContextualWork } from "./answer-service.js";
 import { createFinanceChallengeExpiry } from "./challenge-expiry.js";
+import { insertFinanceChatMessages } from "./chat-messages.js";
 import { createFinanceContextualQuestionService } from "./contextual-question-service.js";
 import { reconcileFinanceContinuations } from "./continuation-reconciliation.js";
+import { postgresConversationBatchStore } from "./conversation-service.js";
 import { createFinanceDiagnosticsService } from "./diagnostics-service.js";
 import { createFinanceMaintenanceIntentService } from "./maintenance-intent-service.js";
 import { legacyMaintenanceScope } from "./maintenance-service.js";
@@ -1259,6 +1263,68 @@ describe.sequential("canonical Finance intent and historical adoption", () => {
       ).toMatchObject({ state: "unavailable" });
     });
 
+    it("gives the next run the chat messages this one never acknowledged", async () => {
+      const f = await acceptedFixture("prepared", hoursAgo(7));
+      const [handled, unanswered] = (
+        await insertFinanceChatMessages(
+          database.db,
+          [1n, 2n].map((sequence) => ({
+            userId: f.userId,
+            sequence,
+            authorKind: "user" as const,
+            text: `Message ${sequence}`,
+            idempotencyKey: `message-${sequence}`,
+            createdAt: now(),
+          })),
+        )
+      ).map((message) => message.id);
+      await database.db
+        .insert(financeConversations)
+        .values({ userId: f.userId, nextSequence: 2n })
+        .onConflictDoUpdate({ target: financeConversations.userId, set: { nextSequence: 2n } });
+      const batch = (runId: string) => ({
+        runId,
+        automationScheduleId: null,
+        authorizationConnectionId: null,
+        cutoffSequence: "2",
+        capturedAt: now().toISOString(),
+      });
+      const messagesOf = async (runId: string) =>
+        (
+          await database.db
+            .select({ id: financeConversationBatchMessages.messageId })
+            .from(financeConversationBatchMessages)
+            .where(eq(financeConversationBatchMessages.runId, runId))
+        ).map((row) => row.id);
+      await database.db
+        .delete(financeConversationBatches)
+        .where(eq(financeConversationBatches.runId, f.runId));
+      await database.db.transaction((tx) =>
+        postgresConversationBatchStore.insertBatch(tx, f.userId, batch(f.runId)),
+      );
+      expect(await messagesOf(f.runId)).toHaveLength(2);
+      await database.db
+        .update(financeConversationBatchMessages)
+        .set({ deliveredAt: now() })
+        .where(eq(financeConversationBatchMessages.runId, f.runId));
+      await database.db
+        .update(financeConversationBatchMessages)
+        .set({ acknowledgedAt: now() })
+        .where(eq(financeConversationBatchMessages.messageId, required(handled)));
+      await expire();
+      expect(await messagesOf(f.runId)).toEqual([handled]);
+      const next = await f.service.maintainFinances(
+        { operation: "start", scope: { type: "all_outstanding" } },
+        f.principal,
+      );
+      const nextRunId = required(next.data.run).id;
+      if ((await messagesOf(nextRunId)).length === 0)
+        await database.db.transaction((tx) =>
+          postgresConversationBatchStore.insertBatch(tx, f.userId, batch(nextRunId)),
+        );
+      expect(await messagesOf(nextRunId)).toEqual([unanswered]);
+    });
+
     it("explains the closed run and its next step", async () => {
       const f = await acceptedFixture("prepared", hoursAgo(7));
       await expire();
@@ -1272,6 +1338,9 @@ describe.sequential("canonical Finance intent and historical adoption", () => {
           }) as unknown as FinanceStatus,
       });
       const explained = await diagnostics.explainUpkeep(f.userId);
+      // The run asked nothing, so nothing waits on the person.
+      expect(explained.state).toBe("clear");
+      expect(explained.summary).toContain("no agent finished checking its evidence");
       expect(explained.blockers).toContainEqual(
         expect.objectContaining({
           code: "finance_challenge_expired",

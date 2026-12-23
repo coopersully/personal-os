@@ -1,27 +1,19 @@
 import {
   auditEvents,
   type Database,
+  financeConversationBatchMessages,
   financeLedgerChallenges,
   financeMaintenanceCandidateItems,
   financeMaintenanceCandidates,
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
-import { and, count, eq, inArray, notExists, sql } from "drizzle-orm";
+import { financeChallengeExpiredCode } from "@personal-os/domain";
+import { and, count, eq, inArray, isNull, notExists, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { guardFinanceExecutionTransaction } from "./execution-owner-guard.js";
 
-/** Stable code on the settled result of a run whose agent never finished its evidence check. */
-export const financeChallengeExpiredCode = "finance_challenge_expired";
 /** Shorter than the gap between twice-daily host runs, so the next one starts on fresh evidence. */
 export const financeChallengeExpiryHours = 6;
-
-/** True when a run closed only because its evidence check was never finished. */
-export function isExpiredFinanceChallenge(run: { settledResult?: unknown } | null | undefined) {
-  return (
-    (run?.settledResult as { code?: unknown } | null | undefined)?.code ===
-    financeChallengeExpiredCode
-  );
-}
 
 /**
  * Closes runs whose prepared evidence no agent checked before the deadline. Nothing else ends
@@ -109,6 +101,17 @@ export function createFinanceChallengeExpiry({ db, now }: { db: Database; now: (
           updatedAt: sql`NOW()`,
         })
         .where(eq(workspaceMaintenanceRuns.id, run.id));
+      // A message belongs to one run's batch. The ones this run never acknowledged go back to
+      // waiting, so the next run or conversation turn still answers the person.
+      await tx
+        .delete(financeConversationBatchMessages)
+        .where(
+          and(
+            eq(financeConversationBatchMessages.userId, userId),
+            eq(financeConversationBatchMessages.runId, run.id),
+            isNull(financeConversationBatchMessages.acknowledgedAt),
+          ),
+        );
       await tx.insert(auditEvents).values(
         auditValues({
           action: "finance.maintenance_challenge_expired",

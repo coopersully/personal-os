@@ -134,6 +134,13 @@ export function ReviewFlow({
     gcTime: 0,
     staleTime: 0,
   });
+  // Several Mail questions are one item, so a link to one of them, or to the turn that asked them,
+  // opens that item.
+  const items = query.data?.items ?? [];
+  const openId =
+    /^mail-(question|run):/.test(initialId) && !items.some((item) => item.id === initialId)
+      ? (items.find((item) => item.id.startsWith("mail-questions:"))?.id ?? initialId)
+      : initialId;
   const content = (
     <>
       {targeted ? (
@@ -155,9 +162,7 @@ export function ReviewFlow({
           <FinanceHistoryDisclosure />
         </ResponsiveDialogBody>
       ) : null}
-      {query.data &&
-      initialId !== "open" &&
-      !query.data.items.some((item) => item.id === initialId) ? (
+      {query.data && openId !== "open" && !query.data.items.some((item) => item.id === openId) ? (
         <ResponsiveDialogBody className="flex-1 pb-4 pr-12">
           {workspace === "finances" && initialId.startsWith("finance-contextual:") ? (
             <DecisionMutationScope userId={userId} workspace={workspace} itemId={initialId}>
@@ -180,7 +185,7 @@ export function ReviewFlow({
           onDisplay={setDisplayedId}
           mutating={busy}
           initialItems={query.data.items}
-          initialId={initialId}
+          initialId={openId}
           unavailable={query.data.unavailable}
           workspace={workspace}
         />

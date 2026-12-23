@@ -32,6 +32,7 @@ import {
   financePersonFactIdSchema,
   financePositionEvidenceCheckpointSchema,
   idSchema,
+  isExpiredFinanceChallenge,
   localDateAt,
   localDateToIso,
   type MaintenanceRun,
@@ -60,7 +61,6 @@ import {
   createBlockedRunSweep,
   createWorkspaceMaintenanceService,
 } from "../workspace-maintenance-service.js";
-import { isExpiredFinanceChallenge } from "./challenge-expiry.js";
 import { reconcileFinanceContinuations } from "./continuation-reconciliation.js";
 import {
   captureFinanceConversationBatch,

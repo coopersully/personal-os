@@ -5,10 +5,11 @@
 - A Finance upkeep run whose evidence no agent checks within six hours closes with a stated reason,
   instead of holding back every later run. It applies nothing, asks nothing and sends no push.
 - A bank balance and a transaction from the same day no longer read as missing money when the
-  transaction posted after the balance was read. A transaction that never arrives still does.
+  transaction posted after the balance was read. A transaction that never arrives
+  still does, unless a movement on that first or last day has exactly the missing amount.
 - Transactions older than the 24 months a repair can read no longer suggest a repair.
 - Questions about where a Mail conversation belongs carry a suggested place and the evidence for it.
-  Two or more are one review item, answered as a stack one card at a time or all at once. Agents use
+  They are one review item, answered as a stack one card at a time or all at once. Agents use
   `answer_mail_questions`. Suggestions are never applied by themselves.
 - No migration. See the [checklist](../issues/health-check-2026-12-23.md). Not yet released.
 

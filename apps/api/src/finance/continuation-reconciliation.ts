@@ -1,6 +1,6 @@
 import type { Database } from "@personal-os/database";
+import { financeChallengeExpiredCode } from "@personal-os/domain";
 import { sql } from "drizzle-orm";
-import { financeChallengeExpiredCode } from "./challenge-expiry.js";
 
 type Executor = Database | Parameters<Parameters<Database["transaction"]>[0]>[0];
 /** Terminal run evidence and stale claims are projected without another host fire. */

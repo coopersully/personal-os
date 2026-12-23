@@ -58,11 +58,13 @@ export function FinanceHostRunSummary({
 }: {
   run: NonNullable<FinanceConversationReadiness["host"]>["latestRun"];
 }) {
+  // A run that settled with a failure message closed before it could ask anything.
+  const closedUnchecked = run?.status === "completed_with_questions" && !!run.failureMessage;
   return (
     <div className="grid min-w-0 gap-1 text-sm text-muted-foreground">
       <p>
         {run
-          ? `Latest bookkeeping run: ${runLabels[run.status]} · ${new Date(run.updatedAt).toLocaleString()}.`
+          ? `Latest bookkeeping run: ${closedUnchecked ? "closed without changes" : runLabels[run.status]} · ${new Date(run.updatedAt).toLocaleString()}.`
           : "No bookkeeping run recorded for this host."}{" "}
         <Link className="underline underline-offset-4" to="/finances/activity">
           View Activity

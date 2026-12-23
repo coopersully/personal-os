@@ -286,7 +286,7 @@ export function assessMail(
           value,
         })),
         reason:
-          "This conversation is starred or flagged, but nohmi doesn't know what you want done with it.",
+          "You or one of your rules marked this conversation as important, but nohmi doesn't know what you want done with it.",
         threadId: thread.id,
       });
       openQuestionCount += 1;

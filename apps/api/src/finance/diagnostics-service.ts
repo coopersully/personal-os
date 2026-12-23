@@ -20,7 +20,9 @@ import {
   type FinanceUpkeepExplanation,
   financeAccountDropped,
   financeAccountDroppedCode,
+  financeChallengeExpiredCode,
   financePersonFactIdSchema,
+  isExpiredFinanceChallenge,
   type MaintenanceScope,
 } from "@personal-os/domain";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
@@ -32,11 +34,7 @@ import {
   inspectFinanceAccountDuplicate,
 } from "./account-duplicate-service.js";
 import { repairPreviewTtlMs } from "./account-repair-service.js";
-import {
-  financeChallengeExpiredCode,
-  financeChallengeExpiryHours,
-  isExpiredFinanceChallenge,
-} from "./challenge-expiry.js";
+import { financeChallengeExpiryHours } from "./challenge-expiry.js";
 import { activeMissingFinancePersonFacts } from "./person-fact-recovery.js";
 
 type Options = {
@@ -535,6 +533,7 @@ export function createFinanceDiagnosticsService({
         .sort()[0] ?? null;
     const waiting =
       (run?.status === "completed_with_questions" &&
+        !challengeExpired &&
         (!personFactRecovery || personFacts.length > 0)) ||
       run?.status === "awaiting_approval" ||
       run?.status === "awaiting_agent_challenge";
@@ -547,10 +546,12 @@ export function createFinanceDiagnosticsService({
         nextStep: step("Answer the oldest review items first.", "get_finance_review_queue"),
       });
     if (missing.total > 0) {
+      // The next step is the repair that can work, not the largest gap when that one is out of reach.
       const worst = missing.accounts.toSorted(
         (left, right) =>
+          Number(right.repairable) - Number(left.repairable) ||
           Math.max(right.missingDirection, right.missingCurrency) -
-          Math.max(left.missingDirection, left.missingCurrency),
+            Math.max(left.missingDirection, left.missingCurrency),
       )[0];
       blockers.push({
         code: "missing_source_facts",
@@ -575,7 +576,9 @@ export function createFinanceDiagnosticsService({
       state,
       summary:
         state === "clear"
-          ? "Upkeep is not blocked."
+          ? challengeExpired
+            ? `Upkeep is not blocked. ${first?.message} Next: ${first?.nextStep.label}`
+            : "Upkeep is not blocked."
           : `${state === "blocked" ? "Upkeep is blocked" : "Upkeep is waiting on you"}: ${first?.message ?? "see the items below."} Next: ${first?.nextStep.label ?? "review the items below."}`,
       latestRun: run
         ? { id: run.id, status: run.status, code: runCode, updatedAt: run.updatedAt.toISOString() }

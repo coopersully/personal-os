@@ -81,12 +81,12 @@ export function projectMailWork({
     (question) =>
       representedRun && question.updatedAt.getTime() <= representedRun.updatedAt.getTime(),
   );
-  // Filing questions arrive together (an import can raise dozens), so several are one item that
-  // opens them as a stack. Everything else is still asked on its own.
+  // Filing questions arrive together (an import can raise dozens), so they are one item that opens
+  // them as a stack, down to the last one. Everything else is still asked on its own.
   const filing = (results.mailQuestions ?? []).filter(
     (question) => question.kind === "needs_disposition",
   );
-  const stacked = new Set(filing.length > 1 ? filing.map((question) => question.id) : []);
+  const stacked = new Set(filing.map((question) => question.id));
   if (
     representedRun?.status === "blocked" ||
     (representedRun?.status === "completed_with_questions" &&
@@ -123,15 +123,21 @@ export function projectMailWork({
   }
   if (stacked.size > 0) {
     items.push({
-      action: { label: "Sort conversations", to: "/mail?view=questions" },
+      action: {
+        label: stacked.size === 1 ? "Sort conversation" : "Sort conversations",
+        to: "/mail?view=questions",
+      },
       actionAt: null,
       domain: "mail",
       id: mailQuestionStackId,
       kind: "review",
       priority: "person_review",
       source: null,
-      summary: `${stacked.size} starred or flagged conversations need a place. nohmi suggests one for each, and you can accept them together.`,
-      title: `Sort ${stacked.size} Mail conversations`,
+      summary:
+        stacked.size === 1
+          ? "A conversation needs a place. nohmi suggests one."
+          : `${stacked.size} conversations need a place. nohmi suggests one for each, and you can accept them together.`,
+      title: `Sort ${stacked.size} Mail conversation${stacked.size === 1 ? "" : "s"}`,
       updatedAt: new Date(
         Math.max(...filing.map((question) => question.updatedAt.getTime())),
       ).toISOString(),

@@ -805,6 +805,25 @@ it("opens a linked question on top, and leaves once every card is left for later
   expect(h.answerMailQuestion).not.toHaveBeenCalled();
 });
 
+it("keeps the card design for the last question and finishes without a notice", async () => {
+  let open = [filing(1), filing(2)];
+  h.listAgentAccessWorkItems.mockImplementation(async () => page(open.length ? [stackItem] : []));
+  h.listMailQuestions.mockImplementation(async () => questionPage(open));
+  h.answerMailQuestion.mockImplementation(async (answered: string) => {
+    open = open.filter((entry) => entry.id !== answered);
+    return {};
+  });
+  show(<MailQuestionsReview />);
+  fireEvent.click(await screen.findByRole("button", { name: "Keep for reference: Subject 1" }));
+  const last = await screen.findByRole("button", { name: "Keep for reference: Subject 2" });
+  expect(screen.getByText("It came from an automated address.")).toBeVisible();
+  await waitFor(() => expect(last).toBeEnabled());
+  fireEvent.click(last);
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/mail/decisions"));
+  expect(h.answerMailQuestion).toHaveBeenCalledTimes(2);
+  expect(h.toast.info).not.toHaveBeenCalled();
+});
+
 it("asks any other question after the stack, one at a time", async () => {
   const other = { ...question, id: `mail-question:${id}` };
   h.listAgentAccessWorkItems.mockResolvedValue(

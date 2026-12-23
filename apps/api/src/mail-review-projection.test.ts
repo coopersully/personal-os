@@ -35,10 +35,14 @@ describe("Mail questions in the review list", () => {
     });
   });
 
-  it("keeps a lone question and every other kind on its own", () => {
-    expect(project([question("only")]).map((item) => item.id)).toEqual([
-      "mail-run:run",
-      "mail-question:only",
+  it("keeps the last one in the same item, and asks every other kind on its own", () => {
+    // The id must not change as the stack empties, or the open stack closes on its last card.
+    expect(project([question("only")])).toMatchObject([
+      {
+        action: { label: "Sort conversation" },
+        id: "mail-questions:open",
+        title: "Sort 1 Mail conversation",
+      },
     ]);
     expect(
       project([question("a"), question("b"), question("owner", "needs_owner")]).map(

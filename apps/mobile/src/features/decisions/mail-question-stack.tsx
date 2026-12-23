@@ -20,6 +20,8 @@ const conversations = (count: number) => `${count} conversation${count === 1 ? "
 const day = (value: string) =>
   new Date(value).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
 
+const revision = (question: MailStewardshipQuestion) => `${question.id}:${question.version}`;
+
 /** Every open question about where a conversation belongs, oldest first. */
 async function readFilingQuestions(api: Api) {
   const items: MailStewardshipQuestion[] = [];
@@ -63,10 +65,15 @@ export function MailQuestionStack({
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [choosing, setChoosing] = useState<string>();
   const [later, setLater] = useState<ReadonlySet<string>>(() => new Set());
+  // Answered here but possibly still in the last read, so they are never sent twice.
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
   const [saving, setSaving] = useState(false);
+  const [answering, setAnswering] = useState(0);
   const busy = useRef(false);
 
-  const waiting = (query.data ?? []).filter((question) => !later.has(question.id));
+  const waiting = (query.data ?? []).filter(
+    (question) => !later.has(question.id) && !answered.has(revision(question)),
+  );
   const index = waiting.findIndex((question) => question.id === first);
   if (index > 0) waiting.unshift(...waiting.splice(index, 1));
   const place = (question: MailStewardshipQuestion) => {
@@ -92,7 +99,7 @@ export function MailQuestionStack({
   }
 
   async function acceptAll() {
-    if (busy.current) return;
+    if (busy.current || answering) return;
     busy.current = true;
     setSaving(true);
     const id = actionToast(`Sorting ${conversations(ready.length)}…`).loading();
@@ -122,17 +129,18 @@ export function MailQuestionStack({
         description: "Check what still waits.",
       });
     } finally {
+      // The cards stay off until the reread drops the answered ones.
+      await refresh().catch(() => undefined);
       busy.current = false;
       setSaving(false);
     }
-    await refresh();
   }
 
   const cards = waiting.map((question): StackDecision & { source: MailStewardshipQuestion } => {
     const chosen = place(question);
     const about = question.conversation;
     return {
-      key: `${question.id}:${question.version}`,
+      key: revision(question),
       workspace: "mail",
       question: about?.subject.trim() || "No subject",
       detail: about ? `${about.from} · ${day(about.receivedAt)}` : null,
@@ -182,6 +190,7 @@ export function MailQuestionStack({
             }
             const chosen = place(source);
             if (!chosen || busy.current) return { outcome: "unconfirmed" };
+            setAnswering((count) => count + 1);
             try {
               await api.answerMailQuestion(source.id, {
                 answer: chosen.value,
@@ -194,8 +203,11 @@ export function MailQuestionStack({
               const stale =
                 error instanceof ApiClientError && (error.status === 409 || error.status === 404);
               return { outcome: stale ? "stale" : "unconfirmed" };
+            } finally {
+              setAnswering((count) => count - 1);
             }
             if (!currentSession()) return { outcome: "abandoned" };
+            setAnswered((current) => new Set(current).add(revision(source)));
             void refresh();
             return { outcome: "applied", title: chosen.label };
           }}
@@ -204,7 +216,7 @@ export function MailQuestionStack({
           <View style={{ alignItems: "flex-end" }}>
             <Action
               label={`Accept all ${ready.length} suggestions`}
-              disabled={saving}
+              disabled={saving || answering > 0}
               onPress={() => void acceptAll()}
             />
           </View>

@@ -25,13 +25,15 @@ Four items from the daily read-only check of production. Follows
 - [x] Close a run whose evidence is not checked within six hours, as completed with questions. Its
   candidate is retired unapplied, its questions are not asked, and no push is sent. Status, history and
   `explain_finance_upkeep_blocker` say why and what to do next.
-- [x] An answer that was waiting on such a run is not marked as handled.
+- [x] An answer that was waiting on such a run is not marked as handled. Finance chat messages it never
+  acknowledged go back to waiting, so the next run or reply still answers them.
+- [x] Finance screens say such a run closed without changes, not that it has questions.
 - [x] Treat first-day and last-day transactions as timing when they account for the gap within a cent.
   Up to eight are tried in any combination; above that, only whole days. Monthly closes are unchanged.
 - [x] Stop suggesting a repair for transactions older than the 24 months a repair can read.
 - [x] Suggest a place for each Mail conversation from its latest message: who wrote last, whether the
   sender is automated, and whether it is within 30 days.
-- [x] One review item for two or more of these questions, shown as a stack in Expo with "Accept all".
+- [x] One review item for all of these questions, down to the last one, shown as a stack in Expo with "Accept all".
 - [x] `POST /v1/mail/questions/answers` and `answer_mail_questions`. Each answer is saved on its own;
   one whose question changed is returned as skipped.
 

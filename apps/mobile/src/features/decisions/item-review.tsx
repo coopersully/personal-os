@@ -7,7 +7,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Platform, Pressable, Text, TextInput, View } from "react-native";
 import { actionToast, confirmWithUndo, dismissToast } from "../../components/action-toast";
 import { dispatch } from "../../navigation/dispatch";
-import { useTheme, workspaceColor } from "../../theme";
+import { useTheme } from "../../theme";
 import { useFinance } from "../finances/data";
 import { offerLink } from "../links/pending";
 import { answerFailure } from "../mail/logic";
@@ -196,11 +196,14 @@ export function MailQuestionsReview() {
   const unchecked =
     freshlyRead(query) && !!query.data?.unavailable && !query.data.items.some(asksInMail);
   const said = useRef(false);
+  // True once this screen answered a question, so an empty list is finished work, not news.
+  const answered = useRef(false);
   const { refetch } = query;
   useEffect(() => {
     if (!empty || said.current) return;
     said.current = true;
-    actionToast("No Mail questions").info("Nothing is waiting for your answer.");
+    if (!answered.current)
+      actionToast("No Mail questions").info("Nothing is waiting for your answer.");
     router.replace("/mail/decisions" as Href);
   }, [empty]);
   useEffect(() => {
@@ -214,7 +217,10 @@ export function MailQuestionsReview() {
   }, [unchecked, refetch]);
   return (
     <MailQuestions
-      onAnswered={() => void query.refetch()}
+      onAnswered={() => {
+        answered.current = true;
+        void query.refetch();
+      }}
       onEmpty={() => {
         // The person just finished or postponed them; the empty notice would only repeat that.
         said.current = true;

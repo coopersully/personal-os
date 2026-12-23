@@ -781,7 +781,7 @@ describe.sequential("Agent Access work-item projection", () => {
         createdAt: new Date("2026-08-11T14:05:00.000Z"),
         evidence: [],
         fingerprint: "a".repeat(64),
-        kind: "needs_disposition",
+        kind: "needs_owner",
         options: [
           { label: "Keep active", value: "active" },
           { label: "Reference", value: "reference" },
@@ -972,7 +972,7 @@ describe.sequential("Agent Access work-item projection", () => {
         userId: principal.userId,
         threadId: threadA.id,
         fingerprint: "c".repeat(64),
-        kind: "needs_disposition",
+        kind: "needs_owner",
         evidence: [],
         options: [],
         reason: "Thread A still needs a disposition.",

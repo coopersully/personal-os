@@ -91,3 +91,18 @@ it("keeps a completed run free of recovery guidance", () => {
   expect(screen.getByText(/Latest bookkeeping run: completed/)).toBeVisible();
   expect(screen.queryByText(/Review host setup/)).not.toBeInTheDocument();
 });
+
+it("says a run that closed unchecked is not waiting for answers", () => {
+  show(
+    <FinanceHostRunSummary
+      run={{
+        id: "run-c",
+        status: "completed_with_questions",
+        updatedAt: "2026-10-26T12:00:00Z",
+        failureMessage: "No agent finished checking the evidence in time.",
+      }}
+    />,
+  );
+  expect(screen.getByText(/Latest bookkeeping run: closed without changes/)).toBeVisible();
+  expect(screen.queryByText(/waiting for your answers/)).not.toBeInTheDocument();
+});

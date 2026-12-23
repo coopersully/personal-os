@@ -110,4 +110,18 @@ test("centers account recovery in the window when the account can't be checked",
       }),
     )
     .toBe(true);
+  // Its layer covers no more than the middle of the window, so the row beside it takes clicks.
+  expect(
+    await notice.evaluate((node) => {
+      const { y, height } = node.getBoundingClientRect();
+      let layer: Element | null = node;
+      while (layer && getComputedStyle(layer).zIndex !== "200") layer = layer.parentElement;
+      return (
+        !!layer &&
+        [40, window.innerWidth - 40].every(
+          (x) => !layer.contains(document.elementFromPoint(x, y + height / 2)),
+        )
+      );
+    }),
+  ).toBe(true);
 });

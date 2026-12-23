@@ -309,11 +309,11 @@ function ReviewSession({
               heading={title}
               title={current.title}
               summary={current.summary}
-              hidden={/^(finance-|mail-question:|mail-run:|mail-rule:)/.test(current.id)}
+              hidden={/^(finance-|mail-questions?:|mail-run:|mail-rule:)/.test(current.id)}
             />
             <CardContent className="grid gap-4">
               {current.preview?.length &&
-              !/^(finance-|mail-question:|mail-rule:)/.test(current.id) ? (
+              !/^(finance-|mail-questions?:|mail-rule:)/.test(current.id) ? (
                 <dl className="grid gap-3 sm:grid-cols-2">
                   {current.preview.map((field) => (
                     <div key={field.label}>

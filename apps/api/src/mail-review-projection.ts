@@ -66,6 +66,9 @@ export function createMailReviewReaders(
   };
 }
 
+/** The one work item that stands for every open filing question. */
+export const mailQuestionStackId = "mail-questions:open";
+
 export function projectMailWork({
   results,
   includePreview,
@@ -78,9 +81,16 @@ export function projectMailWork({
     (question) =>
       representedRun && question.updatedAt.getTime() <= representedRun.updatedAt.getTime(),
   );
+  // Filing questions arrive together (an import can raise dozens), so several are one item that
+  // opens them as a stack. Everything else is still asked on its own.
+  const filing = (results.mailQuestions ?? []).filter(
+    (question) => question.kind === "needs_disposition",
+  );
+  const stacked = new Set(filing.length > 1 ? filing.map((question) => question.id) : []);
   if (
     representedRun?.status === "blocked" ||
-    (representedRun?.status === "completed_with_questions" && representedOpenQuestions.length > 0)
+    (representedRun?.status === "completed_with_questions" &&
+      representedOpenQuestions.some((question) => !stacked.has(question.id)))
   ) {
     const blocked = representedRun.status === "blocked";
     items.push({
@@ -100,7 +110,9 @@ export function projectMailWork({
               ["What stopped", blocked ? representedRun.lastSafeError?.message : null],
               [
                 "Needs your input",
-                representedOpenQuestions.map((question) => question.reason).join("; "),
+                [...new Set(representedOpenQuestions.map((question) => question.reason))].join(
+                  "; ",
+                ),
               ],
             ]),
           }
@@ -109,9 +121,26 @@ export function projectMailWork({
       updatedAt: representedRun.updatedAt.toISOString(),
     });
   }
+  if (stacked.size > 0) {
+    items.push({
+      action: { label: "Sort conversations", to: "/mail?view=questions" },
+      actionAt: null,
+      domain: "mail",
+      id: mailQuestionStackId,
+      kind: "review",
+      priority: "person_review",
+      source: null,
+      summary: `${stacked.size} starred or flagged conversations need a place. nohmi suggests one for each, and you can accept them together.`,
+      title: `Sort ${stacked.size} Mail conversations`,
+      updatedAt: new Date(
+        Math.max(...filing.map((question) => question.updatedAt.getTime())),
+      ).toISOString(),
+    });
+  }
   // A later run can cover another thread or a bounded window. Its timestamp
   // cannot prove that an unresolved question was included or answered.
   for (const question of results.mailQuestions ?? []) {
+    if (stacked.has(question.id)) continue;
     items.push({
       action: { label: "Answer in Mail", to: `/mail/review?question=${question.id}` },
       actionAt: null,

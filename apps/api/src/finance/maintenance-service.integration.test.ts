@@ -35,7 +35,10 @@ import type { FinanceMaintenanceService } from "../finance-maintenance-service.j
 import type { FinanceStatusService } from "../finance-status-service.js";
 import type { Principal } from "../types.js";
 import { answerContextualWork } from "./answer-service.js";
+import { createFinanceChallengeExpiry } from "./challenge-expiry.js";
 import { createFinanceContextualQuestionService } from "./contextual-question-service.js";
+import { reconcileFinanceContinuations } from "./continuation-reconciliation.js";
+import { createFinanceDiagnosticsService } from "./diagnostics-service.js";
 import { createFinanceMaintenanceIntentService } from "./maintenance-intent-service.js";
 import { legacyMaintenanceScope } from "./maintenance-service.js";
 import { createFinancePersonFactQuestions } from "./person-fact-questions.js";
@@ -1178,6 +1181,134 @@ describe.sequential("canonical Finance intent and historical adoption", () => {
     ).toMatchObject({ lastSafeError: { code: "finance_handoff_recovery_failed" } });
     expect(await prepared.service.recoverAcceptedWork(1)).toMatchObject({ failedRecoveries: 0 });
     expect(prepared.recoverHandoff).toHaveBeenNthCalledWith(2, later.userId, later.runId);
+  });
+  describe("evidence checks no agent finished", () => {
+    const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+    const expire = () => createFinanceChallengeExpiry({ db: database.db, now })(100);
+    const runOf = async (id: string) =>
+      required(
+        await database.db.query.workspaceMaintenanceRuns.findFirst({
+          where: eq(workspaceMaintenanceRuns.id, id),
+        }),
+      );
+
+    it("closes an overdue run without applying or asking anything, and lets the next one start", async () => {
+      // Production run 5a7bf44a waited 18 hours in this state and held back every later run.
+      const f = await acceptedFixture("prepared", hoursAgo(7));
+      await expire();
+      expect(await runOf(f.runId)).toMatchObject({
+        status: "completed_with_questions",
+        settledResult: {
+          code: "finance_challenge_expired",
+          recovery: "restart_with_current_evidence",
+          applied: { transfers: 0, categorizations: 0 },
+          questions: { created: 0, total: 0 },
+        },
+      });
+      const candidate = await database.db.query.financeMaintenanceCandidates.findFirst({
+        where: eq(financeMaintenanceCandidates.id, f.candidateId),
+      });
+      expect(candidate?.state).toBe("superseded");
+      const events = await database.db
+        .select()
+        .from(auditEvents)
+        .where(eq(auditEvents.entityId, f.runId));
+      expect(events.map((event) => event.action)).toContain(
+        "finance.maintenance_challenge_expired",
+      );
+      expect(await f.service.getRun(f.userId, f.runId)).toMatchObject({
+        challengeId: null,
+        nextAction: {
+          tool: "get_finance_status",
+          reason: expect.stringContaining("start a new run"),
+        },
+      });
+      const closed = await f.service.maintainFinances(
+        { operation: "resume", runId: f.runId },
+        f.principal,
+      );
+      expect(closed.communication.headline).toContain("It changed nothing");
+      expect(closed.outcome).toBe("work_remaining");
+      const next = await f.service.maintainFinances(
+        { operation: "start", scope: { type: "all_outstanding" } },
+        f.principal,
+      );
+      expect(required(next.data.run).id).not.toBe(f.runId);
+    });
+
+    it("never marks an answer as handled by a run that closed unchecked", async () => {
+      const f = await acceptedFixture("prepared", hoursAgo(7));
+      const [waiting] = await database.db
+        .insert(financeAnswerContinuations)
+        .values({
+          userId: f.userId,
+          operationId: randomUUID(),
+          reviewCaseId: randomUUID(),
+          transactionId: randomUUID(),
+          resultingWorkRevision: 1n,
+          state: "accepted",
+          maintenanceRunId: f.runId,
+        })
+        .returning();
+      await expire();
+      await reconcileFinanceContinuations(database.db, now(), f.userId);
+      expect(
+        await database.db.query.financeAnswerContinuations.findFirst({
+          where: eq(financeAnswerContinuations.id, required(waiting).id),
+        }),
+      ).toMatchObject({ state: "unavailable" });
+    });
+
+    it("explains the closed run and its next step", async () => {
+      const f = await acceptedFixture("prepared", hoursAgo(7));
+      await expire();
+      const diagnostics = createFinanceDiagnosticsService({
+        db: database.db,
+        now,
+        getFinanceStatus: async () =>
+          ({
+            details: { accounts: { items: [] } },
+            freshness: { blockers: [] },
+          }) as unknown as FinanceStatus,
+      });
+      const explained = await diagnostics.explainUpkeep(f.userId);
+      expect(explained.blockers).toContainEqual(
+        expect.objectContaining({
+          code: "finance_challenge_expired",
+          nextStep: expect.objectContaining({ tool: "maintain_finances" }),
+        }),
+      );
+    });
+
+    it("leaves a recent check and an accepted one alone", async () => {
+      const recent = await acceptedFixture("prepared", hoursAgo(5));
+      const accepted = await acceptedFixture("resolved", hoursAgo(48));
+      await expire();
+      expect((await runOf(recent.runId)).status).toBe("awaiting_agent_challenge");
+      expect((await runOf(accepted.runId)).status).toBe("awaiting_agent_challenge");
+    });
+
+    it("counts a run it could not close and still closes the rest", async () => {
+      const first = await acceptedFixture("prepared", hoursAgo(9));
+      const second = await acceptedFixture("prepared", hoursAgo(8));
+      let calls = 0;
+      const flaky = new Proxy(database.db, {
+        get(target, key, receiver) {
+          if (key === "transaction" && calls++ === 0)
+            return async () => {
+              throw new Error("temporary failure");
+            };
+          return Reflect.get(target, key, receiver);
+        },
+      });
+      expect(await createFinanceChallengeExpiry({ db: flaky, now })(100)).toMatchObject({
+        failed: 1,
+      });
+      const statuses = [await runOf(first.runId), await runOf(second.runId)].map(
+        (run) => run.status,
+      );
+      expect(statuses).toEqual(["awaiting_agent_challenge", "completed_with_questions"]);
+    });
   });
   async function scheduledFixture() {
     const f = await fixture();

@@ -32,6 +32,11 @@ import {
   inspectFinanceAccountDuplicate,
 } from "./account-duplicate-service.js";
 import { repairPreviewTtlMs } from "./account-repair-service.js";
+import {
+  financeChallengeExpiredCode,
+  financeChallengeExpiryHours,
+  isExpiredFinanceChallenge,
+} from "./challenge-expiry.js";
 import { activeMissingFinancePersonFacts } from "./person-fact-recovery.js";
 
 type Options = {
@@ -82,6 +87,13 @@ const repairable = (account: AccountRow) =>
   account.status === "connected" &&
   account.providerItemRecordId !== null &&
   account.providerAccountId !== null;
+
+/** The oldest day a repair reads: it covers at most the bank's last 24 months. */
+function repairReachesBackTo(now: Date) {
+  const start = new Date(`${now.toISOString().slice(0, 10)}T00:00:00Z`);
+  start.setUTCMonth(start.getUTCMonth() - 24);
+  return start.toISOString().slice(0, 10);
+}
 
 /** Codes the status service uses for a source; anything else is ledger or maintenance work. */
 const sourceCodePattern = /^(plaid_|finance_account_|finance_source_|connector_)/u;
@@ -198,7 +210,10 @@ export function createFinanceDiagnosticsService({
       const account = accounts.find((entry) => entry.id === row.accountId);
       /* v8 ignore next -- transactions cascade with their account. */
       if (!account) return [];
-      const canRepair = repairable(account);
+      const connected = repairable(account);
+      // A repair can't reach these rows, so suggesting one would never clear them.
+      const tooOld = row.newestDate !== null && row.newestDate < repairReachesBackTo(now());
+      const canRepair = connected && !tooOld;
       return [
         {
           accountId: account.id,
@@ -214,11 +229,17 @@ export function createFinanceDiagnosticsService({
                 "request_finance_account_repair",
                 account.id,
               )
-            : step(
-                "Reconnect this account before it can be repaired.",
-                "start_finance_account_connection",
-                account.id,
-              ),
+            : connected
+              ? step(
+                  "Nothing to do. These are older than the 24 months of history a repair can read.",
+                  null,
+                  account.id,
+                )
+              : step(
+                  "Reconnect this account before it can be repaired.",
+                  "start_finance_account_connection",
+                  account.id,
+                ),
         },
       ];
     });
@@ -471,6 +492,15 @@ export function createFinanceDiagnosticsService({
         count: 1,
         nextStep: step("Start upkeep again.", "maintain_finances"),
       });
+    const challengeExpired = isExpiredFinanceChallenge(run);
+    if (challengeExpired)
+      blockers.push({
+        code: financeChallengeExpiredCode,
+        source: "maintenance",
+        message: `The last upkeep run closed because no agent finished checking its evidence within ${financeChallengeExpiryHours} hours. It changed nothing.`,
+        count: 1,
+        nextStep: step("Start upkeep again.", "maintain_finances"),
+      });
     // Every missing owner-only fact is its own item, so an agent sees them all at once.
     const personFactRecovery =
       (run?.settledResult as { recovery?: unknown } | null)?.recovery === "needs_person_facts";
@@ -610,7 +640,7 @@ export function createFinanceDiagnosticsService({
           reason: "repair_ready",
           message: "A repair preview is ready. Apply it to add what the bank has and nohmi lacks.",
         });
-      else if (facts)
+      else if (facts?.repairable)
         suggestions.push({
           accountId: account.id,
           name: account.name,

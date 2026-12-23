@@ -2591,6 +2591,14 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: { 200: { description: "Version-checked obligation" } },
         },
       },
+      "/v1/mail/questions/answers": {
+        post: {
+          security,
+          responses: {
+            200: { description: "Mail answers saved, and questions skipped because they changed" },
+          },
+        },
+      },
       "/v1/mail/questions/{id}/answer": {
         post: {
           parameters: [taskIdParameter],

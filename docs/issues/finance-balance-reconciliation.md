@@ -12,6 +12,8 @@ current Safe to spend basis (#578, #597). Stacked on #625; merge after it.
       the first and last settled daily closing balances (days at least two days old) must equal
       the posted movements between them, within a cent. States: `reconciled`, `broken` (with the
       unexplained `gapCents`) and `unverifiable` (with an open-ended reason).
+- [x] Movements dated on the first or last day that post after that day's balance was read are
+      timing, not a gap, when they account for the difference exactly (December 23).
 - [x] Safe to spend withholds its amount when any synced spending account is `broken`: the verdict
       is unknown with the existing `balance_review` reason, so older clients keep parsing it. The
       glance names the account; the forecast lists `unreconciledAccounts`.

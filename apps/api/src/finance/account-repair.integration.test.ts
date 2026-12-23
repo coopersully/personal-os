@@ -742,6 +742,18 @@ describe.sequential("Finance account repair and diagnostics", () => {
     expect(suggestions).toEqual([
       expect.objectContaining({ accountId: account.id, reason: "missing_source_facts" }),
     ]);
+    // Older than a repair can read: still counted, never offered a repair that can't help.
+    await database.db
+      .update(financeTransactions)
+      .set({ transactionDate: "2020-01-01" })
+      .where(eq(financeTransactions.providerTransactionId, "no-facts"));
+    expect(await diagnostics.missingSourceFacts(user.id)).toMatchObject({
+      total: 1,
+      accounts: [{ accountId: account.id, repairable: false, nextStep: { tool: null } }],
+    });
+    expect(await diagnostics.repairSuggestions(user.id)).toEqual([
+      expect.objectContaining({ reason: "history_gap" }),
+    ]);
     await database.db
       .update(financeTransactions)
       .set({ providerDirection: "expense", currencyCode: "USD" })

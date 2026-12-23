@@ -1136,6 +1136,58 @@ Answer a stewardship question from established evidence; uncertainty is not perm
 }
 ```
 
+## answer_mail_questions
+
+Answer up to 100 stewardship questions at once, for example by accepting the suggestion on each. Read them with list_mail_questions first. Each answer is checked against its question's version; one that changed is returned as skipped and the rest are saved. Requires mail:write. Agents also require mail:execute and enabled review bypass.
+
+- Domain: mail; stage: commit; policy: approved_rule.
+- Grants (all): mail:write, mail:execute.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail-management.ts); typed API methods: `answerMailQuestions`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "answers": {
+      "minItems": 1,
+      "maxItems": 100,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "answer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "questionId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "answer",
+          "expectedVersion",
+          "questionId"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "answers"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## answer_specialist_request
 
 Record a result for the current claim. Report actual domain receipts for any changes.

@@ -31,6 +31,7 @@ function testApp(
     })),
   };
   const stewardship = {
+    answerQuestions: vi.fn(async () => ({ answered: [], skipped: [] })),
     answerQuestion: vi.fn(async () => ({ id, status: "answered", version: 2 })),
     createFeedback: vi.fn(),
     createObligation: vi.fn(),
@@ -123,6 +124,37 @@ describe("Mail stewardship routes", () => {
 
     expect(answer.status).toBe(403);
     expect(stewardship.answerQuestion).not.toHaveBeenCalled();
+    const answers = await app.request("/v1/mail/questions/answers", {
+      body: JSON.stringify({
+        answers: [{ answer: "reference", expectedVersion: 1, questionId: id }],
+      }),
+      headers: { "content-type": "application/json" },
+      method: "POST",
+    });
+    expect(answers.status).toBe(403);
+    expect(stewardship.answerQuestions).not.toHaveBeenCalled();
+  });
+
+  it("sends a batch of answers once, each question at most once", async () => {
+    const { app, stewardship } = testApp(["mail:read", "mail:write"]);
+    const send = (answers: unknown[]) =>
+      app.request("/v1/mail/questions/answers", {
+        body: JSON.stringify({ answers }),
+        headers: { "content-type": "application/json" },
+        method: "POST",
+      });
+    const answer = { answer: "reference", expectedVersion: 1, questionId: id };
+    const saved = await send([answer]);
+    expect(saved.status).toBe(200);
+    await expect(saved.json()).resolves.toEqual({ answered: [], skipped: [] });
+    expect(stewardship.answerQuestions).toHaveBeenCalledWith(
+      expect.any(String),
+      { answers: [answer] },
+      expect.anything(),
+    );
+    expect((await send([])).status).toBe(400);
+    expect((await send([answer, answer])).status).toBe(400);
+    expect(stewardship.answerQuestions).toHaveBeenCalledOnce();
   });
 
   it("keeps direct stewardship mutations human-only while allowing agent maintenance", async () => {

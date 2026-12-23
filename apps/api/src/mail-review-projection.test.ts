@@ -1,0 +1,55 @@
+import type { mailStewardshipQuestions, workspaceMaintenanceRuns } from "@personal-os/database";
+import { projectMailWork } from "./mail-review-projection.js";
+
+type Question = typeof mailStewardshipQuestions.$inferSelect;
+type Run = typeof workspaceMaintenanceRuns.$inferSelect;
+const at = new Date("2026-12-23T12:00:00Z");
+const question = (id: string, kind: Question["kind"] = "needs_disposition") =>
+  ({
+    accountId: "account",
+    createdAt: at,
+    id,
+    kind,
+    options: [],
+    reason: `Reason ${kind}.`,
+    status: "open",
+    threadId: `thread-${id}`,
+    updatedAt: at,
+  }) as unknown as Question;
+const run = (status: string) =>
+  ({ id: "run", lastSafeError: null, status, updatedAt: at }) as unknown as Run;
+const project = (mailQuestions: Question[], status = "completed_with_questions") =>
+  projectMailWork({
+    includePreview: true,
+    results: { mailQuestions, mailRuns: [run(status)] },
+  });
+
+describe("Mail questions in the review list", () => {
+  it("shows 34 imported conversations as one item, not 34 and a run", () => {
+    const items = project(Array.from({ length: 34 }, (_, index) => question(`q${index}`)));
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      action: { to: "/mail?view=questions" },
+      id: "mail-questions:open",
+      title: "Sort 34 Mail conversations",
+    });
+  });
+
+  it("keeps a lone question and every other kind on its own", () => {
+    expect(project([question("only")]).map((item) => item.id)).toEqual([
+      "mail-run:run",
+      "mail-question:only",
+    ]);
+    expect(
+      project([question("a"), question("b"), question("owner", "needs_owner")]).map(
+        (item) => item.id,
+      ),
+    ).toEqual(["mail-run:run", "mail-questions:open", "mail-question:owner"]);
+  });
+
+  it("still reports a blocked run beside the stack, and names a shared reason once", () => {
+    const items = project([question("a"), question("b")], "blocked");
+    expect(items.map((item) => item.id)).toEqual(["mail-run:run", "mail-questions:open"]);
+    expect(JSON.stringify(items[0]?.preview).match(/Reason needs_disposition/g)).toHaveLength(1);
+  });
+});

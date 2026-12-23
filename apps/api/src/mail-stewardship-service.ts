@@ -22,6 +22,8 @@ import {
 } from "@personal-os/database";
 import type {
   AnswerMailQuestionInput,
+  AnswerMailQuestionsInput,
+  AnswerMailQuestionsResult,
   CreateMailObligationInput,
   CreateMailStewardshipFeedbackInput,
   MailDisposition,
@@ -45,6 +47,7 @@ import { requireDatabaseRecord } from "./database.js";
 import { AppError } from "./errors.js";
 import { assessMail, type MailAssessment, type MailAssessmentSnapshot } from "./mail-assessment.js";
 import { MAIL_PLAYBOOK } from "./mail-playbook.js";
+import { readMailQuestionContext } from "./mail-question-suggestions.js";
 import {
   afterExactCursor,
   decodeExactCursor,
@@ -94,8 +97,12 @@ function serializeDisposition(row: typeof mailThreadDispositions.$inferSelect): 
 
 function serializeQuestion(
   row: typeof mailStewardshipQuestions.$inferSelect,
+  context?: Awaited<ReturnType<typeof readMailQuestionContext>>,
 ): MailStewardshipQuestion {
+  const known = row.status === "open" ? context?.get(row.threadId) : undefined;
   return {
+    ...(known ? { conversation: known.conversation } : {}),
+    ...(known && row.kind === "needs_disposition" ? { suggestion: known.suggestion } : {}),
     accountId: row.accountId,
     answer: row.answer,
     answeredAt: row.answeredAt?.toISOString() ?? null,
@@ -176,9 +183,10 @@ type MailQuestionPageQuery = {
 
 /** One page of stored questions, oldest first, with its total and an exact cursor. */
 async function questionPage(
-  executor: Pick<Database, "select">,
+  executor: Pick<Database, "select" | "selectDistinctOn">,
   userId: string,
   query: MailQuestionPageQuery,
+  now: Date,
 ) {
   const where = and(
     eq(mailStewardshipQuestions.userId, userId),
@@ -206,8 +214,17 @@ async function questionPage(
     .where(where);
   const page = rows.slice(0, query.limit);
   const last = page.at(-1);
+  const context =
+    query.status === "open"
+      ? await readMailQuestionContext(
+          executor,
+          userId,
+          page.map(({ row }) => row.threadId),
+          now,
+        )
+      : undefined;
   return {
-    items: page.map(({ row }) => serializeQuestion(row)),
+    items: page.map(({ row }) => serializeQuestion(row, context)),
     nextCursor:
       rows.length > query.limit && last
         ? encodeExactCursor({ createdAt: last.key, id: last.row.id })
@@ -641,6 +658,151 @@ export function createMailStewardshipService({ db, now }: Options) {
     );
   }
 
+  async function answerQuestion(
+    userId: string,
+    id: string,
+    input: AnswerMailQuestionInput,
+    context: MutationContext,
+  ): Promise<MailStewardshipQuestion> {
+    assertContextOwner(userId, context);
+    const answered = await db.transaction(async (tx) => {
+      const [before] = await tx
+        .select()
+        .from(mailStewardshipQuestions)
+        .where(
+          and(eq(mailStewardshipQuestions.id, id), eq(mailStewardshipQuestions.userId, userId)),
+        )
+        .for("update");
+      if (!before) throw new AppError("not_found", "The Mail question was not found.");
+      if (before.version !== input.expectedVersion) {
+        throw new AppError("conflict", "The Mail question changed. Refresh and try again.", {
+          currentVersion: before.version,
+        });
+      }
+      if (before.status !== "open") {
+        throw new AppError("conflict", "The Mail question has already been settled.");
+      }
+      const row = requireDatabaseRecord(
+        (
+          await tx
+            .update(mailStewardshipQuestions)
+            .set({
+              answer: input.answer,
+              answeredAt: now(),
+              status: "answered",
+              updatedAt: now(),
+              version: before.version + 1,
+            })
+            .where(eq(mailStewardshipQuestions.id, before.id))
+            .returning()
+        )[0],
+        "The Mail question could not be answered.",
+      );
+      await tx.insert(auditEvents).values(
+        auditValues({
+          action: "mail_question.answered",
+          after: auditSnapshot(row),
+          before: auditSnapshot(before),
+          entityId: row.id,
+          entityType: "mail_question",
+          ...context,
+        }),
+      );
+      const selectedDisposition = mailDispositionKindSchema.safeParse(input.answer);
+      if (before.kind === "needs_disposition" && selectedDisposition.success) {
+        const [thread] = await tx
+          .select()
+          .from(mailThreads)
+          .where(and(eq(mailThreads.id, before.threadId), eq(mailThreads.userId, userId)))
+          .for("update");
+        if (!thread) throw new AppError("not_found", "The Mail thread was not found.");
+        const [current] = await tx
+          .select()
+          .from(mailThreadDispositions)
+          .where(
+            and(
+              eq(mailThreadDispositions.threadId, thread.id),
+              eq(mailThreadDispositions.userId, userId),
+              eq(mailThreadDispositions.current, true),
+            ),
+          )
+          .for("update");
+        if (current) {
+          await tx
+            .update(mailThreadDispositions)
+            .set({ current: false })
+            .where(eq(mailThreadDispositions.id, current.id));
+        }
+        const disposition = requireDatabaseRecord(
+          (
+            await tx
+              .insert(mailThreadDispositions)
+              .values({
+                createdAt: now(),
+                disposition: selectedDisposition.data,
+                rationale: "Recorded from an explicit Mail stewardship answer.",
+                sourceThreadRevision: thread.updatedAt,
+                threadId: thread.id,
+                userId,
+                version: (current?.version ?? 0) + 1,
+              })
+              .returning()
+          )[0],
+          "The answered disposition could not be recorded.",
+        );
+        await tx.insert(auditEvents).values(
+          auditValues({
+            action: "mail_disposition.answered",
+            after: auditSnapshot(disposition),
+            before: current ? auditSnapshot(current) : null,
+            entityId: disposition.id,
+            entityType: "mail_disposition",
+            ...context,
+          }),
+        );
+      }
+      if (input.generalize) {
+        const proposal = requireDatabaseRecord(
+          (
+            await tx
+              .insert(mailRuleProposals)
+              .values({
+                counterexamples: [],
+                createdAt: now(),
+                examples: [`question:${before.id}`],
+                exceptions: [],
+                fingerprint: sha256(
+                  JSON.stringify({
+                    answer: input.answer,
+                    questionId: before.id,
+                    version: row.version,
+                  }),
+                ),
+                rationale: input.answer,
+                updatedAt: now(),
+                userId,
+              })
+              .returning()
+          )[0],
+          "The Mail rule proposal could not be created.",
+        );
+        await tx.insert(auditEvents).values(
+          auditValues({
+            action: "mail_rule_proposal.created",
+            after: { id: proposal.id, version: proposal.version },
+            before: null,
+            entityId: proposal.id,
+            entityType: "mail_rule_proposal",
+            ...context,
+          }),
+        );
+      }
+      await requireWorkspaceExecution(tx, context.principal, "mail", now());
+      return row;
+    });
+    return serializeQuestion(answered);
+  }
+
   return {
     async getThreadStewardship(userId: string, threadId: string): Promise<MailThreadStewardship> {
       const thread = await findOwnedThread(threadId, userId);
@@ -676,7 +838,7 @@ export function createMailStewardshipService({ db, now }: Options) {
         ...(thread.agentSeenAt && { agentSeenAt: thread.agentSeenAt.toISOString() }),
         disposition: dispositions[0] ? serializeDisposition(dispositions[0]) : null,
         obligations: obligations.map(serializeObligation),
-        questions: questions.map(serializeQuestion),
+        questions: questions.map((question) => serializeQuestion(question)),
         threadId: thread.id,
         threadUpdatedAt: thread.updatedAt.toISOString(),
       };
@@ -884,149 +1046,29 @@ export function createMailStewardshipService({ db, now }: Options) {
       ).map(serializeDisposition);
     },
 
-    async answerQuestion(
+    answerQuestion,
+
+    /** Saves each answer on its own, so one question that changed never discards the others. */
+    async answerQuestions(
       userId: string,
-      id: string,
-      input: AnswerMailQuestionInput,
+      input: AnswerMailQuestionsInput,
       context: MutationContext,
-    ): Promise<MailStewardshipQuestion> {
-      assertContextOwner(userId, context);
-      const answered = await db.transaction(async (tx) => {
-        const [before] = await tx
-          .select()
-          .from(mailStewardshipQuestions)
-          .where(
-            and(eq(mailStewardshipQuestions.id, id), eq(mailStewardshipQuestions.userId, userId)),
-          )
-          .for("update");
-        if (!before) throw new AppError("not_found", "The Mail question was not found.");
-        if (before.version !== input.expectedVersion) {
-          throw new AppError("conflict", "The Mail question changed. Refresh and try again.", {
-            currentVersion: before.version,
-          });
-        }
-        if (before.status !== "open") {
-          throw new AppError("conflict", "The Mail question has already been settled.");
-        }
-        const row = requireDatabaseRecord(
-          (
-            await tx
-              .update(mailStewardshipQuestions)
-              .set({
-                answer: input.answer,
-                answeredAt: now(),
-                status: "answered",
-                updatedAt: now(),
-                version: before.version + 1,
-              })
-              .where(eq(mailStewardshipQuestions.id, before.id))
-              .returning()
-          )[0],
-          "The Mail question could not be answered.",
-        );
-        await tx.insert(auditEvents).values(
-          auditValues({
-            action: "mail_question.answered",
-            after: auditSnapshot(row),
-            before: auditSnapshot(before),
-            entityId: row.id,
-            entityType: "mail_question",
-            ...context,
-          }),
-        );
-        const selectedDisposition = mailDispositionKindSchema.safeParse(input.answer);
-        if (before.kind === "needs_disposition" && selectedDisposition.success) {
-          const [thread] = await tx
-            .select()
-            .from(mailThreads)
-            .where(and(eq(mailThreads.id, before.threadId), eq(mailThreads.userId, userId)))
-            .for("update");
-          if (!thread) throw new AppError("not_found", "The Mail thread was not found.");
-          const [current] = await tx
-            .select()
-            .from(mailThreadDispositions)
-            .where(
-              and(
-                eq(mailThreadDispositions.threadId, thread.id),
-                eq(mailThreadDispositions.userId, userId),
-                eq(mailThreadDispositions.current, true),
-              ),
-            )
-            .for("update");
-          if (current) {
-            await tx
-              .update(mailThreadDispositions)
-              .set({ current: false })
-              .where(eq(mailThreadDispositions.id, current.id));
-          }
-          const disposition = requireDatabaseRecord(
-            (
-              await tx
-                .insert(mailThreadDispositions)
-                .values({
-                  createdAt: now(),
-                  disposition: selectedDisposition.data,
-                  rationale: "Recorded from an explicit Mail stewardship answer.",
-                  sourceThreadRevision: thread.updatedAt,
-                  threadId: thread.id,
-                  userId,
-                  version: (current?.version ?? 0) + 1,
-                })
-                .returning()
-            )[0],
-            "The answered disposition could not be recorded.",
+    ): Promise<AnswerMailQuestionsResult> {
+      const result: AnswerMailQuestionsResult = { answered: [], skipped: [] };
+      for (const { questionId, ...answer } of input.answers) {
+        try {
+          result.answered.push(
+            await answerQuestion(userId, questionId, { ...answer, generalize: false }, context),
           );
-          await tx.insert(auditEvents).values(
-            auditValues({
-              action: "mail_disposition.answered",
-              after: auditSnapshot(disposition),
-              before: current ? auditSnapshot(current) : null,
-              entityId: disposition.id,
-              entityType: "mail_disposition",
-              ...context,
-            }),
-          );
+        } catch (error) {
+          if (!(error instanceof AppError)) throw error;
+          if (error.code === "conflict") result.skipped.push({ questionId, reason: "changed" });
+          else if (error.code === "not_found")
+            result.skipped.push({ questionId, reason: "not_found" });
+          else throw error;
         }
-        if (input.generalize) {
-          const proposal = requireDatabaseRecord(
-            (
-              await tx
-                .insert(mailRuleProposals)
-                .values({
-                  counterexamples: [],
-                  createdAt: now(),
-                  examples: [`question:${before.id}`],
-                  exceptions: [],
-                  fingerprint: sha256(
-                    JSON.stringify({
-                      answer: input.answer,
-                      questionId: before.id,
-                      version: row.version,
-                    }),
-                  ),
-                  rationale: input.answer,
-                  updatedAt: now(),
-                  userId,
-                })
-                .returning()
-            )[0],
-            "The Mail rule proposal could not be created.",
-          );
-          await tx.insert(auditEvents).values(
-            auditValues({
-              action: "mail_rule_proposal.created",
-              after: { id: proposal.id, version: proposal.version },
-              before: null,
-              entityId: proposal.id,
-              entityType: "mail_rule_proposal",
-              ...context,
-            }),
-          );
-        }
-        await requireWorkspaceExecution(tx, context.principal, "mail", now());
-        return row;
-      });
-      return serializeQuestion(answered);
+      }
+      return result;
     },
 
     async listRuleProposals(userId: string): Promise<MailRuleProposal[]> {
@@ -1514,7 +1556,10 @@ export function createMailStewardshipService({ db, now }: Options) {
           and(eq(mailStewardshipQuestions.id, id), eq(mailStewardshipQuestions.userId, userId)),
         );
       if (!question) throw new AppError("not_found", "The Mail question was not found.");
-      return serializeQuestion(question);
+      return serializeQuestion(
+        question,
+        await readMailQuestionContext(db, userId, [question.threadId], now()),
+      );
     },
 
     /**
@@ -1522,7 +1567,7 @@ export function createMailStewardshipService({ db, now }: Options) {
      * that continues past any cap. One snapshot keeps the page and total in agreement.
      */
     async listQuestions(userId: string, query: MailQuestionPageQuery) {
-      return db.transaction((tx) => questionPage(tx, userId, query), readSnapshotOptions);
+      return db.transaction((tx) => questionPage(tx, userId, query, now()), readSnapshotOptions);
     },
 
     /** Obligations in the given states, oldest first, with the total and a cursor. */
@@ -1606,12 +1651,18 @@ export function createMailStewardshipService({ db, now }: Options) {
         .limit(1);
       // The page, its total and its cursor come from one snapshot, so they always agree.
       const openQuestionPage = await db.transaction(
-        (tx) => questionPage(tx, userId, { limit: 100, status: "open" }),
+        (tx) => questionPage(tx, userId, { limit: 100, status: "open" }, now()),
         readSnapshotOptions,
       );
       // Only stored questions can be answered. Questions the assessment derives but maintenance
       // has not stored yet are maintenance work, so status never promises input it cannot show.
       const openQuestionCount = openQuestionPage.total;
+      const pendingContext = await readMailQuestionContext(
+        db,
+        userId,
+        assessment.questions.map((question) => question.threadId),
+        now(),
+      );
       const unmaterializedQuestionCount = assessment.questions.length;
       const unresolvedObligations =
         assessment.obligationCounts.open +
@@ -1677,6 +1728,7 @@ export function createMailStewardshipService({ db, now }: Options) {
           openQuestionsNextCursor: openQuestionPage.nextCursor,
           pendingQuestions: {
             items: assessment.questions.map((question) => ({
+              ...pendingContext.get(question.threadId),
               accountId: question.accountId,
               fingerprint: question.fingerprint,
               kind: question.kind,

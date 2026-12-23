@@ -191,6 +191,12 @@ describe("Mail stewardship through MCP", () => {
         generalize: false,
       }),
     ).toMatchObject({ status: "answered", version: 2 });
+    // The question above is settled, so a batch reports it instead of failing.
+    expect(
+      await call("answer_mail_questions", {
+        answers: [{ questionId: question.id, expectedVersion: 1, answer: "reference" }],
+      }),
+    ).toEqual({ answered: [], skipped: [{ questionId: question.id, reason: "changed" }] });
     await call("create_mail_stewardship_feedback", {
       targetType: "obligation",
       targetId: obligation.id,

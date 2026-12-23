@@ -71,6 +71,7 @@ import { createFinanceAttentionService } from "./finance/attention-service.js";
 import { createFinanceBudgetBaselineQualificationService } from "./finance/baseline-qualification-service.js";
 import { createFinanceBudgetCloseService } from "./finance/budget-close-service.js";
 import { createFinanceBudgetPolicyService } from "./finance/budget-policy-service.js";
+import { createFinanceChallengeExpiry } from "./finance/challenge-expiry.js";
 import {
   drainFinanceChannelOutbox,
   type FinanceChannelOutboxDrainResult,
@@ -918,6 +919,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     recoverHandoff: financeActions.recoverFinanceMaintenanceHandoff,
     now,
   });
+  const expireUnreviewedChallenges = createFinanceChallengeExpiry({ db: dependencies.db, now });
   const pinterest = createPinterestService({ db: dependencies.db, now });
   const twilio =
     dependencies.twilio ??
@@ -2474,6 +2476,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     async dispatchDueFinanceMaintenance() {
       await runFinanceMaintenanceTick({
         recoverAcceptedWork: () => canonicalFinanceMaintenance.recoverAcceptedWork(),
+        expireUnreviewedChallenges: () => expireUnreviewedChallenges(5),
         resumeClearedBlockedRuns: () => canonicalFinanceMaintenance.resumeClearedBlockedRuns(5),
         dispatchDue: () => financeMaintenance.dispatchDue(5),
         processApprovedBatches: () => financeReviewBatches.processApproved(),

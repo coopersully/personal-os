@@ -2214,6 +2214,9 @@ describe("Personal OS API client", () => {
       expectedVersion: 1,
       generalize: false,
     });
+    await api.answerMailQuestions({
+      answers: [{ answer: "reference", expectedVersion: 1, questionId: id }],
+    });
     await api.createMailStewardshipFeedback({
       comment: "Correct.",
       kind: "correct",
@@ -2233,6 +2236,7 @@ describe("Personal OS API client", () => {
       `PATCH /v1/mail/obligations/${id}`,
       `GET /v1/mail/questions/${id}`,
       `POST /v1/mail/questions/${id}/answer`,
+      "POST /v1/mail/questions/answers",
       "POST /v1/mail/feedback",
     ]);
     expect(api).not.toHaveProperty("sendMail");

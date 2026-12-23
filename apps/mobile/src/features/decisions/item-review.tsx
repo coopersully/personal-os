@@ -11,10 +11,17 @@ import { useTheme, workspaceColor } from "../../theme";
 import { useFinance } from "../finances/data";
 import { offerLink } from "../links/pending";
 import { answerFailure } from "../mail/logic";
+import { MailQuestionStack } from "./mail-question-stack";
+import { useReadFailure } from "./read-failure";
 
 /** The workspaces whose review links open their decisions screen (inventory A-T7, A-C5, A-M5). */
 export type ReviewWorkspace = "calendar" | "mail" | "tasks";
 type Api = ReturnType<typeof useFinance>["api"];
+
+/** The work item that stands for every open question about where a conversation belongs. */
+const isQuestionStack = (entry: AgentAccessWorkItem) => entry.id.startsWith("mail-questions:");
+const isQuestion = (entry: AgentAccessWorkItem) => entry.id.startsWith("mail-question:");
+const asksInMail = (entry: AgentAccessWorkItem) => isQuestionStack(entry) || isQuestion(entry);
 
 const unavailableTitle = "Review unavailable";
 const unavailableDetail = "This review is no longer available. It may already be resolved.";
@@ -26,32 +33,6 @@ function freshlyRead(query: {
   isFetching: boolean;
 }) {
   return query.isSuccess && query.isFetchedAfterMount && !query.isFetching;
-}
-
-/**
- * One retryable Sonner error for each failed read of a scoped query (the shared read toast stays
- * silent), renewed by every later failure and dismissed once a read succeeds.
- */
-function useReadFailure(
-  query: {
-    isError: boolean;
-    isSuccess: boolean;
-    errorUpdatedAt: number;
-    refetch: () => Promise<unknown>;
-  },
-  id: string,
-  title: string,
-) {
-  const { isError, isSuccess, errorUpdatedAt, refetch } = query;
-  useEffect(() => {
-    // Each failed read stamps `errorUpdatedAt`, so a repeated failure renews the toast.
-    if (isError && errorUpdatedAt)
-      actionToast(title).error({
-        id,
-        action: { label: "Retry", onClick: () => void refetch() },
-      });
-    else if (isSuccess) dismissToast(id);
-  }, [isError, isSuccess, errorUpdatedAt, refetch, id, title]);
 }
 
 /** Every waiting work item of one workspace, read page by page as the web review session did. */
@@ -122,7 +103,11 @@ export function ItemReview({
   returnTo?: string | undefined;
 }) {
   const query = useWorkItems(workspace);
-  const found = query.data?.items.find((entry) => entry.id === item);
+  // Several filing questions are one item, so a link to one of them, or to the turn that asked
+  // them, opens the stack.
+  const found =
+    query.data?.items.find((entry) => entry.id === item) ??
+    (/^mail-(question|run):/.test(item) ? query.data?.items.find(isQuestionStack) : undefined);
   // Set once the review closes, so it navigates at most once: the refresh after an answer never
   // reads as a gone item, and an answer that lands after Later never moves the person again.
   const settled = useRef(false);
@@ -159,6 +144,17 @@ export function ItemReview({
     close.current(answered.current ? "done" : unchecked ? "unchecked" : "gone");
   }, [missing, unchecked]);
   if (!found || item.startsWith("mail-rule:")) return null;
+  if (isQuestionStack(found))
+    return (
+      <MailQuestions
+        first={item.startsWith("mail-question:") ? item.slice("mail-question:".length) : undefined}
+        onAnswered={() => {
+          answered.current = true;
+          void query.refetch();
+        }}
+        onEmpty={leave}
+      />
+    );
   return (
     <ReviewCard item={found} onLater={leave}>
       {item.startsWith("attention:") ? (
@@ -176,6 +172,7 @@ export function ItemReview({
             answered.current = true;
             void query.refetch();
           }}
+          onEmpty={leave}
         />
       ) : (
         <ItemAction item={found} workspace={workspace} />
@@ -194,12 +191,10 @@ export function MailQuestionsReview() {
     freshlyRead(query) &&
     !!query.data &&
     !query.data.unavailable &&
-    !query.data.items.some((entry) => entry.id.startsWith("mail-question:"));
+    !query.data.items.some(asksInMail);
   // A Mail source that could not be read is reported with Retry, never shown as an empty list.
   const unchecked =
-    freshlyRead(query) &&
-    !!query.data?.unavailable &&
-    !query.data.items.some((entry) => entry.id.startsWith("mail-question:"));
+    freshlyRead(query) && !!query.data?.unavailable && !query.data.items.some(asksInMail);
   const said = useRef(false);
   const { refetch } = query;
   useEffect(() => {
@@ -217,21 +212,55 @@ export function MailQuestionsReview() {
     });
     return () => void dismissToast("mail-questions-unchecked");
   }, [unchecked, refetch]);
-  return <MailQuestions onAnswered={() => void query.refetch()} />;
+  return (
+    <MailQuestions
+      onAnswered={() => void query.refetch()}
+      onEmpty={() => {
+        // The person just finished or postponed them; the empty notice would only repeat that.
+        said.current = true;
+        router.replace("/mail/decisions" as Href);
+      }}
+    />
+  );
 }
 
-function MailQuestions({ onAnswered }: { onAnswered: () => void }) {
+/** The open Mail questions, always one at a time: the filing stack first, then any others. */
+function MailQuestions({
+  first,
+  onAnswered,
+  onEmpty,
+}: {
+  first?: string | undefined;
+  onAnswered: () => void;
+  /** Every filing question here was answered or left for later, and no other question waits. */
+  onEmpty: () => void;
+}) {
+  const t = useTheme();
   const query = useWorkItems("mail");
-  const questions = (query.data?.items ?? []).filter((entry) =>
-    entry.id.startsWith("mail-question:"),
-  );
+  const [sorted, setSorted] = useState(false);
+  const items = query.data?.items ?? [];
+  const questions = items.filter(isQuestion);
+  const top = questions[0];
+  if (!sorted && items.some(isQuestionStack))
+    return (
+      <MailQuestionStack
+        first={first}
+        onChanged={onAnswered}
+        onEmpty={() => (top ? setSorted(true) : onEmpty())}
+        openConversation={openConversation}
+      />
+    );
+  if (!top) return null;
   return (
     <View style={{ gap: 12 }}>
-      {questions.map((entry) => (
-        <ReviewCard key={entry.id} item={entry}>
-          <QuestionAnswer id={entry.id.slice("mail-question:".length)} onDone={onAnswered} />
-        </ReviewCard>
-      ))}
+      <ReviewCard key={top.id} item={top}>
+        <QuestionAnswer id={top.id.slice("mail-question:".length)} onDone={onAnswered} />
+      </ReviewCard>
+      {questions.length > 1 && (
+        <Text style={{ color: t.secondary, fontSize: 13, textAlign: "center" }}>
+          {questions.length - 1} more waiting
+        </Text>
+      )}
     </View>
   );
 }

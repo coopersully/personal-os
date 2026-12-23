@@ -68,7 +68,7 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
   if (!event) {
     const gone = !id || isNotFound(query.error);
     return (
-      <Screen>
+      <Screen refreshScope={["calendar"]}>
         {query.isError || gone ? (
           <RecordRow
             title={gone ? "This event is no longer available." : "Retry loading"}
@@ -121,7 +121,7 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
       true,
     );
   return (
-    <Screen>
+    <Screen refreshScope={["calendar"]}>
       <Stack.Screen
         options={{
           ...(close ? { headerShown: true } : {}),

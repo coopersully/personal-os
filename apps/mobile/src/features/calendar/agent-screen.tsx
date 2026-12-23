@@ -53,7 +53,7 @@ export function CalendarAgentScreen() {
       );
   };
   return (
-    <Screen>
+    <Screen refreshScope={["calendar"]}>
       <Stack.Screen options={{ title: "Calendar agent" }} />
       <Section title="Your agent">
         {setup.data ? (

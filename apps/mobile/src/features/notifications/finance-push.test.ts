@@ -241,3 +241,26 @@ it("routes a verified morning briefing tap to Today for any opted-in device", as
   await push.tap({ ...payload, kind: "today", eventId: "later" });
   expect(ports.open).toHaveBeenCalledTimes(1);
 });
+
+it("shows a default-on channel only while iOS allows it, without asking or saving anything", async () => {
+  const { ports } = setup();
+  const mail = { read: vi.fn(async () => true), save: vi.fn(async () => {}), update: vi.fn() };
+  ports.mail = mail;
+  vi.mocked(ports.readEnabled).mockResolvedValue(true);
+  vi.mocked(ports.permission).mockResolvedValue(false);
+  const push = createFinancePush(ports);
+  await push.restore();
+  expect(ports.update).toHaveBeenLastCalledWith(false);
+  expect(mail.update).toHaveBeenLastCalledWith(false);
+  expect(ports.api.registerNativePushDevice).not.toHaveBeenCalled();
+  vi.mocked(ports.permission).mockResolvedValue(true);
+  await push.refresh();
+  expect(ports.update).toHaveBeenLastCalledWith(true);
+  expect(mail.update).toHaveBeenLastCalledWith(true);
+  expect(ports.api.registerNativePushDevice).toHaveBeenCalledWith(
+    expect.objectContaining({ financeEnabled: true, mailEnabled: true }),
+  );
+  expect(ports.permission).not.toHaveBeenCalledWith(true);
+  expect(ports.saveEnabled).not.toHaveBeenCalled();
+  expect(mail.save).not.toHaveBeenCalled();
+});

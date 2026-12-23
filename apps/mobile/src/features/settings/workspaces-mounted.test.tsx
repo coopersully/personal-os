@@ -42,6 +42,9 @@ const h = vi.hoisted(() => ({
   dismiss: undefined as undefined | (() => void),
   allowDismiss: vi.fn(),
 }));
+vi.mock("../../components/forms/details-body", () => ({
+  DetailsBody: ({ children }: PropsWithChildren) => <div data-scroll>{children}</div>,
+}));
 vi.mock("sonner-native", () => ({
   toast: { error: h.error, success: h.success, loading: () => "toast-id", dismiss: () => {} },
 }));

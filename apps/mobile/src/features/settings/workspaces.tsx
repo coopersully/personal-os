@@ -17,6 +17,7 @@ import { useRef, useState } from "react";
 import { View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
+import { DetailsBody } from "../../components/forms/details-body";
 import { FloatingAdd, FormSave } from "../../components/forms/form-save";
 import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
@@ -838,7 +839,7 @@ function MailRuleDetails({ id }: { id: string | undefined }) {
   useDirtyDismiss(false, action.pending);
   const rule = id ? rules.data?.find((candidate) => candidate.id === id) : undefined;
   return (
-    <FormBody>
+    <DetailsBody refreshScope={["settings"]}>
       <Stack.Screen options={{ title: rule?.name ?? "Mail rule" }} />
       {rule ? (
         <>
@@ -874,7 +875,7 @@ function MailRuleDetails({ id }: { id: string | undefined }) {
           empty="This Mail rule is no longer available."
         />
       )}
-    </FormBody>
+    </DetailsBody>
   );
 }
 function CalendarSources() {
@@ -920,7 +921,7 @@ function CalendarSourceDetails({ id }: { id: string | undefined }) {
   useDirtyDismiss(false, action.pending);
   const calendar = id ? calendars.data?.find((candidate) => candidate.id === id) : undefined;
   return (
-    <FormBody>
+    <DetailsBody refreshScope={["settings"]}>
       <Stack.Screen options={{ title: calendar?.name ?? "Calendar source" }} />
       {calendar ? (
         <>
@@ -988,7 +989,7 @@ function CalendarSourceDetails({ id }: { id: string | undefined }) {
           empty="This calendar is no longer available."
         />
       )}
-    </FormBody>
+    </DetailsBody>
   );
 }
 

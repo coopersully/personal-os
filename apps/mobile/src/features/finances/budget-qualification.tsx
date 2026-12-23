@@ -235,14 +235,14 @@ export function BudgetScope({ month }: { month: string }) {
 
   if (!timezone)
     return (
-      <FinanceScreen title="Budget scope">
+      <FinanceScreen editor title="Budget scope">
         <Copy secondary>Set your account timezone in Settings to confirm a month’s scope.</Copy>
       </FinanceScreen>
     );
   const qualification = read.data?.state === "qualified" ? read.data.qualification : null;
   return (
     <SettingsAccentProvider workspace="finances">
-      <FinanceScreen title="Budget scope">
+      <FinanceScreen editor title="Budget scope">
         <Copy secondary>
           {`${monthName(month)} · ${timezone}. This confirms what the month’s spending is compared with. It does not approve or change a budget.`}
         </Copy>

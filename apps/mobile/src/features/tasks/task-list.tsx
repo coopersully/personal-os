@@ -6,10 +6,15 @@ import type {
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
-import { FlatList, Modal, Platform, RefreshControl, Text, View } from "react-native";
+import { FlatList, Modal, Platform, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
 import { FloatingAdd } from "../../components/floating-add";
+import {
+  PageRefreshIndicator,
+  PageRefreshMark,
+  usePageRefresh,
+} from "../../components/page-refresh";
 import { SheetHeader } from "../../components/sheet-header";
 import { useWorkspaceListPadding } from "../../components/workspace-clearance";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
@@ -61,6 +66,8 @@ import {
 } from "./ui";
 import { buildViewOptions } from "./view-options";
 
+/** What a pull rereads on a Tasks page. */
+const taskReads = ["tasks"];
 export function TaskListScreen({
   title,
   scope,
@@ -86,6 +93,7 @@ export function TaskListScreen({
 }) {
   const t = useTheme();
   const headerInset = useWorkspaceHeaderInset();
+  const refresh = usePageRefresh(taskReads);
   const bottom = useWorkspaceListPadding();
   // The compatibility host's web shell draws Tasks' create button; one capture per page.
   const shellOwnsCapture = useContext(WebShellOwnsCapture);
@@ -435,18 +443,10 @@ export function TaskListScreen({
           paddingTop: headerInset + spacing.page,
           paddingBottom: bottom,
         }}
-        refreshControl={
-          <RefreshControl
-            refreshing={page.isRefetching || (searchArchived && archivedPage.isRefetching)}
-            onRefresh={() => {
-              void page.refetch();
-              if (searchArchived) void archivedPage.refetch();
-            }}
-            tintColor={t.ink}
-          />
-        }
+        refreshControl={<PageRefreshIndicator refresh={refresh} offset={headerInset} />}
         ListHeaderComponent={
           <View>
+            <PageRefreshMark refreshing={refresh.refreshing} top={-spacing.page} />
             <View
               style={{
                 flexDirection: "row",

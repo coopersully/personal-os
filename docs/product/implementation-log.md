@@ -1,5 +1,18 @@
 # nohmi — Implementation Log
 
+## 2026-12-23 — Alerts on by default, one permissions page, and the nohmi mark on refresh
+
+- After sign-in the iPhone app shows one page that asks for notifications and location together. It
+  appears once for people already signed in, only for what iOS has not asked yet.
+- Alerts for due tasks, Mail and Finances are on unless the person turned them off. The caps from the
+  December 18 flood are unchanged: 4 an hour and 12 a day, besides the morning briefing.
+- Notification switches read on only while iOS allows notifications.
+- Pulling down refreshes the main pages, record details, decisions and read-only settings, with the nohmi
+  mark pulsing in place of the system spinner. Forms holding a draft and chats have no pull.
+- Decision pages opened from an iPhone notification now scroll and keep clear of the edges.
+- No migration or API change. Needs a new iPhone build. See the
+  [checklist](../issues/iphone-permissions-refresh.md). Not yet released.
+
 ## 2026-12-23 — Payday, spending and net worth read correctly
 
 - Finances asks "Is this your paycheck?" on Overview and Payday until one is confirmed. Pay that lands

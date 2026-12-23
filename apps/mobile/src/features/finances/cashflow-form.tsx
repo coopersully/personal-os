@@ -55,7 +55,7 @@ export function CashflowForm({
           }),
         }}
       />
-      <FinanceScreen title={title}>
+      <FinanceScreen editor title={title}>
         {children}
         {/* Clears the floating action, also when it rides above the keyboard, so the last
             row can always be scrolled into full view. */}

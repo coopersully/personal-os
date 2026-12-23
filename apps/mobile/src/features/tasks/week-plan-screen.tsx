@@ -154,7 +154,7 @@ export function WeekPlanScreen() {
 
   if (!data)
     return (
-      <Screen>
+      <Screen refreshScope={["tasks", "coordinator"]}>
         <Stack.Screen options={{ title: "Plan your week" }} />
         <Section>
           {plan.isError ? (
@@ -187,7 +187,7 @@ export function WeekPlanScreen() {
       : undefined;
   const rest = data.leftOut.filter((task) => task.why !== "needs_estimate");
   return (
-    <Screen>
+    <Screen refreshScope={["tasks", "coordinator"]}>
       <Stack.Screen options={{ title: "Plan your week" }} />
       <Text
         accessibilityRole="header"

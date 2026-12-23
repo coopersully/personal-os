@@ -16,7 +16,11 @@ import { actionToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { GlassSurface } from "../../components/glass-surface";
 import { Icon } from "../../components/icons";
-import { PageRefreshControl } from "../../components/page-refresh";
+import {
+  PageRefreshIndicator,
+  PageRefreshMark,
+  usePageRefresh,
+} from "../../components/page-refresh";
 import { type RowAction, RowActionButton } from "../../components/row-action-button";
 import { RowActions } from "../../components/row-actions";
 import { SettingsAccentProvider } from "../../components/settings-accent";
@@ -112,6 +116,10 @@ function ConversationReader({
   const accounts = useMailAccounts();
   // Shared with the findings section below; here only so a pull re-reads it with the messages.
   const found = useMailStewardship(thread.id);
+  // The pull answers for both reads, so a failure of either is one toast.
+  const refresh = usePageRefresh(undefined, () =>
+    Promise.all([confirmMailRead(messages.refetch()), confirmMailRead(found.reread())]),
+  );
   const agentSeenAt = found.data?.agentSeenAt;
   const [composing, setComposing] = useState<ComposeStart | null>(null);
   const loaded = messages.data;
@@ -353,20 +361,14 @@ function ConversationReader({
             userScrolled.current = true;
           }}
           alwaysBounceVertical
-          refreshControl={
-            <PageRefreshControl
-              // The pull answers for both reads, so a failure of either is one toast.
-              onRefresh={() =>
-                Promise.all([confirmMailRead(messages.refetch()), confirmMailRead(found.reread())])
-              }
-            />
-          }
+          refreshControl={<PageRefreshIndicator refresh={refresh} offset={native ? 68 : 0} />}
           contentContainerStyle={{
             padding: spacing.page,
             gap: spacing.xl,
             ...(native && { paddingTop: 68, paddingBottom: replies.length ? 84 : 24 }),
           }}
         >
+          <PageRefreshMark refreshing={refresh.refreshing} top={68} />
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <Text
               accessibilityRole="header"

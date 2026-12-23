@@ -344,7 +344,7 @@ function PlanForm({
         }}
       />
       <SettingsAccentProvider workspace="finances">
-        <FinanceScreen title={snapshot ? "Revise plan" : "Create plan"}>
+        <FinanceScreen editor title={snapshot ? "Revise plan" : "Create plan"}>
           <Copy secondary>
             {snapshot
               ? `Revising version ${snapshot.version} · ${versionStatus[snapshot.status]}. `

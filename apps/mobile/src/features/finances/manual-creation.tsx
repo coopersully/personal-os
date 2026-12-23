@@ -38,7 +38,7 @@ export function ManualCreationGate({
       {visible || keepDraft ? (
         children
       ) : (
-        <FinanceScreen title="Manual entry">
+        <FinanceScreen editor title="Manual entry">
           <Copy secondary>
             {canAddAccount
               ? "Finish setting up Finances before adding transactions."

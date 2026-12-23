@@ -39,12 +39,14 @@ const refreshKeys: Record<string, readonly string[]> = {
   ],
 };
 const noKeys: readonly string[] = [];
+const financeReads = ["finances"];
 export function FinanceScreen({
   title,
   children,
   scroll = true,
   tabBar = false,
   browserPage = tabBar,
+  editor = false,
 }: PropsWithChildren<{
   title: string;
   scroll?: boolean;
@@ -52,6 +54,8 @@ export function FinanceScreen({
   tabBar?: boolean;
   /** Includes the browser chat route, which has no native tab of its own. */
   browserPage?: boolean;
+  /** Holds a draft, so it has no pull to refresh. */
+  editor?: boolean;
 }>) {
   useFinanceRefresh(refreshKeys[title] ?? noKeys);
   const frame = useContext(FinanceBrowserFrame);
@@ -63,6 +67,7 @@ export function FinanceScreen({
       chrome
       scroll={scroll}
       tabBar={tabBar}
+      refreshScope={editor ? undefined : financeReads}
       contentMaxWidth={(frame?.shellTitle || titled) && browserPage ? 944 : undefined}
     >
       <View

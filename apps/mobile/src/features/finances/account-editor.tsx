@@ -243,7 +243,7 @@ function AccountForm({
           }),
         }}
       />
-      <FinanceScreen title={snapshot ? "Edit account" : "Add account"}>
+      <FinanceScreen editor title={snapshot ? "Edit account" : "Add account"}>
         {previous && (
           <FinanceRow
             title="Review earlier account"

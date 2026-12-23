@@ -45,6 +45,9 @@ const h = vi.hoisted(() => ({
   loading: vi.fn(),
   dismiss: vi.fn(),
 }));
+vi.mock("../../components/forms/details-body", () => ({
+  DetailsBody: ({ children }: PropsWithChildren) => <div>{children}</div>,
+}));
 vi.mock("../auth/context", () => {
   const api = {
     listMailRules: h.listRules,

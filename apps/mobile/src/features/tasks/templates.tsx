@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import { AppToaster } from "../../components/app-toaster";
 import { editorActionsOptions, editorDismissOptions } from "../../components/editor-header";
+import { DetailsBody } from "../../components/forms/details-body";
 import { spacing, touchTarget, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { useTaskApi, useTaskResources } from "./data";
@@ -32,7 +33,7 @@ export function TaskTemplatesScreen() {
           ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
         }}
       />
-      <FormBody>
+      <DetailsBody refreshScope={["tasks"]}>
         {query.data?.length ? (
           <Section>
             {query.data.map((item) => (
@@ -51,7 +52,7 @@ export function TaskTemplatesScreen() {
             empty="Open a project’s details and choose Save as template to reuse it."
           />
         )}
-      </FormBody>
+      </DetailsBody>
       <AppToaster editor />
     </View>
   );

@@ -202,8 +202,12 @@ meaning alone. Verify creation/editing, populated/empty/long content, modal canc
 navigation, dock dragging, filter clearing, conflicts and recovery. Never claim native
 visual acceptance from web preview or unit tests alone.
 
-Notification permission is contextual and user initiated. Use standard OS permission/settings
-flows, account-owned scheduling and generic lock-screen copy. Report only confirmed scheduling
+On iPhone, one page right after sign-in asks for every permission nohmi uses, notifications and
+location, and Continue opens the iOS prompts (Cooper, December 23, 2026). It has no second button: the
+iOS prompt is where a person says no, as Apple's guidelines ask. Alerts for due tasks, Mail and
+Finances are on by default once iOS allows them; one the person turned off stays off, and a switch
+reads on only while iOS lets it through. Add any new permission to that page. Use standard OS
+permission/settings flows, account-owned scheduling and generic lock-screen copy. Report only confirmed scheduling
 or delivery outcomes. Local notifications do not guarantee always-on cross-device monitoring;
 see the notification boundary record for current limitations.
 
@@ -1411,8 +1415,11 @@ Settings object-list pages use the shared floating plus at the bottom right for 
 
 Native Settings uses focused children for connected accounts, device sessions, invitations, agent
 setup/reviews/access/policy, Mail rules, Calendar sources and text-message policies. General rows
-stay neutral and workspace subtrees retain their own accent. Routine pull refresh uses the native
-spinner, silent success and one Sonner error, following Cooper's explicit preference. Native-stack
+stay neutral and workspace subtrees retain their own accent. Routine pull refresh pulses
+the nohmi mark, with silent success and one Sonner error, following Cooper's explicit preference.
+Pass `refreshScope` or `onRefresh` to `Screen`, use `DetailsBody` for a grouped settings page, or pair
+`PageRefreshIndicator` with `PageRefreshMark` in a list; leave all of them off a draft or a chat. The
+mark takes no room, and stays still with Reduce Motion on. Native-stack
 controllers own status-bar contrast, including Today sky overrides; generated iOS configuration
 must enable controller-based status-bar appearance rather than suppress framework warnings.
 

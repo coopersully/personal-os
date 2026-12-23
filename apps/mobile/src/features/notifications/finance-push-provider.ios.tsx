@@ -8,6 +8,7 @@ import { AppState } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { mobileApiOrigin, useAuth } from "../auth/context";
 import { Section, ToggleRow } from "../tasks/ui";
+import { alertsWanted, onAlertPermissionChange } from "./events";
 import { createFinancePush, financePushPayload } from "./finance-push";
 
 const Context = createContext<{
@@ -117,7 +118,7 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
       installationId,
       clearPresented,
       mail: {
-        read: async () => (await SecureStore.getItemAsync(mailKey)) === "enabled",
+        read: async () => alertsWanted(await SecureStore.getItemAsync(mailKey)),
         save: (value) => SecureStore.setItemAsync(mailKey, value ? "enabled" : "disabled"),
         update: (value) => {
           if (current()) {
@@ -128,7 +129,7 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
       },
       readEnabled: async () => {
         await cleared;
-        return (await SecureStore.getItemAsync(key)) === "enabled";
+        return alertsWanted(await SecureStore.getItemAsync(key));
       },
       saveEnabled: (value) => SecureStore.setItemAsync(key, value ? "enabled" : "disabled"),
       update: (value) => {
@@ -208,6 +209,7 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
     const app = AppState.addEventListener("change", (value) => {
       if (value === "active") refresh();
     });
+    const stopPermission = onAlertPermissionChange(refresh);
     const tokens = Notifications.addPushTokenListener((token) => {
       // Asking APNs for another token inside this listener can trigger a token loop.
       if (token.type === "ios" && typeof token.data === "string")
@@ -224,6 +226,7 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
       live = false;
       next.dispose();
       app.remove();
+      stopPermission();
       tokens.remove();
       responses.remove();
       void clearPresented().catch(() => {});

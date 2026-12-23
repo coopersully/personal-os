@@ -4,6 +4,7 @@ import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
+import { DetailsBody } from "../../components/forms/details-body";
 import { formRow } from "../../components/forms/form-row";
 import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
@@ -11,7 +12,7 @@ import { Icon } from "../../components/icons";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
-import { Action, confirm, Field, FormBody, Section, State, styles } from "../tasks/ui";
+import { Action, confirm, Field, Section, State, styles } from "../tasks/ui";
 import { useSettingsAction, useSettingsResource } from "./data";
 import {
   SettingsActionRow,
@@ -178,7 +179,7 @@ function Security({
   const others = devices?.filter((device) => device !== current);
   const device = devices?.find((item) => item.id === deviceId);
   return (
-    <FormBody>
+    <DetailsBody refreshScope={["settings"]}>
       <Stack.Screen
         options={{
           title:
@@ -387,6 +388,6 @@ function Security({
             )}
           </>
         )}
-    </FormBody>
+    </DetailsBody>
   );
 }

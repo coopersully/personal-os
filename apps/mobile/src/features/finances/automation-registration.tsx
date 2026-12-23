@@ -344,7 +344,7 @@ export function FinanceAutomationRegistrationScreen() {
   }
 
   return (
-    <FinanceScreen title="Register automation">
+    <FinanceScreen editor title="Register automation">
       <SettingsAccentProvider workspace="finances">
         <Copy secondary>
           Register the schedule you expect here, then create the job in your host. nohmi does not

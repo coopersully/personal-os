@@ -275,7 +275,7 @@ export function FinanceAccountDuplicate() {
     (item) => item.id !== id && related.has(item.id),
   );
   return (
-    <FinanceScreen title="Review duplicate">
+    <FinanceScreen editor title="Review duplicate">
       <Stack.Screen options={{ title: "Duplicate account" }} />
       <ReadState query={query}>
         {!account ? (

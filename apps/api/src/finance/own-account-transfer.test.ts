@@ -1,0 +1,98 @@
+import { expect, it } from "vitest";
+import { ownTransferDestination, transferDestinationMask } from "./own-account-transfer.js";
+import { recognizeFinanceActivity } from "./recognition.js";
+
+const savings = {
+  id: "savings",
+  currencyCode: "USD",
+  includeInPlanning: true,
+  kind: "cash" as const,
+  ownershipShareBps: 10_000,
+  ownershipType: "individual" as const,
+  providerAccountMask: "7730",
+  providerItemRecordId: "bank",
+};
+const brokerage = {
+  ...savings,
+  id: "brokerage",
+  kind: "investment" as const,
+  providerAccountMask: "4821",
+};
+const move = {
+  category: "Transfers",
+  categorySource: "provider",
+  merchant: "Withdrawal to Brokerage - 4821",
+  providerCategory: "TRANSFER_OUT",
+};
+const find = (
+  row: Partial<Record<keyof typeof move, string | null>> = {},
+  accounts: object[] = [savings, brokerage],
+) => ownTransferDestination({ ...move, ...row }, savings, accounts as (typeof savings)[]);
+
+it("reads the account a bank names as the destination", () => {
+  expect(transferDestinationMask(move)).toBe("4821");
+  expect(transferDestinationMask({ ...move, merchant: "To Savings • 7730" })).toBe("7730");
+  for (const merchant of ["Example Bank", "Withdrawal from Brokerage - 4821", "To Store 4821", null])
+    expect(transferDestinationMask({ ...move, merchant })).toBeNull();
+  expect(find()?.id).toBe("brokerage");
+});
+
+it("keeps counting a payment the evidence does not tie to an own account", () => {
+  expect(find({ providerCategory: "GENERAL_SERVICES" })).toBeNull();
+  // The person said it was a purchase.
+  expect(find({ category: "Gifts", categorySource: "user" })).toBeNull();
+  expect(find({ merchant: "Transfer to J Smith - 9999" })).toBeNull();
+  for (const change of [
+    { providerItemRecordId: "another-bank" },
+    { includeInPlanning: false },
+    { kind: "debt" },
+    { ownershipType: "unknown" },
+    { ownershipShareBps: 5_000 },
+  ])
+    expect(find({}, [savings, { ...brokerage, ...change }])).toBeNull();
+  // Two accounts sharing the digits prove neither.
+  expect(find({}, [savings, brokerage, { ...brokerage, id: "other" }])).toBeNull();
+  expect(ownTransferDestination(move, undefined, [brokerage])).toBeNull();
+});
+
+it("leaves a one-sided move to an own brokerage out of spending and counts it as invested", () => {
+  const recognize = (merchant: string, pending = false) =>
+    recognizeFinanceActivity({
+      accounts: [savings, brokerage],
+      allocations: [],
+      matches: [],
+      relationships: [],
+      reimbursements: [],
+      userId: "owner",
+      transactions: [
+        {
+          ...move,
+          merchant,
+          pending,
+          accountId: "savings",
+          amount: 500_000,
+          currencyCode: "USD",
+          direction: "expense",
+          id: "move",
+          pendingTransactionId: null,
+          providerDirection: "expense",
+          providerTransactionId: "move",
+          reconciliationStatus: "candidate",
+          transactionDate: "2026-12-06",
+          transferGroupId: null,
+          userId: "owner",
+        },
+      ],
+    });
+  expect(recognize(move.merchant)).toMatchObject({
+    postedSpendCents: 0,
+    grossPostedExpenseCents: 0,
+    investmentContributionsCents: 500_000,
+    qualifications: [],
+  });
+  expect(recognize(move.merchant, true)).toMatchObject({
+    pendingExposureCents: 0,
+    investmentContributionsCents: 0,
+  });
+  expect(recognize("Withdrawal to Someone - 4444").postedSpendCents).toBe(500_000);
+});

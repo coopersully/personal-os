@@ -6,6 +6,7 @@ import {
   type ReimbursementAllocationProjection,
 } from "../finance-allocation-projections.js";
 import { observesCardPurchases, settledCardPaymentIds } from "./card-payment.js";
+import { ownTransferDestination } from "./own-account-transfer.js";
 
 type RecognitionAccount = {
   currencyCode: string | null;
@@ -14,6 +15,9 @@ type RecognitionAccount = {
   kind: "cash" | "debt" | "investment" | "other";
   ownershipShareBps: number | null;
   ownershipType: "individual" | "joint" | "unknown";
+  /** Present on ledger rows; absent leaves a destination named by the bank unrecognized. */
+  providerAccountMask?: string | null;
+  providerItemRecordId?: string | null;
   /** Present on ledger rows; absent means card purchases are not known to be observed. */
   providerType?: string | null;
   status?: string | null;
@@ -28,8 +32,11 @@ type RecognitionTransaction = {
   currencyCode: string | null;
   direction: "expense" | "income" | "transfer";
   id: string;
+  /** Present with `providerCategory` when the bank's wording can name an own account. */
+  merchant?: string | null;
   pending: boolean;
   pendingTransactionId: string | null;
+  providerCategory?: string | null;
   providerCategoryDetailed?: string | null;
   providerDirection: "expense" | "income" | null;
   providerTransactionId: string | null;
@@ -478,6 +485,30 @@ function recognize(input: RecognitionInput): {
     new Set(input.accounts.filter(observesCardPurchases).map((account) => account.id)),
   );
   for (const id of cardPayments) excludedTransactionIds.add(id);
+  // Some banks report only the sending side of a move between the person's own accounts,
+  // so it can never be paired. The bank's own wording still proves where the money went.
+  for (const row of transactions) {
+    if (
+      movementDirection(row) !== "expense" ||
+      explicitLegs.has(row.id) ||
+      hasPurchaseBreakdown(row.id) ||
+      excludedTransactionIds.has(row.id) ||
+      transferTransactionIds.has(row.id)
+    )
+      continue;
+    const source = accountById.get(row.accountId);
+    const destination = ownTransferDestination(row, source, input.accounts);
+    if (!source || !destination) continue;
+    transferTransactionIds.add(row.id);
+    if (
+      !row.pending &&
+      source.kind === "cash" &&
+      destination.kind === "investment" &&
+      recognizedCurrency(row, source) &&
+      inPeriod(row)
+    )
+      investmentContributionsCents += ownedCents(row.amount, source);
+  }
 
   const relationshipReimbursementByCredit = new Map<string, number>();
   const relationshipReimbursementByExpense = new Map<string, number>();

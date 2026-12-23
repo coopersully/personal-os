@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { idSchema } from "../common.js";
-import { financeSetupVerdictSchema, nextPayCalendarDate } from "./setup-draft.js";
+import {
+  financeSetupPayCadenceSchema,
+  financeSetupVerdictSchema,
+  nextPayCalendarDate,
+} from "./setup-draft.js";
 
 /**
  * Payday (docs/product/finance-workspace-plan.md, "Payday"): when a paycheck has really arrived, nohmi asks
@@ -58,6 +62,21 @@ export const financePaydaySchema = z.object({
     })
     .nullable(),
   nextPayday: isoDateSchema.nullable(),
+  /** Confirmed pay lands in savings: it sets the day, but asks no hold questions. */
+  payLandsInSavings: z.literal(true).optional(),
+  /** The one deposit to confirm when nohmi has no current paycheck to work from. */
+  suggestedPaycheck: z
+    .object({
+      incomeStreamId: idSchema,
+      revision: z.number().int().positive(),
+      name: z.string(),
+      accountName: z.string().nullable(),
+      amountCents: centsSchema.positive(),
+      cadence: financeSetupPayCadenceSchema,
+      lastDate: isoDateSchema.nullable(),
+      nextDate: isoDateSchema,
+    })
+    .nullish(),
   billsBeforePaydayCents: centsSchema.nullable(),
   billsBeforePaydayCount: z.number().int().nonnegative().nullable(),
   /** After bills, the protected minimum and everything already held. Negative when short. */

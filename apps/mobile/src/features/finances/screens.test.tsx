@@ -506,6 +506,22 @@ it("keeps mixed currency totals out of overview", async () => {
   expect((await screen.findAllByText("Unavailable")).length).toBe(2);
   expect(screen.queryByText(/9,999/)).toBeNull();
 });
+it("shows net worth without the accounts it can’t read and names them", async () => {
+  h.api.listFinanceAccounts.mockResolvedValue({
+    accounts: [account, { ...account, id: "gone", name: "Closing A", balance: null }],
+    totals: { cash: null, netWorth: null },
+    accountSemantics: {
+      possibleDuplicateGroups: [],
+      unresolvedOwnershipAccountIds: [],
+      excludedAccountIds: [],
+      trustworthy: false,
+    },
+  });
+  mount(<FinanceOverviewScreen />);
+  expect((await screen.findAllByText("Without Closing A")).length).toBe(2);
+  expect(screen.getAllByText("$2,400.00").length).toBe(2);
+  expect(screen.queryByText("Unavailable")).toBeNull();
+});
 it("asks about one account the bank stopped sharing at a time", async () => {
   const dropped = {
     ...account,

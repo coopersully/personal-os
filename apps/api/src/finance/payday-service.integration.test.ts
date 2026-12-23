@@ -250,6 +250,71 @@ describe.sequential("Payday", () => {
     answer: "hold" as const,
   });
 
+  it("goes from a guess to a payday with one yes when pay lands in savings", async () => {
+    const { db } = database;
+    const { userId, account, stream } = await person({ received: false });
+    const savings = required(
+      (
+        await db
+          .insert(financeAccounts)
+          .values({
+            ...account,
+            id: crypto.randomUUID(),
+            name: "Savings",
+            providerSubtype: "savings",
+            providerAccountId: crypto.randomUUID(),
+            balance: 90_000,
+          })
+          .returning()
+      )[0],
+    );
+    await db
+      .update(financeIncomeStreams)
+      .set({ accountId: savings.id, setupPayReviewedAt: null, status: "needs_review" })
+      .where(eq(financeIncomeStreams.id, stream.id));
+    // Bank interest arrives on a schedule too, and nobody should have to rule on it.
+    await db.insert(financeIncomeStreams).values({
+      ...stream,
+      id: crypto.randomUUID(),
+      accountId: savings.id,
+      payer: "interest earned",
+      displayName: "Interest Earned",
+      cadence: "monthly",
+      expectedAmount: 1_200,
+      nextExpectedDate: "2026-12-31",
+      setupPayReviewedAt: null,
+      status: "needs_review",
+    });
+    const before = await service().read(userId);
+    expect(before).toMatchObject({
+      state: "unavailable",
+      unavailableReason: "no_payday",
+      suggestedPaycheck: {
+        incomeStreamId: stream.id,
+        name: "Harbor payroll",
+        accountName: "Savings",
+        amountCents: 200_000,
+        nextDate: "2026-12-18",
+      },
+    });
+    const question = required(before.suggestedPaycheck ?? undefined);
+    await createFinanceService({ db, now: () => payFriday }).updateIncomeStream(
+      question.incomeStreamId,
+      { expectedRevision: question.revision, status: "active" },
+      context(userId),
+    );
+    const after = await service().read(userId);
+    expect(after).toMatchObject({
+      state: "waiting",
+      nextPayday: "2026-12-18",
+      payLandsInSavings: true,
+      // Checking's $2,500 only: neither the savings balance nor the coming pay is added.
+      safeToSpendCents: 250_000,
+      paycheck: null,
+    });
+    expect(after.suggestedPaycheck).toBeUndefined();
+  });
+
   it("asks nothing before the paycheck really arrives", async () => {
     const { userId, account, stream } = await person({ received: false });
     await budget(userId, [{ goalId: (await goal(userId)).id, amount: 40_000 }]);

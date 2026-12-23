@@ -24,6 +24,13 @@ export const accountBalanceMetricSchema = z.object({
       accountIds: z.array(z.string()),
     }),
   ),
+  /**
+   * When `amount` is null only because some accounts can't be read: the total of the others and
+   * the accounts it leaves out. Never set when the rest could be double counted or mixed.
+   */
+  partial: z
+    .object({ amount: z.number().finite(), missingAccountIds: z.array(z.string()).min(1) })
+    .optional(),
 });
 export const financeAccountBalancesSchema = z.object({
   cash: accountBalanceMetricSchema,
@@ -68,6 +75,9 @@ export function financeOwnedBalanceCents(
   const whole = Math.floor(magnitude / 10000) * shareBps;
   return Math.sign(balance) * (whole + Math.round(((magnitude % 10000) * shareBps) / 10000));
 }
+
+/** A gap in one account says nothing about the others; any other issue taints the whole sum. */
+const singleAccountGaps = new Set<BalanceReason>(["balance", "ownership", "reconnect", "sync"]);
 
 /** Qualify each position independently. Never turn unavailable balances into zero or net currencies. */
 export function financeAccountBalances(
@@ -157,8 +167,32 @@ export function financeAccountBalances(
       total += !kind && account.kind === "debt" ? -cents : cents;
       if (!Number.isSafeInteger(total)) add("balance", [account.id]);
     }
-    const amount = issues.length ? null : total / 100;
-    return { amount, currency, issues };
+    if (!issues.length) return { amount: total / 100, currency, issues };
+    const missing = new Set(issues.flatMap((issue) => issue.accountIds));
+    const readable = selected.filter((account) => !missing.has(account.id));
+    if (
+      !currency ||
+      !missing.size ||
+      !readable.length ||
+      issues.some((issue) => !singleAccountGaps.has(issue.reason))
+    )
+      return { amount: null, currency, issues };
+    const known = readable.reduce((sum, account) => {
+      const cents =
+        financeOwnedBalanceCents(
+          Math.round((account.balance as number) * 100),
+          Math.round((account.ownershipShare as number) * 10000),
+        ) ?? Number.NaN;
+      return sum + (!kind && account.kind === "debt" ? -cents : cents);
+    }, 0);
+    return {
+      amount: null,
+      currency,
+      issues,
+      ...(Number.isSafeInteger(known)
+        ? { partial: { amount: known / 100, missingAccountIds: [...missing] } }
+        : {}),
+    };
   };
   return {
     cash: metric("cash"),

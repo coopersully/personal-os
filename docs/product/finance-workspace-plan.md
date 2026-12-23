@@ -402,10 +402,16 @@ Rules:
   through payday is not negative, left to spend equals Safe to spend and the glance is okay; below
   zero it is the shortfall and a heads up. No payday, no spending account, a missing balance or
   mixed currencies are can't tell.
+- Pay into a spending account sets the payday. When every confirmed paycheck lands in savings, those
+  paydays set it instead, and the pay is never counted as money to spend. Payday says so and asks
+  no hold questions, because the money is not in checking.
+- An unreviewed regular deposit still withholds the amount when it could be a new job. Bank interest
+  and a deposit worth under a tenth of confirmed pay do not: neither is ever counted.
 - During setup, if an unreviewed bill or subscription is due by payday, Glance and Forecast
   withhold the amount. Today omits the money line. The setup draft can preview the bill once
   and offers **Review bills** after pay confirmation. Confirming or dismissing it releases the
-  hold. After setup, only active bills affect the verdict.
+  hold. A detected charge on a credit card, or one that missed two dates in a row, does not
+  withhold anything. After setup, only active bills affect the verdict.
 - If the budget chooses a later payday, include earlier confirmed deposits to spending accounts
   on their expected dates. Reserve payments before deposits on the same date. The lowest
   balance from today through the selected payday sets the amount available or the shortfall.
@@ -441,6 +447,10 @@ Emergency fund?" It works by hand and needs no agent.
 | After | "I moved it" ends the hold because the balance already shows the move. Otherwise it ends on the next payday. Every answer can be undone. |
 | Reversal | When the deposit is removed, matched as a transfer or refund, or its schedule goes back to review, its questions and holds stop counting at once. |
 | Shortfall | A hold never makes Safe to spend negative, so it can't cause a heads up. |
+
+While no current pay is confirmed, Finances Overview and Payday ask one question about the largest
+regular deposit: "Is Harbor payroll your paycheck?" Yes confirms its schedule. No sets it aside and
+asks about the next one. Interest is never suggested.
 
 Today shows one row for the paycheck, without its amount, for three days and needs no agent. The
 questions also sit in the Finances decision stack and the evening chart, ahead of category choices.

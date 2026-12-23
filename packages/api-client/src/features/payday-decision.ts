@@ -54,6 +54,41 @@ export async function answerPaydayDecision(
 }
 
 /**
+ * Says whether a detected deposit is the person's paycheck. After a lost response, the deposit's
+ * own status decides whether the answer landed.
+ */
+export async function answerPaycheckQuestion(
+  api: Pick<PersonalOsApiClient, "updateFinanceIncomeStream" | "listFinanceIncomeStreams">,
+  paycheck: { incomeStreamId: string; revision: number },
+  isPay: boolean,
+): Promise<ScheduleDecisionOutcome> {
+  const answer = isPay ? "active" : "paused";
+  try {
+    const result = await api.updateFinanceIncomeStream(paycheck.incomeStreamId, {
+      expectedRevision: paycheck.revision,
+      status: answer,
+    });
+    const stream = "result" in result ? result.result : result;
+    return stream && stream.status === answer ? "applied" : "unconfirmed";
+  } catch (error) {
+    const code = status(error);
+    if (code === 401 || code === 403) return "denied";
+    if (code && code >= 400 && code < 500) return "stale";
+  }
+  try {
+    const stream = (await api.listFinanceIncomeStreams()).find(
+      (row) => row.id === paycheck.incomeStreamId,
+    );
+    if (stream?.revision === paycheck.revision) return "unconfirmed";
+    return stream?.revision === paycheck.revision + 1 && stream.status === answer
+      ? "applied"
+      : "stale";
+  } catch {
+    return "unconfirmed";
+  }
+}
+
+/**
  * Takes back the answer recorded at `revision`. `to` is what that leaves: an open question after a
  * hold or a skip, a hold after "I moved it". A lost response only counts when a read shows it.
  */

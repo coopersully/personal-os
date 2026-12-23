@@ -1,9 +1,46 @@
-import { answerPaydayDecision, undoPaydayDecision } from "./payday-decision.js";
+import {
+  answerPaycheckQuestion,
+  answerPaydayDecision,
+  undoPaydayDecision,
+} from "./payday-decision.js";
 
 const card = { id: "card", revision: 0, amountCents: 5_000 };
 const failure = (status?: number) => Object.assign(new Error("no"), status ? { status } : {});
 const read = (values: object) =>
   vi.fn(async () => ({ decisions: [], holds: [], settled: [], ...values }) as never);
+
+describe("paycheck question", () => {
+  const paycheck = { incomeStreamId: "stream", revision: 4 };
+  const stream = (status: string, revision = 5) => ({ id: "stream", status, revision });
+  const ask = (update: unknown, rows: unknown[] = [], isPay = true) => {
+    const updateFinanceIncomeStream =
+      update instanceof Error ? vi.fn().mockRejectedValue(update) : vi.fn(async () => update);
+    const api = { updateFinanceIncomeStream, listFinanceIncomeStreams: vi.fn(async () => rows) };
+    return { api, answer: answerPaycheckQuestion(api as never, paycheck, isPay) };
+  };
+
+  it("confirms or sets aside exactly the deposit that was shown", async () => {
+    const yes = ask(stream("active"));
+    await expect(yes.answer).resolves.toBe("applied");
+    expect(yes.api.updateFinanceIncomeStream).toHaveBeenCalledWith("stream", {
+      expectedRevision: 4,
+      status: "active",
+    });
+    await expect(ask(stream("paused"), [], false).answer).resolves.toBe("applied");
+    await expect(ask({ status: "review", result: null }).answer).resolves.toBe("unconfirmed");
+  });
+
+  it("settles refusals and lost responses honestly", async () => {
+    await expect(ask(failure(403)).answer).resolves.toBe("denied");
+    await expect(ask(failure(409)).answer).resolves.toBe("stale");
+    await expect(ask(failure(), [stream("active")]).answer).resolves.toBe("applied");
+    await expect(ask(failure(), [stream("needs_review", 4)]).answer).resolves.toBe("unconfirmed");
+    await expect(ask(failure(), [stream("paused")]).answer).resolves.toBe("stale");
+    const { api } = ask(failure());
+    api.listFinanceIncomeStreams.mockRejectedValue(failure());
+    await expect(answerPaycheckQuestion(api as never, paycheck, true)).resolves.toBe("unconfirmed");
+  });
+});
 
 describe("payday answers", () => {
   it("sends the exact card and reports a confirmed answer", async () => {

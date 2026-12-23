@@ -6,6 +6,7 @@ import {
   financeOnboardingStates,
   financeProviderItems,
   financesWorkspaceSettings,
+  users,
 } from "@personal-os/database";
 import {
   type FinanceGlance,
@@ -59,6 +60,10 @@ export function createFinanceGlanceService({
           const balancesAsOf = balanceTimes.length
             ? new Date(Math.min(...balanceTimes.map((time) => time.getTime())))
             : at;
+          const [owner] = await tx
+            .select({ timeZone: users.planningTimezone })
+            .from(users)
+            .where(eq(users.id, userId));
           const onboarding = await tx
             .select({ completedAt: financeOnboardingStates.completedAt })
             .from(financeOnboardingStates)
@@ -140,6 +145,7 @@ export function createFinanceGlanceService({
           return {
             asOf,
             balancesAsOf,
+            timeZone: owner?.timeZone,
             verdict,
             leftToSpend,
             billCurrencies,
@@ -211,6 +217,7 @@ export function createFinanceGlanceService({
         goal: read.goal,
         // When the oldest spending balance was read, not when this request ran.
         computedAt: read.balancesAsOf.toISOString(),
+        timeZone: read.timeZone,
         lastVerdictChange: read.lastVerdictChange,
       });
     },

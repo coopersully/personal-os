@@ -497,9 +497,17 @@ struct CalendarNowWidget: Widget {
     MailNeedsYouWidget()
     MailNewSenderWidget()
     MailWaitingOnWidget()
+    // A bundle's body takes ten widgets, so Finances' five are grouped.
+    FinanceWidgetGroup().body
+  }
+}
+
+struct FinanceWidgetGroup: WidgetBundle {
+  var body: some Widget {
     FinanceVerdictWidget()
     FinanceLeftToSpendWidget()
     FinanceNextBillWidget()
     FinanceGoalWidget()
+    FinanceNeedsYouWidget()
   }
 }

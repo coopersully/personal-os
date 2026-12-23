@@ -117,6 +117,33 @@ export const answerFinanceReviewInputSchema = z.object({
 });
 export type AnswerFinanceReviewInput = z.infer<typeof answerFinanceReviewInputSchema>;
 
+/** The category an open case proposes, bound to the revisions the person would be answering. */
+export type FinanceCategoryProposal = {
+  id: string;
+  revision: string;
+  transaction: NonNullable<FinanceInboxCase["context"]>;
+  proposal: Extract<FinanceReviewResolution, { categoryId: string }>;
+  /** What the person already said about it, while the case waits on that note. */
+  note?: string | undefined;
+};
+/** An open case that one yes or no can settle, or null when it needs more than that. */
+export function financeCategoryProposal(item: FinanceInboxCase): FinanceCategoryProposal | null {
+  const proposal = financeReviewResolutionSchema.safeParse(item.proposedResolution).data;
+  if (
+    item.status !== "open" ||
+    !item.revision ||
+    !item.context?.revision ||
+    !proposal ||
+    !("categoryId" in proposal)
+  )
+    return null;
+  const note =
+    item.resolution?.type === "clarify" && typeof item.resolution.clarification === "string"
+      ? item.resolution.clarification
+      : undefined;
+  return { id: item.id, revision: item.revision, transaction: item.context, proposal, note };
+}
+
 /**
  * Undo one Finance Inbox answer shortly after it was given. expectedRevision is the resolved
  * case's revision, as get_finance_review_history_item returns it; it also names the undo for

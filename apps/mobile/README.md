@@ -104,6 +104,11 @@ Siri, `finance-widget-settings.ios.ts`) allows amounts and bill names there. "Am
 and "Can I afford this in nohmi?" are its App Shortcuts; next bill, payday, goal, category and
 question count are plain Shortcuts actions. All of them only read.
 
+"Finances needs you" (home medium) asks one question from `GET /v1/finances/glance/needs-you`: is this
+charge that category? Yes, No and Undo use the ordinary Finance Inbox routes with the exact revisions
+and session the widget was drawn for, and the case's own history confirms the result. The question is
+never cached. `FinanceNeedsYouWidget.swift` and `FinanceQuestion.swift` are also shared with the Mac.
+
 The small and medium Tasks checklist uses the signed-in session’s canonical API origin and
 `GET /v1/task-workspace` with both read scopes. The open personal view covers assigned work,
 including earlier deadlines and reservations, through three days ahead in device time. Each of

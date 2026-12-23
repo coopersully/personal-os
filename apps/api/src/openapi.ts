@@ -33,6 +33,7 @@ import {
   financeConversationMessageSchema,
   financeDecisionDeclineSchema,
   financeEvidenceRefreshSchema,
+  financeGlanceNeedsYouSchema,
   financeGlanceResponseSchema,
   financeMaintenanceInputSchema,
   financeMaintenancePayloadSchema,
@@ -397,6 +398,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           io: "input",
         }),
         FinanceGlance: z.toJSONSchema(financeGlanceResponseSchema, { io: "input" }),
+        FinanceGlanceNeedsYou: z.toJSONSchema(financeGlanceNeedsYouSchema, { io: "input" }),
         FinancePayday: z.toJSONSchema(financePaydayResponseSchema, { io: "input" }),
         AnswerFinancePayday: z.toJSONSchema(answerFinancePaydaySchema, { io: "input" }),
         ChangeFinancePayday: z.toJSONSchema(changeFinancePaydaySchema, { io: "input" }),
@@ -740,6 +742,13 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         get: workspaceOperation(
           "One Finances verdict for widgets and Siri, served with Cache-Control: no-store: okay, heads up, can't tell or not set up, with one plain reason and no account numbers or charge list. Each read also records the verdict, storing the previous state when it changes",
           "FinanceGlance",
+          ["finances:read"],
+        ),
+      },
+      "/v1/finances/glance/needs-you": {
+        get: workspaceOperation(
+          "The next Finance question a yes or no settles, for the Needs you widget: one proposed category with the revisions its answer needs, or null, and how many questions are open. Served with Cache-Control: no-store; reading it changes nothing",
+          "FinanceGlanceNeedsYou",
           ["finances:read"],
         ),
       },

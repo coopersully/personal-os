@@ -113,6 +113,16 @@ export function registerFinanceAttentionTools(server: McpServer, api: PersonalOs
     async () => apiResult(() => api.getFinanceGlance()),
   );
   server.registerTool(
+    "get_finance_needs_you",
+    {
+      title: "Read the next Finance yes or no",
+      description:
+        'Read the one question the Finances "Needs you" widget asks: a proposed category for one charge, with the revisions its answer needs, or null when nothing open is a plain yes or no. Also returns how many Finance questions are open in all; get_finance_inbox lists them. Relay the person\'s own answer with answer_finance_review; never answer for them. Requires finances:read.',
+      inputSchema: z.strictObject({}),
+    },
+    async () => apiResult(() => api.getFinanceNeedsYou()),
+  );
+  server.registerTool(
     "get_finance_payday",
     {
       title: "Read payday",

@@ -1,5 +1,10 @@
 import { z } from "zod";
 import { idSchema, isoDateTimeSchema } from "../common.js";
+import {
+  type FinanceInboxCase,
+  financeCategoryProposal,
+  financeReviewResolutionSchema,
+} from "./inbox.js";
 import { financePlanningEvidenceCurrencySchema } from "./planning-evidence.js";
 import {
   type FinanceLeftToSpend,
@@ -100,6 +105,63 @@ export const financeGlanceSchema = z.object({
 });
 export type FinanceGlance = z.infer<typeof financeGlanceSchema>;
 export const financeGlanceResponseSchema = z.object({ glance: financeGlanceSchema });
+
+/**
+ * The one Finance question a widget can ask: a proposed category a yes or no settles. It carries
+ * everything the ordinary Inbox answer needs, bound to the revisions the person was shown.
+ */
+export const financeGlanceQuestionSchema = z.object({
+  id: idSchema,
+  revision: z.string(),
+  transactionRevision: z.string(),
+  merchant: z.string(),
+  amountCents: centsSchema.nonnegative(),
+  currencyCode: z.string().nullable(),
+  direction: z.enum(["income", "expense", "transfer"]),
+  date: isoDateSchema,
+  category: z.string(),
+  /** Sent back unchanged as the answer's `resolution` when the person says yes. */
+  proposal: financeReviewResolutionSchema.refine((value) => "categoryId" in value),
+});
+export type FinanceGlanceQuestion = z.infer<typeof financeGlanceQuestionSchema>;
+export const financeGlanceNeedsYouSchema = z.object({
+  /** Null when nothing open can be settled by a yes or no. */
+  question: financeGlanceQuestionSchema.nullable(),
+  /** The same count as the glance: everything in Finances waiting on the person. */
+  openQuestions: z.number().int().nonnegative(),
+});
+export type FinanceGlanceNeedsYou = z.infer<typeof financeGlanceNeedsYouSchema>;
+
+/**
+ * The first open category question, in Inbox order. Skips a case the person put off for today,
+ * one already waiting on a note they left, and one whose category is gone.
+ */
+export function selectFinanceGlanceQuestion(
+  cases: readonly FinanceInboxCase[],
+  categories: ReadonlyMap<string, string>,
+  deferred: ReadonlyMap<string, string>,
+): FinanceGlanceQuestion | null {
+  for (const item of cases) {
+    const found = financeCategoryProposal(item);
+    const category = found && categories.get(found.proposal.categoryId);
+    if (!found || !category || !found.transaction.revision) continue;
+    if (found.note !== undefined || typeof item.evidence.clarification === "string") continue;
+    if (deferred.get(found.id) === found.revision) continue;
+    return {
+      id: found.id,
+      revision: found.revision,
+      transactionRevision: found.transaction.revision,
+      merchant: found.transaction.merchant,
+      amountCents: Math.round(Math.abs(found.transaction.amount) * 100),
+      currencyCode: found.transaction.currencyCode,
+      direction: found.transaction.direction,
+      date: found.transaction.date,
+      category,
+      proposal: found.proposal,
+    };
+  }
+  return null;
+}
 
 const headlines = {
   okay: "You’re okay",

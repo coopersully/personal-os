@@ -8720,6 +8720,24 @@ Read one month's budget close; omit month for last month. Returns its state (ope
 }
 ```
 
+## get_finance_needs_you
+
+Read the one question the Finances "Needs you" widget asks: a proposed category for one charge, with the revisions its answer needs, or null when nothing open is a plain yes or no. Also returns how many Finance questions are open in all; get_finance_inbox lists them. Relay the person's own answer with answer_finance_review; never answer for them. Requires finances:read.
+
+- Domain: finances; stage: inspect; policy: read_only.
+- Grants (all): finances:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finance-attention.ts); typed API methods: `getFinanceNeedsYou`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## get_finance_onboarding
 
 Read the current owner's durable Finance setup revision, actual source/context evidence and review blockers. Existing access and host registration do not mean setup is completed or Chat is verified. This read never inserts setup state.

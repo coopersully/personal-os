@@ -73,6 +73,7 @@ import type {
   FinanceExport,
   FinanceForecast,
   FinanceGlance,
+  FinanceGlanceNeedsYou,
   FinanceGoal,
   FinanceGuidedSetupContext,
   FinanceInboxCase,
@@ -187,6 +188,7 @@ import {
   financeBudgetBaselineQualificationReadSchema,
   financeBudgetBaselineReviewSchema,
   financeCreationReceiptSchema,
+  financeGlanceNeedsYouSchema,
   financeGlanceResponseSchema,
   financeLedgerChallengePageSchema,
   financeLedgerChallengeSchema,
@@ -312,6 +314,10 @@ export function createFinanceApi(request: FinanceRequest) {
     /** The "Am I okay?" glance for widgets and Siri; never cached by the API. */
     async getFinanceGlance(): Promise<FinanceGlance> {
       return financeGlanceResponseSchema.parse(await request("/v1/finances/glance")).glance;
+    },
+    /** The next Finance question a yes or no settles, for the "Needs you" widget. */
+    async getFinanceNeedsYou(): Promise<FinanceGlanceNeedsYou> {
+      return financeGlanceNeedsYouSchema.parse(await request("/v1/finances/glance/needs-you"));
     },
     async getFinanceSetupDraft(): Promise<FinanceSetupDraft> {
       return financeSetupDraftResponseSchema.parse(await request("/v1/finances/setup/draft")).draft;

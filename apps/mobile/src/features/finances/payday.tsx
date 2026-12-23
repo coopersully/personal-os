@@ -7,7 +7,13 @@ import { View } from "react-native";
 import { actionToast, confirmWithUndo, dismissToast } from "../../components/action-toast";
 import { Action } from "../../components/forms/form-rows";
 import { DecisionStack } from "../decisions/decision-stack";
-import { decidePaydayCard, paydayCards, paydayMoney } from "../decisions/payday-cards";
+import {
+  decidePaycheckCard,
+  decidePaydayCard,
+  paycheckCards,
+  paydayCards,
+  paydayMoney,
+} from "../decisions/payday-cards";
 import { useFinance, useFinanceRead } from "./data";
 import { formatLocalDate } from "./presentation";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
@@ -56,6 +62,32 @@ export function PaydayRow() {
         onPress={() => router.navigate("/finances/payday")}
       />
     </Card>
+  );
+}
+
+/** "Is this your paycheck?", asked once while nohmi has no current pay to work from. */
+export function PaycheckQuestion() {
+  const { api, owner, currentSession } = useFinance();
+  const client = useQueryClient();
+  const query = usePayday();
+  const refresh = () =>
+    Promise.all(
+      [["finances", owner], ["decisions", owner], ["today"]].map((queryKey) =>
+        client.invalidateQueries({ queryKey }),
+      ),
+    );
+  // Without this read Finances can't ask, so say so instead of looking finished.
+  if (query.isError && !query.data) return <ReadState query={query}>{null}</ReadState>;
+  const cards = paycheckCards(owner, query.data);
+  if (!cards.length) return null;
+  return (
+    <DecisionStack
+      decisions={cards}
+      current={currentSession}
+      decide={(card, side) =>
+        decidePaycheckCard(card, side, { api, current: currentSession, refresh })
+      }
+    />
   );
 }
 
@@ -174,10 +206,12 @@ export function FinancePaydayScreen() {
               </Card>
             ) : data.state === "waiting" && next ? (
               <Copy>
-                Your next paycheck is due {next}. Once it arrives, nohmi asks which goals should get
-                some of it.
+                {data.payLandsInSavings
+                  ? `Your next paycheck is due ${next}. It lands in savings, so nohmi doesn’t count it as money to spend. Move some to checking to cover bills after that day.`
+                  : `Your next paycheck is due ${next}. Once it arrives, nohmi asks which goals should get some of it.`}
               </Copy>
             ) : null}
+            <PaycheckQuestion />
             {data.state === "unavailable" && (
               <Copy>
                 nohmi can’t tell what’s left until payday yet. Check your accounts, pay and bills in

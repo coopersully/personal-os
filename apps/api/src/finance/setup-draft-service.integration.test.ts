@@ -325,6 +325,44 @@ describe.sequential("Finance setup draft", () => {
     });
   });
 
+  it("previews only the unconfirmed bills checking could still owe", async () => {
+    const f = await fixture();
+    const db = database.db;
+    await db
+      .update(financeIncomeStreams)
+      .set({ status: "active", setupPayReviewedAt: now, confidence: 10_000 })
+      .where(eq(financeIncomeStreams.id, f.stream.id));
+    const before = (await f.service.getFinanceSetupDraft(f.owner.id)).verdict;
+    // Rent is unconfirmed but due from checking by payday, so the preview counts it and says so.
+    expect(before).toMatchObject({
+      state: "estimate",
+      billReviewRequired: true,
+      billsBeforePaydayCents: 120_000,
+    });
+    const [card] = await db
+      .insert(financeAccounts)
+      .values({
+        ...f.checking,
+        id: crypto.randomUUID(),
+        name: "Card",
+        kind: "debt",
+        providerType: "credit",
+        providerSubtype: "credit card",
+        providerAccountId: crypto.randomUUID(),
+        balance: 0,
+      })
+      .returning();
+    const guess = { ...f.rent, expectedAmount: 300_000 };
+    await db.insert(financeRecurringObligations).values([
+      { ...guess, id: crypto.randomUUID(), merchant: "On a card", accountId: required(card).id },
+      { ...guess, id: crypto.randomUUID(), merchant: "Ended", nextExpectedDate: "2026-09-08" },
+    ]);
+    expect((await f.service.getFinanceSetupDraft(f.owner.id)).verdict).toMatchObject({
+      billsBeforePaydayCents: 120_000,
+      amountCents: before.state === "estimate" ? before.amountCents : null,
+    });
+  });
+
   it.each(["payroll_switch", "job_change", "concurrent", "split_deposit"] as const)(
     "uses the owner's %s answer on the same evidence and keeps it across reads",
     async (kind) => {

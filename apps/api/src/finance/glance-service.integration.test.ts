@@ -417,7 +417,7 @@ describe.sequential("Finances glance", () => {
     });
   });
 
-  it("retains reserve deposits in pay history but never treats them as checking income or a payday", async () => {
+  it("retains reserve deposits in pay history but counts them as money to spend", async () => {
     const { person, account } = await ready();
     const db = database.db;
     const reserve = await checking(person.id, {
@@ -500,18 +500,21 @@ describe.sequential("Finances glance", () => {
       .update(financeIncomeStreams)
       .set({ status: "paused" })
       .where(eq(financeIncomeStreams.accountId, account.id));
+    // With no checking paycheck left, the savings one still marks the day and adds no money.
     await expect(forecast()).resolves.toMatchObject({
-      untilDate: null,
-      unavailableReason: "no_payday",
-      safeToSpend: null,
+      untilDate: "2026-12-11",
+      safeToSpend: 1300,
+      upcomingIncome: 0,
+      projectedBalanceAtNextPayday: 1300,
     });
-    expect((await setup.getFinanceSetupDraft(person.id)).verdict).toEqual({
-      state: "unknown",
-      reason: "no_payday",
+    expect((await setup.getFinanceSetupDraft(person.id)).verdict).toMatchObject({
+      state: "estimate",
+      amountCents: 130_000,
+      payLandsInSavings: true,
     });
     await expect(service().getFinanceGlance(person.id)).resolves.toMatchObject({
-      leftToSpend: null,
-      reasonCode: "no_payday",
+      leftToSpend: { amountCents: 130_000, untilDate: "2026-12-11" },
+      reasonCode: "okay",
     });
   });
 

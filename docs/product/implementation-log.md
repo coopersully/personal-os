@@ -1,5 +1,18 @@
 # nohmi — Implementation Log
 
+## 2026-12-23 — Payday, spending and net worth read correctly
+
+- Finances asks "Is this your paycheck?" on Overview and Payday until one is confirmed. Pay that lands
+  in savings can set the payday; it is never counted as money to spend.
+- Bank interest, small regular deposits, unconfirmed charges on a card and unconfirmed bills that missed
+  two dates no longer withhold what's left until payday.
+- A debit whose bank wording names the person's own account by its last four digits, such as
+  "Withdrawal to Brokerage - 4821", is a transfer in every spending, budget and position total, even
+  when the bank never reports the receiving side. It must be on the same bank connection.
+- Cash, investments and net worth on iPhone, Mac and the Expo web app show the total of the accounts nohmi
+  can read and name the ones left out. The API keeps `amount` null and adds `partial`.
+- No migration. See the [checklist](../issues/finance-correctness.md). Not yet released.
+
 ## 2026-12-23 — Fixes from the December 23 health check
 
 - A Finance upkeep run whose evidence no agent checks within six hours closes with a stated reason,

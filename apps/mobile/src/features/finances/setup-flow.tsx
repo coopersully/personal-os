@@ -9,11 +9,11 @@ import {
   type FinanceSetupDraft,
   type FinanceSetupPay,
   financeSetupBudgetStart,
-  needsCurrentPayReview,
   setupBudgetResources,
   setupGoalReview,
   setupPaySources,
   splitPayComponents,
+  unresolvedCurrentPay,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
@@ -292,7 +292,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
           plan: { ...loadedDraft.plan, incomeMonthlyCents: null },
         }
       : loadedDraft?.verdict.state === "estimate" &&
-          loadedDraft.pay.some((row) => needsCurrentPayReview(row, loadedDraft.asOf))
+          unresolvedCurrentPay(loadedDraft.pay, loadedDraft.asOf).length > 0
         ? { ...loadedDraft, verdict: { state: "unknown", reason: "unconfirmed_schedule" } }
         : loadedDraft;
   const [showPay, setShowPay] = useState(payOnly);

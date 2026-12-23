@@ -5988,7 +5988,11 @@ export function createFinanceService({
           status: input.status,
           scheduleCarry: carrySchedule(before, { status: input.status }),
           ...(context.principal.actorType === "user" && input.status === "active"
-            ? { setupPayReviewedAt: now(), payrollJobId: before.payrollJobId ?? before.id }
+            ? {
+                confidence: 10_000,
+                setupPayReviewedAt: now(),
+                payrollJobId: before.payrollJobId ?? before.id,
+              }
             : {}),
           revision: sql`${financeIncomeStreams.revision} + 1`,
           updatedAt: now(),

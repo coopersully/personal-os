@@ -1,4 +1,5 @@
 import {
+  answerPaycheckQuestion,
   answerPaydayDecision,
   type DecisionUndoOutcome,
   undoPaydayDecision,
@@ -58,5 +59,56 @@ export async function decidePaydayCard(
       if (current()) await refresh();
       return undone;
     },
+  };
+}
+
+type SuggestedPaycheck = NonNullable<FinancePayday["suggestedPaycheck"]>;
+export type PaycheckCard = StackDecision & { suggested: SuggestedPaycheck };
+
+const rhythm: Record<SuggestedPaycheck["cadence"], string> = {
+  weekly: "every week",
+  biweekly: "every two weeks",
+  semimonthly: "twice a month",
+  monthly: "every month",
+  irregular: "now and then",
+};
+
+/** The one deposit nohmi needs confirmed before it can work toward a payday. */
+export function paycheckCards(
+  owner: string | undefined,
+  data: FinancePayday | undefined,
+): PaycheckCard[] {
+  const suggested = data?.suggestedPaycheck;
+  if (!suggested) return [];
+  return [
+    {
+      key: JSON.stringify([owner, "paycheck", suggested.incomeStreamId, suggested.revision]),
+      workspace: "finances",
+      question: `Is ${suggested.name} your paycheck?`,
+      detail: `About ${paydayMoney(suggested.amountCents)} ${rhythm[suggested.cadence]}${
+        suggested.accountName ? ` · ${suggested.accountName}` : ""
+      }`,
+      reason: `Next one around ${formatLocalDate(suggested.nextDate)}. Once you say yes, nohmi can show what’s left until payday.`,
+      yesLabel: "Yes, it’s my pay",
+      noLabel: "Not my pay",
+      suggested,
+    },
+  ];
+}
+
+export async function decidePaycheckCard(
+  { suggested }: Pick<PaycheckCard, "suggested">,
+  side: DecisionSide,
+  { api, current, refresh }: { api: Api; current: () => boolean; refresh: () => Promise<unknown> },
+): Promise<DecisionResult> {
+  const outcome = await answerPaycheckQuestion(api, suggested, side === "yes");
+  if (!current()) return { outcome: "abandoned" };
+  await refresh();
+  if (!current()) return { outcome: "abandoned" };
+  if (outcome !== "applied") return { outcome };
+  return {
+    outcome,
+    title:
+      side === "yes" ? `${suggested.name} is your pay` : `${suggested.name} won’t count as pay`,
   };
 }

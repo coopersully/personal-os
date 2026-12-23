@@ -15,6 +15,7 @@ import {
   type FinanceSetupPay,
   financePaydaySchema,
   planFinancePayday,
+  suggestedPaycheck,
 } from "@personal-os/domain";
 import { and, eq, inArray, like } from "drizzle-orm";
 import { auditValues } from "../audit.js";
@@ -186,8 +187,26 @@ export function createFinancePaydayService({
             ),
           )
       : [];
+    const suggested = suggestedPaycheck(basis.left.pay, basis.today);
     const view = {
       asOf: basis.today,
+      ...(suggested?.nextDate && suggested.amountCents > 0
+        ? {
+            suggestedPaycheck: {
+              incomeStreamId: suggested.id,
+              revision: suggested.revision,
+              name: suggested.name,
+              accountName: suggested.accountLabel ?? null,
+              amountCents: suggested.amountCents,
+              cadence: suggested.cadence,
+              lastDate: suggested.lastDate ?? null,
+              nextDate: suggested.nextDate,
+            },
+          }
+        : {}),
+      ...(verdict.state === "estimate" && verdict.payLandsInSavings
+        ? { payLandsInSavings: true as const }
+        : {}),
       paycheck: paycheck?.view ?? null,
       nextPayday: basis.horizon,
       heldCents: verdict.state === "estimate" ? (verdict.heldCents ?? 0) : 0,

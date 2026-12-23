@@ -26,6 +26,28 @@ export function balanceHint(metric: AccountBalanceMetric) {
       }[reason]
     : "Included account balances";
 }
+/** The total to show, and in words what it leaves out. An incomplete total always says so. */
+export function balanceTotal(
+  metric: AccountBalanceMetric,
+  accounts: FinanceAccountList["accounts"],
+) {
+  if (metric.amount !== null || !metric.partial)
+    return {
+      amount: metric.amount,
+      note: metric.issues.length ? "Unavailable" : undefined,
+    };
+  const names = accounts
+    .filter((account) => metric.partial?.missingAccountIds.includes(account.id))
+    .map((account) => account.name)
+    .sort((a, b) => a.localeCompare(b));
+  return {
+    amount: metric.partial.amount,
+    note:
+      names.length > 2
+        ? `Without ${names.length} accounts`
+        : `Without ${names.join(" and ") || "every account"}`,
+  };
+}
 export function BalanceAttention({ data }: { data: FinanceAccountList }) {
   const issues = balancesFor(data).netWorth.issues;
   const ids = new Set(issues.flatMap((issue) => issue.accountIds));

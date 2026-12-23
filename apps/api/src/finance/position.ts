@@ -109,6 +109,7 @@ export function buildFinancePosition(
   const activityInput = {
     ...input,
     accounts: planning,
+    ownAccounts: input.accounts,
     transactions,
     allocations,
     reimbursements,

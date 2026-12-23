@@ -78,10 +78,77 @@ export function needsCurrentPayReview(row: FinanceSetupPay, asOf: string) {
   );
 }
 
+/** Bank wording only: an employer can have "interest" in its name too. */
+const interestDeposit =
+  /\binterest\s+(?:earned|paid|payment|credit|deposit|posted)\b|^(?:(?:monthly|savings|bank|credit|accrued|deposit)\s+)*interest$/i;
+
+/**
+ * The deposits that still have to be reviewed before a payday can be trusted. Bank interest is
+ * never a paycheck, and a deposit worth less than a tenth of confirmed pay cannot be the job that
+ * replaced it. Neither is ever counted, so leaving them unreviewed cannot raise an amount.
+ */
+export function unresolvedCurrentPay(pay: readonly FinanceSetupPay[], asOf: string) {
+  const monthly = (row: FinanceSetupPay) => financeSetupMonthlyCents(row.amountCents, row.cadence);
+  const confirmed = Math.max(
+    0,
+    ...pay.filter((row) => row.reviewed && row.status === "active").map((row) => monthly(row) ?? 0),
+  );
+  return pay.filter(
+    (row) =>
+      needsCurrentPayReview(row, asOf) &&
+      !interestDeposit.test(row.name.trim()) &&
+      (row.reviewed || (monthly(row) ?? confirmed) * 10 >= confirmed),
+  );
+}
+
+/**
+ * The one deposit to ask "Is this your paycheck?" about: the largest regular unreviewed one, and
+ * only while no current pay is confirmed. Null when there is nothing worth asking.
+ */
+export function suggestedPaycheck(pay: readonly FinanceSetupPay[], asOf: string) {
+  if (
+    pay.some(
+      (row) => row.reviewed && row.status === "active" && row.nextDate && row.nextDate > asOf,
+    )
+  )
+    return null;
+  const size = (row: FinanceSetupPay) =>
+    financeSetupMonthlyCents(row.amountCents, row.cadence) ?? 0;
+  return (
+    unresolvedCurrentPay(pay, asOf).toSorted(
+      (a, b) => size(b) - size(a) || a.id.localeCompare(b.id),
+    )[0] ?? null
+  );
+}
+
+/**
+ * Confirmed regular pay that sets the payday window. Pay into a spending account always wins.
+ * When every confirmed paycheck lands in savings instead, those paydays set the window, but
+ * their money is never counted as money to spend.
+ */
+export function financePaydaySources<T extends FinanceSetupPay>(
+  pay: readonly T[],
+  accounts: { spendingIds: readonly string[]; reserveIds: readonly string[] },
+): { pay: T[]; landsInSavings: boolean } {
+  const regular = pay.filter(
+    (row) => row.reviewed && row.status === "active" && row.cadence !== "irregular",
+  );
+  const spending = regular.filter(
+    (row) =>
+      row.accountId === undefined ||
+      (row.accountId !== null && accounts.spendingIds.includes(row.accountId)),
+  );
+  if (spending.length) return { pay: spending, landsInSavings: false };
+  const savings = regular.filter(
+    (row) => row.accountId && accounts.reserveIds.includes(row.accountId),
+  );
+  return { pay: savings, landsInSavings: savings.length > 0 };
+}
+
 /** A partial sum of current jobs must not become the owner's total take-home. */
 export function reviewedMonthlyIncome(pay: readonly FinanceSetupPay[], asOf: string) {
   const current = pay.filter((row) => row.reviewed && row.status === "active");
-  if (!current.length || pay.some((row) => needsCurrentPayReview(row, asOf))) return null;
+  if (!current.length || unresolvedCurrentPay(pay, asOf).length) return null;
   let total = 0;
   for (const row of current) {
     if (!row.steady || !row.nextDate || row.nextDate <= asOf) return null;
@@ -153,6 +220,8 @@ export const financeSetupVerdictSchema = z.discriminatedUnion("state", [
     /** Lowest projected spending balance less any confirmed protected floor. May be negative. */
     amountCents: centsSchema,
     untilDate: isoDateSchema,
+    /** Every confirmed paycheck lands in savings, so none of it is counted as money to spend. */
+    payLandsInSavings: z.literal(true).optional(),
     balanceCents: centsSchema,
     billsBeforePaydayCents: centsSchema,
     billsBeforePaydayCount: z.number().int().nonnegative(),
@@ -882,22 +951,15 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
   const currencies = new Set(synced.map((account) => account.currencyCode));
   const currencyCode = currencies.size === 1 ? ([...currencies][0] ?? null) : null;
   const unavailableReason = financeSetupBlocker(input);
-  const payday = pay
-    .filter(
-      (row) =>
-        row.reviewed &&
-        row.status === "active" &&
-        (row.accountId === undefined || (row.accountId && spendingIds.has(row.accountId))) &&
-        row.cadence !== "irregular" &&
-        row.nextDate &&
-        row.nextDate > input.asOf,
-    )
+  const paydays = financePaydaySources(pay, split);
+  const payday = paydays.pay
+    .filter((row) => row.nextDate && row.nextDate > input.asOf)
     .map((row) => row.nextDate as string)
     .sort()[0];
   let verdict: FinanceSetupVerdict;
   if (unavailableReason) verdict = { state: "unknown", reason: unavailableReason };
   else if (!payday) verdict = { state: "unknown", reason: "no_payday" };
-  else if (pay.some((row) => needsCurrentPayReview(row, input.asOf)))
+  else if (unresolvedCurrentPay(pay, input.asOf).length)
     verdict = { state: "unknown", reason: "unconfirmed_schedule" };
   else if (!cash.length)
     verdict = {
@@ -926,6 +988,7 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
       state: "estimate",
       amountCents: balanceCents - billsBeforePaydayCents,
       untilDate: payday,
+      ...(paydays.landsInSavings ? { payLandsInSavings: true } : {}),
       balanceCents,
       billsBeforePaydayCents,
       billsBeforePaydayCount,

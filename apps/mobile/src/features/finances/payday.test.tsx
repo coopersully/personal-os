@@ -3,7 +3,7 @@ import type { FinancePayday } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { FinancePaydayScreen, PaydayRow } from "./payday";
+import { FinancePaydayScreen, PaycheckQuestion, PaydayRow } from "./payday";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -60,6 +60,7 @@ const h = vi.hoisted(() => ({
     answerFinancePayday: vi.fn(),
     markFinancePaydayMoved: vi.fn(),
     undoFinancePaydayAnswer: vi.fn(),
+    updateFinanceIncomeStream: vi.fn(),
   },
 }));
 vi.mock("react-native", async () => import("../../../test/native"));
@@ -209,4 +210,57 @@ it("stays on Overview while a paycheck has questions, a hold or a skipped goal",
   await waitFor(() => expect(h.api.getFinancePayday).toHaveBeenCalledTimes(4));
   expect(screen.queryByText("Payday")).toBeNull();
   expect(screen.queryByText("Harbor payroll arrived")).toBeNull();
+});
+
+const suggestedPaycheck = {
+  incomeStreamId: "00000000-0000-4000-8000-000000000041",
+  revision: 4,
+  name: "Harbor payroll",
+  accountName: "Savings",
+  amountCents: 300_000,
+  cadence: "biweekly" as const,
+  lastDate: "2026-12-11",
+  nextDate: "2026-12-25",
+};
+
+it("asks once whether a deposit is the paycheck and confirms it with one toast", async () => {
+  open({ paycheck: null, state: "unavailable", suggestedPaycheck }, <PaycheckQuestion />);
+  await screen.findByText("Is Harbor payroll your paycheck?");
+  expect(screen.getByText("About $3,000.00 every two weeks · Savings")).toBeTruthy();
+  h.api.updateFinanceIncomeStream.mockResolvedValue({ status: "active" });
+  h.api.getFinancePayday.mockResolvedValue({ ...base, suggestedPaycheck: null });
+  await press(/^Yes, it’s my pay:/);
+  await waitFor(() =>
+    expect(h.api.updateFinanceIncomeStream).toHaveBeenCalledWith(suggestedPaycheck.incomeStreamId, {
+      expectedRevision: 4,
+      status: "active",
+    }),
+  );
+  await waitFor(() =>
+    expect(JSON.stringify([h.toast.mock.calls, h.toast.success.mock.calls])).toContain(
+      "Harbor payroll is your pay",
+    ),
+  );
+  expect(screen.queryByText("Harbor payroll is your pay")).toBeNull();
+  await waitFor(() => expect(screen.queryByText("Is Harbor payroll your paycheck?")).toBeNull());
+});
+
+it("explains that pay landing in savings isn’t money to spend", async () => {
+  open({ paycheck: null, state: "waiting", payLandsInSavings: true });
+  await screen.findByText(/It lands in savings, so nohmi doesn’t count it as money to spend/);
+});
+
+it("offers a retry when the paycheck question can’t load", async () => {
+  h.api.getFinancePayday.mockRejectedValue(new Error("offline"));
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <PaycheckQuestion />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("button", { name: "Retry loading" });
+  h.api.getFinancePayday.mockResolvedValue({ ...base, suggestedPaycheck });
+  await press("Retry loading");
+  await screen.findByText("Is Harbor payroll your paycheck?");
 });

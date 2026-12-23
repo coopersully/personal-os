@@ -105,6 +105,7 @@ const h = vi.hoisted(() => ({
     listScheduleProposals: vi.fn().mockResolvedValue([]),
     listDecisionDeferrals: vi.fn(),
     listTaskWorkspace: vi.fn(),
+    getFinancePayday: vi.fn(),
     listFinanceAccounts: vi.fn(),
     listRecoverableFinanceConnections: vi.fn().mockResolvedValue([]),
     getFinanceSpending: vi.fn(),
@@ -412,6 +413,12 @@ it("keeps the title and detailed action together on standalone Expo web", () => 
 beforeEach(() => {
   h.api.getFinanceOnboarding.mockResolvedValue(onboardingFixture());
   vi.clearAllMocks();
+  h.api.getFinancePayday.mockResolvedValue({
+    paycheck: null,
+    decisions: [],
+    holds: [],
+    settled: [],
+  });
   const date = () => localDateToIso(localDateAt(new Date(), h.timezone ?? "UTC"));
   h.api.getTodayDashboard.mockImplementation(async () =>
     resolveTodayDashboard(date(), 1, {}, defaultTodayComposition, true),
@@ -505,6 +512,44 @@ it("keeps mixed currency totals out of overview", async () => {
   mount(<FinanceOverviewScreen />);
   expect((await screen.findAllByText("Unavailable")).length).toBe(2);
   expect(screen.queryByText(/9,999/)).toBeNull();
+});
+it("shows net worth without the accounts it can’t read and names them", async () => {
+  h.api.listFinanceAccounts.mockResolvedValue({
+    accounts: [account, { ...account, id: "gone", name: "Closing A", balance: null }],
+    totals: { cash: null, netWorth: null },
+    accountSemantics: {
+      possibleDuplicateGroups: [],
+      unresolvedOwnershipAccountIds: [],
+      excludedAccountIds: [],
+      trustworthy: false,
+    },
+  });
+  mount(<FinanceOverviewScreen />);
+  expect((await screen.findAllByText("Without Closing A")).length).toBe(2);
+  expect(screen.getAllByText("$2,400.00").length).toBe(2);
+  expect(screen.queryByText("Unavailable")).toBeNull();
+});
+it("names up to two unread accounts in Wealth and counts more than that", async () => {
+  const unread = (name: string) => ({ ...account, id: name, name, balance: null });
+  const accounts = [account, unread("Closing B"), unread("Closing A")];
+  const answer = (list: typeof accounts) => ({
+    accounts: list,
+    totals: { cash: null, netWorth: null },
+    accountSemantics: {
+      possibleDuplicateGroups: [],
+      unresolvedOwnershipAccountIds: [],
+      excludedAccountIds: [],
+      trustworthy: false,
+    },
+  });
+  h.params = { view: "Wealth" };
+  h.api.listFinanceAccounts.mockResolvedValue(answer(accounts));
+  const view = mount(<FinancePlanScreen />);
+  expect((await screen.findAllByText("Without Closing A and Closing B")).length).toBe(2);
+  view.unmount();
+  h.api.listFinanceAccounts.mockResolvedValue(answer([...accounts, unread("Closing C")]));
+  mount(<FinancePlanScreen />);
+  expect((await screen.findAllByText("Without 3 accounts")).length).toBe(2);
 });
 it("asks about one account the bank stopped sharing at a time", async () => {
   const dropped = {

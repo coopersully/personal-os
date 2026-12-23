@@ -18,6 +18,7 @@ vi.mock("react", async () => {
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
 const h = vi.hoisted(() => ({
+  workspaces: undefined as string[] | undefined,
   stackIndex: 1,
   focused: true,
   stateListeners: new Set<() => void>(),
@@ -88,7 +89,10 @@ vi.mock("../../components/forms/enum-choice", () => ({
 }));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
-  useAuth: () => ({ state: { user: { id: "fixture" } }, session: { epoch: () => 1 } }),
+  useAuth: () => ({
+    state: { user: { id: "fixture", workspaces: h.workspaces } },
+    session: { epoch: () => 1 },
+  }),
 }));
 vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({
@@ -125,6 +129,7 @@ vi.mock("./data", () => ({
 afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
+  h.workspaces = undefined;
   h.stackIndex = 1;
   h.focused = true;
   h.stateListeners.clear();
@@ -711,5 +716,35 @@ describe("Review policy", () => {
     view.rerender(<AgentPolicyScreen />);
     expect(screen.queryByRole("switch")).toBeNull();
     expect(screen.getByRole("progressbar")).toBeVisible();
+  });
+});
+
+describe("a Finances-only account", () => {
+  beforeEach(() => {
+    h.workspaces = ["finances"];
+  });
+  it("can grant a token only Finance permissions", () => {
+    render(<AgentAccessScreen />);
+    expect(headings().filter((heading) => heading?.endsWith("permissions"))).toEqual([
+      "Finances permissions",
+    ]);
+    const on = () =>
+      screen.getAllByRole("switch").filter((item) => item.getAttribute("aria-checked") === "true")
+        .length;
+    expect(on()).toBe(0);
+    const preset = screen.getByLabelText("Permission preset");
+    expect([...preset.querySelectorAll("option")].map((option) => option.textContent)).toEqual([
+      "Custom permissions",
+      "Read Finances",
+      "Full Finances",
+    ]);
+    fireEvent.change(preset, { target: { value: "Full Finances" } });
+    expect(on()).toBe(3);
+  });
+  it("sets up an agent for Finances and offers no other workspace", () => {
+    h.resources["agent-setup-finances"] = plan(1);
+    render(<AgentSetupScreen />);
+    expect(screen.queryByRole("option", { name: "Tasks" })).toBeNull();
+    expect(screen.getByText("Description 1")).toBeVisible();
   });
 });

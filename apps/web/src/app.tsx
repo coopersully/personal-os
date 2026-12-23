@@ -1523,7 +1523,14 @@ function AuthenticatedApp({ user }: { user: User }) {
   const sectionPages =
     navigationOwnerForLocation(location.pathname).kind === "shared-channel"
       ? []
-      : workspaceSectionPages(sectionOwner, location.search);
+      : workspaceSectionPages(sectionOwner, location.search).filter(
+          ({ id }) =>
+            access.full ||
+            sectionOwner !== "settings" ||
+            visibleSettingsNavigation(user.canManageInvitations === true, access).some(
+              (group) => group.label.toLowerCase() === id,
+            ),
+        );
   const navigationSection = sectionPages.find(
     (page) =>
       page.kind === "section" && page.id === new URLSearchParams(location.search).get("navigation"),
@@ -7043,6 +7050,12 @@ function SettingsSidebarNavigation({
                 <ShadcnSidebarMenu>
                   {group.items.map(({ icon, id, label }) => {
                     const badge = workspaceActionBadge(id, workspaceActions);
+                    const children = secondarySettings.filter(
+                      (child) =>
+                        child.parent === id &&
+                        access.opens(settingsSectionPath(child.id)) &&
+                        (child.id !== "invitations" || canManageInvitations),
+                    );
                     return (
                       <SidebarNavigationItem
                         {...(badge ? { badge } : {})}
@@ -7055,25 +7068,17 @@ function SettingsSidebarNavigation({
                             : undefined
                         }
                         contextMenu={
-                          secondarySettings.some(
-                            (child) =>
-                              child.parent === id &&
-                              (child.id !== "invitations" || canManageInvitations),
-                          )
-                            ? secondarySettings
-                                .filter(
-                                  (child) =>
-                                    child.parent === id &&
-                                    (child.id !== "invitations" || canManageInvitations),
-                                )
-                                .map(({ id: childId, label: childLabel, icon: ChildIcon }) => (
+                          children.length > 0
+                            ? children.map(
+                                ({ id: childId, label: childLabel, icon: ChildIcon }) => (
                                   <ContextMenuItem key={childId} asChild>
                                     <Link to={settingsSectionPath(childId)} onClick={onNavigate}>
                                       <ChildIcon aria-hidden="true" />
                                       {childLabel}
                                     </Link>
                                   </ContextMenuItem>
-                                ))
+                                ),
+                              )
                             : undefined
                         }
                         icon={icon}

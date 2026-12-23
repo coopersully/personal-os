@@ -127,6 +127,17 @@ describe("SetupPage", () => {
     expect(api.listConnectors).not.toHaveBeenCalled();
   });
 
+  it("starts a Finances-only account over when an older app saved another workspace's step", async () => {
+    renderSetup(
+      makeUser(
+        { currentStep: "google", selectedWorkspaces: ["mail", "finances"] },
+        { workspaces: ["finances"] },
+      ),
+    );
+    expect(await screen.findByRole("heading", { name: /^hi, /i })).toBeInTheDocument();
+    expect(api.listConnectors).not.toHaveBeenCalled();
+  });
+
   it("describes each Google account by its enabled services or as connected", async () => {
     api.listConnectors.mockResolvedValue([
       account("google", "g1", false, true, null),

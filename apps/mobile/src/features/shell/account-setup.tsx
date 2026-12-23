@@ -291,11 +291,9 @@ export function AccountSetupScreen({ user, search }: { user: User; search: strin
   const [leaving, setLeaving] = useState<string | null>(null);
   const providers = selected.includes("calendar") || selected.includes("mail");
   const saved = replaying ? replayStep : user.setup.currentStep;
-  const step = shownStep(
-    !choose && saved === "workspaces" ? "welcome" : saved,
-    selected,
-    user.emailVerified,
-  );
+  // An older app can save a step for a workspace this account does not have.
+  const reachable = choose || setupSteps(selected, false, false).includes(saved);
+  const step = shownStep(reachable ? saved : "welcome", selected, user.emailVerified);
   const steps = setupSteps(selected, user.emailVerified, choose);
   const connectors = useQuery({
     queryKey: ["setup", user.id, "connectors"],

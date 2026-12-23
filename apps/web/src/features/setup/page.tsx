@@ -117,7 +117,14 @@ export function SetupPage({ user }: { user: User }) {
     }
   }, [user.id, replayStep, replaying, params, setParams]);
   const requestedStep = replaying ? replayStep : user.setup.currentStep;
-  const savedStep = !choose && requestedStep === "workspaces" ? "welcome" : requestedStep;
+  // An older app can save a step for a workspace this account does not have.
+  const savedStep =
+    choose ||
+    setupSteps(user.setup.selectedWorkspaces.filter(access.includes), false, false).includes(
+      requestedStep,
+    )
+      ? requestedStep
+      : "welcome";
   const stageRef = useRef<HTMLDivElement>(null);
   const providerContinueRef = useRef<() => void>(() => undefined);
   const [completionSucceeded, setCompletionSucceeded] = useState(false);

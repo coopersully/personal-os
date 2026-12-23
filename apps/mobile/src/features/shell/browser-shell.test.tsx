@@ -9,6 +9,7 @@ import { WorkspaceClearance } from "../../components/workspace-clearance";
 import type { CompactHeader } from "../../components/workspace-header";
 import { guardConversationComposer } from "../mail/composer-guard";
 import { ExpoBrowserShell } from "./browser-shell";
+import type { DesktopAction } from "./desktop-host";
 import { useMacCompose } from "./mac-window";
 
 vi.mock("react", async () => {
@@ -20,6 +21,7 @@ vi.mock("@tanstack/react-query", async () => {
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
 const h = vi.hoisted(() => ({
+  quick: undefined as undefined | { run: (action: DesktopAction) => void; failed: () => void },
   path: "/tasks",
   params: {} as Record<string, string>,
   width: 1280,
@@ -59,6 +61,13 @@ vi.mock("expo-router", () => ({
   },
 }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
+vi.mock("./desktop-host", async (original) => ({
+  ...(await original<typeof import("./desktop-host")>()),
+  receiveDesktopActions: (handlers: NonNullable<typeof h.quick>) => {
+    h.quick = handlers;
+    return () => undefined;
+  },
+}));
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
 vi.mock("../auth/storage", () => ({ sessionStorage: vi.fn() }));
 vi.mock("../auth/query-lifecycle", () => ({ bindForegroundRefresh: () => () => {} }));
@@ -1154,4 +1163,36 @@ it("shows a Finances-only account no other workspace, conversation or Mac comman
   } finally {
     Reflect.deleteProperty(window, "webkit");
   }
+});
+
+it("opens Mac quick actions, but not another workspace's for a Finances-only account", async () => {
+  h.me = () => json(200, { user: account() });
+  const full = shell();
+  await screen.findByText("routed screen");
+  act(() => h.quick?.run({ action: "capture", kind: "task" }));
+  expect(h.push).toHaveBeenLastCalledWith({
+    pathname: "/task-editor",
+    params: { kind: "task" },
+  });
+  act(() => h.quick?.run({ action: "open", path: "/finances" }));
+  expect(h.push).toHaveBeenLastCalledWith("/finances");
+  act(() => h.quick?.run({ action: "error", message: "nope" }));
+  act(() => h.quick?.failed());
+  expect(h.toast.error).toHaveBeenCalledTimes(2);
+  full.unmount();
+  h.push.mockClear();
+  h.toast.error.mockClear();
+
+  h.me = () => json(200, { user: account({ workspaces: ["finances"] }) });
+  h.path = "/finances";
+  h.width = 390;
+  shell();
+  await screen.findByText("routed screen");
+  act(() => h.quick?.run({ action: "capture", kind: "task" }));
+  expect(h.push).not.toHaveBeenCalled();
+  expect(h.toast.error).toHaveBeenCalledWith("Quick action", {
+    description: "This account opens Finances only.",
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Open agent chat" }));
+  expect(h.push).toHaveBeenLastCalledWith("/finances/chat");
 });

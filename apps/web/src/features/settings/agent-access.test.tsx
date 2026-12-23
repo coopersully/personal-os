@@ -1,11 +1,13 @@
 import { settingsRoute } from "./settings-routes";
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { type WorkspaceAccess, workspaceAccess } from "@personal-os/client-features/navigation";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { WorkspaceAccessProvider } from "@/navigation/access";
 import { ReviewFlowHost } from "../reviews/flow.js";
 import {
   ConnectedAgentsSettings,
@@ -72,7 +74,10 @@ function SettingsDestination() {
   return <WorkspaceAccessSettings />;
 }
 
-function renderSettings(initialEntry = "/settings?page=security&subpage=workspace-access") {
+function renderSettings(
+  initialEntry = "/settings?page=security&subpage=workspace-access",
+  access: WorkspaceAccess = workspaceAccess(undefined),
+) {
   const legacyRule = new URL(initialEntry, "http://localhost").searchParams.get("reviewRule");
   if (legacyRule) {
     initialEntry = initialEntry.replace(
@@ -106,7 +111,9 @@ function renderSettings(initialEntry = "/settings?page=security&subpage=workspac
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[initialEntry]}>
         <TooltipProvider>
-          <SettingsDestination />
+          <WorkspaceAccessProvider value={access}>
+            <SettingsDestination />
+          </WorkspaceAccessProvider>
           <ReviewFlowHost userId="review-owner" workspace="mail" />
         </TooltipProvider>
         <LocationProbe />
@@ -753,6 +760,31 @@ describe("agent access settings", () => {
 
     expect(await screen.findByText("Connections unavailable")).toBeInTheDocument();
     expect(screen.queryByText(/\d+ connected/)).not.toBeInTheDocument();
+  });
+
+  it("creates only Finance tokens for a Finances-only account", async () => {
+    const browser = userEvent.setup();
+    mocks.createAccessToken.mockRejectedValueOnce(new Error("Could not create token"));
+    renderSettings(
+      "/settings?page=connections&subpage=agent-connections",
+      workspaceAccess({ workspaces: ["finances"] }),
+    );
+    await browser.click(await screen.findByRole("button", { name: "Set up a local token" }));
+    expect(screen.queryByRole("radio", { name: /mail/i })).toBeNull();
+    await browser.click(screen.getByRole("radio", { name: /^Full Finances/ }));
+    await browser.click(
+      screen.getByRole("button", { name: /^Fine-tune permissions · 3 selected/ }),
+    );
+    expect(screen.queryByText("Memory")).toBeNull();
+    for (const permission of screen.getAllByRole("switch"))
+      expect(permission).toHaveAccessibleName(/financ/i);
+    await browser.click(screen.getByRole("button", { name: "Create local token" }));
+    await waitFor(() =>
+      expect(mocks.createAccessToken).toHaveBeenCalledWith({
+        name: "Local agent",
+        scopes: ["finances:read", "finances:write", "finances:maintain"],
+      }),
+    );
   });
 
   it("keeps failed access changes visible and reports their errors", async () => {

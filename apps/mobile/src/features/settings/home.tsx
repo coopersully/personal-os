@@ -2,7 +2,7 @@ import Constants from "expo-constants";
 import type { Href } from "expo-router";
 import { router } from "expo-router";
 import { useState } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { Platform, ScrollView, Text, View } from "react-native";
 import type { SettingsWorkspace } from "../../components/settings-accent";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { useTheme } from "../../theme";
@@ -23,7 +23,12 @@ export function SettingsHome() {
   const available = [...Object.keys(settingsScreens), "tour"] as SettingsDestinationId[];
   const destinations = searchSettings(
     query,
-    available.filter((id) => opensSettings(access, id)),
+    available.filter(
+      (id) =>
+        opensSettings(access, id) &&
+        // The browser's Notifications page covers Mail and reminders; the iPhone's covers its alerts.
+        (access.full || Platform.OS !== "web" || id !== "notifications"),
+    ),
   );
   return (
     <ScrollView

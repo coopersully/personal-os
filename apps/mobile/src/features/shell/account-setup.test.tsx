@@ -459,3 +459,16 @@ it("takes a Finances-only account from welcome to its bank and then to Finances"
   await waitFor(() => expect(h.navigate).toHaveBeenCalledWith("/finances", { replace: true }));
   expect(h.api.listConnectors).not.toHaveBeenCalled();
 });
+
+it("starts a Finances-only account over when an older app saved another workspace's step", () => {
+  render(
+    <Harness
+      initial={person(
+        { currentStep: "google", selectedWorkspaces: ["mail", "finances"] },
+        { workspaces: ["finances"] },
+      )}
+    />,
+  );
+  expect(screen.getByText(/^Hi, /)).toBeInTheDocument();
+  expect(h.api.listConnectors).not.toHaveBeenCalled();
+});

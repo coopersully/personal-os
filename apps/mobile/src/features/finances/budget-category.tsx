@@ -62,6 +62,7 @@ export function FinanceBudgetCategoryScreen() {
     );
   return (
     <FinanceScreen
+      editor={editing}
       title={
         item
           ? categoryLabel(item.evidence?.categoryLabel ?? item.budget.category)
@@ -280,7 +281,7 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
           }),
         }}
       />
-      <FinanceScreen title={categoryLabel(snapshot.category)}>
+      <FinanceScreen editor title={categoryLabel(snapshot.category)}>
         <Card>
           <Copy secondary>{monthLabel(snapshot.month)} · Monthly limit</Copy>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>

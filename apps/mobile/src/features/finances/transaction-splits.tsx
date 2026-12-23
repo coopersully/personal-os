@@ -212,7 +212,7 @@ export function TransactionSplitForm({
             ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
           }}
         />
-        <FinanceScreen title={record.merchant}>
+        <FinanceScreen editor title={record.merchant}>
           <Card>
             <Copy>This transaction is still pending. It can be split once it has posted.</Copy>
           </Card>
@@ -233,7 +233,7 @@ export function TransactionSplitForm({
         }}
       />
       <SettingsAccentProvider workspace="finances">
-        <FinanceScreen title={record.merchant}>
+        <FinanceScreen editor title={record.merchant}>
           {newer && !submitted && (
             <CurrentTransaction
               record={record}

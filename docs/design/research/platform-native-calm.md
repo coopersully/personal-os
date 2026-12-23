@@ -228,8 +228,11 @@ Three departures, checked against it:
    face without looking borrowed. If that cost stops being paid, this departure stops passing.
 
 A departure that fails the rule looks like this: a custom date picker because the native one "looks
-dated," a branded pull-to-refresh animation, a custom alert because the system one "feels generic."
+dated," a custom alert because the system one "feels generic."
 Each one is a place where nohmi asks the person to learn something that isn't nohmi.
+
+The pull-to-refresh mark is Cooper's exception (December 23, 2026). The gesture, distance and haptic stay
+the system's; only the drawing in the gap is nohmi's, so there is nothing new to learn.
 
 ## Native on the Mac and the web
 

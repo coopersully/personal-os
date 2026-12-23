@@ -8,6 +8,7 @@ import { AuthProvider, useAuth } from "../features/auth/context";
 import { PreviewProvider } from "../features/briefing/context";
 import { LinkOpener } from "../features/links/opener";
 import { NotificationProvider } from "../features/notifications/provider";
+import { PermissionPrompt } from "../features/permissions/prompt";
 import { MobileDataProvider } from "../features/tasks/data";
 import { grantedScreens } from "../navigation/access";
 import { useTheme } from "../theme";
@@ -78,6 +79,14 @@ function AuthenticatedLayout() {
             <Stack.Screen name="finance-goal-progress" options={{ title: "Goal progress" }} />
             <Stack.Screen name="today" options={{ title: "Today" }} />
             <Stack.Screen name="today-set-up" options={{ headerShown: false }} />
+            <Stack.Screen
+              name="permissions"
+              options={{
+                headerShown: false,
+                presentation: "fullScreenModal",
+                gestureEnabled: false,
+              }}
+            />
             <Stack.Screen name="today-widgets" options={{ title: "Widgets" }} />
             <Stack.Screen name="finances/decisions" options={{ title: "Decisions" }} />
             <Stack.Screen name="finances/payday" options={{ title: "Payday" }} />
@@ -151,7 +160,12 @@ function AuthenticatedLayout() {
             />
           </Stack.Protected>
         </Stack>
-        {state.status === "signedIn" && <LinkOpener />}
+        {state.status === "signedIn" && (
+          <>
+            <LinkOpener />
+            <PermissionPrompt />
+          </>
+        )}
       </PreviewProvider>
     </MobileDataProvider>
   );

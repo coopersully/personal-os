@@ -1077,7 +1077,7 @@
     "definition": "Indicates active work of unknown duration.",
     "how": "Place it beside the pending control or within the loading region. Give the operation one accessible status announcement.",
     "useWhen": "Content is loading and there is no reliable percentage.",
-    "chooseInstead": "Use Progress when completion is measurable. For native pull-to-refresh use the platform spinner.",
+    "chooseInstead": "Use Progress when completion is measurable. For iPhone pull-to-refresh use the pulsing nohmi mark.",
     "sources": [
       {
         "path": "apps/web/src/components/material-state.tsx",

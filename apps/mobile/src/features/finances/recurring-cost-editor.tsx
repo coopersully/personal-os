@@ -208,7 +208,7 @@ export function FinanceRecurringCost() {
         {opened.current ? (
           <CostForm {...opened.current} today={today} closed={!open} />
         ) : (
-          <FinanceScreen title="Cost">
+          <FinanceScreen editor title="Cost">
             <Copy secondary>This recurring item is unavailable.</Copy>
           </FinanceScreen>
         )}

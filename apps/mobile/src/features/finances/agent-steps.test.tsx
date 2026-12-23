@@ -130,7 +130,12 @@ vi.mock("react-native", () => {
   };
 });
 vi.mock("../../components/screen", () => ({
-  Screen: ({ children }: PropsWithChildren) => <main>{children}</main>,
+  Screen: ({
+    children,
+    refreshScope,
+  }: PropsWithChildren<{ refreshScope?: readonly string[] | undefined }>) => (
+    <main data-refresh={refreshScope?.join(" ") ?? "none"}>{children}</main>
+  ),
 }));
 vi.mock("../../components/icons", () => ({
   Icon: ({ name }: { name: string }) => <span data-icon={name} />,
@@ -236,6 +241,15 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   for (const mock of Object.values(h.api)) mock.mockReset();
+});
+
+it("offers no pull to refresh while a step draft is open", async () => {
+  await open();
+  expect(screen.getByRole("main")).toHaveAttribute("data-refresh", "finances");
+  press("Add a step");
+  expect(screen.getByRole("main")).toHaveAttribute("data-refresh", "none");
+  press("Cancel");
+  expect(screen.getByRole("main")).toHaveAttribute("data-refresh", "finances");
 });
 
 it("lists every step in order with locked steps always on", async () => {

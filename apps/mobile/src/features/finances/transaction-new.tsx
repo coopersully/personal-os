@@ -154,7 +154,7 @@ export function TransactionCreateForm({ accountId: preset }: { accountId?: strin
           }),
         }}
       />
-      <FinanceScreen title="Add transaction">
+      <FinanceScreen editor title="Add transaction">
         {previous && (
           <FinanceRow
             title="Review earlier transaction"

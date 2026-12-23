@@ -66,6 +66,9 @@ const h = vi.hoisted(() => ({
   },
   listeners: [] as ((state: string) => void)[],
 }));
+vi.mock("../../components/forms/details-body", () => ({
+  DetailsBody: ({ children }: PropsWithChildren) => <div>{children}</div>,
+}));
 vi.mock("../auth/context", () => {
   const session = { epoch: () => 1, api: () => h.api };
   return {

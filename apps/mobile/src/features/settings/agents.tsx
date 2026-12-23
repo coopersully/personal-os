@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { AgentPortrait, agentPortraitSource } from "../../components/agent-portrait";
 import { editorDismissOptions } from "../../components/editor-header";
+import { DetailsBody } from "../../components/forms/details-body";
 import {
   Field,
   FormBody,
@@ -254,7 +255,7 @@ export function AgentsSettingsScreen() {
   // Header options persist once set, so the other case clears them explicitly.
   const none = Object.fromEntries(Object.keys(back).map((key) => [key, undefined]));
   return (
-    <FormBody>
+    <DetailsBody refreshScope={["settings"]}>
       <Stack.Screen options={first ? back : none} />
       <Section>
         <SettingsRow
@@ -287,7 +288,7 @@ export function AgentsSettingsScreen() {
         Agents are AI assistants, such as Claude or Codex, that you let work in nohmi. See who is
         connected, connect another, decide on the work they prepared, and control what they may do.
       </SectionFootnote>
-    </FormBody>
+    </DetailsBody>
   );
 }
 function AgentPageScreen({ page }: { page: AgentPage }) {

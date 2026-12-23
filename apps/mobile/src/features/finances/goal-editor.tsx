@@ -212,7 +212,7 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
           }),
         }}
       />
-      <FinanceScreen title={snapshot ? "Edit goal" : "Add goal"}>
+      <FinanceScreen editor title={snapshot ? "Edit goal" : "Add goal"}>
         <Card rows>
           {/* Shared rows pad themselves; let them span the card so every row lines up. */}
           <PaddedSurfaceRows>

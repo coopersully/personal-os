@@ -15,7 +15,7 @@ import { SectionNote } from "../../components/forms/section-content";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { useAuth } from "../auth/context";
 import { Action, Section, ToggleRow } from "../tasks/ui";
-import { onDueAlertsRefresh } from "./events";
+import { alertsWanted, onAlertPermissionChange, onDueAlertsRefresh } from "./events";
 import { FinancePushProvider, FinancePushSettings } from "./finance-push-provider";
 import { loadAlertItems } from "./load-items";
 import { alertTarget, notificationChanges, notificationPrefix, planAlerts } from "./plan";
@@ -83,6 +83,7 @@ export function NotificationProvider({ children }: PropsWithChildren) {
     const permission = await Notifications.getPermissionsAsync();
     if (ownerRef.current !== id) return;
     setStatus(permitted(permission) ? "Allowed by iOS" : "Not allowed by iOS");
+    setEnabledState(permitted(permission));
     if (!permitted(permission)) {
       await clearOwned();
       return;
@@ -141,8 +142,7 @@ export function NotificationProvider({ children }: PropsWithChildren) {
       if (!owner || ownerRef.current !== owner) return;
       const saved = await SecureStore.getItemAsync(key(owner));
       if (ownerRef.current !== owner) return;
-      enabledRef.current = saved === "enabled";
-      setEnabledState(enabledRef.current);
+      enabledRef.current = alertsWanted(saved);
       if (enabledRef.current) await syncRef.current(owner);
     }).catch(report);
   }, [owner, state.status]);
@@ -155,12 +155,14 @@ export function NotificationProvider({ children }: PropsWithChildren) {
       if (next === "active") refresh();
     });
     const stop = onDueAlertsRefresh(refresh);
+    const stopPermission = onAlertPermissionChange(refresh);
     const timer = setInterval(() => {
       if (AppState.currentState === "active") refresh();
     }, 60_000);
     return () => {
       app.remove();
       stop();
+      stopPermission();
       clearInterval(timer);
     };
   }, []);

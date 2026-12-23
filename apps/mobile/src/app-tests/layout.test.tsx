@@ -43,6 +43,9 @@ vi.mock("../features/tasks/data", async () => {
     },
   };
 });
+vi.mock("../features/permissions/prompt", () => ({
+  PermissionPrompt: () => <div data-testid="permissions" />,
+}));
 vi.mock("../features/links/opener", () => ({ LinkOpener: () => <div data-testid="links" /> }));
 vi.mock("sonner-native", () => ({ toast: { error: h.error } }));
 vi.mock("expo-router", () => ({
@@ -80,6 +83,7 @@ it("admits only the correct routes and remounts account data when the owner chan
   expect(screen.getAllByTestId("route").map((node) => node.textContent)).toEqual(["sign-in"]);
   // A link is opened only for a signed-in user; until then it waits in the queue.
   expect(screen.queryByTestId("links")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("permissions")).not.toBeInTheDocument();
   h.status = "signedIn";
   h.user = { id: "one" };
   rerender(<RootLayout />);
@@ -91,6 +95,7 @@ it("admits only the correct routes and remounts account data when the owner chan
   for (const file of privateRoutes) expect(screen.getByText(file.slice(0, -4))).toBeVisible();
   expect(screen.getByText("(workspaces)")).toBeVisible();
   expect(screen.getByTestId("links")).toBeVisible();
+  expect(screen.getByTestId("permissions")).toBeVisible();
   h.user = { id: "two" };
   rerender(<RootLayout />);
   expect(h.mounts).toEqual(["signed-out", "clear:signed-out", "one", "clear:one", "two"]);

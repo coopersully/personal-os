@@ -5,6 +5,11 @@ import { useCallback, useRef, useState } from "react";
 import { FlatList, Pressable, ScrollView, Text, View } from "react-native";
 import { FilterChip } from "../../components/filter-chip";
 import { Icon, type IconName } from "../../components/icons";
+import {
+  PageRefreshIndicator,
+  PageRefreshMark,
+  usePageRefresh,
+} from "../../components/page-refresh";
 import { Segments } from "../../components/segments";
 import { SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { useShellSidebar, useShellTitle } from "../../components/shell-title";
@@ -33,6 +38,8 @@ const headings = {
   projects: "Projects",
   archive: "Archive",
 } as const;
+/** What a pull rereads on a Tasks page. */
+const taskReads = ["tasks"];
 export function TasksHub({
   mode,
   browser,
@@ -51,6 +58,7 @@ export function TasksHub({
   const titled = useShellTitle();
   const sidebar = useShellSidebar();
   const headerInset = useWorkspaceHeaderInset();
+  const refresh = usePageRefresh(taskReads);
   const bottom = useWorkspaceListPadding();
   const api = useTaskApi();
   const resources = useTaskResources();
@@ -185,10 +193,12 @@ export function TasksHub({
           paddingTop: headerInset + spacing.page,
           paddingBottom: bottom,
         }}
+        refreshControl={<PageRefreshIndicator refresh={refresh} offset={headerInset} />}
         data={directoryRows}
         keyExtractor={(item) => `${item.kind}:${item.record.id}`}
         ListHeaderComponent={
           <>
+            <PageRefreshMark refreshing={refresh.refreshing} top={-spacing.page} />
             {titled && mode !== "archive" ? null : <Heading>{headings[mode]}</Heading>}
             {switcher && !sidebar && (
               <View style={{ marginBottom: spacing.lg }}>

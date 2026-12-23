@@ -8,12 +8,13 @@ import { useQuery } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Platform, Pressable, Share, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
+import { DetailsBody } from "../../components/forms/details-body";
 import { SectionNote } from "../../components/forms/section-content";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
 import { useTaskAction, useTaskApi, useTaskResources } from "../tasks/data";
-import { Action, confirm, FormBody, Group, Section, State, styles } from "../tasks/ui";
+import { Action, confirm, Group, Section, State, styles } from "../tasks/ui";
 import { Avatar } from "./avatars";
 import { inviteUrl, sharingPrivacyLine, useSharedProjects } from "./data";
 
@@ -51,13 +52,13 @@ function ProjectShare({ projectId }: { projectId: string }) {
   );
   if (!project && !own)
     return (
-      <FormBody>
+      <DetailsBody refreshScope={["tasks"]}>
         <Stack.Screen options={{ title: "Share" }} />
         <State
           loading={shared.isPending || resources.projects.isPending}
           empty="This project isn’t shared with you anymore."
         />
-      </FormBody>
+      </DetailsBody>
     );
 
   const sendLink = () =>
@@ -105,7 +106,7 @@ function ProjectShare({ projectId }: { projectId: string }) {
       true,
     );
   return (
-    <FormBody>
+    <DetailsBody refreshScope={["tasks"]}>
       <Stack.Screen options={{ title: `Share ${name}` }} />
       <Section title={members.length ? `People · ${members.length}` : "People"}>
         <Group>
@@ -187,7 +188,7 @@ function ProjectShare({ projectId }: { projectId: string }) {
           Tap a member to remove them.
         </Text>
       )}
-    </FormBody>
+    </DetailsBody>
   );
 }
 

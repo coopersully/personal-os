@@ -41,6 +41,7 @@ const publicPaths: ReadonlySet<string> = new Set([
   "/forgot-password",
   "/sign-in",
   "/setup",
+  "/permissions",
   "/automations",
 ]);
 

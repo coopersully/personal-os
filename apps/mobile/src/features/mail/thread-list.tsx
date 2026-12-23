@@ -8,7 +8,11 @@ import { BackLink } from "../../components/back-link";
 import { Action } from "../../components/forms/form-rows";
 import { GlassSurface } from "../../components/glass-surface";
 import { Icon } from "../../components/icons";
-import { PageRefreshIndicator, usePageRefresh } from "../../components/page-refresh";
+import {
+  PageRefreshIndicator,
+  PageRefreshMark,
+  usePageRefresh,
+} from "../../components/page-refresh";
 import { type RowAction, RowActionButton } from "../../components/row-action-button";
 import { RowActions } from "../../components/row-actions";
 import { SettingsAccentProvider } from "../../components/settings-accent";
@@ -51,7 +55,6 @@ import { NewSenderCard } from "./new-sender-card";
 import { usePrivateMailSearch } from "./private-search";
 import { type DraftStart, MailReader } from "./reader";
 import { RecapSheet } from "./recap-sheet";
-import { MailRefreshMark } from "./refresh-mark";
 import {
   FILED_VIEW,
   useKeepInInbox,
@@ -654,7 +657,7 @@ export function MailThreadList({
           refreshControl={<PageRefreshIndicator refresh={refresh} offset={topInset} />}
           ListHeaderComponent={
             <View style={{ paddingHorizontal: spacing.page, paddingBottom: spacing.sm }}>
-              {refresh.refreshing && <MailRefreshMark />}
+              <PageRefreshMark refreshing={refresh.refreshing} top={-spacing.sm} />
               {onBack && (
                 <BackLink
                   label="Mailboxes"

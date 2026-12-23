@@ -140,13 +140,14 @@ function Inbox({ workspaces, heading, empty, onWaiting, captionColor }: Props) {
   useEffect(() => {
     const id = `decisions-sources-${owner}`;
     if (!failure.signature) return void dismissToast(id);
+    if (failure.announced) return;
     actionToast(failure.message).error({
       id,
       ...(failure.retryable.length
         ? { action: { label: "Retry", onClick: () => retry.current() } }
         : {}),
     });
-  }, [owner, failure.signature, failure.message, failure.retryable.length]);
+  }, [owner, failure.signature, failure.announced, failure.message, failure.retryable.length]);
   // Not tied to this mount: a chart can close over an answer that is still being saved, and its
   // result, the rest of its batch and its Undo must survive that.
   const current = currentSession;

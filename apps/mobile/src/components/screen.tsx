@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { regionMotion, useWorkspaceMotion } from "../navigation/workspace-motion";
 import { useTheme } from "../theme";
 import { KeyboardScrollView } from "./keyboard-scroll-view";
-import { PageRefreshControl } from "./page-refresh";
+import { PageRefreshIndicator, PageRefreshMark, usePageRefresh } from "./page-refresh";
 import { WorkspaceClearance } from "./workspace-clearance";
 import { useWorkspaceHeaderInset } from "./workspace-header-inset";
 
@@ -20,6 +20,7 @@ export function Screen({
   tabBar = false,
   onScroll,
   onRefresh,
+  refreshScope,
 }: PropsWithChildren<{
   chrome?: boolean;
   scroll?: boolean;
@@ -32,8 +33,14 @@ export function Screen({
   tabBar?: boolean;
   onScroll?: ScrollViewProps["onScroll"];
   onRefresh?: () => Promise<unknown>;
+  /**
+   * Query key roots a pull rereads. A page that shows data sets this or `onRefresh`; an editor
+   * holding a draft sets neither.
+   */
+  refreshScope?: readonly string[];
 }>) {
   const theme = useTheme();
+  const refresh = usePageRefresh(refreshScope, onRefresh);
   const content = contentMaxWidth
     ? [styles.content, { maxWidth: contentMaxWidth }]
     : styles.content;
@@ -74,8 +81,8 @@ export function Screen({
                   ? { dataSet: { fadingScroll: "" } }
                   : {})}
                 refreshControl={
-                  onRefresh ? (
-                    <PageRefreshControl onRefresh={onRefresh} offset={headerInset} />
+                  refresh.enabled ? (
+                    <PageRefreshIndicator refresh={refresh} offset={headerInset} />
                   ) : undefined
                 }
                 onScroll={onScroll}
@@ -89,6 +96,9 @@ export function Screen({
                   },
                 ]}
               >
+                {refresh.enabled && (
+                  <PageRefreshMark refreshing={refresh.refreshing} top={headerInset} />
+                )}
                 {children}
               </KeyboardScrollView>
             ) : (

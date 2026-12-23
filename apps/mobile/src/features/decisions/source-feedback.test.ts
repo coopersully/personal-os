@@ -13,6 +13,7 @@ const source = (workspace: "calendar" | "tasks" | "finances", error: unknown = n
 
 it("names failed and denied decision sources apart and retries only the failed ones", () => {
   expect(decisionSourceFailure([source("calendar"), source("tasks")])).toEqual({
+    announced: false,
     message: "",
     signature: "",
     retryable: [],
@@ -20,6 +21,7 @@ it("names failed and denied decision sources apart and retries only the failed o
   expect(
     decisionSourceFailure([source("calendar", busy, 5), source("tasks", new Error("offline"), 6)]),
   ).toEqual({
+    announced: false,
     message: "Couldn’t load calendar and tasks decisions.",
     signature: "calendar:5 tasks:6",
     retryable: ["calendar", "tasks"],
@@ -27,6 +29,7 @@ it("names failed and denied decision sources apart and retries only the failed o
   expect(
     decisionSourceFailure([source("finances", forbidden, 7), source("tasks", busy, 8)]),
   ).toEqual({
+    announced: false,
     message:
       "Couldn’t load tasks decisions. This account doesn’t have access to finances decisions.",
     signature: "finances:7 tasks:8",

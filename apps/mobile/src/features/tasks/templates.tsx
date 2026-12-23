@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import { AppToaster } from "../../components/app-toaster";
 import { editorActionsOptions, editorDismissOptions } from "../../components/editor-header";
+import { DetailsBody } from "../../components/forms/details-body";
 import { spacing, touchTarget, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { useTaskApi, useTaskResources } from "./data";
@@ -19,8 +20,9 @@ import { Action, FormBody, NavigationRow, Section, State, TitleField } from "./u
 export function TaskTemplatesScreen() {
   const t = useTheme();
   const query = useTemplates();
-  const [chosen, setChosen] = useState<string | null>(null);
-  const template = query.data?.find((item) => item.id === chosen);
+  const [chosen, setChosen] = useState<TaskTemplate | null>(null);
+  // A reread that no longer lists the template must not discard the project being set up.
+  const template = query.data?.find((item) => item.id === chosen?.id) ?? chosen;
   if (template)
     return <UseTemplate key={template.id} template={template} onBack={() => setChosen(null)} />;
   return (
@@ -32,7 +34,7 @@ export function TaskTemplatesScreen() {
           ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
         }}
       />
-      <FormBody>
+      <DetailsBody refreshScope={["tasks"]}>
         {query.data?.length ? (
           <Section>
             {query.data.map((item) => (
@@ -40,7 +42,7 @@ export function TaskTemplatesScreen() {
                 key={item.id}
                 label={`${item.name} · ${templateTaskCount(item)}`}
                 icon="target"
-                onPress={() => setChosen(item.id)}
+                onPress={() => setChosen(item)}
               />
             ))}
           </Section>
@@ -51,7 +53,7 @@ export function TaskTemplatesScreen() {
             empty="Open a project’s details and choose Save as template to reuse it."
           />
         )}
-      </FormBody>
+      </DetailsBody>
       <AppToaster editor />
     </View>
   );

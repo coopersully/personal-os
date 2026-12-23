@@ -223,7 +223,7 @@ function ImportAccount() {
       {opened.current ? (
         <ImportForm {...opened.current} />
       ) : (
-        <FinanceScreen title="Import">
+        <FinanceScreen editor title="Import">
           <Copy secondary>
             {account
               ? "Only a PayPal, Venmo or Zelle account can take a CSV import."

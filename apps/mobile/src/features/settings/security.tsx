@@ -1,9 +1,10 @@
 import type { Session } from "@personal-os/api-client";
 import { createInvitationInputSchema, hasFullAccess } from "@personal-os/domain";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { type PropsWithChildren, useState } from "react";
 import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
+import { DetailsBody } from "../../components/forms/details-body";
 import { formRow } from "../../components/forms/form-row";
 import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
@@ -149,6 +150,14 @@ function DeviceRow({ device }: { device: Device }) {
     </Pressable>
   );
 }
+/** Creating an invitation holds a draft, so only that page has no pull to refresh. */
+function SecurityBody({ editing, children }: PropsWithChildren<{ editing: boolean }>) {
+  return editing ? (
+    <FormBody>{children}</FormBody>
+  ) : (
+    <DetailsBody refreshScope={["settings"]}>{children}</DetailsBody>
+  );
+}
 function Security({
   page = "root",
   deviceId,
@@ -182,7 +191,7 @@ function Security({
   const others = devices?.filter((device) => device !== current);
   const device = devices?.find((item) => item.id === deviceId);
   return (
-    <FormBody>
+    <SecurityBody editing={page === "create"}>
       <Stack.Screen
         options={{
           title:
@@ -403,6 +412,6 @@ function Security({
             )}
           </>
         )}
-    </FormBody>
+    </SecurityBody>
   );
 }

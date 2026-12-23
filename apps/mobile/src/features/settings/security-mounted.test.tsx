@@ -43,6 +43,9 @@ const h = vi.hoisted(() => ({
   success: vi.fn(),
   dismiss: vi.fn(),
 }));
+vi.mock("../../components/forms/details-body", () => ({
+  DetailsBody: ({ children }: PropsWithChildren) => <div>{children}</div>,
+}));
 vi.mock("../auth/context", () => ({
   useAuth: () => ({
     state: {

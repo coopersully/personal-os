@@ -26,10 +26,24 @@ enum FinanceWidgetBackend {
     title: "Finances is off", detail: "Turn on Finances in nohmi Desktop settings.",
     route: .settings)
 
+  /// The signed-in session, only while Finances is on for this Mac.
+  static var identity: String? { SharedSnapshotStore.read()?.financeIdentity }
+  static var changedSession: FinanceEntry.Message { financesOff }
+
   static func current(_ entry: FinanceEntry) -> FinanceEntry.State {
-    guard let identity = entry.identity else { return entry.display }
-    return SharedSnapshotStore.read()?.financeIdentity == identity
-      ? entry.display : .message(financesOff)
+    guard let read = entry.identity, read != identity else { return entry.display }
+    return .message(changedSession)
+  }
+
+  static func message(for error: Error) -> FinanceEntry.Message {
+    switch error {
+    case FinanceWidgetFailure.signedOut: return FinanceEntry.signedOut
+    case FinanceWidgetFailure.financesOff: return financesOff
+    case FinanceWidgetFailure.needsKeychain:
+      return FinanceEntry.Message(
+        title: "Finish setup", detail: "Open nohmi once so this widget can read Finances.")
+    default: return FinanceEntry.unavailable
+    }
   }
 
   static func entry(now: Date) async -> FinanceEntry {
@@ -38,18 +52,52 @@ enum FinanceWidgetBackend {
       return FinanceEntry(
         date: now, display: .ready(result.glance, fromCache: result.fromCache),
         timeZone: result.timeZone, identity: result.identity)
-    } catch FinanceWidgetFailure.signedOut {
-      return FinanceEntry(date: now, display: .message(FinanceEntry.signedOut))
-    } catch FinanceWidgetFailure.financesOff {
-      return FinanceEntry(date: now, display: .message(financesOff))
-    } catch FinanceWidgetFailure.needsKeychain {
-      return FinanceEntry(
-        date: now,
-        display: .message(
-          FinanceEntry.Message(
-            title: "Finish setup", detail: "Open nohmi once so this widget can read Finances.")))
     } catch {
-      return FinanceEntry(date: now, display: .message(FinanceEntry.unavailable))
+      return FinanceEntry(date: now, display: .message(message(for: error)))
+    }
+  }
+
+  // MARK: "Needs you"
+
+  static var answers: FinanceAnswerStore? {
+    SharedSnapshotStore.container.map(FinanceAnswerStore.init)
+  }
+  static func forgetGlance() {
+    SharedSnapshotStore.container.map(FinanceGlanceCache.init)?.clear()
+  }
+  static func requireIdentity() throws -> String {
+    guard let snapshot = SharedSnapshotStore.read() else {
+      answers?.clear()
+      throw FinanceWidgetFailure.signedOut
+    }
+    guard let identity = snapshot.financeIdentity else { throw FinanceWidgetFailure.financesOff }
+    return identity
+  }
+  /// The Mac identity is the server and account, but the Keychain token is per server, so the
+  /// server confirms whose token it is before a question is read or answered.
+  static func client(_ rendered: String) -> FinanceQuestionClient {
+    FinanceQuestionClient(identity: rendered) { method, path, body in
+      guard let snapshot = SharedSnapshotStore.read(), snapshot.financeIdentity == rendered else {
+        throw FinanceQuestionFailure.switched
+      }
+      let origin = try canonicalOrigin(snapshot.serverUrl)
+      guard let group = SessionKeychain.accessGroup, !group.isEmpty,
+        let token = try SessionKeychain.getCurrent(origin)
+      else { throw FinanceWidgetFailure.needsKeychain }
+      let transport = WidgetTransport(account: snapshot.accountId)
+      let me = try await transport.request(origin: origin, path: "/v1/me", token: token)
+      guard mailSignedInAccountId(me) == snapshot.accountId else {
+        throw FinanceQuestionFailure.switched
+      }
+      // Finances may have been turned off, or the session replaced, while `/v1/me` was pending.
+      guard identity == rendered, try SessionKeychain.getCurrent(origin) == token else {
+        throw FinanceQuestionFailure.switched
+      }
+      let json = try await transport.request(
+        origin: origin, path: path, token: token, method: method,
+        body: try body.map { try JSONSerialization.data(withJSONObject: $0) })
+      guard identity == rendered else { throw FinanceQuestionFailure.switched }
+      return try JSONSerialization.data(withJSONObject: json)
     }
   }
 

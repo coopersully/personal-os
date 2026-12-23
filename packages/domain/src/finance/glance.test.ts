@@ -11,7 +11,9 @@ import {
   selectFinanceGlanceCategories,
   selectFinanceGlanceGoal,
   selectFinanceGlanceNextBill,
+  selectFinanceGlanceQuestion,
 } from "./glance.js";
+import type { FinanceInboxCase } from "./inbox.js";
 import {
   type FinanceLeftToSpendInput,
   type FinanceSetupVerdict,
@@ -550,5 +552,74 @@ it("never calls a positive balance below the protection floor okay or overdrawn"
   ).toMatchObject({
     state: "heads_up",
     reason: "You could go $50 below zero, $150 below your protected minimum",
+  });
+});
+
+describe("the widget's yes-or-no question", () => {
+  const at = "2026-12-07T16:00:00.000Z";
+  const open = (n: number, change: Partial<FinanceInboxCase> = {}): FinanceInboxCase => ({
+    id: id(n),
+    revision: "3",
+    context: {
+      revision: "7",
+      accountId: id(90),
+      accountName: "Checking",
+      institution: "Bank",
+      merchant: `Shop ${n}`,
+      date: asOf,
+      amount: -42.1,
+      currencyCode: "USD",
+      direction: "expense",
+      pending: false,
+    },
+    economicEventId: id(91),
+    evidence: {},
+    firstSeenAt: at,
+    impactAmount: 42.1,
+    lastSeenAt: at,
+    proposedResolution: { type: "confirm_classification", categoryId: id(50) },
+    reason: "category_ambiguity",
+    reopenedFromId: null,
+    resolvedAt: null,
+    stableKey: `case-${n}`,
+    status: "open",
+    ...change,
+  });
+  const names = new Map([[id(50), "Groceries"]]);
+  const pick = (rows: FinanceInboxCase[], deferred = new Map<string, string>()) =>
+    selectFinanceGlanceQuestion(rows, names, deferred);
+
+  it("carries the exact revisions and proposal the answer needs", () => {
+    expect(pick([open(1)])).toEqual({
+      id: id(1),
+      revision: "3",
+      transactionRevision: "7",
+      merchant: "Shop 1",
+      amountCents: 4_210,
+      currencyCode: "USD",
+      direction: "expense",
+      date: asOf,
+      category: "Groceries",
+      proposal: { type: "confirm_classification", categoryId: id(50) },
+    });
+  });
+  it.each<[string, Partial<FinanceInboxCase>]>([
+    ["has no proposal", { proposedResolution: null }],
+    ["is not about a category", { proposedResolution: { type: "dismiss", rationale: "x" } }],
+    [
+      "names a category that is gone",
+      { proposedResolution: { type: "confirm_classification", categoryId: id(51) } },
+    ],
+    ["is deferred", { status: "deferred" }],
+    ["waits on a note", { resolution: { type: "clarify", clarification: "Ask Sam" } }],
+    ["waits on a clarification", { evidence: { clarification: "Ask Sam" } }],
+    ["has no revision to bind", { revision: undefined }],
+  ])("skips a case that %s", (_, change) => {
+    expect(pick([open(1, change), open(2)])?.id).toBe(id(2));
+    expect(pick([open(1, change)])).toBeNull();
+  });
+  it("skips a question put off today until it changes", () => {
+    expect(pick([open(1)], new Map([[id(1), "3"]]))).toBeNull();
+    expect(pick([open(1)], new Map([[id(1), "2"]]))?.id).toBe(id(1));
   });
 });

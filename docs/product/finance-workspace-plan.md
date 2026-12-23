@@ -435,9 +435,16 @@ Rules:
 - Siri only reads. "Can I afford this?" always says what is left afterwards or how short it would
   leave the person, never a bare yes or no. Left to spend is the lowest balance before payday, so a
   purchase now lowers it by the whole price. Siri can't move money or change a budget.
+- "Finances needs you" asks one question a yes or no settles: is this charge the proposed category?
+  It takes the first open one in Finance Inbox order and skips any the person put off for today or
+  already left a note on. It asks only what the Inbox shows, at most three questions at a time, so
+  putting those off brings up no others. Yes files the charge and No leaves it as it was. Undo shows
+  for two minutes unless the answer was undone or replaced elsewhere; if the category changed some
+  other way, the server refuses and Undo goes away. Everything else says to open nohmi. No agent
+  answers for the person, and no answer moves money.
 
 **Shipped.** See the 2026-12-07 and 2026-12-23 implementation log entries. Mac and iPhone have Am I
-okay?, Left to spend, Next bill and Goal widgets; iPhone has two Siri phrases and five Shortcuts
+okay?, Left to spend, Next bill, Goal and Finances needs you widgets; iPhone has two Siri phrases and five Shortcuts
 actions. A settings screen for the category choice and the refresh push are not built.
 
 ### Payday

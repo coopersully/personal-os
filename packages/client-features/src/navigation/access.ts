@@ -62,7 +62,9 @@ function opensLimited(workspaces: readonly AccountSetupWorkspace[], location: st
   return pages.every(settings);
 }
 
-export function workspaceAccess(user: Pick<User, "workspaces"> | null | undefined): WorkspaceAccess {
+export function workspaceAccess(
+  user: Pick<User, "workspaces"> | null | undefined,
+): WorkspaceAccess {
   const workspaces = user?.workspaces;
   if (workspaces === undefined || hasFullAccess(workspaces))
     return { full: true, home: "/today", includes: () => true, opens: () => true };

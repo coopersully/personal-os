@@ -19,6 +19,7 @@ import {
   ItemGroup,
   ItemTitle,
 } from "@/components/ui/item";
+import { useWorkspaceAccess } from "@/navigation/access";
 import { api } from "../../api.js";
 import { InlineError, QueryFeedback } from "../../components/async-state.js";
 import { MutationFeedback } from "../../components/mutation-feedback.js";
@@ -46,6 +47,7 @@ const financeHumanOnlyActionLabels = {
 } satisfies Record<FinanceGuidedSetupContext["humanOnlyActions"][number], string>;
 
 export function FinanceSettings() {
+  const access = useWorkspaceAccess();
   const queryClient = useQueryClient();
   const setup = useQuery({
     queryFn: api.getFinanceGuidedSetup,
@@ -85,7 +87,7 @@ export function FinanceSettings() {
     <div className="agent-access" id="guidance">
       <FinanceManualVisibilitySettings />
       <FinanceConfigurationEditor />
-      <FinanceNotificationPreferences />
+      {access.full ? <FinanceNotificationPreferences /> : null}
       <FinanceHostSettings />
       <QueryFeedback query={setup} title="Couldn’t load finance setup." />
       <QueryFeedback query={agentProfile} title="Couldn’t load finance guidance." />

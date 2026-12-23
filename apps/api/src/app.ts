@@ -30,9 +30,9 @@ import {
   updatePinterestWallpaperSettingsInputSchema,
   updateUserInputSchema,
   validateInvitationInputSchema,
-  workspaceScopes,
   weatherLocationSearchQuerySchema,
   weatherQuerySchema,
+  workspaceScopes,
 } from "@personal-os/domain";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { type Context, Hono, type MiddlewareHandler } from "hono";

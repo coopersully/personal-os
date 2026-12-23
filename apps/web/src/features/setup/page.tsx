@@ -44,6 +44,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { workspaceIdentities } from "@/components/workspace-identity";
+import { useWorkspaceAccess } from "@/navigation/access";
 import { api } from "../../api.js";
 import { FeedbackForm } from "../../components/feedback-form.js";
 import { MutationFeedback } from "../../components/mutation-feedback.js";
@@ -62,11 +63,12 @@ import { WorkspaceSetupGrid } from "./workspace-setup-grid.js";
 function setupSteps(
   workspaces: AccountSetupWorkspace[],
   emailVerified: boolean,
+  choose: boolean,
 ): AccountSetupStep[] {
   const providerSetupSelected = workspaces.includes("calendar") || workspaces.includes("mail");
   return [
     "welcome",
-    "workspaces",
+    ...(choose ? (["workspaces"] as const) : []),
     ...(providerSetupSelected
       ? ([...(!emailVerified ? (["verify_email"] as const) : []), "google", "icloud"] as const)
       : []),
@@ -80,13 +82,17 @@ function adjacentStep(
   workspaces: AccountSetupWorkspace[],
   emailVerified: boolean,
   direction: -1 | 1,
+  choose: boolean,
 ) {
-  const steps = setupSteps(workspaces, emailVerified);
+  const steps = setupSteps(workspaces, emailVerified, choose);
   const index = Math.max(0, steps.indexOf(current));
   return steps[Math.max(0, Math.min(steps.length - 1, index + direction))] ?? "ready";
 }
 
 export function SetupPage({ user }: { user: User }) {
+  // An account limited to its own workspace has nothing to choose, so setup skips that step.
+  const access = useWorkspaceAccess();
+  const choose = access.full;
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const [replaying] = useState(
@@ -97,7 +103,7 @@ export function SetupPage({ user }: { user: User }) {
   const [replayStep, setReplayStep] = useState<AccountSetupStep>(() => {
     const saved = readSetupReplay(user.id);
     return params.get("replay") !== "1" &&
-      setupSteps(user.setup.selectedWorkspaces, false).includes(saved as AccountSetupStep)
+      setupSteps(user.setup.selectedWorkspaces, false, choose).includes(saved as AccountSetupStep)
       ? (saved as AccountSetupStep)
       : "welcome";
   });
@@ -110,13 +116,14 @@ export function SetupPage({ user }: { user: User }) {
       setParams(next, { replace: true });
     }
   }, [user.id, replayStep, replaying, params, setParams]);
-  const savedStep = replaying ? replayStep : user.setup.currentStep;
+  const requestedStep = replaying ? replayStep : user.setup.currentStep;
+  const savedStep = !choose && requestedStep === "workspaces" ? "welcome" : requestedStep;
   const stageRef = useRef<HTMLDivElement>(null);
   const providerContinueRef = useRef<() => void>(() => undefined);
   const [completionSucceeded, setCompletionSucceeded] = useState(false);
   const [pendingDestination, setPendingDestination] = useState<string | null>(null);
   const [selectedWorkspaces, setSelectedWorkspaces] = useState<AccountSetupWorkspace[]>(
-    user.setup.selectedWorkspaces,
+    user.setup.selectedWorkspaces.filter(access.includes),
   );
   const providerSetupSelected =
     selectedWorkspaces.includes("calendar") || selectedWorkspaces.includes("mail");
@@ -201,20 +208,19 @@ export function SetupPage({ user }: { user: User }) {
     },
     mutationFn: api.resendEmailVerification,
   });
-  const steps = setupSteps(selectedWorkspaces, user.emailVerified);
+  const steps = setupSteps(selectedWorkspaces, user.emailVerified, choose);
   const stepIndex = Math.max(0, steps.indexOf(currentStep));
+  const replayExit = choose ? "/settings?page=profile&subpage=setup" : "/settings?page=profile";
   const exitSetup = () => {
     setCompletionSucceeded(false);
-    setPendingDestination(replaying ? "/settings?page=profile&subpage=setup" : "/today");
+    setPendingDestination(replaying ? replayExit : access.home);
     if (replaying) setCompletionSucceeded(true);
     else save.mutate({ action: "dismiss" });
   };
-  const completeSetup = (redirectDestination = "/today") => {
+  const completeSetup = (redirectDestination = access.home) => {
     setCompletionSucceeded(false);
     setPendingDestination(
-      replaying && redirectDestination === "/today"
-        ? "/settings?page=profile&subpage=setup"
-        : redirectDestination,
+      replaying && redirectDestination === access.home ? replayExit : redirectDestination,
     );
     save.mutate(replaying ? { action: "preferences", selectedWorkspaces } : { action: "complete" });
   };
@@ -227,20 +233,18 @@ export function SetupPage({ user }: { user: User }) {
       : () => {
           if (currentStep === "workspaces") progress("welcome");
           else if (currentStep === "verify_email") progress("workspaces");
-          else if (currentStep === "ready") {
-            progress(adjacentStep("ready", selectedWorkspaces, user.emailVerified, -1));
-          } else {
-            progress(adjacentStep(currentStep, selectedWorkspaces, user.emailVerified, -1));
-          }
+          else
+            progress(adjacentStep(currentStep, selectedWorkspaces, user.emailVerified, -1, choose));
         };
   const forward =
     currentStep === "ready"
       ? undefined
       : () => {
-          if (currentStep === "welcome") progress("workspaces");
+          if (currentStep === "welcome")
+            progress(adjacentStep("welcome", selectedWorkspaces, user.emailVerified, 1, choose));
           else if (currentStep === "workspaces") {
             progress(
-              adjacentStep("workspaces", selectedWorkspaces, user.emailVerified, 1),
+              adjacentStep("workspaces", selectedWorkspaces, user.emailVerified, 1, choose),
               selectedWorkspaces,
             );
           } else if (currentStep === "verify_email") checkVerification.mutate();
@@ -288,7 +292,9 @@ export function SetupPage({ user }: { user: User }) {
         {currentStep === "google" ? (
           <GoogleStep
             accounts={connectors.data?.filter((account) => account.provider === "google") ?? []}
-            continueSetup={() => progress(adjacentStep("google", selectedWorkspaces, true, 1))}
+            continueSetup={() =>
+              progress(adjacentStep("google", selectedWorkspaces, true, 1, choose))
+            }
             onConnected={() => void connectors.refetch()}
             registerContinue={registerProviderContinue}
             selectedWorkspaces={selectedWorkspaces}
@@ -297,7 +303,9 @@ export function SetupPage({ user }: { user: User }) {
         {currentStep === "icloud" ? (
           <ICloudStep
             accounts={connectors.data?.filter((account) => account.provider === "icloud") ?? []}
-            continueSetup={() => progress(adjacentStep("icloud", selectedWorkspaces, true, 1))}
+            continueSetup={() =>
+              progress(adjacentStep("icloud", selectedWorkspaces, true, 1, choose))
+            }
             registerContinue={registerProviderContinue}
             selectedWorkspaces={selectedWorkspaces}
           />
@@ -760,6 +768,7 @@ function ReadyStep({
   pending: boolean;
   selectedWorkspaces: AccountSetupWorkspace[];
 }) {
+  const access = useWorkspaceAccess();
   return (
     <div className="setup-step setup-step--ready">
       <div className="setup-step__heading">
@@ -801,7 +810,7 @@ function ReadyStep({
       </ItemGroup>
       <div className="setup-ready-actions">
         <Button className="w-full" disabled={pending} onClick={complete} size="lg">
-          open today
+          {access.full ? "open today" : "open finances"}
         </Button>
         <Button
           className="w-full"

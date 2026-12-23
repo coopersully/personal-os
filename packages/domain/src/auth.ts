@@ -119,8 +119,7 @@ export function workspaceScopes<Scope extends string>(
   workspaces: readonly AccountSetupWorkspace[],
 ): Scope[] {
   return [...scopes].filter(
-    (scope) =>
-      hasFullAccess(workspaces) || workspaces.some((item) => scope.startsWith(`${item}:`)),
+    (scope) => hasFullAccess(workspaces) || workspaces.some((item) => scope.startsWith(`${item}:`)),
   );
 }
 

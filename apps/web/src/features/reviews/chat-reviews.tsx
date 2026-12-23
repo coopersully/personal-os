@@ -7,6 +7,7 @@ import { ActionButton as Button } from "@/components/action-button";
 import { ChevronRightIcon } from "@/components/icons";
 import { workspaceIdentities } from "@/components/workspace-identity";
 import { DecisionTab } from "@/features/agent-chat/composer";
+import { useWorkspaceAccess } from "@/navigation/access";
 import { ChatDecisionCard, type ScheduleChoice } from "./chat-decision-card";
 import { DecisionMutationScope, invalidateDecision } from "./decision-mutation";
 
@@ -18,6 +19,7 @@ function usable(item: AgentAccessWorkItem) {
 }
 
 export function ChatReviews({ userId }: { userId: string }) {
+  const access = useWorkspaceAccess();
   const [params] = useSearchParams();
   const [expanded, setExpanded] = useState(false);
   const busy = useIsMutating({ mutationKey: ["workspace-decision", userId] }) > 0;
@@ -39,7 +41,7 @@ export function ChatReviews({ userId }: { userId: string }) {
     refetchInterval: expanded ? false : 60000,
     refetchOnWindowFocus: !expanded,
     retry: false,
-    enabled: !params.has("review"),
+    enabled: access.full && !params.has("review"),
   });
   if (params.has("review")) return null;
   const schedule: ScheduleChoice[] = [];

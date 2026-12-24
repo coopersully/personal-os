@@ -657,7 +657,9 @@ function MemoryRow({ record, open }: { record: KnowledgeRecord; open: () => void
           color={t.secondary}
         />
       }
-      subtitle={[summary.text, tags, meta.join(" · ")].filter(Boolean).join("\n")}
+      subtitle={[summary.text === summary.title ? "" : summary.text, tags, meta.join(" · ")]
+        .filter(Boolean)
+        .join("\n")}
       onPress={open}
     />
   );

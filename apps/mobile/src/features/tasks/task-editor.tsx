@@ -22,7 +22,8 @@ import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { AppToaster } from "../../components/app-toaster";
-import { editorActionsOptions, editorDismissOptions } from "../../components/editor-header";
+import { editorDismissOptions, editorOppositeActionsOptions } from "../../components/editor-header";
+import { MoreOptions } from "../../components/forms/more-options";
 import { Icon } from "../../components/icons";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -31,6 +32,7 @@ import { useSharedProject } from "../sharing/data";
 import { useLeaveGuard } from "../shell/leave-guard";
 import { type CaptureSuggestion, captureSuggestions, titleWithoutHint } from "./capture-review";
 import { CaptureSuggestions } from "./capture-suggestions";
+import { useContainerOption } from "./container-options";
 import {
   actWithUndo,
   errorMessage,
@@ -61,6 +63,7 @@ import { useTaskCompletion } from "./task-completion";
 import { useTaskFocus } from "./task-focus";
 import { useTaskQueryScope } from "./task-query";
 import { Action, Choice, confirm, Field, FormBody, Section, State } from "./ui";
+import { WhenField } from "./when-field";
 
 type TaskEditorParams = {
   id?: string;
@@ -142,7 +145,7 @@ export function TaskEditorRecord({
           options={{
             ...(close ? { headerShown: true } : {}),
             title: `${kind === "task" ? "Task" : "Reminder"} details`,
-            ...editorActionsOptions("Record actions", [], t),
+            ...editorOppositeActionsOptions("Record actions", [], t),
             ...editorDismissOptions({ label: "Close", onPress: () => leave() }),
           }}
         />
@@ -257,6 +260,15 @@ function TaskEditor({
     task.assigneeUserId !== authState.user?.id;
   const [mutationId] = useState(randomUUID);
   const frozen = useRef<ReturnType<typeof createTaskInputSchema.parse> | null>(null);
+  const containerOption = useContainerOption();
+  // A list with no open projects has nothing to choose, so the row stays out of the way.
+  const hasProjects = (resources.projects.data ?? []).some(
+    (row) =>
+      row.listId === listId &&
+      row.availability === "active" &&
+      row.lifecycle === "open" &&
+      !row.deletedAt,
+  );
   const deleted = params.deleted === "1" || !!task?.deletedAt;
   // A Project someone shared with you lives in their nohmi, so its List and Project are never
   // in your own directory. While you are a member, its tasks stay writable and stay put.
@@ -546,7 +558,7 @@ function TaskEditor({
                 ? confirm("Discard changes?", "Unsaved edits will be lost.", finish)
                 : finish(),
           }),
-          ...editorActionsOptions(
+          ...editorOppositeActionsOptions(
             "Record actions",
             !persisted
               ? []
@@ -650,6 +662,7 @@ function TaskEditor({
             description={notes}
             onDescriptionChange={setNotes}
             placeholder={kind === "task" ? "Plan meals for the week" : "Water the balcony plants"}
+            autoFocus={!persisted}
             descriptionPlaceholder={
               kind === "task"
                 ? "Choose three dinners and make a grocery list."
@@ -664,65 +677,16 @@ function TaskEditor({
             }
             disabled={busy}
           />
-          <Section title="Due & priority">
-            <DateField due label="Due date" value={dueAt} onChange={setDueAt} />
-            <Choice
-              label="Priority"
-              value={priority}
-              options={[
-                { value: "low", label: "Low" },
-                { value: "medium", label: "Medium" },
-                { value: "high", label: "High" },
-              ]}
-              onChange={(value) => setPriority(value as typeof priority)}
-            />
-          </Section>
-          {task && sharedProject && !deleted && (
-            <SharedTaskSection
-              task={task}
-              project={sharedProject}
-              disabled={busy || readOnly}
-              onChange={(assigned) => {
-                if (move) setMove(null);
-                setPersisted(assigned);
-                initializeScheduledAt(assigned.scheduledAt);
-                initializeWorkDay(assigned.workDay ?? null);
-              }}
-              onError={handleError}
-            />
-          )}
-          {kind === "task" && (
-            <Section title="Schedule & effort">
-              {plansThisTask && (
-                <DateField dateOnly label="Work day" value={workDay} onChange={setWorkDay} />
-              )}
-              {plansThisTask && (
-                <DateField label="Reserved time" value={scheduledAt} onChange={setScheduledAt} />
-              )}
-              <RepeatField
-                draft={repeat}
-                rule={repeatRule}
-                onChange={setRepeat}
-                disabled={busy || readOnly}
-              />
-              {task?.recurrence && repeatRule && detailsEdited && (
-                <RepeatScopeField
-                  value={applyTo}
-                  onChange={setApplyTo}
-                  disabled={busy || readOnly}
-                />
-              )}
-              <Field
-                label="Estimate (minutes)"
-                value={estimate}
-                onChangeText={setEstimate}
-                keyboardType="number-pad"
-                placeholder="30"
-              />
+          {kind === "reminder" && (
+            <Section>
+              <DateField due label="Remind me" value={dueAt} onChange={setDueAt} />
             </Section>
           )}
           {kind === "task" && (
-            <Section title="Organization">
+            <Section>
+              {plansThisTask && (
+                <WhenField value={workDay} onChange={setWorkDay} disabled={busy || readOnly} />
+              )}
               {joined && sharedProject ? (
                 <SearchableChoice
                   entity="project"
@@ -745,7 +709,7 @@ function TaskEditor({
                     value={listId}
                     options={(resources.lists.data ?? [])
                       .filter((row) => !row.deletedAt && row.availability === "active")
-                      .map((row) => ({ value: row.id, label: row.name }))}
+                      .map((row) => containerOption("list", row))}
                     onChange={(value) => {
                       if (reviewingRelease) setMove(null);
                       setListId(value);
@@ -753,59 +717,133 @@ function TaskEditor({
                     }}
                   />
 
-                  <SearchableChoice
-                    entity="project"
-                    label="Project"
-                    value={projectId}
-                    options={[
-                      { value: "", label: "None" },
-                      ...(resources.projects.data ?? [])
-                        .filter(
-                          (row) =>
-                            row.listId === listId &&
-                            row.availability === "active" &&
-                            row.lifecycle === "open" &&
-                            !row.deletedAt,
-                        )
-                        .map((row) => ({ value: row.id, label: row.name })),
-                    ]}
-                    onChange={(value) => {
-                      if (reviewingRelease) setMove(null);
-                      setProjectId(value);
-                    }}
-                  />
+                  {(!!projectId || hasProjects) && (
+                    <SearchableChoice
+                      entity="project"
+                      label="Project"
+                      value={projectId}
+                      options={[
+                        { value: "", label: "None" },
+                        ...(resources.projects.data ?? [])
+                          .filter(
+                            (row) =>
+                              row.listId === listId &&
+                              row.availability === "active" &&
+                              row.lifecycle === "open" &&
+                              !row.deletedAt,
+                          )
+                          .map((row) => containerOption("project", row)),
+                      ]}
+                      onChange={(value) => {
+                        if (reviewingRelease) setMove(null);
+                        setProjectId(value);
+                      }}
+                    />
+                  )}
                 </>
               )}
-              <TagsField value={tags} onChange={setTags} />
-              <Field
-                label="Why it matters"
-                placeholder="Make weeknight dinners less stressful"
-                value={why}
-                onChangeText={setWhy}
-                multiline
-                maxLength={10000}
-              />
             </Section>
           )}
-          {task && kind === "task" && !deleted && <TaskGoalLine task={task} disabled={busy} />}
-          {!persisted && (
+          {task && sharedProject && !deleted && (
+            <SharedTaskSection
+              task={task}
+              project={sharedProject}
+              disabled={busy || readOnly}
+              onChange={(assigned) => {
+                if (move) setMove(null);
+                setPersisted(assigned);
+                initializeScheduledAt(assigned.scheduledAt);
+                initializeWorkDay(assigned.workDay ?? null);
+              }}
+              onError={handleError}
+            />
+          )}
+          <MoreOptions
+            open={
+              !!(dueAt && kind === "task") ||
+              priority !== "medium" ||
+              !!scheduledAt ||
+              !!estimate ||
+              !!why ||
+              tags.length > 0 ||
+              !!task?.recurrence
+            }
+          >
             <Section>
+              {kind === "task" && (
+                <DateField due label="Due by" value={dueAt} onChange={setDueAt} />
+              )}
               <Choice
-                label="Item type"
-                value={kind}
+                label="Priority"
+                value={priority}
                 options={[
-                  { value: "task", label: "Task" },
-                  { value: "reminder", label: "Reminder" },
+                  { value: "low", label: "Low" },
+                  { value: "medium", label: "Medium" },
+                  { value: "high", label: "High" },
                 ]}
-                disabled={action.pending || uncertain}
-                onChange={(value) =>
-                  confirm("Change item type?", "The current draft will be discarded.", () =>
-                    router.replace({ pathname: "/task-editor", params: { kind: value } }),
-                  )
-                }
+                onChange={(value) => setPriority(value as typeof priority)}
               />
             </Section>
-          )}
+            {kind === "task" && (
+              <Section title="Time">
+                {plansThisTask && (
+                  <DateField label="Reserved time" value={scheduledAt} onChange={setScheduledAt} />
+                )}
+                <RepeatField
+                  draft={repeat}
+                  rule={repeatRule}
+                  onChange={setRepeat}
+                  disabled={busy || readOnly}
+                />
+                {task?.recurrence && repeatRule && detailsEdited && (
+                  <RepeatScopeField
+                    value={applyTo}
+                    onChange={setApplyTo}
+                    disabled={busy || readOnly}
+                  />
+                )}
+                <Field
+                  label="Estimate (minutes)"
+                  value={estimate}
+                  onChangeText={setEstimate}
+                  keyboardType="number-pad"
+                  placeholder="30"
+                />
+              </Section>
+            )}
+            {kind === "task" && (
+              <Section title="Details">
+                <TagsField value={tags} onChange={setTags} />
+                <Field
+                  label="Why it matters"
+                  placeholder="Make weeknight dinners less stressful"
+                  value={why}
+                  onChangeText={setWhy}
+                  multiline
+                  maxLength={10000}
+                />
+              </Section>
+            )}
+            {!persisted && (
+              <Section>
+                <Choice
+                  label="Item type"
+                  value={kind}
+                  options={[
+                    { value: "task", label: "Task" },
+                    { value: "reminder", label: "Reminder" },
+                  ]}
+                  disabled={action.pending || uncertain}
+                  onChange={(value) =>
+                    confirm("Change item type?", "The current draft will be discarded.", () =>
+                      router.replace({ pathname: "/task-editor", params: { kind: value } }),
+                    )
+                  }
+                />
+              </Section>
+            )}
+          </MoreOptions>
+          {task && kind === "task" && !deleted && <TaskGoalLine task={task} disabled={busy} />}
         </View>
         {resources.lists.isError && kind === "task" && (
           <Action label="Retry lists" onPress={() => void resources.lists.refetch()} />
@@ -865,6 +903,7 @@ function TaskEditor({
       </FormBody>
       {writable && (
         <FormSave
+          label={persisted ? "Save changes" : `Add ${kind}`}
           disabled={
             !edited ||
             reviewingRelease ||

@@ -231,6 +231,12 @@ export function serializeCalendar(row: CalendarRow): Calendar {
   };
 }
 
+/** An invitation service signs its titles, as in "Rooftop party | Partiful"; the name is enough. */
+function eventTitle(row: CalendarEventRow): string {
+  if (row.provider === "local") return row.title;
+  return row.title.replace(/\s*\|\s*(?:Partiful|Luma)\s*$/i, "").trim() || row.title;
+}
+
 export function serializeEvent(
   row: CalendarEventRow,
   blocks: CalendarEventBlock[] = [],
@@ -270,7 +276,7 @@ export function serializeEvent(
     status: row.status,
     transparency: row.transparency,
     timezone: row.timezone,
-    title: row.title,
+    title: eventTitle(row),
     updatedAt: row.updatedAt.toISOString(),
     visibility: row.visibility,
   };

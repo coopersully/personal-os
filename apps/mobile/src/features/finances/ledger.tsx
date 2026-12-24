@@ -14,7 +14,8 @@ import { FilterChip } from "../../components/filter-chip";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { radius, spacing, tabular, useTheme, workspaceColor } from "../../theme";
-import { categoryIcon, categoryLabel } from "./category-presentation";
+import { useCategoryIcon } from "./category-look";
+import { categoryLabel } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
 import { type LedgerState, ledgerHref } from "./ledger-url";
 import { useManualCreation } from "./manual-creation";
@@ -71,6 +72,7 @@ export function FinanceLedger({
   ledger: LedgerState;
   navigate: (href: string, options?: { replace?: boolean }) => void;
 }) {
+  const categoryIcon = useCategoryIcon();
   const { api, owner } = useFinance();
   const t = useTheme();
   const accent = workspaceColor(t, "finances");

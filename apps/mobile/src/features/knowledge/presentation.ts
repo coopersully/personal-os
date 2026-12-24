@@ -164,6 +164,29 @@ export function fieldDraft(content?: MemoryContent): Record<string, string> {
   return draft;
 }
 
+/** A short title for a memory written as one sentence. The sentence itself stays its value. */
+export function sentenceTitle(text: string) {
+  const words = text.trim().replace(/\s+/g, " ").split(" ");
+  const title = words.slice(0, 6).join(" ").slice(0, 60);
+  return words.length > 6 ? `${title}…` : title;
+}
+/** Everything a sentence says about the person, as the ordinary fact it is stored as. */
+export const sentenceDraft = (text: string) => ({
+  subject: "owner",
+  predicate: sentenceTitle(text),
+  valueType: "string",
+  value: text,
+});
+/** Whether a memory was written as a sentence, so it opens as one again. */
+export function isSentence(content?: MemoryContent) {
+  return (
+    content?.kind === "fact" &&
+    content.value.subject === "owner" &&
+    content.value.value.type === "string" &&
+    content.value.predicate === sentenceTitle(content.value.value.value)
+  );
+}
+
 export function memoryClaimFields(content: MemoryContent): Array<[string, string]> {
   const draft = fieldDraft(content);
   const fields: Array<[string, string]> = [

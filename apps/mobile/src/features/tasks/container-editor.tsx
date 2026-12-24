@@ -3,7 +3,6 @@ import {
   createTaskListInputSchema,
   createTaskProjectInputSchema,
   type TaskList,
-  type TaskListIcon,
   type TaskOrganizationConflict,
   type TaskProject,
   type TaskProjectMovePreview,
@@ -15,15 +14,18 @@ import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 import { AppToaster } from "../../components/app-toaster";
-import { editorActionsOptions, editorDismissOptions } from "../../components/editor-header";
-import { Icon } from "../../components/icons";
+import { editorDismissOptions, editorOppositeActionsOptions } from "../../components/editor-header";
+import { MoreOptions } from "../../components/forms/more-options";
 import { wordLabel } from "../../presentation-words";
+import { entityDictionary } from "../../product/entities";
 import { useTheme } from "../../theme";
+import { useRecordLook } from "../appearance/data";
+import { LookButton } from "../appearance/look-editor";
+import { containerLook } from "../appearance/record-icon";
 import { useTaskAction, useTaskApi, useTaskResources } from "./data";
 import { DateField } from "./date-field";
 import { FormSave } from "./form-save";
 import { useDraftField } from "./form-state";
-import { ListAppearance } from "./list-appearance";
 import { RecordIdentity } from "./record-identity";
 import { SearchableChoice } from "./searchable-choice";
 import { useTemplates } from "./template-data";
@@ -57,7 +59,7 @@ function ContainerEditorRecord({ params }: { params: { id?: string; kind?: strin
         <Stack.Screen
           options={{
             title: `${kind} details`,
-            ...editorActionsOptions("Record actions", [], t),
+            ...editorOppositeActionsOptions("Record actions", [], t),
             ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
           }}
         />
@@ -91,8 +93,7 @@ function ContainerForm({
   const [notes, setNotes] = useDraftField(project?.notes ?? list?.description ?? "", markEdited);
   const [why, setWhy] = useDraftField(project?.why ?? "", markEdited);
   const [target, setTarget] = useDraftField(project?.targetDate ?? null, markEdited);
-  const [icon, setIcon] = useDraftField<TaskListIcon>(list?.icon ?? "list", markEdited);
-  const [color, setColor] = useDraftField(list?.color ?? "", markEdited);
+  const look = useRecordLook(list || kind === "list" ? "task_list" : "task_project", initial?.id);
   const [listId, setListId, initializeListId] = useDraftField(project?.listId ?? "", markEdited);
   const [destination, setDestination] = useState("");
   const [destinationProject, setDestinationProject] = useState("");
@@ -122,6 +123,12 @@ function ContainerForm({
     )
       setUncertain(true);
   };
+  /** The icon and color chosen for a new record are kept once it has an id. */
+  const withLook = async <T extends { id: string }>(create: Promise<T>) => {
+    const record = await create;
+    await look.saveFor(record.id);
+    return record;
+  };
   const save = () =>
     void action.run(
       "Saving…",
@@ -130,19 +137,15 @@ function ContainerForm({
           const values = createTaskListInputSchema.parse({
             name,
             description: notes.trim() || null,
-            color: color.trim() || null,
-            icon,
             idempotencyKey: key,
           });
           return list
             ? api.updateTaskList(list.id, {
                 name: values.name,
                 description: values.description,
-                color: values.color,
-                icon: values.icon,
                 expectedRevision: list.revision,
               })
-            : api.createTaskList(values);
+            : withLook(api.createTaskList(values));
         }
         const values = createTaskProjectInputSchema.parse({
           name,
@@ -160,7 +163,7 @@ function ContainerForm({
               targetDate: values.targetDate,
               expectedRevision: project.revision,
             })
-          : api.createTaskProject(values);
+          : withLook(api.createTaskProject(values));
       },
       () => router.back(),
       fail,
@@ -236,7 +239,7 @@ function ContainerForm({
                   )
                 : router.back(),
           }),
-          ...editorActionsOptions(
+          ...editorOppositeActionsOptions(
             "Record actions",
             !(initial && available)
               ? []
@@ -310,19 +313,19 @@ function ContainerForm({
                 ? "Repairs, shopping, and small jobs around the house."
                 : "Choose herbs, buy pots, and plant before spring."
             }
+            autoFocus={!initial}
             icon={
-              kind === "list" ? (
-                <ListAppearance
-                  icon={icon}
-                  color={color}
-                  onChange={(nextIcon, nextColor) => {
-                    setIcon(nextIcon);
-                    setColor(nextColor);
-                  }}
-                />
-              ) : (
-                <Icon name="target" color={t.ink} size={28} />
-              )
+              <LookButton
+                record={look}
+                name={name}
+                fallback={entityDictionary[kind].icon}
+                shape={kind === "list" ? "round" : "square"}
+                standard={
+                  initial &&
+                  containerLook(kind, initial, { icon: null, color: null, description: null })
+                }
+                disabled={!available || action.pending || list?.kind === "inbox"}
+              />
             }
           />
           {!!templates.data?.length && (
@@ -351,16 +354,18 @@ function ContainerForm({
           )}
 
           {kind === "project" && (
-            <Section title="Purpose">
-              <Field
-                label="Why it matters"
-                placeholder="Grow fresh herbs for cooking"
-                value={why}
-                onChangeText={setWhy}
-                multiline
-                maxLength={10000}
-              />
-            </Section>
+            <MoreOptions open={!!why}>
+              <Section>
+                <Field
+                  label="Why it matters"
+                  placeholder="Grow fresh herbs for cooking"
+                  value={why}
+                  onChangeText={setWhy}
+                  multiline
+                  maxLength={10000}
+                />
+              </Section>
+            </MoreOptions>
           )}
         </View>
         {project && available && (
@@ -492,6 +497,7 @@ function ContainerForm({
       </FormBody>
       {available && (
         <FormSave
+          label={initial ? "Save changes" : `Add ${kind}`}
           disabled={
             !edited ||
             action.pending ||

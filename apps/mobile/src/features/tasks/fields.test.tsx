@@ -2,7 +2,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { type PropsWithChildren, useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { ListAppearance } from "./list-appearance";
 import { SearchableChoice } from "./searchable-choice";
 import { TagsField } from "./tags-field";
 import { Choice, Field } from "./ui";
@@ -110,27 +109,6 @@ it("searches entity choices, preserves selection on cancel, and resets search af
     />,
   );
   expect(screen.getByRole("button", { name: "Project, None" })).toBeDisabled();
-});
-it("edits icon and color together, validates custom hex colors and discards canceled drafts", () => {
-  const change = vi.fn();
-  render(<ListAppearance icon="list" color="" onChange={change} />);
-  fireEvent.click(screen.getByRole("button", { name: "Edit list icon and color" }));
-  fireEvent.click(screen.getByRole("button", { name: "home icon" }));
-  fireEvent.change(screen.getByLabelText("Custom color (hex)"), { target: { value: "bad" } });
-  expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(change).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Edit list icon and color" }));
-  expect(screen.getByRole("button", { name: "list icon" })).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getByLabelText("Custom color (hex)")).toHaveValue("");
-  fireEvent.click(screen.getByRole("button", { name: "star icon" }));
-  fireEvent.click(screen.getByRole("button", { name: "#22c55e" }));
-  fireEvent.click(screen.getByRole("button", { name: "Done" }));
-  expect(change).toHaveBeenCalledWith("star", "#22c55e");
-  fireEvent.click(screen.getByRole("button", { name: "Edit list icon and color" }));
-  fireEvent.change(screen.getByLabelText("Custom color (hex)"), { target: { value: "#Ab12Ef" } });
-  fireEvent.click(screen.getByRole("button", { name: "Done" }));
-  expect(change).toHaveBeenLastCalledWith("list", "#Ab12Ef");
 });
 
 it("renders an unavailable setting as None and permits choosing a supported replacement", () => {

@@ -8,7 +8,8 @@ import { Pressable, Text, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme, workspaceColor } from "../../theme";
-import { budgetPace, categoryIcon, categoryLabel } from "./category-presentation";
+import { useCategoryIcon } from "./category-look";
+import { budgetPace, categoryLabel } from "./category-presentation";
 import { useFinance, useFinanceRead, useMonthSpending } from "./data";
 import { financeLabel, formatMoney } from "./presentation";
 import { spendingMonth } from "./spending-math";
@@ -16,6 +17,7 @@ import { Card, Copy, ReadState } from "./ui";
 
 /** Each track compares spending with that category's own limit, not the whole plan. */
 function CategoryProgress({ item }: { item: FinanceBudgetStatus }) {
+  const categoryIcon = useCategoryIcon();
   const carried = item.carry?.confirmed ?? 0;
   const label = item.evidence?.categoryLabel ?? item.budget.category;
   const t = useTheme();

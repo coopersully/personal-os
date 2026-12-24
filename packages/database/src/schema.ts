@@ -9,6 +9,7 @@ import type {
   AgentAccessWorkItemKind,
   AgentAccessWorkItemSummary,
   AgentMutationPolicy,
+  AppearanceKind,
   AssistantDomain,
   AttentionItemImportance,
   AttentionItemKind,
@@ -9665,5 +9666,39 @@ export const tasksAgentItems = pgTable(
       sql`${table.evidenceKind} IS NULL OR ${table.evidenceKind} IN ('mail_message', 'calendar_event', 'reminder')`,
     ),
     check("tasks_agent_items_fingerprint_check", sql`${table.inputFingerprint} ~ '^[0-9a-f]{64}$'`),
+  ],
+);
+
+/**
+ * The icon, color and short description a person gives one of their records. It lives beside the
+ * record so a provider calendar or bank account is never changed. `record_id` names a row in the
+ * table for its kind, so there is no foreign key: the API checks ownership before every write, and
+ * a row left by a deleted record is never shown.
+ */
+export const recordAppearances = pgTable(
+  "record_appearances",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<AppearanceKind>().notNull(),
+    recordId: uuid("record_id").notNull(),
+    icon: text("icon"),
+    color: text("color"),
+    description: text("description"),
+    ...timestamps,
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.kind, table.recordId] }),
+    check(
+      "record_appearances_kind_check",
+      sql`${table.kind} IN ('task_list', 'task_project', 'goal', 'habit', 'ritual', 'calendar', 'finance_category', 'budget_bucket', 'finance_goal', 'finance_account', 'mail_list')`,
+    ),
+    check("record_appearances_icon_check", sql`${table.icon} ~ '^[a-zA-Z]{1,40}$'`),
+    check("record_appearances_color_check", sql`${table.color} ~ '^#[0-9a-f]{6}$'`),
+    check(
+      "record_appearances_description_check",
+      sql`length(${table.description}) BETWEEN 1 AND 500`,
+    ),
   ],
 );

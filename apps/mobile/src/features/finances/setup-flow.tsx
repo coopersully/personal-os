@@ -22,6 +22,7 @@ import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, Pressable, Text, TextInput, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
+import { relativeTime } from "../../components/when";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { spacing, useTheme } from "../../theme";
 import { useFinancePush } from "../notifications/finance-push-provider";
@@ -1510,7 +1511,7 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
               {verdict.spendingAccounts.map((row) => (
                 <Hint key={row.id}>
                   {row.name} · {row.shareBps / 100}% · {money(row.amountCents, currency)} ·{" "}
-                  {new Date(row.asOf).toLocaleString()}
+                  {relativeTime(row.asOf)}
                 </Hint>
               ))}
               {(verdict.pendingCents ?? 0) > 0 && (

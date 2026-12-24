@@ -4,11 +4,14 @@ import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { AppToaster } from "../../components/app-toaster";
-import { editorActionsOptions, editorDismissOptions } from "../../components/editor-header";
+import { editorDismissOptions, editorOppositeActionsOptions } from "../../components/editor-header";
 import { Actions } from "../../components/forms/form-rows";
+import { MoreOptions } from "../../components/forms/more-options";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { Icon } from "../../components/icons";
 import { spacing, touchTarget, useTheme } from "../../theme";
+import { useRecordLook } from "../appearance/data";
+import { LookButton } from "../appearance/look-editor";
 import { useTaskAction, useTaskApi } from "./data";
 import { FormSave } from "./form-save";
 import { useHabitLog, useHabits } from "./habit-data";
@@ -68,6 +71,7 @@ function HabitForm({ habit }: { habit?: TrackedHabit | undefined }) {
   const [newId] = useState(randomUUID);
   // Keep the revision paired with the draft; logging a day does not change either.
   const [opened, setOpened] = useState(habit);
+  const look = useRecordLook("habit", opened?.id);
   const [draft, setDraft] = useState(() => habitDraft(habit));
   const change = (patch: Partial<typeof draft>) => setDraft((now) => ({ ...now, ...patch }));
   const dirty = JSON.stringify(draft) !== JSON.stringify(habitDraft(opened));
@@ -84,7 +88,10 @@ function HabitForm({ habit }: { habit?: TrackedHabit | undefined }) {
       () =>
         opened
           ? api.updateHabit(opened.id, habitChanges(opened, draft))
-          : api.createHabit(newHabit(newId, draft)),
+          : api.createHabit(newHabit(newId, draft)).then(async (created) => {
+              await look.saveFor(created.id);
+              return created;
+            }),
       close,
       undefined,
       (saved) => ({
@@ -116,7 +123,7 @@ function HabitForm({ habit }: { habit?: TrackedHabit | undefined }) {
             disabled: action.pending,
             onPress: () => router.back(),
           }),
-          ...editorActionsOptions(
+          ...editorOppositeActionsOptions(
             "Habit actions",
             opened
               ? [
@@ -137,38 +144,31 @@ function HabitForm({ habit }: { habit?: TrackedHabit | undefined }) {
         <Section>
           <TitleField
             label="Habit"
+            autoFocus={!opened}
+            leading={
+              <LookButton
+                record={look}
+                name={draft.name}
+                fallback="refresh"
+                describe="Twenty minutes outside, any pace."
+                disabled={action.pending}
+              />
+            }
             placeholder="Walk"
             value={draft.name}
             onChangeText={(name) => change({ name })}
             maxLength={200}
           />
-          <Field
-            label="When"
-            icon="clock"
-            placeholder="After lunch"
-            value={draft.cue}
-            onChangeText={(cue) => change({ cue })}
-            maxLength={240}
-          />
         </Section>
         {habit && <HabitTimer habit={habit} />}
         {habit && !habit.archived && <WeekSection habit={habit} />}
-        <Section title="Target">
+        <Section>
           <Choice
             label="How often"
             icon="refresh"
             value={String(draft.daysPerWeek)}
             options={days}
             onChange={(value) => change({ daysPerWeek: Number(value) })}
-          />
-          <Choice
-            label="Time to plan"
-            icon="calendar"
-            value={String(draft.sessionMinutes)}
-            options={[...new Set([...lengths, draft.sessionMinutes])]
-              .sort((a, b) => a - b)
-              .map((value) => ({ value: String(value), label: `${value} minutes` }))}
-            onChange={(value) => change({ sessionMinutes: Number(value) })}
           />
           {!opened && (
             <Choice
@@ -189,8 +189,8 @@ function HabitForm({ habit }: { habit?: TrackedHabit | undefined }) {
             />
           )}
         </Section>
-        <Section>
-          {opened ? (
+        {opened && (
+          <Section>
             <ToggleRow
               label="Paused"
               detail="No suggestions while paused. Your entries stay."
@@ -198,17 +198,43 @@ function HabitForm({ habit }: { habit?: TrackedHabit | undefined }) {
               disabled={action.pending}
               onChange={(paused) => set({ paused }, paused ? "Habit paused" : "Habit resumed")}
             />
-          ) : (
-            <ToggleRow
-              label="Private"
-              detail="Agents never see a private habit. This can’t be changed later."
-              value={draft.sensitive}
-              onChange={(sensitive) => change({ sensitive })}
+          </Section>
+        )}
+        <MoreOptions open={!!draft.cue || draft.sessionMinutes !== habitDraft().sessionMinutes}>
+          <Section>
+            <Field
+              label="When"
+              icon="clock"
+              placeholder="After lunch"
+              value={draft.cue}
+              onChangeText={(cue) => change({ cue })}
+              maxLength={240}
             />
-          )}
-        </Section>
+            <Choice
+              label="Time to plan"
+              icon="calendar"
+              value={String(draft.sessionMinutes)}
+              options={[...new Set([...lengths, draft.sessionMinutes])]
+                .sort((a, b) => a - b)
+                .map((value) => ({ value: String(value), label: `${value} minutes` }))}
+              onChange={(value) => change({ sessionMinutes: Number(value) })}
+            />
+            {!opened && (
+              <ToggleRow
+                label="Private"
+                detail="Agents never see a private habit. This can’t be changed later."
+                value={draft.sensitive}
+                onChange={(sensitive) => change({ sensitive })}
+              />
+            )}
+          </Section>
+        </MoreOptions>
       </FormBody>
-      <FormSave disabled={!dirty || !ready || action.pending} onPress={save} />
+      <FormSave
+        label={opened ? "Save changes" : "Add habit"}
+        disabled={!dirty || !ready || action.pending}
+        onPress={save}
+      />
       <AppToaster editor />
     </View>
   );

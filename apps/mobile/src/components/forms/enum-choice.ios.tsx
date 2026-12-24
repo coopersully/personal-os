@@ -35,7 +35,10 @@ export function EnumChoice(props: EnumChoiceProps) {
       ignoreSafeArea="all"
     >
       <Menu
-        modifiers={[disabled(!!props.disabled), accessibilityLabel(`${props.label}, ${selected}`)]}
+        modifiers={[
+          disabled(!!props.disabled),
+          accessibilityLabel(`${props.accessibilityLabel ?? props.label}, ${selected}`),
+        ]}
         label={
           <RNHostView matchContents={{ vertical: true }}>
             {props.stacked ? (

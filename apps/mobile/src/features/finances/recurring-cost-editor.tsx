@@ -2,7 +2,8 @@ import type { FinanceRecurringObligation } from "@personal-os/domain";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useRef, useState } from "react";
 import { EnumChoice } from "../../components/forms/enum-choice";
-import { PaddedSurfaceRows, ToggleRow } from "../../components/forms/form-rows";
+import { PaddedSurfaceRows } from "../../components/forms/form-rows";
+import { MoreOptions } from "../../components/forms/more-options";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { DateField } from "../tasks/date-field";
 import { TextRow } from "./account-editor";
@@ -20,8 +21,8 @@ import { isCalendarDate } from "./goal-progress";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState } from "./ui";
 
 const kinds = [
-  { value: "fixed", label: "Fixed" },
-  { value: "variable", label: "Variable" },
+  { value: "fixed", label: "The same every time" },
+  { value: "variable", label: "It changes" },
 ];
 
 function CostForm(props: {
@@ -40,7 +41,6 @@ function CostForm(props: {
   const [fixedness, setFixedness] = useState<string>(earlier?.fixedness ?? "");
   const [currency, setCurrency] = useState(account?.currencyCode ?? earlier?.currencyCode ?? "");
   const [asOf, setAsOf] = useState<string | null>(today);
-  const [stated, setStated] = useState(false);
   const [edited, setEdited] = useState(false);
   const edit = <T,>(set: (value: T) => void) => {
     return (value: T) => {
@@ -63,8 +63,7 @@ function CostForm(props: {
     !asOf ||
     invalidDate ||
     !today ||
-    futureDate ||
-    !stated;
+    futureDate;
   async function save() {
     if (invalid || cents === undefined || !asOf) return;
     const input = {
@@ -83,104 +82,104 @@ function CostForm(props: {
       input,
       (idempotencyKey) => api.manageFinanceRecurringItem({ ...input, idempotencyKey }),
       {
-        loading: "Saving cost statement…",
-        done: "Cost statement saved",
-        conflict:
-          "This item changed elsewhere. Close and reopen it to state the cost of the latest version.",
-        rejected:
-          "Couldn’t save this cost statement. Check the currency and date; your entries are still here.",
+        loading: "Saving…",
+        done: "Cost confirmed",
+        conflict: "This bill changed elsewhere. Close and reopen it to confirm the latest version.",
+        rejected: "Couldn’t save this. Check the currency and date; your entries are still here.",
         unknown:
-          "Couldn’t confirm the cost statement was saved. Your entries are still here. Check the item before retrying.",
+          "Couldn’t confirm this was saved. Your entries are still here. Check the bill before retrying.",
       },
     );
     if (saved) router.back();
   }
   return (
     <CashflowForm
-      title="Confirm cost"
+      title={item.displayName}
+      saveLabel="Confirm cost"
       edited={edited}
       pending={write.pending}
       invalid={invalid || props.closed}
-      discard="Your cost statement has not been saved."
+      discard="What you entered has not been saved."
       onSave={() => void save()}
     >
-      <Copy secondary>{item.displayName}</Copy>
+      <Copy secondary>Is this what it costs?</Copy>
       {props.closed && (
         <Copy>
-          This item is now paused, cancelled or unavailable, so its cost cannot be stated. Your
-          entries are still here; close this form and resume the item first.
+          This bill is now paused, cancelled or unavailable, so its cost can’t be confirmed. Your
+          entries are still here; close this form and resume the bill first.
         </Copy>
       )}
       <Card rows>
         <PaddedSurfaceRows>
           <FinanceRow
             centered
-            title="Expected amount"
+            title="How much"
             value={recurringAmount(item, account ? [{ ...account, id: item.accountId ?? "" }] : [])}
             icon="receipt"
           />
-          <FinanceRow centered title="Repeats" value={cadenceLabel(item.cadence)} icon="refresh" />
+          <FinanceRow
+            centered
+            title="How often"
+            value={cadenceLabel(item.cadence)}
+            icon="refresh"
+          />
           <FinanceRow
             centered
             title="Account"
-            value={account?.name ?? (item.accountId ? "Unavailable" : "None established")}
+            value={account?.name ?? (item.accountId ? "Unavailable" : "None yet")}
             icon="finances"
           />
           <EnumChoice
-            label="Cost type"
+            label="Does it change?"
             icon="wallet"
             value={fixedness || null}
-            valueLabel={fixedness ? undefined : "Required"}
+            valueLabel={fixedness ? undefined : "Choose"}
             disabled={write.pending}
             options={kinds}
             onChange={edit(setFixedness)}
           />
-          <TextRow
-            label="Currency"
-            value={currency}
-            onChangeText={(value) => edit(setCurrency)(value.toUpperCase())}
-            editable={!write.pending}
-            correction={
-              invalidCurrency
-                ? "Use a three-letter code such as USD."
-                : wrongCurrency
-                  ? `This account is held in ${account?.currencyCode}.`
-                  : undefined
-            }
-            maxLength={3}
-            autoCapitalize="characters"
-            autoCorrect={false}
-            placeholder="Required"
-          />
-          <SettingsAccentProvider workspace="finances">
-            <DateField
-              label="As of"
-              dateOnly
-              value={asOf}
-              onChange={(value) => edit(setAsOf)(value ? value.slice(0, 10) : null)}
-            />
-            <ToggleRow
-              label="This is my statement"
-              detail="The amount, schedule and account above describe this cost on that date."
-              value={stated}
-              disabled={write.pending}
-              onChange={edit(setStated)}
-            />
-          </SettingsAccentProvider>
         </PaddedSurfaceRows>
       </Card>
+      <MoreOptions open={!account?.currencyCode || !today}>
+        <Card rows>
+          <PaddedSurfaceRows>
+            <TextRow
+              label="Currency"
+              value={currency}
+              onChangeText={(value) => edit(setCurrency)(value.toUpperCase())}
+              editable={!write.pending}
+              correction={
+                invalidCurrency
+                  ? "Use a three-letter code such as USD."
+                  : wrongCurrency
+                    ? `This account is held in ${account?.currencyCode}.`
+                    : undefined
+              }
+              maxLength={3}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              placeholder="Required"
+            />
+            <SettingsAccentProvider workspace="finances">
+              <DateField
+                label="As of"
+                dateOnly
+                value={asOf}
+                onChange={(value) => edit(setAsOf)(value ? value.slice(0, 10) : null)}
+              />
+            </SettingsAccentProvider>
+          </PaddedSurfaceRows>
+        </Card>
+      </MoreOptions>
       {cents === undefined && (
-        <Copy>
-          This item’s expected amount is not exact to the cent, so its cost cannot be stated.
-        </Copy>
+        <Copy>This bill’s amount isn’t exact to the cent, so its cost can’t be confirmed.</Copy>
       )}
       {invalidDate && <Copy>Enter the date as a calendar date such as 2026-02-01.</Copy>}
-      {futureDate && <Copy>The statement date cannot be in the future.</Copy>}
+      {futureDate && <Copy>The date can’t be in the future.</Copy>}
       {!today && <Copy>Set your account timezone in Settings to choose the date.</Copy>}
       <Copy secondary>
-        Cost type, Currency and As of are required. State whether this expected payment is fixed or
-        variable. This saves your statement and does not change the payment with its provider.
-        Saving starts a new version of this item, so its schedule will need confirming again.
+        This tells nohmi what to expect. It doesn’t change anything with the company. If the bill
+        has a schedule, nohmi will ask you to confirm that again.
       </Copy>
     </CashflowForm>
   );

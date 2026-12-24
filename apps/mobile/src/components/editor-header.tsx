@@ -27,13 +27,32 @@ export function stackChromeOptions(theme: StackTheme) {
 type DismissAction = { label: string; onPress: () => void; disabled?: boolean };
 
 /**
- * The one way a stack screen declares its leading Close, Cancel, Back or Done.
+ * The one way a stack screen declares its Close, Cancel, Back or Done.
+ *
+ * On iPhone, closing or cancelling is an X at the top right (Cooper, December 23, 2026), and a
+ * screen that also has record actions uses `editorOppositeActionsOptions` to put
+ * them opposite. Back and Done keep their words at the leading edge.
  *
  * On iOS the control is a native bar item: UIKit owns its glass, intrinsic label width,
  * Dynamic Type and disabled appearance, and keeps the title centered. Never pass a custom
  * view as `headerLeft` on iOS; the bar wraps it in a second glass capsule sized for an icon.
  */
 export function editorDismissOptions(action: DismissAction) {
+  if (Platform.OS === "ios" && (action.label === "Close" || action.label === "Cancel"))
+    return {
+      headerBackVisible: false,
+      headerLeft: undefined,
+      unstable_headerLeftItems: undefined,
+      headerRight: () => <EditorClose {...action} icon="cancel" />,
+      unstable_headerRightItems: () => [
+        {
+          type: "button" as const,
+          ...action,
+          accessibilityLabel: action.label,
+          icon: { type: "image" as const, source: icons.cancel },
+        },
+      ],
+    };
   return {
     headerLeft: () => <EditorClose {...action} />,
     ...(Platform.OS === "ios" && {
@@ -43,7 +62,7 @@ export function editorDismissOptions(action: DismissAction) {
 }
 
 /**
- * The trailing record actions of a stack screen: nothing for no actions (never an empty
+ * The record actions of a stack screen: nothing for no actions (never an empty
  * glass circle), one native icon button for one action, and the shared ellipsis menu for
  * several. The menu stays a hosted control because its semantic-color glyphs are not
  * template images a native bar menu could tint. A destructive action stays red in every
@@ -64,6 +83,20 @@ export function editorActionsOptions(
   return {
     headerRight: () => <RowActions placement="header" label={label} actions={actions} />,
     ...(Platform.OS === "ios" && { unstable_headerRightItems: undefined }),
+  };
+}
+
+/** Record actions for a screen that also dismisses: opposite the X on iPhone, trailing elsewhere. */
+export function editorOppositeActionsOptions(
+  label: string,
+  actions: readonly RowAction[],
+  theme: ActionTheme,
+) {
+  const options = editorActionsOptions(label, actions, theme);
+  if (Platform.OS !== "ios") return options;
+  return {
+    headerLeft: options.headerRight,
+    unstable_headerLeftItems: options.unstable_headerRightItems,
   };
 }
 

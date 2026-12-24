@@ -196,11 +196,14 @@ read the saved answers in `get_managed_mail_state` and cannot answer on the pers
 The main inbox is sorted by rules that need no agent, so a new account is already calmer:
 
 - **Filed.** Mail from a machine-style sender or a Gmail Promotions/Updates category leaves the
-  main list. The Filed chip, beside All and the person's lists, shows only what was filed.
+  main list. Account and security notices and mail that asks for an action stay. A sign-in code
+  leaves an hour after it arrives. The Filed chip, beside All and the person's lists, shows only what was filed.
 - **Returned.** A conversation the person answered last comes back to the inbox three days after
   their message if nobody replied, until fourteen days have passed.
-- **Status line.** One secondary line under the inbox heading: “3 need a reply, 2 waiting, 41 filed
-  today”, leaving out zero parts. With nothing outstanding it reads “Nothing needs you right now”.
+- **Needs a reply.** Unread, starred or ongoing conversations from people, never from a machine
+  address, received in the last thirty days. A star keeps an older one counted.
+- **Status line.** One line under the inbox heading: “3 need a reply”, “2 waiting on others”, “41
+  handled today”, leaving out zero parts. Each part is its own button. With nothing outstanding it reads “Nothing needs you right now”.
   It is hidden in a list, the Filed view and search results.
 - **Move to inbox.** In the Filed view each conversation offers Move to inbox. The result is one
   Sonner toast with a ten-second Undo; the rules never file that conversation again.
@@ -214,8 +217,8 @@ clients that do not ask for rules see the provider inbox unchanged.
   message arrived in the last fourteen days, whom the person has never written to from any
   connected account, and who has not been answered. One card at a time, at the top of the sorted
   inbox; hidden in lists, the Filed view, search and selection.
-- **Card.** “New sender” (or “New sender · 3 waiting”), the sender's name and address, the subject,
-  then “Let them into your inbox?” with No and Yes. Swipe right lets them in; swipe left screens
+- **Card.** Two lines, “Pat is new. Let them in?” and the subject (with “2 more waiting” when others
+  are), then No and Yes. Swipe right lets them in; swipe left screens
   them out.
 - **Feedback.** One Sonner toast with a ten-second Undo that clears the answer and brings the card
   back. Screening out says the mail stays out of the inbox; nothing is deleted.
@@ -224,14 +227,14 @@ clients that do not ask for rules see the provider inbox unchanged.
 
 ### Handled for you
 
-- **Status line.** “3 need a reply, 2 waiting, 45 handled today · Checked 9:40 AM”. Handled counts
+- **Status line.** “45 handled today” is the last part of the status line. Handled counts
   what the rules filed plus what an agent archived, snoozed or drafted since local midnight, less
-  anything undone. Checked is the latest finished sync of any connected inbox.
-- **Recap.** With anything handled, the line is a button that opens “Handled for you”: one count
+  anything undone.
+- **Recap.** That part opens “Handled for you”: one count
   line (“41 filed, 2 archived”), then Filed, Archived, Snoozed and Drafted groups. A row opens its
   conversation; Undo moves a filed or archived conversation back to the inbox, ends a snooze or
   deletes an unsent draft. Each undo is one Sonner toast; an item already undone reads “Undone”.
-- **Empty day.** With nothing handled the line is plain text and there is no recap.
+- **Empty day.** With nothing handled that part is left out and there is no recap.
 
 ### What needs you
 

@@ -61,6 +61,7 @@ import type {
   UpsertMailAttentionItemInput,
 } from "@personal-os/domain";
 import {
+  ACCOUNT_NOTICE_SUBJECT_PATTERN,
   AUTOMATED_LOCAL_PART_PATTERN,
   FILED_PROVIDER_CATEGORIES,
   idSchema,
@@ -68,6 +69,7 @@ import {
   MAIL_GLANCE_VERSION,
   MAIL_RECAP_ITEM_LIMIT,
   MAIL_RULE_EXECUTION_LIMIT_PER_RUN,
+  MAIL_RULE_REPLY_WINDOW_DAYS,
   MAIL_RULE_RETURN_AFTER_DAYS,
   MAIL_RULE_WAITING_WINDOW_DAYS,
   MAIL_SCREENING_WINDOW_DAYS,
@@ -81,6 +83,8 @@ import {
   matchesMailRule,
   parseMailSearch,
   resolveStoredMailRule,
+  SIGN_IN_CODE_MINUTES,
+  SIGN_IN_CODE_SUBJECT_PATTERN,
 } from "@personal-os/domain";
 import {
   and,
@@ -653,11 +657,23 @@ export function createMailService({
     if (!thread) throw new AppError("not_found", "The mail conversation was not found.");
   }
 
-  /** A receipt or newsletter by the plain rule, whether or not the person kept it. */
+  /** Sent by a machine, by its address or by Gmail's own category. */
   const ruleMachineSql = sql`(
       lower(split_part(${mailThreads.from}->>'address', '@', 1)) ~* ${AUTOMATED_LOCAL_PART_PATTERN}
       or ${mailThreads.remoteMailboxIds} ?| ${sql.raw(`array[${FILED_PROVIDER_CATEGORIES.map((c) => `'${c}'`).join(",")}]`)}
     )`;
+  /**
+   * Mail the plain rules file, whether or not the person kept it: receipts, newsletters and
+   * sign-in codes past their hour. Account and security notices stay in the inbox.
+   */
+  function ruleFileableSql(at: Date) {
+    const expired = new Date(at.getTime() - SIGN_IN_CODE_MINUTES * 60_000);
+    return sql`(${ruleMachineSql} and case
+      when ${mailThreads.subject} ~* ${SIGN_IN_CODE_SUBJECT_PATTERN}
+        then ${mailThreads.receivedAt} <= ${expired}
+      else not (${mailThreads.subject} ~* ${ACCOUNT_NOTICE_SUBJECT_PATTERN})
+    end)`;
+  }
   function ruleKeptSql(userId: string) {
     return sql`exists (
       select 1 from ${mailRuleOverrides}
@@ -667,7 +683,7 @@ export function createMailService({
   }
   /** A filed receipt or newsletter the person has not kept in the inbox. */
   function ruleFiledSql(userId: string) {
-    return sql`${ruleMachineSql} and not ${ruleKeptSql(userId)}`;
+    return sql`${ruleFileableSql(now())} and not ${ruleKeptSql(userId)}`;
   }
   /** Midnight today in the person's planning time zone, not the server's. */
   async function localMidnight(userId: string, at: Date) {
@@ -929,8 +945,18 @@ export function createMailService({
       );
     const needReply = [
       ...inbox,
-      sql`not (${filed})`,
+      // Nobody reads a reply to a machine, kept in the inbox or not. Gmail's category alone can
+      // be wrong about a person, so keeping that conversation counts it again.
+      sql`not (split_part(${sender}, '@', 1) ~* ${AUTOMATED_LOCAL_PART_PATTERN})`,
+      sql`not (${ruleMachineSql} and not ${ruleKeptSql(userId)})`,
       sql`not ${ownLast}`,
+      or(
+        eq(mailThreads.starred, true),
+        gte(
+          mailThreads.receivedAt,
+          new Date(at.getTime() - MAIL_RULE_REPLY_WINDOW_DAYS * 86_400_000),
+        ),
+      ) as SQL,
       learned.needsYou.length
         ? sql`(${mailThreads.unread} or ${mailThreads.starred} or ${mailThreads.messageCount} > 1 or ${sender} in (${list(learned.needsYou)}))`
         : sql`(${mailThreads.unread} or ${mailThreads.starred} or ${mailThreads.messageCount} > 1)`,
@@ -1311,7 +1337,7 @@ export function createMailService({
           subject: mailThreads.subject,
         })
         .from(mailThreads)
-        .where(and(...inbox, ruleMachineSql, gte(mailThreads.receivedAt, since)))
+        .where(and(...inbox, ruleFileableSql(now()), gte(mailThreads.receivedAt, since)))
         .orderBy(desc(mailThreads.receivedAt), desc(mailThreads.id))
         .limit(MAIL_RECAP_ITEM_LIMIT);
       const actions = await db

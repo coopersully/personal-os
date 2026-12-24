@@ -210,7 +210,7 @@ describe("Calendar availability", () => {
     });
   });
 
-  it("withholds an off-rule iCloud slot when the 09:00 occurrence moved to 11:00", async () => {
+  it("counts a moved iCloud occurrence at its real time, and withholds an unreadable one", async () => {
     const { db } = database;
     const { event, request } = await fixture("icloud");
     const data = [
@@ -244,12 +244,21 @@ describe("Calendar availability", () => {
     };
     const blocked = await readCalendarAvailability(db, movedSlot);
     expect(blocked).toMatchObject({
+      conflicts: [{ from: movedSlot.from, to: movedSlot.to }],
+      windows: [],
+      coverage: { complete: true, reasons: [] },
+    });
+    // The 09:00 slot it moved away from is open again.
+    expect(await readCalendarAvailability(db, request)).toMatchObject({
+      conflicts: [],
+      windows: [{ from, to }],
+    });
+    await db.update(calendarEvents).set({ raw: null }).where(eq(calendarEvents.id, event.id));
+    expect(await readCalendarAvailability(db, movedSlot)).toMatchObject({
       conflicts: [],
       windows: [],
       coverage: { complete: false, reasons: ["recurrence_unresolved"] },
     });
-    await db.update(calendarEvents).set({ raw: null }).where(eq(calendarEvents.id, event.id));
-    expect(await readCalendarAvailability(db, movedSlot)).toEqual(blocked);
     const masterOnly = `${data.slice(0, data.lastIndexOf("BEGIN:VEVENT"))}END:VCALENDAR`;
     await db
       .update(calendarEvents)
@@ -259,7 +268,7 @@ describe("Calendar availability", () => {
   });
 
   it.each(["declined", "cancelled", "free"] as const)(
-    "checks an accepted exception before treating its %s weekly master as open",
+    "counts an accepted exception of a %s weekly master",
     async (kind) => {
       const { db } = database;
       const { event, request, email } = await fixture("icloud");
@@ -307,8 +316,8 @@ describe("Calendar availability", () => {
       });
       const partial = await readCalendarAvailability(db, request);
       expect(partial).toMatchObject({
-        windows: [],
-        coverage: { complete: false, reasons: ["recurrence_unresolved"] },
+        conflicts: [{ from: startsAt, to: endsAt }],
+        coverage: { complete: true, reasons: [] },
       });
       await db
         .update(calendarEvents)
@@ -339,36 +348,32 @@ describe("Calendar availability", () => {
     },
     { name: "an RDATE-only series", extra: ["RDATE;VALUE=DATE-TIME:20260308T133000Z"] },
     { name: "a folded RDATE property", extra: ["RDA", " TE:20260308T133000Z"] },
-  ])(
-    "withholds off-row slots for $name when the projected rule list is empty",
-    async ({ extra }) => {
-      const { db } = database;
-      const { event, request } = await fixture("icloud");
-      const data = [
-        "BEGIN:VCALENDAR",
-        "VERSION:2.0",
-        "BEGIN:VEVENT",
-        "UID:series",
-        "DTSTART:20260301T153000Z",
-        "DTEND:20260301T163000Z",
-        ...extra,
-        "END:VEVENT",
-        "END:VCALENDAR",
-      ].join("\r\n");
-      await db.insert(calendarEvents).values({
-        ...event,
-        startsAt: new Date("2026-03-01T15:30:00Z"),
-        endsAt: new Date("2026-03-01T16:30:00Z"),
-        recurrence: [],
-        raw: { data },
-      });
-      expect(await readCalendarAvailability(db, request)).toMatchObject({
-        conflicts: [],
-        windows: [],
-        coverage: { complete: false, reasons: ["recurrence_unresolved"] },
-      });
-    },
-  );
+  ])("counts $name when the projected rule list is empty", async ({ extra }) => {
+    const { db } = database;
+    const { event, request } = await fixture("icloud");
+    const data = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "BEGIN:VEVENT",
+      "UID:series",
+      "DTSTART:20260301T153000Z",
+      "DTEND:20260301T163000Z",
+      ...extra,
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n");
+    await db.insert(calendarEvents).values({
+      ...event,
+      startsAt: new Date("2026-03-01T15:30:00Z"),
+      endsAt: new Date("2026-03-01T16:30:00Z"),
+      recurrence: [],
+      raw: { data },
+    });
+    expect(await readCalendarAvailability(db, request)).toMatchObject({
+      conflicts: [{ from: startsAt, to: endsAt }],
+      coverage: { complete: true, reasons: [] },
+    });
+  });
 
   it("ignores time-zone rules and mentions of recurrence inside event prose", async () => {
     const { db } = database;

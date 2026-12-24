@@ -21,14 +21,14 @@ import { dockOverlap, nativePageClearance, WorkspaceClearance } from "./workspac
 type DockBadge = { value: string; label: string };
 
 /** Height of the icon row; the page fade starts above it. */
-const dockRowHeight = 52;
+const dockRowHeight = 56;
 
 /** Space under the icons: the home indicator on iPhone, a small margin elsewhere. */
 function dockBottomPadding(bottomInset: number) {
   return Platform.OS === "ios" ? bottomInset : Math.max(bottomInset, 8);
 }
 
-/** Icons on the page itself: no material, border or capsule, only a fade of the page behind. */
+/** Icons with their names, on the page itself: no material, border or capsule, only a fade of the page behind. */
 export function WorkspaceDock() {
   const owner = usePathname().split("/")[1];
   if (owner === "mail") return <MailDock />;
@@ -37,7 +37,7 @@ export function WorkspaceDock() {
 }
 function MailDock() {
   const hosts = useMailUpkeep();
-  return <Dock hideDecisions={!hosts.data?.schedules.some((s) => s.state === "active")} />;
+  return <Dock agentPages={!!hosts.data?.schedules.some((s) => s.state === "active")} />;
 }
 function FinanceDock() {
   const unread = useAssistantBadge();
@@ -58,26 +58,23 @@ export function DockInsets({ children, enabled = true }: PropsWithChildren<{ ena
 }
 
 export function Dock({
-  hideDecisions = false,
+  agentPages = true,
   badges,
-  composeEnabled,
 }: {
-  hideDecisions?: boolean;
-  composeEnabled?: boolean;
+  agentPages?: boolean;
   badges?: Partial<Record<string, DockBadge>>;
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const path = usePathname();
   const owner = path.split("/")[1] as keyof typeof workspacePages;
-  const destinations = hideDecisions
-    ? workspacePages[owner]?.filter((p) => p.name !== "review")
-    : workspacePages[owner];
-  const pages: readonly WorkspacePageDefinition[] | undefined =
-    composeEnabled === undefined || owner !== "mail"
-      ? destinations
-      : [...destinations, { name: "compose", label: "New message", icon: "add" }];
-  const disabled = (name: string) => name === "compose" && !composeEnabled;
+  // Mail's Decisions and Chat both need an agent, so they arrive with one.
+  const destinations = agentPages
+    ? workspacePages[owner]
+    : workspacePages[owner]?.filter((p) => p.name !== "review" && p.name !== "chat");
+  const pages = (destinations as readonly WorkspacePageDefinition[] | undefined)?.filter(
+    (page) => Platform.OS !== "ios" || !page.apart,
+  );
   const selected = selectedPage(path);
   const motion = useWorkspaceMotion();
   const row = useRef<ComponentRef<typeof View>>(null);
@@ -98,7 +95,7 @@ export function Dock({
           )
         : -1;
     const name = pages?.[index]?.name;
-    const next = name && !disabled(name) ? name : null;
+    const next = name ?? null;
     if (next && candidate.current !== next && Platform.OS !== "web")
       void Haptics.selectionAsync().catch(() => {});
     candidate.current = next;
@@ -122,7 +119,8 @@ export function Dock({
     },
   });
   const active = dragged ?? selected;
-  if (!pages) return null;
+  // One page needs no bar to move between pages.
+  if (!pages || pages.length < 2) return null;
   const bottom = dockBottomPadding(insets.bottom);
   const overlap = dockOverlap(path);
   return (
@@ -157,27 +155,19 @@ export function Dock({
           return (
             <Pressable
               key={page.name}
-              disabled={disabled(page.name)}
               accessibilityRole="tab"
               accessibilityLabel={badge ? `${page.label}, ${badge.label}` : page.label}
-              accessibilityState={{
-                disabled: disabled(page.name),
-                selected: selected === page.name,
-              }}
+              accessibilityState={{ selected: selected === page.name }}
               aria-selected={selected === page.name}
               onPress={() =>
                 router.navigate(page.name === "index" ? `/${owner}` : `/${owner}/${page.name}`)
               }
-              style={({ pressed }) => [
-                styles.item,
-                disabled(page.name) && { opacity: 0.4 },
-                pressed && { opacity: 0.6 },
-              ]}
+              style={({ pressed }) => [styles.item, pressed && { opacity: 0.6 }]}
             >
               <View>
                 <Icon
                   name={page.icon}
-                  size={25}
+                  size={24}
                   filled={on}
                   color={on ? workspaceColor(theme, owner) : theme.secondary}
                 />
@@ -191,6 +181,17 @@ export function Dock({
                   </View>
                 )}
               </View>
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.3}
+                importantForAccessibility="no"
+                style={[
+                  styles.label,
+                  { color: on ? workspaceColor(theme, owner) : theme.secondary },
+                ]}
+              >
+                {page.label}
+              </Text>
             </Pressable>
           );
         })}
@@ -200,8 +201,9 @@ export function Dock({
 }
 const styles = StyleSheet.create({
   slot: { position: "absolute", left: 0, right: 0, bottom: 0, justifyContent: "flex-end" },
-  items: { height: dockRowHeight, flexDirection: "row", marginHorizontal: 20 },
-  item: { flex: 1, alignItems: "center", justifyContent: "center" },
+  items: { height: dockRowHeight, flexDirection: "row", marginHorizontal: 12 },
+  item: { flex: 1, alignItems: "center", justifyContent: "center", gap: 3 },
+  label: { fontSize: 11, fontWeight: "500" },
   badge: {
     position: "absolute",
     top: -6,

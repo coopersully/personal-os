@@ -614,7 +614,7 @@ describe("occurrence expansion", () => {
     ]);
   });
 
-  it("reports an iCloud series in range as not counted, since its exceptions are not stored", () => {
+  it("reports an iCloud series in range as not counted when its document was not read", () => {
     const weekly = event({
       provider: "icloud",
       startsAt: "2026-12-07T14:00:00.000Z",
@@ -631,6 +631,38 @@ describe("occurrence expansion", () => {
       occurrences: [],
       unexpanded: 1,
     });
+    const series = new Map([[weekly.id, null]]);
+    expect(expandOccurrences([weekly], range, zone, series).unexpanded).toBe(1);
+  });
+
+  it("shows an iCloud occurrence at its moved time with its own details", () => {
+    const weekly = event({
+      provider: "icloud",
+      title: "Weekly sync",
+      startsAt: "2026-12-07T14:00:00.000Z",
+      endsAt: "2026-12-07T15:00:00.000Z",
+      recurrence: ["RRULE:FREQ=WEEKLY"],
+    });
+    const moved = {
+      allDay: false,
+      startsAt: "2026-12-09T18:00:00.000Z",
+      endsAt: "2026-12-09T19:00:00.000Z",
+      title: "Weekly sync, moved",
+      location: "Studio 3",
+      notes: null,
+      status: "confirmed" as const,
+      transparency: "busy" as const,
+      declinedBy: [],
+    };
+    const found = expandOccurrences([weekly], range, zone, new Map([[weekly.id, [moved]]]));
+    expect(found.unexpanded).toBe(0);
+    expect(found.occurrences).toEqual([
+      expect.objectContaining({
+        startsAt: moved.startsAt,
+        repeating: true,
+        event: expect.objectContaining({ id: weekly.id, title: moved.title, location: "Studio 3" }),
+      }),
+    ]);
   });
 
   it("leaves a synced Google series to its synced occurrences", () => {

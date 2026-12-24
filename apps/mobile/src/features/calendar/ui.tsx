@@ -8,7 +8,7 @@ import { FormSave } from "../../components/forms/form-save";
 import { RecordRow } from "../../components/record-row";
 import { Segments as SharedSegments } from "../../components/segments";
 import { radius, spacing, useTheme } from "../../theme";
-import { eventTimeLabel, fallbackEventColor } from "./logic";
+import { eventPlace, eventTimeLabel, fallbackEventColor } from "./logic";
 
 export type CalendarsById = ReadonlyMap<string, Calendar>;
 
@@ -32,7 +32,7 @@ export function eventSummary(
   return [
     eventTimeLabel(event, day, timeZone),
     event.status === "confirmed" ? null : event.status === "tentative" ? "Tentative" : "Cancelled",
-    event.location,
+    eventPlace(event),
     event.conferenceUrl ? "Video call" : null,
     calendars.get(event.calendarId)?.name,
   ]

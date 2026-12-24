@@ -5,11 +5,14 @@ import { Pressable, Text, View } from "react-native";
 import { Icon } from "../../components/icons";
 import { Screen } from "../../components/screen";
 import { radius, spacing, touchTarget, useTheme, workspaceColor } from "../../theme";
+import { useLooks } from "../appearance/data";
+import { lookIcon, RecordIcon } from "../appearance/record-icon";
 import {
   type DecisionResult,
   DecisionStack,
   type StackDecision,
 } from "../decisions/decision-stack";
+import { BackToBrowse } from "./back-to-browse";
 import { refreshTaskReads, useTaskAction, useTaskApi, useTaskSearch } from "./data";
 import { useHabitLog, useHabits, useHabitTimers } from "./habit-data";
 import {
@@ -20,6 +23,7 @@ import {
   suggestionCopy,
   timerDetail,
 } from "./habit-logic";
+import { listTint } from "./list-presentation";
 import { Action, Group, PageHeading, Section, State } from "./ui";
 
 type Suggested = StackDecision & { suggestion: HabitSuggestion };
@@ -78,6 +82,7 @@ export function HabitsScreen() {
       tabBar
       onRefresh={() => Promise.all([query.refetch(), timed && timers.refetch()])}
     >
+      <BackToBrowse />
       <PageHeading title="Habits" />
       <Text style={{ color: t.secondary, fontSize: 13, marginBottom: spacing.lg }}>
         This week, starting Monday
@@ -124,7 +129,8 @@ export function HabitsScreen() {
 function HabitRow({ habit, timer }: { habit: TrackedHabit; timer?: string | undefined }) {
   const t = useTheme();
   const entries = useHabitLog();
-  const color = workspaceColor(t, "tasks");
+  const look = useLooks()("habit", habit.id);
+  const color = listTint(look.color, t.dark, workspaceColor(t, "tasks"));
   const today = habitToday(habit);
   const [entry] = today?.entries ?? [];
   const checked = !!entry;
@@ -188,6 +194,7 @@ function HabitRow({ habit, timer }: { habit: TrackedHabit; timer?: string | unde
         })}
       >
         <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+          <RecordIcon icon={lookIcon(look, habit.name, "refresh")} color={look.color} size={32} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={{ color: t.ink, fontSize: 17 }}>{habit.name}</Text>
             {!!detail && (

@@ -45,6 +45,7 @@ import { type AuthenticatedPrincipal, requireEntitledRoute } from "./account-ent
 import { createActiveReminderService } from "./active-reminder-service.js";
 import { createAgentAccessWorkItemService } from "./agent-access-work-items.js";
 import { createAgentAccountService } from "./agent-account-service.js";
+import { createAppearanceService } from "./appearance-service.js";
 import { createAssistantService } from "./assistant-service.js";
 import { createAuditService } from "./audit.js";
 import { createAuthService } from "./auth-service.js";
@@ -165,6 +166,7 @@ import { createRitualService } from "./ritual-service.js";
 import { registerActiveReminderRoutes } from "./routes/active-reminders.js";
 
 import { registerAgentAccountRoutes } from "./routes/agent-accounts.js";
+import { registerAppearanceRoutes } from "./routes/appearances.js";
 import { registerAssistantRoutes } from "./routes/assistant.js";
 import { registerAutomationHostRoutes } from "./routes/automation-hosts.js";
 import { registerCalendarRoutes } from "./routes/calendar.js";
@@ -1569,6 +1571,8 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     "/v1/project-invites/*",
     "/v1/friends",
     "/v1/friends/*",
+    "/v1/appearances",
+    "/v1/appearances/*",
     "/v1/habits",
     "/v1/habits/*",
     "/v1/trackers",
@@ -2079,6 +2083,11 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   registerHabitRoutes({
     app,
     habits: createHabitService({ db: dependencies.db, now, tasks }),
+    mutationContext,
+  });
+  registerAppearanceRoutes({
+    app,
+    appearances: createAppearanceService({ db: dependencies.db, now }),
     mutationContext,
   });
   registerRitualRoutes({

@@ -16,7 +16,8 @@ import { Icon } from "../../components/icons";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SettingLabel } from "../../components/settings-row-content";
 import { useTheme, workspaceColor } from "../../theme";
-import { categoryIcon, categoryLabel } from "./category-presentation";
+import { CategoryLookRow, useCategoryIcon } from "./category-look";
+import { categoryLabel } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
 import { formatMoney } from "./presentation";
 import { Transactions } from "./spending";
@@ -50,6 +51,7 @@ function useBudgetCategory() {
   };
 }
 export function FinanceBudgetCategoryScreen() {
+  const categoryIcon = useCategoryIcon();
   const { query, item, valid } = useBudgetCategory();
   const carried = item?.carry?.confirmed ?? 0;
   const remaining = item?.remaining ?? 0;
@@ -89,6 +91,7 @@ export function FinanceBudgetCategoryScreen() {
                   onPress={() => setEditing(true)}
                 />
               )}
+              {!editing && <CategoryLookRow name={item.budget.category} />}
               <Copy>
                 {formatMoney(item.spent, "USD")} spent · {monthLabel(item.budget.month)}
               </Copy>
@@ -122,6 +125,7 @@ export function FinanceBudgetCategoryScreen() {
   );
 }
 function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => void }) {
+  const categoryIcon = useCategoryIcon();
   const finish = onDone ?? (() => router.back());
   const t = useTheme();
   const { api, owner } = useFinance();

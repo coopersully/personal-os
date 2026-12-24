@@ -10,7 +10,6 @@ import CalendarEventRoute from "../../app/calendar-event";
 import CalendarEventEditRoute from "../../app/calendar-event-edit";
 import { leaveEditor } from "../shell/leave-guard";
 import { eventWriteFailure } from "./data";
-import * as templateStore from "./safe-template-store";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -1246,129 +1245,34 @@ it("keeps the source-zone occurrence choices when the account has already change
   expect(button("Repeated start time, Second · 01:15 GMT-5")).toBeEnabled();
 });
 
-it("previews ambiguous quick entry as an editable draft with both clocks and no write", async () => {
+it("offers the day and time typed in a title, and changes nothing until it is tapped", async () => {
   await openNewEvent("2026-11-13");
-  type("Event in words", "dentist Tuesday 2–3 pm in London");
-  expect(button("Preview entry")).toBeDisabled();
-  press(/London means/);
-  fireEvent.click(screen.getByRole("radio", { name: "Place and clock" }));
-  press("Preview entry");
-  expect(field("Event title").value).toBe("dentist");
+  type("Event title", "Dentist Tue 2–3 pm");
+  expect(field("Starts").value).toBe("2026-11-13");
+  press("Use Tue, Nov 17 · 2:00 PM – 3:00 PM");
+  expect(field("Event title").value).toBe("Dentist");
   expect(field("Starts").value).toBe("2026-11-17");
   expect(field("Start time").value).toBe("14:00");
-  expect(field("Location").value).toBe("London");
-  expect(screen.getByText("60 minutes")).toBeVisible();
-  expect(screen.getAllByText(/Europe\/London:/).length).toBeGreaterThan(0);
+  expect(field("End time").value).toBe("15:00");
+  expect(screen.queryByRole("button", { name: /^Use / })).toBeNull();
   expect(h.api.createEvent).not.toHaveBeenCalled();
-  expectNoInlineResult();
 });
 
-it("reuses only safe local template fields after closing and rejects invalid offsets", async () => {
-  localStorage.clear();
-  h.api.listCalendars.mockResolvedValue([{ ...personal, provider: "local" }]);
+it("opens on the title, with options most events never need closed", async () => {
   await openNewEvent();
-  type("Event title", "Private appointment");
-  type("Location", "Private address");
-  press("Notes, Not set");
-  type("Notes", "Secret meeting credential");
-  type("Reminder offsets in minutes", "invalid");
-  press("Apply reminder offsets");
-  expect(h.error).toHaveBeenCalledWith("Use valid reminder minutes.", expect.anything());
-  type("Reminder offsets in minutes", "10, 30");
-  press("Apply reminder offsets");
-  press("Save safe template");
-  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Template saved", expect.anything()));
-  expect(localStorage.getItem("calendar-template-v1.owner-a")).not.toMatch(
-    /Private|Secret|credential/,
-  );
-  cleanup();
-  await openNewEvent();
-  await screen.findByRole("button", { name: /Apply template/ });
-  press(/Apply template/);
-  expect(field("Event title").value).toBe("");
-  expect(field("Location").value).toBe("");
-  expect(button("Notes, Not set")).toBeVisible();
-  expect(h.api.createEvent).not.toHaveBeenCalled();
-  localStorage.clear();
-});
-
-it("keeps an editable draft when a saved template destination loses permission", async () => {
-  localStorage.setItem(
-    "calendar-template-v1.owner-a",
-    JSON.stringify({ calendarId: "personal", durationMinutes: 30, reminderMinutes: [] }),
-  );
-  h.api.listCalendars.mockResolvedValue([{ ...personal, provider: "local" }]);
-  await openNewEvent();
-  await screen.findByRole("button", { name: /Apply template/ });
-  type("Event title", "Keep this draft");
-  h.api.listCalendars.mockResolvedValue([{ ...personal, isWritable: false }]);
-  await act(async () => {
-    await client.invalidateQueries({ queryKey: ["settings"] });
-  });
-  await screen.findByRole("button", { name: "Calendar, None" });
-  press(/Apply template/);
-  await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Template calendar is unavailable.", expect.anything()),
-  );
-  expect(field("Event title").value).toBe("Keep this draft");
-  expect(h.api.createEvent).not.toHaveBeenCalled();
-  localStorage.clear();
-});
-
-it("does not let an older asynchronous template read overwrite a newly saved template", async () => {
-  localStorage.clear();
-  const pending = Promise.withResolvers<Awaited<ReturnType<typeof templateStore.readTemplate>>>();
-  const read = vi.spyOn(templateStore, "readTemplate").mockReturnValueOnce(pending.promise);
-  await openNewEvent();
-  press("Save safe template");
-  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Template saved", expect.anything()));
-  await act(async () =>
-    pending.resolve({ calendarId: "personal", durationMinutes: 90, reminderMinutes: [] }),
-  );
-  expect(button("Apply template · 30 minutes")).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Apply template · 90 minutes" })).toBeNull();
-  read.mockRestore();
-  localStorage.clear();
-});
-
-it("guards unpreviewed quick text without enabling Save", async () => {
-  await openNewEvent();
-  type("Event in words", "draft words");
-  expect(h.guard.active).toBe(true);
-  expect(button("Create event")).toBeDisabled();
-  expect(button("Cancel")).toBeEnabled();
-});
-
-it("synchronizes template offsets and allows clearing before saving to a connected calendar", async () => {
-  localStorage.setItem(
-    "calendar-template-v1.owner-a",
-    JSON.stringify({ calendarId: "personal", durationMinutes: 30, reminderMinutes: [10] }),
-  );
-  h.api.listCalendars.mockResolvedValue([personal, work]);
-  await openNewEvent();
-  fireEvent.click(await screen.findByRole("button", { name: /Apply template/ }));
-  await waitFor(() => expect(field("Reminder offsets in minutes").value).toBe("10"));
-  type("Event title", "Appointment");
-  h.api.listCalendars.mockResolvedValue([work]);
-  await act(async () => {
-    await client.invalidateQueries({ queryKey: ["settings"] });
-  });
-  await screen.findByRole("button", { name: "Calendar, None" });
-  press("Save safe template");
-  expect(h.error).toHaveBeenCalledWith("Template calendar is unavailable.", expect.anything());
-  expect(JSON.parse(localStorage.getItem("calendar-template-v1.owner-a") ?? "{}").calendarId).toBe(
-    "personal",
-  );
-  press("Calendar, None");
-  fireEvent.click(screen.getByRole("radio", { name: "Work" }));
-  type("Reminder offsets in minutes", "");
-  press("Apply reminder offsets");
+  const [first] = screen.getAllByRole("textbox");
+  expect(first).toHaveAccessibleName("Event title");
+  expect(screen.queryByText(/template|Compare clocks|Quick entry/i)).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Visibility/ })).toBeNull();
+  type("Event title", "Focus time");
+  press("More options");
+  press("Reminder, None");
+  fireEvent.click(screen.getByRole("radio", { name: "10 minutes before" }));
   press("Create event");
   await waitFor(() => expect(h.api.createEvent).toHaveBeenCalledOnce());
   expect(h.api.createEvent).toHaveBeenCalledWith(
-    expect.objectContaining({ calendarId: "work", reminders: [] }),
+    expect.objectContaining({ reminders: [{ minutes: 10 }] }),
   );
-  localStorage.clear();
 });
 
 it("edits local event options and clears reminders without timing or guest changes", async () => {
@@ -1379,17 +1283,13 @@ it("edits local event options and clears reminders without timing or guest chang
     transparency: "busy",
     visibility: "private",
     eventType: "focus",
-    reminders: [{ minutes: 10 }],
+    reminders: [{ minutes: 10 }, { minutes: 90 }],
   });
   await openStandup();
   press("Show time as, Busy");
   fireEvent.click(screen.getByRole("radio", { name: "Free" }));
-  type("Reminder minutes before", "10,,20");
-  press("Save changes");
-  expect(h.api.updateEvent).not.toHaveBeenCalled();
-  expect(h.error).toHaveBeenCalledWith(expect.stringContaining("reminder offsets"));
-  expect(field("Reminder minutes before").value).toBe("10,,20");
-  type("Reminder minutes before", "");
+  press("Reminder, 10 minutes before · 1 hour 30 minutes before");
+  fireEvent.click(screen.getByRole("radio", { name: "None" }));
   press("Save changes");
   await waitFor(() => expect(h.api.updateEvent).toHaveBeenCalled());
   expect(h.api.updateEvent).toHaveBeenCalledWith("Standup", {
@@ -1401,14 +1301,12 @@ it("edits local event options and clears reminders without timing or guest chang
   });
   expectNoInlineResult();
 });
-it("explains unavailable connected metadata options and leaves them untouched", async () => {
+it("offers no options a connected calendar can't keep, and leaves its own untouched", async () => {
   await openStandup();
-  expect(button("Show time as, Busy")).toBeDisabled();
-  expect(button("Visibility, Calendar default")).toBeDisabled();
-  expect(button("Event type, Standard")).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "More options" })).toBeNull();
   expect(
-    screen.getByText(/Connected calendar reminders and advanced options stay as they are/),
-  ).toBeVisible();
+    screen.queryByRole("button", { name: /^(Show time as|Visibility|Event type)/ }),
+  ).toBeNull();
   type("Location", "Updated safely");
   press("Save changes");
   await waitFor(() => expect(h.api.updateEvent).toHaveBeenCalled());
@@ -1421,17 +1319,17 @@ it("explains unavailable connected metadata options and leaves them untouched", 
 it("requires explicit reset after private local options lose their destination", async () => {
   await openNewEvent();
   type("Event title", "Private appointment");
+  press("More options");
   press("Visibility, Calendar default");
   fireEvent.click(screen.getByRole("radio", { name: "Private" }));
   press("Calendar, Personal");
   fireEvent.click(screen.getByRole("radio", { name: "Work" }));
   press("Create event");
   expect(h.api.createEvent).not.toHaveBeenCalled();
-  expect(h.error).toHaveBeenCalledWith("Review unsupported event options.", expect.anything());
-  expect(button("Visibility, Private")).toBeDisabled();
+  expect(h.error).toHaveBeenCalledWith("Work can’t keep these options.", expect.anything());
   expect(field("Event title").value).toBe("Private appointment");
-  press("Reset unsupported draft options");
-  expect(button("Visibility, Calendar default")).toBeDisabled();
+  press("Clear these options");
+  expect(screen.queryByRole("button", { name: "Clear these options" })).toBeNull();
   press("Create event");
   await waitFor(() => expect(h.api.createEvent).toHaveBeenCalled());
   expect(h.api.createEvent.mock.calls[0]?.[0]).not.toHaveProperty("visibility");

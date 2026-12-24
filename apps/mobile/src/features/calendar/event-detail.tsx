@@ -1,9 +1,11 @@
+import { readableText } from "@personal-os/domain";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef } from "react";
-import { ActivityIndicator, Linking, Text, View } from "react-native";
+import { Linking, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { editorActionsOptions } from "../../components/editor-header";
 import { Icon, type IconName } from "../../components/icons";
+import { Placeholder } from "../../components/placeholder";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
 import { spacing, useTheme, workspaceColor } from "../../theme";
@@ -24,6 +26,7 @@ import {
   attendeeLabel,
   calendarFreshness,
   calendarSourceLabel,
+  eventPlace,
   eventWhenLabel,
   fallbackEventColor,
   reminderLabel,
@@ -76,11 +79,7 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
             onPress={gone ? undefined : () => void query.refetch()}
           />
         ) : (
-          <ActivityIndicator
-            color={t.secondary}
-            accessibilityLabel="Loading event"
-            style={{ padding: 24 }}
-          />
+          <Placeholder label="Loading event" shape="card" />
         )}
       </Screen>
     );
@@ -92,6 +91,8 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
     event.conferenceStatus === "failure" || event.conferenceStatus === "pending"
       ? conferenceStates[event.conferenceStatus]
       : null;
+  const place = eventPlace(event);
+  const notes = event.notes ? readableText(event.notes) : null;
   const reminders = event.reminders ?? [];
   const attendees = event.attendees ?? [];
   // The list's copy may be stale; actions wait for the record the API confirms.
@@ -184,21 +185,8 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
               .join(" · ")}
             leading={icon("clock")}
           />
-          {!!event.location && (
-            <RecordRow title={event.location} subtitle="Location" leading={icon("location")} />
-          )}
-          {!!event.conferenceUrl && (
-            <RecordRow
-              title={event.conferenceUrl}
-              subtitle="Meeting link"
-              leading={icon("people")}
-            />
-          )}
-          <AttendanceActions
-            event={event}
-            calendar={calendar}
-            enabled={confirmed && !query.isError && query.fetchStatus === "idle"}
-          />
+          {!!place && <RecordRow title={place} subtitle="Location" leading={icon("location")} />}
+          <AttendanceActions event={event} />
           {!event.conferenceUrl && !!conferenceState && (
             <RecordRow title="Video call" subtitle={conferenceState} leading={icon("people")} />
           )}
@@ -266,11 +254,11 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
             </Card>
           </View>
         )}
-        {!!event.notes && (
+        {!!notes && (
           <View style={{ gap: spacing.sm }}>
             <SectionTitle>Notes</SectionTitle>
             <Card>
-              <Copy>{event.notes}</Copy>
+              <Copy>{notes}</Copy>
             </Card>
           </View>
         )}

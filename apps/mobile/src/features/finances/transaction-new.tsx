@@ -15,7 +15,8 @@ import { useTheme } from "../../theme";
 import { DateField } from "../tasks/date-field";
 import { TextRow } from "./account-editor";
 import { CategoryCreate } from "./category-create";
-import { categoryIcon, categoryLabel } from "./category-presentation";
+import { useCategoryIcon } from "./category-look";
+import { categoryLabel } from "./category-presentation";
 import { type CreationChoice, useFinanceCreation } from "./creation-intent";
 import { useFinance, useFinanceRead } from "./data";
 import { localToday, parseAmount } from "./mutations";
@@ -28,6 +29,7 @@ const directions = [
 
 /** Adds a transaction a person records themselves, to an account they maintain themselves. */
 export function TransactionCreateForm({ accountId: preset }: { accountId?: string }) {
+  const categoryIcon = useCategoryIcon();
   const { owner, timezone } = useFinance();
   const client = useQueryClient();
   const t = useTheme();

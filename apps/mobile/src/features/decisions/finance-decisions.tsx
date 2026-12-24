@@ -21,6 +21,7 @@ import { CardHeaderActions } from "../../components/card-header-actions";
 import { CardActionsDropdown } from "../../components/dashboard-ui";
 import { Icon } from "../../components/icons";
 import { isReadFailureOwned } from "../../components/read-feedback-scope";
+import { dayAndTime, relativeTime } from "../../components/when";
 import { useTheme, withAlpha, workspaceColor } from "../../theme";
 import { useFinance } from "../finances/data";
 import { formatMoney } from "../finances/presentation";
@@ -54,17 +55,7 @@ type Props = {
   requestedMailRule?: string | undefined;
   workspace?: WorkspaceDecisionRef["workspace"] | undefined;
 };
-function timeLabel(value: string, zone: string) {
-  return new Intl.DateTimeFormat(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone: zone,
-    timeZoneName: "short",
-  }).format(new Date(value));
-}
+const timeLabel = (value: string, zone: string) => dayAndTime(value, Date.now(), zone);
 function title(card: Decision) {
   if ("managed" in card) return card.managed.title;
   if ("schedule" in card)
@@ -347,9 +338,7 @@ function DecisionQueue({
       <View style={{ gap: 4, paddingVertical: 12 }}>
         <Text style={{ color: t.ink, fontSize: 18, fontWeight: "600" }}>No action required</Text>
         <Text style={{ color: t.secondary }}>
-          {checked
-            ? `Last check-in ${new Date(checked).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`
-            : "No check-in yet"}
+          {checked ? `Last check-in ${relativeTime(checked)}` : "No check-in yet"}
         </Text>
       </View>
     );

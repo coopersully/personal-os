@@ -6,13 +6,15 @@ import { BudgetOverview } from "./budget-overview";
 import { BudgetPace } from "./budget-pace";
 import { BudgetPlanDestinations } from "./budget-plan";
 import { FinanceCashflow } from "./cashflow";
-import { categoryIcon } from "./category-presentation";
+
+import { useCategoryIcon } from "./category-look";
 import { useFinanceRead } from "./data";
 import { FinanceGoals } from "./goals";
 import { financeLabel, formatMoney } from "./presentation";
 import { Card, Copy, FinanceRow, FinanceScreen, Metric, ReadState, Section, Segments } from "./ui";
 
 function Budget() {
+  const categoryIcon = useCategoryIcon();
   const query = useFinanceRead(["budget"], (api) => api.getFinanceBudget());
   const budget = query.data?.data;
   return (

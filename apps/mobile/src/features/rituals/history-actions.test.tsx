@@ -25,6 +25,11 @@ const h = vi.hoisted(() => ({
   error: vi.fn(),
   buttons: [] as { text: string; onPress?: () => void }[],
 }));
+vi.mock("../appearance/data", () => ({
+  useLooks: () => () => ({ icon: null, color: null, description: null }),
+  useRecordLook: () => ({ look: {}, drafted: false, saveFor: async () => {} }),
+}));
+vi.mock("../appearance/look-editor", () => ({ LookRow: () => null }));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({
@@ -56,6 +61,7 @@ vi.mock("expo-file-system", () => ({
     delete = h.deleteFile;
   },
 }));
+vi.mock("../../components/forms/reorder-list", () => ({ ReorderList: () => null }));
 vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
   // These cases drive the iPhone confirmation; the browser asks with `confirm` instead.

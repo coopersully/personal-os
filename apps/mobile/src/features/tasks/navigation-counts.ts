@@ -86,3 +86,40 @@ export function useItemCounts(scopes: TaskScope[]): (number | undefined)[] {
   }, [settled, failure, failedAt]);
   return results.map((result) => (result.isError ? undefined : result.data?.total));
 }
+
+/** Only an open project has a next step. */
+export const tracksProgress = (project: TaskProject) =>
+  project.lifecycle === "open" && project.availability === "active";
+
+/**
+ * How far an open project is and what comes next in it, from two one-item pages. Undefined until
+ * both are read, or when either fails: the card then shows the project without a guess.
+ */
+export function useProjectProgress(project: TaskProject) {
+  const api = useTaskApi();
+  const enabled = tracksProgress(project);
+  const read = (status: "open" | "open_and_completed") => {
+    const query = {
+      view: "all" as const,
+      kind: "task" as const,
+      projectId: project.id,
+      listId: project.listId,
+      status,
+      limit: 1,
+    };
+    return {
+      queryKey: ["tasks", "project-progress", query],
+      enabled,
+      meta: { scopedReadFeedback: true },
+      queryFn: () => api.listTaskWorkspace(query),
+    };
+  };
+  const [open, all] = useQueries({ queries: [read("open"), read("open_and_completed")] });
+  if (!enabled || !open.data || !all.data || open.isError || all.isError) return undefined;
+  const next = open.data.items[0];
+  return {
+    done: Math.max(0, all.data.total - open.data.total),
+    total: all.data.total,
+    next: next?.kind === "task" ? next.record.title : undefined,
+  };
+}

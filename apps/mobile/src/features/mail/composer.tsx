@@ -12,7 +12,7 @@ import {
   Section,
   SectionNote,
 } from "../../components/forms/form-rows";
-import { GlassButton } from "../../components/glass-button";
+import { FormSave } from "../../components/forms/form-save";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { byDisplayName } from "../../lib/display-order";
@@ -288,8 +288,6 @@ export function MailComposer({
               title={start.title}
               form={form}
               edit={edit}
-              snippets={snippets}
-              select={select}
               from={from}
               accounts={accounts}
               owner={owner}
@@ -306,17 +304,6 @@ export function MailComposer({
                 label={dirty ? "Cancel" : "Close"}
                 disabled={writes.pending}
                 onClose={leave}
-                trailing={
-                  Platform.OS === "ios" && reviewing && !locked ? (
-                    <GlassButton
-                      label="Send message"
-                      icon="send"
-                      tint={t.mail}
-                      disabled={writes.pending || !draft}
-                      onPress={sendReviewed}
-                    />
-                  ) : undefined
-                }
               />
               <FormBody>
                 {reviewing || locked ? (
@@ -388,13 +375,6 @@ export function MailComposer({
                           disabled={writes.pending}
                           onPress={() => setReviewing(false)}
                         />
-                        {Platform.OS !== "ios" && (
-                          <Action
-                            label="Send message"
-                            disabled={writes.pending || !draft}
-                            onPress={sendReviewed}
-                          />
-                        )}
                       </Actions>
                     )}
                   </>
@@ -481,7 +461,15 @@ export function MailComposer({
                     </Actions>
                   </>
                 )}
+                {reviewing && !locked && <View style={{ height: 80 }} />}
               </FormBody>
+              {reviewing && !locked && (
+                <FormSave
+                  label="Send message"
+                  disabled={writes.pending || !draft}
+                  onPress={sendReviewed}
+                />
+              )}
             </>
           )}
         </SafeAreaView>

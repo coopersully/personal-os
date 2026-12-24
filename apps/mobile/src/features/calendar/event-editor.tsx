@@ -50,9 +50,9 @@ import {
   withOccurrence,
   withStart,
 } from "./event-draft";
-import { EventFieldsPanel } from "./event-fields-panel";
+import { EventFieldsPanel, hasLocalOptions } from "./event-fields-panel";
 import { calendarSourceLabel, timeZoneName } from "./logic";
-import { QuickEntryPanel, ZoneComparison } from "./quick-entry-panel";
+import { titleSuggestion, withSuggestion } from "./title-suggestion";
 
 /** Create an event, or change one on a calendar the person can write to. */
 export function CalendarEventEditScreen() {
@@ -206,22 +206,20 @@ function EventForm({
   reload?: () => void;
 }) {
   const writes = useEventWrites();
-  const { owner } = useCalendarScope();
   // The form keeps the revision it opened with, so a change made elsewhere is a conflict
   // rather than something this draft silently overwrites.
   const [event] = useState(latest);
   const [draft, setDraft] = useState(initial);
   const timeZone = draft.allDay ? accountTimeZone : (draft.timeZone ?? accountTimeZone);
   const [edited, setEdited] = useState(false);
-  const [inputEdited, setInputEdited] = useState(false);
   // Mac window commands (File, Go) leave through the same discard prompt as Cancel.
-  useLeaveGuard(edited || inputEdited, (proceed) =>
+  useLeaveGuard(edited, (proceed) =>
     confirm("Discard changes?", "Unsaved edits will be lost.", proceed),
   );
   const [blocked, setBlocked] = useState<"conflict" | "uncertain" | "landed" | null>(null);
   // An unconfirmed create is retried with exactly what was sent, never a changed draft.
   const sent = useRef<CreateEventInput | null>(null);
-  const permitDismiss = useDirtyDismiss(edited || inputEdited, writes.pending);
+  const permitDismiss = useDirtyDismiss(edited, writes.pending);
   const locked = writes.pending || !!blocked;
   const calendar = calendars.find((candidate) => candidate.id === draft.calendarId);
   const edit = (change: Partial<EventDraft>) => {
@@ -258,21 +256,9 @@ function EventForm({
   const review = () =>
     event ? returnTo(event) : exit({ family: "calendar", date: draft.startDate });
   const save = async () => {
-    if (
-      !event &&
-      calendar?.provider !== "local" &&
-      (draft.transparency === "free" ||
-        (draft.visibility && draft.visibility !== "default") ||
-        (draft.eventType && draft.eventType !== "default"))
-    ) {
-      actionToast("Review unsupported event options.").error(
-        "Choose a nohmi calendar or reset the unsupported draft options before saving.",
-      );
-      return;
-    }
-    if (!event && draft.reminderMinutes?.length && calendar?.provider !== "local") {
-      actionToast("Reminders aren’t supported here.").error(
-        "Choose a local calendar. Your draft is still here.",
+    if (!event && calendar && calendar.provider !== "local" && hasLocalOptions(draft)) {
+      actionToast(`${calendar.name} can’t keep these options.`).error(
+        "Clear them under More options, or choose a nohmi calendar.",
       );
       return;
     }
@@ -339,6 +325,8 @@ function EventForm({
       />
     );
   };
+  const suggestion =
+    event || locked ? null : titleSuggestion(draft.title, draft, new Date(), timeZone);
   const names = calendars.map((candidate) => candidate.name);
   const startZone = span ? timeZoneName(timeZone, span.startsAt) : timeZone;
   const zoneLabel =
@@ -356,7 +344,7 @@ function EventForm({
           options={{
             title: event ? "Edit event" : "New event",
             ...editorDismissOptions({
-              label: edited || inputEdited ? "Cancel" : "Close",
+              label: edited ? "Cancel" : "Close",
               disabled: writes.pending,
               onPress: () => router.back(),
             }),
@@ -364,34 +352,26 @@ function EventForm({
         />
         <FormBody>
           <View pointerEvents={locked ? "none" : "auto"}>
-            {!event && (
-              <QuickEntryPanel
-                draft={draft}
-                accountZone={accountTimeZone}
-                calendars={calendars}
-                owner={owner}
-                locked={locked}
-                onInputEdit={() => setInputEdited(true)}
-                onChange={(next) => {
-                  setEdited(true);
-                  setDraft(next);
-                }}
-              />
-            )}
-            <ZoneComparison
-              draft={draft}
-              accountZone={accountTimeZone}
-              provider={calendar?.provider ?? "local"}
-            />
             <Section>
               <TitleField
                 label="Event title"
                 value={draft.title}
                 onChangeText={(title) => edit({ title })}
-                placeholder="Dentist appointment"
+                placeholder="Add title"
                 maxLength={500}
                 editable={!locked}
+                autoFocus={!event}
               />
+              {suggestion && (
+                <Action
+                  label={suggestion.label}
+                  accessibilityLabel={`Use ${suggestion.label}`}
+                  onPress={() => {
+                    setEdited(true);
+                    setDraft((current) => withSuggestion(current, suggestion, timeZone));
+                  }}
+                />
+              )}
             </Section>
             <Section title="When">
               <ToggleRow
@@ -459,19 +439,12 @@ function EventForm({
                 onChange={(calendarId) => edit({ calendarId })}
               />
             </Section>
-            <EventFieldsPanel
-              draft={draft}
-              calendar={calendar}
-              editing={!!event}
-              locked={locked}
-              onChange={edit}
-            />
             <Section title="Details">
               <Field
                 label="Location"
                 value={draft.location}
                 onChangeText={(location) => edit({ location })}
-                placeholder="200 Main Street"
+                placeholder="Add a place"
                 maxLength={1000}
                 editable={!locked}
               />
@@ -479,12 +452,19 @@ function EventForm({
                 label="Notes"
                 value={draft.notes}
                 onChangeText={(notes) => edit({ notes })}
-                placeholder="Bring the insurance card."
+                placeholder="Add notes"
                 multiline
                 maxLength={50000}
                 editable={!locked}
               />
             </Section>
+            <EventFieldsPanel
+              draft={draft}
+              calendar={calendar}
+              editing={!!event}
+              locked={locked}
+              onChange={edit}
+            />
           </View>
           {blocked === "landed" && (
             <Section title="Recovery">

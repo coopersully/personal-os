@@ -1063,6 +1063,33 @@ it("invalid_or_unchanged_edits_do_not_save", async () => {
   await screen.findByRole("button", { name: "Revision history" });
 });
 
+const remember = () => screen.getByRole("textbox", { name: "What should nohmi remember?" });
+it.each([
+  ["I’m allergic to peanuts.", "I’m allergic to peanuts.", "standard"],
+  [
+    "Dad’s flight usually lands at the smaller airport",
+    "Dad’s flight usually lands at the…",
+    "sensitive",
+  ],
+])("adds_a_memory_from_one_sentence", async (text, title, sensitivity) => {
+  h.api.saveKnowledge.mockResolvedValue({ receiptId: id, recordId: id, outcome: "forgotten" });
+  setup();
+  fireEvent.click(await screen.findByRole("button", { name: "Add memory" }));
+  fireEvent.change(remember(), { target: { value: text } });
+  if (sensitivity === "sensitive")
+    fireEvent.click(screen.getByRole("switch", { name: "Keep private" }));
+  press("Add memory");
+  await waitFor(() =>
+    expect(h.api.saveKnowledge).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: fact("owner", title, text),
+        tags: ["personal"],
+        sensitivity,
+      }),
+    ),
+  );
+});
+
 it("adds_a_memory", async () => {
   const saved = memory({
     id: otherId,
@@ -1075,6 +1102,8 @@ it("adds_a_memory", async () => {
   });
   setup();
   fireEvent.click(await screen.findByRole("button", { name: "Add memory" }));
+  press("More options");
+  choose("Memory type", "Fact");
   fireEvent.change(screen.getByRole("textbox", { name: "Fact" }), {
     target: { value: "birthday" },
   });
@@ -1082,14 +1111,14 @@ it("adds_a_memory", async () => {
   fireEvent.change(screen.getByRole("textbox", { name: "Tags" }), { target: { value: "Family" } });
   // Sensitive memory never loads at session start, so it cannot be core.
   fireEvent.click(screen.getByRole("switch", { name: "Core memory" }));
-  choose("Sensitivity", "Sensitive");
+  fireEvent.click(screen.getByRole("switch", { name: "Keep private" }));
   expect(screen.getByRole("switch", { name: "Core memory" })).toHaveProperty("checked", false);
   expect(screen.getByRole("switch", { name: "Core memory" })).toHaveProperty("disabled", true);
-  expect(screen.getByText("Sensitive memories never load at session start.")).toBeTruthy();
-  choose("Sensitivity", "Standard");
+  expect(screen.getByText("Private memories never load at session start.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("switch", { name: "Keep private" }));
   fireEvent.click(screen.getByRole("switch", { name: "Core memory" }));
   fireEvent.click(screen.getByRole("switch", { name: "Planning" }));
-  press("Save changes");
+  press("Add memory");
   await screen.findByText("Birthday");
   expect(h.api.saveKnowledge).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -1108,7 +1137,7 @@ it("adds_a_memory", async () => {
   nativeBack();
   await screen.findByRole("button", { name: "Add memory" });
   fireEvent.click(screen.getByRole("button", { name: "Add memory" }));
-  fireEvent.change(screen.getByRole("textbox", { name: "Fact" }), { target: { value: "x" } });
+  fireEvent.change(remember(), { target: { value: "x" } });
   nativeBack();
   pressAlert("Discard");
   await screen.findByRole("button", { name: "Add memory" });
@@ -1118,12 +1147,10 @@ it("an_uncertain_add_keeps_its_key_for_an_exact_retry", async () => {
   h.api.saveKnowledge.mockRejectedValue(new Error("offline"));
   setup();
   fireEvent.click(await screen.findByRole("button", { name: "Add memory" }));
-  fireEvent.change(screen.getByRole("textbox", { name: "Fact" }), { target: { value: "x" } });
-  fireEvent.change(screen.getByRole("textbox", { name: "Value" }), { target: { value: "y" } });
-  fireEvent.change(screen.getByRole("textbox", { name: "Tags" }), { target: { value: "z" } });
-  press("Save changes");
+  fireEvent.change(remember(), { target: { value: "y" } });
+  press("Add memory");
   await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1));
-  press("Save changes");
+  press("Add memory");
   await waitFor(() => expect(h.api.saveKnowledge).toHaveBeenCalledTimes(2));
   const [first, second] = h.api.saveKnowledge.mock.calls.map(([input]) => input.mutationKey);
   expect(first).toBe(second);
@@ -1133,7 +1160,7 @@ it("an_uncertain_add_keeps_its_key_for_an_exact_retry", async () => {
   // Native back while a save is in flight fences it.
   let resolve!: (value: unknown) => void;
   h.api.saveKnowledge.mockReturnValueOnce(new Promise((done) => (resolve = done)));
-  press("Save changes");
+  press("Add memory");
   nativeBack();
   await act(async () => resolve({ receiptId: id, recordId: id, outcome: "trashed" }));
   expect(h.toast.success).not.toHaveBeenCalled();
@@ -1143,19 +1170,17 @@ it("returning_to_an_unconfirmed_entry_reuses_its_key", async () => {
   h.api.saveKnowledge.mockRejectedValue(new Error("offline"));
   setup();
   fireEvent.click(await screen.findByRole("button", { name: "Add memory" }));
-  fireEvent.change(screen.getByRole("textbox", { name: "Fact" }), { target: { value: "x" } });
-  fireEvent.change(screen.getByRole("textbox", { name: "Value" }), { target: { value: "A" } });
-  fireEvent.change(screen.getByRole("textbox", { name: "Tags" }), { target: { value: "z" } });
+  fireEvent.change(remember(), { target: { value: "A" } });
   const save = async (times: number) => {
-    press("Save changes");
+    press("Add memory");
     await waitFor(() => expect(h.api.saveKnowledge).toHaveBeenCalledTimes(times));
     await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(times));
   };
   await save(1);
-  fireEvent.change(screen.getByRole("textbox", { name: "Value" }), { target: { value: "B" } });
+  fireEvent.change(remember(), { target: { value: "B" } });
   await save(2);
   // A may have been saved even though its response was lost: retrying A replays its receipt.
-  fireEvent.change(screen.getByRole("textbox", { name: "Value" }), { target: { value: "A" } });
+  fireEvent.change(remember(), { target: { value: "A" } });
   await save(3);
   const [a, b, again] = h.api.saveKnowledge.mock.calls.map(([input]) => input.mutationKey);
   expect(b).not.toBe(a);
@@ -1165,9 +1190,7 @@ it("returning_to_an_unconfirmed_entry_reuses_its_key", async () => {
   nativeBack();
   pressAlert("Discard");
   fireEvent.click(await screen.findByRole("button", { name: "Add memory" }));
-  fireEvent.change(screen.getByRole("textbox", { name: "Fact" }), { target: { value: "x" } });
-  fireEvent.change(screen.getByRole("textbox", { name: "Value" }), { target: { value: "A" } });
-  fireEvent.change(screen.getByRole("textbox", { name: "Tags" }), { target: { value: "z" } });
+  fireEvent.change(remember(), { target: { value: "A" } });
   await save(4);
   expect(h.api.saveKnowledge.mock.calls[3]?.[0].mutationKey).not.toBe(a);
 });
@@ -1651,8 +1674,10 @@ it("adds_memories_of_other_kinds", async () => {
   h.api.saveKnowledge.mockResolvedValue({ receiptId: id, recordId: id, outcome: "forgotten" });
   setup();
   fireEvent.click(await screen.findByRole("button", { name: "Add memory" }));
+  press("More options");
+  choose("Memory type", "Fact");
   fireEvent.change(screen.getByRole("textbox", { name: "Fact" }), { target: { value: "x" } });
-  press("Save changes");
+  press("Add memory");
   expect(h.toast.error).toHaveBeenCalledWith("Check the memory fields and try again.");
   choose("Memory type", "Routine");
   fireEvent.change(screen.getByRole("textbox", { name: "Recurrence" }), {
@@ -1669,7 +1694,7 @@ it("adds_memories_of_other_kinds", async () => {
   choose("Workspace", "Mail");
   fireEvent.click(screen.getByRole("switch", { name: "Planning" }));
   fireEvent.click(screen.getByRole("switch", { name: "Planning" }));
-  press("Save changes");
+  press("Add memory");
   await waitFor(() =>
     expect(h.api.saveKnowledge).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1684,6 +1709,7 @@ it("adds_memories_of_other_kinds", async () => {
   await expectToast("Saving memory…", "success", "This memory is unavailable.");
 
   fireEvent.click(await screen.findByRole("button", { name: "Add memory" }));
+  press("More options");
   choose("Memory type", "Preference");
   fireEvent.change(screen.getByRole("textbox", { name: "Preference" }), {
     target: { value: "dark mode" },
@@ -1695,7 +1721,7 @@ it("adds_memories_of_other_kinds", async () => {
   expect(screen.getByPlaceholderText("2026-01-31")).toBeTruthy();
   choose("Value type", "Boolean");
   fireEvent.change(screen.getByRole("textbox", { name: "Tags" }), { target: { value: "ui" } });
-  press("Save changes");
+  press("Add memory");
   await waitFor(() =>
     expect(h.api.saveKnowledge).toHaveBeenLastCalledWith(
       expect.objectContaining({

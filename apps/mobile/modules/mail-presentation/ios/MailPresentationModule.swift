@@ -1,7 +1,10 @@
 import ExpoModulesCore
+import QuickLook
 import WebKit
 
 public final class MailPresentationModule: Module {
+  private var preview: AttachmentPreview?
+
   public func definition() -> ModuleDefinition {
     Name("MailPresentation")
     View(MailDocumentView.self) {
@@ -11,7 +14,60 @@ public final class MailPresentationModule: Module {
       }
     }
     View(MailStatusBlurView.self) {}
+
+    // Shows one downloaded attachment in the iPhone's own viewer, which also shares, saves and
+    // prints it. Resolves when the person closes it, so the caller can delete the file.
+    AsyncFunction("previewFile") { (file: URL, title: String, promise: Promise) in
+      guard self.preview == nil, file.isFileURL,
+            let presenter = self.appContext?.utilities?.currentViewController() else {
+        promise.reject("ERR_PREVIEW_UNAVAILABLE", "The attachment viewer can't open right now.")
+        return
+      }
+      let preview = AttachmentPreview(file: file, title: title) { [weak self] in
+        self?.preview = nil
+        promise.resolve(nil)
+      }
+      self.preview = preview
+      preview.present(from: presenter)
+    }
+    .runOnQueue(.main)
   }
+}
+
+// Quick Look holds its data source and delegate weakly, so the module keeps this until it closes.
+private final class AttachmentPreview: NSObject, QLPreviewControllerDataSource,
+                                       QLPreviewControllerDelegate {
+  private final class Item: NSObject, QLPreviewItem {
+    let previewItemURL: URL?
+    let previewItemTitle: String?
+
+    init(file: URL, title: String) {
+      previewItemURL = file
+      previewItemTitle = title
+    }
+  }
+
+  private let item: Item
+  private let closed: () -> Void
+
+  init(file: URL, title: String, closed: @escaping () -> Void) {
+    item = Item(file: file, title: title)
+    self.closed = closed
+  }
+
+  func present(from presenter: UIViewController) {
+    let controller = QLPreviewController()
+    controller.dataSource = self
+    controller.delegate = self
+    presenter.present(controller, animated: true)
+  }
+
+  func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+
+  func previewController(_ controller: QLPreviewController,
+                         previewItemAt index: Int) -> QLPreviewItem { item }
+
+  func previewControllerDidDismiss(_ controller: QLPreviewController) { closed() }
 }
 
 // Each body gets an ephemeral browser with no app session, script bridge, or page scripts.

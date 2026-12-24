@@ -4,7 +4,7 @@ import { router, Stack } from "expo-router";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { AppToaster } from "../../components/app-toaster";
-import { editorActionsOptions, editorDismissOptions } from "../../components/editor-header";
+import { editorDismissOptions, editorOppositeActionsOptions } from "../../components/editor-header";
 import { DetailsBody } from "../../components/forms/details-body";
 import { spacing, touchTarget, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -30,7 +30,7 @@ export function TaskTemplatesScreen() {
       <Stack.Screen
         options={{
           title: "Templates",
-          ...editorActionsOptions("Template actions", [], t),
+          ...editorOppositeActionsOptions("Template actions", [], t),
           ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
         }}
       />
@@ -96,7 +96,7 @@ function UseTemplate({ template, onBack }: { template: TaskTemplate; onBack: () 
             disabled: action.pending,
             onPress: onBack,
           }),
-          ...editorActionsOptions(
+          ...editorOppositeActionsOptions(
             "Template actions",
             [
               {

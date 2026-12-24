@@ -339,9 +339,9 @@ it("sends only the edited fields, and says when a goal is unavailable", async ()
 it("saves a direction without a target, and reports it only in a toast", async () => {
   h.createGoal.mockResolvedValue(goal());
   show(<GoalEditorScreen />);
-  expect(screen.getByText("What would you like to change?")).toBeVisible();
+  expect(screen.getByText("What do you want?")).toBeVisible();
   fireEvent.change(screen.getByLabelText("Goal"), { target: { value: "Be more present" } });
-  fireEvent.click(screen.getByRole("button", { name: /save/i }));
+  fireEvent.click(screen.getByRole("button", { name: "Add goal" }));
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Goal saved", expect.objectContaining({ id: "toast" })),
   );

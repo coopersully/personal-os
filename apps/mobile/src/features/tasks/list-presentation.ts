@@ -1,4 +1,4 @@
-import type { TaskList, TaskListIcon } from "@personal-os/domain";
+import type { TaskListIcon } from "@personal-os/domain";
 import type { IconName } from "../../components/icons";
 
 export const listIcons: Record<TaskListIcon, IconName> = {
@@ -47,12 +47,4 @@ export function listTint(color: string | null | undefined, dark: boolean, fallba
       channels[i] = Math.round(channels[i] + ((dark ? 255 : 0) - channels[i]) * 0.15);
   }
   return `#${channels.map((n) => n.toString(16).padStart(2, "0")).join("")}`;
-}
-export function listOption(record: TaskList) {
-  return {
-    value: record.id,
-    label: record.name,
-    icon: listIcons[record.icon ?? "list"],
-    color: record.color ?? undefined,
-  };
 }

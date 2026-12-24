@@ -68,6 +68,9 @@ const h = vi.hoisted(() => ({
     markFinanceConversationRendered: vi.fn(),
   },
 }));
+vi.mock("../../components/placeholder", () => ({
+  Placeholder: ({ label }: { label: string }) => <span role="progressbar" aria-label={label} />,
+}));
 vi.mock("react-native", () => {
   const Box = ({
     children,

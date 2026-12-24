@@ -39,7 +39,8 @@ export function SearchableChoice({
 }) {
   const t = useTheme();
   const accent = useSettingsAccent();
-  const leadingIcon = entity ? entityDictionary[entity].icon : icon;
+  const chosen = options.find((option) => option.value === value);
+  const leadingIcon = chosen?.icon ?? (entity ? entityDictionary[entity].icon : icon);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const close = () => {
@@ -51,7 +52,7 @@ export function SearchableChoice({
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${label}, ${options.find((option) => option.value === value)?.label ?? "None"}`}
+        accessibilityLabel={`${label}, ${chosen?.label ?? "None"}`}
         accessibilityState={{ disabled, expanded: open }}
         disabled={disabled}
         onPress={() => setOpen(true)}
@@ -60,11 +61,11 @@ export function SearchableChoice({
           { alignItems: "center", opacity: disabled ? 0.4 : pressed ? 0.6 : 1 },
         ]}
       >
-        {leadingIcon && <Icon name={leadingIcon} size={22} color={t.secondary} />}
+        {leadingIcon && (
+          <Icon name={leadingIcon} size={22} color={listTint(chosen?.color, t.dark, t.secondary)} />
+        )}
         <SettingLabel>{label}</SettingLabel>
-        <SettingValue style={{ color: accent }}>
-          {options.find((option) => option.value === value)?.label ?? "None"}
-        </SettingValue>
+        <SettingValue style={{ color: accent }}>{chosen?.label ?? "None"}</SettingValue>
         <Icon name="chevron" size={16} color={t.secondary} />
       </Pressable>
       <Modal

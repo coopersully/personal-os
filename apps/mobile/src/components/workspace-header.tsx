@@ -1,6 +1,6 @@
 import * as Haptics from "expo-haptics";
 import { router, useLocalSearchParams, usePathname } from "expo-router";
-import { type ComponentRef, useEffect, useRef, useState } from "react";
+import { type ComponentRef, Fragment, useEffect, useRef, useState } from "react";
 import {
   Animated,
   Keyboard,
@@ -27,7 +27,10 @@ import { useTheme, workspaceColor, workspaces } from "../theme";
 import { actionToast, dismissToast } from "./action-toast";
 import { GlassSurface } from "./glass-surface";
 import { Icon } from "./icons";
+import { NohmiAvatar } from "./nohmi-mark";
 import { WorkspacePicker } from "./workspace-picker";
+import { workspaceRow } from "./workspace-row";
+import { useWorkspaceStatuses } from "./workspace-status";
 
 const orderedWorkspaces = workspaceOrder.flatMap((id) =>
   workspaces.filter((workspace) => workspace.id === id),
@@ -91,30 +94,39 @@ export function AccountMenuPanel({
           [
             {
               label: "Agent chat",
-              icon: "star",
+              icon: "comment",
               path: access.full ? "/agent-chat" : "/finances/chat",
+              divided: true,
             },
-            { label: "Settings", icon: "settings", path: "/settings" },
-            { label: "Workspace settings", icon: "grid", path: workspaceSettingsPath(current.id) },
-            { label: "Agent settings", icon: "target", path: "/settings/agents" },
+            { label: "Settings", icon: "settings", path: "/settings", divided: true },
+            {
+              label: "Workspace settings",
+              icon: current.icon,
+              path: workspaceSettingsPath(current.id),
+              divided: false,
+            },
+            { label: "Agent settings", icon: "agent", path: "/settings/agents", divided: false },
           ] as const
         )
           .filter((item) => access.opens(item.path))
           .map((item) => (
-            <Pressable
-              key={item.label}
-              accessibilityRole="button"
-              accessibilityLabel={item.label}
-              onPress={() => {
-                onClose();
-                router.navigate(item.path);
-              }}
-              style={({ pressed }) => [styles.option, pressed && { backgroundColor: t.surface }]}
-            >
-              <Icon name={item.icon} color={t.secondary} size={21} />
-              <Text style={[styles.label, { color: t.ink }]}>{item.label}</Text>
-            </Pressable>
+            <Fragment key={item.label}>
+              {item.divided && <View style={[styles.divider, { backgroundColor: t.line }]} />}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={item.label}
+                onPress={() => {
+                  onClose();
+                  router.navigate(item.path);
+                }}
+                style={({ pressed }) => [styles.option, pressed && { backgroundColor: t.surface }]}
+              >
+                <Icon name={item.icon} color={t.secondary} size={21} />
+                <Text style={[styles.label, { color: t.ink }]}>{item.label}</Text>
+              </Pressable>
+            </Fragment>
           ))}
+        <View style={[styles.divider, { backgroundColor: t.line }]} />
         <Pressable
           disabled={signingOut}
           onPress={() => void logout()}
@@ -191,6 +203,7 @@ export function WorkspaceHeader({
   const mailText = isMail ? privateSearch.read(mailRoute) : "";
   const [open, setOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const statuses = useWorkspaceStatuses(open);
   const [hovered, setHovered] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const taskSearch = useTaskSearch();
@@ -439,9 +452,7 @@ export function WorkspaceHeader({
       }}
       style={styles.accountButton}
     >
-      <View style={[styles.avatar, { backgroundColor: t.canvas }]}>
-        <Icon name="profile" color={t.secondary} size={17} />
-      </View>
+      <NohmiAvatar size={30} />
     </Pressable>
   );
   return (
@@ -530,6 +541,7 @@ export function WorkspaceHeader({
               <WorkspacePicker
                 selected={hovered ?? (isSettings ? null : current.id)}
                 options={menuWorkspaces}
+                statuses={statuses}
               />
             </View>
           )}
@@ -546,6 +558,7 @@ export function WorkspaceHeader({
                   key={workspace.id}
                   accessibilityRole="button"
                   accessibilityLabel={`Open ${workspace.label}`}
+                  accessibilityHint={statuses[workspace.id]}
                   accessibilityState={{ selected: !isSettings && current.id === workspace.id }}
                   onLayout={(event) => {
                     geometry.current.rows[index] = {
@@ -558,7 +571,7 @@ export function WorkspaceHeader({
                   onHoverOut={() => setHovered(null)}
                   style={({ pressed }) => [
                     styles.option,
-                    Platform.OS === "ios" && { height: 52 },
+                    Platform.OS === "ios" && { height: workspaceRow },
                     Platform.OS !== "ios" &&
                       (pressed ||
                         hovered === workspace.id ||
@@ -583,7 +596,16 @@ export function WorkspaceHeader({
                           size={21}
                         />
                       </View>
-                      <Text style={[styles.label, { color: t.ink }]}>{workspace.label}</Text>
+                      <View style={{ flex: 1, gap: 1 }}>
+                        <Text style={{ fontSize: 17, fontWeight: "500", color: t.ink }}>
+                          {workspace.label}
+                        </Text>
+                        {!!statuses[workspace.id] && (
+                          <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 12 }}>
+                            {statuses[workspace.id]}
+                          </Text>
+                        )}
+                      </View>
                       {workspace.id === current.id && (
                         <Icon name="check" size={17} color={t.secondary} />
                       )}
@@ -654,6 +676,7 @@ const styles = StyleSheet.create({
   },
   compactMenu: { top: 52 },
   accountMenu: { width: 276 },
+  divider: { height: StyleSheet.hairlineWidth, marginHorizontal: 14, marginVertical: 4 },
   barContents: { flex: 1, flexDirection: "row", alignItems: "center" },
   workspaceButton: {
     width: 50,
@@ -669,13 +692,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     marginRight: 3,
-  },
-  avatar: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    alignItems: "center",
-    justifyContent: "center",
   },
   dismiss: { position: "absolute", top: -100, left: -40, right: -40, height: 1800 },
   menu: {

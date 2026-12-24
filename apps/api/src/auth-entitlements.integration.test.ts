@@ -547,7 +547,13 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       "/v1/assistant/attention?domain=finances",
     ];
     for (const path of closed) expect(await status(session, path), path).toBe(403);
-    for (const path of [...finance, "/v1/me", "/v1/agent-accounts", "/v1/decisions/deferred"])
+    for (const path of [
+      ...finance,
+      "/v1/me",
+      "/v1/agent-accounts",
+      "/v1/decisions/deferred",
+      "/v1/appearances",
+    ])
       expect(await status(session, path), path).toBe(200);
     expect(await status(session, "/v1/me", "PATCH", { displayName: "Renamed" })).toBe(200);
 

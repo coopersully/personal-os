@@ -8,8 +8,8 @@ import {
 } from "@personal-os/database";
 import { type CalendarToday, localDateTimeToUtc, parseLocalDate } from "@personal-os/domain";
 import { and, eq, gt, isNull, lt, ne, or, sql } from "drizzle-orm";
-import ICAL from "ical.js";
 import { repairCalendarAllDayRange } from "./calendar-all-day-repair.js";
+import { icloudSeriesOccurrences } from "./calendar-icloud-series.js";
 import { CALENDAR_PLAYBOOK } from "./calendar-playbook.js";
 import { eventOccurrences } from "./calendar-today.js";
 import { AppError } from "./errors.js";
@@ -56,21 +56,6 @@ function complement(range: Interval, conflicts: Interval[]) {
   return windows;
 }
 
-// The projected iCloud rule loses detached occurrences. An off-rule gap is
-// trustworthy only when the original document rules out extra dates and moves.
-function hasOnlySeriesMaster(data: unknown) {
-  if (typeof data !== "string") return false;
-  const root = new ICAL.Component(ICAL.parse(data));
-  const events = root.getAllSubcomponents("vevent");
-  const master = events[0];
-  return (
-    events.length === 1 &&
-    master?.hasProperty("rrule") &&
-    !master.hasProperty("recurrence-id") &&
-    !master.hasProperty("rdate")
-  );
-}
-
 /**
  * Read one consistent statement snapshot, including empty calendars and failed first syncs.
  * Display selection is deliberately absent. Match Today ownership (primary or writable).
@@ -94,8 +79,8 @@ export async function readCalendarAvailabilitySnapshot(
   // Allow one day each for legacy DATE drift and planning-zone conversion.
   const margin = 2 * 86_400_000;
   // The connector projects only the first VEVENT and only its RRULE. A detached
-  // instance may come first, or an RDATE may be the entire recurrence set. Keep
-  // those documents in scope even if the projected event is outside the range
+  // instance may come first, or an RDATE may be the entire recurrence set. Read
+  // those from the document, and keep them in scope even if the projected event is outside the range
   // or cancelled. Unfold content lines and ignore VTIMEZONE's own DST rules.
   const unprojectedSeries = sql<boolean>`case when ${calendarEvents.provider} = 'icloud'
     and ${calendarEvents.recurrence} = '[]'::jsonb then
@@ -121,6 +106,7 @@ export async function readCalendarAvailabilitySnapshot(
       zone: users.planningTimezone,
       account: {
         id: calendarAccounts.id,
+        email: calendarAccounts.email,
         enabled: calendarAccounts.calendarEnabled,
         status: calendarAccounts.syncStatus,
         recovery: calendarAccounts.syncRecovery,
@@ -143,7 +129,6 @@ export async function readCalendarAvailabilitySnapshot(
         timezone: calendarEvents.timezone,
         recurrence: calendarEvents.recurrence,
         unprojectedSeries,
-        projectedBusy,
         // Only retrieve the fields needed for DATE repair and iCloud exceptions.
         raw: sql<Record<string, unknown> | null>`case
           when ${calendarEvents.provider} = 'google' and ${calendarEvents.allDay}
@@ -152,7 +137,8 @@ export async function readCalendarAvailabilitySnapshot(
               'end', jsonb_build_object('date', ${calendarEvents.raw} #> '{end,date}')
             )
           when ${calendarEvents.provider} = 'icloud' and
-            (${calendarEvents.allDay} or ${calendarEvents.recurrence} <> '[]'::jsonb)
+            (${calendarEvents.allDay} or ${calendarEvents.recurrence} <> '[]'::jsonb
+              or ${unprojectedSeries})
             then jsonb_build_object('data', ${calendarEvents.raw} -> 'data')
           else null end`,
       },
@@ -186,7 +172,7 @@ export async function readCalendarAvailabilitySnapshot(
           : undefined,
         or(
           unprojectedSeries,
-          // Inspect the original before applying the first event's filters.
+          // Read the original instead of applying the first event's filters.
           and(
             eq(calendarEvents.provider, "icloud"),
             sql`${calendarEvents.recurrence} <> '[]'::jsonb`,
@@ -249,8 +235,19 @@ export async function readCalendarAvailabilitySnapshot(
       }
     }
     if (!event) continue;
-    if (event.unprojectedSeries) {
-      gaps.add("recurrence_unresolved");
+    if (event.unprojectedSeries || (event.provider === "icloud" && event.recurrence.length > 0)) {
+      const occurrences = icloudSeriesOccurrences(event.raw?.data, span, zone);
+      if (!occurrences) gaps.add("recurrence_unresolved");
+      const email = account.email?.trim().toLowerCase();
+      for (const occurrence of occurrences ?? [])
+        if (
+          // An all-day iCloud event has no out-of-office type, so it leaves the day open.
+          !occurrence.allDay &&
+          occurrence.status !== "cancelled" &&
+          occurrence.transparency !== "free" &&
+          !(email && occurrence.declinedBy.includes(email))
+        )
+          timed.push({ from: new Date(occurrence.startsAt), to: new Date(occurrence.endsAt) });
       continue;
     }
     const busy = event.allDay ? allDay : timed;
@@ -263,27 +260,16 @@ export async function readCalendarAvailabilitySnapshot(
       busy.push({ from: local(repaired.startsAt), to: local(repaired.endsAt) });
       continue;
     }
-    // Google stores expanded instances. iCloud currently drops moved/deleted exceptions.
+    // Google stores expanded instances.
     if (event.provider === "google") continue;
-    try {
-      if (event.provider === "icloud" && !hasOnlySeriesMaster(event.raw?.data)) {
-        gaps.add("recurrence_unresolved");
-        continue;
-      }
-      if (!event.projectedBusy) continue;
-      const occurrences = eventOccurrences(
-        { ...event, startsAt: event.startsAt.toISOString(), endsAt: event.endsAt.toISOString() },
-        span,
-        zone,
-      );
-      if (!occurrences || (event.provider === "icloud" && occurrences.length))
-        gaps.add("recurrence_unresolved");
-      else
-        for (const occurrence of occurrences)
-          busy.push({ from: new Date(occurrence.startsAt), to: new Date(occurrence.endsAt) });
-    } catch {
-      gaps.add("recurrence_unresolved");
-    }
+    const occurrences = eventOccurrences(
+      { ...event, startsAt: event.startsAt.toISOString(), endsAt: event.endsAt.toISOString() },
+      span,
+      zone,
+    );
+    if (!occurrences) gaps.add("recurrence_unresolved");
+    for (const occurrence of occurrences ?? [])
+      busy.push({ from: new Date(occurrence.startsAt), to: new Date(occurrence.endsAt) });
   }
   if (!sources.size) gaps.add("no_source");
   const coverage = { complete: gaps.size === 0, reasons: [...gaps].sort() };

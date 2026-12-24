@@ -2,13 +2,21 @@
 import { ApiClientError } from "@personal-os/api-client";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { RitualEditorScreen, timerChoices } from "./settings";
+import { RitualEditorScreen } from "./settings";
+import { stepSummary, timerChoices } from "./step-editor";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
+type Pan = {
+  onActivate: () => void;
+  onUpdate: (event: { translationY: number }) => void;
+  onDeactivate: (event: { translationY: number; canceled: boolean }) => void;
+};
 const h = vi.hoisted(() => ({
+  pans: [] as Pan[],
+  look: vi.fn(),
   save: vi.fn(),
   list: vi.fn(),
   back: vi.fn(),
@@ -51,6 +59,11 @@ const definition = {
     { id: "note", label: "Tomorrow", kind: "short_text" },
   ],
 };
+vi.mock("../appearance/data", () => ({
+  useLooks: () => () => ({ icon: null, color: null, description: null }),
+  useRecordLook: () => ({ look: {}, drafted: false, saveFor: h.look }),
+}));
+vi.mock("../appearance/look-editor", () => ({ LookRow: () => null }));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({
@@ -115,6 +128,13 @@ vi.mock("../../components/screen", () => ({
   Screen: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 vi.mock("../../components/editor-header", () => ({ editorDismissOptions: () => ({}) }));
+vi.mock("react-native-gesture-handler", () => ({
+  usePanGesture: (config: Pan) => config,
+  GestureDetector: ({ gesture, children }: { gesture: Pan; children: React.ReactNode }) => {
+    h.pans.push(gesture);
+    return children;
+  },
+}));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../../components/record-row", () => ({ RecordRow: () => null }));
 vi.mock("../../components/forms/form-save", () => ({
@@ -136,7 +156,7 @@ vi.mock("../../components/forms/enum-choice", () => ({
     options: { label: string; value: string }[];
     onChange: (value: string) => void;
   }) => {
-    if (!h.lateType && label === "Step type") h.lateType = onChange;
+    if (!h.lateType && label === "How I answer") h.lateType = onChange;
     return (
       <div>
         {options.map((option) => (
@@ -153,7 +173,24 @@ vi.mock("../../components/forms/enum-choice", () => ({
     );
   },
 }));
+const openStep = (number: number) =>
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(`^Step ${number}, `) }));
+const done = () =>
+  fireEvent.click(screen.getAllByRole("button", { name: "Done" }).at(-1) as Element);
+/** The steps' names, top to bottom. */
+const steps = () =>
+  screen
+    .getAllByRole("button", { name: /^Step \d, / })
+    .map((row) => row.getAttribute("aria-label")?.split(", ")[1]);
+/** Holds a row and drags it by this many rows, from the detectors the last render made. */
+function drag(row: number, rows: number, canceled = false) {
+  const pan = () => h.pans.slice(-definition.steps.length)[row] as Pan;
+  act(() => pan().onActivate());
+  act(() => pan().onUpdate({ translationY: rows * 60 }));
+  act(() => pan().onDeactivate({ translationY: rows * 60, canceled }));
+}
 beforeEach(() => {
+  h.pans = [];
   vi.clearAllMocks();
   h.params = { kind: "evening" };
   h.lateType = undefined;
@@ -205,18 +242,26 @@ it("keeps draft after conflict and requires latest revision then explicit retry"
   );
 });
 
-it("reorders steps in the draft and saves stable identities with their configuration", async () => {
+it("reorders steps by dragging or from a step's sheet and keeps their identities", async () => {
   render(<RitualEditorScreen />);
-  expect(screen.getByRole("button", { name: "Move step 1 up" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Move step 3 down" })).toBeDisabled();
-  fireEvent.click(screen.getByRole("button", { name: "Move step 1 down" }));
-  expect(screen.getByLabelText("Step 1")).toHaveValue("Energy");
-  expect(screen.getByLabelText("Step 2")).toHaveValue("Reflect");
+  expect(steps()).toEqual(["Reflect", "Energy", "Tomorrow"]);
+  drag(0, 2, true);
+  expect(steps()).toEqual(["Reflect", "Energy", "Tomorrow"]);
+  drag(0, 5);
+  expect(steps()).toEqual(["Energy", "Tomorrow", "Reflect"]);
+  openStep(1);
+  expect(screen.getByRole("button", { name: "Move up" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Move down" }));
+  // The sheet stays on the step it was opened for.
+  expect(screen.getByLabelText("Step name")).toHaveValue("Energy");
+  fireEvent.click(screen.getByRole("button", { name: "Move up" }));
+  done();
+  expect(steps()).toEqual(["Energy", "Tomorrow", "Reflect"]);
   expect(h.save).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Move step 3 up" }));
-  expect(screen.getByLabelText("Step 2")).toHaveValue("Tomorrow");
   fireEvent.click(screen.getByText("Save changes"));
   await waitFor(() => expect(h.back).toHaveBeenCalled());
+  // The icon and color belong to the ritual that was just saved.
+  expect(h.look).toHaveBeenCalledWith(ritualId);
   expect(h.save).toHaveBeenCalledWith(
     ritualId,
     expect.objectContaining({
@@ -225,13 +270,23 @@ it("reorders steps in the draft and saves stable identities with their configura
     }),
   );
 });
+it("says in one line what each step asks or shows", () => {
+  const step = { id: "a", label: "A", kind: "checkbox" } as const;
+  expect(stepSummary(step)).toBe("Check it off");
+  expect(stepSummary({ ...step, timerMinutes: 5, optional: true, days: [1, 3] })).toBe(
+    "Check it off · 5 min · Optional · Mon, Wed",
+  );
+  expect(stepSummary({ ...step, type: "show", source: "finances.left_to_spend" })).toBe(
+    "Shows: Left to spend and the next bill",
+  );
+});
 it("retains reordered draft on uncertain failure and reuses the unchanged mutation on retry", async () => {
   h.save.mockRejectedValueOnce(new Error("Network interrupted"));
   render(<RitualEditorScreen />);
-  fireEvent.click(screen.getByRole("button", { name: "Move step 2 up" }));
+  drag(1, -1);
   fireEvent.click(screen.getByText("Save changes"));
   await waitFor(() => expect(h.error).toHaveBeenCalled());
-  expect(screen.getByLabelText("Step 1")).toHaveValue("Energy");
+  expect(steps()[0]).toBe("Energy");
   expect(h.back).not.toHaveBeenCalled();
   const attempted = h.save.mock.calls[0]?.[1];
   fireEvent.click(screen.getByText("Save changes"));
@@ -241,32 +296,38 @@ it("retains reordered draft on uncertain failure and reuses the unchanged mutati
 });
 it("does not submit invalid step choices and retains the invalid draft for correction", async () => {
   render(<RitualEditorScreen />);
-  fireEvent.change(screen.getByLabelText("Step 2 options (one per line)"), {
+  openStep(2);
+  fireEvent.change(screen.getByLabelText("Choices (one per line)"), {
     target: { value: "Only one choice" },
   });
   fireEvent.click(screen.getByText("Save changes"));
   await waitFor(() => expect(h.error).toHaveBeenCalled());
   expect(h.save).not.toHaveBeenCalled();
-  expect(screen.getByLabelText("Step 2 options (one per line)")).toHaveValue("Only one choice");
+  expect(screen.getByLabelText("Choices (one per line)")).toHaveValue("Only one choice");
   expect(h.back).not.toHaveBeenCalled();
 });
 
 it("saves schedule and step configuration edits together without issuing premature writes", async () => {
   render(<RitualEditorScreen />);
-  fireEvent.click(screen.getByLabelText("Enabled"));
+  fireEvent.click(screen.getByLabelText("On"));
   fireEvent.change(screen.getByLabelText("Time"), { target: { value: "21:00" } });
   fireEvent.change(screen.getByLabelText("Reminder time (optional)"), {
     target: { value: "21:30" },
   });
-  fireEvent.change(screen.getByLabelText("Step 1"), { target: { value: "Energy level" } });
-  fireEvent.click(screen.getAllByText("Number")[0]);
-  fireEvent.click(screen.getByLabelText("Step 1 optional"));
-  fireEvent.click(screen.getByRole("button", { name: "Step 1 days, Every day" }));
-  fireEvent.click(screen.getByRole("checkbox", { name: "Step 1 days, Sunday" }));
-  fireEvent.click(screen.getByRole("button", { name: "Done" }));
-  fireEvent.click(screen.getAllByText("Remove step")[2]);
+  openStep(1);
+  fireEvent.change(screen.getByLabelText("Step name"), { target: { value: "Energy level" } });
+  fireEvent.click(screen.getByText("Enter a number"));
+  fireEvent.click(screen.getByRole("button", { name: "More options" }));
+  fireEvent.click(screen.getByLabelText("Optional"));
+  fireEvent.click(screen.getByRole("button", { name: "Days, Every day" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Days, Sunday" }));
+  done();
+  done();
+  openStep(3);
+  fireEvent.click(screen.getByText("Remove step"));
+  // A new step opens at once, ready for its name.
   fireEvent.click(screen.getByText("Add step"));
-  fireEvent.change(screen.getByLabelText("Step 3"), { target: { value: "Next action" } });
+  fireEvent.change(screen.getByLabelText("Step name"), { target: { value: "Next action" } });
   expect(h.save).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("Save changes"));
   await waitFor(() => expect(h.back).toHaveBeenCalled());
@@ -293,7 +354,8 @@ it("saves schedule and step configuration edits together without issuing prematu
 
 it("turns a step into a Show step with one of its sources", async () => {
   render(<RitualEditorScreen />);
-  fireEvent.click(screen.getAllByText("Show")[0]);
+  openStep(1);
+  fireEvent.click(screen.getByText("Shows me something"));
   expect(screen.getAllByText("Today at a glance")).toHaveLength(1);
   fireEvent.click(screen.getByText("Left to spend and the next bill"));
   fireEvent.click(screen.getByText("Save changes"));
@@ -323,32 +385,26 @@ it("freezes ritual fields and open day choices during save, rejects late native 
   );
   render(<RitualEditorScreen />);
   fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Submitted ritual" } });
-  fireEvent.click(screen.getByRole("button", { name: "Step 1 days, Every day" }));
+  openStep(1);
+  fireEvent.click(screen.getByRole("button", { name: "More options" }));
+  fireEvent.click(screen.getByRole("button", { name: "Days, Every day" }));
   fireEvent.click(screen.getByText("Save changes"));
   await waitFor(() => expect(h.save).toHaveBeenCalledOnce());
-  for (const label of [
-    "Title",
-    "Time",
-    "Reminder time (optional)",
-    "Step 1",
-    "Step 2 options (one per line)",
-  ])
+  for (const label of ["Title", "Time", "Reminder time (optional)", "Step name"])
     expect(screen.getByLabelText(label)).toBeDisabled();
-  expect(screen.getByRole("checkbox", { name: "Step 1 days, Sunday" })).toBeDisabled();
+  expect(screen.getByRole("checkbox", { name: "Days, Sunday" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Add step" })).toBeDisabled();
-  expect(
-    screen.getAllByText("Remove step").every((button) => button.closest("button")?.disabled),
-  ).toBe(true);
-  expect(screen.getAllByText("Number").every((button) => button.closest("button")?.disabled)).toBe(
-    true,
-  );
+  expect(screen.getByText("Remove step").closest("button")).toBeDisabled();
+  expect(screen.getByText("Enter a number").closest("button")).toBeDisabled();
+  expect(screen.getByRole("button", { name: /^Step 1, / })).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Late title" } });
   act(() => h.lateType?.("number"));
   await act(async () => reject(new Error("Offline")));
   await waitFor(() => expect(h.error).toHaveBeenCalled());
   expect(screen.getByLabelText("Title")).toHaveValue("Submitted ritual");
   expect(screen.getByLabelText("Title")).not.toBeDisabled();
-  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  done();
+  done();
   fireEvent.click(screen.getByText("Save changes"));
   await waitFor(() => expect(h.back).toHaveBeenCalled());
   expect(h.save.mock.calls[1]?.[1].steps).toEqual(definition.steps);
@@ -363,8 +419,8 @@ it.each(["morning", "evening"])(
     render(<RitualEditorScreen />);
     expect(screen.getByLabelText("Title")).toHaveValue(kind === "morning" ? "Morning" : "Evening");
     expect(screen.getByLabelText("Time")).toHaveValue(kind === "morning" ? "08:00" : "20:00");
-    expect(screen.getByLabelText("Enabled")).not.toBeChecked();
-    expect(screen.getByLabelText("Step 1")).toHaveValue("Check in");
+    expect(screen.getByLabelText("On")).not.toBeChecked();
+    expect(steps()).toEqual(["Check in"]);
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "My check-in" } });
     fireEvent.click(screen.getByText("Save changes"));
     await waitFor(() => expect(h.back).toHaveBeenCalled());
@@ -411,6 +467,8 @@ const tracker = (id: string, name: string, kind: string, extra: object = {}) => 
 
 it("gives a checkbox step a timer, and lets a typed step pick from today’s tasks", async () => {
   render(<RitualEditorScreen />);
+  openStep(1);
+  fireEvent.click(screen.getByRole("button", { name: "More options" }));
   fireEvent.click(screen.getByText("5 min"));
   fireEvent.click(screen.getByText("Save changes"));
   await waitFor(() => expect(h.back).toHaveBeenCalled());
@@ -427,6 +485,8 @@ it("links a checkbox step to a yes/no tracker and offers no archived or private 
     tracker("66666666-6666-4666-8666-666666666666", "Low days", "yes_no", { sensitive: true }),
   ];
   render(<RitualEditorScreen />);
+  openStep(1);
+  fireEvent.click(screen.getByRole("button", { name: "More options" }));
   expect(screen.queryByText("Walk (minutes)")).toBeNull();
   expect(screen.queryByText("Old habit")).toBeNull();
   expect(screen.queryByText("Low days")).toBeNull();

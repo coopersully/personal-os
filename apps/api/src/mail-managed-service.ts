@@ -1037,13 +1037,17 @@ export function createManagedMailService(
         // One card per sender keeps the check broad instead of ten from one busy thread.
         if (!sender || seen.has(sender) || ownAddresses.includes(sender)) continue;
         seen.add(sender);
-        const wouldFlag = wouldFlagByRule({
-          from: sender,
-          ownAddresses,
-          unread: row.unread,
-          starred: row.starred,
-          messageCount: row.messageCount,
-        });
+        const wouldFlag = wouldFlagByRule(
+          {
+            from: sender,
+            ownAddresses,
+            unread: row.unread,
+            starred: row.starred,
+            messageCount: row.messageCount,
+            receivedAt: row.receivedAt,
+          },
+          now(),
+        );
         (wouldFlag ? flagged : waiting).push({
           threadId: row.id,
           subject: row.subject,

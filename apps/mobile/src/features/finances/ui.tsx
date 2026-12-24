@@ -9,12 +9,13 @@ import {
   useId,
   useRef,
 } from "react";
-import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
+import { Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Copy, PageTitle, SectionTitle } from "../../components/copy";
 import { FormSave } from "../../components/forms/form-save";
 import { Icon, type IconName } from "../../components/icons";
+import { Placeholder } from "../../components/placeholder";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
 import { useShellTitle } from "../../components/shell-title";
@@ -237,7 +238,6 @@ export function ReadState({
   /** A containing action may already own feedback for this exact read failure. */
   notifyErrors?: boolean;
 }) {
-  const t = useTheme();
   const instanceId = useId();
   const toastId = query.feedbackKey ?? instanceId;
   const latest = useRef(query);
@@ -305,14 +305,7 @@ export function ReadState({
         onPress={() => router.navigate("/settings")}
       />
     );
-  if (query.isPending)
-    return (
-      <ActivityIndicator
-        color={t.secondary}
-        accessibilityLabel="Loading finance data"
-        style={{ padding: 24 }}
-      />
-    );
+  if (query.isPending) return <Placeholder label="Loading finance data" />;
   const unavailable =
     query.error instanceof ApiClientError && [401, 403, 404].includes(query.error.status);
   if (query.isError && (!query.data || unavailable))

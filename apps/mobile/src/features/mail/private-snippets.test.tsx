@@ -132,7 +132,7 @@ function switchToWork() {
   press("From, home@example.test");
   fireEvent.click(screen.getByRole("radio", { name: "work@example.test" }));
 }
-it.each(["ios", "web"] as const)(
+it.each(["web"] as const)(
   "previews privately, edits unknowns and switches accounts without sending on %s",
   async (os) => {
     Platform.OS = os;

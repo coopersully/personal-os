@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { htmlToPlainText } from "./readable-text.js";
 
 /**
  * Provider-agnostic notice that Mail sync committed a new inbound message.
@@ -237,15 +238,6 @@ function normalizeVerdict(value: string): MailAuthenticationVerdict {
   return "unknown";
 }
 
-const HTML_ENTITIES: Record<string, string> = {
-  amp: "&",
-  apos: "'",
-  gt: ">",
-  lt: "<",
-  nbsp: " ",
-  quot: '"',
-};
-
 /** Plain text for an ingest event: the text part, else readable text derived from HTML. */
 export function mailIngestTextBody(input: { bodyHtml?: string | null; bodyText: string }): string {
   const text = input.bodyText.trim();
@@ -255,28 +247,4 @@ export function mailIngestTextBody(input: { bodyHtml?: string | null; bodyText: 
 
 function looksLikeHtml(value: string): boolean {
   return /^\s*(<!doctype html|<html[\s>]|<body[\s>]|<div[\s>]|<table[\s>]|<p[\s>])/i.test(value);
-}
-
-function htmlToPlainText(html: string): string {
-  return html
-    .replace(/<(script|style|head)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(br|\/p|\/div|\/tr|\/li|\/h[1-6])\b[^>]*>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (entity, code: string) => {
-      const lower = code.toLowerCase();
-      if (lower.startsWith("#x")) return safeCodePoint(Number.parseInt(lower.slice(2), 16), entity);
-      if (lower.startsWith("#")) return safeCodePoint(Number.parseInt(lower.slice(1), 10), entity);
-      return HTML_ENTITIES[lower] ?? entity;
-    })
-    .replace(/[ \t\f\v ]+/g, " ")
-    .replace(/ *\n */g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
-
-function safeCodePoint(value: number, fallback: string): string {
-  return Number.isInteger(value) && value > 0 && value <= 0x10ffff
-    ? String.fromCodePoint(value)
-    : fallback;
 }

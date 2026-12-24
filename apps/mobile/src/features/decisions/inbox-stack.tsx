@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { CardActionsDropdown } from "../../components/dashboard-ui";
+import { dayAndTime } from "../../components/when";
 import { useTheme } from "../../theme";
 import { useFinance } from "../finances/data";
 import { ReadState } from "../finances/ui";
@@ -31,16 +32,7 @@ type InboxCard = FinanceCard | PaydayCard | (StackDecision & { row: ScheduleRow 
 /** The workspaces whose choices one swipe can answer. Mail's need its own editor. */
 export type InboxWorkspace = "calendar" | "tasks" | "finances";
 
-const at = (value: string, timeZone: string) =>
-  new Intl.DateTimeFormat(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone,
-    timeZoneName: "short",
-  }).format(new Date(value));
+const at = (value: string, timeZone: string) => dayAndTime(value, Date.now(), timeZone);
 
 function scheduleCard(owner: string | undefined, row: ScheduleRow) {
   const { schedule } = row;

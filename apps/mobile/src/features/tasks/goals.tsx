@@ -5,13 +5,17 @@ import { Pressable, Text, View } from "react-native";
 import { Icon, type IconName } from "../../components/icons";
 import { Screen } from "../../components/screen";
 import { radius, spacing, touchTarget, useTheme, workspaceColor } from "../../theme";
+import { useLooks } from "../appearance/data";
+import { lookIcon, RecordIcon } from "../appearance/record-icon";
 import { useAuth } from "../auth/context";
 import { confirmedProgress, goalSummary } from "../finances/goal-progress";
+import { BackToBrowse } from "./back-to-browse";
 import { useTaskSearch } from "./data";
 import { useGoals, useMoneyGoals, useToday } from "./goal-data";
 import { goalDetail, goalLinks, orderGoals, showsProgress } from "./goal-logic";
 import { useHabits } from "./habit-data";
 import { habitProgress } from "./habit-logic";
+import { listTint } from "./list-presentation";
 import { Group, PageHeading, Section, State } from "./ui";
 
 const openGoal = (id: string) => router.push({ pathname: "/task-goal", params: { id } });
@@ -41,6 +45,7 @@ export function GoalsScreen() {
   );
   return (
     <Screen chrome tabBar onRefresh={() => Promise.all([query.refetch(), money.refetch()])}>
+      <BackToBrowse />
       <PageHeading title="Goals" />
       <View style={{ height: spacing.md }} />
       {current.map((goal) => (
@@ -101,6 +106,7 @@ function GoalCard({
 }) {
   const t = useTheme();
   const habits = useHabits();
+  const look = useLooks()("goal", goal.id);
   const detail = goalDetail(goal, today);
   const habitOf = (id: string) => habits.data?.habits.find((habit) => habit.id === id);
   const row = (link: GoalLink): ReactNode => {
@@ -176,9 +182,12 @@ function GoalCard({
           opacity: pressed ? 0.6 : 1,
         })}
       >
-        <View>
-          <Text style={{ color: t.ink, fontSize: 19, fontWeight: "600" }}>{goal.title}</Text>
-          {!!detail && <Text style={{ color: t.secondary, fontSize: 15 }}>{detail}</Text>}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+          <RecordIcon icon={lookIcon(look, goal.title, "target")} color={look.color} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={{ color: t.ink, fontSize: 19, fontWeight: "600" }}>{goal.title}</Text>
+            {!!detail && <Text style={{ color: t.secondary, fontSize: 15 }}>{detail}</Text>}
+          </View>
         </View>
         {showsProgress(goal) && (
           <View
@@ -194,7 +203,7 @@ function GoalCard({
               style={{
                 width: `${goal.progress}%`,
                 height: 6,
-                backgroundColor: workspaceColor(t, "tasks"),
+                backgroundColor: listTint(look.color, t.dark, workspaceColor(t, "tasks")),
               }}
             />
           </View>

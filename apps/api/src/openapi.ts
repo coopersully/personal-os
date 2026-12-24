@@ -7,6 +7,7 @@ import {
   agentAccountUpdateSchema,
   answerFinancePaydaySchema,
   answerTasksAgentItemSchema,
+  appearanceKindSchema,
   applyFinanceBudgetStartInputSchema,
   approveFinanceReviewBatchInputSchema,
   askAboutStaleTaskSchema,
@@ -81,6 +82,7 @@ import {
   ritualResponseInputSchema,
   savedMailViewsSchema,
   sendManagedMailDecisionSchema,
+  setAppearanceInputSchema,
   setFinancePersonFactsInputSchema,
   specialistPromptSchema,
   specialistResultSchema,
@@ -476,6 +478,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         AgentAccountUpdate: z.toJSONSchema(agentAccountUpdateSchema),
         AgentAccountLink: z.toJSONSchema(agentAccountLinkSchema),
         RitualDefinitionInput: z.toJSONSchema(ritualDefinitionInputSchema, { io: "input" }),
+        SetAppearanceInput: z.toJSONSchema(setAppearanceInputSchema, { io: "input" }),
         CreateHabitInput: z.toJSONSchema(createHabitInputSchema, { io: "input" }),
         UpdateHabitInput: z.toJSONSchema(updateHabitInputSchema, { io: "input" }),
         HabitCheckInInput: z.toJSONSchema(habitCheckInInputSchema, { io: "input" }),
@@ -3409,6 +3412,35 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           "x-required-scopes": ["tracking:read", "tracking:write"],
           description: "Human-only. Stops new logs; history, reads and erasure keep working.",
           responses: { 200: { description: "Archived" }, 404: { description: "Unavailable" } },
+        },
+      },
+      "/v1/appearances": {
+        get: {
+          security,
+          description:
+            "Human-only. The icon, color and description the person chose for their lists, projects, goals, habits, rituals, calendars, Finance records and mail lists. A record without an entry uses the standard look.",
+          responses: { 200: { description: "Chosen appearances" } },
+        },
+      },
+      "/v1/appearances/{kind}/{id}": {
+        patch: {
+          security,
+          parameters: [
+            {
+              in: "path",
+              name: "kind",
+              required: true,
+              schema: { type: "string", enum: appearanceKindSchema.options },
+            },
+            { in: "path", name: "id", required: true, schema: { type: "string", format: "uuid" } },
+          ],
+          requestBody: jsonRequest("SetAppearanceInput"),
+          description:
+            "Human-only. Changes only the fields given; null returns to the standard look. Never changes the calendar or account at its provider.",
+          responses: {
+            200: { description: "Saved appearance" },
+            404: { description: "Not one of this person's records" },
+          },
         },
       },
       "/v1/habits": {

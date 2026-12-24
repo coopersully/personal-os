@@ -1,5 +1,9 @@
 import { ApiClientError } from "@personal-os/api-client";
-import type { FinanceBudgetBucket, FinanceCategory } from "@personal-os/domain";
+import type {
+  FinanceBudgetBucket,
+  FinanceBudgetBucketTaxonomy,
+  FinanceCategory,
+} from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack } from "expo-router";
@@ -11,6 +15,9 @@ import { Action, Actions, ToggleRow } from "../../components/forms/form-rows";
 import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { PaddedSurfaceRows } from "../../components/forms/section-content";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { useLooks, useRecordLook } from "../appearance/data";
+import { LookRow } from "../appearance/look-editor";
+import { lookIcon, RecordIcon } from "../appearance/record-icon";
 import { TextRow } from "./account-editor";
 import { monthName, useCurrentSession, writeFailure } from "./budget-write";
 import { useFinance, useFinanceRead } from "./data";
@@ -31,6 +38,13 @@ const route = "/finance-budget-plan" as const;
 const useBuckets = (month: string) =>
   useFinanceRead(["budget-buckets", month], (api) => api.listFinanceBudgetBuckets(month));
 const count = (n: number) => `${n} ${n === 1 ? "category" : "categories"}`;
+
+function BucketIcon({ bucket }: { bucket: FinanceBudgetBucket }) {
+  const look = useLooks()("budget_bucket", bucket.id);
+  return (
+    <RecordIcon icon={lookIcon(look, bucket.name, "categoryLayers")} color={look.color} size={32} />
+  );
+}
 
 /** The month's totals by bucket and the buckets themselves. */
 export function BudgetBuckets({ month }: { month: string }) {
@@ -66,7 +80,7 @@ export function BudgetBuckets({ month }: { month: string }) {
                       key={bucket.id}
                       title={bucket.name}
                       subtitle={bucket.description ?? count(bucket.categories.length)}
-                      icon="categoryLayers"
+                      leading={<BucketIcon bucket={bucket} />}
                       onPress={() =>
                         router.push({
                           pathname: route,
@@ -94,6 +108,14 @@ export function BudgetBuckets({ month }: { month: string }) {
   );
 }
 
+/** The bucket a create just made, from the taxonomy the server answered with. */
+function newBucket(
+  result: Parameters<typeof appliedTransaction<FinanceBudgetBucketTaxonomy>>[0],
+  name: string,
+) {
+  return appliedTransaction(result)?.buckets.find((bucket) => bucket.name === name) ?? null;
+}
+
 function BucketForm({
   record,
   buckets,
@@ -114,6 +136,7 @@ function BucketForm({
   const [name, setName] = useState(snapshot?.name ?? "");
   const [description, setDescription] = useState(snapshot?.description ?? "");
   const [selected, setSelected] = useState(snapshot?.categories ?? []);
+  const look = useRecordLook("budget_bucket", snapshot?.id);
   const [edited, setEdited] = useState(false);
   const [pending, setPending] = useState(false);
   const [stale, setStale] = useState(false);
@@ -140,6 +163,21 @@ function BucketForm({
       destructive: true,
       onAccept: onReload,
     });
+
+  async function fill(bucket: FinanceBudgetBucket) {
+    if (!selected.length) return true;
+    try {
+      const result = await api.updateFinanceBudgetBucket(bucket.id, {
+        categoryIds: selected,
+        expectedVersion: bucket.version,
+        idempotencyKey: randomUUID(),
+      });
+      void client.invalidateQueries({ queryKey: ["finances", owner, "budget-buckets"] });
+      return !!appliedTransaction(result);
+    } catch {
+      return false;
+    }
+  }
 
   async function save() {
     if (lock.current || !edited || stale || invalid) return;
@@ -189,6 +227,20 @@ function BucketForm({
         ).info({ id });
         router.back();
         return;
+      }
+      const added = snapshot ? null : newBucket(result, name.trim());
+      if (added) {
+        await look.saveFor(added.id);
+        // A new bucket is made first and filled second. It stays if filling it fails.
+        const filled = await fill(added);
+        if (!current()) return void dismissToast(id);
+        if (!filled) {
+          actionToast("Bucket added, but not its categories. Open it to choose them.").error({
+            id,
+          });
+          router.back();
+          return;
+        }
       }
       actionToast(snapshot ? "Bucket saved" : "Bucket added").success({ id });
       router.back();
@@ -257,7 +309,9 @@ function BucketForm({
                 editable={!pending}
                 maxLength={80}
                 placeholder="Required"
+                autoFocus={!snapshot}
               />
+              <LookRow record={look} name={name} fallback="categoryLayers" disabled={pending} />
               <TextRow
                 label="Description"
                 value={description}
@@ -271,13 +325,13 @@ function BucketForm({
               />
             </PaddedSurfaceRows>
           </Card>
-          {snapshot ? (
+          {categories.length > 0 && (
             <Section title="Categories">
               <Card rows>
                 {categories.map((category) => {
                   const on = selected.includes(category.id);
                   const other = buckets.find(
-                    (item) => item.id !== snapshot.id && item.categories.includes(category.id),
+                    (item) => item.id !== snapshot?.id && item.categories.includes(category.id),
                   );
                   return (
                     <ToggleRow
@@ -303,12 +357,11 @@ function BucketForm({
                 })}
               </Card>
             </Section>
-          ) : (
-            <Copy secondary>Choose the bucket’s categories after adding it.</Copy>
           )}
           <View style={{ height: 80 }} />
         </FinanceScreen>
         <FormSave
+          label={snapshot ? "Save changes" : "Add bucket"}
           workspace="finances"
           keyboardOffset={keyboardOffset}
           disabled={!edited || pending || stale || invalid}
@@ -347,7 +400,7 @@ export function BudgetBucketEditor({ id, month }: { id?: string; month: string }
           <Copy secondary>This bucket is unavailable.</Copy>
         </FinanceScreen>
       ) : (
-        <ReadState query={id ? categories : { ...categories, isPending: false, isError: false }}>
+        <ReadState query={categories}>
           <BucketForm
             key={generation}
             record={record}

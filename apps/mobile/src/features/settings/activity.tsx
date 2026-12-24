@@ -4,6 +4,7 @@ import { Pressable, Text, View } from "react-native";
 import { formBlock, formRow } from "../../components/forms/form-row";
 import { Icon } from "../../components/icons";
 import { Screen } from "../../components/screen";
+import { dayAndTime } from "../../components/when";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { SearchField, Section, State } from "../tasks/ui";
@@ -201,7 +202,7 @@ function Activity() {
                 accessibilityRole="button"
                 accessibilityLabel={
                   event.entityType === "disclosure"
-                    ? `${eventTitle(event)}, ${actorLabel(event.actorType)}, ${new Date(event.createdAt).toLocaleString()}`
+                    ? `${eventTitle(event)}, ${actorLabel(event.actorType)}, ${dayAndTime(event.createdAt)}`
                     : undefined
                 }
                 accessibilityState={{ expanded: selected === event.id }}

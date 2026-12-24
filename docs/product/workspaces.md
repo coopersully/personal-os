@@ -208,17 +208,21 @@ inbox while always preserving account identity, provider capabilities, and sourc
 
 Mail sorts the inbox before any agent is connected. Plain rules, not a model, file receipts and
 newsletters out of the main list: mail from a machine-style sender (no-reply, notifications,
-receipts, orders and similar) or from Gmail's Promotions and Updates categories. A conversation the
+receipts, orders and similar) or from Gmail's Promotions and Updates categories. A no-reply address is
+caught however it is written ("friends-noreply", "no_reply"). Two kinds of machine mail stay in the
+inbox: account and security notices, and mail that asks for an action. A sign-in code stays for an
+hour, then is filed. Only mail from people counts as needing a reply, and unstarred mail older than
+thirty days no longer does. A conversation the
 person answered last comes back to the inbox after three quiet days and stops coming back after
-fourteen. One status line at the top of the inbox reads like “3 need a reply, 2 waiting, 41 filed
-today”. A Filed chip lists what the rules filed, and **Move to inbox** keeps a conversation in the
+fourteen. One status line at the top of the inbox reads like “3 need a reply, 2 waiting on others, 41
+handled today”. A Filed chip lists what the rules filed, and **Move to inbox** keeps a conversation in the
 inbox from then on, with Undo. Nothing changes at the provider. Agents read the same counts with
 `get_mail_rule_summary` and change the same setting with `keep_mail_in_inbox`.
 
 ### New senders
 
 The first mail from someone the person has never corresponded with asks one yes/no question at
-the top of the inbox: “Let them into your inbox?”. It is swipeable and has Undo. No keeps that
+the top of the inbox: “Pat is new. Let them in?”. It is swipeable and has Undo. No keeps that
 sender out of the sorted inbox without deleting any mail; the answer can be reversed under
 Settings → Mail → New senders. People the person has written to, addresses whose first message is
 older than fourteen days and machine-style senders are never screened. Screening is a plain rule
@@ -228,9 +232,8 @@ list answers with `list_screened_mail_senders` and record the person's answer wi
 
 ### Handled for you
 
-The inbox status line answers four things: what needs you, what is waiting, what was handled and
-when Mail was last checked (“3 need a reply, 2 waiting, 45 handled today · Checked 9:40 AM”). Once
-anything has been handled that day, tapping the line opens the day's recap: receipts and
+The inbox status line answers three things: what needs you, what is waiting on others and what was
+handled. Each count opens what it counted. The handled count opens the day's recap: receipts and
 newsletters the rules filed, and conversations an agent archived, snoozed or drafted, with counts.
 Each conversation is one tap away and each item has Undo. On a day when nothing was handled there is
 no recap. The recap is in the app only; nohmi does not text or push it. Agents read the same recap
@@ -311,13 +314,14 @@ can shape a draft or a suggestion; learning and list membership cannot authorize
 ## Tasks
 
 **Future scope (decided December 7, refined December 13 and 14, 2026).** Tasks becomes the
-actions workspace with four views: Today, Lists and Projects, Habits, and Goals. The day's list
+actions workspace with to-dos, projects, lists, habits and goals. The day's list
 stays first, with a single line of goal context on a task. A reminder becomes a time on a task, and
 the morning and evening charts are edited here. The tab keeps the name Tasks. See
 [master design 6.6](master-design.md#66-tracking-goals-motives-and-habits) for habits, goals,
 remembered context and rituals.
 
-On Expo mobile, the native tab order is Today, Projects, Lists, Browse. Projects and Lists
+On Expo mobile, the native tab order is To-do, Projects, Lists, Browse (restored December 23, 2026).
+Habits and Goals open from Browse, and To-do links to Habits while one is left that day. Projects and Lists
 are first-class destinations with separate horizontal pinned rows above their directories.
 Pins use the shared workspace preferences; there is no separate Pinned tab. Browse contains
 Tasks-only and Reminders-only projections, History, Trash, and Archive as direct destinations.
@@ -397,6 +401,12 @@ Agenda are one tap away, and the browser adds Week and Month. One API answer (`G
 blocks inside work hours, this week's deadlines and the day checks (room for meals, long stretches
 with no break, must-dos against free time). It works with no agent.
 
+- Events in progress come first, under Now, each with its own Join.
+- One real event shows once. Exact mirrors match by calendar UID, or by title and time across
+  accounts. A copy Notion Calendar blocked on another calendar gives way to its original. Luma and
+  Partiful invitations match by title and start inside one account. A flight matches by flight number
+  within three hours. The event lists every calendar it was found on, and it counts as the person's own
+  when any of those is. nohmi hides the copy and never deletes it.
 - Next lists events from shown calendars. Only the person's own busy, uncancelled events can
   be next. Dated tasks and reminders show beside events by default, behind one saved toggle.
 - Hiding a calendar keeps its events out of the list. Busy time on the person's primary or

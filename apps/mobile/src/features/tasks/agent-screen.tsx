@@ -1,10 +1,12 @@
 import type { TasksAgentItem } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { Stack } from "expo-router";
-import { ActivityIndicator, Share, Text } from "react-native";
+import { Share, Text } from "react-native";
 import { actionToast, type UndoOutcome } from "../../components/action-toast";
 import { Action, Section, SectionNote } from "../../components/forms/form-rows";
+import { Placeholder } from "../../components/placeholder";
 import { Screen } from "../../components/screen";
+import { relativeTime } from "../../components/when";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import {
@@ -148,7 +150,7 @@ export function TasksAgentScreen() {
               <SectionNote key={s.id}>
                 {s.label} ·{" "}
                 {s.lastObservedAt
-                  ? `Last check ${new Date(s.lastObservedAt).toLocaleString()}`
+                  ? `Last check ${relativeTime(s.lastObservedAt)}`
                   : "Awaiting first check"}{" "}
                 · {s.state}
               </SectionNote>
@@ -179,7 +181,7 @@ export function TasksAgentScreen() {
             />
           </>
         ) : setup.isPending ? (
-          <ActivityIndicator accessibilityLabel="Loading agent setup" />
+          <Placeholder label="Loading agent setup" />
         ) : (
           <Action label="Retry agent setup" onPress={() => void setup.refetch()} />
         )}

@@ -76,7 +76,7 @@ function ItemActions({
   if (open)
     actions.push({
       id: "schedule",
-      label: revising ? "Revise schedule" : "Confirm schedule",
+      label: revising ? "Change schedule" : "Confirm schedule",
       icon: "calendar",
       disabled: busy,
       onPress: () => cashflowPage("schedule", params),
@@ -84,7 +84,7 @@ function ItemActions({
   if (open && isObligation(item) && item.kind !== "savings")
     actions.push({
       id: "cost",
-      label: costStatement(item) ? "Edit cost statement" : "Confirm cost",
+      label: costStatement(item) ? "Change cost" : "Confirm cost",
       icon: "receipt",
       disabled: busy,
       onPress: () => cashflowPage("cost", { id: item.id }),
@@ -212,7 +212,7 @@ export function FinanceRecurringItemScreen() {
                       </Copy>
                       <Copy secondary>
                         {state === "changed"
-                          ? `This item changed after its schedule was confirmed, so it no longer produces upcoming dates. ${open ? "Use Revise schedule in the actions menu." : "Resume it to revise the schedule."}`
+                          ? `This item changed after its schedule was confirmed, so it no longer produces upcoming dates. ${open ? "Use Change schedule in the actions menu." : "Resume it to change the schedule."}`
                           : "Upcoming dates come only from a schedule you confirm. Until then this item shows its next expected date and stays out of upcoming money."}
                       </Copy>
                     </>

@@ -22,6 +22,7 @@ vi.mock("react-native", () => {
   );
   return {
     View: PositionedView,
+    Text: ({ children }: PropsWithChildren) => <span>{children}</span>,
     KeyboardAvoidingView: PositionedView,
     Platform: { OS: "ios" },
     useWindowDimensions: () => ({ width: 390, height: 844 }),
@@ -88,6 +89,8 @@ it("keeps the actual Save above changing keyboard frames and returns to its safe
   expect(screen.getByTestId("save-position")).toHaveStyle({ bottom: "334px" });
   frame(600);
   expect(screen.getByTestId("save-position")).toHaveStyle({ bottom: "244px" });
+  // The words are on the button, not only in its accessible name.
+  expect(screen.getByText("Save changes")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   expect(save).toHaveBeenCalledOnce();
   hide();

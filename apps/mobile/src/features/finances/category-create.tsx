@@ -6,6 +6,8 @@ import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useTheme } from "../../theme";
+import { useRecordLook } from "../appearance/data";
+import { LookRow } from "../appearance/look-editor";
 import { categoryLabel } from "./category-presentation";
 import { useFinance } from "./data";
 import { confirmedRejection } from "./mutations";
@@ -29,6 +31,7 @@ export function CategoryCreate({
   const client = useQueryClient();
   const t = useTheme();
   const [name, setName] = useState<string | null>(null);
+  const look = useRecordLook("finance_category", undefined);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const active = useRef(owner);
@@ -58,6 +61,7 @@ export function CategoryCreate({
     try {
       const category = await api.createFinanceCategory({ name: trimmed });
       if (active.current !== owner) return void dismissToast(id);
+      await look.saveFor(category.id);
       client.setQueryData<FinanceCategory[]>(["finances", owner, "categories"], (rows) =>
         rows && !rows.some((item) => item.id === category.id) ? [...rows, category] : rows,
       );
@@ -101,6 +105,13 @@ export function CategoryCreate({
         returnKeyType="done"
         onSubmitEditing={() => void add()}
         style={{ color: t.ink, fontSize: 17, minHeight: 44, padding: 0 }}
+      />
+      <LookRow
+        record={look}
+        name={name}
+        fallback="categoryTags"
+        describe="Food, toys and the vet."
+        disabled={pending}
       />
       <Actions inset={false}>
         <Action

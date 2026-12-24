@@ -10,7 +10,6 @@ import {
   PageRefreshMark,
   usePageRefresh,
 } from "../../components/page-refresh";
-import { Segments } from "../../components/segments";
 import { SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { useShellSidebar, useShellTitle } from "../../components/shell-title";
 import { useWorkspaceListPadding } from "../../components/workspace-clearance";
@@ -56,7 +55,7 @@ export function TasksHub({
 }) {
   const t = useTheme();
   const titled = useShellTitle();
-  const sidebar = useShellSidebar();
+  const _sidebar = useShellSidebar();
   const headerInset = useWorkspaceHeaderInset();
   const refresh = usePageRefresh(taskReads);
   const bottom = useWorkspaceListPadding();
@@ -200,23 +199,6 @@ export function TasksHub({
           <>
             <PageRefreshMark refreshing={refresh.refreshing} top={-spacing.page} />
             {titled && mode !== "archive" ? null : <Heading>{headings[mode]}</Heading>}
-            {switcher && !sidebar && (
-              <View style={{ marginBottom: spacing.lg }}>
-                <Segments
-                  value={mode === "projects" ? "Projects" : mode === "views" ? "Browse" : "Lists"}
-                  options={["Lists", "Projects", "Browse"] as const}
-                  onChange={(next) =>
-                    router.navigate(
-                      next === "Lists"
-                        ? "/tasks/lists"
-                        : next === "Projects"
-                          ? "/tasks/projects"
-                          : "/tasks/views",
-                    )
-                  }
-                />
-              </View>
-            )}
             {mode === "archive" && (
               <SearchField
                 accessibilityLabel="Search containers"
@@ -236,6 +218,16 @@ export function TasksHub({
                       label="Plan your week"
                       icon="calendar"
                       onPress={() => router.push("/tasks/plan")}
+                    />
+                    <NavigationRow
+                      label="Habits"
+                      icon="refresh"
+                      onPress={() => router.navigate("/tasks/habits")}
+                    />
+                    <NavigationRow
+                      label="Goals"
+                      icon="target"
+                      onPress={() => router.navigate("/tasks/goals")}
                     />
                   </Group>
                 </View>

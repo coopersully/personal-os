@@ -1,4 +1,4 @@
-import { type MailDraft, type MailThreadSummary, mailRuleSummaryLine } from "@personal-os/domain";
+import type { MailDraft, MailThreadSummary } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
@@ -36,6 +36,7 @@ import {
 } from "./data";
 import { newStart } from "./draft-logic";
 import { InboxControls } from "./inbox-controls";
+import { InboxCounts } from "./inbox-counts";
 import { InboxStatus, StatusHistory } from "./inbox-status";
 import { useMailKeyboard } from "./keyboard";
 import { MailListFilters } from "./list-controls";
@@ -190,6 +191,13 @@ export function MailThreadList({
   const screenSender = useScreenSender();
   const [recapOpen, setRecapOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  // The two counts open as plain views that say what they hold, not as a typed search.
+  const replyView =
+    query === "reply:needed"
+      ? "Needs a reply: open mail from people in the last 30 days"
+      : query === "reply:waiting"
+        ? "Waiting on others: you wrote last"
+        : undefined;
   const partial = !!query && (accounts.isError || incompleteSearch(inScope, query));
   const inbox = scope.kind === "inbox" && !browser?.accountIds.length && !inboxFilter;
   useMailRevalidation();
@@ -442,6 +450,10 @@ export function MailThreadList({
         : []),
     ]),
   );
+  const runSearch = (next: string, ids?: string[]) =>
+    browser
+      ? browser.search?.(next, ids)
+      : router.setParams({ mailSearch: privateSearch.save(next, ids) });
   const link = (label: string, onPress: () => void) => (
     <SettingsAccentProvider workspace="mail">
       <View style={{ alignItems: "center" }}>
@@ -538,7 +550,7 @@ export function MailThreadList({
               onPress: () => setSelectMode(true),
             },
             // A search shows its filters beside the results; without one they wait in this menu.
-            ...(browser && !query && scope.kind !== "drafts"
+            ...(!query && scope.kind !== "drafts"
               ? [
                   {
                     id: "filters",
@@ -579,8 +591,7 @@ export function MailThreadList({
           close={() => setFiltersOpen(false)}
           apply={(next, ids) => {
             setFiltersOpen(false);
-            if (browser) browser.search?.(next, ids);
-            else router.setParams({ mailSearch: privateSearch.save(next, ids) });
+            runSearch(next, ids);
           }}
         />
       )}
@@ -668,27 +679,11 @@ export function MailThreadList({
               {/* In the browser the workspace header names the mailbox and holds search. */}
               {!showLists && !browser && heading}
               {ruled && !list && !filedView && !query && ruleSummary.data && (
-                // With anything handled today, the line opens the recap of it.
-                <Pressable
-                  accessibilityRole={ruleSummary.data.handledToday ? "button" : "summary"}
-                  accessibilityHint={
-                    ruleSummary.data.handledToday
-                      ? "Shows what was handled for you today"
-                      : undefined
-                  }
-                  disabled={!ruleSummary.data.handledToday}
-                  onPress={() => setRecapOpen(true)}
-                  style={{ marginTop: spacing.xs }}
-                >
-                  <Text style={{ color: t.secondary, fontSize: 13 }}>
-                    {mailRuleSummaryLine(
-                      ruleSummary.data,
-                      ruleSummary.data.checkedAt
-                        ? messageTime(ruleSummary.data.checkedAt)
-                        : undefined,
-                    )}
-                  </Text>
-                </Pressable>
+                <InboxCounts
+                  summary={ruleSummary.data}
+                  search={runSearch}
+                  recap={() => setRecapOpen(true)}
+                />
               )}
               {ruled &&
                 !list &&
@@ -713,7 +708,7 @@ export function MailThreadList({
                   {scope.account}
                 </Text>
               )}
-              {!selecting && scope.kind !== "drafts" && (!browser || !!query || !showLists) && (
+              {!selecting && scope.kind !== "drafts" && (!!query || !showLists) && (
                 <View
                   style={{
                     flexDirection: "row",
@@ -723,11 +718,15 @@ export function MailThreadList({
                 >
                   {!!query && !emptyFilter && (
                     <Text style={{ color: t.secondary, fontSize: 13, flex: 1 }}>
-                      Results for “{searchResultLabel(inScope, query)}”
+                      {replyView ?? `Results for “${searchResultLabel(inScope, query)}”`}
                     </Text>
                   )}
                   <SettingsAccentProvider workspace="mail">
-                    <Action label="Search filters" onPress={() => setFiltersOpen(true)} />
+                    {replyView ? (
+                      <Action label="Show all" onPress={() => runSearch("")} />
+                    ) : (
+                      <Action label="Search filters" onPress={() => setFiltersOpen(true)} />
+                    )}
                   </SettingsAccentProvider>
                 </View>
               )}

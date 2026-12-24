@@ -158,7 +158,7 @@ it("starts with every inbox checked, updates the dock title and composes from th
   expect(personal.checked && work.checked).toBe(true);
   fireEvent.click(personal);
   expect(screen.getAllByText("work@example.test")).toHaveLength(2);
-  fireEvent.click(screen.getByRole("tab", { name: "New message" }));
+  fireEvent.click(screen.getByRole("button", { name: "New message" }));
   expect(nav.navigate).toHaveBeenCalledWith("/mail/compose");
   nav.path = "/mail/compose";
   view.rerender(<MailNavigation />);
@@ -174,7 +174,6 @@ it("starts with every inbox checked, updates the dock title and composes from th
     "Decisions",
     "Inbox",
     "Chat",
-    "New message",
   ]);
 });
 
@@ -197,28 +196,29 @@ it("never badges the inbox with an unread count, which is not an ask", () => {
   }
 });
 
-it("shows Inbox and Chat without a Mail automation", () => {
+it("needs no bar until a Mail agent brings Decisions and Chat", () => {
   host.active = false;
   try {
     render(<MailNavigation />);
-    expect(screen.queryByRole("tab", { name: "Decisions" })).toBeNull();
-    expect(screen.getByRole("tab", { name: "Chat" })).toBeTruthy();
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.getByRole("button", { name: "New message" })).toBeTruthy();
+    expect(screen.getByLabelText("Page clearance")).toHaveTextContent("0");
   } finally {
     host.active = true;
   }
 });
 
 it("returns to the originating conversation tab when compose closes or loses its sending account", () => {
-  nav.path = "/mail/chat";
+  nav.path = "/mail/review";
   const view = render(<MailNavigation />);
-  fireEvent.click(screen.getByRole("tab", { name: "New message" }));
+  fireEvent.click(screen.getByRole("button", { name: "New message" }));
   nav.path = "/mail/compose";
   view.rerender(<MailNavigation />);
   fireEvent.click(screen.getByRole("button", { name: "Compose from a" }));
-  expect(nav.navigate).toHaveBeenCalledWith("/mail/chat");
+  expect(nav.navigate).toHaveBeenCalledWith("/mail/review");
   nav.empty = true;
   view.rerender(<MailNavigation />);
-  expect(nav.replace).toHaveBeenCalledWith("/mail/chat");
+  expect(nav.replace).toHaveBeenCalledWith("/mail/review");
   expect(screen.queryByText("Compose from a")).toBeNull();
 });
 it("caps the decision badge at 99+ while announcing the exact count", () => {
@@ -278,7 +278,7 @@ it("keeps the chosen inbox ID through account sync, removal and reconnection", (
   nav.workGone = true;
   view.rerender(<MailNavigation />);
   expect(screen.getByText("inbox unavailable")).toBeVisible();
-  expect(screen.getByRole("tab", { name: "New message" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "New message" })).toBeDisabled();
   expect(screen.getByLabelText("Inbox IDs")).toBeEmptyDOMElement();
   nav.workGone = false;
   view.rerender(<MailNavigation />);
@@ -308,7 +308,7 @@ it("keeps one tab list and disables Compose without a sender", () => {
   nav.empty = true;
   render(<MailNavigation />);
   expect(screen.getAllByRole("tablist")).toHaveLength(1);
-  const compose = screen.getByRole("tab", { name: "New message" });
+  const compose = screen.getByRole("button", { name: "New message" });
   expect(compose).toBeDisabled();
   fireEvent.click(compose);
   expect(nav.navigate).not.toHaveBeenCalled();
@@ -318,11 +318,11 @@ it("keeps one tab list and disables Compose without a sender", () => {
 
 it("clears one home indicator, dock row and fade in Inbox and keeps Chat free of the fade", () => {
   const view = render(<MailNavigation />);
-  expect(screen.getByLabelText("Page clearance")).toHaveTextContent("142");
+  expect(screen.getByLabelText("Page clearance")).toHaveTextContent("158");
   fireEvent.click(screen.getByRole("tab", { name: "Chat" }));
   expect(nav.navigate).toHaveBeenCalledWith("/mail/chat");
   nav.path = "/mail/chat";
   view.rerender(<MailNavigation />);
-  expect(screen.getByLabelText("Page clearance")).toHaveTextContent("86");
+  expect(screen.getByLabelText("Page clearance")).toHaveTextContent("90");
   expect(screen.getByRole("tab", { name: "Chat" })).toHaveAttribute("aria-pressed", "true");
 });

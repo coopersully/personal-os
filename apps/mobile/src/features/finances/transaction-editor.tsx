@@ -14,7 +14,8 @@ import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useTheme } from "../../theme";
 import { DateField } from "../tasks/date-field";
 import { CategoryCreate } from "./category-create";
-import { categoryIcon, categoryLabel } from "./category-presentation";
+import { useCategoryIcon } from "./category-look";
+import { categoryLabel } from "./category-presentation";
 import { CurrentTransaction } from "./current-transaction";
 import { useFinance, useFinanceRead } from "./data";
 import { ManualCreationGate } from "./manual-creation";
@@ -37,6 +38,7 @@ function TransactionForm({
   /** The read that says which kind of account this is; until it answers, the date is unknown. */
   accounts: ComponentProps<typeof ReadState>["query"];
 }) {
+  const categoryIcon = useCategoryIcon();
   const { api, owner, currentSession } = useFinance();
   const client = useQueryClient();
   const t = useTheme();

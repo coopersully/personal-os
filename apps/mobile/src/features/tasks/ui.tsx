@@ -1,7 +1,8 @@
 import type { PropsWithChildren } from "react";
-import { ActivityIndicator, Alert, Platform, Text, View } from "react-native";
+import { Alert, Platform, Text, View } from "react-native";
 import { Action } from "../../components/forms/form-rows";
 import { Icon, type IconName } from "../../components/icons";
+import { Placeholder } from "../../components/placeholder";
 import { useShellTitle } from "../../components/shell-title";
 import { spacing, useTheme } from "../../theme";
 
@@ -75,7 +76,7 @@ export function State({
   return (
     <View style={{ padding: spacing.xl, alignItems: "center", gap: spacing.sm }}>
       {loading ? (
-        <ActivityIndicator accessibilityLabel="Loading tasks" color={t.ink} />
+        <Placeholder label="Loading tasks" />
       ) : retry ? (
         <Action label="Retry loading" onPress={retry} />
       ) : (

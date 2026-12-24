@@ -418,7 +418,7 @@ test("the phone runs the mobile task editor with disposable records", async ({ p
   ).toBeChecked();
   await phone.getByRole("button", { name: "Add task" }).click();
   await phone.getByRole("textbox", { name: "Title", exact: true }).fill("Test the microphones");
-  await phone.getByRole("button", { name: "Save changes" }).click();
+  await phone.getByRole("button", { name: "Add task" }).click();
   await expect(
     phone.getByRole("button", { name: "Open task: Test the microphones" }),
   ).toBeVisible();

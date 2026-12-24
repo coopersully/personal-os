@@ -17,7 +17,6 @@ import {
   localDateToIso,
   parseLocalDate,
 } from "@personal-os/domain";
-import { parseEventReminderMinutes } from "./event-fields";
 import { allDaySpan } from "./logic";
 
 /**
@@ -36,7 +35,6 @@ export type EventDraft = {
   location: string;
   notes: string;
   reminderMinutes?: number[];
-  reminderInput?: string;
   transparency?: "busy" | "free";
   visibility?: "default" | "private" | "public";
   eventType?: "default" | "focus" | "out_of_office";
@@ -340,8 +338,6 @@ export function matchesDraft(event: CalendarEvent, draft: EventDraft, timeZone: 
 
 /** What stops this draft from being saved, in the words the person sees; null when it can be. */
 export function draftProblem(draft: EventDraft, timeZone: string): string | null {
-  if (draft.reminderInput !== undefined && parseEventReminderMinutes(draft.reminderInput) === null)
-    return "Use up to ten reminder offsets from 0 to 40320 minutes, separated by commas.";
   if (!draft.title.trim()) return "Add a title before saving.";
   if (!draft.calendarId) return "Choose a calendar before saving.";
   if (!draft.allDay) {

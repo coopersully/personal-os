@@ -8,10 +8,11 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import { useRef, useState } from "react";
-import { ActivityIndicator, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { actionToast, confirmWithUndo } from "../../components/action-toast";
 import { FilterChip } from "../../components/filter-chip";
 import { Action, Section, SectionNote, ToggleRow } from "../../components/forms/form-rows";
+import { Placeholder } from "../../components/placeholder";
 import { Screen } from "../../components/screen";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -160,7 +161,7 @@ export function WeekPlanScreen() {
           {plan.isError ? (
             <Action label="Try again" onPress={() => void plan.refetch()} />
           ) : (
-            <ActivityIndicator accessibilityLabel="Loading your plan" />
+            <Placeholder label="Loading your plan" />
           )}
         </Section>
       </Screen>

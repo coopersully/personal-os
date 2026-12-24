@@ -7,7 +7,8 @@ import { actionToast, dismissToast } from "../../components/action-toast";
 import { EntityPicker } from "../../components/forms/entity-picker";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
-import { categoryIcon, categoryLabel } from "./category-presentation";
+import { useCategoryIcon } from "./category-look";
+import { categoryLabel } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import {
@@ -28,6 +29,7 @@ export function TransactionCategory({
   item: FinanceTransaction;
   review?: FinanceReviewCase;
 }) {
+  const categoryIcon = useCategoryIcon();
   const t = useTheme();
   const { api, owner } = useFinance();
   const client = useQueryClient();

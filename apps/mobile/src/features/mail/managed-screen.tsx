@@ -9,7 +9,7 @@ import type {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { type PropsWithChildren, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, Share, Text, View } from "react-native";
+import { Pressable, Share, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import {
@@ -24,11 +24,15 @@ import {
 } from "../../components/forms/form-rows";
 import { GuidedSetupPage } from "../../components/guided-setup-page";
 import { Icon } from "../../components/icons";
+import { Placeholder } from "../../components/placeholder";
 import { Screen } from "../../components/screen";
 import { SettingsAccentProvider, useSettingsAccent } from "../../components/settings-accent";
 import { SettingDetail } from "../../components/settings-row-content";
 import { SetupAvatarMotion } from "../../components/setup-avatar";
+import { relativeTime } from "../../components/when";
 import { spacing, useTheme } from "../../theme";
+import { useLooks } from "../appearance/data";
+import { lookIcon } from "../appearance/record-icon";
 import {
   confirmMailRead,
   managedMailKey,
@@ -100,6 +104,7 @@ function ManagedWorkspace() {
   const lastOpen = useRef(0);
   const readThread = useMailThreadRead();
   const theme = useTheme();
+  const looks = useLooks();
   const state = useQuery({
     queryKey: managedMailKey(owner),
     queryFn: () => api.getManagedMailState(),
@@ -212,7 +217,7 @@ function ManagedWorkspace() {
               next={() => void retryMailRead(() => state.refetch())}
             >
               {state.isFetching ? (
-                <ActivityIndicator accessibilityLabel="Loading Mail settings" />
+                <Placeholder label="Loading Mail settings" />
               ) : (
                 <SectionNote>
                   {state.error instanceof ApiClientError &&
@@ -242,7 +247,7 @@ function ManagedWorkspace() {
               <InterruptChoice value={interrupt} onChange={setInterrupt} />
             </MailSetupPage>
           ) : state.isPending ? (
-            <ActivityIndicator accessibilityLabel="Loading Mail settings" />
+            <Placeholder label="Loading Mail settings" />
           ) : !state.data ? (
             <Section title="Mail settings unavailable">
               <SectionNote>Your settings could not be loaded. You can try again here.</SectionNote>
@@ -301,9 +306,7 @@ function ManagedWorkspace() {
                   void act(() => api.markManagedMailListRead(list.id, !list.read), "List updated")
                 }
               />
-              <Text style={{ color: theme.secondary }}>
-                Updated {new Date(list.updatedAt).toLocaleString()}
-              </Text>
+              <Text style={{ color: theme.secondary }}>Updated {relativeTime(list.updatedAt)}</Text>
               <Section title="Linked messages">
                 {list.messages.length ? (
                   list.messages.map((m) => (
@@ -348,8 +351,8 @@ function ManagedWorkspace() {
                   .map((l) => (
                     <NavigationRow
                       key={l.id}
-                      label={l.title + " · " + l.messages.length + (l.read ? "" : " · Unread")}
-                      icon="mail"
+                      label={`${l.title} · ${l.messages.length}${l.read ? "" : " · Unread"}`}
+                      icon={lookIcon(looks("mail_list", l.id), l.title, "mail")}
                       onPress={() => {
                         setSelected(l.id);
                       }}
@@ -496,7 +499,7 @@ function CalibrationStep({
       next={next}
     >
       {candidates.isPending ? (
-        <ActivityIndicator accessibilityLabel="Loading recent mail" />
+        <Placeholder label="Loading recent mail" />
       ) : candidates.isError ? (
         <Section>
           <SectionNote>Your recent mail couldn’t be loaded. You can skip this step.</SectionNote>
@@ -660,7 +663,7 @@ function HostSetup() {
               <SectionNote>
                 {s.label} ·{" "}
                 {s.lastObservedAt
-                  ? "Last check " + new Date(s.lastObservedAt).toLocaleString()
+                  ? `Last check ${relativeTime(s.lastObservedAt)}`
                   : "Awaiting first check"}{" "}
                 · {s.state}
               </SectionNote>
@@ -721,7 +724,7 @@ function HostSetup() {
           )}
         </>
       ) : q.isPending ? (
-        <ActivityIndicator accessibilityLabel="Loading agent setup" />
+        <Placeholder label="Loading agent setup" />
       ) : (
         <Action label="Retry agent setup" onPress={() => void retryMailRead(() => q.refetch())} />
       )}

@@ -9,6 +9,8 @@ vi.mock("react", async () => {
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
 const h = vi.hoisted(() => ({
+  color: null as string | null,
+  saveLook: vi.fn(),
   create: vi.fn(),
   invalidate: vi.fn(),
   back: vi.fn(),
@@ -32,6 +34,14 @@ vi.mock("../../components/editor-header", () => ({
 vi.mock("../../components/forms/use-dirty-dismiss", () => ({
   useDirtyDismiss: () => h.permitDismiss,
 }));
+vi.mock("../appearance/data", () => ({
+  useRecordLook: () => ({
+    look: { icon: null, color: h.color, description: null },
+    drafted: !!h.color,
+    saveFor: h.saveLook,
+  }),
+}));
+vi.mock("../appearance/look-editor", () => ({ LookButton: () => null }));
 vi.mock("../auth/context", () => ({
   useAuth: () => ({ state: { user: { planningTimezone: h.timezone } } }),
 }));
@@ -65,7 +75,7 @@ vi.mock("../../components/forms/form-save", () => ({
 vi.mock("../tasks/ui", () => ({
   FormBody: ({ children }: PropsWithChildren) => <div>{children}</div>,
   Section: ({ children }: PropsWithChildren) => <div>{children}</div>,
-  Field: ({
+  TitleField: ({
     label,
     value,
     onChangeText,
@@ -85,6 +95,7 @@ afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
   h.timezone = "America/New_York";
+  h.color = null;
   h.create.mockResolvedValue({ id: "calendar" });
 });
 it("requires a name and planning timezone, then creates once from the explicit form and returns", async () => {
@@ -100,7 +111,6 @@ it("requires a name and planning timezone, then creates once from the explicit f
     name: "Personal projects",
     color: null,
     timezone: "America/New_York",
-    close: undefined as undefined | (() => void),
   });
   expect(h.invalidate).toHaveBeenCalledWith({ queryKey: ["settings"] });
   expect(h.invalidate).toHaveBeenCalledWith({ queryKey: ["calendar"] });
@@ -127,30 +137,20 @@ it("does not enable creation without the account planning timezone", () => {
   expect(screen.getByRole("button", { name: "Create calendar" })).toBeDisabled();
 });
 
-it("retains an invalid color until corrected, then saves the explicit color with the account timezone", async () => {
+it("creates the calendar in the chosen color and keeps its icon and description", async () => {
+  h.color = "#7928ff";
   render(<CalendarCreateScreen />);
   fireEvent.change(screen.getByLabelText("Calendar name"), {
     target: { value: "Project calendar" },
   });
-  fireEvent.change(screen.getByLabelText("Color (optional)"), {
-    target: { value: "invalid-color" },
+  fireEvent.click(screen.getByRole("button", { name: "Create calendar" }));
+  await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
+  expect(h.create).toHaveBeenCalledExactlyOnceWith({
+    name: "Project calendar",
+    color: "#7928ff",
+    timezone: "America/New_York",
   });
-  fireEvent.click(screen.getByRole("button", { name: "Create calendar" }));
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Create calendar" })).toBeEnabled(),
-  );
-  expect(h.create).not.toHaveBeenCalled();
-  expect(screen.getByLabelText("Color (optional)")).toHaveValue("invalid-color");
-  fireEvent.change(screen.getByLabelText("Color (optional)"), { target: { value: "#7928ff" } });
-  fireEvent.click(screen.getByRole("button", { name: "Create calendar" }));
-  await waitFor(() =>
-    expect(h.create).toHaveBeenCalledWith({
-      name: "Project calendar",
-      color: "#7928ff",
-      timezone: "America/New_York",
-      close: undefined as undefined | (() => void),
-    }),
-  );
+  expect(h.saveLook).toHaveBeenCalledExactlyOnceWith("calendar");
 });
 
 it("closes a pristine calendar form without submitting or invalidating data", () => {

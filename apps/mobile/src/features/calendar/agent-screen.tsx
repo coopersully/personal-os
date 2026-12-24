@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { Stack } from "expo-router";
-import { ActivityIndicator, Share } from "react-native";
+import { Share } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Action, Section, SectionNote } from "../../components/forms/form-rows";
+import { Placeholder } from "../../components/placeholder";
 import { Screen } from "../../components/screen";
+import { dayAndTime, relativeTime } from "../../components/when";
 import { useAuth } from "../auth/context";
 
 /**
@@ -62,7 +64,7 @@ export function CalendarAgentScreen() {
               <SectionNote key={s.id}>
                 {s.label} ·{" "}
                 {s.lastObservedAt
-                  ? `Last check ${new Date(s.lastObservedAt).toLocaleString()}`
+                  ? `Last check ${relativeTime(s.lastObservedAt)}`
                   : "Awaiting first check"}{" "}
                 · {s.state}
               </SectionNote>
@@ -93,7 +95,7 @@ export function CalendarAgentScreen() {
             />
           </>
         ) : setup.isPending ? (
-          <ActivityIndicator accessibilityLabel="Loading agent setup" />
+          <Placeholder label="Loading agent setup" />
         ) : (
           <Action label="Retry agent setup" onPress={() => void setup.refetch()} />
         )}
@@ -102,7 +104,7 @@ export function CalendarAgentScreen() {
         <Section title="Added for you">
           {added.data.events.map((event) => (
             <SectionNote key={event.id}>
-              {event.title} · {new Date(event.startsAt).toLocaleString()} ·{" "}
+              {event.title} · {dayAndTime(event.startsAt)} ·{" "}
               {event.status === "undone" ? "Undone" : event.evidence.summary}
             </SectionNote>
           ))}

@@ -6,6 +6,7 @@ export default Shape;
 export {
   Shape as Circle,
   Shape as Defs,
+  Shape as G,
   Shape as LinearGradient,
   Shape as Path,
   Shape as Rect,

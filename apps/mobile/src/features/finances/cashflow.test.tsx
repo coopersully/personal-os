@@ -821,8 +821,8 @@ it("shows a bill's confirmed schedule and cost statement", async () => {
   expect(screen.getByText("Recorded by your agent as of Oct 1, 2026.")).toBeTruthy();
   expect(screen.getByText("Bill")).toBeTruthy();
   expect(screen.getByText("You")).toBeTruthy();
-  press("Revise schedule");
-  press("Edit cost statement");
+  press("Change schedule");
+  press("Change cost");
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/finance-cashflow",
     params: { view: "cost", id: "ob-1" },
@@ -845,7 +845,7 @@ it("says when a schedule no longer applies, and keeps cost off savings and close
   savings.unmount();
   open("item", { kind: "obligation", id: "ob-2" });
   expect(await screen.findByRole("button", { name: "Resume" })).toBeTruthy();
-  for (const absent of ["Confirm schedule", "Revise schedule", "Confirm cost", "Pause"])
+  for (const absent of ["Confirm schedule", "Change schedule", "Confirm cost", "Pause"])
     expect(screen.queryByRole("button", { name: absent })).toBeNull();
   expect(button("Mark cancelled")).toBeTruthy();
 });
@@ -980,22 +980,24 @@ it("drops the result of a change when the account changes meanwhile", async () =
 
 // ── Confirming a schedule ────────────────────────────────────────────────────
 
-const save = (name = "Save changes") => screen.getByRole("button", { name });
+const save = (
+  name: string | RegExp = /^(Save changes|Save schedule|Confirm schedule|Confirm cost)$/,
+) => screen.getByRole("button", { name });
 function fillSchedule() {
   press("Every two weeks");
   type("First date (ISO date/time)", "2026-01-09");
-  type("Effective from (ISO date/time)", "2026-01-09");
-  press("Variable");
+  press("It changes");
 }
 
 it("confirms a schedule for the item's own account and revision", async () => {
   h.api.listFinanceRecurringSchedules.mockResolvedValue([]);
   h.api.confirmFinanceRecurringSchedule.mockResolvedValue(completed({}));
   open("schedule", { kind: "income", id: "inc-1" });
-  expect(await screen.findByText("Confirm schedule")).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Confirm schedule" })).toBeTruthy();
   expect(h.screen.mock.lastCall?.[0]).toMatchObject({ title: "", headerBackVisible: false });
   // Nothing about the schedule is taken from the detected pattern.
-  expect(button("Repeats, Required")).toBeTruthy();
+  expect(button("How often, Choose")).toBeTruthy();
+  press("More options");
   expect(screen.getByLabelText("Timezone")).toHaveProperty("value", "America/New_York");
   expect(screen.getByLabelText("Currency")).toHaveProperty("value", "USD");
   expect(screen.getByLabelText("First date (ISO date/time)")).toHaveProperty("value", "");
@@ -1006,15 +1008,15 @@ it("confirms a schedule for the item's own account and revision", async () => {
   expect(screen.getByText("Enter a timezone such as America/New_York.")).toBeTruthy();
   expect(save()).toHaveProperty("disabled", true);
   type("Timezone", "America/Chicago");
-  type("Effective from (ISO date/time)", "2026-02-30");
+  type("Use this schedule from (ISO date/time)", "2026-02-30");
   expect(screen.getByText(/Enter the effective date as a date/)).toBeTruthy();
-  type("Effective from (ISO date/time)", "2026-01-09");
+  type("Use this schedule from (ISO date/time)", "2026-01-09");
   type("Currency", "eur");
   expect(screen.getByText("This account is held in USD.")).toBeTruthy();
   type("Currency", "usd");
-  type("Expected amount", "12.345");
+  type("How much", "12.345");
   expect(screen.getByText("Enter an amount such as 1250.00.")).toBeTruthy();
-  type("Expected amount", "");
+  type("How much", "");
   fireEvent.click(save());
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Recurring schedule confirmed", { id: "feedback" }),
@@ -1041,24 +1043,24 @@ it("confirms a schedule for the item's own account and revision", async () => {
 it("revises a schedule from the previous statement and needs a later effective date", async () => {
   h.api.confirmFinanceRecurringSchedule.mockResolvedValue(completed({}));
   open("schedule", { kind: "obligation", id: "ob-1" });
-  expect(await screen.findByText("Revise schedule")).toBeTruthy();
-  expect(button("Repeats, Monthly")).toBeTruthy();
-  expect(screen.getByLabelText("Expected amount")).toHaveProperty("value", "1800.00");
+  expect(await screen.findByRole("button", { name: "Save schedule" })).toBeTruthy();
+  expect(button("How often, Monthly")).toBeTruthy();
+  expect(screen.getByLabelText("How much")).toHaveProperty("value", "1800.00");
   expect(screen.getByLabelText("First date (ISO date/time)")).toHaveProperty("value", "2026-01-01");
   expect(screen.getByText(/replaces the schedule in effect since Jan 1, 2026/)).toBeTruthy();
-  type("Effective from (ISO date/time)", "2026-01-01");
+  type("Use this schedule from (ISO date/time)", "2026-01-01");
   expect(screen.getByText(/Choose a date after Jan 1, 2026/)).toBeTruthy();
   expect(save()).toHaveProperty("disabled", true);
-  type("Effective from (ISO date/time)", "2026-12-01");
+  type("Use this schedule from (ISO date/time)", "2026-12-01");
   press("Twice a month");
   type("First day of month", "1");
   type("Second day of month", "1");
   expect(screen.getByText(/two different days of the month/)).toBeTruthy();
   expect(save()).toHaveProperty("disabled", true);
   type("Second day of month", "15");
-  type("Expected amount", "");
+  type("How much", "");
   expect(screen.getByText("A fixed schedule needs its amount.")).toBeTruthy();
-  type("Expected amount", "1850");
+  type("How much", "1850");
   fireEvent.click(save());
   await waitFor(() => expect(h.back).toHaveBeenCalled());
   expect(h.api.confirmFinanceRecurringSchedule).toHaveBeenCalledWith(
@@ -1077,7 +1079,7 @@ it("revises a schedule from the previous statement and needs a later effective d
 it("keeps the schedule draft open when the save is refused or unanswered", async () => {
   h.api.listFinanceRecurringSchedules.mockResolvedValue([]);
   open("schedule", { kind: "income", id: "inc-1" });
-  await screen.findByText("Confirm schedule");
+  await screen.findByRole("button", { name: "Confirm schedule" });
   fillSchedule();
   h.api.confirmFinanceRecurringSchedule.mockRejectedValueOnce(rejection(409));
   fireEvent.click(save());
@@ -1117,7 +1119,7 @@ it("keeps the schedule draft open when the save is refused or unanswered", async
 it("asks before discarding an edited schedule and closes an untouched one at once", async () => {
   h.api.listFinanceRecurringSchedules.mockResolvedValue([]);
   open("schedule", { kind: "income", id: "inc-1" });
-  await screen.findByText("Confirm schedule");
+  await screen.findByRole("button", { name: "Confirm schedule" });
   press("Close");
   expect(h.back).toHaveBeenCalledTimes(1);
   expect(h.alert).not.toHaveBeenCalled();
@@ -1141,15 +1143,15 @@ it("offers no schedule form for a paused or missing item", async () => {
 it("records a cost statement for the version that is open", async () => {
   h.api.manageFinanceRecurringItem.mockResolvedValue(completed(rent));
   open("cost", { id: "ob-1" });
-  expect(await screen.findByText("Confirm cost")).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Confirm cost" })).toBeTruthy();
+  press("More options");
   expect(screen.getByLabelText("As of (ISO date/time)")).toHaveProperty("value", today);
   expect(screen.getByText("$1,800.00")).toBeTruthy();
-  press("Fixed");
   expect(save()).toHaveProperty("disabled", true);
-  fireEvent.click(screen.getByLabelText("This is my statement"));
+  press("The same every time");
   expect(save()).toHaveProperty("disabled", false);
   type("As of (ISO date/time)", "2999-01-01");
-  expect(screen.getByText("The statement date cannot be in the future.")).toBeTruthy();
+  expect(screen.getByText("The date can’t be in the future.")).toBeTruthy();
   type("As of (ISO date/time)", "2026-02-30");
   expect(screen.getByText(/calendar date such as 2026-02-01/)).toBeTruthy();
   expect(save()).toHaveProperty("disabled", true);
@@ -1160,9 +1162,7 @@ it("records a cost statement for the version that is open", async () => {
   expect(screen.getByText("This account is held in USD.")).toBeTruthy();
   type("Currency", "usd");
   fireEvent.click(save());
-  await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Cost statement saved", { id: "feedback" }),
-  );
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Cost confirmed", { id: "feedback" }));
   expect(h.api.manageFinanceRecurringItem).toHaveBeenCalledWith({
     operation: "confirm_cost",
     itemType: "obligation",
@@ -1183,9 +1183,8 @@ it("records a cost statement for the version that is open", async () => {
 it("keeps the cost form open when the item changed elsewhere", async () => {
   h.api.manageFinanceRecurringItem.mockRejectedValue(rejection(409));
   open("cost", { id: "ob-1" });
-  await screen.findByText("Confirm cost");
-  press("Variable");
-  fireEvent.click(screen.getByLabelText("This is my statement"));
+  await screen.findByRole("button", { name: "Confirm cost" });
+  press("It changes");
   fireEvent.click(save());
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(expect.stringContaining("changed elsewhere"), {
@@ -1209,11 +1208,10 @@ it("offers no cost form for savings, a paused item or an inexact amount", async 
     items([], [{ ...rent, expectedAmount: 10.005, accountId: null }]),
   );
   open("cost", { id: "ob-1" });
-  expect(await screen.findByText(/not exact to the cent/)).toBeTruthy();
+  expect(await screen.findByText(/isn’t exact to the cent/)).toBeTruthy();
   expect(screen.getByText(/Set your account timezone in Settings/)).toBeTruthy();
-  press("Fixed");
+  press("The same every time");
   type("Currency", "USD");
-  fireEvent.click(screen.getByLabelText("This is my statement"));
   expect(save()).toHaveProperty("disabled", true);
 });
 
@@ -1623,18 +1621,18 @@ it("starts a revision from a twice-monthly variable schedule with no account", a
     },
   ]);
   const view = open("schedule", { kind: "obligation", id: "ob-3" });
-  expect(await screen.findByText("Revise schedule")).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Save schedule" })).toBeTruthy();
   expect(screen.getByText("Unavailable")).toBeTruthy();
   expect(screen.getByLabelText("First day of month")).toHaveProperty("value", "1");
   expect(screen.getByLabelText("Second day of month")).toHaveProperty("value", "15");
-  expect(screen.getByLabelText("Expected amount")).toHaveProperty("value", "");
+  expect(screen.getByLabelText("How much")).toHaveProperty("value", "");
   expect(screen.getByLabelText("Currency")).toHaveProperty("value", "EUR");
-  expect(button("Amount type, Variable")).toBeTruthy();
+  expect(button("Does it change?, It changes")).toBeTruthy();
   view.unmount();
   h.timezone = undefined;
   h.api.listFinanceRecurringSchedules.mockResolvedValue([]);
   open("schedule", { kind: "obligation", id: "ob-4" });
-  expect(await screen.findByText("None established")).toBeTruthy();
+  expect(await screen.findByText("None yet")).toBeTruthy();
   expect(screen.getByLabelText("Timezone")).toHaveProperty("value", "");
   expect(screen.getByLabelText("Currency")).toHaveProperty("value", "");
 });
@@ -1659,8 +1657,8 @@ it("opens the cost form from an earlier statement and shows a cancelled item as 
     items([], [stated, { ...streaming, status: "cancelled", cadence: "fortnightly" }]),
   );
   const view = open("cost", { id: "ob-1" });
-  expect(await screen.findByText("Confirm cost")).toBeTruthy();
-  expect(button("Cost type, Variable")).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Confirm cost" })).toBeTruthy();
+  expect(button("Does it change?, It changes")).toBeTruthy();
   expect(screen.getByLabelText("Currency")).toHaveProperty("value", "CAD");
   expect(screen.getByText("Unavailable")).toBeTruthy();
   view.unmount();
@@ -1780,7 +1778,7 @@ it("says to resume a paused item instead of pointing at actions it does not offe
     { ...rentSchedule, source: { kind: "obligation", id: "ob-2" }, sourceRevision: 1 },
   ]);
   open("item", { kind: "obligation", id: "ob-2" });
-  expect(await screen.findByText(/Resume it to revise the schedule\./)).toBeTruthy();
+  expect(await screen.findByText(/Resume it to change the schedule\./)).toBeTruthy();
   expect(screen.getByText(/Resume this item to state whether its payment/)).toBeTruthy();
 });
 
@@ -1814,7 +1812,7 @@ it("keeps an open schedule or cost draft when the item is paused elsewhere", asy
   h.api.listFinanceRecurringSchedules.mockResolvedValue([]);
   h.api.confirmFinanceRecurringSchedule.mockRejectedValue(rejection(409));
   const view = open("schedule", { kind: "income", id: "inc-1" });
-  await screen.findByText("Confirm schedule");
+  await screen.findByRole("button", { name: "Confirm schedule" });
   fillSchedule();
   h.api.listFinanceRecurringItems.mockResolvedValue(items([{ ...payroll, status: "paused" }]));
   fireEvent.click(save());
@@ -1827,14 +1825,13 @@ it("keeps an open schedule or cost draft when the item is paused elsewhere", asy
   h.api.listFinanceRecurringItems.mockResolvedValue(items());
   h.api.manageFinanceRecurringItem.mockRejectedValue(rejection(409));
   open("cost", { id: "ob-1" });
-  await screen.findByText("Confirm cost");
-  press("Fixed");
-  fireEvent.click(screen.getByLabelText("This is my statement"));
+  await screen.findByRole("button", { name: "Confirm cost" });
+  press("The same every time");
   h.api.listFinanceRecurringItems.mockResolvedValue(items([], [{ ...rent, status: "paused" }]));
   fireEvent.click(save());
   await waitFor(() => expect(h.error).toHaveBeenCalled());
-  expect(await screen.findByText(/so its cost cannot be stated/)).toBeTruthy();
-  expect(button("Cost type, Fixed")).toBeTruthy();
+  expect(await screen.findByText(/so its cost can’t be confirmed/)).toBeTruthy();
+  expect(button("Does it change?, The same every time")).toBeTruthy();
   expect(save()).toHaveProperty("disabled", true);
 });
 

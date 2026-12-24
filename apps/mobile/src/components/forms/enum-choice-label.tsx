@@ -6,6 +6,8 @@ import { formRow } from "./form-row";
 
 export interface EnumChoiceProps {
   label: string;
+  /** Says which record a repeated label belongs to; the row shows only `label`. */
+  accessibilityLabel?: string;
   stacked?: boolean;
   value: string | null;
   valueLabel?: string;

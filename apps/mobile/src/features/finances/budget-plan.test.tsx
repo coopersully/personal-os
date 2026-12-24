@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+
 import { ApiClientError } from "@personal-os/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -6,6 +7,8 @@ import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { BudgetPace } from "./budget-pace";
 import { BudgetPlanDestinations, FinanceBudgetPlanScreen } from "./budget-plan";
+import { monthName } from "./budget-write";
+import { spendingMonth } from "./spending-math";
 
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react", async () => {
@@ -353,7 +356,7 @@ function pick(row: RegExp, option: string | RegExp) {
   press(row);
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: option }));
 }
-const saveButton = (name = "Save proposal") => screen.getByRole("button", { name });
+const saveButton = (name = "Review budget") => screen.getByRole("button", { name });
 /** Action results are Sonner-only: no rendered copy may repeat a toast message. */
 function expectNoInlineResult() {
   for (const toast of [h.error, h.success, h.info, h.loading])
@@ -435,13 +438,13 @@ it("offers to create a plan when none exists", async () => {
 
 async function editor() {
   open({ view: "edit" });
-  await screen.findByLabelText("Allocation 1 amount");
+  await screen.findByLabelText("Amount of line 1");
 }
 
 it("closes an untouched plan without a prompt and keeps Save disabled", async () => {
   await editor();
-  expect(screen.getByText(/Revising version 2 · the approved budget\./)).toBeTruthy();
-  expect(field("Allocation 1 amount").value).toBe("600.00");
+  expect(screen.getByText(/changing version 2, the approved budget\./)).toBeTruthy();
+  expect(field("Amount of line 1").value).toBe("600.00");
   expect(saveButton().hasAttribute("disabled")).toBe(true);
   press("Close");
   expect(h.alert).not.toHaveBeenCalled();
@@ -453,8 +456,8 @@ it("saves a revision as a proposal against the version on screen", async () => {
     completed({ ...plan, id: V3, version: 3, status: "proposed", approvedAt: null }),
   );
   await editor();
-  type("Allocation 1 amount", "700");
-  type("Allocation 2 amount", "2300");
+  type("Amount of line 1", "700");
+  type("Amount of line 2", "2300");
   expect(screen.getByText("Every cent assigned")).toBeTruthy();
   fireEvent.click(saveButton());
   await waitFor(() => expect(h.success).toHaveBeenCalled());
@@ -485,12 +488,12 @@ it("saves a revision as a proposal against the version on screen", async () => {
 
 it("does not save a plan whose resources and allocations differ", async () => {
   await editor();
-  type("Allocation 1 amount", "650");
+  type("Amount of line 1", "650");
   expect(screen.getByText("$50.00 over-assigned")).toBeTruthy();
   expect(saveButton().hasAttribute("disabled")).toBe(true);
-  type("Allocation 1 amount", "550");
+  type("Amount of line 1", "550");
   expect(screen.getByText("$50.00 left to assign")).toBeTruthy();
-  type("Allocation 1 amount", "5.555");
+  type("Amount of line 1", "5.555");
   expect(screen.getByText("Enter amounts with up to two decimal places")).toBeTruthy();
   fireEvent.click(saveButton());
   expect(h.api.reviseFinanceBudget).not.toHaveBeenCalled();
@@ -499,8 +502,8 @@ it("does not save a plan whose resources and allocations differ", async () => {
 it("keeps the draft after a stale revision and reloads the latest on request", async () => {
   h.api.reviseFinanceBudget.mockRejectedValueOnce(rejection(409, "A newer budget version exists."));
   await editor();
-  type("Allocation 1 amount", "700");
-  type("Allocation 2 amount", "2300");
+  type("Amount of line 1", "700");
+  type("Amount of line 2", "2300");
   fireEvent.click(saveButton());
   await waitFor(() => expect(h.error).toHaveBeenCalled());
   expect(h.error).toHaveBeenCalledWith(expect.stringContaining("changed elsewhere"), {
@@ -508,7 +511,7 @@ it("keeps the draft after a stale revision and reloads the latest on request", a
   });
   expect(h.success).not.toHaveBeenCalled();
   expect(h.replace).not.toHaveBeenCalled();
-  expect(field("Allocation 1 amount").value).toBe("700");
+  expect(field("Amount of line 1").value).toBe("700");
   expect(saveButton().hasAttribute("disabled")).toBe(true);
   expectNoInlineResult();
 
@@ -524,9 +527,9 @@ it("keeps the draft after a stale revision and reloads the latest on request", a
     }),
   );
   press("Reload latest version");
-  expect(field("Allocation 1 amount").value).toBe("700");
+  expect(field("Amount of line 1").value).toBe("700");
   confirm("Reload");
-  await waitFor(() => expect(field("Allocation 1 amount").value).toBe("650.00"));
+  await waitFor(() => expect(field("Amount of line 1").value).toBe("650.00"));
   h.api.reviseFinanceBudget.mockResolvedValue(
     completed({
       ...plan,
@@ -535,8 +538,8 @@ it("keeps the draft after a stale revision and reloads the latest on request", a
       status: "proposed",
     }),
   );
-  type("Allocation 1 amount", "600");
-  type("Allocation 2 amount", "2400");
+  type("Amount of line 1", "600");
+  type("Amount of line 2", "2400");
   fireEvent.click(saveButton());
   await waitFor(() => expect(h.replace).toHaveBeenCalled());
   expect(h.api.reviseFinanceBudget.mock.calls[1]?.[0]).toMatchObject({ expectedVersion: 3 });
@@ -545,7 +548,7 @@ it("keeps the draft after a stale revision and reloads the latest on request", a
 it("resends the same request after an unknown outcome and a new one after an edit", async () => {
   h.api.reviseFinanceBudget.mockRejectedValue(new Error("Network request failed"));
   await editor();
-  type("Rationale", "Updated reasoning.");
+  type("Why this plan", "Updated reasoning.");
   fireEvent.click(saveButton());
   await waitFor(() => expect(h.error).toHaveBeenCalledTimes(1));
   expect(h.error).toHaveBeenLastCalledWith(expect.stringContaining("Couldn’t confirm"), {
@@ -557,7 +560,7 @@ it("resends the same request after an unknown outcome and a new one after an edi
     ([input]) => input.idempotencyKey,
   );
   expect(second).toBe(first);
-  type("Rationale", "Different reasoning.");
+  type("Why this plan", "Different reasoning.");
   fireEvent.click(saveButton());
   await waitFor(() => expect(h.error).toHaveBeenCalledTimes(3));
   expect(h.api.reviseFinanceBudget.mock.calls[2]?.[0].idempotencyKey).not.toBe(first);
@@ -576,7 +579,7 @@ it("retries under a new key once the server recorded the earlier save as failed"
     )
     .mockResolvedValue(completed({ ...plan, id: V3, version: 3, status: "proposed" }));
   await editor();
-  type("Rationale", "Updated reasoning.");
+  type("Why this plan", "Updated reasoning.");
   fireEvent.click(saveButton());
   await waitFor(() => expect(h.error).toHaveBeenCalledTimes(1));
   fireEvent.click(saveButton());
@@ -597,13 +600,13 @@ it("reports a save the server answered without completing as not saved", async (
     completed(null, "failed", "Resources must cover allocations."),
   );
   await editor();
-  type("Rationale", "Updated reasoning.");
+  type("Why this plan", "Updated reasoning.");
   fireEvent.click(saveButton());
   await waitFor(() => expect(h.error).toHaveBeenCalled());
   expect(h.error).toHaveBeenCalledWith("Resources must cover allocations.", { id: "feedback" });
   expect(h.success).not.toHaveBeenCalled();
   expect(h.replace).not.toHaveBeenCalled();
-  expect(field("Rationale").value).toBe("Updated reasoning.");
+  expect(field("Why this plan").value).toBe("Updated reasoning.");
   expectNoInlineResult();
 });
 
@@ -612,12 +615,12 @@ it("says when the version being revised is an unapproved proposal", async () => 
     read({ ...plan, id: V3, version: 3, status: "proposed", approvedAt: null }),
   );
   await editor();
-  expect(screen.getByText(/Revising version 3 · a proposal that is not approved\./)).toBeTruthy();
+  expect(screen.getByText(/changing version 3, a proposal that is not approved\./)).toBeTruthy();
 });
 
 it("asks before discarding an edited plan", async () => {
   await editor();
-  type("Rationale", "Updated reasoning.");
+  type("Why this plan", "Updated reasoning.");
   press("Cancel");
   expect(h.back).not.toHaveBeenCalled();
   confirm("Discard");
@@ -630,16 +633,17 @@ it("adds a debt allocation only with its account and removes rows", async () => 
     completed({ ...plan, id: V3, version: 3, status: "proposed" }),
   );
   await editor();
-  press("Add allocation");
-  type("Allocation 3 name", "Card payment");
-  type("Allocation 3 amount", "400");
-  type("Allocation 2 amount", "2000");
-  pick(/^Allocation 3 kind,/, "Debt payment");
+  press("Add a line");
+  type("Name of line 3", "Card payment");
+  type("Amount of line 3", "400");
+  type("Amount of line 2", "2000");
+  press("More options for line 3");
+  pick(/^Type of line 3,/, "Debt payment");
   expect(saveButton().hasAttribute("disabled")).toBe(true);
-  pick(/^Allocation 3 account,/, "Visa card");
-  press("Add assumption");
-  type("Assumption 2", "Card balance is paid down.");
-  press("Remove assumption 1");
+  pick(/^Account of line 3,/, "Visa card");
+  press("Add note");
+  type("Note 2", "Card balance is paid down.");
+  press("Remove note 1");
   fireEvent.click(saveButton());
   await waitFor(() => expect(h.success).toHaveBeenCalled());
   expect(h.api.reviseFinanceBudget.mock.calls[0]?.[0]).toMatchObject({
@@ -652,13 +656,11 @@ it("adds a debt allocation only with its account and removes rows", async () => 
   });
 });
 
-it("requires a real month and unique names", async () => {
+it("offers only real months and needs unique names", async () => {
   await editor();
-  type("Effective month", "2026-13");
-  expect(saveButton().hasAttribute("disabled")).toBe(true);
-  type("Effective month", "2026-12");
+  pick(/^Starts in, November 2026/, monthName(spendingMonth("America/New_York")));
   expect(saveButton().hasAttribute("disabled")).toBe(false);
-  type("Allocation 2 name", "Groceries");
+  type("Name of line 2", "Groceries");
   expect(saveButton().hasAttribute("disabled")).toBe(true);
   expect(h.api.reviseFinanceBudget).not.toHaveBeenCalled();
 });
@@ -669,10 +671,9 @@ it("creates the first plan as a proposal", async () => {
     completed({ ...plan, id: V2, version: 1, status: "proposed", approvedAt: null }),
   );
   open({ view: "edit" });
-  await screen.findByLabelText("Resource 1 amount");
-  type("Resource 1 amount", "3000");
-  type("Allocation 1 amount", "3000");
-  type("Rationale", "First plan.");
+  await screen.findByLabelText("Amount of income 1");
+  type("Amount of income 1", "3000");
+  type("Amount of line 1", "3000");
   fireEvent.click(saveButton());
   await waitFor(() => expect(h.success).toHaveBeenCalled());
   expect(h.api.createFinanceBudget.mock.calls[0]?.[0]).toMatchObject({
@@ -680,7 +681,7 @@ it("creates the first plan as a proposal", async () => {
     effectiveFrom: expect.stringMatching(/^\d{4}-\d{2}$/),
     resources: [{ key: "Income", kind: "income", amount: 3000 }],
     allocations: [{ key: "Spending", kind: "spending", amount: 3000 }],
-    rationale: "First plan.",
+    rationale: expect.stringMatching(/^Budget for \w+ \d{4}\.$/),
     idempotencyKey: expect.any(String),
   });
   expect(h.api.createFinanceBudget.mock.calls[0]?.[0]).not.toHaveProperty("expectedVersion");
@@ -719,10 +720,10 @@ it("adds a bucket once and reports it only when applied", async () => {
   open({ view: "bucket", month: "2026-11" });
   type(await screen.findByLabelText("Name").then(() => "Name"), "Travel");
   type("Description", "Trips and transit");
-  fireEvent.click(saveButton("Save changes"));
+  fireEvent.click(saveButton("Add bucket"));
   await waitFor(() => expect(h.error).toHaveBeenCalled());
   expect(h.back).not.toHaveBeenCalled();
-  fireEvent.click(saveButton("Save changes"));
+  fireEvent.click(saveButton("Add bucket"));
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Bucket added", { id: "feedback" }));
   const [first, second] = h.api.createFinanceBudgetBucket.mock.calls.map(([input]) => input);
   expect(first).toEqual({
@@ -732,6 +733,33 @@ it("adds a bucket once and reports it only when applied", async () => {
   });
   expect(second.idempotencyKey).toBe(first.idempotencyKey);
   expect(h.back).toHaveBeenCalled();
+  expectNoInlineResult();
+});
+
+it.each([
+  { filled: true, message: "Bucket added" },
+  { filled: false, message: "Bucket added, but not its categories. Open it to choose them." },
+])("puts the chosen categories in a new bucket (filled: $filled)", async ({ filled, message }) => {
+  h.api.createFinanceBudgetBucket.mockResolvedValue(
+    taxonomy([bucket(ESSENTIALS, "Other", []), bucket(FUN, "Travel", [], 1)]).taxonomy,
+  );
+  if (filled) h.api.updateFinanceBudgetBucket.mockResolvedValue(taxonomy([]).taxonomy);
+  else h.api.updateFinanceBudgetBucket.mockRejectedValue(new Error("offline"));
+  open({ view: "bucket", month: "2026-11" });
+  fireEvent.click(await screen.findByLabelText("Dining"));
+  type("Name", "Travel");
+  fireEvent.click(saveButton("Add bucket"));
+  await waitFor(() =>
+    expect(filled ? h.success : h.error).toHaveBeenCalledWith(message, { id: "feedback" }),
+  );
+  expect(h.api.updateFinanceBudgetBucket).toHaveBeenCalledWith(FUN, {
+    categoryIds: [DINING],
+    expectedVersion: 1,
+    idempotencyKey: expect.any(String),
+  });
+  // The bucket exists either way, so the form never offers to add it again.
+  expect(h.api.createFinanceBudgetBucket).toHaveBeenCalledOnce();
+  expect(h.back).toHaveBeenCalledOnce();
   expectNoInlineResult();
 });
 
@@ -1017,27 +1045,30 @@ it("opens nothing for an unknown view", () => {
 it("edits resources, links and kinds and sends only each kind's own link", async () => {
   h.api.reviseFinanceBudget.mockResolvedValue(completed({ ...plan, id: V3, version: 3 }));
   await editor();
-  type("Resource 1 name", "Salary");
-  type("Resource 1 description", "After tax");
-  pick(/^Resource 1 kind,/, "Other resource");
-  pick(/^Resource 1 source,/, "Checking");
-  press("Add resource");
-  type("Resource 2 name", "Bonus");
-  type("Resource 2 amount", "500");
-  press("Add resource");
-  press("Remove resource 3");
-  pick(/^Allocation 1 category,/, "Dining");
-  type("Allocation 1 category label", "Food out");
-  type("Allocation 1 description", "Meals");
-  pick(/^Allocation 2 kind,/, "Goal contribution");
+  type("Name of income 1", "Salary");
+  press("More options for income 1");
+  type("Note on income 1", "After tax");
+  pick(/^Type of income 1,/, "Something else");
+  pick(/^Account of income 1,/, "Checking");
+  press("Add income");
+  type("Name of income 2", "Bonus");
+  type("Amount of income 2", "500");
+  press("Add income");
+  press("Remove income 3");
+  pick(/^Category of line 1,/, "Dining");
+  press("More options for line 1");
+  type("Note on line 1", "Meals");
+  press("More options for line 2");
+  pick(/^Type of line 2,/, "Goal");
   expect(saveButton().hasAttribute("disabled")).toBe(true);
-  pick(/^Allocation 2 goal,/, "Emergency reserve");
-  press("Add allocation");
-  type("Allocation 3 name", "Rainy day");
-  type("Allocation 3 amount", "500");
-  pick(/^Allocation 3 kind,/, "Savings");
-  press("Add allocation");
-  press("Remove allocation 4");
+  pick(/^Goal of line 2,/, "Emergency reserve");
+  press("Add a line");
+  type("Name of line 3", "Rainy day");
+  type("Amount of line 3", "500");
+  press("More options for line 3");
+  pick(/^Type of line 3,/, "Savings");
+  press("Add a line");
+  press("Remove line 4");
   fireEvent.click(saveButton());
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Version 3 saved.", { id: "feedback" }),
@@ -1051,12 +1082,11 @@ it("edits resources, links and kinds and sends only each kind's own link", async
   ]);
   expect(sent.allocations).toEqual([
     {
-      key: "Groceries",
+      key: "Dining",
       kind: "spending",
       amount: 600,
       description: "Meals",
       categoryId: DINING,
-      legacyCategory: "Food out",
     },
     { key: "Reserve", kind: "goal", amount: 2400, goalId: GOAL },
     { key: "Rainy day", kind: "savings", amount: 500 },
@@ -1074,8 +1104,9 @@ it("keeps a saved link whose record is no longer listed", async () => {
     completed({ ...plan, id: V3, version: 3, status: "proposed" }),
   );
   await editor();
-  expect(screen.getByRole("button", { name: "Resource 1 source, Saved record" })).toBeTruthy();
-  type("Rationale", "Updated reasoning.");
+  press("More options for income 1");
+  expect(screen.getByRole("button", { name: "Account of income 1, Saved record" })).toBeTruthy();
+  type("Why this plan", "Updated reasoning.");
   fireEvent.click(saveButton());
   await waitFor(() => expect(h.replace).toHaveBeenCalled());
   expect(h.api.reviseFinanceBudget.mock.calls[0]?.[0].resources[0].sourceId).toBe(REVIEW);
@@ -1087,11 +1118,11 @@ it.each([
 ])("keeps the plan draft after a save the server refused", async (error, message) => {
   h.api.reviseFinanceBudget.mockRejectedValue(error);
   await editor();
-  type("Rationale", "Updated reasoning.");
+  type("Why this plan", "Updated reasoning.");
   fireEvent.click(saveButton());
   await waitFor(() => expect(h.error).toHaveBeenCalled());
   expect(h.error).toHaveBeenCalledWith(expect.stringContaining(message), { id: "feedback" });
-  expect(field("Rationale").value).toBe("Updated reasoning.");
+  expect(field("Why this plan").value).toBe("Updated reasoning.");
   expect(screen.queryByRole("button", { name: "Reload latest version" })).toBeNull();
   expect(h.success).not.toHaveBeenCalled();
 });
@@ -1099,7 +1130,7 @@ it.each([
 it("reports a plan answer that needs more input without calling it saved", async () => {
   h.api.reviseFinanceBudget.mockResolvedValue(completed(null, "user_input_required", ""));
   await editor();
-  type("Rationale", "Updated reasoning.");
+  type("Why this plan", "Updated reasoning.");
   fireEvent.click(saveButton());
   await waitFor(() =>
     expect(h.info).toHaveBeenCalledWith("The plan was not saved.", { id: "feedback" }),
@@ -1111,7 +1142,7 @@ it("reports a plan answer that needs more input without calling it saved", async
 it("keeps the draft when the latest plan cannot be loaded", async () => {
   h.api.reviseFinanceBudget.mockRejectedValueOnce(rejection(409, "A newer budget version exists."));
   await editor();
-  type("Rationale", "Updated reasoning.");
+  type("Why this plan", "Updated reasoning.");
   fireEvent.click(saveButton());
   await waitFor(() => expect(h.error).toHaveBeenCalledTimes(1));
   h.api.getFinanceBudget.mockRejectedValue(new Error("offline"));
@@ -1122,16 +1153,15 @@ it("keeps the draft when the latest plan cannot be loaded", async () => {
       id: "feedback",
     }),
   );
-  expect(field("Rationale").value).toBe("Updated reasoning.");
+  expect(field("Why this plan").value).toBe("Updated reasoning.");
 });
 
-it("flags blank reasoning before saving", async () => {
+it("needs no reasoning, but no empty notes either", async () => {
   await editor();
-  type("Rationale", " ");
-  expect(screen.getByText("Add a rationale for this plan.")).toBeTruthy();
-  type("Rationale", "Back.");
-  press("Add assumption");
-  expect(screen.getByText("Fill in or remove empty assumptions.")).toBeTruthy();
+  type("Why this plan", " ");
+  expect(saveButton().hasAttribute("disabled")).toBe(false);
+  press("Add note");
+  expect(screen.getByText("Fill in or remove the empty notes.")).toBeTruthy();
   expect(saveButton().hasAttribute("disabled")).toBe(true);
 });
 
@@ -1299,7 +1329,7 @@ it("only dismisses a plan save or reload that lands after the editor closed", as
       new Promise((resolve, reject) => (finish = { resolve, reject })),
     );
     await editor();
-    type("Rationale", "Updated reasoning.");
+    type("Why this plan", "Updated reasoning.");
     fireEvent.click(saveButton());
     await waitFor(() => expect(h.api.reviseFinanceBudget).toHaveBeenCalled());
     cleanup();
@@ -1318,7 +1348,7 @@ it("only dismisses a plan save or reload that lands after the editor closed", as
   // A reload of the latest plan that finishes after closing reports nothing either.
   h.api.reviseFinanceBudget.mockRejectedValueOnce(rejection(409, "A newer budget version exists."));
   await editor();
-  type("Rationale", "Updated reasoning.");
+  type("Why this plan", "Updated reasoning.");
   fireEvent.click(saveButton());
   await waitFor(() => expect(h.error).toHaveBeenCalledTimes(1));
   let latest: (value: unknown) => void = () => {};
@@ -1346,12 +1376,12 @@ it("reopens a saved debt, goal and uncategorized spending line with their links"
   );
   h.api.reviseFinanceBudget.mockResolvedValue(completed({ ...plan, id: V3, version: 3 }));
   await editor();
-  expect(screen.getByRole("button", { name: "Allocation 2 account, Visa card" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Allocation 3 goal, Emergency reserve" })).toBeTruthy();
-  type("Resource 1 amount", "30.001");
+  expect(screen.getByRole("button", { name: "Account of line 2, Visa card" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Goal of line 3, Emergency reserve" })).toBeTruthy();
+  type("Amount of income 1", "30.001");
   expect(screen.getByText("Enter an amount such as 3000.00.")).toBeTruthy();
-  type("Resource 1 amount", "3000");
-  type("Rationale", "Updated reasoning.");
+  type("Amount of income 1", "3000");
+  type("Why this plan", "Updated reasoning.");
   fireEvent.click(saveButton());
   await waitFor(() => expect(h.success).toHaveBeenCalled());
   expect(h.api.reviseFinanceBudget.mock.calls[0]?.[0].allocations).toEqual([

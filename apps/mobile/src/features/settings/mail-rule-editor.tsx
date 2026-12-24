@@ -199,7 +199,6 @@ export function MailRuleEditorScreen() {
       </FormBody>
       <FormSave
         label="Create rule"
-        icon="add"
         workspace="mail"
         disabled={!ready || action.pending}
         onPress={create}

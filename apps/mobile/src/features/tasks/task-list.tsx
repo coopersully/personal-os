@@ -5,7 +5,7 @@ import type {
 } from "@personal-os/domain";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { useContext, useEffect, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { FlatList, Modal, Platform, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
@@ -27,6 +27,7 @@ import { usePeople, useSharedProject, useSharedProjectNames } from "../sharing/d
 import { ProjectShareBar } from "../sharing/project-bar";
 import { ActiveFilters } from "./active-filters";
 import { projectAcceptsNewWork } from "./container-directory";
+import { useContainerOption } from "./container-options";
 import {
   actWithUndo,
   errorMessage,
@@ -46,7 +47,6 @@ import {
   identifyShortcut,
   shortcutBounds,
 } from "./date-shortcuts";
-import { listOption } from "./list-presentation";
 import { viewStatus } from "./navigation-counts";
 import { OptionsMenu } from "./options-menu";
 import { formatTargetDate, itemCount } from "./presentation";
@@ -74,12 +74,15 @@ export function TaskListScreen({
   scope,
   standalone = false,
   initialFilters = {},
+  lead,
   browser,
 }: {
   title: string;
   scope: Partial<TaskWorkspaceQuery>;
   standalone?: boolean;
   initialFilters?: Partial<TaskWorkspaceQuery>;
+  /** Shown between the title and the list, except while searching. */
+  lead?: ReactNode;
   browser?: {
     setFilters: (filters: Partial<TaskWorkspaceQuery>) => void;
     open: (item: TaskWorkspaceItem, index: number) => void;
@@ -162,6 +165,10 @@ export function TaskListScreen({
   };
   // A list or project browser keeps its own scope, and reminders have no container.
   const containerFilters = !scope.listId && !scope.projectId && scope.kind !== "reminder";
+  const containerOption = useContainerOption();
+  const scopeRecord = scope.projectId
+    ? resources.projects.data?.find((row) => row.id === scope.projectId)
+    : resources.lists.data?.find((row) => row.id === scope.listId);
   const listChoices = (resources.lists.data ?? []).filter(
     (row) => !row.deletedAt && row.availability === "active",
   );
@@ -462,9 +469,13 @@ export function TaskListScreen({
                   compact
                   icon={
                     scope.projectId
-                      ? entityDictionary.project.icon
+                      ? scopeRecord
+                        ? containerOption("project", scopeRecord).icon
+                        : entityDictionary.project.icon
                       : scope.listId
-                        ? entityDictionary.list.icon
+                        ? scopeRecord
+                          ? containerOption("list", scopeRecord).icon
+                          : entityDictionary.list.icon
                         : undefined
                   }
                 >
@@ -483,6 +494,7 @@ export function TaskListScreen({
                 />
               </View>
             </View>
+            {!search.trim() && lead}
             {scope.projectId && (
               <ProjectShareBar
                 projectId={scope.projectId}
@@ -692,12 +704,7 @@ export function TaskListScreen({
         onRequestClose={() => setShowFilters(false)}
       >
         <SafeAreaView style={{ flex: 1, backgroundColor: t.canvas }}>
-          <SheetHeader
-            title="Filters"
-            label="Done"
-            dismiss="trailing"
-            onClose={() => setShowFilters(false)}
-          />
+          <SheetHeader title="Filters" label="Done" onClose={() => setShowFilters(false)} />
           <FormBody>
             <Section title="Match items">
               {menuChoices
@@ -720,7 +727,7 @@ export function TaskListScreen({
                     value={filters.listId ?? ""}
                     options={[
                       anyContainer("Any list"),
-                      ...listChoices.map(listOption),
+                      ...listChoices.map((row) => containerOption("list", row)),
                       ...currentChoice("listId", listChoices),
                     ]}
                     onChange={(value) => chooseContainer("listId", value)}
@@ -732,7 +739,7 @@ export function TaskListScreen({
                     value={filters.projectId ?? ""}
                     options={[
                       anyContainer("Any project"),
-                      ...projectChoices.map((row) => ({ value: row.id, label: row.name })),
+                      ...projectChoices.map((row) => containerOption("project", row)),
                       ...currentChoice("projectId", projectChoices),
                     ]}
                     onChange={(value) => chooseContainer("projectId", value)}

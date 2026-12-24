@@ -7,7 +7,9 @@ import { hasWorkspaceDock } from "../../components/workspace-clearance";
 import { DockInsets, WorkspaceDock } from "../../components/workspace-dock";
 import { WorkspaceHeader } from "../../components/workspace-header";
 import {
+  type HeroTone,
   WorkspaceHeaderInset,
+  WorkspaceHeroTone,
   WorkspaceHeroVisibility,
 } from "../../components/workspace-header-inset";
 import { TodaySkyProvider, useTodaySky } from "../../features/briefing/sky-context";
@@ -32,6 +34,7 @@ function WorkspaceFrame() {
   // iPhone Mail owns its dock alongside the selected inboxes and Compose action.
   const localMail = usePathname().split("/")[1] === "mail" && Platform.OS === "ios";
   const report = useRef<(visible: boolean) => void>(() => {});
+  const reportTone = useRef<(owner: string, tone: HeroTone) => void>(() => {});
   return (
     <WorkspaceMotion>
       <View
@@ -51,12 +54,14 @@ function WorkspaceFrame() {
             zIndex: 20,
           }}
         >
-          <WorkspaceChrome report={report} />
+          <WorkspaceChrome report={report} reportTone={reportTone} />
         </View>
         <WorkspaceHeroVisibility.Provider value={report}>
-          <WorkspaceHeaderInset.Provider value={insets.top + 76}>
-            <WorkspacePages localMail={localMail} />
-          </WorkspaceHeaderInset.Provider>
+          <WorkspaceHeroTone.Provider value={reportTone}>
+            <WorkspaceHeaderInset.Provider value={insets.top + 76}>
+              <WorkspacePages localMail={localMail} />
+            </WorkspaceHeaderInset.Provider>
+          </WorkspaceHeroTone.Provider>
         </WorkspaceHeroVisibility.Provider>
         {!localMail && <WorkspaceDock />}
       </View>
@@ -86,16 +91,37 @@ function WorkspacePages({ localMail }: { localMail: boolean }) {
   );
 }
 
-function WorkspaceChrome({ report }: { report: RefObject<(visible: boolean) => void> }) {
+function WorkspaceChrome({
+  report,
+  reportTone,
+}: {
+  report: RefObject<(visible: boolean) => void>;
+  reportTone: RefObject<(owner: string, tone: HeroTone) => void>;
+}) {
   const { sky } = useTodaySky();
   const theme = useTheme();
   const today = usePathname() === "/";
   const [visible, setVisible] = useState(true);
+  const [picture, setPicture] = useState<{ owner: string; dark: boolean } | null>(null);
+  useEffect(() => {
+    // Leaving one drawing for another can report in either order; the new page's tone stands.
+    reportTone.current = (owner, tone) =>
+      setPicture((now) =>
+        tone ? { owner, dark: tone === "dark" } : now?.owner === owner ? null : now,
+      );
+    return () => {
+      reportTone.current = () => {};
+    };
+  }, [reportTone]);
   useEffect(() => {
     report.current = setVisible;
     return () => {
       report.current = () => {};
     };
   }, [report]);
-  return <WorkspaceHeader chromeDark={today && visible ? sky.chromeDark : theme.dark} />;
+  return (
+    <WorkspaceHeader
+      chromeDark={today && visible ? sky.chromeDark : (picture?.dark ?? theme.dark)}
+    />
+  );
 }

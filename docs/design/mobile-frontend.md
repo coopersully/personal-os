@@ -174,7 +174,7 @@ under the title and above the filters and tasks. A project with neither shows no
 
 A task row keeps its full title, wrapping rather than truncating, then quieter lines below it.
 The scan line stays about urgency: Read-only, Reminder, Cancelled, High priority and the due
-date, with the overdue treatment unchanged. A one-line context line follows with reserved time
+date, a missed one reading "Was due". A one-line context line follows with reserved time
 and the estimate, then the owning List / Project on a line of its own, so neither a long
 reservation nor a long container name can push the other out of view. Reserved time
 and the container always show when the task has them; a row inside a list or project browser, or
@@ -245,9 +245,9 @@ page's clock; a fresh refresh recalculates urgency. Mobile Auto views refresh ev
 Auto is a view option and To-do default, not a persisted workspace-wide sort preference.
 
 Overdue means an open, non-trashed item whose due timestamp is in the past, including earlier
-today. Use a subtle destructive-color surface tint and a red, explicitly named Overdue date;
-keep title and other metadata in their normal colors. Include deadline time. The due-date editor
-retains red date treatment while the draft deadline is past. Quick draft-only choices are In 1
+today. State it calmly as "Was due" with the date and deadline time, in the row's ordinary metadata
+color and on the ordinary surface. Never use red, a tint or the word Overdue in a row; Cooper decided
+on no red overdue (December 6, 2026). The due-date editor adds "Past due" to its label, uncolored. Quick draft-only choices are In 1
 hour, Tomorrow at 9 AM, and In 1 week at 9 AM, all relative to now/today in the account timezone,
 not relative to the old overdue date. Use calendar days across DST. Save/Cancel retain their
 existing semantics; a shortcut never saves automatically. Clear removes the deadline.
@@ -1031,7 +1031,7 @@ connection readiness must remain honest and action outcomes use Sonner.
 
 ### Fields needing input
 
-Preserve the standard settings-row layout, spacing, icon, label and background. Color only the value yellow when it needs attention or a decision (for example, Uncategorized). Color the value red when it is known to be incorrect or past its deadline (for example, an overdue task date). Do not add yellow row backgrounds, borders, warning icons or duplicate callout panels. Keep the actual value readable and expose the reason through an accessibility hint so color is not the only signal. Keep the label/value row vertically centered and tappable. Open a focused picker directly from details instead of requiring the full edit form for one field. Put suggestion approval beside the suggested value. Optional empty fields do not need attention styling. Clear attention only after a confirmed save or review resolution; pending, failed and unconfirmed writes retain the real record state and use Sonner for feedback. Refresh associated queues so the item also leaves Needs your input after resolution.
+Preserve the standard settings-row layout, spacing, icon, label and background. Color only the value yellow when it needs attention or a decision (for example, Uncategorized). Color the value red when it is known to be incorrect (for example, a failed validation); a missed task deadline is stated, not colored. Do not add yellow row backgrounds, borders, warning icons or duplicate callout panels. Keep the actual value readable and expose the reason through an accessibility hint so color is not the only signal. Keep the label/value row vertically centered and tappable. Open a focused picker directly from details instead of requiring the full edit form for one field. Put suggestion approval beside the suggested value. Optional empty fields do not need attention styling. Clear attention only after a confirmed save or review resolution; pending, failed and unconfirmed writes retain the real record state and use Sonner for feedback. Refresh associated queues so the item also leaves Needs your input after resolution.
 
 Finance applies value-only attention styling to unknown ownership, reconnect/sync status and unavailable expected amounts. Intentional states such as excluded-from-planning, manual accounts, optional notes and ordinary debt balances are neutral, not errors. Invalid entered amounts or ownership percentages are red; pacing high is yellow and overspending is red. Source-owned values stay read-only. User-owned planning/ownership, notes and monthly limits are editable from their detail rows with bounded controls and revision checks.
 

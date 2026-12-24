@@ -26,7 +26,7 @@ type ContainerRowActions = {
   onPin: () => void;
   onEdit: () => void;
 };
-/** Pin and edit, in one menu at the row's trailing corner. */
+/** Pin and edit, in one menu: a card's trailing corner, or centered on a slim row. */
 function RecordMenu({
   name,
   editable = true,
@@ -34,13 +34,16 @@ function RecordMenu({
   disabled,
   onPin,
   onEdit,
+  placement,
 }: Pick<ContainerRowActions, "pinned" | "disabled" | "onPin" | "onEdit"> & {
   name: string;
   editable?: boolean;
+  placement?: "header";
 }) {
   return (
     <RowActions
       label={`Actions for ${name}`}
+      placement={placement}
       actions={[
         {
           id: "pin",
@@ -101,7 +104,9 @@ export function ListRow({ record, ...actions }: ContainerRowActions & { record: 
           </Text>
         )}
       </Pressable>
-      <RecordMenu name={record.name} editable={!permanent} {...actions} />
+      <View style={{ alignSelf: "center" }}>
+        <RecordMenu name={record.name} editable={!permanent} placement="header" {...actions} />
+      </View>
     </View>
   );
 }

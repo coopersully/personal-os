@@ -10,6 +10,7 @@ import { Avatar } from "../sharing/avatars";
 import { isPastDue } from "./due-date";
 import { isOpen } from "./logic";
 import {
+  pastDueLabel,
   type TaskRowDetail,
   taskMetadata,
   taskRowDetails,
@@ -79,9 +80,7 @@ export function TaskRow({
             ? "transparent"
             : marked
               ? `${workspaceColor(t, "tasks")}22`
-              : overdue
-                ? `${roles.statusOverdue}0D`
-                : t.surface,
+              : t.surface,
           borderBottomColor: t.line,
           borderBottomWidth: last ? 0 : separatorWidth(0.5),
         },
@@ -148,16 +147,9 @@ export function TaskRow({
         {!compact && metadata.length > 0 && (
           <Text numberOfLines={1} style={{ color: roles.labelSecondary, fontSize: 12 }}>
             {metadata.map((part, index) => (
-              <Text
-                key={part}
-                style={
-                  part.startsWith("Due ") && overdue
-                    ? { color: roles.statusOverdue, fontWeight: "600" }
-                    : undefined
-                }
-              >
+              <Text key={part}>
                 {index > 0 ? " · " : ""}
-                {part.startsWith("Due ") && overdue ? part.replace("Due ", "Overdue · ") : part}
+                {overdue ? pastDueLabel(part) : part}
               </Text>
             ))}
           </Text>

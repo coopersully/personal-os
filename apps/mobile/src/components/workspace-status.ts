@@ -2,7 +2,7 @@ import type { TodayGlance, TodayGlanceWorkspace } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../features/auth/context";
 import { glanceClock, glanceKey } from "../features/briefing/live-data";
-import { useAwayTimeZone } from "../features/calendar/shown-zone";
+import { awayZone, useRereadInZone } from "../features/calendar/shown-zone";
 import { useWorkspaceAccess } from "../navigation/access";
 
 export type WorkspaceStatuses = Partial<Record<string, string>>;
@@ -62,15 +62,15 @@ export function useWorkspaceStatuses(open: boolean): WorkspaceStatuses {
   const { session, state } = useAuth();
   const owner = state.user?.id;
   const { full } = useWorkspaceAccess();
-  const zone = useAwayTimeZone();
-  const { data } = useQuery({
+  const { data, refetch } = useQuery({
     queryKey: glanceKey(owner),
-    queryFn: () => session.api().getTodayGlance(zone),
+    queryFn: () => session.api().getTodayGlance(awayZone(state.user?.planningTimezone)),
     // The glance is Today's, which only a full account has.
     enabled: open && full && !!owner,
     staleTime: 30_000,
     // A missing line is the only sign of a failed read; the switcher works without it.
     meta: { scopedReadFeedback: true },
   });
+  useRereadInZone(open ? data?.timeZone : undefined, refetch);
   return data ? workspaceStatuses(data) : {};
 }

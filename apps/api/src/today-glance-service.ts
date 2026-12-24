@@ -86,10 +86,14 @@ export type TodayGlanceRange = { from: string; to: string };
 
 export type TodayGlanceServiceOptions = {
   now: () => Date;
-  /** Open tasks due before the end of today or reserved today (the Tasks "today" view). */
-  listTasks: (userId: string, signal?: AbortSignal) => Promise<TodayGlanceCommitment[]>;
-  /** Open tasks after today, soonest first, for what tomorrow holds. */
-  listUpcomingTasks?: (userId: string) => Promise<TodayGlanceCommitment[]>;
+  /** Open tasks due before the end of today in `zone`, or reserved today there. */
+  listTasks: (
+    userId: string,
+    zone: string,
+    signal?: AbortSignal,
+  ) => Promise<TodayGlanceCommitment[]>;
+  /** Open tasks after today in `zone`, soonest first, for what tomorrow holds. */
+  listUpcomingTasks?: (userId: string, zone: string) => Promise<TodayGlanceCommitment[]>;
   /** Open reminders due before `dueBefore`. Paged; no page starts once `signal` aborts. */
   listReminders: (
     userId: string,
@@ -115,15 +119,16 @@ export type TodayGlanceServiceOptions = {
   coordinator?: (
     principal: Principal,
     at: Date,
-    zone: string,
   ) => Promise<{ rows: CoordinatorRanking["rows"] } | null>;
   agentConnected: (principal: Principal) => Promise<boolean>;
-  /** Pending yes/no schedule proposals for one workspace. */
+  /**
+   * Pending yes/no schedule proposals for one workspace, without those put off for the day. That
+   * day is the account's own, as saved, so the caller's zone has no part in it.
+   */
   listScheduleDecisions: (
     userId: string,
     workspace: "tasks" | "calendar",
     at: Date,
-    zone: string,
   ) => Promise<ScheduleProposal[]>;
   /** Whether the person has at least one task or reminder (open, done or archived). */
   hasCommitmentRecords: (userId: string) => Promise<boolean>;
@@ -214,7 +219,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     const skip = <T>(): Promise<SourceRead<T> | null> => Promise.resolve(null);
     const [tasks, calendar, upcoming, upcomingTasks, mail, finances, agent] = await Promise.all([
       readable("tasks")
-        ? read("tasks", () => readTasks(userId, today.to, signal))
+        ? read("tasks", () => readTasks(userId, timeZone, today.to, signal))
         : skip<TodayGlanceCommitment[]>(),
       readable("calendar")
         ? read("calendar", () => readCalendar(userId, today))
@@ -224,7 +229,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
         ? read("calendar", () => options.listEvents(userId, tomorrow))
         : skip<Awaited<ReturnType<typeof options.listEvents>>>(),
       tomorrow && readable("tasks") && options.listUpcomingTasks
-        ? read("tasks", () => options.listUpcomingTasks?.(userId) ?? Promise.resolve([]))
+        ? read("tasks", () => options.listUpcomingTasks?.(userId, timeZone) ?? Promise.resolve([]))
         : skip<TodayGlanceCommitment[]>(),
       readable("mail")
         ? read("mail", () => readMail(userId, signal))
@@ -307,9 +312,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     else if (agentConnected) {
       const decisions = await Promise.all(
         decisionWorkspaces.map((workspace) =>
-          read(workspace, () =>
-            options.listScheduleDecisions(userId, workspace, current, timeZone),
-          ),
+          read(workspace, () => options.listScheduleDecisions(userId, workspace, current)),
         ),
       );
       decisions.forEach((result, index) => {
@@ -351,7 +354,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     const { coordinator } = options;
     const coordination =
       agentConnected && coordinator
-        ? await read("agent", () => coordinator(principal, current, timeZone))
+        ? await read("agent", () => coordinator(principal, current))
         : null;
     const ranking = coordination?.ok ? coordination.value : null;
     // Only a person can retain the full workspace queue without a live coordinator grant.
@@ -401,9 +404,9 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     });
   }
 
-  async function readTasks(userId: string, endOfToday: string, signal?: AbortSignal) {
+  async function readTasks(userId: string, zone: string, endOfToday: string, signal?: AbortSignal) {
     const [tasks, reminders] = await Promise.all([
-      options.listTasks(userId, signal),
+      options.listTasks(userId, zone, signal),
       options.listReminders(userId, endOfToday, signal),
     ]);
     return [...tasks, ...reminders];

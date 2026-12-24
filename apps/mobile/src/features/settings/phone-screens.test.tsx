@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /** The iPhone's Settings home, Agents, one agent's steps, Connect, Activity and Texting pages. */
+import { ApiClientError } from "@personal-os/api-client";
 import type { AgentOverview, AgentOverviewAgent } from "@personal-os/domain";
 import { workspaceAgentKeys } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -654,6 +655,47 @@ describe("One agent’s steps", () => {
         expect.objectContaining({ expectedVersion: 4 }),
       ),
     );
+  });
+
+  it("saves on the second try after the steps changed elsewhere", async () => {
+    h.params = { agent: "finances" };
+    h.api.updateFinanceAgentSteps?.mockImplementationOnce(async () => {
+      h.api.getFinanceAgentSteps?.mockResolvedValue({ ...financeSteps, version: 4 });
+      throw new ApiClientError({ code: "conflict", message: "Changed", status: 409 });
+    });
+    show(<AgentUpkeepScreen />);
+    fireEvent.click(await row("Add step"));
+    for (const [name, value] of [
+      ["Name", "Log big purchases"],
+      ["What to do", "Over $200"],
+    ] as const)
+      fireEvent.change(screen.getByRole("textbox", { name }), { target: { value } });
+    fireEvent.click(await row("Save"));
+    await waitFor(() =>
+      expect(h.toast.error).toHaveBeenCalledWith(
+        "Not saved: the steps changed elsewhere. Your edits are still here, so save again.",
+        { id: "toast" },
+      ),
+    );
+    expect(screen.queryByText(/^Not saved/)).toBeNull();
+    expect(await row("Log big purchases")).toBeVisible();
+    fireEvent.click(await row("Save"));
+    await waitFor(() => expect(h.toast.success).toHaveBeenCalledOnce());
+    expect(h.api.updateFinanceAgentSteps).toHaveBeenLastCalledWith({
+      expectedVersion: 4,
+      overlay: { defaults: [], added: [expect.objectContaining({ title: "Log big purchases" })] },
+    });
+  });
+
+  it("says why when a save fails for another reason", async () => {
+    h.params = { agent: "finances" };
+    h.api.updateFinanceAgentSteps?.mockRejectedValueOnce(new Error("Too long"));
+    show(<AgentUpkeepScreen />);
+    fireEvent.click(await row("Add step"));
+    for (const name of ["Name", "What to do"])
+      fireEvent.change(screen.getByRole("textbox", { name }), { target: { value: "Note it" } });
+    fireEvent.click(await row("Save"));
+    await waitFor(() => expect(h.toast.error).toHaveBeenCalledWith("Too long", { id: "toast" }));
   });
 
   it("has nothing unsaved after a save", async () => {

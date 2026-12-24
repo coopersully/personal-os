@@ -323,6 +323,8 @@ describe("createTodayGlanceWiring pagination", () => {
     expect(tasks.list).toHaveBeenLastCalledWith(
       userId,
       expect.objectContaining({ cursor: "tasks-2" }),
+      false,
+      "UTC",
     );
     expect(reminders.list).toHaveBeenLastCalledWith(
       userId,

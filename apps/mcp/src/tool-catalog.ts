@@ -578,6 +578,7 @@ export const personalOsToolCatalog = {
   get_calendar_today: read("calendar", ["calendar:read"]),
   list_calendars: read("calendar", ["calendar:read"]),
   list_events: read("calendar", ["calendar:read"]),
+  list_event_copies: read("calendar", ["calendar:read"]),
   get_event: read("calendar", ["calendar:read"]),
   preview_calendar_commitment: preview("calendar", ["calendar:read"]),
   create_event: write("calendar", ["calendar:write"], { openWorld: true }),

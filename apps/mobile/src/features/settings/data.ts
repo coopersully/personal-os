@@ -40,6 +40,7 @@ export function useSettingsAction() {
     action: (api: SettingsApi) => Promise<T>,
     success?: string | ((value: T) => string),
     loadingLabel = "Working…",
+    explain: (error: unknown) => string = errorMessage,
   ): Promise<{ ok: true; value: T } | { ok: false }> => {
     if (
       busy.current ||
@@ -63,7 +64,7 @@ export function useSettingsAction() {
       return { ok: true, value: result };
     } catch (error) {
       if (captured.owner === current.current.owner && captured.epoch === session.epoch())
-        actionToast(errorMessage(error)).error({ id });
+        actionToast(explain(error)).error({ id });
       else if (id) dismissToast(id);
       return { ok: false };
     } finally {

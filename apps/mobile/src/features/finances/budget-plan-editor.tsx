@@ -868,10 +868,26 @@ function PlanForm({
 }
 
 /** Revises the current plan, or creates the first one, as a proposal that still needs approval. */
-export function BudgetPlanEditor({ band }: { band?: string | undefined }) {
+export function BudgetPlanEditor({
+  band,
+  planId,
+  versionId,
+}: {
+  band?: string | undefined;
+  /** The plan to change. Left out, it is the one the server says comes first. */
+  planId?: string | undefined;
+  /** The version the person was looking at. */
+  versionId?: string | undefined;
+}) {
   const { timezone } = useFinance();
   const month = timezone ? spendingMonth(timezone) : undefined;
-  const query = useFinanceRead(["budget"], (api) => api.getFinanceBudget());
+  const query = useFinanceRead(planId ? ["budget", planId] : ["budget"], (api) =>
+    api.getFinanceBudget(planId),
+  );
+  // Asked once: a refresh behind an open draft never takes the draft away.
+  const [settled, setSettled] = useState(!planId);
+  const found = query.data?.data;
+  if (!settled && found && (!versionId || found.id === versionId)) setSettled(true);
   const categories = useFinanceRead(["categories"], (api) => api.getFinanceCategories());
   const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
   const goals = useFinanceRead(["goals"], (api) => api.listFinanceGoals());
@@ -906,7 +922,22 @@ export function BudgetPlanEditor({ band }: { band?: string | undefined }) {
     actionToast("Latest plan loaded").success({ id });
     setGeneration((value) => value + 1);
   }
-  if (hasPictures && (!query.data || waits))
+  if (!settled && query.data && !query.isFetching && !query.isError)
+    return (
+      <MoneyCreateWaiting title="Budget" onClose={() => router.back()}>
+        <Copy>
+          {found
+            ? "This plan changed since you looked at it."
+            : "This plan isn’t here anymore, so there is nothing to change."}
+        </Copy>
+        {found && (
+          <Actions inset={false}>
+            <Action label="Open the latest version" onPress={() => setSettled(true)} />
+          </Actions>
+        )}
+      </MoneyCreateWaiting>
+    );
+  if (hasPictures && (!query.data || waits || !settled))
     return (
       <MoneyCreateWaiting title="Budget" onClose={() => router.back()}>
         <ReadState query={query}>
@@ -916,7 +947,7 @@ export function BudgetPlanEditor({ band }: { band?: string | undefined }) {
     );
   return (
     <ReadState query={query}>
-      {query.data && !waits ? (
+      {query.data && !waits && settled ? (
         <PlanForm
           key={generation}
           record={query.data.data}

@@ -1099,12 +1099,7 @@ describe("createTodayGlanceService", () => {
     await createTodayGlanceService(
       options({ agentConnected: async () => true, listScheduleDecisions }),
     ).glance(principal(["today:read", "tasks:read", "calendar:read"]), zone, "request-1");
-    expect(listScheduleDecisions).toHaveBeenCalledExactlyOnceWith(
-      uuid(901),
-      "calendar",
-      current,
-      zone,
-    );
+    expect(listScheduleDecisions).toHaveBeenCalledExactlyOnceWith(uuid(901), "calendar", current);
   });
 
   it("treats an agent caller as a connected agent without reading the agent directory", async () => {

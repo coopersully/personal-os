@@ -15,7 +15,7 @@ import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { Chevron } from "../../components/chevron";
 import { GlassSurface } from "../../components/glass-surface";
 import { useAuth } from "../auth/context";
-import { useAwayTimeZone } from "../calendar/shown-zone";
+import { awayZone, useRereadInZone } from "../calendar/shown-zone";
 import { InboxStack, type InboxWorkspace } from "../decisions/inbox-stack";
 import { glanceKey, openGlancePath } from "./live-data";
 import type { RitualAnswerOption } from "./ritual-answers";
@@ -30,16 +30,17 @@ export function chartWorkspaces(template: RitualTemplate | null | undefined): In
 }
 
 function useGlance(wanted: boolean) {
-  const zone = useAwayTimeZone();
   const { session, state } = useAuth();
   const owner = state.user?.id;
-  return useQuery({
+  const glance = useQuery({
     queryKey: glanceKey(owner),
-    queryFn: () => session.api().getTodayGlance(zone),
+    queryFn: () => session.api().getTodayGlance(awayZone(state.user?.planningTimezone)),
     enabled: !!owner && wanted,
     staleTime: 30_000,
     meta: { scopedReadFeedback: true },
   });
+  useRereadInZone(wanted ? glance.data?.timeZone : undefined, glance.refetch);
+  return glance;
 }
 
 /** Choices come from agents, so a chart shows none until one is connected. */
@@ -85,7 +86,6 @@ export function useRitualSource(
 ): RitualSource {
   const { session, state } = useAuth();
   const owner = state.user?.id;
-  const zone = useAwayTimeZone();
   const reads = ritualSourceReads(step.source);
   const query = useQuery({
     queryKey: ["today", owner, "ritual-source", reads],
@@ -93,11 +93,12 @@ export function useRitualSource(
       const api = session.api();
       return reads === "finance"
         ? { finance: await api.getFinanceGlance() }
-        : { today: await api.getTodayGlance(zone) };
+        : { today: await api.getTodayGlance(awayZone(state.user?.planningTimezone)) };
     },
     enabled: !!owner,
     staleTime: 60_000,
   });
+  useRereadInZone(query.data?.today?.timeZone, query.refetch);
   const answers = useChartChoices(ritualStepType(step) === "decide");
   const [waiting, setWaiting] = useState<number>();
   const loaded = query.data ? ritualSourceView(step.source, query.data) : null;

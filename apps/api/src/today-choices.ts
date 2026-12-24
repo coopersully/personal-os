@@ -15,13 +15,14 @@ export async function listTodayChoices(
   userId: string,
   workspace: "tasks" | "calendar",
   at: Date,
-  zone: string,
+  /** The account's planning zone, which the put-off day was saved in; never the phone's. */
+  homeZone: string,
 ): Promise<ScheduleProposal[]> {
   const pending = await listPendingScheduleProposals(db, userId, workspace, at);
   if (!pending.length) return pending;
   // Show later applies to this planning day and revision only. Undo reopens
   // the same proposal ID with a new revision.
-  const date = localDateToIso(localDateAt(at, zone));
+  const date = localDateToIso(localDateAt(at, homeZone));
   const rows = await db
     .select({
       id: workspaceDecisionDeferrals.id,

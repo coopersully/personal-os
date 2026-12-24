@@ -201,7 +201,11 @@ export function BudgetReviewPhone({ id, versionId }: { id: string; versionId: st
   const [assumed, setAssumed] = useState(false);
   const proposed = plan?.status === "proposed";
   // In place of this page, which is about a version that the change replaces.
-  const edit = () => router.replace({ pathname: "/finance-budget-plan", params: { view: "edit" } });
+  const edit = () =>
+    router.replace({
+      pathname: "/finance-budget-plan",
+      params: { view: "edit", planId: id, versionId },
+    });
   const use = async () => {
     if ((await review.approve()) && review.active.current) leaveTo(planPage);
   };

@@ -202,17 +202,17 @@ it("ranks the whole title over its start, a word's start and anything else", () 
 it("says when an event starts on the phone's clock, and never moves an all-day one", () => {
   const now = new Date("2026-12-24T18:00:00Z");
   const time = (startsAt: string, zone = "America/Chicago") => searchEventTime(startsAt, zone, now);
-  expect(time("2026-12-24T23:00:00Z")).toBe("Today at 5:00");
-  expect(time("2026-12-24T23:00:00Z", "America/New_York")).toBe("Today at 6:00");
-  expect(time("2026-12-25T15:00:00Z")).toBe("Tomorrow at 9:00");
+  expect(time("2026-12-24T23:00:00Z")).toBe("Today at 5:00 PM");
+  expect(time("2026-12-24T23:00:00Z", "America/New_York")).toBe("Today at 6:00 PM");
+  expect(time("2026-12-25T15:00:00Z")).toBe("Tomorrow at 9:00 AM");
   // Already the 26th in UTC.
-  expect(time("2026-12-26T01:00:00Z")).toBe("Tomorrow at 7:00");
-  expect(time("2026-12-28T15:00:00Z")).toBe("Dec 28 at 9:00");
-  expect(time("2027-01-04T15:00:00Z")).toBe("Jan 4, 2027 at 9:00");
+  expect(time("2026-12-26T01:00:00Z")).toBe("Tomorrow at 7:00 PM");
+  expect(time("2026-12-28T15:00:00Z")).toBe("Dec 28 at 9:00 AM");
+  expect(time("2027-01-04T15:00:00Z")).toBe("Jan 4, 2027 at 9:00 AM");
   for (const zone of ["America/Los_Angeles", "Asia/Tokyo"])
     expect(time("2026-12-28", zone)).toBe("Dec 28");
   const event = { ...result("Event"), preview: "Dec 28, 2040 18:00 · Home · Main St" };
   expect(searchResultLine({ ...event, startsAt: "2040-12-28T23:00:00Z" }, "UTC").detail).toBe(
-    "Dec 28, 2040 at 11:00 · Home · Main St",
+    "Dec 28, 2040 at 11:00 PM · Home · Main St",
   );
 });

@@ -13,7 +13,9 @@ layouts were still the old ones. The drawings themselves are in [iphone-pictures
 - [x] To-do, Projects, Lists, Browse, Habits, Goals, an opened project, and their create screens.
 - [x] Calendar's Next, Day, event copies, duplicates, clashes, away, calendars, Your day, and create screens.
 - [x] Finances' twelve pages, and the bucket, category, bill and budget forms.
-- [x] After a bill's cost changes, its schedule opens with the new amount and next date filled in.
+- [x] A bill's new cost and its schedule save together.
+- [x] One drawn menu and one chevron for the whole app.
+- [x] First simulator pass in light, dark, large text and on a small iPhone, and its findings fixed.
 
 ## Not possible with what nohmi stores today
 
@@ -25,5 +27,5 @@ layouts were still the old ones. The drawings themselves are in [iphone-pictures
 
 ## Remaining
 
-- [ ] Compare each screen with its mockup on a simulator, in light, dark, large text and on a small iPhone.
+- [ ] Second simulator pass after those fixes.
 - [ ] Deploy the API, then install on Cooper's iPhone.

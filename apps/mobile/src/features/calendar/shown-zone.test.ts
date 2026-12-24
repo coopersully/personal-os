@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { renderHook } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { useAwayTimeZone, useShownTimeZone } from "./shown-zone";
+import { awayZone, useRereadInZone, useShownTimeZone } from "./shown-zone";
 
 const h = vi.hoisted(() => ({
   platform: { OS: "ios" },
@@ -15,7 +15,7 @@ const phoneIn = (timeZone: string) =>
     .spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
     .mockReturnValue({ timeZone } as Intl.ResolvedDateTimeFormatOptions);
 const zones = () => [
-  renderHook(useAwayTimeZone).result.current,
+  awayZone(h.user.planningTimezone),
   renderHook(useShownTimeZone).result.current,
 ];
 beforeEach(() => {
@@ -34,4 +34,21 @@ it("keeps the saved zone in the browser", () => {
   h.platform.OS = "web";
   phoneIn("America/Chicago");
   expect(zones()).toEqual([undefined, "America/New_York"]);
+});
+
+it("rereads at once when the answer on screen was for another zone, and only then", () => {
+  phoneIn("America/New_York");
+  const reread = vi.fn();
+  const view = renderHook(({ answered }) => useRereadInZone(answered, reread), {
+    initialProps: { answered: undefined as string | undefined },
+  });
+  view.rerender({ answered: "America/New_York" });
+  expect(reread).not.toHaveBeenCalled();
+  phoneIn("America/Chicago");
+  view.rerender({ answered: "America/New_York" });
+  // A server that ignores the zone is asked once, not forever.
+  view.rerender({ answered: "America/New_York" });
+  expect(reread).toHaveBeenCalledOnce();
+  view.rerender({ answered: "America/Chicago" });
+  expect(reread).toHaveBeenCalledOnce();
 });

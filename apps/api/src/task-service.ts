@@ -1119,6 +1119,8 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       userId: string,
       query: TaskListQuery,
       dueAlerts = false,
+      /** Whose midnight "today" and "upcoming" turn on; the owner's planning zone by default. */
+      timeZone?: string,
     ): Promise<{ items: Task[]; nextCursor: string | null }> {
       // A shared Project's Tasks are read from its owner's account; personal planning views
       // show your own Tasks not handed to someone else, plus shared Tasks handed to you.
@@ -1269,7 +1271,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
             .limit(1)
         )[0];
         if (!user) throw new AppError("not_found", "The Task owner was not found.");
-        const range = localDayRange(now(), user.planningTimezone);
+        const range = localDayRange(now(), timeZone ?? user.planningTimezone);
         planningFrom = new Date(range.from);
         planningTo = new Date(range.to);
         const from = query.view === "today" ? planningFrom : planningTo;

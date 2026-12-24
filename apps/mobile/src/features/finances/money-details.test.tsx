@@ -606,6 +606,16 @@ it("keeps Back on the buckets before there is a month to show", async () => {
   expect(h.router.back).toHaveBeenCalled();
 });
 
+it("keeps Close on a new bucket before there is a month to make it in", async () => {
+  h.timezone = undefined;
+  h.params = { view: "bucket", month: "soon" };
+  mount(<FinanceBudgetPlanScreen />);
+  expect(await screen.findByRole("button", { name: /^Set your timezone/ })).toBeTruthy();
+  expect(screen.queryByText("This page is unavailable.")).toBeNull();
+  press("Close");
+  expect(h.router.back).toHaveBeenCalled();
+});
+
 it("opens the buckets on what is left, over or spent", () => {
   const words = (rollups: unknown[]) =>
     bucketsPicture(taxonomy([bucket("food", "Food")], rollups), "2026-12", false, true);
@@ -778,7 +788,7 @@ it("stays on the plan when its approval is not confirmed, and can change it inst
   fireEvent.click(await button("Change it"));
   expect(h.router.replace).toHaveBeenCalledWith({
     pathname: "/finance-budget-plan",
-    params: { view: "edit" },
+    params: { view: "edit", planId: "plan", versionId: "v3" },
   });
 });
 

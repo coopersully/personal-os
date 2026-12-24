@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /** The New sheets on iPhone. The browser keeps the full editors, which have their own tests. */
+import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceBudgetVersion, FinanceSpendingDashboard } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -388,6 +389,67 @@ it("opens on the part of the plan that was tapped, with its goals and debts to d
   await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
   expect(lines()).toContainEqual(["Trip", "goal", 510]);
   expect(lines()).toContainEqual(["Reserve", "buffer", 990]);
+});
+
+it("changes and uses the plan it was opened for, not the one that comes first", async () => {
+  const other = { ...plan, id: "20000000-0000-4000-8000-00000000000b", planId: NEW, version: 7 };
+  let saved: unknown = other;
+  h.api.getFinanceBudget = vi.fn(async (id?: string) => ({
+    data: id === NEW ? saved : plan,
+    approvalReadiness: { ready: true },
+  }));
+  h.api.reviseFinanceBudget = vi.fn(async (input: object) => {
+    saved = { ...other, ...input, id: "v8", version: 8, status: "proposed" };
+    return completed(saved);
+  });
+  const open = (versionId: string, planId = NEW) => {
+    cleanup();
+    h.params = { view: "edit", planId, versionId };
+    return mount(<FinanceBudgetPlanScreen />);
+  };
+  open(other.id);
+  await screen.findByRole("adjustable", { name: "Dining" });
+  press("increment Dining");
+  press("Use this budget");
+  await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
+  expect(h.api.reviseFinanceBudget).toHaveBeenCalledWith(
+    expect.objectContaining({ planId: NEW, expectedVersion: 7 }),
+  );
+  expect(h.api.approveFinanceBudget).toHaveBeenCalledWith(
+    expect.objectContaining({ budgetVersionId: "v8" }),
+  );
+  expect(h.api.getFinanceBudget.mock.calls.every(([id]) => id === NEW)).toBe(true);
+  // It moved on since the review, so the newer version is opened only when asked for.
+  open(other.id);
+  expect(await screen.findByText("This plan changed since you looked at it.")).toBeTruthy();
+  expect(screen.queryByRole("adjustable")).toBeNull();
+  press("Open the latest version");
+  expect(await screen.findByRole("adjustable", { name: "Dining" })).toBeTruthy();
+  // A plan that is gone never turns into a new one.
+  saved = null;
+  open(other.id);
+  expect(await screen.findByText(/^This plan isn’t here anymore/)).toBeTruthy();
+  press("Close");
+  expect(h.back).toHaveBeenCalledTimes(2);
+});
+
+it("reloads the plan it was opened for after a conflict", async () => {
+  h.params = { view: "edit", planId: plan.planId, versionId: plan.id };
+  h.api.reviseFinanceBudget?.mockRejectedValue(
+    new ApiClientError({ code: "conflict", message: "changed", status: 409 }),
+  );
+  mount(<FinanceBudgetPlanScreen />);
+  await screen.findByRole("adjustable", { name: "Dining" });
+  press("increment Dining");
+  h.api.getFinanceBudget?.mockResolvedValue({ data: { ...plan, id: "newer", version: 3 } });
+  press("Use this budget");
+  // The draft stays while the newer version loads behind it.
+  expect(await screen.findByRole("button", { name: "Reload latest version" })).toBeTruthy();
+  expect(screen.getByText("$1,210")).toBeTruthy();
+  press("Reload latest version");
+  h.alert.mock.lastCall?.[2]?.find((item: { text: string }) => item.text === "Reload")?.onPress();
+  expect(await screen.findByText("$1,200")).toBeTruthy();
+  expect(h.api.getFinanceBudget?.mock.calls.every(([id]) => id === plan.planId)).toBe(true);
 });
 
 it("keeps what the server would not approve as a proposal to review", async () => {

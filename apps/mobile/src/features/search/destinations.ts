@@ -36,7 +36,7 @@ const isoDay = /^\d{4}-\d\d-\d\d$/;
 const serverTime = /^[A-Z][a-z]{2} \d\d, \d{4} \d\d:\d\d$/;
 
 /**
- * When an event starts, on the clock the person reads: "Today at 5:00", "Dec 28 at 9:00". An
+ * When an event starts, on the clock the person reads: "Today at 5:00 PM", "Dec 28 at 9:00 AM". An
  * all-day event is only a date, so no time zone moves it.
  */
 export function searchEventTime(startsAt: string, timeZone: string, now = new Date()) {
@@ -52,7 +52,7 @@ export function searchEventTime(startsAt: string, timeZone: string, now = new Da
       ...(date.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }),
       timeZone: "UTC",
     }).format(Date.parse(date));
-  return allDay ? name : `${name} at ${formatClock(startsAt, timeZone).replace(/ [AP]M$/, "")}`;
+  return allDay ? name : `${name} at ${formatClock(startsAt, timeZone)}`;
 }
 
 /**

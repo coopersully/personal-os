@@ -1,3 +1,4 @@
+import { ApiClientError } from "@personal-os/api-client";
 import type {
   AgentOverviewAgent,
   AutomationHostSchedule,
@@ -33,6 +34,7 @@ import type { RowAction } from "../../components/row-action-button";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { spacing, useTheme, withAlpha } from "../../theme";
 import { useAuth } from "../auth/context";
+import { errorMessage } from "../tasks/data";
 import { PageRow, PageTitle, RowGroup, SectionTitle } from "../tasks/page-parts";
 import { confirm } from "../tasks/ui";
 import { agentLine, agentNames, runTime, surfaceNames } from "./agent-activity";
@@ -362,6 +364,8 @@ export function rebaseSteps(
   const missing = draft.filter((step) => !find(saved, step.id) && !same(step, find(base, step.id)));
   return [...kept, ...missing];
 }
+const changedElsewhere = (error: unknown) =>
+  error instanceof ApiClientError && error.status === 409;
 const complete = (step: AddedStep) => !!step.title.trim() && !!step.text.trim();
 
 function FinanceSteps({
@@ -401,19 +405,26 @@ function FinanceSteps({
     setAdded(next);
     void action.run(
       async (api) => {
-        await api.updateFinanceAgentSteps({
-          expectedVersion: saved.version,
-          overlay: {
-            defaults: saved.overlay.defaults,
-            added: next,
-          },
-        });
+        try {
+          await api.updateFinanceAgentSteps({
+            expectedVersion: saved.version,
+            overlay: { defaults: saved.overlay.defaults, added: next },
+          });
+        } catch (error) {
+          // The latest steps go under the draft, so the next Save has the version it needs.
+          if (changedElsewhere(error)) await refetch();
+          throw error;
+        }
         await refetch();
         // Finances keeps its own copy of these steps.
         await client.invalidateQueries({ queryKey: ["finances"] });
       },
       "Steps saved",
       "Saving…",
+      (error) =>
+        changedElsewhere(error)
+          ? "Not saved: the steps changed elsewhere. Your edits are still here, so save again."
+          : errorMessage(error),
     );
   };
   const yours = added.length > 0 || saved.steps.some((step) => step.reworded || !step.enabled);

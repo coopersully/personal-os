@@ -6,7 +6,10 @@ import type { PropsWithChildren } from "react";
 import { expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ glance: vi.fn(), workspaces: undefined as string[] | undefined }));
-vi.mock("../features/calendar/shown-zone", () => ({ useAwayTimeZone: () => "America/Chicago" }));
+vi.mock("../features/calendar/shown-zone", () => ({
+  awayZone: () => "America/Chicago",
+  useRereadInZone: vi.fn(),
+}));
 vi.mock("expo-router", () => ({ Redirect: () => null }));
 vi.mock("../features/auth/context", () => ({
   useAuth: () => ({

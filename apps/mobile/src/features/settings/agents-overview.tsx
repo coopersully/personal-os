@@ -10,7 +10,7 @@ import { WorkspaceChrome } from "../../components/workspace-chrome";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
-import { useAwayTimeZone } from "../calendar/shown-zone";
+import { awayZone, useRereadInZone } from "../calendar/shown-zone";
 import { PageRow, RowGroup, SectionTitle } from "../tasks/page-parts";
 import {
   agentLine,
@@ -48,15 +48,15 @@ function Overview() {
   const t = useTheme();
   const { state, session } = useAuth();
   const access = useWorkspaceAccess();
-  const zone = useAwayTimeZone();
   const overview = useAgentOverview();
   const glance = useQuery({
     queryKey: ["today", state.user?.id, "glance"],
-    queryFn: () => session.api().getTodayGlance(zone),
+    queryFn: () => session.api().getTodayGlance(awayZone(state.user?.planningTimezone)),
     enabled: access.full,
     staleTime: 60_000,
     meta: { scopedReadFeedback: true },
   });
+  useRereadInZone(glance.data?.timeZone, glance.refetch);
   const open = (path: string) => () => router.push(path as Href);
   useWorkspaceHeader({
     menu: [

@@ -957,7 +957,7 @@ async function upkeepQuestionsToAsk(
 
 /**
  * How many of these questions are news to the person. A question counts as already asked once a
- * later run finished and announced it, including one a rebuild closed unanswered and asked again
+ * run that notifies finished after it, including one a rebuild closed unanswered and asked again
  * under a new case. Read from the durable requests, so a replayed step reports the same number.
  */
 async function newlyAskedQuestions(
@@ -984,12 +984,13 @@ async function newlyAskedQuestions(
         WHERE announced.user_id=r.user_id AND announced.domain='finances'
           AND announced.id<>run.id AND announced.status='completed_with_questions'
           AND COALESCE(announced.settled_result->>'code','')<>${financeChallengeExpiredCode}
+          AND COALESCE(announced.settled_result->'questions'->>'created','')<>'0'
           AND announced.updated_at >= (
             SELECT min(asked.created_at) FROM finance_review_cases c
             JOIN finance_review_action_requests asked
               ON asked.user_id=c.user_id AND asked.review_case_id=c.id
             WHERE c.user_id=r.user_id AND c.stable_key=r.stable_key
-              AND (asked.id=q.id OR asked.state<>'consumed')
+              AND (asked.id=q.id OR asked.state='open')
           )
       )
   `);

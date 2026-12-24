@@ -12954,6 +12954,13 @@ describe.sequential("finance service", () => {
       reused: 25,
       total: 25,
     });
+
+    // A run that notified nobody announced nothing, so its questions are still news.
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({ settledResult: { questions: { created: 0, total: 25 } } })
+      .where(inArray(workspaceMaintenanceRuns.id, [first.runId, second.runId]));
+    await expect(rebuilt.project()).resolves.toEqual({ created: 25, deferred: 13, total: 25 });
   });
 
   it("rebuilds a challenged question packet when its transaction changes after projection", async () => {

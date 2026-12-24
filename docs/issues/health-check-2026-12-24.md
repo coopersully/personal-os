@@ -25,12 +25,14 @@ From the Dec 24 read-only check of production. Follows
   question they have, with its wording, and the transfer flag stays open for transfer review.
 - [x] A question closed unanswered by a rebuild and asked again counts as reused.
 - [x] A run that asked nothing new sends no push. One that first asks for a fact only the person
-  knows still does, and so does the first finished run after one that asked and then failed.
+  knows still does. If a run asks transaction questions and then fails, the next finished run that
+  keeps them announces them.
 
 ## Limits
 
 - After a rebuild a question gets a new review record, so up to three may be texted again within the
   existing ceilings.
+- If a run first asks for a fact only the person knows and then fails, only the failure is announced.
 - Questions waiting in production are not closed or changed by hand. No migration.
 
 ## Remaining

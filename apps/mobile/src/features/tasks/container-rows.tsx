@@ -1,5 +1,6 @@
 import type { TaskList, TaskProject } from "@personal-os/domain";
 import { FlatList, Pressable, Text, View } from "react-native";
+import { MeterFill } from "../../components/motion";
 import { hasPictures } from "../../components/picture-chrome";
 import { RowActions } from "../../components/row-actions";
 import { radius, spacing, touchTarget, useTheme, withAlpha, workspaceColor } from "../../theme";
@@ -192,12 +193,9 @@ export function ProjectRow({
             testID={`project-progress-${record.id}`}
             style={{ height: 6, borderRadius: 3, backgroundColor: t.line, overflow: "hidden" }}
           >
-            <View
-              style={{
-                width: `${(progress.done / progress.total) * 100}%`,
-                height: 6,
-                backgroundColor: color,
-              }}
+            <MeterFill
+              percent={(progress.done / progress.total) * 100}
+              style={{ height: 6, backgroundColor: color }}
             />
           </View>
         )}

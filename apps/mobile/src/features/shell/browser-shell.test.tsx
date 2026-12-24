@@ -239,6 +239,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  h.quick = undefined;
   vi.unstubAllGlobals();
   vi.clearAllMocks();
   h.path = "/tasks";
@@ -1161,10 +1162,13 @@ it("shows a Finances-only account no other workspace, conversation or Mac comman
     ).toEqual(["Finances", "Settings"]);
     const pane = screen.getByRole("complementary", { name: "Agent chat" });
     expect(pane.querySelector('[role="heading"], h1, h2')).toHaveTextContent("Finances");
+    // The window listens for commands just after it draws. A command sent earlier is refused too,
+    // so the one that works goes first.
+    await waitFor(() => expect(send("finances")).toBe(true));
+    expect(h.push).toHaveBeenLastCalledWith("/finances");
+    h.push.mockClear();
     for (const command of ["today", "mail", "task", "event"]) expect(send(command)).toBe(false);
     expect(h.push).not.toHaveBeenCalled();
-    expect(send("finances")).toBe(true);
-    expect(h.push).toHaveBeenLastCalledWith("/finances");
   } finally {
     Reflect.deleteProperty(window, "webkit");
   }
@@ -1174,6 +1178,8 @@ it("opens Mac quick actions, but not another workspace's for a Finances-only acc
   h.me = () => json(200, { user: account() });
   const full = shell();
   await screen.findByText("routed screen");
+  // The frame starts listening for quick actions just after it draws.
+  await waitFor(() => expect(h.quick).toBeDefined());
   act(() => h.quick?.run({ action: "capture", kind: "task" }));
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/task-editor",
@@ -1185,6 +1191,7 @@ it("opens Mac quick actions, but not another workspace's for a Finances-only acc
   act(() => h.quick?.failed());
   expect(h.toast.error).toHaveBeenCalledTimes(2);
   full.unmount();
+  h.quick = undefined;
   h.push.mockClear();
   h.toast.error.mockClear();
 
@@ -1193,6 +1200,7 @@ it("opens Mac quick actions, but not another workspace's for a Finances-only acc
   h.width = 390;
   shell();
   await screen.findByText("routed screen");
+  await waitFor(() => expect(h.quick).toBeDefined());
   act(() => h.quick?.run({ action: "capture", kind: "task" }));
   expect(h.push).not.toHaveBeenCalled();
   expect(h.toast.error).toHaveBeenCalledWith("Quick action", {

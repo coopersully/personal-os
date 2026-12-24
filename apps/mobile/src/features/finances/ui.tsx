@@ -15,6 +15,7 @@ import { actionToast, dismissToast } from "../../components/action-toast";
 import { Copy, PageTitle, SectionTitle } from "../../components/copy";
 import { FormSave } from "../../components/forms/form-save";
 import { Icon, type IconName } from "../../components/icons";
+import { Arrive } from "../../components/motion";
 import { Placeholder } from "../../components/placeholder";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
@@ -168,7 +169,7 @@ export function Section({
   action?: ReactNode;
 }>) {
   return (
-    <View style={{ gap: spacing.sm, marginTop: spacing.sm }}>
+    <Arrive style={{ gap: spacing.sm, marginTop: spacing.sm }}>
       {action ? (
         <View
           style={{
@@ -187,13 +188,13 @@ export function Section({
         <SectionTitle>{title}</SectionTitle>
       )}
       {children}
-    </View>
+    </Arrive>
   );
 }
 export function Card({ children, rows = false }: PropsWithChildren<{ rows?: boolean }>) {
   const t = useTheme();
   return (
-    <View
+    <Arrive
       style={{
         backgroundColor: t.surface,
         borderRadius: radius.panel,
@@ -203,7 +204,7 @@ export function Card({ children, rows = false }: PropsWithChildren<{ rows?: bool
       }}
     >
       {children}
-    </View>
+    </Arrive>
   );
 }
 export function FinanceRow({

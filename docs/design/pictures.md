@@ -16,7 +16,8 @@ the exception to the rules against gradients and illustration in [foundations](f
 - Words stay outside the drawing where they can. Text inside it is short and never required.
 - Text on the sky meets 4.5:1 contrast. The drawing is one image to assistive technology, or is
   hidden when the title and detail already say everything.
-- The drawing doesn't loop or move on its own.
+- The drawing draws itself once, when it first appears, and then holds still. It never loops, a tap
+  finishes it, and its end state is exactly the still drawing. See [motion](loading-and-motion.md#motion-in-the-expo-app).
 - The page's loading, empty and failed states keep the ordinary page or a plain gray sky. They never
   show a sample drawing.
 

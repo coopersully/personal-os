@@ -1,15 +1,14 @@
 # nohmi — Implementation Log
 
-## 2026-12-24 — Bills are bills, and Finances setup says what it means
+## 2026-12-24 — Pages come to life, and a tap skips it
 
-- Finances lists a bill only when its charges show a steady schedule that is still running. Habits,
-  card payments, transfers, ended bills and disconnected accounts no longer count. Bills nohmi found
-  by itself under the old rules are withdrawn on the next refresh. Confirmed bills are untouched.
-- Bank interest and card refunds are no longer offered as pay, and interest no longer sets a payday.
-- Every Finances setup step says what nohmi needs, what the words mean and what the answer changes.
-  Each bill shows the charges behind it. Confirmed bills answer the closing question about bills.
-- No migration. Needs an API deploy; the wording needs an app update. See the
-  [checklist](../issues/finance-setup-bills.md). Not yet released.
+- Cards, sections and rows arrive one after another when they replace a loading placeholder. The plain
+  sky changes into the drawing's sky, and each drawing draws itself once.
+- A decision card leaves to the side of the answer and the next one comes forward. A finished task's
+  circle pops.
+- A tap anywhere finishes the motion and still presses what is under it. Reduce Motion shows the final
+  state at once.
+- No migration. Needs a new iPhone build. See the [checklist](../issues/iphone-motion.md). Not yet released.
 
 ## 2026-12-24 — Mail you are done with leaves in one tap
 
@@ -22,6 +21,17 @@
 - Mail search reads long messages without failing.
 - Migration 0272 adds one table and changes no existing data. Needs an API deploy and a new iPhone
   build. See the [checklist](../issues/mail-needs-you.md). Not yet released.
+
+## 2026-12-24 — Bills are bills, and Finances setup says what it means
+
+- Finances lists a bill only when its charges show a steady schedule that is still running. Habits,
+  card payments, transfers, ended bills and disconnected accounts no longer count. Bills nohmi found
+  by itself under the old rules are withdrawn on the next refresh. Confirmed bills are untouched.
+- Bank interest and card refunds are no longer offered as pay, and interest no longer sets a payday.
+- Every Finances setup step says what nohmi needs, what the words mean and what the answer changes.
+  Each bill shows the charges behind it. Confirmed bills answer the closing question about bills.
+- No migration. Needs an API deploy; the wording needs an app update. See the
+  [checklist](../issues/finance-setup-bills.md). Not yet released.
 
 ## 2026-12-24 — The main pages open on a drawing
 

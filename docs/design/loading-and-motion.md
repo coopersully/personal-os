@@ -47,6 +47,36 @@ A skeleton becomes content in the same owning region; this means stable approxim
 geometry and a brief reveal, not stretching text or delaying content to simulate a
 literal shape morph. Cached content and available siblings stay usable.
 
+## Motion in the Expo app
+
+Cooper asked on December 24, 2026 for an app that feels more expressive, with clean motion between
+loading and content that a person can always skip. In `apps/mobile` this section replaces the 140 ms
+reveal and the rule against staging above. Everything else on this page still applies.
+
+- **A tap skips it.** `MotionRoot` wraps the app, and any touch finishes everything that is playing.
+  The touch still reaches what is under it, so nobody waits for motion or taps twice. Start an
+  animation with `playMotion`, and give it a `finish` that puts the final state in place. After a
+  native-driven animation, `finish` must also take the value off the view, because iOS reports the
+  stopped position late and would move it back. The page slide, a sixth of a second long, is the one
+  motion a tap doesn't cut short.
+- **It plays once, for something that happened.** Content arrives when it takes the place of its
+  placeholder. Cached content, a refresh and a return to a page don't move.
+- **It never holds back data or a control.** Content is mounted and works from its first frame. The
+  last block starts within a quarter of a second of the first.
+- **Reduce Motion shows the final state at once.**
+
+| Moment | Use | Time |
+| --- | --- | --- |
+| Content replaces a `Placeholder` | `Arrive` in place of the block's outer `View`. Shared cards, sections and rows already do | 320 ms, 45 ms between blocks |
+| A drawing appears | `useDrawing` with `step` and `popStep`. The plain sky changes color as the words arrive | 1 second |
+| A decision is answered | `DecisionStack`: the card leaves to the side of the answer and the next one comes forward | 180 and 320 ms |
+| Something is checked off | `Pop` around its mark | 260 ms |
+| A progress bar appears or changes | `MeterFill` | 600 ms |
+
+The pieces are in `components/motion.tsx`, `components/drawing.ts` and `components/drawing-steps.ts`,
+and the times are `motion` in `theme.ts`. Amounts never count up, because that would show wrong
+numbers on the way.
+
 ## Evidence and verification
 
 Check cold load, cached refresh, empty, failed read/retry, and access loss. Inspect

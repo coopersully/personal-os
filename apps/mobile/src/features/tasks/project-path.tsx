@@ -1,6 +1,8 @@
 import type { TaskProject } from "@personal-os/domain";
 import { Text, View } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
+import { useDrawing } from "../../components/drawing";
+import { step } from "../../components/drawing-steps";
 import { radius, spacing, useTheme, withAlpha, workspaceColor } from "../../theme";
 import { useLooks } from "../appearance/data";
 import { containerLook } from "../appearance/record-icon";
@@ -30,7 +32,8 @@ export function ProjectPath({
 }) {
   const t = useTheme();
   const share = Math.min(1, Math.max(0, done / total));
-  const at = point(share);
+  const walked = share * step(useDrawing(), 0, 0.8);
+  const at = point(walked);
   return (
     <View
       testID={testID}
@@ -48,9 +51,9 @@ export function ProjectPath({
           strokeWidth={5}
           strokeLinecap="round"
         />
-        {share > 0 && (
+        {walked > 0 && (
           <Path
-            d={line(share)}
+            d={line(walked)}
             fill="none"
             stroke={color}
             strokeWidth={5}

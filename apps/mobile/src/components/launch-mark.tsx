@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Animated, Easing, StyleSheet, View } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 import { useTheme } from "../theme";
+import { playMotion } from "./motion";
 import { NohmiMark } from "./nohmi-mark";
 
 const tile = 88;
@@ -72,10 +73,7 @@ export function LaunchMark({ ready, onDone }: { ready: boolean; onDone: () => vo
             Animated.parallel([grow(1.6, 200, Easing.in(Easing.cubic)), fade]),
           ])
         : Animated.sequence([dip, grow(coverScale, 380, Easing.in(Easing.cubic)), fade]);
-    exit.start(({ finished }) => {
-      if (finished) done.current();
-    });
-    return () => exit.stop();
+    return playMotion(exit, () => done.current());
   }, [ready, reduced, opacity, scale, t.dark]);
 
   return (

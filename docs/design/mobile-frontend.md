@@ -1460,6 +1460,8 @@ must enable controller-based status-bar appearance rather than suppress framewor
   zoom ends in the page's own color. In dark appearance the screen stays dark and the mark fades.
 - `Placeholder` stands in for a region's first load, in the shape of its rows or card. A later refresh
   keeps what is on screen and never shows it. Spinners remain for searches, paging and work in progress.
+- What replaces a `Placeholder` arrives with `Arrive`, and a tap finishes any motion. See
+  [motion in the Expo app](loading-and-motion.md#motion-in-the-expo-app).
 - Say when something happened with `components/when`: `relativeTime` for freshness ("5 min ago"),
   `dayAndTime` when the exact time matters ("Tomorrow at 9:00 AM"). Never show a raw locale stamp or a
   timezone name the person did not ask for.

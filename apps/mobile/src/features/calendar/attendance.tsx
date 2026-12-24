@@ -1,9 +1,9 @@
 import type { CalendarEvent } from "@personal-os/domain";
-import { Linking, Platform } from "react-native";
+import { Linking, Platform, Pressable, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
-import { useTheme, workspaceColor } from "../../theme";
+import { touchTarget, useTheme, workspaceColor } from "../../theme";
 import { useCalendarScope } from "./data";
 
 /** Match Calendar's join-link policy even when a cached/older client payload is used. */
@@ -178,5 +178,54 @@ export function AttendanceActions({ event }: { event: CalendarEvent }) {
         />
       )}
     </>
+  );
+}
+
+/** The same two links as buttons on the sky; nothing when the event has neither. */
+export function AttendanceButtons({ event }: { event: CalendarEvent }) {
+  const { api } = useCalendarScope();
+  const links = attendanceLinks(event);
+  const buttons = [
+    { kind: "directions", label: "Directions", url: links.directions, primary: !links.join },
+    { kind: "join", label: "Join call", url: links.join, primary: true },
+  ] as const;
+  if (!links.join && !links.directions) return null;
+  return (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 14 }}>
+      {buttons.map(
+        ({ kind, label, url, primary }) =>
+          url && (
+            <Pressable
+              key={kind}
+              accessibilityRole="button"
+              accessibilityLabel={label}
+              accessibilityHint={
+                kind === "join"
+                  ? "Opens the meeting link"
+                  : "Opens directions to the event location in Google Maps"
+              }
+              onPress={() => void handoff(event, url, kind, api)}
+              style={({ pressed }) => ({
+                minHeight: touchTarget,
+                justifyContent: "center",
+                paddingHorizontal: 18,
+                borderRadius: touchTarget / 2,
+                backgroundColor: primary ? "#ffffff" : "rgba(255,255,255,0.18)",
+                opacity: pressed ? 0.6 : 1,
+              })}
+            >
+              <Text
+                style={{
+                  color: primary ? "#202024" : "#ffffff",
+                  fontSize: 15,
+                  fontWeight: "600",
+                }}
+              >
+                {label}
+              </Text>
+            </Pressable>
+          ),
+      )}
+    </View>
   );
 }

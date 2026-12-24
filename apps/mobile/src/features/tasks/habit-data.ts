@@ -3,9 +3,14 @@ import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useTaskAction, useTaskApi } from "./data";
 
-export function useHabits() {
+/** Pass `optional` where habits are a detail of another page, so a failed read stays quiet. */
+export function useHabits({ optional = false } = {}) {
   const api = useTaskApi();
-  return useQuery({ queryKey: ["tasks", "habits"], queryFn: () => api.listHabits() });
+  return useQuery({
+    queryKey: ["tasks", "habits"],
+    queryFn: () => api.listHabits(),
+    meta: optional ? { scopedReadFeedback: true } : undefined,
+  });
 }
 
 /** Open timers and stopped ones still waiting for an answer. Nothing here is logged yet. */

@@ -161,6 +161,7 @@ export function useMailTriage() {
   const refresh = () => {
     void client.invalidateQueries({ queryKey: summaries });
     void client.invalidateQueries({ queryKey: ["mail", owner, "accounts"] });
+    void client.invalidateQueries({ queryKey: ["mail", owner, "glance"] });
   };
   /** nohmi's record can trail the provider after an unknown outcome; look once more. */
   const recheck = (current: () => boolean) =>

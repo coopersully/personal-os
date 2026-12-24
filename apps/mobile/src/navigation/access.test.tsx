@@ -2,6 +2,8 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { grantedScreens, routeLocation } from "./access";
+import * as browser from "./tour-access";
+import * as iphone from "./tour-access.native";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -69,4 +71,13 @@ it("never mounts a screen of a workspace the account does not have", () => {
     expect(show(parent, name, params), name).toBe(false);
   h.workspaces = undefined;
   expect(show("", "tasks")).toBe(true);
+});
+
+it("lets every account take the iPhone tour, which shows only its own workspaces", () => {
+  h.workspaces = ["finances"];
+  const opens = vi.spyOn(browser, "opensTour").mockImplementation(iphone.opensTour);
+  expect(show("/settings", "workspace-tour")).toBe(true);
+  expect(show("/settings", "friends/person")).toBe(false);
+  opens.mockRestore();
+  expect(show("/settings", "workspace-tour")).toBe(false);
 });

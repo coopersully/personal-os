@@ -159,6 +159,8 @@ vi.mock("react-native", () => {
     Alert: { alert: vi.fn() },
   };
 });
+vi.mock("react-native-screens", () => ({ FullWindowOverlay: () => null }));
+vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("react-native-safe-area-context", async () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
   SafeAreaView: ({ children }: PropsWithChildren) => <div>{children}</div>,

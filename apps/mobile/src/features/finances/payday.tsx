@@ -2,10 +2,13 @@ import { undoPaydayDecision } from "@personal-os/api-client/decisions";
 import type { FinancePayday, FinancePaydayHold } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { type PropsWithChildren, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { actionToast, confirmWithUndo, dismissToast } from "../../components/action-toast";
 import { Action } from "../../components/forms/form-rows";
+import type { PictureProps } from "../../components/picture";
+import { picturePalette } from "../../components/picture-palette";
+import { hasPictures, PictureScreen } from "../../components/picture-screen";
 import { DecisionStack } from "../decisions/decision-stack";
 import {
   decidePaycheckCard,
@@ -15,12 +18,74 @@ import {
   paydayMoney,
 } from "../decisions/payday-cards";
 import { useFinance, useFinanceRead } from "./data";
+import { FogPicture, fogHeight } from "./overview-picture";
+import { SunrisePicture, sunriseHeight } from "./payday-picture";
 import { formatLocalDate } from "./presentation";
-import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
+import {
+  Card,
+  Copy,
+  FinanceRow,
+  FinanceScreen,
+  financeReads,
+  ReadState,
+  Section,
+  useFinancePageRefresh,
+} from "./ui";
 
 export const usePayday = () => useFinanceRead(["payday"], (api) => api.getFinancePayday());
 
 const count = (total: number, one: string) => `${total} ${one}${total === 1 ? "" : "s"}`;
+
+const waitingWords = (data: FinancePayday, next: string) =>
+  data.payLandsInSavings
+    ? `Your next paycheck is due ${next}. It lands in savings, so nohmi doesn’t count it as money to spend. Move some to checking to cover bills after that day.`
+    : `Your next paycheck is due ${next}. Once it arrives, nohmi asks which goals should get some of it.`;
+const unavailableWords =
+  "nohmi can’t tell what’s left until payday yet. Check your accounts, pay and bills in Finances.";
+
+/** The top of the payday page on iPhone: the sun comes up when the paycheck has really arrived. */
+export function paydayPicture(data: FinancePayday | undefined, failed: boolean): PictureProps {
+  const fog = {
+    palette: picturePalette.fog,
+    art: <FogPicture known={false} />,
+    artHeight: fogHeight,
+  };
+  if (!data)
+    return {
+      ...fog,
+      title: failed ? "Can’t check your payday right now" : "Checking your payday",
+    };
+  const { paycheck, nextPayday, asOf } = data;
+  if (paycheck) {
+    const today = paycheck.receivedDate === asOf;
+    return {
+      palette: picturePalette.payday,
+      title: today ? "It’s payday" : "Your paycheck arrived",
+      figure: paydayMoney(paycheck.amountCents),
+      detail: `${paycheck.name} landed${paycheck.accountName ? ` in ${paycheck.accountName}` : ""}${
+        today ? " today" : ` on ${formatLocalDate(paycheck.receivedDate)}`
+      }.`,
+      art: <SunrisePicture arrived />,
+      artHeight: sunriseHeight,
+    };
+  }
+  if (data.state === "waiting" && nextPayday) {
+    const days = Math.round((Date.parse(nextPayday) - Date.parse(asOf)) / 86_400_000);
+    return {
+      palette: picturePalette.payday,
+      title:
+        days > 1
+          ? `Payday is in ${days} days`
+          : days === 1
+            ? "Payday is tomorrow"
+            : "Payday is today",
+      detail: waitingWords(data, formatLocalDate(nextPayday)),
+      art: <SunrisePicture arrived={false} />,
+      artHeight: sunriseHeight,
+    };
+  }
+  return { ...fog, title: "Can’t tell yet", detail: unavailableWords };
+}
 
 const skippedGoals = (data: FinancePayday) =>
   data.settled.filter((row) => row.status === "declined");
@@ -88,6 +153,15 @@ export function PaycheckQuestion() {
         decidePaycheckCard(card, side, { api, current: currentSession, refresh })
       }
     />
+  );
+}
+
+function PaydayPicturePage({ picture, children }: PropsWithChildren<{ picture: PictureProps }>) {
+  useFinancePageRefresh("Payday");
+  return (
+    <PictureScreen picture={picture} refreshScope={financeReads} tabBar={false}>
+      {children}
+    </PictureScreen>
   );
 }
 
@@ -167,123 +241,115 @@ export function FinancePaydayScreen() {
   const data = query.data;
   const next = data?.nextPayday ? formatLocalDate(data.nextPayday) : null;
   const skipped = data ? skippedGoals(data) : [];
-  return (
-    <FinanceScreen title="Payday">
-      <ReadState query={query}>
-        {data && (
-          <>
-            {data.paycheck ? (
-              <Card rows>
+  const page = (
+    <ReadState query={query}>
+      {data && (
+        <>
+          {data.paycheck && (!hasPictures || (data.safeToSpendCents !== null && next)) ? (
+            <Card rows>
+              {!hasPictures && (
                 <FinanceRow
                   title={data.paycheck.name}
                   subtitle={`${data.paycheck.accountName} · ${formatLocalDate(data.paycheck.receivedDate)}`}
                   value={paydayMoney(data.paycheck.amountCents)}
                   icon="finances"
                 />
-                {data.billsBeforePaydayCents !== null && next && (
-                  <FinanceRow
-                    title={`Bills before ${next}`}
-                    subtitle={count(data.billsBeforePaydayCount ?? 0, "bill")}
-                    value={paydayMoney(data.billsBeforePaydayCents)}
-                    icon="calendar"
-                  />
-                )}
-                {data.safeToSpendCents !== null && next && (
-                  <FinanceRow
-                    title={
-                      data.safeToSpendCents < 0 ? `Short before ${next}` : `Left until ${next}`
-                    }
-                    subtitle={
-                      data.heldCents
-                        ? `After bills and ${paydayMoney(data.heldCents)} you’re holding`
-                        : "After bills"
-                    }
-                    value={paydayMoney(Math.abs(data.safeToSpendCents))}
-                    valueTone={data.safeToSpendCents < 0 ? "attention" : undefined}
-                    icon="receipt"
-                  />
-                )}
-              </Card>
-            ) : data.state === "waiting" && next ? (
-              <Copy>
-                {data.payLandsInSavings
-                  ? `Your next paycheck is due ${next}. It lands in savings, so nohmi doesn’t count it as money to spend. Move some to checking to cover bills after that day.`
-                  : `Your next paycheck is due ${next}. Once it arrives, nohmi asks which goals should get some of it.`}
-              </Copy>
-            ) : null}
-            <PaycheckQuestion />
-            {data.state === "unavailable" && (
-              <Copy>
-                nohmi can’t tell what’s left until payday yet. Check your accounts, pay and bills in
-                Finances.
-              </Copy>
-            )}
-            <DecisionStack
-              decisions={paydayCards(owner, data)}
-              decide={(card, side) => decidePaydayCard(card, side, { api, current, refresh })}
-            />
-            {data.state === "ready" && !data.decisions.length && !data.holds.length && (
+              )}
+              {data.billsBeforePaydayCents !== null && next && (
+                <FinanceRow
+                  title={`Bills before ${next}`}
+                  subtitle={count(data.billsBeforePaydayCount ?? 0, "bill")}
+                  value={paydayMoney(data.billsBeforePaydayCents)}
+                  icon="calendar"
+                />
+              )}
+              {data.safeToSpendCents !== null && next && (
+                <FinanceRow
+                  title={data.safeToSpendCents < 0 ? `Short before ${next}` : `Left until ${next}`}
+                  subtitle={
+                    data.heldCents
+                      ? `After bills and ${paydayMoney(data.heldCents)} you’re holding`
+                      : "After bills"
+                  }
+                  value={paydayMoney(Math.abs(data.safeToSpendCents))}
+                  valueTone={data.safeToSpendCents < 0 ? "attention" : undefined}
+                  icon="receipt"
+                />
+              )}
+            </Card>
+          ) : !hasPictures && data.state === "waiting" && next ? (
+            <Copy>{waitingWords(data, next)}</Copy>
+          ) : null}
+          <PaycheckQuestion />
+          {data.state === "unavailable" && (!hasPictures || !!data.paycheck) && (
+            <Copy>{unavailableWords}</Copy>
+          )}
+          <DecisionStack
+            decisions={paydayCards(owner, data)}
+            decide={(card, side) => decidePaydayCard(card, side, { api, current, refresh })}
+          />
+          {data.state === "ready" && !data.decisions.length && !data.holds.length && (
+            <Copy secondary>
+              {skipped.length || data.settled.length
+                ? "That’s everything for this paycheck."
+                : "No goal needs part of this paycheck. Give a goal a monthly amount in your budget, or a deadline, to be asked."}
+            </Copy>
+          )}
+          {data.holds.length > 0 && (
+            <Section title="Holding">
               <Copy secondary>
-                {skipped.length || data.settled.length
-                  ? "That’s everything for this paycheck."
-                  : "No goal needs part of this paycheck. Give a goal a monthly amount in your budget, or a deadline, to be asked."}
+                Your money hasn’t moved. Move it at your bank, then mark it here once your balance
+                shows it. Each hold ends by itself on payday.
               </Copy>
-            )}
-            {data.holds.length > 0 && (
-              <Section title="Holding">
-                <Copy secondary>
-                  Your money hasn’t moved. Move it at your bank, then mark it here once your balance
-                  shows it. Each hold ends by itself on payday.
-                </Copy>
-                {data.holds.map((hold) => (
-                  <Card rows key={hold.id}>
-                    <FinanceRow
-                      title={hold.goalName}
-                      subtitle={`Until ${formatLocalDate(hold.untilDate)}`}
-                      value={paydayMoney(hold.amountCents)}
-                      icon="save"
+              {data.holds.map((hold) => (
+                <Card rows key={hold.id}>
+                  <FinanceRow
+                    title={hold.goalName}
+                    subtitle={`Until ${formatLocalDate(hold.untilDate)}`}
+                    value={paydayMoney(hold.amountCents)}
+                    icon="save"
+                  />
+                  <View>
+                    <Action
+                      label="I moved it"
+                      accessibilityLabel={`I moved the money for ${hold.goalName}`}
+                      disabled={busy}
+                      onPress={() => void moved(hold)}
                     />
-                    <View>
-                      <Action
-                        label="I moved it"
-                        accessibilityLabel={`I moved the money for ${hold.goalName}`}
-                        disabled={busy}
-                        onPress={() => void moved(hold)}
-                      />
-                      <Action
-                        label="Stop holding"
-                        accessibilityLabel={`Stop holding for ${hold.goalName}`}
-                        disabled={busy}
-                        onPress={() =>
-                          void askAgain(hold, `No longer holding for ${hold.goalName}`)
-                        }
-                      />
-                    </View>
-                  </Card>
-                ))}
-              </Section>
-            )}
-            {skipped.length > 0 && (
-              <Section title="Skipped">
-                <Card rows>
-                  {skipped.map((row) => (
-                    <FinanceRow
-                      key={row.id}
-                      title={row.goalName}
-                      subtitle="Ask again"
-                      value={paydayMoney(row.amountCents)}
-                      icon="history"
-                      onPress={() =>
-                        void askAgain(row, `${row.goalName} is back in your questions`)
-                      }
+                    <Action
+                      label="Stop holding"
+                      accessibilityLabel={`Stop holding for ${hold.goalName}`}
+                      disabled={busy}
+                      onPress={() => void askAgain(hold, `No longer holding for ${hold.goalName}`)}
                     />
-                  ))}
+                  </View>
                 </Card>
-              </Section>
-            )}
-          </>
-        )}
-      </ReadState>
-    </FinanceScreen>
+              ))}
+            </Section>
+          )}
+          {skipped.length > 0 && (
+            <Section title="Skipped">
+              <Card rows>
+                {skipped.map((row) => (
+                  <FinanceRow
+                    key={row.id}
+                    title={row.goalName}
+                    subtitle="Ask again"
+                    value={paydayMoney(row.amountCents)}
+                    icon="history"
+                    onPress={() => void askAgain(row, `${row.goalName} is back in your questions`)}
+                  />
+                ))}
+              </Card>
+            </Section>
+          )}
+        </>
+      )}
+    </ReadState>
+  );
+  return hasPictures ? (
+    <PaydayPicturePage picture={paydayPicture(data, query.isError)}>{page}</PaydayPicturePage>
+  ) : (
+    <FinanceScreen title="Payday">{page}</FinanceScreen>
   );
 }

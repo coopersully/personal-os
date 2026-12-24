@@ -219,6 +219,7 @@ export function useDraftWrites() {
   /** A sent message changes the lists and, for a reply, the conversation it belongs to. */
   const delivered = (draft: MailDraft) => {
     void client.invalidateQueries({ queryKey: ["mail", owner, "summaries"] });
+    void client.invalidateQueries({ queryKey: ["mail", owner, "glance"] });
     if (draft.threadId)
       void client.invalidateQueries({ queryKey: ["mail", owner, "messages", draft.threadId] });
   };

@@ -10,6 +10,7 @@ import { FinanceSpendingScreen, Transactions } from "./spending";
 import { FinanceTransactionEditor } from "./transaction-editor";
 import { MultiChoice } from "./transaction-filters";
 
+vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("expo-crypto", () => ({
   randomUUID: () => crypto.randomUUID(),
   CryptoDigestAlgorithm: { SHA256: "sha256" },

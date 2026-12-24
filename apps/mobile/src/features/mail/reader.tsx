@@ -316,6 +316,17 @@ function ConversationReader({
               minHeight: 52,
             }}
           >
+            {(toolbar.length > 0 || extra.length > 0) && (
+              <GlassSurface style={{ flexDirection: "row", borderRadius: touchTarget / 2 }}>
+                {toolbar.map((action) => (
+                  <RowActionButton key={action.id} placement="header" action={action} />
+                ))}
+                {extra.length > 0 && (
+                  <RowActions placement="header" label="Conversation actions" actions={extra} />
+                )}
+              </GlassSurface>
+            )}
+            <View style={{ flex: 1 }} />
             <GlassSurface isInteractive style={{ borderRadius: touchTarget / 2 }}>
               <Pressable
                 accessibilityRole="button"
@@ -328,22 +339,9 @@ function ConversationReader({
                   justifyContent: "center",
                 }}
               >
-                <View style={{ transform: [{ rotate: "180deg" }] }}>
-                  <Icon name="chevron" size={24} color={t.ink} />
-                </View>
+                <Icon name="cancel" size={20} color={t.ink} />
               </Pressable>
             </GlassSurface>
-            <View style={{ flex: 1 }} />
-            {(toolbar.length > 0 || extra.length > 0) && (
-              <GlassSurface style={{ flexDirection: "row", borderRadius: touchTarget / 2 }}>
-                {toolbar.map((action) => (
-                  <RowActionButton key={action.id} placement="header" action={action} />
-                ))}
-                {extra.length > 0 && (
-                  <RowActions placement="header" label="Conversation actions" actions={extra} />
-                )}
-              </GlassSurface>
-            )}
           </View>
         ) : (
           <SheetHeader

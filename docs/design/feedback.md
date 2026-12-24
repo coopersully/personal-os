@@ -199,8 +199,9 @@ uncertain disconnect, refresh its state before offering another action.
   content that can emit feedback from effects, so initial errors reach an active subscriber.
   The shared feedback layer owns positioning, durations, dismissal, and styling;
   features own the action-specific language and recovery.
-- Start with 5 seconds for short success/info messages as a product default,
-  not an accessibility guarantee. Errors/actions should remain until dismissed
+- Start with 5 seconds for short success/info messages as a product default, and 3 seconds on
+  iPhone, where a notice lies over the page. This is not an accessibility guarantee. On iPhone a
+  notice sits below the header buttons, and VoiceOver can still reach the page beneath it. Errors/actions should remain until dismissed
   or resolved unless the same explanation and recovery are persistently
   available in context. A sticky toast alone does not replace an ongoing status.
 - Provide accessible dismissal and keyboard access to actions. Verify pause

@@ -1,7 +1,15 @@
 import type { ManagedMailList } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ComponentRef, useEffect, useRef, useState } from "react";
-import { Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
+import {
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
 import { Field, ToggleRow } from "../../components/forms/form-rows";
@@ -265,7 +273,13 @@ export function MailListFilters({
         horizontal
         showsHorizontalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ gap: 8, alignItems: "center" }}
+        // On the phone the strip runs to both screen edges, so a chip leaves at the edge.
+        style={Platform.OS === "web" ? undefined : { marginHorizontal: -spacing.page }}
+        contentContainerStyle={{
+          gap: 8,
+          alignItems: "center",
+          ...(Platform.OS !== "web" && { paddingHorizontal: spacing.page }),
+        }}
       >
         {chip()}
         {filed && chip({ id: FILED_VIEW, title: "Filed", builtIn: true })}

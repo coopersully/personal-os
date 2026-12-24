@@ -24,7 +24,7 @@ import { FinanceBrowserFrame } from "./browser-frame";
 import { useFinanceRefresh } from "./data";
 
 const refreshKeys: Record<string, readonly string[]> = {
-  Overview: ["spending", "upcoming", "accounts", "recent-activity", "payday"],
+  Overview: ["spending", "upcoming", "accounts", "recent-activity", "payday", "glance"],
   Payday: ["payday"],
   Spending: ["spending", "transactions", "spending-preferences"],
   Accounts: ["accounts"],
@@ -40,7 +40,10 @@ const refreshKeys: Record<string, readonly string[]> = {
   ],
 };
 const noKeys: readonly string[] = [];
-const financeReads = ["finances"];
+/** Every Finances page rereads its own records when the person returns to it. */
+export const useFinancePageRefresh = (title: string) =>
+  useFinanceRefresh(refreshKeys[title] ?? noKeys);
+export const financeReads = ["finances"];
 export function FinanceScreen({
   title,
   children,
@@ -58,7 +61,7 @@ export function FinanceScreen({
   /** Holds a draft, so it has no pull to refresh. */
   editor?: boolean;
 }>) {
-  useFinanceRefresh(refreshKeys[title] ?? noKeys);
+  useFinancePageRefresh(title);
   const frame = useContext(FinanceBrowserFrame);
   const titled = useShellTitle();
   const showHeading = !browserPage || !(frame?.shellTitle || titled);
@@ -99,10 +102,34 @@ export function FinanceScreen({
   );
 }
 export { Copy } from "../../components/copy";
-export function Section({ title, children }: PropsWithChildren<{ title: string }>) {
+export function Section({
+  title,
+  action,
+  children,
+}: PropsWithChildren<{
+  title: string;
+  /** A text action at the end of the heading's line. */
+  action?: ReactNode;
+}>) {
   return (
     <View style={{ gap: spacing.sm, marginTop: spacing.sm }}>
-      <SectionTitle>{title}</SectionTitle>
+      {action ? (
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            // The action pads its own label; this ends the word on the page's edge.
+            marginRight: -spacing.md,
+          }}
+        >
+          <SectionTitle>{title}</SectionTitle>
+          {action}
+        </View>
+      ) : (
+        <SectionTitle>{title}</SectionTitle>
+      )}
       {children}
     </View>
   );

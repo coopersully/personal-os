@@ -135,7 +135,7 @@ export function AccountMenuPanel({
           accessibilityState={{ disabled: signingOut }}
           style={styles.option}
         >
-          <Icon name="disconnected" color={t.secondary} size={21} />
+          <Icon name="logout" color={t.secondary} size={21} />
           <Text style={[styles.label, { color: t.secondary }]}>Log out</Text>
         </Pressable>
       </GlassSurface>

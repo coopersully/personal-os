@@ -28,6 +28,7 @@ vi.mock("@tanstack/react-query", async () => {
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
 vi.mock("react-native", () => import("../../../test/native"));
+vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: PropsWithChildren) => <div>{children}</div>,
   useSafeAreaInsets: () => ({ bottom: 20, top: 0 }),

@@ -4,12 +4,14 @@ import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
+import { View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorActionsOptions } from "../../components/editor-header";
 import { Action, Actions } from "../../components/forms/form-rows";
+import { hasPictures } from "../../components/picture-screen";
 import type { RowAction } from "../../components/row-action-button";
 import { SettingsAccentProvider } from "../../components/settings-accent";
-import { useTheme } from "../../theme";
+import { useTheme, workspaceColor } from "../../theme";
 import { useLooks } from "../appearance/data";
 import { lookIcon, RecordIcon } from "../appearance/record-icon";
 import { useFinance, useFinanceRead } from "./data";
@@ -37,6 +39,36 @@ function GoalIcon({ goal }: { goal: FinanceGoal }) {
   return <RecordIcon icon={lookIcon(look, goal.name, "target")} color={look.color} size={32} />;
 }
 
+/** Confirmed progress only. The row's own words already say the percentage. */
+function GoalBar({ percent }: { percent: number }) {
+  const t = useTheme();
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={{
+        height: 6,
+        borderRadius: 3,
+        // Under the name, clear of the 32-point icon and its gap.
+        marginLeft: 44,
+        marginTop: -4,
+        marginBottom: 14,
+        backgroundColor: t.line,
+        overflow: "hidden",
+      }}
+    >
+      <View
+        style={{
+          width: `${Math.min(100, Math.max(0, percent))}%`,
+          height: "100%",
+          borderRadius: 3,
+          backgroundColor: workspaceColor(t, "finances"),
+        }}
+      />
+    </View>
+  );
+}
+
 /** Plan › Wealth: every goal that has not been removed, and the command that adds one. */
 export function FinanceGoals() {
   const { query, owner, today } = useGoals();
@@ -58,16 +90,20 @@ export function FinanceGoals() {
             {goals.map((goal) => {
               const progress = confirmedProgress(goal, owner, today);
               return (
-                <FinanceRow
-                  key={goal.id}
-                  title={goal.name}
-                  subtitle={goalSummary(goal, progress)}
-                  value={progress?.percent == null ? undefined : `${progress.percent}%`}
-                  leading={<GoalIcon goal={goal} />}
-                  onPress={() =>
-                    router.push({ pathname: "/finance-goal", params: { id: goal.id } })
-                  }
-                />
+                <View key={goal.id}>
+                  <FinanceRow
+                    title={goal.name}
+                    subtitle={goalSummary(goal, progress)}
+                    value={progress?.percent == null ? undefined : `${progress.percent}%`}
+                    leading={<GoalIcon goal={goal} />}
+                    onPress={() =>
+                      router.push({ pathname: "/finance-goal", params: { id: goal.id } })
+                    }
+                  />
+                  {hasPictures && progress?.percent != null && (
+                    <GoalBar percent={progress.percent} />
+                  )}
+                </View>
               );
             })}
           </Card>

@@ -52,6 +52,7 @@ vi.mock("expo-router", () => ({ usePathname: () => h.path }));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 40, bottom: 20 }),
 }));
+vi.mock("react-native-screens", () => ({ FullWindowOverlay: () => null }));
 vi.mock("sonner-native", () => ({
   Toaster: (props: Record<string, unknown>) => {
     h.toaster = props;

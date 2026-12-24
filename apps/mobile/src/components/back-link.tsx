@@ -12,13 +12,17 @@ export function BackLink({
   label,
   accessibilityLabel,
   onPress,
+  color,
 }: {
   /** The parent's name, such as "Mailboxes". */
   label: string;
   accessibilityLabel: string;
   onPress: () => void;
+  /** For a link on a sky, which does not follow the app's light or dark theme. */
+  color?: string | undefined;
 }) {
   const t = useTheme();
+  const tint = color ?? t.information;
   return (
     <Pressable
       accessibilityRole="button"
@@ -34,9 +38,9 @@ export function BackLink({
       })}
     >
       <View testID="back-link-chevron" style={{ transform: [{ rotate: "180deg" }] }}>
-        <Icon name="chevron" size={16} color={t.information} />
+        <Icon name="chevron" size={16} color={tint} />
       </View>
-      <Text style={{ color: t.information, fontSize: 17 }}>{label}</Text>
+      <Text style={{ color: tint, fontSize: 17 }}>{label}</Text>
     </Pressable>
   );
 }

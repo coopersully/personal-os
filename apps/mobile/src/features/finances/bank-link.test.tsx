@@ -9,6 +9,7 @@ import { FinanceAccountScreen } from "./details";
 import { onboardingFixture } from "./onboarding-fixture";
 
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
+vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -438,7 +439,8 @@ it("offers no bank connection outside the iPhone build", async () => {
   h.params = { id: linked.id };
   h.api.listFinanceAccounts.mockResolvedValue(accounts([lapsed]));
   const view = mount(<FinanceAccountsScreen />);
-  await screen.findByRole("button", { name: /Everyday checking/ });
+  // Once in the list, and once above it because it needs attention.
+  expect(await screen.findAllByRole("button", { name: /Everyday checking/ })).toHaveLength(2);
   expect(screen.queryByRole("button", { name: /Connect a bank/ })).toBeNull();
   view.unmount();
   mount(<FinanceAccountScreen />);

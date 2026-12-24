@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import { useContext, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Icon } from "../../components/icons";
+import { hasPictures } from "../../components/picture-screen";
 import { Placeholder } from "../../components/placeholder";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
@@ -41,6 +42,7 @@ import {
 } from "./logic";
 import { MonthPicker } from "./month-picker";
 import { DayTaskItems } from "./task-items";
+import { TodayPage } from "./today-page";
 import { TodayView } from "./today-view";
 import {
   AddEventButton,
@@ -54,7 +56,7 @@ import {
   Segments,
 } from "./ui";
 
-const views = ["Day", "Agenda", "Next"] as const;
+const views = ["Next", "Day", "Agenda"] as const;
 const hourHeight = 56;
 const gutter = 52;
 /** Tasks and reminders Day lists above the timeline before they fold into one row. */
@@ -88,10 +90,12 @@ export function CalendarScreen({
   // Next reads its own answer; the events behind Day and Agenda are read only when shown.
   // Next always answers for today, so it has no date of its own to move through.
   const next = view === "Next";
+  // Except on iPhone, whose drawing of today also shows the events that have ended.
+  const sky = next && hasPictures;
   const events = useCalendarEvents(
-    view === "Day" ? (week[0] ?? null) : day,
-    view === "Day" ? 7 : agendaDayCount,
-    !next,
+    sky ? today : view === "Day" ? (week[0] ?? null) : day,
+    sky ? 1 : view === "Day" ? 7 : agendaDayCount,
+    !next || sky,
   );
   const todayAnswer = useCalendarToday(next);
   const calendars = useCalendars();
@@ -101,7 +105,9 @@ export function CalendarScreen({
     view === "Day" ? 1 : agendaDayCount,
     tasksInCalendar.shown && !next,
   );
-  const refresh = useCalendarRefresh(next ? [todayAnswer, calendars] : [events, calendars]);
+  const refresh = useCalendarRefresh(
+    sky ? [todayAnswer, events, calendars] : next ? [todayAnswer, calendars] : [events, calendars],
+  );
   const dueItems = tasksInCalendar.shown ? (taskItems.data ?? []) : [];
   const calendarsById: CalendarsById = useMemo(
     () => new Map((calendars.data ?? []).map((calendar) => [calendar.id, calendar])),
@@ -123,6 +129,83 @@ export function CalendarScreen({
   const isToday = sameLocalDate(day, today);
   // Until calendars are known the button stays; the editor explains when none can be written to.
   const canAdd = !calendars.data || calendars.data.some((calendar) => calendar.isWritable);
+  const chooser = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Choose calendars"
+      accessibilityHint="Show or hide calendars"
+      onPress={() => setChoosing(true)}
+      style={styles.iconButton}
+    >
+      <Icon name="calendar" color={tint} />
+    </Pressable>
+  );
+  const notices = (
+    <>
+      {!!calendars.data && shown.length < calendars.data.length && (
+        <Copy>
+          {shown.length} of {calendars.data.length} calendars shown
+        </Copy>
+      )}
+      {!!stale.length && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityHint="Shows each calendar and when it was last updated"
+          onPress={() => setChoosing(true)}
+          style={{
+            minHeight: touchTarget,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: spacing.sm,
+          }}
+        >
+          <Icon name="attention" size={18} color={t.secondary} />
+          <Text style={{ flex: 1, color: t.warning, fontSize: 15 }}>
+            {stale.length === 1
+              ? `${stale[0]?.name} may be out of date`
+              : `${stale.length} calendars may be out of date`}
+          </Text>
+        </Pressable>
+      )}
+    </>
+  );
+  const add = canAdd && (
+    <AddEventButton
+      onPress={() =>
+        // Next always answers for today, whatever day was last picked in another view.
+        router.push({
+          pathname: "/calendar-event-edit",
+          params: { day: localDateToIso(next ? today : day) },
+        })
+      }
+    />
+  );
+  const picker = choosing && <CalendarPicker onClose={() => setChoosing(false)} />;
+  if (sky)
+    return (
+      <View style={{ flex: 1 }}>
+        <TodayPage
+          read={todayAnswer}
+          events={events.data}
+          eventsFailed={events.isError}
+          calendars={calendarsById}
+          shown={calendars.data && shown}
+          controls={
+            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
+              <Segments value={view} options={views} onChange={setNativeView} />
+              {chooser}
+            </View>
+          }
+          notices={notices}
+          onRefresh={refresh}
+        >
+          {/* Keeps the last event clear of the floating add button. */}
+          {canAdd && <View style={{ height: 72 }} />}
+          {picker}
+        </TodayPage>
+        {add}
+      </View>
+    );
   return (
     <View style={{ flex: 1 }}>
       <Screen chrome onRefresh={refresh}>
@@ -190,15 +273,7 @@ export function CalendarScreen({
                 />
               </Pressable>
             )}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Choose calendars"
-              accessibilityHint="Show or hide calendars"
-              onPress={() => setChoosing(true)}
-              style={styles.iconButton}
-            >
-              <Icon name="calendar" color={tint} />
-            </Pressable>
+            {chooser}
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
             {browser ? (
@@ -287,31 +362,7 @@ export function CalendarScreen({
               })}
             </View>
           )}
-          {!!calendars.data && shown.length < calendars.data.length && (
-            <Copy>
-              {shown.length} of {calendars.data.length} calendars shown
-            </Copy>
-          )}
-          {!!stale.length && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityHint="Shows each calendar and when it was last updated"
-              onPress={() => setChoosing(true)}
-              style={{
-                minHeight: touchTarget,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: spacing.sm,
-              }}
-            >
-              <Icon name="attention" size={18} color={t.secondary} />
-              <Text style={{ flex: 1, color: t.warning, fontSize: 15 }}>
-                {stale.length === 1
-                  ? `${stale[0]?.name} may be out of date`
-                  : `${stale.length} calendars may be out of date`}
-              </Text>
-            </Pressable>
-          )}
+          {notices}
           {calendars.data && !shown.length ? (
             <Card>
               <Copy>
@@ -353,7 +404,7 @@ export function CalendarScreen({
         </View>
         {/* Keeps the last event clear of the floating add button. */}
         {canAdd && <View style={{ height: 72 }} />}
-        {choosing && <CalendarPicker onClose={() => setChoosing(false)} />}
+        {picker}
         {jumping && (
           <MonthPicker
             day={day}
@@ -367,17 +418,7 @@ export function CalendarScreen({
           />
         )}
       </Screen>
-      {canAdd && (
-        <AddEventButton
-          onPress={() =>
-            // Next always answers for today, whatever day was last picked in another view.
-            router.push({
-              pathname: "/calendar-event-edit",
-              params: { day: localDateToIso(next ? today : day) },
-            })
-          }
-        />
-      )}
+      {add}
     </View>
   );
 }

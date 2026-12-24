@@ -11,6 +11,8 @@ export const pictureOverlap = 26;
 
 export type PictureProps = {
   palette: PicturePalette;
+  /** A way back, above the title. */
+  lead?: ReactNode;
   /** What the drawing says, as a sentence. It is the page's heading. */
   title: string;
   /** One big number under the title, already formatted. */
@@ -28,6 +30,7 @@ export type PictureProps = {
 /** The sky, the sentence and the drawing. `PictureScreen` puts it at the top of a page. */
 export function Picture({
   palette,
+  lead,
   title,
   figure,
   detail,
@@ -76,6 +79,7 @@ export function Picture({
         </Svg>
       </View>
       <View style={{ paddingHorizontal: 18 }}>
+        {lead}
         <Text
           accessibilityRole="header"
           maxFontSizeMultiplier={1.6}

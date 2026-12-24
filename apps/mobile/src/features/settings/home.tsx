@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Platform, ScrollView, Text, View } from "react-native";
 import type { SettingsWorkspace } from "../../components/settings-accent";
 import { useWorkspaceAccess } from "../../navigation/access";
+import { opensTour } from "../../navigation/tour-access";
 import { useTheme } from "../../theme";
 import {
   opensSettings,
@@ -25,7 +26,7 @@ export function SettingsHome() {
     query,
     available.filter(
       (id) =>
-        opensSettings(access, id) &&
+        (opensSettings(access, id) || opensTour(settingsPath(id))) &&
         // The browser's Notifications page covers Mail and reminders; the iPhone's covers its alerts.
         (access.full || Platform.OS !== "web" || id !== "notifications"),
     ),

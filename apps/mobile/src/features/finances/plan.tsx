@@ -1,6 +1,9 @@
 import type { AccountBalanceMetric } from "@personal-os/domain";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
+import { type PropsWithChildren, useEffect, useState } from "react";
+import { Action } from "../../components/forms/form-rows";
+import { hasPictures, PictureScreen } from "../../components/picture-screen";
+import { SettingsAccentProvider } from "../../components/settings-accent";
 import { BalanceAttention, balanceHint, balancesFor, balanceTotal } from "./balances";
 import { BudgetOverview } from "./budget-overview";
 import { BudgetPace } from "./budget-pace";
@@ -8,41 +11,80 @@ import { BudgetPlanDestinations } from "./budget-plan";
 import { FinanceCashflow } from "./cashflow";
 
 import { useCategoryIcon } from "./category-look";
-import { useFinanceRead } from "./data";
+import { useFinance, useFinanceRead } from "./data";
 import { FinanceGoals } from "./goals";
+import { netWorthPicture } from "./net-worth";
+import { planPicture } from "./plan-summary";
 import { financeLabel, formatMoney } from "./presentation";
-import { Card, Copy, FinanceRow, FinanceScreen, Metric, ReadState, Section, Segments } from "./ui";
+import { spendingMonth } from "./spending-math";
+import {
+  Card,
+  Copy,
+  FinanceRow,
+  FinanceScreen,
+  financeReads,
+  Metric,
+  ReadState,
+  Section,
+  Segments,
+  useFinancePageRefresh,
+} from "./ui";
 
 function Budget() {
   const categoryIcon = useCategoryIcon();
   const query = useFinanceRead(["budget"], (api) => api.getFinanceBudget());
   const budget = query.data?.data;
+  const allocations = budget && (
+    <Card>
+      <Copy>{budget.rationale}</Copy>
+      {budget.allocations.map((item) => (
+        <FinanceRow
+          key={item.key}
+          title={item.description ?? item.key}
+          subtitle={financeLabel(item.kind)}
+          value={formatMoney(item.amount, "USD")}
+          icon={
+            item.kind === "spending"
+              ? categoryIcon(`${item.legacyCategory ?? item.key} ${item.description ?? ""}`)
+              : item.kind === "goal"
+                ? "target"
+                : "wallet"
+          }
+        />
+      ))}
+    </Card>
+  );
   return (
     <>
+      {hasPictures && <FinanceGoals />}
       <BudgetOverview />
       <BudgetPace />
       <BudgetPlanDestinations />
       <ReadState query={query}>
         {budget ? (
           <>
-            <Card>
-              <Copy>{budget.rationale}</Copy>
-              {budget.allocations.map((item) => (
-                <FinanceRow
-                  key={item.key}
-                  title={item.description ?? item.key}
-                  subtitle={financeLabel(item.kind)}
-                  value={formatMoney(item.amount, "USD")}
-                  icon={
-                    item.kind === "spending"
-                      ? categoryIcon(`${item.legacyCategory ?? item.key} ${item.description ?? ""}`)
-                      : item.kind === "goal"
-                        ? "target"
-                        : "wallet"
-                  }
-                />
-              ))}
-            </Card>
+            {hasPictures ? (
+              <Section
+                title="What it’s for"
+                action={
+                  <SettingsAccentProvider workspace="finances">
+                    <Action
+                      label="Edit plan"
+                      onPress={() =>
+                        router.push({
+                          pathname: "/finance-budget-plan",
+                          params: { view: "edit" },
+                        })
+                      }
+                    />
+                  </SettingsAccentProvider>
+                }
+              >
+                {allocations}
+              </Section>
+            ) : (
+              allocations
+            )}
             <Section title="Resources">
               <Card>
                 {budget.resources.map((item) => (
@@ -82,17 +124,19 @@ function Wealth() {
       <ReadState query={query}>
         {query.data && (
           <>
-            <Metric
-              label="Net worth"
-              value={formatMoney(netWorth?.amount, balances?.netWorth.currency)}
-              hint={
-                balances
-                  ? balances.netWorth.partial
-                    ? netWorth?.note
-                    : balanceHint(balances.netWorth)
-                  : undefined
-              }
-            />
+            {!hasPictures && (
+              <Metric
+                label="Net worth"
+                value={formatMoney(netWorth?.amount, balances?.netWorth.currency)}
+                hint={
+                  balances
+                    ? balances.netWorth.partial
+                      ? netWorth?.note
+                      : balanceHint(balances.netWorth)
+                    : undefined
+                }
+              />
+            )}
             <BalanceAttention data={query.data} />
             <Card>
               {(["cash", "investments", "debt", "otherAssets"] as const).map((key) => (
@@ -124,14 +168,43 @@ function Wealth() {
     </>
   );
 }
+type PlanMode = "Budget" | "Cash flow" | "Wealth";
+
+/** The money as a stream that parts, or as layers of what is owned when the page is on Wealth. */
+function PlanPicturePage({ mode, children }: PropsWithChildren<{ mode: PlanMode }>) {
+  useFinancePageRefresh("Plan");
+  const { timezone } = useFinance();
+  const wealth = mode === "Wealth";
+  const plan = useFinanceRead(["budget"], (api) => api.getFinanceBudget(), !wealth);
+  const payday = useFinanceRead(["payday"], (api) => api.getFinancePayday(), !wealth);
+  const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts(), wealth);
+  return (
+    <PictureScreen
+      refreshScope={financeReads}
+      picture={
+        wealth
+          ? netWorthPicture(accounts.data, accounts.isError)
+          : planPicture({
+              plan: plan.data && (plan.data.data ?? null),
+              month: timezone ? spendingMonth(timezone) : undefined,
+              nextPayday: payday.data?.nextPayday,
+              failed: plan.isError,
+            })
+      }
+    >
+      {children}
+    </PictureScreen>
+  );
+}
+
 export function FinancePlanScreen() {
-  const [mode, setMode] = useState<"Budget" | "Cash flow" | "Wealth">("Budget");
+  const [mode, setMode] = useState<PlanMode>("Budget");
   const { view } = useLocalSearchParams<{ view?: string }>();
   useEffect(() => {
     setMode(view === "Cash flow" || view === "Wealth" ? view : "Budget");
   }, [view]);
-  return (
-    <FinanceScreen title="Plan" tabBar>
+  const page = (
+    <>
       <Segments
         value={mode}
         options={["Budget", "Cash flow", "Wealth"]}
@@ -141,6 +214,13 @@ export function FinancePlanScreen() {
         }}
       />
       {mode === "Budget" ? <Budget /> : mode === "Cash flow" ? <FinanceCashflow /> : <Wealth />}
+    </>
+  );
+  return hasPictures ? (
+    <PlanPicturePage mode={mode}>{page}</PlanPicturePage>
+  ) : (
+    <FinanceScreen title="Plan" tabBar>
+      {page}
     </FinanceScreen>
   );
 }

@@ -18,6 +18,7 @@ import { FinanceGoalScreen, FinanceGoals } from "./goals";
 import { localToday } from "./mutations";
 import { formatMoney } from "./presentation";
 
+vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");

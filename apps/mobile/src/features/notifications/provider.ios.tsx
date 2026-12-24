@@ -60,6 +60,8 @@ async function clearOwned(exceptOwner?: string) {
       await Notifications.dismissNotificationAsync(notification.request.identifier);
 }
 const key = (id: string) => `personal-os.due-alerts.v1.${id}`;
+/** Quiet retries after a failure wait 1, 2, 4… minutes, never more than half an hour. */
+const longestRetryGap = 30;
 const report = () =>
   actionToast("Couldn’t refresh device alerts. Open Task preferences to retry.").error({
     id: "due-alert-sync",
@@ -131,12 +133,26 @@ export function NotificationProvider({ children }: PropsWithChildren) {
   }
   const syncRef = useRef(sync);
   syncRef.current = sync;
+  // A lasting failure is one piece of news: it is reported once, then again only after a success.
+  const failures = useRef(0);
+  const skippedMinutes = useRef(0);
+  const failed = () => {
+    failures.current += 1;
+    skippedMinutes.current = Math.min(2 ** (failures.current - 1), longestRetryGap) - 1;
+    if (failures.current === 1) report();
+  };
+  const succeeded = () => {
+    failures.current = 0;
+    skippedMinutes.current = 0;
+  };
+  const outcome = useRef({ failed, succeeded });
   useEffect(() => {
     if (state.status === "checking" || state.status === "unavailable") return;
     enabledRef.current = false;
     setEnabledState(false);
     setStatus("Not enabled");
     handled.current.clear();
+    outcome.current.succeeded();
     void serial(async () => {
       await clearOwned(owner ?? undefined);
       if (!owner || ownerRef.current !== owner) return;
@@ -144,12 +160,16 @@ export function NotificationProvider({ children }: PropsWithChildren) {
       if (ownerRef.current !== owner) return;
       enabledRef.current = alertsWanted(saved);
       if (enabledRef.current) await syncRef.current(owner);
-    }).catch(report);
+    }).catch(outcome.current.failed);
   }, [owner, state.status]);
   useEffect(() => {
     const refresh = () => {
       const id = ownerRef.current;
-      if (id && enabledRef.current) void serial(() => syncRef.current(id)).catch(report);
+      if (id && enabledRef.current)
+        void serial(() => syncRef.current(id)).then(
+          outcome.current.succeeded,
+          outcome.current.failed,
+        );
     };
     const app = AppState.addEventListener("change", (next) => {
       if (next === "active") refresh();
@@ -157,7 +177,9 @@ export function NotificationProvider({ children }: PropsWithChildren) {
     const stop = onDueAlertsRefresh(refresh);
     const stopPermission = onAlertPermissionChange(refresh);
     const timer = setInterval(() => {
-      if (AppState.currentState === "active") refresh();
+      if (AppState.currentState !== "active") return;
+      if (skippedMinutes.current > 0) skippedMinutes.current -= 1;
+      else refresh();
     }, 60_000);
     return () => {
       app.remove();
@@ -175,7 +197,7 @@ export function NotificationProvider({ children }: PropsWithChildren) {
       );
       const requestId = response.notification.request.identifier;
       if (!requestId.startsWith(notificationPrefix)) return;
-      void Notifications.clearLastNotificationResponseAsync().catch(report);
+      void Notifications.clearLastNotificationResponseAsync().catch(outcome.current.failed);
       const identifier = `${requestId}:${response.notification.date}`;
       if (!target || handled.current.has(identifier)) return;
       handled.current.add(identifier);
@@ -186,7 +208,7 @@ export function NotificationProvider({ children }: PropsWithChildren) {
       .then((response) => {
         if (response && ownerRef.current === owner) open(response);
       })
-      .catch(report);
+      .catch(outcome.current.failed);
     return () => listener.remove();
   }, [owner]);
   async function change(value: boolean) {
@@ -215,8 +237,10 @@ export function NotificationProvider({ children }: PropsWithChildren) {
         if (ownerRef.current !== id) throw new Error("Your account changed. Please try again.");
         enabledRef.current = value;
         setEnabledState(value);
-        if (value) await syncRef.current(id);
-        else {
+        if (value) {
+          await syncRef.current(id);
+          succeeded();
+        } else {
           await clearOwned();
           setStatus("Not enabled");
         }
@@ -276,9 +300,10 @@ export function NotificationProvider({ children }: PropsWithChildren) {
           if (!owner) return;
           const id = actionToast("Refreshing device alerts…").loading();
           void serial(() => syncRef.current(owner))
-            .then(() =>
-              actionToast("Device schedule refreshed. iOS controls delivery.").success({ id }),
-            )
+            .then(() => {
+              succeeded();
+              actionToast("Device schedule refreshed. iOS controls delivery.").success({ id });
+            })
             .catch(() => actionToast("Couldn’t refresh device alerts.").error({ id }));
         },
       }}

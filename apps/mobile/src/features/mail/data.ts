@@ -159,6 +159,20 @@ export function useMailThreads(
   return { threads, query, searching };
 }
 
+/**
+ * Who needs the person, who they are waiting on and what was handled, by name. It counts with the
+ * same plain rules as the inbox status line, so the two always agree.
+ */
+export function useMailGlance(enabled: boolean) {
+  const { api, owner } = useMail();
+  return useQuery({
+    queryKey: ["mail", owner, "glance"],
+    meta,
+    enabled: !!owner && enabled,
+    queryFn: () => api.getMailGlance(),
+  });
+}
+
 /** Connected Mail accounts with their mailboxes and unread counts. */
 export function useMailAccounts() {
   const { api, owner } = useMail();

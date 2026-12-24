@@ -1,0 +1,64 @@
+import type { FinanceBudgetVersion } from "@personal-os/domain";
+import type { PictureProps } from "../../components/picture";
+import { picturePalette } from "../../components/picture-palette";
+import { monthName, planBands, wholeMoney } from "./money-pictures";
+import { PaycheckStream, planArtHeight } from "./plan-picture";
+import { formatLocalDate } from "./presentation";
+
+/** What the plan's money is for. The plan is monthly, so the sentence is about the month. */
+export function planPicture({
+  plan,
+  month,
+  nextPayday,
+  failed,
+}: {
+  /** Undefined while it loads, null when there is none. */
+  plan: FinanceBudgetVersion | null | undefined;
+  /** The month the person is in, as `YYYY-MM`. */
+  month: string | undefined;
+  nextPayday: string | null | undefined;
+  failed: boolean;
+}): PictureProps {
+  if (!plan)
+    return {
+      palette: picturePalette.fog,
+      title:
+        plan === null
+          ? "Your money has no plan yet"
+          : failed
+            ? "I couldn’t load your plan"
+            : "Getting your plan",
+      detail: plan === null ? "Make one, and each dollar gets a job before it lands." : undefined,
+      art: null,
+      artHeight: plan === null ? 80 : planArtHeight,
+    };
+  const bands = planBands(plan.allocations);
+  // An approved plan carries on until another replaces it.
+  const name = monthName(
+    month && plan.status === "active" && month > plan.effectiveFrom ? month : plan.effectiveFrom,
+  );
+  const spare = Math.round(plan.balanceDelta);
+  return {
+    palette: spare < 0 ? picturePalette.tight : picturePalette.okay,
+    title: {
+      active: `${name}’s money has a job`,
+      proposed: `A plan for ${name} is ready to review`,
+      incomplete: `The plan for ${name} isn’t finished`,
+      retired: `This was the plan for ${name}`,
+    }[plan.status],
+    figure: wholeMoney(plan.allocatedTotal),
+    detail:
+      [
+        spare > 0 ? `${wholeMoney(spare)} still needs a job.` : null,
+        spare < 0 ? `That’s ${wholeMoney(-spare)} more than comes in.` : null,
+        !spare && bands.length > 1 && bands[0].key === "bills" ? "Bills first, then you." : null,
+        nextPayday ? `Next payday is ${formatLocalDate(nextPayday)}.` : null,
+      ]
+        .filter(Boolean)
+        .join(" ") || undefined,
+    art: <PaycheckStream bands={bands} />,
+    artHeight: planArtHeight,
+    artLabel:
+      bands.map((band) => `${band.label} ${wholeMoney(band.amount)}`).join(", ") || undefined,
+  };
+}

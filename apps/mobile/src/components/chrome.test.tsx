@@ -335,7 +335,17 @@ describe("stack header options", () => {
       const press = vi.fn();
       const options = editorDismissOptions({ label, onPress: press, disabled: label === "Done" });
       expect(options.unstable_headerLeftItems?.()).toEqual([
-        { type: "button", label, onPress: press, disabled: label === "Done" },
+        {
+          type: "button",
+          label,
+          onPress: press,
+          disabled: label === "Done",
+          // Back is the system's arrow, as on a pushed screen; Done stays a word.
+          ...(label === "Back" && {
+            accessibilityLabel: "Back",
+            icon: { type: "sfSymbol", name: "chevron.backward" },
+          }),
+        },
       ]);
       render(options.headerLeft?.() as ReactElement);
       const button = screen.getByRole("button", { name: label });

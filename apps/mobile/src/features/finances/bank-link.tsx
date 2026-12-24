@@ -188,8 +188,11 @@ export function useBankLink() {
   return { pending, start, resume };
 }
 
-/** Accounts tab entry: connect a bank or card through Plaid without leaving the app. */
-export function ConnectBank() {
+/**
+ * Accounts tab entry: connect a bank or card through Plaid without leaving the app. With `connect`
+ * off, the page has its own Connect and this only shows connections still waiting to be saved.
+ */
+export function ConnectBank({ connect = true }: { connect?: boolean } = {}) {
   const link = useBankLink();
   const { api, owner } = useFinance();
   const receipts = useQuery({
@@ -198,7 +201,8 @@ export function ConnectBank() {
     queryFn: () => api.listRecoverableFinanceConnections(),
     refetchInterval: (query) => (query.state.data?.some((receipt) => receipt.busy) ? 5000 : false),
   });
-  if (!canLinkBank() && !receipts.data?.length) return null;
+  if (!(connect && canLinkBank()) && !receipts.data?.length && !(canLinkBank() && receipts.isError))
+    return null;
   return (
     <Actions inset={false}>
       {receipts.isError && (
@@ -212,7 +216,7 @@ export function ConnectBank() {
           onPress={() => void link.resume(receipt.id)}
         />
       ))}
-      {canLinkBank() && (
+      {connect && canLinkBank() && (
         <Action
           label="Connect a bank"
           accessibilityLabel="Connect a bank or card with Plaid"

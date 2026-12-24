@@ -116,11 +116,14 @@ export function RecordIcon({
   color,
   shape = "square",
   size = 40,
+  solid = false,
 }: {
   icon: IconName;
   color?: string | null;
   shape?: "round" | "square";
   size?: number;
+  /** Fills the patch with the color itself, for a card already tinted with it. */
+  solid?: boolean;
 }) {
   const t = useTheme();
   const tint = listTint(color, t.dark, t.secondary);
@@ -134,10 +137,10 @@ export function RecordIcon({
         borderCurve: "continuous",
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: color ? `${tint}${t.dark ? "3d" : "24"}` : t.canvas,
+        backgroundColor: solid ? tint : color ? `${tint}${t.dark ? "3d" : "24"}` : t.canvas,
       }}
     >
-      <Icon name={icon} color={tint} size={Math.round(size * 0.55)} />
+      <Icon name={icon} color={solid ? t.canvas : tint} size={Math.round(size * 0.55)} />
     </View>
   );
 }

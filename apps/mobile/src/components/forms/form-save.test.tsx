@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { CSSProperties, PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { FormSave } from "./form-save";
+import { FormSave, FormSaveSpace } from "./form-save";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -15,8 +15,12 @@ const h = vi.hoisted(() => ({
   bottomInset: 34,
 }));
 vi.mock("react-native", () => {
-  const PositionedView = ({ children, style }: PropsWithChildren<{ style: CSSProperties }>) => (
-    <div data-testid="save-position" style={style}>
+  const PositionedView = ({
+    children,
+    style,
+    testID = "save-position",
+  }: PropsWithChildren<{ style: CSSProperties; testID?: string }>) => (
+    <div data-testid={testID} style={style}>
       {children}
     </div>
   );
@@ -87,6 +91,8 @@ it("keeps the actual Save above changing keyboard frames and returns to its safe
   expect(screen.getByTestId("save-surface")).toHaveStyle({ marginBottom: "34px" });
   frame(510);
   expect(screen.getByTestId("save-position")).toHaveStyle({ bottom: "334px" });
+  // The home indicator is under the keyboard, so its room is given back to the form.
+  expect(screen.getByTestId("save-surface")).toHaveStyle({ marginBottom: "12px" });
   frame(600);
   expect(screen.getByTestId("save-position")).toHaveStyle({ bottom: "244px" });
   // The words are on the button, not only in its accessible name.
@@ -131,4 +137,13 @@ it("cleans up keyboard subscriptions on unmount and clamps an offscreen keyboard
   expect(h.listeners.get("keyboardDidHide")?.size).toBe(1);
   view.unmount();
   expect([...h.listeners.values()].every((listeners) => listeners.size === 0)).toBe(true);
+});
+it("holds room for the button above an open keyboard, and none otherwise", () => {
+  render(<FormSaveSpace />);
+  expect(screen.queryByTestId("form-save-space")).toBeNull();
+  frame(510);
+  // Keyboard, button and the gap on both sides of it.
+  expect(screen.getByTestId("form-save-space")).toHaveStyle({ height: "414px" });
+  hide();
+  expect(screen.queryByTestId("form-save-space")).toBeNull();
 });

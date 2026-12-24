@@ -50,6 +50,8 @@ vi.mock("react-native", async () => ({
   Linking: { openURL: vi.fn() },
   AppState: { addEventListener: () => ({ remove: () => {} }) },
 }));
+vi.mock("react-native-svg", () => ({ default: "svg" }));
+vi.mock("../../components/page-bar-backdrop", () => ({ PageBarBackdrop: () => null }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("expo-router", () => ({
   router: {

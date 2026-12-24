@@ -155,23 +155,25 @@ function RitualHome() {
           onPress={() => void action()}
         />
       </Section>
-      <Section title="Delete data">
-        {(["morning", "evening"] as const)
-          .filter((kind) => definitions.data?.rituals.some((d) => d.template === kind))
-          .map((kind) => (
-            <Action
-              key={kind}
-              destructive
-              disabled={pending}
-              onPress={() => {
-                setConfirmation("");
-                setConfirmKind(kind);
-              }}
-            >
-              Delete {kind === "morning" ? "Morning" : "Evening"} data
-            </Action>
-          ))}
-      </Section>
+      {!!definitions.data?.rituals.length && (
+        <Section title="Delete data">
+          {(["morning", "evening"] as const)
+            .filter((kind) => definitions.data?.rituals.some((d) => d.template === kind))
+            .map((kind) => (
+              <Action
+                key={kind}
+                destructive
+                disabled={pending}
+                onPress={() => {
+                  setConfirmation("");
+                  setConfirmKind(kind);
+                }}
+              >
+                Delete {kind === "morning" ? "Morning" : "Evening"} data
+              </Action>
+            ))}
+        </Section>
+      )}
       {confirmKind && (
         <Section title="Confirm deletion">
           <SectionNote>

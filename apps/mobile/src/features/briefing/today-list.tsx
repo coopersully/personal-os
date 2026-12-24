@@ -1,5 +1,5 @@
 import { Children, type PropsWithChildren, type ReactNode } from "react";
-import { Pressable, Text, useWindowDimensions, View } from "react-native";
+import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { Icon, type IconName } from "../../components/icons";
 import { separatorWidth } from "../../components/separator";
 import { spacing, tabular, useTheme } from "../../theme";
@@ -149,7 +149,11 @@ export function TodayRow({
         {value ? (
           <Text style={[tabular, { color: t.secondary, fontSize: 14 }]}>{value}</Text>
         ) : (
-          onPress && !action && !leading && <Icon name="chevron" color={t.secondary} size={16} />
+          // On a phone the round chat button passes over the right edge and would cover an arrow.
+          Platform.OS === "web" &&
+          onPress &&
+          !action &&
+          !leading && <Icon name="chevron" color={t.secondary} size={16} />
         )}
       </Pressable>
       {action && (

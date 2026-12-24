@@ -1461,9 +1461,14 @@ must enable controller-based status-bar appearance rather than suppress framewor
 
 ### First-launch workspace tour
 
-On native mobile, the first signed-out launch introduces Agent Chat, Tasks, Calendar, Mail,
-Finances and Today. Skip or finish to sign in. Settings → Tour nohmi replays the same examples.
-The phone previews use light and dark sample captures at a fixed screen aspect ratio. Their source
+On iPhone, sign-in comes first. A new person sees the tour once, on a main page after the permissions
+page has closed. Someone who already used nohmi gets one notice that offers it instead, and Settings →
+Tour nohmi opens it at any time. Each page shows one workspace's own drawing in a small phone with
+made-up numbers, labeled as an example, and leaves out workspaces the account can't open. An X at the
+top right closes it. If the phone's storage fails, the tour does not appear by itself.
+
+In a browser and on the Mac, Settings → Tour nohmi introduces Agent Chat, Tasks, Calendar, Mail,
+Finances and Today. Its phone previews use light and dark sample captures at a fixed screen aspect ratio. Their source
 revision, screen surfaces, sample actions, viewport and matrix validation are recorded in
 [`apps/mobile/assets/tour/README.md`](../../apps/mobile/assets/tour/README.md). Crop the surrounding
 viewport to focus on the action. Keep Today’s sky behind the entire top safe area and use dark system

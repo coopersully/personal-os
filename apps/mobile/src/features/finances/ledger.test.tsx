@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import FinanceTransactionsRoute from "../../app/(workspaces)/finances/transactions.web";
 import { onboardingFixture } from "./onboarding-fixture";
 
+vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");

@@ -14,6 +14,8 @@ vi.mock("react", async () => {
 });
 const h = vi.hoisted(() => ({
   ready: true,
+  segments: ["(workspaces)", "today"],
+  tour: vi.fn(),
   saved: null as string | null,
   workspaces: undefined as string[] | undefined,
   setItem: vi.fn(async () => {}),
@@ -32,6 +34,13 @@ vi.mock("expo-router", () => ({
   router: h.router,
   Redirect: ({ href }: { href: string }) => <span>Redirect {href}</span>,
   useRootNavigationState: () => (h.ready ? { key: "root" } : undefined),
+  useSegments: () => h.segments,
+}));
+vi.mock("../auth/first-tour", () => ({
+  FirstTour: ({ ready }: { ready: boolean }) => {
+    h.tour(ready);
+    return null;
+  },
 }));
 vi.mock("expo-secure-store", () => ({
   getItemAsync: async () => h.saved,
@@ -84,6 +93,7 @@ const place = (status: string) => h.place.mockResolvedValue({ status });
 beforeEach(() => {
   vi.clearAllMocks();
   h.ready = true;
+  h.segments = ["(workspaces)", "today"];
   h.saved = null;
   h.workspaces = undefined;
   h.router.canGoBack.mockReturnValue(true);
@@ -126,6 +136,73 @@ it("does not come back for a location allowed only once, but does after a reinst
   alerts(0);
   await prompt();
   expect(h.router.push).toHaveBeenCalledWith("/permissions");
+});
+
+const go = async (view: ReturnType<typeof render>, ...segments: string[]) => {
+  h.segments = segments;
+  view.rerender(<PermissionPrompt />);
+  await act(async () => {});
+};
+it("never opens over an editor, and asks again on the next main page", async () => {
+  let answer = (_: unknown) => {};
+  h.alerts.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  const view = render(<PermissionPrompt />);
+  await act(async () => {});
+  await go(view, "task-editor");
+  // The answer for the page that was left comes in over the open editor.
+  await act(async () => answer({ ios: { status: 0 } }));
+  expect(h.router.push).not.toHaveBeenCalled();
+  await go(view, "(workspaces)", "tasks");
+  expect(h.router.push).toHaveBeenCalledExactlyOnceWith("/permissions");
+});
+
+it("holds the tour until the permissions page has closed", async () => {
+  const view = render(<PermissionPrompt />);
+  await act(async () => {});
+  expect(h.router.push).toHaveBeenCalledOnce();
+  expect(h.tour).not.toHaveBeenCalledWith(true);
+  await go(view, "permissions");
+  expect(h.tour).not.toHaveBeenCalledWith(true);
+  await go(view, "(workspaces)", "today");
+  expect(h.tour).toHaveBeenLastCalledWith(true);
+  expect(h.router.push).toHaveBeenCalledOnce();
+});
+
+it("gives up on a read iOS never answers, lets the app go on and tries again later", async () => {
+  vi.useFakeTimers();
+  try {
+    h.alerts.mockReturnValueOnce(new Promise(() => {}));
+    h.place.mockReturnValueOnce(new Promise(() => {}));
+    const view = render(<PermissionPrompt />);
+    await act(() => vi.advanceTimersByTimeAsync(iphone.answerDeadlineMs));
+    expect(h.router.push).not.toHaveBeenCalled();
+    expect(h.tour).toHaveBeenLastCalledWith(true);
+    await go(view, "settings");
+    await go(view, "(workspaces)", "today");
+    expect(h.router.push).toHaveBeenCalledExactlyOnceWith("/permissions");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps its frame while iOS answers, then asks for what it knows about", async () => {
+  vi.useFakeTimers();
+  try {
+    h.place.mockReturnValue(new Promise(() => {}));
+    render(<PermissionsScreen />);
+    expect(screen.getByRole("heading", { name: "Stay up to date" })).toBeVisible();
+    expect(screen.getByRole("progressbar")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+    await act(() => vi.advanceTimersByTimeAsync(iphone.answerDeadlineMs));
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  expect(screen.queryByText("Location")).not.toBeInTheDocument();
+  await proceed();
+  await waitFor(() => expect(h.toast.success).toHaveBeenCalledWith("Notifications are on"));
+  // Location was never asked about, so the next launch may still ask.
+  expect(h.setItem).not.toHaveBeenCalled();
 });
 
 it("says nothing when the permission state cannot be read", async () => {

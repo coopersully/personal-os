@@ -1,13 +1,12 @@
-import { Stack, useFocusEffect } from "expo-router";
-import { type PropsWithChildren, useCallback, useContext, useId, useRef, useState } from "react";
-import { Platform, View } from "react-native";
+import { Stack } from "expo-router";
+import type { PropsWithChildren } from "react";
+import { View } from "react-native";
 import { useTheme } from "../theme";
 import { Picture, type PictureProps, pictureOverlap } from "./picture";
+import { PictureTone, usePictureScroll } from "./picture-chrome";
 import { Screen } from "./screen";
-import { useWorkspaceHeaderInset, WorkspaceHeroTone } from "./workspace-header-inset";
 
-/** Pages with a drawing are on iPhone. The browser and the Mac keep their own layout. */
-export const hasPictures = Platform.OS !== "web";
+export { hasPictures, PictureTone, usePictureScroll } from "./picture-chrome";
 
 /**
  * A workspace page that opens on one large drawing made from the person's own data, with the rest
@@ -27,18 +26,7 @@ export function PictureScreen({
   tabBar?: boolean;
 }>) {
   const t = useTheme();
-  const inset = useWorkspaceHeaderInset();
-  const report = useContext(WorkspaceHeroTone);
-  const owner = useId();
-  const height = useRef(Number.POSITIVE_INFINITY);
-  const [visible, setVisible] = useState(true);
-  const dark = picture.palette.dark;
-  useFocusEffect(
-    useCallback(() => {
-      report.current(owner, visible ? (dark ? "dark" : "light") : null);
-      return () => report.current(owner, null);
-    }, [report, owner, visible, dark]),
-  );
+  const scroll = usePictureScroll();
   return (
     <Screen
       chrome
@@ -46,17 +34,23 @@ export function PictureScreen({
       tabBar={tabBar}
       refreshScope={refreshScope}
       onRefresh={onRefresh}
-      onScroll={({ nativeEvent }) =>
-        setVisible(nativeEvent.contentOffset.y < height.current - inset)
-      }
+      onScroll={scroll.onScroll}
     >
-      <Stack.Screen options={{ statusBarStyle: (visible ? dark : t.dark) ? "light" : "dark" }} />
-      <View
-        onLayout={({ nativeEvent }) => {
-          height.current = nativeEvent.layout.height;
-        }}
-      >
-        <Picture {...picture} inset={inset} />
+      <PictureTone dark={picture.palette.dark} visible={scroll.visible} />
+      {/* A page above the workspace has the system header, which continues the sky. */}
+      {scroll.inset === 0 && (
+        <Stack.Screen
+          options={{
+            headerStyle: { backgroundColor: scroll.visible ? picture.palette.top : t.canvas },
+            headerTintColor: scroll.visible ? picture.palette.ink : t.ink,
+            headerUserInterfaceStyle: (scroll.visible ? picture.palette.dark : t.dark)
+              ? "dark"
+              : "light",
+          }}
+        />
+      )}
+      <View onLayout={scroll.onLayout}>
+        <Picture {...picture} inset={scroll.inset} />
       </View>
       <View
         style={{

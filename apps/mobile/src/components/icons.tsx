@@ -61,6 +61,7 @@ export const icons = {
   archive: require("../../assets/navigation/Archive.png"),
   profile: require("../../assets/navigation/User.png"),
   disconnected: require("../../assets/navigation/LinkOff.png"),
+  logout: require("../../assets/navigation/LogOut.png"),
   showPassword: require("../../assets/navigation/Eye.png"),
   hidePassword: require("../../assets/navigation/EyeOff.png"),
   floatChat: require("../../assets/navigation/FloatChat.png"),

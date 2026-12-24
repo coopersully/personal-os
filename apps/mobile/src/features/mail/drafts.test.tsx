@@ -46,6 +46,8 @@ const h = vi.hoisted(() => ({
   storeDeleteGate: null as Promise<void> | null,
   toast: { error: vi.fn(), loading: vi.fn(), success: vi.fn(), dismiss: vi.fn() },
 }));
+vi.mock("../../components/page-bar-backdrop", () => ({ PageBarBackdrop: () => null }));
+vi.mock("react-native-svg", async () => import("../../../test/svg"));
 vi.mock("react-native", async () => import("../../../test/native"));
 let requests = 0;
 const requestId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;

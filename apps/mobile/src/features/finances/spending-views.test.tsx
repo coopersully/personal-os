@@ -24,6 +24,7 @@ import {
 } from "./spending-math";
 import { SpendingList } from "./spending-views";
 
+vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -43,7 +44,8 @@ const h = vi.hoisted(() => ({
   setParams: vi.fn(),
   back: vi.fn(),
   alert: vi.fn(),
-  platform: "ios",
+  // The drawings on iPhone have their own suite, money-pages.test.tsx.
+  platform: "web",
   screen: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),
@@ -1828,6 +1830,7 @@ it("invalidates a stale statement comparison on date edits and failed confirmati
 });
 
 it("pages statement history and revokes only the chosen older statement after confirmation", async () => {
+  h.platform = "ios";
   h.api.listFinanceAccounts.mockResolvedValue({
     accounts: [{ id: "checking", name: "Checking", currencyCode: "USD" }],
   });

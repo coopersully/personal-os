@@ -17,6 +17,8 @@ import { FilterChip } from "../../components/filter-chip";
 import { EntityPicker } from "../../components/forms/entity-picker";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Actions, Group } from "../../components/forms/form-rows";
+import { Icon } from "../../components/icons";
+import { hasPictures, PictureScreen } from "../../components/picture-screen";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { useCategoryIcon } from "./category-look";
@@ -33,6 +35,7 @@ import {
   spendingRange,
   spendingToday,
 } from "./spending-math";
+import { SpendingBuckets, SpendingShops, spendingPicture } from "./spending-summary";
 import {
   CustomRange,
   type OpenSpendingEvidence,
@@ -50,7 +53,17 @@ import {
   TransactionFilters,
   transactionViewQuery,
 } from "./transaction-filters";
-import { Card, Copy, FinanceRow, FinanceScreen, Metric, ReadState, Segments } from "./ui";
+import {
+  Card,
+  Copy,
+  FinanceRow,
+  FinanceScreen,
+  financeReads,
+  Metric,
+  ReadState,
+  Segments,
+  useFinancePageRefresh,
+} from "./ui";
 
 export function Transactions({
   budgetId,
@@ -205,20 +218,28 @@ export function Transactions({
     <>
       {!reference && (
         <SettingsAccentProvider workspace="finances">
-          <TextInput
-            accessibilityLabel="Search transactions"
-            placeholder="Groceries, coffee, rent"
-            value={search}
-            onChangeText={setSearch}
-            placeholderTextColor={t.secondary}
-            style={{
-              color: t.ink,
-              backgroundColor: t.surface,
-              borderRadius: radius.menu,
-              padding: spacing.lg,
-              minHeight: 44,
-            }}
-          />
+          <View style={{ justifyContent: "center" }}>
+            <TextInput
+              accessibilityLabel="Search transactions"
+              placeholder={hasPictures ? "Search transactions" : "Groceries, coffee, rent"}
+              value={search}
+              onChangeText={setSearch}
+              placeholderTextColor={t.secondary}
+              style={{
+                color: t.ink,
+                backgroundColor: t.surface,
+                borderRadius: radius.menu,
+                padding: spacing.lg,
+                ...(hasPictures ? { paddingLeft: 48, fontSize: 16 } : {}),
+                minHeight: 44,
+              }}
+            />
+            {hasPictures && (
+              <View pointerEvents="none" style={{ position: "absolute", left: spacing.lg }}>
+                <Icon name="search" size={20} color={t.secondary} />
+              </View>
+            )}
+          </View>
           {!budgetId && (
             <Segments value={status} options={["All", "Posted", "Pending"]} onChange={setStatus} />
           )}
@@ -426,6 +447,9 @@ export function FinanceSpendingScreen() {
   return <SpendingVisit key={origin ?? "saved"} origin={readSpendingOrigin(origin)} />;
 }
 function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
+  const t = useTheme();
+  // The ordinary page's frame does this for itself.
+  useFinancePageRefresh(hasPictures ? "Spending" : "");
   const { timezone: ownerTimezone } = useFinance();
   const timezone = origin?.scope.timezone ?? ownerTimezone;
   const [mode, setMode] = useState<"Summary" | "Transactions">("Summary");
@@ -491,14 +515,16 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
         }
       : null;
   // Trends measures the period so far against the equal span before it.
+  const trends = mode === "Summary" && view === "Trends";
+  // The drawing compares too, whichever view is below it.
   const comparison =
-    scope && today && mode === "Summary" && view === "Trends"
+    scope && today && (trends || hasPictures)
       ? spendingComparisonScopes(scope, period, today)
       : null;
   const request: FinanceSpendingQuery | null =
     scope && saved
       ? {
-          scope: comparison?.current ?? scope,
+          scope: trends && comparison ? comparison.current : scope,
           grouping: saved.grouping,
           includeUncategorized: saved.includeUncategorized,
         }
@@ -550,27 +576,180 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
     : !saved
       ? preferences
       : null;
+  const choosePeriod = (next: string) => {
+    const value = isPeriod(next) ? next : "week";
+    setChosen(value);
+    router.setParams({ period: value });
+    setEvidence(null);
+  };
+  const chooseView = (next: SpendingView) => {
+    setView(next);
+    setEvidence(null);
+  };
+  const periodOptions = periods.map((item) => ({ value: item, label: periodLabels[item] }));
+  const openList = mode === "Transactions" && listed;
+  const usesSaved = origin && (
+    <FinanceRow
+      title="Use saved Spending settings"
+      onPress={() => router.setParams({ origin: undefined, period: undefined })}
+    />
+  );
+  const modes = (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Segments
+          value={mode}
+          options={["Summary", "Transactions"]}
+          onChange={(next) => {
+            setMode(next);
+            router.setParams({ mode: next });
+          }}
+        />
+      </View>
+      {!openList && addAction}
+    </View>
+  );
+  const customDates = period === "custom" && dates && (
+    <CustomRange
+      from={dates.from}
+      through={dates.through}
+      problem={problem}
+      shown={mode === "Transactions" && problem ? listed : null}
+      onChange={(from, through) => {
+        setCustom({ from, through });
+        if (!customRangeProblem(from, through)) setUsable({ from, through });
+        setEvidence(null);
+      }}
+    />
+  );
+  const opened = evidence && (
+    <>
+      <FinanceRow
+        title={view === "List" ? allGroups : `Back to ${view.toLowerCase()}`}
+        icon="views"
+        onPress={() => setEvidence(null)}
+      />
+      {hasPictures && query.data ? (
+        <SpendingShops
+          title={evidence.title}
+          dashboard={query.data}
+          reference={evidence.reference}
+        />
+      ) : (
+        <Copy>{evidence.title}</Copy>
+      )}
+      <Transactions reference={evidence.reference} />
+    </>
+  );
+  const chart =
+    query.data &&
+    saved &&
+    (view === "Trends" ? (
+      <SpendingTrends
+        dashboard={query.data}
+        previous={previous}
+        comparisonLabel={comparison?.label ?? "Previous period"}
+        onOpen={open}
+      />
+    ) : (
+      <SpendingRhythm dashboard={query.data} weekStartsOn={saved.weekStartsOn} onOpen={open} />
+    ));
+  const basis = query.data && (
+    <Copy secondary>
+      {financeLabel(query.data.snapshot.coverage)} coverage ·{" "}
+      {query.data.source.freshness === "unknown"
+        ? "freshness not confirmed"
+        : financeLabel(query.data.source.freshness)}
+      {query.data.currency.unsupported.length ? " · other currencies excluded" : ""}
+    </Copy>
+  );
+  if (hasPictures)
+    return (
+      <PictureScreen
+        refreshScope={financeReads}
+        picture={spendingPicture({
+          dashboard: request ? query.data : undefined,
+          previous: previousRequest ? previous.data : undefined,
+          compared: previousRequest ? comparison?.previous : undefined,
+          period,
+          groupId: evidence?.reference.groupId ?? null,
+          state: problem
+            ? "dates"
+            : !timezone
+              ? "timezone"
+              : (waiting ?? query).isError
+                ? "failed"
+                : "loading",
+          dark: t.dark,
+        })}
+      >
+        {usesSaved}
+        {modes}
+        {/* Both menus share one line, so the buckets start high on the page. */}
+        <SettingsAccentProvider workspace="finances">
+          <View style={{ flexDirection: "row", gap: spacing.sm }}>
+            <View style={{ flex: 1.3 }}>
+              <Group>
+                <EnumChoice
+                  label={periodLabels[period]}
+                  accessibilityLabel={`Period, ${periodLabels[period]}`}
+                  value={period}
+                  valueLabel=""
+                  options={periodOptions}
+                  onChange={choosePeriod}
+                />
+              </Group>
+            </View>
+            {mode === "Summary" && (
+              <View style={{ flex: 1 }}>
+                <Group>
+                  <EnumChoice
+                    label={view}
+                    accessibilityLabel={`View, ${view}`}
+                    value={view}
+                    valueLabel=""
+                    options={views.map((item) => ({ value: item, label: item }))}
+                    onChange={(next) => chooseView(next as SpendingView)}
+                  />
+                </Group>
+              </View>
+            )}
+          </View>
+        </SettingsAccentProvider>
+        {customDates}
+        {openList ? (
+          <Transactions from={openList.from} through={openList.through} onAdd={add} />
+        ) : waiting ? (
+          <ReadState query={waiting}>{null}</ReadState>
+        ) : mode === "Summary" && !problem ? (
+          <ReadState query={query}>
+            {query.data && saved && request && (
+              <>
+                {opened ||
+                  (view === "List" ? (
+                    <SpendingBuckets
+                      key={JSON.stringify(request)}
+                      dashboard={query.data}
+                      from={request.scope.from}
+                      through={request.scope.through}
+                      onOpen={open}
+                    />
+                  ) : (
+                    chart
+                  ))}
+                <Copy secondary>{spendingBasisLine(saved)}</Copy>
+                {basis}
+              </>
+            )}
+          </ReadState>
+        ) : null}
+        {mode === "Summary" && <StatementCoverage />}
+      </PictureScreen>
+    );
   return (
     <FinanceScreen title="Spending" tabBar>
-      {origin && (
-        <FinanceRow
-          title="Use saved Spending settings"
-          onPress={() => router.setParams({ origin: undefined, period: undefined })}
-        />
-      )}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Segments
-            value={mode}
-            options={["Summary", "Transactions"]}
-            onChange={(next) => {
-              setMode(next);
-              router.setParams({ mode: next });
-            }}
-          />
-        </View>
-        {!(mode === "Transactions" && listed) && addAction}
-      </View>
+      {usesSaved}
+      {modes}
       {/* The period is a menu: one choice that frames everything below it. */}
       <SettingsAccentProvider workspace="finances">
         <Group>
@@ -578,41 +757,15 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
             label="Period"
             icon="calendar"
             value={period}
-            options={periods.map((item) => ({ value: item, label: periodLabels[item] }))}
-            onChange={(next) => {
-              const value = isPeriod(next) ? next : "week";
-              setChosen(value);
-              router.setParams({ period: value });
-              setEvidence(null);
-            }}
+            options={periodOptions}
+            onChange={choosePeriod}
           />
         </Group>
       </SettingsAccentProvider>
-      {period === "custom" && dates && (
-        <CustomRange
-          from={dates.from}
-          through={dates.through}
-          problem={problem}
-          shown={mode === "Transactions" && problem ? listed : null}
-          onChange={(from, through) => {
-            setCustom({ from, through });
-            if (!customRangeProblem(from, through)) setUsable({ from, through });
-            setEvidence(null);
-          }}
-        />
-      )}
-      {mode === "Summary" && (
-        <Segments
-          value={view}
-          options={views}
-          onChange={(next) => {
-            setView(next);
-            setEvidence(null);
-          }}
-        />
-      )}
-      {mode === "Transactions" && listed ? (
-        <Transactions from={listed.from} through={listed.through} onAdd={add} />
+      {customDates}
+      {mode === "Summary" && <Segments value={view} options={views} onChange={chooseView} />}
+      {openList ? (
+        <Transactions from={openList.from} through={openList.through} onAdd={add} />
       ) : waiting ? (
         <ReadState query={waiting}>{null}</ReadState>
       ) : mode === "Summary" && !problem ? (
@@ -630,45 +783,19 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
               >
                 {view === "List" && <SpendingChart bins={query.data.snapshot.bins} />}
               </Metric>
-              <Copy secondary>
-                {financeLabel(query.data.snapshot.coverage)} coverage ·{" "}
-                {query.data.source.freshness === "unknown"
-                  ? "freshness not confirmed"
-                  : financeLabel(query.data.source.freshness)}
-                {query.data.currency.unsupported.length ? " · other currencies excluded" : ""}
-              </Copy>
-              {evidence ? (
-                <>
-                  <FinanceRow
-                    title={view === "List" ? allGroups : `Back to ${view.toLowerCase()}`}
-                    icon="views"
-                    onPress={() => setEvidence(null)}
+              {basis}
+              {opened ||
+                (view === "List" ? (
+                  <SpendingList
+                    key={JSON.stringify(request)}
+                    dashboard={query.data}
+                    from={request.scope.from}
+                    through={request.scope.through}
+                    onOpen={open}
                   />
-                  <Copy>{evidence.title}</Copy>
-                  <Transactions reference={evidence.reference} />
-                </>
-              ) : view === "Trends" ? (
-                <SpendingTrends
-                  dashboard={query.data}
-                  previous={previous}
-                  comparisonLabel={comparison?.label ?? "Previous period"}
-                  onOpen={open}
-                />
-              ) : view === "Rhythm" ? (
-                <SpendingRhythm
-                  dashboard={query.data}
-                  weekStartsOn={saved.weekStartsOn}
-                  onOpen={open}
-                />
-              ) : (
-                <SpendingList
-                  key={JSON.stringify(request)}
-                  dashboard={query.data}
-                  from={request.scope.from}
-                  through={request.scope.through}
-                  onOpen={open}
-                />
-              )}
+                ) : (
+                  chart
+                ))}
             </>
           )}
         </ReadState>

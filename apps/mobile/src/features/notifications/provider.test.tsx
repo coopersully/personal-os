@@ -425,3 +425,31 @@ it("does not publish the previous owner's preference when Keychain finishes afte
   expect(toggle()).not.toBeChecked();
   expect(h.schedule).not.toHaveBeenCalled();
 });
+
+it("reports a lasting failure once, retries less and less often, and reports again after a success", async () => {
+  vi.useFakeTimers();
+  h.getItem.mockResolvedValue("enabled");
+  render(view());
+  const minutes = (count: number) => act(() => vi.advanceTimersByTimeAsync(count * 60_000));
+  await minutes(1);
+  h.list.mockReset().mockRejectedValue(new Error("offline"));
+  const reports = () =>
+    h.error.mock.calls.filter(([, options]) => options?.id === "due-alert-sync").length;
+  // Tries follow 1, 2, 4 and 8 minutes apart: at minutes 1, 2, 4, 8 and 16.
+  await minutes(16);
+  expect(h.list).toHaveBeenCalledTimes(5);
+  expect(reports()).toBe(1);
+  // Coming back to nohmi tries at once, still quietly.
+  await act(async () => h.app?.("active"));
+  expect(h.list).toHaveBeenCalledTimes(6);
+  expect(reports()).toBe(1);
+  h.list.mockResolvedValue({ items: [], nextCursor: null });
+  await act(async () => h.app?.("active"));
+  h.list.mockClear();
+  await minutes(2);
+  expect(h.list).toHaveBeenCalledTimes(2);
+  h.list.mockRejectedValue(new Error("offline"));
+  await minutes(3);
+  expect(reports()).toBe(2);
+  expect(screen.queryByText(/Couldn’t refresh device alerts/)).not.toBeInTheDocument();
+});

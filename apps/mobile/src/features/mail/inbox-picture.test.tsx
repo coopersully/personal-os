@@ -504,13 +504,43 @@ it("rereads the glance on a pull and reports a failure once with Sonner", async 
   expect(screen.queryByText(/Couldn’t refresh/)).toBeNull();
 });
 
+it("moves through the people who need a reply in order", async () => {
+  const older = "019e2fc7-3e3f-7b75-91df-a7c91a944a10";
+  h.api.getMailGlance?.mockResolvedValue(
+    glance({
+      needsReply: [need("one", "Maya Chen"), need(older, "Rosa Tran")],
+      counts: { needReply: 2, waiting: 2, newSenders: 0, handledToday: 5 },
+    }),
+  );
+  h.api.getMailThread?.mockResolvedValue(
+    summary(older, { accountId: older, mailboxIds: [], subject: "An older question" }),
+  );
+  h.api.getMailSetupContext?.mockResolvedValue({
+    accounts: [
+      {
+        accountId: "personal",
+        label: "Personal",
+        mailboxes: [{ id: "personal-inbox", role: "inbox", name: "INBOX" }],
+      },
+    ],
+  });
+  h.api.updateMailThread = vi.fn().mockResolvedValue(summary("one", { mailboxIds: [] }));
+  render(inbox());
+  fireEvent.click(await screen.findByRole("button", { name: /^Maya Chen. Question one/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Got it" }));
+  expect(await screen.findByRole("heading", { name: "An older question" })).toBeTruthy();
+  expect(h.api.getMailThread).toHaveBeenCalledWith(older);
+});
+
 it("closes a conversation with an X after its actions, at the top right", async () => {
   const close = vi.fn();
-  const archive = { id: "archive", label: "Archive", icon: "archive" as const, onPress: vi.fn() };
-  render(wrap(<MailReader thread={summary("one")} close={close} actions={[archive]} />));
+  const unread = { id: "unread", label: "Mark as unread", icon: "mail" as const, onPress: vi.fn() };
+  render(wrap(<MailReader thread={summary("one")} close={close} actions={[unread]} />));
   const x = button("Close");
   expect(within(x).getByTestId("icon-cancel")).toBeTruthy();
-  expect(button("Archive").compareDocumentPosition(x)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(button("Mark as unread").compareDocumentPosition(x)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
   fireEvent.click(x);
   expect(close).toHaveBeenCalledOnce();
 });

@@ -178,6 +178,26 @@ export function mailParagraphs(source: string, html = false): MailParagraph[] {
   return paragraphs;
 }
 
+const tiny = (value: string | undefined) => !!value && /^\s*[01](?:px)?\s*$/i.test(value);
+
+/**
+ * An email with nothing to read in it, such as a file sent with no message. A one-pixel tracking
+ * picture doesn't count; any other picture does.
+ */
+export function isBlankMail(source: string, html?: string) {
+  const original = html || source;
+  if (mailParagraphs(original, !!html).length) return false;
+  if (!html && !isMailHtml(source)) return true;
+  let pictured = false;
+  new Parser({
+    onopentag(tag, attrs) {
+      if (tag === "img" && attrs.src && !tiny(attrs.width) && !tiny(attrs.height)) pictured = true;
+      if (attrs.background || /\burl\(/i.test(attrs.style ?? "")) pictured = true;
+    },
+  }).end(original);
+  return !pictured;
+}
+
 export function decodeMailPreview(source: string) {
   return mailParagraphs(source)
     .map(({ runs }) => runs.map(({ text }) => text).join(""))

@@ -16,6 +16,7 @@ import {
   mailRuleWorkItems,
   mailSenderScreens,
   mailSnoozes,
+  mailThreadClears,
   mailThreads,
   managedMailDecisions,
 } from "@personal-os/database";
@@ -24,6 +25,7 @@ import type {
   AttentionItem,
   BulkUpdateMailInput,
   BulkUpdateMailResult,
+  ClearMailThreadInput,
   CreateMailDraftInput,
   CreateMailRuleInput,
   KeepMailInInboxInput,
@@ -63,6 +65,7 @@ import type {
 import {
   ACCOUNT_NOTICE_SUBJECT_PATTERN,
   AUTOMATED_LOCAL_PART_PATTERN,
+  BULK_BODY_PATTERN,
   FILED_PROVIDER_CATEGORIES,
   idSchema,
   MAIL_GLANCE_ROW_LIMIT,
@@ -70,7 +73,6 @@ import {
   MAIL_RECAP_ITEM_LIMIT,
   MAIL_RULE_EXECUTION_LIMIT_PER_RUN,
   MAIL_RULE_REPLY_WINDOW_DAYS,
-  MAIL_RULE_RETURN_AFTER_DAYS,
   MAIL_RULE_WAITING_WINDOW_DAYS,
   MAIL_SCREENING_WINDOW_DAYS,
   MAIL_SENDER_ADDRESS_PATTERN,
@@ -727,13 +729,17 @@ export function createMailService({
       )
     )`;
   }
-  /** Unanswered long enough to come back to the inbox, but not so long ago that it is stale. */
-  function ruleReturnedSql(at: Date) {
-    return sql`(${ruleAwaitingSql(
-      new Date(at.getTime() - MAIL_RULE_WAITING_WINDOW_DAYS * 86_400_000),
-      new Date(at.getTime() - MAIL_RULE_RETURN_AFTER_DAYS * 86_400_000),
-    )} and ${ruleLiveSql()})`;
+  /** The person is done with this conversation and nothing has arrived since. */
+  function clearedSql(userId: string) {
+    return sql`exists (
+      select 1 from ${mailThreadClears}
+      where ${mailThreadClears.threadId} = ${mailThreads.id}
+        and ${mailThreadClears.userId} = ${userId}
+        and ${mailThreadClears.clearedThrough} >= ${mailThreads.receivedAt}
+    )`;
   }
+  /** One mass email: a single message that offers a way to unsubscribe. Nobody awaits a reply. */
+  const bulkSql = sql`(${mailThreads.messageCount} = 1 and ${mailThreads.bodyText} ~* ${BULK_BODY_PATTERN})`;
 
   /**
    * Undoes an agent's archive by adding back only the inbox mailboxes it took the thread out of.
@@ -876,8 +882,7 @@ export function createMailService({
           )
       )))`);
     }
-    // Plain rules: receipts and newsletters leave the sorted inbox, and threads the person
-    // answered last come back once nobody has replied for a few days. Nothing changes at the
+    // Plain rules: receipts and newsletters leave the sorted inbox. Nothing changes at the
     // provider, and a conversation the person kept in the inbox is never filed again.
     const filed = sql`(${ruleFiledSql(userId)})`;
     if (query.rules === "filed") conditions.push(filed);
@@ -898,10 +903,6 @@ export function createMailService({
             and ${mailThreads.remoteMailboxIds} @> jsonb_build_array(${mailboxes.remoteMailboxId})
         )`;
       // Gmail archive removes INBOX, while IMAP has a physical archive mailbox.
-      if (query.mailboxRole === "inbox" && query.rules === "sorted") {
-        conditions.push(sql`(${folderMatch} or ${ruleReturnedSql(now())})`);
-        return conditions;
-      }
       conditions.push(
         query.mailboxRole === "archive"
           ? sql`(
@@ -950,6 +951,8 @@ export function createMailService({
       sql`not (split_part(${sender}, '@', 1) ~* ${AUTOMATED_LOCAL_PART_PATTERN})`,
       sql`not (${ruleMachineSql} and not ${ruleKeptSql(userId)})`,
       sql`not ${ownLast}`,
+      sql`not ${clearedSql(userId)}`,
+      sql`not ${bulkSql}`,
       or(
         eq(mailThreads.starred, true),
         gte(
@@ -971,6 +974,7 @@ export function createMailService({
       ...(accountIds?.length ? [inArray(mailThreads.accountId, accountIds)] : []),
       ruleLiveSql(),
       notBlockedSql(userId),
+      sql`not ${clearedSql(userId)}`,
       ...(includeHeld ? [] : [sql`not ${activeSnoozeSql(at)}`]),
       managedWaitingSql(
         userId,
@@ -1612,6 +1616,27 @@ export function createMailService({
         decidedAt: row.decidedAt.toISOString(),
         decision: row.decision,
       }));
+    },
+    /**
+     * Takes a conversation out of "needs a reply" and "waiting on" until its next message, or
+     * puts it back. Local to nohmi: nothing changes at the provider.
+     */
+    async clearThread(userId: string, threadId: string, input: ClearMailThreadInput) {
+      await ownedThread(userId, threadId);
+      if (input.cleared) {
+        const through = sql`(select ${mailThreads.receivedAt} from ${mailThreads} where ${mailThreads.id} = ${threadId})`;
+        await db
+          .insert(mailThreadClears)
+          .values({ clearedThrough: through, threadId, userId })
+          .onConflictDoUpdate({
+            target: mailThreadClears.threadId,
+            set: { clearedThrough: through },
+          });
+      } else
+        await db
+          .delete(mailThreadClears)
+          .where(and(eq(mailThreadClears.threadId, threadId), eq(mailThreadClears.userId, userId)));
+      return { cleared: input.cleared };
     },
     /** Keeps a conversation out of the rules' reach, or lets the rules file it again. */
     async keepInInbox(userId: string, threadId: string, input: KeepMailInInboxInput) {
@@ -3436,23 +3461,20 @@ export function createMailService({
           sql`(${mailThreads.receivedAt}, ${mailThreads.id}) < (${new Date(cursor.beforeReceivedAt)}, ${cursor.beforeId})`,
         );
       }
-      // The rule-sorted inbox marks what the rules brought back, which archive cannot dismiss.
-      const sorted = query.mailboxRole === "inbox" && query.rules === "sorted";
       const records = await db
         .select({
           thread: mailThreads,
           match: search?.match ?? sql<null>`null`,
-          returned: sorted ? sql<boolean>`${ruleReturnedSql(now())}` : sql<boolean>`false`,
         })
         .from(mailThreads)
         .where(and(...conditions))
         .orderBy(desc(mailThreads.receivedAt), desc(mailThreads.id))
         .limit(query.limit);
       const ids = await mailboxMap(userId);
-      const threads = records.map(({ thread, returned, match }) => {
-        const serialized = { ...serializeMailThread(thread, ids), ...(match ? { match } : {}) };
-        return returned ? { ...serialized, ruleReturned: true as const } : serialized;
-      });
+      const threads = records.map(({ thread, match }) => ({
+        ...serializeMailThread(thread, ids),
+        ...(match ? { match } : {}),
+      }));
       if (!query.snoozed || !threads.length) return threads;
       // The Snoozed list says when each conversation returns.
       const snoozes = await db

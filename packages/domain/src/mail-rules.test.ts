@@ -53,6 +53,11 @@ describe("plain Mail rules", () => {
     expect(flag({ ...base, unread: true, from: "ME@example.test" })).toBe(false);
     expect(flag({ ...base, unread: true, from: "noreply@example.test" })).toBe(false);
     expect(flag({ ...base, unread: true, from: "" })).toBe(false);
+    // One mass email is not a person waiting; a conversation that quotes one still is.
+    const bulk = { ...base, starred: true, bodyText: "See you there.\n\nUnsubscribe" };
+    expect(flag({ ...bulk, messageCount: 1 })).toBe(false);
+    expect(flag({ ...bulk, messageCount: 2 })).toBe(true);
+    expect(flag({ ...bulk, bodyText: "See you there." })).toBe(true);
     const march = new Date("2026-03-04T12:00:00Z");
     expect(flag({ ...base, unread: true, receivedAt: march })).toBe(false);
     expect(flag({ ...base, starred: true, receivedAt: march })).toBe(true);

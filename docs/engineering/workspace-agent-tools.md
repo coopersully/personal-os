@@ -2592,6 +2592,37 @@ Apply reasoned categories to one or more transactions with confidence, meaning, 
 }
 ```
 
+## clear_mail_need
+
+Mark a conversation as done without a reply (cleared: true), or put it back (cleared: false). It leaves “needs a reply” and “waiting on” until its next message, such as when the user sent something and expects no answer. Only nohmi's local view changes; to also archive it at the provider use update_mail. Use only when the user asks.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `clearMailThread`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "nohmi object identifier"
+    },
+    "cleared": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "id",
+    "cleared"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## close_out_task
 
 Tasks agent only. Complete one open task the person owns. Shared tasks must also be assigned to them. Pass the host, current task revision and direct evidence for that exact action dated after task creation (Mail confirmation or receipt, or a completed reminder). A Calendar event ending does not prove completion. Ask if unsure. Posts to the Tasks channel with Undo. Never deletes. Refuses a task with a recorded manual reopen or a prior reversed close-out. Repeating the same task and evidence is safe.

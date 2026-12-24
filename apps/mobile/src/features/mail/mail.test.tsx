@@ -20,7 +20,7 @@ import {
   within,
 } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import InboxRoute from "../../app/(workspaces)/mail/index";
 import MailboxesRoute from "../../app/(workspaces)/mail/mailboxes";
 import { WorkspaceHeader } from "../../components/workspace-header";
@@ -100,6 +100,7 @@ const h = vi.hoisted(() => ({
   recap: vi.fn(),
   undoRecap: vi.fn(),
   keep: vi.fn(),
+  clear: vi.fn(),
   toast: { error: vi.fn(), loading: vi.fn(), success: vi.fn(), info: vi.fn(), dismiss: vi.fn() },
 }));
 vi.mock("../../components/setup-avatar", () => ({
@@ -220,6 +221,7 @@ vi.mock("../auth/context", () => ({
         getMailRecap: h.recap,
         undoMailRecapItem: h.undoRecap,
         keepMailInInbox: h.keep,
+        clearMailThread: h.clear,
         listAttentionItems: async () => [],
         getMailThreadStewardship: async () => ({
           agentSeenAt: h.agentSeenAt,
@@ -1234,13 +1236,13 @@ it("opens a conversation, reads its messages on demand and discards them on clos
   expect(await reader.findByText("Please review before Thursday.")).toBeTruthy();
   expect(h.messages).toHaveBeenCalledExactlyOnceWith("one", "rich");
   // Only the newest message is open; the one before it shows how it starts.
-  expect(reader.getByText("This message has no text content.")).toBeTruthy();
+  expect(reader.getByText("This email has no text.")).toBeTruthy();
   expect(reader.queryByText(/To me@example\.test/)).toBeNull();
   fireEvent.click(reader.getByRole("button", { name: /Please review before Thursday/ }));
   expect(reader.getByText(/To me@example\.test/)).toBeTruthy();
   expect(reader.getByText(/Cc Sam/)).toBeTruthy();
   expect(reader.getByText("agenda.pdf")).toBeTruthy();
-  expect(reader.getByText("This message has no text content.")).toBeTruthy();
+  expect(reader.getByText("This email has no text.")).toBeTruthy();
   expect(cached("messages")).toHaveLength(1);
 
   fireEvent.click(reader.getByRole("button", { name: "Close" }));
@@ -1820,14 +1822,100 @@ it("offers Archive only for a conversation that is in an inbox", async () => {
   expect(screen.queryByRole("button", { name: "Archive" })).toBeNull();
 });
 
-it("offers Snooze, not Archive, for a conversation the plain rules brought back", async () => {
-  h.summaries.mockResolvedValue([summary("back", { subject: "Quote", ruleReturned: true })]);
+it("opens the next conversation on Got it and closes after the last one", async () => {
+  h.messages.mockImplementation(async (id: string) => [message(id, { bodyText: `Text ${id}` })]);
+  h.update.mockImplementation(async (id: string) => confirmedThread(id, { mailboxIds: [] }));
+  h.summaries.mockResolvedValue([summary("one"), summary("two", { subject: "Budget" })]);
   render(wrap(<InboxRoute />));
-  await screen.findByRole("button", readRow);
+  fireEvent.click(await screen.findByRole("button", { name: /Maya Chen.*Board packet/ }));
+  const sheet = await screen.findByRole("dialog");
+  await within(sheet).findByText("Text one");
+  fireEvent.click(await within(sheet).findByRole("button", { name: "Got it" }));
 
-  fireEvent.click(screen.getByRole("button", { name: "Actions for Quote" }));
-  expect(screen.getByRole("button", { name: "Snooze" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Archive" })).toBeNull();
+  // The same sheet stays up and shows the next conversation.
+  expect(await screen.findByText("Text two")).toBeTruthy();
+  expect(screen.getByRole("dialog")).toBe(sheet);
+  expect(h.update).toHaveBeenCalledExactlyOnceWith("one", {
+    mailboxIds: [],
+    expectedUpdatedAt: "2026-11-09T12:00:00.000Z",
+  });
+  await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
+  expect(h.toast.success.mock.calls[0]?.[1].action.label).toBe("Undo");
+  noInlineResult();
+
+  fireEvent.click(await within(sheet).findByRole("button", { name: "Got it" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(h.update).toHaveBeenCalledTimes(2);
+});
+
+describe("Not expecting a reply", () => {
+  const mine = (id: string) =>
+    message(id, { bodyText: "Any news?", from: { name: null, address: "Me@example.test" } });
+  beforeEach(() => {
+    h.clear.mockReset().mockResolvedValue({ cleared: true });
+    h.messages.mockResolvedValue([mine("m1")]);
+  });
+  const sent = summary("sent", { mailboxIds: ["personal-sent"] });
+
+  it("takes sent mail off Waiting on, with one Undo that puts it back", async () => {
+    const close = vi.fn();
+    render(wrap(<MailReader thread={sent} compose close={close} />));
+    fireEvent.click(await screen.findByRole("button", { name: "Not expecting a reply" }));
+    expect(close).toHaveBeenCalledOnce();
+    await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
+    expect(h.clear).toHaveBeenCalledExactlyOnceWith("sent", true);
+    expect(h.update).not.toHaveBeenCalled();
+    const [title, options] = h.toast.success.mock.calls[0];
+    expect(title).toBe("Not waiting on a reply");
+    expect(screen.queryByText(title)).toBeNull();
+    await act(async () => {
+      options.action.onClick();
+      options.action.onClick();
+    });
+    await waitFor(() =>
+      expect(h.toast.success).toHaveBeenLastCalledWith("Back on Waiting on", { id: "toast-1" }),
+    );
+    expect(h.clear.mock.calls).toEqual([
+      ["sent", true],
+      ["sent", false],
+    ]);
+  });
+
+  it("says nothing changed when it fails", async () => {
+    h.clear.mockRejectedValue(new Error("offline"));
+    render(wrap(<MailReader thread={sent} compose close={vi.fn()} />));
+    fireEvent.click(await screen.findByRole("button", { name: "Not expecting a reply" }));
+    await waitFor(() =>
+      expect(h.toast.error).toHaveBeenCalledExactlyOnceWith("Couldn’t take it off Waiting on", {
+        description: "Nothing changed. Try again.",
+      }),
+    );
+    expect(h.toast.success).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Couldn’t/)).toBeNull();
+  });
+
+  it("is only offered when the person wrote last", async () => {
+    h.messages.mockResolvedValue([mine("m1"), message("m2")]);
+    render(wrap(<MailReader thread={sent} compose close={vi.fn()} />));
+    await screen.findByText("Please review before Thursday.");
+    expect(screen.queryByRole("button", { name: "Not expecting a reply" })).toBeNull();
+  });
+});
+
+it("shows the file, and nothing in place of the text, when an email holds only a file", async () => {
+  const blank = '<div dir="ltr"><br></div>';
+  const attachments = [
+    { id: "file", filename: "form.pdf", contentType: "application/pdf", size: 2048 },
+  ];
+  h.messages.mockResolvedValue([message("m1", { bodyText: "", bodyHtml: blank, attachments })]);
+  const view = render(wrap(<MailReader thread={summary("one")} close={vi.fn()} />));
+  expect(await screen.findByText("form.pdf")).toBeTruthy();
+  expect(screen.queryByText(/no text/)).toBeNull();
+  view.unmount();
+  client.clear();
+  h.messages.mockResolvedValue([message("m1", { bodyText: "", bodyHtml: blank })]);
+  render(wrap(<MailReader thread={summary("one")} close={vi.fn()} />));
+  expect(await screen.findByText("This email has no text.")).toBeTruthy();
 });
 
 it.each([
@@ -3381,7 +3469,7 @@ it.each(["spam", "trash", "archive", "sent", "drafts"] as const)(
   },
 );
 
-it("exposes iPhone archive, reply, and forward controls directly in the rich message reader", async () => {
+it("shows Reply and Got it on iPhone, with Forward behind Reply's menu, in the rich message reader", async () => {
   const { Platform } = await import("../../../test/native");
   const previous = Platform.OS;
   const archive = vi.fn();
@@ -3401,8 +3489,14 @@ it("exposes iPhone archive, reply, and forward controls directly in the rich mes
     const reader = within(screen.getByRole("dialog"));
     expect(await reader.findByRole("heading", { name: "Your receipt" })).toBeVisible();
     expect(await reader.findByRole("button", { name: "Reply" })).toBeVisible();
-    expect(reader.getByRole("button", { name: "Forward" })).toBeVisible();
-    fireEvent.click(reader.getByRole("button", { name: "Archive" }));
+    expect(reader.queryByRole("button", { name: "Forward" })).toBeNull();
+    fireEvent.click(reader.getByRole("button", { name: "Reply and conversation options" }));
+    expect(screen.getByRole("button", { name: "Forward" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss actions" }));
+    const replyButton = reader.getByRole("button", { name: "Reply" });
+    const gotIt = reader.getByRole("button", { name: "Got it" });
+    expect(replyButton.compareDocumentPosition(gotIt)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    fireEvent.click(gotIt);
     expect(archive).toHaveBeenCalledOnce();
   } finally {
     Platform.OS = previous;

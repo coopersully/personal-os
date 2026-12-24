@@ -64,6 +64,56 @@ export function useKeepInInbox() {
   return (thread: MailThreadSummary) => change(thread, true);
 }
 
+/**
+ * "Not expecting a reply": takes a conversation the person wrote last in out of "Waiting on" until
+ * its next message. nohmi's own record, so nothing changes in the mailbox. One toast with Undo.
+ */
+export function useExpectNoReply() {
+  const { api, owner } = useMail();
+  const { session } = useAuth();
+  const cache = useQueryClient();
+  const busy = useRef(new Set<string>());
+  async function change(threadId: string, cleared: boolean) {
+    if (!owner || busy.current.has(threadId)) return;
+    busy.current.add(threadId);
+    const epoch = session.epoch();
+    const id = actionToast(cleared ? "Taking off Waiting on" : "Putting back").loading();
+    try {
+      await api.clearMailThread(threadId, cleared);
+    } catch {
+      dismissToast(id);
+      if (epoch === session.epoch())
+        actionToast(cleared ? "Couldn’t take it off Waiting on" : "Couldn’t put it back").error(
+          "Nothing changed. Try again.",
+        );
+      return;
+    } finally {
+      busy.current.delete(threadId);
+    }
+    if (epoch !== session.epoch()) return void dismissToast(id);
+    let undone = false;
+    actionToast(cleared ? "Not waiting on a reply" : "Back on Waiting on").success({
+      id,
+      ...(cleared
+        ? {
+            description: "It comes back only if someone writes again.",
+            duration: 10_000,
+            action: {
+              label: "Undo",
+              onClick: () => {
+                if (undone || epoch !== session.epoch()) return;
+                undone = true;
+                void change(threadId, false);
+              },
+            },
+          }
+        : {}),
+    });
+    await cache.invalidateQueries({ queryKey: ["mail", owner] });
+  }
+  return (threadId: string) => change(threadId, true);
+}
+
 export const mailSenderScreeningKey = (owner?: string) =>
   ["mail", owner, "sender-screening"] as const;
 

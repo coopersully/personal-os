@@ -1,4 +1,5 @@
 import { calendarAccounts, mailboxes, mailMessages, mailThreads } from "@personal-os/database";
+import { eq } from "drizzle-orm";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
 
 const own = "owner@example.test";
@@ -15,7 +16,7 @@ describe("plain Mail rules through MCP", () => {
     await f?.close();
   });
 
-  it("files receipts and newsletters, brings unanswered threads back and honors keep-in-inbox", async () => {
+  it("files receipts and newsletters, keeps sent mail out of the inbox and honors keep-in-inbox", async () => {
     const { client } = await f.connectAgent(["mail:read", "mail:write"]);
     const [account] = await f.db
       .insert(calendarAccounts)
@@ -45,6 +46,8 @@ describe("plain Mail rules through MCP", () => {
         unread?: boolean;
         receivedDaysAgo?: number;
         ownReplyDaysAgo?: number;
+        bodyText?: string;
+        starred?: boolean;
       } = {},
     ) {
       const receivedAt = at(options.receivedDaysAgo ?? 0.25);
@@ -52,7 +55,7 @@ describe("plain Mail rules through MCP", () => {
         .insert(mailThreads)
         .values({
           accountId: account?.id ?? "",
-          bodyText: "Body",
+          bodyText: options.bodyText ?? "Body",
           from: { address: from, name: null },
           messageCount: options.ownReplyDaysAgo === undefined ? 1 : 2,
           provider: "google",
@@ -60,6 +63,7 @@ describe("plain Mail rules through MCP", () => {
           remoteMailboxIds: options.labels ?? ["INBOX"],
           remoteThreadId: key,
           snippet: "Snippet",
+          starred: options.starred ?? false,
           subject: options.subject ?? key,
           unread: options.unread ?? false,
           userId: f.owner.id,
@@ -103,7 +107,7 @@ describe("plain Mail rules through MCP", () => {
       ownReplyDaysAgo: 1,
       receivedDaysAgo: 2,
     });
-    const returned = await thread("returned", "kim@friend.example", {
+    const unanswered = await thread("unanswered", "kim@friend.example", {
       labels: [],
       ownReplyDaysAgo: 5,
       receivedDaysAgo: 6,
@@ -114,7 +118,12 @@ describe("plain Mail rules through MCP", () => {
       receivedDaysAgo: 21,
     });
     await thread("archived", "max@friend.example", { labels: [], unread: true });
-    // Trashed or spam conversations never come back, even when the person wrote last.
+    // One starred mass email from a person's address: nobody waits for an answer to it.
+    const invitation = await thread("invitation", "events@city.example", {
+      bodyText: "Join us Friday at 5:00 p.m. Unsubscribe or change your email preferences.",
+      starred: true,
+    });
+    // Trashed or spam conversations never count as waiting, even when the person wrote last.
     await thread("trashed", "pat@friend.example", {
       labels: ["TRASH"],
       ownReplyDaysAgo: 5,
@@ -126,17 +135,12 @@ describe("plain Mail rules through MCP", () => {
       receivedDaysAgo: 6,
     });
 
-    expect(await ids("sorted")).toEqual([person, answeredToday, returned].sort());
-    // Only the returned conversation is marked, so clients offer Snooze instead of Archive.
-    const sorted = (await call("list_mail", { mailboxRole: "inbox", rules: "sorted" })) as {
-      id: string;
-      ruleReturned?: true;
-    }[];
-    expect(sorted.filter((row) => row.ruleReturned).map((row) => row.id)).toEqual([returned]);
+    // Mail the person sent and heard nothing back on is under "waiting on", not in the inbox.
+    expect(await ids("sorted")).toEqual([person, answeredToday, invitation].sort());
     expect(await ids("filed")).toEqual([receipt, promotion].sort());
     // Without the parameter the provider inbox is unchanged for older clients and agents.
     expect(((await call("list_mail", { mailboxRole: "inbox" })) as { id: string }[]).length).toBe(
-      4,
+      5,
     );
     expect(await call("get_mail_rule_summary")).toEqual({
       checkedAt: null,
@@ -156,11 +160,29 @@ describe("plain Mail rules through MCP", () => {
     });
     expect(await ids("filed")).toEqual([receipt, promotion].sort());
 
+    // Done with it: neither count includes the conversation until its next message.
+    expect(await call("clear_mail_need", { id: unanswered, cleared: true })).toEqual({
+      cleared: true,
+    });
+    await call("clear_mail_need", { id: person, cleared: true });
+    expect(await call("get_mail_rule_summary")).toMatchObject({ needReply: 0, waiting: 1 });
+    await call("clear_mail_need", { id: unanswered, cleared: false });
+    await f.db
+      .update(mailThreads)
+      .set({ receivedAt: at(0.1) })
+      .where(eq(mailThreads.id, person));
+    expect(await call("get_mail_rule_summary")).toMatchObject({ needReply: 1, waiting: 2 });
+
     const other = await f.connectAgent(["mail:read", "mail:write"], { ownerId: f.otherOwner.id });
     const foreign = await other.client.callTool({
       name: "keep_mail_in_inbox",
       arguments: { id: receipt, kept: true },
     });
     expect(foreign.isError).toBe(true);
+    const foreignClear = await other.client.callTool({
+      name: "clear_mail_need",
+      arguments: { id: person, cleared: true },
+    });
+    expect(foreignClear.isError).toBe(true);
   });
 });

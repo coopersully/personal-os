@@ -196,6 +196,22 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
     async () => apiResult(() => api.getMailRuleSummary()),
   );
   server.registerTool(
+    "clear_mail_need",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+        readOnlyHint: false,
+      },
+      description:
+        "Mark a conversation as done without a reply (cleared: true), or put it back (cleared: false). It leaves “needs a reply” and “waiting on” until its next message, such as when the user sent something and expects no answer. Only nohmi's local view changes; to also archive it at the provider use update_mail. Use only when the user asks.",
+      inputSchema: z.object({ id, cleared: z.boolean() }),
+      title: "Clear a mail need",
+    },
+    async ({ id: threadId, cleared }) => apiResult(() => api.clearMailThread(threadId, cleared)),
+  );
+  server.registerTool(
     "keep_mail_in_inbox",
     {
       annotations: {

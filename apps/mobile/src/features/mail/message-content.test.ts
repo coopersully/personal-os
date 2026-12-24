@@ -1,7 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { decodeMailPreview, mailParagraphs } from "./message-content";
+import { decodeMailPreview, isBlankMail, mailParagraphs } from "./message-content";
 
 describe("mail display content", () => {
+  it("tells an email with nothing to read from one that is only a picture", () => {
+    expect(isBlankMail("", '<div dir="ltr"><br></div>')).toBe(true);
+    expect(isBlankMail(" \n")).toBe(true);
+    expect(
+      isBlankMail("", '<p>&nbsp;</p><img src="https://t.example/o" width="1" height="1">'),
+    ).toBe(true);
+    expect(isBlankMail("", '<img src="cid:photo">')).toBe(false);
+    expect(isBlankMail("", '<div style="background:url(https://a.example/p.png)"></div>')).toBe(
+      false,
+    );
+    expect(isBlankMail("See attached")).toBe(false);
+  });
+
   it("reads Gmail preview entities without interpreting escaped markup as active content", () => {
     expect(decodeMailPreview("You&#39;ve got&nbsp;a &ldquo;receipt&rdquo; &#x1f4e8;")).toBe(
       "You've got a “receipt” 📨",

@@ -21,6 +21,7 @@ import { BackLink } from "../../components/back-link";
 import { Action } from "../../components/forms/form-rows";
 import { GlassSurface } from "../../components/glass-surface";
 import { Icon } from "../../components/icons";
+import { Arrive } from "../../components/motion";
 import {
   PageRefreshIndicator,
   PageRefreshMark,
@@ -1009,23 +1010,29 @@ export function MailThreadList({
           renderItem={({ item }) => {
             const rowActions = actions(item);
             return (
-              <SwipeConversation swipe={controls?.swipe} actions={rowActions} selecting={selecting}>
-                <ThreadRow
-                  thread={item}
-                  decision={decisionThreads.has(item.id)}
-                  wake={
-                    snoozed && item.snoozedUntil
-                      ? snoozeTime(new Date(item.snoozedUntil), new Date(), timeZone)
-                      : undefined
-                  }
+              <Arrive>
+                <SwipeConversation
+                  swipe={controls?.swipe}
                   actions={rowActions}
                   selecting={selecting}
-                  marked={selected.includes(item.id)}
-                  active={split && open?.id === item.id}
-                  onSelect={() => toggle(item.id)}
-                  onOpen={() => setOpen(item)}
-                />
-              </SwipeConversation>
+                >
+                  <ThreadRow
+                    thread={item}
+                    decision={decisionThreads.has(item.id)}
+                    wake={
+                      snoozed && item.snoozedUntil
+                        ? snoozeTime(new Date(item.snoozedUntil), new Date(), timeZone)
+                        : undefined
+                    }
+                    actions={rowActions}
+                    selecting={selecting}
+                    marked={selected.includes(item.id)}
+                    active={split && open?.id === item.id}
+                    onSelect={() => toggle(item.id)}
+                    onOpen={() => setOpen(item)}
+                  />
+                </SwipeConversation>
+              </Arrive>
             );
           }}
           // The phone keeps the platform's seams; the browser and Mac separate rows by spacing.

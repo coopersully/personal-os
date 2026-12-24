@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import type { CSSProperties, PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { RunwayPicture } from "../features/finances/overview-picture";
+import { MailLoading } from "../features/mail/loading";
 import { useDrawing } from "./drawing";
 import { popStep, step } from "./drawing-steps";
 import { Arrive, finishMotion, MeterFill, MotionRoot, Pop, setMotionStill } from "./motion";
@@ -201,6 +202,20 @@ it("brings content in, block after block, when it replaces its placeholder", () 
   // A refresh plays nothing again.
   view.rerender(page(true));
   expect(h.runs).toHaveLength(2);
+});
+
+it("brings mail in when it replaces the inbox placeholder", () => {
+  const inbox = (ready: boolean) =>
+    ready ? (
+      <Arrive testID="mail">Lease renewal</Arrive>
+    ) : (
+      <MailLoading kind="inbox" label="Loading Inbox" />
+    );
+  const view = render(inbox(false));
+  view.rerender(inbox(true));
+  expect(opacity("mail")).toBe("0");
+  act(finishMotion);
+  expect(opacity("mail")).toBe("1");
 });
 
 it("doesn't move cached content, or content beside something that is still loading", async () => {

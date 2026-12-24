@@ -52,7 +52,7 @@ export type MailApiClient = {
   /** Counts behind the inbox status line, computed by plain rules. */
   getMailRuleSummary(): Promise<MailRuleSummary>;
   /** Marks a conversation as needing nothing until its next message, or puts it back. */
-  clearMailThread(id: string, cleared: boolean): Promise<{ cleared: boolean }>;
+  clearMailThread(id: string, cleared: boolean, through?: string): Promise<{ cleared: boolean }>;
   /** Keeps a conversation out of the plain rules, or lets them file it again. */
   keepMailInInbox(id: string, kept: boolean): Promise<{ kept: boolean }>;
   /** What was handled without the person since local midnight, each with its Undo key. */
@@ -319,10 +319,10 @@ export function createMailApiClient(
       });
       return response.result;
     },
-    async clearMailThread(id, cleared) {
+    async clearMailThread(id, cleared, through) {
       const response = await request<{ result: { cleared: boolean } }>(
         `/v1/mail/threads/${encodeURIComponent(id)}/clear`,
-        { body: JSON.stringify({ cleared }), method: "POST" },
+        { body: JSON.stringify({ cleared, ...(through && { through }) }), method: "POST" },
       );
       return response.result;
     },

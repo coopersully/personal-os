@@ -1809,6 +1809,18 @@ it("marks unread and archives from the open conversation", async () => {
   noInlineResult();
 });
 
+it("keeps Forward in reach when there is no address to reply from", async () => {
+  h.accounts.mockResolvedValue({
+    accounts: accounts.map((account) => ({ ...account, email: null })),
+  });
+  render(wrap(<InboxRoute />));
+  fireEvent.click(await screen.findByRole("button", { name: /Maya Chen.*Board packet/ }));
+  const sheet = await screen.findByRole("dialog");
+  expect(await within(sheet).findByRole("button", { name: "Forward" })).toBeTruthy();
+  expect(within(sheet).getByRole("button", { name: "Got it" })).toBeTruthy();
+  expect(within(sheet).queryByRole("button", { name: "Reply" })).toBeNull();
+});
+
 it("offers Archive only for a conversation that is in an inbox", async () => {
   h.summaries.mockResolvedValue([
     summary("filed", { mailboxIds: ["personal-receipts"], subject: "Receipt" }),
@@ -1863,7 +1875,7 @@ describe("Not expecting a reply", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Not expecting a reply" }));
     expect(close).toHaveBeenCalledOnce();
     await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
-    expect(h.clear).toHaveBeenCalledExactlyOnceWith("sent", true);
+    expect(h.clear).toHaveBeenCalledExactlyOnceWith("sent", true, "2026-11-09T12:00:00.000Z");
     expect(h.update).not.toHaveBeenCalled();
     const [title, options] = h.toast.success.mock.calls[0];
     expect(title).toBe("Not waiting on a reply");
@@ -1876,18 +1888,25 @@ describe("Not expecting a reply", () => {
       expect(h.toast.success).toHaveBeenLastCalledWith("Back on Waiting on", { id: "toast-1" }),
     );
     expect(h.clear.mock.calls).toEqual([
-      ["sent", true],
+      ["sent", true, "2026-11-09T12:00:00.000Z"],
       ["sent", false],
     ]);
   });
 
-  it("says nothing changed when it fails", async () => {
-    h.clear.mockRejectedValue(new Error("offline"));
+  it.each([
+    ["nothing changed when it is refused", () => rejection(422), "Nothing changed. Try again."],
+    [
+      "it is unsure when the answer is lost",
+      () => new Error("offline"),
+      "nohmi couldn’t confirm it. Check Waiting on once Mail refreshes.",
+    ],
+  ])("says %s", async (_name, fault, description) => {
+    h.clear.mockRejectedValue(fault());
     render(wrap(<MailReader thread={sent} compose close={vi.fn()} />));
     fireEvent.click(await screen.findByRole("button", { name: "Not expecting a reply" }));
     await waitFor(() =>
       expect(h.toast.error).toHaveBeenCalledExactlyOnceWith("Couldn’t take it off Waiting on", {
-        description: "Nothing changed. Try again.",
+        description,
       }),
     );
     expect(h.toast.success).not.toHaveBeenCalled();

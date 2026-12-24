@@ -180,22 +180,28 @@ export function mailParagraphs(source: string, html = false): MailParagraph[] {
 
 const tiny = (value: string | undefined) => !!value && /^\s*[01](?:px)?\s*$/i.test(value);
 
-/**
- * An email with nothing to read in it, such as a file sent with no message. A one-pixel tracking
- * picture doesn't count; any other picture does.
- */
-export function isBlankMail(source: string, html?: string) {
-  const original = html || source;
-  if (mailParagraphs(original, !!html).length) return false;
-  if (!html && !isMailHtml(source)) return true;
-  let pictured = false;
+/** Whether HTML shows anything: words, or a picture that is not a one-pixel tracker. */
+function showsSomething(html: string) {
+  if (mailParagraphs(html, true).length) return true;
+  // A stylesheet can draw the picture; without laying it out, the email is kept as it is.
+  let pictured = /<style\b[\s\S]*?background[^;{}]*\burl\(/i.test(html);
   new Parser({
     onopentag(tag, attrs) {
       if (tag === "img" && attrs.src && !tiny(attrs.width) && !tiny(attrs.height)) pictured = true;
       if (attrs.background || /\burl\(/i.test(attrs.style ?? "")) pictured = true;
     },
-  }).end(original);
-  return !pictured;
+  }).end(html);
+  return pictured;
+}
+
+/**
+ * Which version of an email to show: its HTML, its plain text when the HTML is empty, or neither
+ * when there is nothing to read, such as a file sent with no message.
+ */
+export function readableMail(source: string, html?: string): "html" | "text" | "blank" {
+  if (html && showsSomething(html)) return "html";
+  if (isMailHtml(source) ? showsSomething(source) : mailParagraphs(source).length) return "text";
+  return "blank";
 }
 
 export function decodeMailPreview(source: string) {

@@ -2,7 +2,8 @@
 
 ## 2026-12-24 — Mail you are done with leaves in one tap
 
-- An open inbox conversation has **Got it**: it archives, in Gmail too, and opens the next one, with Undo.
+- An open inbox conversation has **Got it**: it archives, in Gmail too, and opens the next one. Undo is
+  offered for Google accounts only; iCloud and other IMAP archives cannot be put back from nohmi yet.
 - Mail the person sent no longer returns to the inbox after three days. It stays under "Waiting on",
   and **Not expecting a reply** takes it off until someone writes again.
 - A single mass email no longer counts as needing a reply.

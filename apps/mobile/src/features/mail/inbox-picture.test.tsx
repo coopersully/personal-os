@@ -532,6 +532,31 @@ it("moves through the people who need a reply in order", async () => {
   expect(h.api.getMailThread).toHaveBeenCalledWith(older);
 });
 
+it("stays inside a search when done with one of its results", async () => {
+  h.params = { mailSearch: "board" };
+  h.api.getMailGlance?.mockResolvedValue(
+    glance({ needsReply: [need("one", "Maya Chen"), need("elsewhere", "Rosa Tran")] }),
+  );
+  h.api.listMailThreadSummaries?.mockResolvedValue([
+    summary("one"),
+    summary("three", { subject: "Board dinner" }),
+  ]);
+  h.api.getMailSetupContext?.mockResolvedValue({
+    accounts: [
+      {
+        accountId: "personal",
+        label: "Personal",
+        mailboxes: [{ id: "personal-inbox", role: "inbox", name: "INBOX" }],
+      },
+    ],
+  });
+  h.api.updateMailThread = vi.fn().mockResolvedValue(summary("one", { mailboxIds: [] }));
+  render(inbox());
+  fireEvent.click(await screen.findByRole("button", { name: /^Maya Chen. Board packet/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Got it" }));
+  expect(await screen.findByRole("heading", { name: "Board dinner" })).toBeTruthy();
+});
+
 it("closes a conversation with an X after its actions, at the top right", async () => {
   const close = vi.fn();
   const unread = { id: "unread", label: "Mark as unread", icon: "mail" as const, onPress: vi.fn() };

@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { useAuth } from "../auth/context";
 import { useMail } from "./data";
+import { mailWriteRejected } from "./logic";
 
 /** The chip that lists what the plain rules filed out of the inbox. */
 export const FILED_VIEW = "filed";
@@ -73,19 +74,26 @@ export function useExpectNoReply() {
   const { session } = useAuth();
   const cache = useQueryClient();
   const busy = useRef(new Set<string>());
-  async function change(threadId: string, cleared: boolean) {
+  async function change(threadId: string, cleared: boolean, through?: string) {
     if (!owner || busy.current.has(threadId)) return;
     busy.current.add(threadId);
     const epoch = session.epoch();
     const id = actionToast(cleared ? "Taking off Waiting on" : "Putting back").loading();
     try {
-      await api.clearMailThread(threadId, cleared);
-    } catch {
+      await (through
+        ? api.clearMailThread(threadId, cleared, through)
+        : api.clearMailThread(threadId, cleared));
+    } catch (error) {
       dismissToast(id);
-      if (epoch === session.epoch())
-        actionToast(cleared ? "Couldn’t take it off Waiting on" : "Couldn’t put it back").error(
-          "Nothing changed. Try again.",
-        );
+      if (epoch !== session.epoch()) return;
+      const rejected = mailWriteRejected(error);
+      actionToast(cleared ? "Couldn’t take it off Waiting on" : "Couldn’t put it back").error(
+        rejected
+          ? "Nothing changed. Try again."
+          : "nohmi couldn’t confirm it. Check Waiting on once Mail refreshes.",
+      );
+      // The change may have been saved before the answer was lost.
+      if (!rejected) await cache.invalidateQueries({ queryKey: ["mail", owner] });
       return;
     } finally {
       busy.current.delete(threadId);
@@ -111,7 +119,7 @@ export function useExpectNoReply() {
     });
     await cache.invalidateQueries({ queryKey: ["mail", owner] });
   }
-  return (threadId: string) => change(threadId, true);
+  return (threadId: string, through?: string) => change(threadId, true, through);
 }
 
 export const mailSenderScreeningKey = (owner?: string) =>

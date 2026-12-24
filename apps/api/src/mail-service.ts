@@ -1267,6 +1267,7 @@ export function createMailService({
               accountId: mailThreads.accountId,
               id: mailThreads.id,
               person: sql<MailAddress | null>`${participant}`,
+              receivedAt: mailThreads.receivedAt,
               since: sql<Date | string>`${waitingSince}`,
               subject: mailThreads.subject,
             })
@@ -1319,6 +1320,7 @@ export function createMailService({
             address: row.person?.address ?? "",
             name: row.person?.name?.trim() || null,
           },
+          receivedAt: row.receivedAt.toISOString(),
           since: new Date(row.since).toISOString(),
           subject: row.subject,
           threadId: row.id,
@@ -1624,7 +1626,11 @@ export function createMailService({
     async clearThread(userId: string, threadId: string, input: ClearMailThreadInput) {
       await ownedThread(userId, threadId);
       if (input.cleared) {
-        const through = sql`(select ${mailThreads.receivedAt} from ${mailThreads} where ${mailThreads.id} = ${threadId})`;
+        // Never past what the caller reviewed, nor ahead of what has arrived.
+        const newest = sql`(select ${mailThreads.receivedAt} from ${mailThreads} where ${mailThreads.id} = ${threadId})`;
+        const through = input.through
+          ? sql`least(${newest}, ${input.through}::timestamptz)`
+          : newest;
         await db
           .insert(mailThreadClears)
           .values({ clearedThrough: through, threadId, userId })

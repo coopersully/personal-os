@@ -498,7 +498,9 @@ export function MailThreadList({
   };
   /** Done with one conversation, on to the next in the group it is listed in, or back to the list. */
   const leaveFor = (id: string) => {
-    const groups = [glance.data?.needsReply, glance.data?.waitingOn].map(
+    // The groups describe the whole inbox, so a search or a list moves through its own rows.
+    const grouped = wholeInbox && !query && !list && !filedView ? glance.data : undefined;
+    const groups = [grouped?.needsReply, grouped?.waitingOn].map(
       (group) => group?.map(({ threadId }) => threadId) ?? [],
     );
     const ids = groups.find((group) => group.includes(id)) ?? rows.map((thread) => thread.id);

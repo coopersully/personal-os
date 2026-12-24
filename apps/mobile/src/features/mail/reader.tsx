@@ -46,7 +46,7 @@ import { useUnconfirmedSendsRestored } from "./drafts";
 import { EARLIER_SHOWN, EarlierMessages, FoldedMessage } from "./folded-message";
 import { actionsKey, senderName } from "./logic";
 import { MailMessageBody } from "./message-body";
-import { isBlankMail } from "./message-content";
+import { readableMail } from "./message-content";
 import { useExpectNoReply } from "./rules";
 import { SenderAvatar } from "./sender-avatar";
 import { ThreadStewardship } from "./stewardship";
@@ -136,13 +136,8 @@ function ConversationReader({
   const [showEarlier, setShowEarlier] = useState(false);
   const [composing, setComposing] = useState<ComposeStart | null>(null);
   const loaded = messages.data;
-  const blank = useMemo(
-    () =>
-      new Set(
-        loaded
-          ?.filter(({ bodyText, bodyHtml }) => isBlankMail(bodyText, bodyHtml))
-          .map(({ id }) => id),
-      ),
+  const readable = useMemo(
+    () => new Map(loaded?.map((m) => [m.id, readableMail(m.bodyText, m.bodyHtml)] as const)),
     [loaded],
   );
   // A failed/empty read leaves the flag alone. Marking unread manually in this sheet
@@ -329,7 +324,7 @@ function ConversationReader({
         label: "Not expecting a reply",
         icon: "check",
         onPress: () => {
-          void expectNoReply(thread.id);
+          void expectNoReply(thread.id, thread.receivedAt);
           (leave ?? close)();
         },
       }
@@ -340,8 +335,10 @@ function ConversationReader({
     ? { ...archive, id: "done", label: "Got it", icon: "check" }
     : noReply;
   const other = archive && noReply ? [noReply] : [];
+  // Forward sits under Reply's menu, or on its own when there is no Reply to hold it.
+  const canReply = offered.some((action) => action.id === "reply");
   const replies = offered.filter(
-    (action) => action.id === "reply" || (!done && action.id === "forward"),
+    (action) => action.id === "reply" || ((!done || !canReply) && action.id === "forward"),
   );
   const replyMenu = [
     ...groupAction,
@@ -533,7 +530,7 @@ function ConversationReader({
                     </Text>
                   )}
                 </View>
-                {blank.has(message.id) ? (
+                {readable.get(message.id) === "blank" ? (
                   // A file sent with no message is the message, so nothing stands in for the text.
                   !listedAttachments(message).length && (
                     <Text style={{ color: t.secondary, fontSize: 15 }}>
@@ -543,7 +540,7 @@ function ConversationReader({
                 ) : (
                   <MailMessageBody
                     source={message.bodyText}
-                    html={message.bodyHtml}
+                    html={readable.get(message.id) === "html" ? message.bodyHtml : undefined}
                     message={message}
                     onComposeEmail={
                       compose

@@ -189,7 +189,7 @@ export function InboxSections({
                       id: "no-reply",
                       label: "Not waiting",
                       icon: "check",
-                      onPress: () => void expectNoReply(wait.threadId),
+                      onPress: () => void expectNoReply(wait.threadId, wait.receivedAt),
                     },
                   ]}
                 >

@@ -164,7 +164,10 @@ describe("plain Mail rules through MCP", () => {
     expect(await call("clear_mail_need", { id: unanswered, cleared: true })).toEqual({
       cleared: true,
     });
-    await call("clear_mail_need", { id: person, cleared: true });
+    // Clearing what was reviewed an hour before the newest message leaves that one waiting.
+    await call("clear_mail_need", { id: person, cleared: true, through: at(0.3).toISOString() });
+    expect(await call("get_mail_rule_summary")).toMatchObject({ needReply: 1, waiting: 1 });
+    await call("clear_mail_need", { id: person, cleared: true, through: at(0).toISOString() });
     expect(await call("get_mail_rule_summary")).toMatchObject({ needReply: 0, waiting: 1 });
     await call("clear_mail_need", { id: unanswered, cleared: false });
     await f.db

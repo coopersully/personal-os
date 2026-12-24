@@ -4,6 +4,7 @@
  */
 
 import { z } from "zod";
+import { isoDateTimeSchema } from "./common.js";
 
 /**
  * Matches the part of an address before "@" that machines send from. Written so PostgreSQL's `~*`
@@ -20,9 +21,23 @@ export const ACCOUNT_NOTICE_SUBJECT_PATTERN =
 /** Subjects carrying a one-time sign-in code, useless once it expires. */
 export const SIGN_IN_CODE_SUBJECT_PATTERN =
   "((verification|security|login|log-in|sign-in|signin|access|authentication|one-time|confirmation) (code|passcode|pin)|(code|passcode) (is|to (sign|log) in)|one-time password)";
-/** Wording only a mailing list carries. Same dual-engine constraint. */
-export const BULK_BODY_PATTERN =
-  "(unsubscribe|manage (your )?(email )?preferences|email preferences|opt[- ]out of)";
+/**
+ * A mailing list's way out: its unsubscribe link or footer, not a person who mentions
+ * unsubscribing. Same dual-engine constraint.
+ */
+export const BULK_BODY_PATTERN = [
+  "(^|\\n)[^a-z\\n]*unsubscribe *([^a-z ]|$|here|now|from (this|these|our|all|future) (list|mailing|e-?mail|message|newsletter|notification))",
+  "(click|tap|press|follow|visit|use|link|here|reply)[^.?!\\n]{0,40} to unsubscribe",
+  "to unsubscribe *[,:(<]",
+  "you (can|may) (also )?unsubscribe",
+  "unsubscribe (link|at any ?time|anytime)",
+  "unsubscribe *[:(<\\[]* *https?:",
+  "(policy|browser|preferences|contact us|help center)[^a-z]{0,10}unsubscribe",
+  "unsubscribe[^a-z]{1,10}(privacy|view|manage|update|contact|terms|help|forward)",
+  "manage (your )?(email )?preferences",
+  "email preferences",
+  "opt[- ]out of (these|this|our|future|all|receiving)",
+].join("|");
 /** How long a sign-in code stays in the inbox before it is filed with the rest. */
 export const SIGN_IN_CODE_MINUTES = 60;
 /** Unstarred mail older than this stops counting as needing a reply. */
@@ -111,7 +126,13 @@ export const mailRuleSummarySchema = z.object({
 export type MailRuleSummary = z.infer<typeof mailRuleSummarySchema>;
 
 /** Whether the person is done with a conversation until its next message. */
-export const clearMailThreadSchema = z.object({ cleared: z.boolean() }).strict();
+export const clearMailThreadSchema = z
+  .object({
+    cleared: z.boolean(),
+    /** When the newest message that was reviewed arrived, so one landing meanwhile still shows. */
+    through: isoDateTimeSchema.optional(),
+  })
+  .strict();
 export type ClearMailThreadInput = z.infer<typeof clearMailThreadSchema>;
 
 export const keepMailInInboxSchema = z.object({ kept: z.boolean() }).strict();

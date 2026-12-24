@@ -54,6 +54,22 @@ describe("plain Mail rules", () => {
     expect(flag({ ...base, unread: true, from: "noreply@example.test" })).toBe(false);
     expect(flag({ ...base, unread: true, from: "" })).toBe(false);
     // One mass email is not a person waiting; a conversation that quotes one still is.
+    for (const personal of [
+      "Can you help me unsubscribe from this service?",
+      "I want to opt out of the dental plan. How?",
+      "How do I get Mom to unsubscribe?",
+    ])
+      expect(wouldFlagByRule({ ...base, starred: true, bodyText: personal }, at), personal).toBe(
+        true,
+      );
+    for (const footer of [
+      "Sale! Click here to unsubscribe.",
+      "News. Privacy Policy Unsubscribe 12 Oak St",
+      "To unsubscribe, reply STOP",
+      "Unsubscribe: https://example.com/u",
+      "Hi\nUnsubscribe from this list",
+    ])
+      expect(wouldFlagByRule({ ...base, starred: true, bodyText: footer }, at), footer).toBe(false);
     const bulk = { ...base, starred: true, bodyText: "See you there.\n\nUnsubscribe" };
     expect(flag({ ...bulk, messageCount: 1 })).toBe(false);
     expect(flag({ ...bulk, messageCount: 2 })).toBe(true);

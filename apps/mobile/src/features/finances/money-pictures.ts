@@ -10,17 +10,6 @@ const clamp = (value: number, low: number, high: number) => Math.min(high, Math.
 /** Whole dollars. Half a dollar rounds away from zero, so an amount and its negative match. */
 export const wholeAmount = (value: number) => Math.sign(value) * Math.round(Math.abs(value)) || 0;
 
-/** Rounds parts to whole dollars that add up to `total`, giving the spare ones to the largest cents. */
-export function wholeParts(amounts: readonly number[], total: number) {
-  const parts = amounts.map(Math.floor);
-  const order = amounts
-    .map((amount, index) => ({ index, cents: amount - Math.floor(amount) }))
-    .sort((a, b) => b.cents - a.cents);
-  const spare = total - parts.reduce((sum, part) => sum + part, 0);
-  for (const { index } of order.slice(0, Math.max(0, spare))) parts[index] += 1;
-  return parts;
-}
-
 /** Money inside a drawing or its sentence: whole units, because the rows below hold the cents. */
 export function wholeMoney(value: number, currency?: string | null) {
   const code = currency || "USD";

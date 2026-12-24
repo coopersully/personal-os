@@ -844,7 +844,7 @@ it("draws what is owned in layers and what is owed below them, and claims no cha
   );
 });
 
-it("rounds once, so the drawing, the sentence and the total agree", () => {
+it("shows each amount rounded the way Cash and the rows do", () => {
   const picture = netWorthPicture(
     accountList([
       { ...checking, balance: 1000.4 },
@@ -856,8 +856,8 @@ it("rounds once, so the drawing, the sentence and the total agree", () => {
   );
   expect(picture).toMatchObject({
     figure: "$4,754",
-    detail: "You own $6,002 and owe $1,248.",
-    artLabel: "Cash $1,001, Investing $2,001, Other assets $3,000",
+    detail: "You own $6,001 and owe $1,248.",
+    artLabel: "Cash $1,000, Investing $2,001, Other assets $3,000",
   });
   expect(show(picture).textContent).toContain("−$1,248");
 });

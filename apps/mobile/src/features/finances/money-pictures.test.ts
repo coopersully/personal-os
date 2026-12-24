@@ -13,7 +13,6 @@ import {
   spendingLevel,
   streamBands,
   wholeMoney,
-  wholeParts,
 } from "./money-pictures";
 
 it("writes whole amounts without a negative zero", () => {
@@ -23,12 +22,6 @@ it("writes whole amounts without a negative zero", () => {
   expect(wholeMoney(12, "EUR")).toMatch(/EUR/);
   // What is owed reads the same with and without its sign.
   expect([wholeMoney(1247.5), wholeMoney(-1247.5)]).toEqual(["$1,248", "−$1,248"]);
-});
-
-it("shares rounded dollars out so the parts add up to the total", () => {
-  expect(wholeParts([10.4, 10.4, 10.4], 31)).toEqual([11, 10, 10]);
-  expect(wholeParts([10.5, 4.5], 15)).toEqual([11, 4]);
-  expect(wholeParts([3, 2], 4)).toEqual([3, 2]);
 });
 
 it("says a share in words", () => {

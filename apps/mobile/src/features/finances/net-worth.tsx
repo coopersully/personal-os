@@ -8,7 +8,7 @@ import { picturePalette } from "../../components/picture-palette";
 import { accountStructure } from "./account-kind";
 import { NetWorthLayers, netWorthArtHeight } from "./accounts-picture";
 import { balanceHint, balancesFor, balanceTotal } from "./balances";
-import { type LayerInput, planBands, wholeAmount, wholeMoney, wholeParts } from "./money-pictures";
+import { type LayerInput, planBands, wholeAmount, wholeMoney } from "./money-pictures";
 
 /** The person's share of one balance, in dollars. */
 export function ownedBalance(account: FinanceAccountList["accounts"][number]) {
@@ -88,16 +88,10 @@ export function netWorthPicture(
     Math.max(0, debt ?? 0),
   );
   const { currency } = balances.netWorth;
-  // Rounded once, here: the layers add up to what is owned, and that less what is owed is the total.
+  // Each amount rounds on its own, so it reads the same here, on Cash and in the rows. The layers can
+  // then differ from their total by a dollar.
   const owed = wholeAmount(owedExactly);
-  const ownedExactly = owned.reduce((sum, layer) => sum + layer.amount, 0);
-  const adding = wholeAmount(net.amount) + owed;
-  const own = Math.abs(adding - ownedExactly) < 1.01 ? adding : wholeAmount(ownedExactly);
-  const parts = wholeParts(
-    owned.map((layer) => layer.amount),
-    own,
-  );
-  const layers = owned.map((layer, index) => ({ ...layer, amount: parts[index] }));
+  const own = owned.reduce((sum, layer) => sum + layer.amount, 0);
   return {
     palette: picturePalette.ground,
     title: missing.size
@@ -112,9 +106,9 @@ export function netWorthPicture(
     ]
       .filter(Boolean)
       .join(" "),
-    art: <NetWorthLayers layers={layers} owed={owed} currency={currency} />,
+    art: <NetWorthLayers layers={owned} owed={owed} currency={currency} />,
     artHeight: netWorthArtHeight,
-    artLabel: layers
+    artLabel: owned
       .map((layer) => `${layer.label} ${wholeMoney(layer.amount, currency)}`)
       .join(", "),
   };

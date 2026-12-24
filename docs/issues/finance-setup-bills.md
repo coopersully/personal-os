@@ -1,6 +1,6 @@
 # Find real bills and explain every Finances setup step
 
-Requested by Cooper on Dec 24, 2026: setup never says what a bill is, and lists many things as
+Pull request: [748](https://github.com/coopersully/personal-os/pull/748). Requested by Cooper on Dec 24, 2026: setup never says what a bill is, and lists many things as
 recurring that aren't. The rule for all onboarding is in
 [design principles](../design/principles.md#say-what-youre-asking).
 
@@ -37,3 +37,4 @@ A read-only walk of production found the causes. No amounts, accounts or merchan
   dates.
 - `setup-flow.test.tsx`, `setup-draft.test.ts`, `person-facts-service.integration.test.ts` and
   `onboarding-evidence.test.ts`.
+- The 18 Postgres integration files that touch bills or pay pass (718 tests).

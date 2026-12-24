@@ -3,8 +3,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { Pressable, Text, View } from "react-native";
 import { Icon } from "../../components/icons";
+import { hasPictures } from "../../components/picture-chrome";
 import { Screen } from "../../components/screen";
-import { radius, spacing, touchTarget, useTheme, workspaceColor } from "../../theme";
+import { radius, spacing, touchTarget, useTheme, withAlpha, workspaceColor } from "../../theme";
 import { useLooks } from "../appearance/data";
 import { lookIcon, RecordIcon } from "../appearance/record-icon";
 import {
@@ -24,6 +25,7 @@ import {
   timerDetail,
 } from "./habit-logic";
 import { listTint } from "./list-presentation";
+import { habitsTitle } from "./picture-logic";
 import { Action, Group, PageHeading, Section, State } from "./ui";
 
 type Suggested = StackDecision & { suggestion: HabitSuggestion };
@@ -83,7 +85,7 @@ export function HabitsScreen() {
       onRefresh={() => Promise.all([query.refetch(), timed && timers.refetch()])}
     >
       <BackToBrowse />
-      <PageHeading title="Habits" />
+      <PageHeading title={hasPictures && !term ? habitsTitle(active) : "Habits"} />
       <Text style={{ color: t.secondary, fontSize: 13, marginBottom: spacing.lg }}>
         This week, starting Monday
       </Text>
@@ -92,7 +94,17 @@ export function HabitsScreen() {
           <DecisionStack decisions={decisions} decide={decide} />
         </View>
       )}
-      {active.length > 0 ? (
+      {active.length > 0 && hasPictures ? (
+        <View style={{ gap: spacing.md }}>
+          {active.map((habit) => (
+            <HabitCard
+              key={habit.id}
+              habit={habit}
+              timer={timerDetail(timers.data?.sessions ?? [], habit.trackerId)}
+            />
+          ))}
+        </View>
+      ) : active.length > 0 ? (
         <Group>
           {active.map((habit) => (
             <HabitRow
@@ -126,7 +138,8 @@ export function HabitsScreen() {
   );
 }
 
-function HabitRow({ habit, timer }: { habit: TrackedHabit; timer?: string | undefined }) {
+/** Everything a habit's row and card share: its look, today's check and what a tap does. */
+function useHabitRow(habit: TrackedHabit, timer: string | undefined) {
   const t = useTheme();
   const entries = useHabitLog();
   const look = useLooks()("habit", habit.id);
@@ -143,47 +156,133 @@ function HabitRow({ habit, timer }: { habit: TrackedHabit; timer?: string | unde
     else if (entry) void entries.remove(habit, entry);
     else void entries.log(habit, today, true);
   };
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: spacing.sm }}>
-      <Pressable
-        accessibilityRole={habit.kind === "yes_no" ? "checkbox" : "button"}
-        accessibilityLabel={`Log ${habit.name} today`}
-        accessibilityState={{ disabled: entries.pending, checked }}
-        disabled={entries.pending}
-        onPress={press}
-        style={({ pressed }) => ({
-          width: touchTarget,
-          height: touchTarget,
+  const check = (
+    <Pressable
+      accessibilityRole={habit.kind === "yes_no" ? "checkbox" : "button"}
+      accessibilityLabel={`Log ${habit.name} today`}
+      accessibilityState={{ disabled: entries.pending, checked }}
+      disabled={entries.pending}
+      onPress={press}
+      style={({ pressed }) => ({
+        width: touchTarget,
+        height: touchTarget,
+        alignItems: "center",
+        justifyContent: "center",
+        opacity: entries.pending || pressed ? 0.6 : 1,
+      })}
+    >
+      <View
+        style={{
+          width: 24,
+          height: 24,
+          borderRadius: 12,
           alignItems: "center",
           justifyContent: "center",
-          opacity: entries.pending || pressed ? 0.6 : 1,
+          borderWidth: checked ? 0 : 2,
+          borderColor: t.line,
+          backgroundColor: checked ? t.tasks : "transparent",
+        }}
+      >
+        {checked ? (
+          <Icon name="save" size={16} color={t.white} />
+        ) : habit.kind === "yes_no" ? null : (
+          <Icon name="add" size={14} color={t.secondary} />
+        )}
+      </View>
+    </Pressable>
+  );
+  const link = {
+    accessibilityRole: "button" as const,
+    accessibilityLabel: habit.name,
+    accessibilityValue: { text: `${habitProgress(habit)} days this week` },
+    accessibilityHint: "Opens the habit",
+    onPress: open,
+  };
+  return { t, look, color, detail, check, link };
+}
+
+type HabitRowProps = { habit: TrackedHabit; timer?: string | undefined };
+
+/** A habit on iPhone: one bead for each day planned, filled as days are logged, in any order. */
+function HabitCard({ habit, timer }: HabitRowProps) {
+  const { t, look, color, detail, check, link } = useHabitRow(habit, timer);
+  return (
+    <View
+      style={{
+        borderRadius: 22,
+        borderCurve: "continuous",
+        backgroundColor: t.surface,
+      }}
+    >
+      <Pressable
+        {...link}
+        style={({ pressed }) => ({
+          padding: spacing.lg,
+          gap: spacing.md,
+          opacity: pressed ? 0.6 : 1,
         })}
       >
         <View
           style={{
-            width: 24,
-            height: 24,
-            borderRadius: 12,
+            flexDirection: "row",
             alignItems: "center",
-            justifyContent: "center",
-            borderWidth: checked ? 0 : 2,
-            borderColor: t.line,
-            backgroundColor: checked ? t.tasks : "transparent",
+            gap: spacing.md,
+            paddingRight: touchTarget - spacing.md,
           }}
         >
-          {checked ? (
-            <Icon name="save" size={16} color={t.white} />
-          ) : habit.kind === "yes_no" ? null : (
-            <Icon name="add" size={14} color={t.secondary} />
-          )}
+          <RecordIcon
+            icon={lookIcon(look, habit.name, "refresh")}
+            color={color}
+            shape="round"
+            size={36}
+            solid
+          />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={{ color: t.ink, fontSize: 17, fontWeight: "600" }}>{habit.name}</Text>
+            {!!detail && (
+              <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 14 }}>
+                {detail}
+              </Text>
+            )}
+          </View>
+          <Text style={{ color: t.secondary, fontSize: 15, fontVariant: ["tabular-nums"] }}>
+            {habitProgress(habit)}
+          </Text>
         </View>
+        {!habit.paused && (
+          <View testID={`habit-progress-${habit.id}`} style={{ flexDirection: "row", gap: 7 }}>
+            {habit.week.days.slice(0, habit.daysPerWeek).map(({ date }, index) => {
+              const filled = index < habit.week.completed;
+              return (
+                <View
+                  key={date}
+                  testID={filled ? "bead-filled" : "bead-open"}
+                  style={{
+                    flex: 1,
+                    height: 30,
+                    borderRadius: 15,
+                    borderWidth: filled ? 0 : 2,
+                    borderColor: withAlpha(color, 0.4),
+                    backgroundColor: filled ? color : "transparent",
+                  }}
+                />
+              );
+            })}
+          </View>
+        )}
       </Pressable>
+      <View style={{ position: "absolute", top: 12, right: spacing.sm }}>{check}</View>
+    </View>
+  );
+}
+
+function HabitRow({ habit, timer }: HabitRowProps) {
+  const { t, look, color, detail, check, link } = useHabitRow(habit, timer);
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: spacing.sm }}>
+      {check}
       <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={habit.name}
-        accessibilityValue={{ text: `${habitProgress(habit)} days this week` }}
-        accessibilityHint="Opens the habit"
-        onPress={open}
+        {...link}
         style={({ pressed }) => ({
           flex: 1,
           minWidth: 0,

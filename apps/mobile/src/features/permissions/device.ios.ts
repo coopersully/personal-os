@@ -6,16 +6,45 @@ export type { PendingPermissions } from "./device";
 /** Loaded on use, like the weather read, so the location module never delays launch. */
 const location = () => import("expo-location");
 
+/** iOS answers these at once. Past this it is stuck, and the app goes on without the answer. */
+export const answerDeadlineMs = 3000;
+const unanswered = Symbol("unanswered");
+async function inTime<T>(read: Promise<T>): Promise<T | typeof unanswered> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      read,
+      new Promise<typeof unanswered>((resolve) => {
+        timer = setTimeout(() => resolve(unanswered), answerDeadlineMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Each read has its own deadline, so one that never answers can't hold back the other. A
+ * permission without an answer is left for a later launch; with no answer at all this rejects.
+ */
 export async function pendingPermissions(): Promise<PendingPermissions> {
-  const Location = await location();
   const [alerts, place] = await Promise.all([
-    Notifications.getPermissionsAsync(),
-    Location.getForegroundPermissionsAsync(),
+    inTime(Notifications.getPermissionsAsync()),
+    inTime(
+      location().then(async (Location) => {
+        const { status } = await Location.getForegroundPermissionsAsync();
+        return status === Location.PermissionStatus.UNDETERMINED;
+      }),
+    ),
   ]);
+  if (alerts === unanswered && place === unanswered)
+    throw new Error("iOS didn’t say which permissions it has asked about.");
   // After an answer iOS never shows its prompt again; only Settings can change it.
   return {
-    notifications: alerts.ios?.status === Notifications.IosAuthorizationStatus.NOT_DETERMINED,
-    location: place.status === Location.PermissionStatus.UNDETERMINED,
+    notifications:
+      alerts !== unanswered &&
+      alerts.ios?.status === Notifications.IosAuthorizationStatus.NOT_DETERMINED,
+    location: place === true,
   };
 }
 export async function requestNotifications() {

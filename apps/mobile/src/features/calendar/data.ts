@@ -311,21 +311,27 @@ export function useCalendarToday(enabled = true) {
   };
 }
 
-/** Tick on wall-clock boundaries so Next rolls over at midnight, including after suspension. */
-export function useNow(intervalMs = 30_000) {
+/**
+ * Tick on wall-clock boundaries so Next rolls over at midnight, including after suspension. With
+ * `rest`, the clock stops while the app is in the background and catches up on return.
+ */
+export function useNow(intervalMs = 30_000, rest = false) {
   const [now, setNow] = useState(() => new Date());
+  const [resting, setResting] = useState(false);
   useEffect(() => {
+    if (resting) return;
     const tick = () => setNow(new Date());
     const nextTick = now.getTime() + intervalMs - (now.getTime() % intervalMs);
     const timer = setTimeout(tick, Math.max(0, nextTick - Date.now()));
     return () => clearTimeout(timer);
-  }, [intervalMs, now]);
+  }, [intervalMs, now, resting]);
   useEffect(() => {
     const listener = AppState.addEventListener("change", (state) => {
+      if (rest) setResting(state === "background");
       if (state === "active") setNow(new Date());
     });
     return () => listener.remove();
-  }, []);
+  }, [rest]);
   return now;
 }
 

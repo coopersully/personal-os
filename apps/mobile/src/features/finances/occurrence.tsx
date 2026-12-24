@@ -1,7 +1,7 @@
 import type { FinanceOccurrenceMatchEvent, FinanceRecurringOccurrence } from "@personal-os/domain";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useRef, useState } from "react";
-import { Action, Actions, PaddedSurfaceRows } from "../../components/forms/form-rows";
+import { Action, Actions, PaddedSurfaceRows, SectionItem } from "../../components/forms/form-rows";
 import { InlineOptions } from "../../components/forms/inline-options";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { TextRow } from "./account-editor";
@@ -405,18 +405,20 @@ function ReverseForm(props: {
       </Copy>
       <Card rows>
         <PaddedSurfaceRows>
-          <FinanceRow
-            centered
-            title="Matched amount"
-            value={formatMoney(match.amountCents / 100, match.currencyCode)}
-            icon="check"
-          />
-          <FinanceRow
-            centered
-            title="Recorded"
-            value={recordedDay(match.recordedAt)}
-            icon="history"
-          />
+          <SectionItem>
+            <FinanceRow
+              centered
+              title="Matched amount"
+              value={formatMoney(match.amountCents / 100, match.currencyCode)}
+              icon="check"
+            />
+            <FinanceRow
+              centered
+              title="Recorded"
+              value={recordedDay(match.recordedAt)}
+              icon="history"
+            />
+          </SectionItem>
           <TextRow
             label="Reason"
             value={rationale}

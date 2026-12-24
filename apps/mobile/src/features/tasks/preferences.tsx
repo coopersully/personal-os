@@ -3,7 +3,7 @@ import { router, Stack } from "expo-router";
 import { type ReactNode, useState } from "react";
 import { View } from "react-native";
 import { editorDismissOptions, editorOppositeActionsOptions } from "../../components/editor-header";
-import { FormSave } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { SectionNote } from "../../components/forms/section-content";
 import { wordLabel } from "../../presentation-words";
 import { useTheme } from "../../theme";
@@ -281,6 +281,7 @@ function Preferences({
           />
         )}
       </FormBody>
+      <FormSaveSpace />
       <FormSave
         disabled={!edited || action.pending || needsReview}
         onPress={() =>

@@ -1,10 +1,11 @@
 import type { MailInboxStatus } from "@personal-os/domain";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Modal, Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
+import { Modal } from "../../components/modal";
 import { separatorWidth } from "../../components/separator";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";
@@ -26,7 +27,8 @@ export function InboxStatus({
   dismiss,
 }: {
   latest: MailInboxStatus | null;
-  inset: number;
+  /** Where the summary starts when it floats over the list. Without it, it sits in the page. */
+  inset?: number;
   dismiss: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -34,17 +36,27 @@ export function InboxStatus({
   return (
     <>
       <View
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          paddingTop: inset,
-          paddingHorizontal: spacing.page,
-          paddingBottom: spacing.sm,
-        }}
+        style={
+          inset === undefined
+            ? {
+                backgroundColor: t.surface,
+                borderRadius: 22,
+                paddingHorizontal: spacing.lg,
+                paddingTop: spacing.xs,
+                paddingBottom: spacing.lg,
+              }
+            : {
+                position: "absolute",
+                top: 0,
+                left: 0,
+                right: 0,
+                paddingTop: inset,
+                paddingHorizontal: spacing.page,
+                paddingBottom: spacing.sm,
+              }
+        }
       >
-        <StatusBackdrop />
+        {inset !== undefined && <StatusBackdrop />}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <Text style={{ flex: 1, color: t.secondary, fontWeight: "600", fontSize: 13 }}>
             Inbox summary

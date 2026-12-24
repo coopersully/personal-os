@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { ApiClientError } from "@personal-os/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { FinanceAgentStepsScreen } from "./agent-steps";
@@ -382,4 +382,67 @@ it("reports a failed save in one Sonner toast and never inline", async () => {
     }),
   );
   expect(screen.queryByText(/Nothing changed/)).toBeNull();
+});
+
+it("changes only the added step that was touched and says which ones are off", async () => {
+  const other = "c0000000-0000-4000-8000-000000000002";
+  const added = [
+    { id: ADDED, title: "Watch the gym", text: "Ask first.", enabled: false },
+    { id: other, title: "Check the rent", text: "Every month.", enabled: true },
+  ];
+  await open(steps(5, { defaults: [], added }));
+  expect(screen.getByText("Your step · Off")).toBeTruthy();
+  expect(screen.getByText("Your step")).toBeTruthy();
+  h.api.updateFinanceAgentSteps.mockImplementation(async (input: { overlay: Overlay }) =>
+    steps(6, input.overlay),
+  );
+  fireEvent.click(toggle("Watch the gym"));
+  await waitFor(() => expect(toggle("Watch the gym").checked).toBe(true));
+  expect(h.api.updateFinanceAgentSteps).toHaveBeenLastCalledWith({
+    expectedVersion: 5,
+    overlay: { defaults: [], added: [{ ...added[0], enabled: true }, added[1]] },
+  });
+  press("Check the rent");
+  type("Title", "Check rent and power");
+  press("Save");
+  await screen.findByRole("button", { name: "Check rent and power" });
+  expect(h.api.updateFinanceAgentSteps.mock.lastCall?.[0].overlay.added[0].title).toBe(
+    "Watch the gym",
+  );
+});
+
+it("closes an open step when it is pressed again and forgets wording typed back to nohmi's", async () => {
+  await open(
+    steps(2, { defaults: [{ id: "report", enabled: true, text: "Sundays only." }], added: [] }),
+  );
+  press("Keep context in nohmi and report");
+  expect(screen.getByLabelText("Keep context in nohmi and report wording")).toBeTruthy();
+  press("Keep context in nohmi and report");
+  expect(screen.queryByLabelText("Keep context in nohmi and report wording")).toBeNull();
+  h.api.updateFinanceAgentSteps.mockResolvedValue(steps(3));
+  press("Keep context in nohmi and report");
+  type("Keep context in nohmi and report wording", "nohmi's report wording");
+  press("Save");
+  await waitFor(() =>
+    expect(h.api.updateFinanceAgentSteps).toHaveBeenCalledWith({
+      expectedVersion: 2,
+      overlay: { defaults: [], added: [] },
+    }),
+  );
+});
+
+it("drops a save that finishes after the screen closed", async () => {
+  for (const settle of ["resolve", "reject"] as const) {
+    await open(steps(3));
+    let finish!: () => void;
+    h.api.updateFinanceAgentSteps.mockReturnValue(
+      new Promise((resolve, reject) => {
+        finish = () => (settle === "resolve" ? resolve(steps(4)) : reject(new Error("offline")));
+      }),
+    );
+    fireEvent.click(toggle("Follow monthly work and review policy"));
+    cleanup();
+    await act(async () => finish());
+    noToastsBut();
+  }
 });

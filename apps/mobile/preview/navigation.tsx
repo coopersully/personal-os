@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { Text, View } from "react-native";
 
 type Params = { id?: string; kind?: string; listId?: string };
@@ -21,6 +21,10 @@ export function usePreviewRoute() {
     },
     () => current,
   );
+}
+/** The preview is one screen, so it always has the focus. */
+export function useFocusEffect(effect: () => undefined | (() => void)) {
+  useEffect(effect, [effect]);
 }
 export const useLocalSearchParams = usePreviewRoute;
 function Screen({

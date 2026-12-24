@@ -44,7 +44,7 @@ import {
 import { DateField } from "./date-field";
 import { leaveTaskEditor, taskEditorDestination } from "./editor-return";
 import { FocusPanel } from "./focus-panel";
-import { FormSave } from "./form-save";
+import { FormSave, FormSaveSpace } from "./form-save";
 import { useDraftField } from "./form-state";
 import { TaskGoalLine } from "./goal-line";
 import { loadTrashedRecord } from "./logic";
@@ -901,6 +901,7 @@ function TaskEditor({
           </Section>
         )}
       </FormBody>
+      {writable && <FormSaveSpace />}
       {writable && (
         <FormSave
           label={persisted ? "Save changes" : `Add ${kind}`}

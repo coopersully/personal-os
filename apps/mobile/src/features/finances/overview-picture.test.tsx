@@ -1,0 +1,396 @@
+// @vitest-environment jsdom
+import type { FinanceGlance, FinancePayday } from "@personal-os/domain";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { PropsWithChildren } from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { onboardingFixture } from "./onboarding-fixture";
+import { FinanceOverviewScreen } from "./overview";
+import { FinancePaydayScreen, paydayPicture } from "./payday";
+import { upcomingScope } from "./presentation";
+import { addDays } from "./runway";
+
+vi.mock("react", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/package.json`)("react");
+});
+vi.mock("@tanstack/react-query", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
+});
+const h = vi.hoisted(() => ({
+  toast: Object.assign(vi.fn(), {
+    loading: vi.fn(() => "toast"),
+    success: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn(),
+    dismiss: vi.fn(),
+  }),
+  alert: vi.fn(),
+  link: vi.fn(),
+  router: { navigate: vi.fn(), push: vi.fn() },
+  api: {} as Record<string, ReturnType<typeof vi.fn>>,
+}));
+vi.mock("react-native", async () => ({
+  ...(await import("../../../test/native")),
+  Platform: { OS: "ios" },
+  Alert: { alert: h.alert },
+}));
+vi.mock("react-native-svg", () => ({
+  default: "svg",
+  Circle: "circle",
+  Defs: "defs",
+  G: "g",
+  Line: "line",
+  LinearGradient: "linearGradient",
+  Path: "path",
+  Rect: "rect",
+  Stop: "stop",
+  Text: "text",
+}));
+vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
+vi.mock("expo-router", () => ({
+  router: h.router,
+  useFocusEffect: vi.fn(),
+  Stack: { Screen: () => null },
+}));
+vi.mock("sonner-native", () => ({ toast: h.toast }));
+vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
+vi.mock("../../components/icons", () => ({ Icon: () => null }));
+vi.mock("../../components/screen", () => ({
+  Screen: ({ children, refreshScope }: PropsWithChildren<{ refreshScope?: string[] }>) => (
+    <main data-refresh={refreshScope?.join()}>{children}</main>
+  ),
+}));
+vi.mock("./setup-flow", () => ({ FinanceSetupFlow: () => null }));
+vi.mock("./plaid-link", () => ({ canLinkBank: () => true }));
+vi.mock("./bank-link", () => ({ useBankLink: () => ({ pending: false, start: h.link }) }));
+vi.mock("../decisions/inbox-stack", () => ({
+  InboxStack: ({ workspaces }: { workspaces: string[] }) => (
+    <div>Stack for {workspaces.join()}</div>
+  ),
+}));
+vi.mock("../auth/context", () => ({
+  useOptionalAuth: () => null,
+  useAuth: () => ({
+    state: { status: "signedIn", user: { id: "owner", planningTimezone: "America/New_York" } },
+    session: { api: () => h.api, epoch: () => 1 },
+  }),
+}));
+
+const today = upcomingScope("America/New_York").from;
+const until = addDays(today, 9);
+const glance: FinanceGlance = {
+  state: "okay",
+  headline: "You’re okay",
+  reason: "$900 left",
+  reasonCode: "okay",
+  currencyCode: "USD",
+  leftToSpend: { amountCents: 90_000, untilDate: until },
+  categories: [],
+  nextBill: null,
+  openQuestions: 0,
+  goal: null,
+  computedAt: `${today}T12:00:00.000Z`,
+  timeZone: "America/New_York",
+  lastVerdictChange: null,
+};
+const payday: FinancePayday = {
+  asOf: today,
+  state: "waiting",
+  unavailableReason: null,
+  paycheck: null,
+  nextPayday: until,
+  billsBeforePaydayCents: 8_400,
+  billsBeforePaydayCount: 1,
+  safeToSpendCents: 90_000,
+  heldCents: 0,
+  decisions: [],
+  holds: [],
+  settled: [],
+};
+const paycheck = {
+  transactionId: "00000000-0000-4000-8000-000000000021",
+  incomeStreamId: "00000000-0000-4000-8000-000000000031",
+  name: "Harbor payroll",
+  accountName: "Checking",
+  amountCents: 200_000,
+  receivedDate: today,
+};
+const suggestedPaycheck = {
+  incomeStreamId: "00000000-0000-4000-8000-000000000041",
+  revision: 4,
+  name: "Harbor payroll",
+  accountName: "Savings",
+  amountCents: 300_000,
+  cadence: "biweekly" as const,
+  lastDate: null,
+  nextDate: until,
+};
+const electric = {
+  key: "electric",
+  displayName: "Electric",
+  localDate: addDays(today, 3),
+  source: { kind: "obligation", id: "electric" },
+  inCurrentSchedule: true,
+  matchState: "expected",
+  remainingExpectedCents: 8_400,
+  currencyCode: "USD",
+};
+const account = {
+  id: "account-1",
+  name: "Everyday checking",
+  institution: "Example bank",
+  currencyCode: "USD",
+  balance: 1_948,
+  includeInPlanning: true,
+  kind: "cash",
+  provider: "manual",
+  ownershipType: "individual",
+  ownershipShare: 1,
+  synchronization: { state: "current", lastSuccessAt: null },
+  status: "manual",
+  accountMask: null,
+};
+const dropped = {
+  ...account,
+  id: "dropped",
+  name: "Closing A",
+  provider: "plaid",
+  balance: null,
+  status: "needs_reauth",
+  synchronization: {
+    failureCode: "plaid_account_missing_from_item",
+    recovery: "reconnect",
+    state: "blocked",
+  },
+};
+const accountList = (accounts: unknown[]) => ({
+  accounts,
+  totals: {},
+  accountSemantics: {
+    possibleDuplicateGroups: [],
+    unresolvedOwnershipAccountIds: [],
+    excludedAccountIds: [],
+    trustworthy: true,
+  },
+});
+beforeEach(() => {
+  h.api = {
+    getFinanceGlance: vi.fn().mockResolvedValue(glance),
+    getFinancePayday: vi.fn().mockResolvedValue(payday),
+    getFinanceOnboarding: vi.fn().mockResolvedValue(onboardingFixture()),
+    listFinanceAccounts: vi.fn().mockResolvedValue(accountList([account])),
+    listFinanceRecurringOccurrences: vi
+      .fn()
+      .mockResolvedValue({ occurrences: [electric], unavailableSources: [] }),
+    listFinanceRecurringObligations: vi.fn().mockResolvedValue([]),
+    listFinanceActivity: vi.fn().mockResolvedValue({ entries: [], nextCursor: null }),
+    getFinanceSpending: vi.fn().mockResolvedValue({
+      snapshot: { netCents: 4_200, coverage: "complete", bins: [] },
+      currency: { unsupported: [] },
+      source: { freshness: "current" },
+      groups: [],
+    }),
+  };
+});
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+function open(view = <FinanceOverviewScreen />) {
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}
+    >
+      {view}
+    </QueryClientProvider>,
+  );
+}
+
+it("opens on the verdict and the hill, and keeps every section below", async () => {
+  open();
+  expect(screen.getByText("Checking your money")).toBeTruthy();
+  await screen.findByRole("heading", { name: "You’re okay" });
+  expect(screen.getByText("$900")).toBeTruthy();
+  const hill = await screen.findByRole("image", { name: /Bills on the way: Electric \$84/ });
+  expect(hill.textContent).toContain("Electric $84");
+  expect(hill.textContent).toContain("Payday");
+  expect(screen.getByRole("main").getAttribute("data-refresh")).toBe("finances");
+  await screen.findByText("$42.00");
+  const order = ["Next", "Spent this month", "Cash", "Net worth", "What changed"].map((text) =>
+    screen.getByText(text),
+  );
+  for (const [index, node] of order.slice(1).entries())
+    expect(
+      (order[index] as HTMLElement).compareDocumentPosition(node) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  expect(screen.queryByText(/Stack for/)).toBeNull();
+});
+
+it("turns amber with the server's reason when bills leave too little", async () => {
+  h.api.getFinanceGlance?.mockResolvedValue({
+    ...glance,
+    state: "heads_up",
+    headline: "Heads up",
+    reason: "Bills leave you $121 short",
+    leftToSpend: { amountCents: -12_100, untilDate: until },
+  });
+  open();
+  await screen.findByRole("heading", { name: "Bills leave you $121 short" });
+  await screen.findByRole("image", { name: /It goes below what must stay/ });
+});
+
+it("stays in fog with the reason and the cash it can see", async () => {
+  h.api.getFinanceGlance?.mockResolvedValue({
+    ...glance,
+    state: "cant_tell",
+    headline: "Can’t tell yet",
+    reason: "nohmi hasn’t found a regular payday yet",
+    leftToSpend: null,
+  });
+  h.api.listFinanceAccounts?.mockResolvedValue(
+    accountList([account, { ...account, id: "gone", name: "Savings", balance: null }]),
+  );
+  open();
+  await screen.findByRole("heading", { name: "Can’t tell yet" });
+  await screen.findByText(
+    "nohmi hasn’t found a regular payday yet. Your accounts last showed $1,948.00 in cash, without Savings.",
+  );
+  expect(screen.queryByRole("image")).toBeNull();
+});
+
+it("reads bills up to a payday beyond the upcoming list, with the ones not yet scheduled", async () => {
+  const far = addDays(today, 40);
+  h.api.getFinanceGlance?.mockResolvedValue({
+    ...glance,
+    timeZone: undefined,
+    leftToSpend: { amountCents: 90_000, untilDate: far },
+  });
+  h.api.listFinanceRecurringOccurrences?.mockResolvedValue({
+    occurrences: [],
+    unavailableSources: [
+      { source: { kind: "obligation", id: "gym" }, reason: "unconfirmed_schedule" },
+    ],
+  });
+  h.api.listFinanceRecurringObligations?.mockResolvedValue([
+    {
+      id: "gym",
+      kind: "bill",
+      status: "active",
+      displayName: "Gym",
+      cadence: "monthly",
+      nextExpectedDate: addDays(today, 35),
+      expectedAmount: 25,
+    },
+  ]);
+  open();
+  await screen.findByRole("image", { name: /Gym \$25/ });
+  expect(h.api.listFinanceRecurringOccurrences).toHaveBeenCalledWith({ from: today, to: far });
+});
+
+it("leaves the hill out when money arrives before payday, and keeps the words", async () => {
+  const income = { kind: "income", id: "pay" };
+  h.api.listFinanceRecurringOccurrences?.mockResolvedValue({
+    occurrences: [electric, { ...electric, key: "pay", displayName: "Side job", source: income }],
+    unavailableSources: [],
+  });
+  open();
+  await screen.findByText("Side job");
+  expect(screen.getByRole("heading", { name: "You’re okay" })).toBeTruthy();
+  expect(screen.queryByRole("image")).toBeNull();
+  cleanup();
+  // Pay without a saved schedule is checked by its next date.
+  h.api.listFinanceRecurringOccurrences?.mockResolvedValue({
+    occurrences: [electric],
+    unavailableSources: [{ source: income, reason: "unconfirmed_schedule" }],
+  });
+  h.api.listFinanceIncomeStreams = vi
+    .fn()
+    .mockResolvedValue([{ id: "pay", nextExpectedDate: until }]);
+  open();
+  await screen.findByRole("image", { name: /Electric \$84/ });
+});
+
+it("keeps the verdict and says so when the bills can’t be read", async () => {
+  h.api.listFinanceRecurringOccurrences?.mockRejectedValue(new Error("offline"));
+  open();
+  await screen.findByText(/The bills on the way can’t be shown right now\./);
+  expect(screen.getByRole("heading", { name: "You’re okay" })).toBeTruthy();
+  expect(screen.queryByRole("image")).toBeNull();
+});
+
+it("never shows a verdict it couldn’t read or one whose payday has passed", async () => {
+  h.api.getFinanceGlance?.mockRejectedValue(new Error("offline"));
+  open();
+  await screen.findByText("Can’t check your money right now");
+  h.api.getFinanceGlance?.mockResolvedValue({
+    ...glance,
+    leftToSpend: { amountCents: 90_000, untilDate: today },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Retry loading" }));
+  await screen.findByText("Checking your money");
+  expect(screen.queryByText("You’re okay")).toBeNull();
+});
+
+it("asks one question at a time, the paycheck first", async () => {
+  h.api.getFinanceGlance?.mockResolvedValue({ ...glance, openQuestions: 2 });
+  h.api.listFinanceAccounts?.mockResolvedValue(accountList([account, dropped]));
+  h.api.getFinancePayday?.mockResolvedValue({ ...payday, suggestedPaycheck });
+  open();
+  await screen.findByText("Is Harbor payroll your paycheck?");
+  await screen.findByText("$42.00");
+  expect(screen.queryByText(/stopped sharing/)).toBeNull();
+  cleanup();
+  h.api.getFinancePayday?.mockResolvedValue(payday);
+  open();
+  await screen.findByText("Example bank stopped sharing Closing A. Is it closed?");
+  expect(screen.queryByText(/Stack for/)).toBeNull();
+  const answers = screen.getAllByRole("button", { name: /^(Reconnect )?Closing A/ });
+  // The main answer is at the bottom right.
+  expect(answers.map((button) => button.textContent)).toEqual(["Reconnect", "It’s closed"]);
+  fireEvent.click(answers[0] as HTMLElement);
+  expect(h.link).toHaveBeenCalledWith(expect.objectContaining({ id: "dropped" }));
+  fireEvent.click(answers[1] as HTMLElement);
+  expect(h.alert).toHaveBeenCalledWith(
+    "Is Closing A closed?",
+    expect.any(String),
+    expect.any(Array),
+  );
+  cleanup();
+  h.api.listFinanceAccounts?.mockResolvedValue(accountList([account]));
+  open();
+  await screen.findByText("Stack for finances");
+});
+
+it("raises the sun when the paycheck arrives, with the bills and the rest below", async () => {
+  h.api.getFinancePayday?.mockResolvedValue({ ...payday, state: "ready", paycheck });
+  open(<FinancePaydayScreen />);
+  expect(screen.getByText("Checking your payday")).toBeTruthy();
+  await screen.findByRole("heading", { name: "It’s payday" });
+  expect(screen.getByText("$2,000.00")).toBeTruthy();
+  expect(screen.getByText("Harbor payroll landed in Checking today.")).toBeTruthy();
+  expect(screen.getByText("$84.00")).toBeTruthy();
+  expect(screen.getByText("$900.00")).toBeTruthy();
+  // The sky already names the paycheck, so no row repeats it.
+  expect(screen.queryByText("Harbor payroll")).toBeNull();
+});
+
+it("says plainly what the payday page knows before a paycheck, or without one", async () => {
+  const title = (values: Partial<FinancePayday>) =>
+    paydayPicture({ ...payday, ...values }, false).title;
+  expect(title({})).toBe("Payday is in 9 days");
+  expect(title({ nextPayday: addDays(today, 1) })).toBe("Payday is tomorrow");
+  expect(title({ nextPayday: today })).toBe("Payday is today");
+  expect(title({ state: "unavailable", nextPayday: null })).toBe("Can’t tell yet");
+  const earlier = { ...paycheck, accountName: "", receivedDate: "2026-12-11" };
+  expect(paydayPicture({ ...payday, paycheck: earlier }, false)).toMatchObject({
+    title: "Your paycheck arrived",
+    detail: "Harbor payroll landed on Dec 11.",
+  });
+  h.api.getFinancePayday?.mockRejectedValue(new Error("offline"));
+  open(<FinancePaydayScreen />);
+  await screen.findByText("Can’t check your payday right now");
+  await waitFor(() => expect(screen.getByText("Retry loading")).toBeTruthy());
+});

@@ -1,10 +1,55 @@
 import { colorRoles } from "@personal-os/design-tokens/native";
 import { usePathname } from "expo-router";
+import { isValidElement, type PropsWithChildren, useEffect } from "react";
 import { Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { FullWindowOverlay } from "react-native-screens";
 import { Toaster } from "sonner-native";
 import { radius, spacing, useTheme } from "../theme";
+import { dismissToast, type ToastId } from "./action-toast";
 import { Icon } from "./icons";
+
+/** How long a plain outcome stays on a phone, where it lies over the page. */
+export const briefToastMs = 3000;
+/** A page's or a sheet's top row of buttons, so a notice never lies over Back or Close. */
+const headerRow = 76;
+/** Pages whose own way back is a row under the header; a notice goes below that row too. */
+const backRowPages = new Set(["/tasks/habits", "/tasks/goals"]);
+/** The page's space above that row, the row, and a gap. */
+const backRow = spacing.page + 44 + spacing.sm;
+
+/**
+ * The layer above every sheet. The library's own overlay tells VoiceOver that nothing else is on
+ * screen; this one leaves the page beneath it reachable.
+ */
+export function ToastOverlay({ children }: PropsWithChildren) {
+  return (
+    <FullWindowOverlay unstable_accessibilityContainerViewIsModal={false}>
+      {children}
+    </FullWindowOverlay>
+  );
+}
+
+type Shown = { variant?: string; action?: unknown; cancel?: unknown; duration?: number };
+
+/**
+ * Ends a plain outcome after three seconds. An error, a notice with a button, work in progress and
+ * a notice with its own time keep theirs.
+ */
+export function BriefToast({ toastId, children }: PropsWithChildren<{ toastId: ToastId }>) {
+  const shown: Shown = isValidElement<Shown>(children) ? children.props : {};
+  const plain =
+    (shown.variant === "success" || shown.variant === "info") &&
+    !shown.action &&
+    !shown.cancel &&
+    shown.duration === undefined;
+  useEffect(() => {
+    if (!plain) return;
+    const timer = setTimeout(() => dismissToast(toastId), briefToastMs);
+    return () => clearTimeout(timer);
+  }, [plain, toastId]);
+  return children;
+}
 
 /** One active default-channel host, including above native record editor sheets. */
 export function AppToaster({ editor = false }: { editor?: boolean }) {
@@ -21,11 +66,14 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
   const inverse = colorRoles[t.dark ? "light" : "dark"];
   const background = inverse.canvas;
   const foreground = inverse.foreground;
+  const overlay =
+    !editor || pathname === "/finance-transaction-edit" || pathname === "/finance-budget-edit";
+  const web = Platform.OS === "web";
   return (
     <Toaster
-      fullWindowOverlay={
-        !editor || pathname === "/finance-transaction-edit" || pathname === "/finance-budget-edit"
-      }
+      fullWindowOverlay={overlay}
+      {...(Platform.OS === "ios" && overlay ? { ToasterOverlayWrapper: ToastOverlay } : {})}
+      {...(web ? {} : { ToastWrapper: BriefToast })}
       theme={t.dark ? "light" : "dark"}
       position="top-center"
       // Across a desktop window a notice stays the width of its words, clear of the page title.
@@ -37,7 +85,9 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
           ? { zIndex: 200, maxWidth: 480, left: 0, right: 0, marginHorizontal: "auto" }
           : undefined
       }
-      offset={insets.top + spacing.md}
+      offset={
+        insets.top + (web ? spacing.md : headerRow + (backRowPages.has(pathname) ? backRow : 0))
+      }
       // One notice at a time: a newer outcome replaces the last instead of piling up.
       visibleToasts={1}
       gap={spacing.sm}

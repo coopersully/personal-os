@@ -1,6 +1,7 @@
 import type { TaskWorkspaceQuery } from "@personal-os/domain";
 import { useState } from "react";
-import { Modal, Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
+import { Modal } from "../../components/modal";
 import { radius, spacing, touchTarget, useTheme } from "../../theme";
 import { Action, Choice } from "./ui";
 export type OptionsMenuProps = {

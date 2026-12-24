@@ -13,7 +13,7 @@ import { spacing, touchTarget, useTheme } from "../../theme";
 import { useRecordLook } from "../appearance/data";
 import { LookButton } from "../appearance/look-editor";
 import { useTaskAction, useTaskApi } from "./data";
-import { FormSave } from "./form-save";
+import { FormSave, FormSaveSpace } from "./form-save";
 import { useHabitLog, useHabits } from "./habit-data";
 import {
   dayAmount,
@@ -230,6 +230,7 @@ function HabitForm({ habit }: { habit?: TrackedHabit | undefined }) {
           </Section>
         </MoreOptions>
       </FormBody>
+      <FormSaveSpace />
       <FormSave
         label={opened ? "Save changes" : "Add habit"}
         disabled={!dirty || !ready || action.pending}

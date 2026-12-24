@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { Modal } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
 import { Action, Actions, FormBody, Section, SectionItem } from "../../components/forms/form-rows";
 import { PlanningPicker } from "../../components/forms/planning-picker";
 import { Icon } from "../../components/icons";
+import { Modal } from "../../components/modal";
 import { RecordRow } from "../../components/record-row";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";

@@ -72,6 +72,7 @@ vi.mock("../../components/forms/use-dirty-dismiss", () => ({
   useDirtyDismiss: () => h.allowDismiss,
 }));
 vi.mock("../../components/forms/form-save", () => ({
+  FormSaveSpace: () => null,
   FormSave: ({ disabled, onPress }: { disabled: boolean; onPress: () => void }) => (
     <button type="button" aria-label="Save changes" disabled={disabled} onClick={onPress} />
   ),

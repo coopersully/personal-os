@@ -106,6 +106,7 @@ vi.mock("../../components/setup-avatar", () => ({
   SetupAvatarMotion: ({ children }: PropsWithChildren) => children,
   SetupAvatar: ({ step }: { step: number }) => <span data-testid="avatar-step">{step}</span>,
 }));
+vi.mock("../../components/page-bar-backdrop", () => ({ PageBarBackdrop: () => null }));
 vi.mock("react-native-svg", async () => import("../../../test/svg"));
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");

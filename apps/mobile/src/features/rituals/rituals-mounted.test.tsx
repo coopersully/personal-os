@@ -148,7 +148,10 @@ vi.mock("../../components/record-row", () => ({
     );
   },
 }));
-vi.mock("../../components/forms/form-save", () => ({ FormSave: () => null }));
+vi.mock("../../components/forms/form-save", () => ({
+  FormSave: () => null,
+  FormSaveSpace: () => null,
+}));
 vi.mock("../../components/forms/enum-choice", () => ({
   EnumChoice: ({
     options,
@@ -232,6 +235,15 @@ it("retries failed ritual reads and navigates to configured/unconfigured kinds o
   expect(h.push).toHaveBeenLastCalledWith("/settings/rituals/history");
   expect(h.definitions).toHaveBeenCalledTimes(2);
   expect(h.error).toHaveBeenCalled();
+});
+it("offers to delete data only once there is a ritual with data", async () => {
+  h.definitions.mockResolvedValueOnce({ rituals: [] });
+  render(wrap(<RitualsSettingsScreen />));
+  expect(await screen.findAllByText(/Not configured/)).toHaveLength(2);
+  expect(screen.queryByText("Delete data")).not.toBeInTheDocument();
+  cleanup();
+  render(wrap(<RitualsSettingsScreen />));
+  expect(await screen.findByText("Delete data")).toBeVisible();
 });
 it("refreshes definitions from the authority and allows cancelling named deletion without mutation", async () => {
   render(wrap(<RitualsSettingsScreen />));

@@ -1,6 +1,6 @@
 import { Redirect, router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { ActivityIndicator, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { GuidedSetupPage } from "../../components/guided-setup-page";
 import { Icon, type IconName } from "../../components/icons";
@@ -37,8 +37,7 @@ export function PermissionsScreen() {
       live = false;
     };
   }, [everything]);
-  if (!pending) return null;
-  if (!pending.notifications && !pending.location) return <Redirect href="/" />;
+  if (pending && !pending.notifications && !pending.location) return <Redirect href="/" />;
 
   async function ask(wanted: PendingPermissions) {
     if (busy.current) return;
@@ -53,8 +52,8 @@ export function PermissionsScreen() {
         if (granted) alertPermissionChanged();
       }
       if (wanted.location) ((await requestLocation()) ? on : off).push("location");
-      // Forgetting this only means the page may ask about location once more.
-      await rememberAsked().catch(() => {});
+      // Location is remembered only once it was asked for. Forgetting it means one more question.
+      if (wanted.location) await rememberAsked().catch(() => {});
       if (off.length)
         actionToast(answerLine(off, "off")).message("You can change this in iOS Settings.");
       else actionToast(answerLine(on, "on")).success();
@@ -70,12 +69,14 @@ export function PermissionsScreen() {
       <GuidedSetupPage
         step={0}
         title="Stay up to date"
-        next={() => void ask(pending)}
+        next={() => pending && void ask(pending)}
         nextLabel="Continue"
-        disabled={asking}
+        disabled={asking || !pending}
       >
         <View style={{ gap: spacing.xl }}>
-          {pending.notifications && (
+          {/* The page keeps its frame while iOS answers, so it is never blank. */}
+          {!pending && <ActivityIndicator accessibilityLabel="Checking permissions" />}
+          {pending?.notifications && (
             <Reason
               icon="notification"
               title="Notifications"
@@ -86,7 +87,7 @@ export function PermissionsScreen() {
               }
             />
           )}
-          {pending.location && (
+          {pending?.location && (
             <Reason
               icon="location"
               title="Location"

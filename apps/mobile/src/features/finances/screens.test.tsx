@@ -290,6 +290,7 @@ vi.mock("react-native", () => {
 });
 // The guided setup flow has its own suite; Overview only needs its entry card.
 vi.mock("./setup-flow", () => ({ FinanceSetupFlow: () => null }));
+vi.mock("./setup-add-bill", () => ({ AddBillStep: () => null }));
 vi.mock("../../components/screen", () => ({
   Screen: ({ children, tabBar }: PropsWithChildren<{ tabBar?: boolean }>) => (
     <main data-tab-bar={String(!!tabBar)}>{children}</main>
@@ -550,6 +551,12 @@ it("names up to two unread accounts in Wealth and counts more than that", async 
   h.api.listFinanceAccounts.mockResolvedValue(answer(accounts));
   const view = mount(<FinancePlanScreen />);
   expect((await screen.findAllByText("Without Closing A and Closing B")).length).toBe(2);
+  const icons = ["Cash", "Investments", "Debt", "Other assets"].map((title) => {
+    let row = screen.getByText(title) as HTMLElement | null;
+    while (row && !row.querySelector("[data-icon]")) row = row.parentElement;
+    return row?.querySelector("[data-icon]")?.getAttribute("data-icon");
+  });
+  expect(new Set(icons).size).toBe(4);
   view.unmount();
   h.api.listFinanceAccounts.mockResolvedValue(answer([...accounts, unread("Closing C")]));
   mount(<FinancePlanScreen />);

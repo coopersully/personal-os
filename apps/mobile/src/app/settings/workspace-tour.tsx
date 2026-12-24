@@ -1,10 +1,10 @@
 import { router, Stack } from "expo-router";
-import { WorkspaceTourScreen } from "../../features/auth/workspace-tour-screen";
+import { Tour as TourPages } from "../../features/auth/tour";
 export default function Tour() {
   return (
     <>
       <Stack.Screen options={{ headerShown: false }} />
-      <WorkspaceTourScreen
+      <TourPages
         onFinish={() => (router.canGoBack() ? router.back() : router.replace("/settings"))}
       />
     </>

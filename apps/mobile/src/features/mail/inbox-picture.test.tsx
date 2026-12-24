@@ -1,0 +1,523 @@
+// @vitest-environment jsdom
+import type { MailGlance, MailThreadSummary } from "@personal-os/domain";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { PropsWithChildren, ReactNode, Ref } from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { WorkspaceHeaderInset, WorkspaceHeroTone } from "../../components/workspace-header-inset";
+import { InboxControls } from "./inbox-controls";
+import { MailListFilters } from "./list-controls";
+import { inboxScope, type MailScope } from "./logic";
+import { MailReader } from "./reader";
+import { FILED_VIEW } from "./rules";
+import { senderColor } from "./sender-avatar";
+import { MailThreadList } from "./thread-list";
+
+vi.mock("react", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/package.json`)("react");
+});
+vi.mock("@tanstack/react-query", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
+});
+const h = vi.hoisted(() => ({
+  api: {} as Record<string, ReturnType<typeof vi.fn>>,
+  params: {} as Record<string, string>,
+  push: vi.fn(),
+  fills: [] as (string | undefined)[],
+  scrollTo: vi.fn(),
+  scroll: undefined as undefined | ((event: object) => void),
+  endReached: undefined as undefined | (() => void),
+  refresh: undefined as undefined | (() => void),
+  heights: [] as ((event: object) => void)[],
+  toast: { error: vi.fn(), loading: vi.fn(), success: vi.fn(), info: vi.fn(), dismiss: vi.fn() },
+}));
+vi.mock("react-native-svg", async () => ({
+  ...(await import("../../../test/svg")),
+  Circle: ({ fill }: { fill?: string }) => {
+    h.fills.push(fill);
+    return null;
+  },
+}));
+vi.mock("react-native", async () => {
+  const native = await import("../../../test/native");
+  const { useImperativeHandle } = await import("react");
+  native.Platform.OS = "ios";
+  type ListProps = Parameters<typeof native.FlatList>[0] & {
+    ref?: Ref<object>;
+    onScroll?: (event: object) => void;
+    onEndReached?: () => void;
+  };
+  return {
+    ...native,
+    View: ({
+      pointerEvents,
+      ...props
+    }: Parameters<typeof native.View>[0] & { pointerEvents?: string }) =>
+      props.testID === "mail-list-head" ? (
+        <div data-testid={props.testID} data-pointer-events={pointerEvents}>
+          {props.children}
+        </div>
+      ) : (
+        <native.View {...props} />
+      ),
+    FlatList: ({ ref, onScroll, onEndReached, ...props }: ListProps) => {
+      useImperativeHandle(ref, () => ({ scrollToOffset: h.scrollTo }));
+      h.scroll = onScroll;
+      h.endReached = onEndReached;
+      const header = props.ListHeaderComponent as { props: { onHeight?: (n: number) => void } };
+      h.heights = header.props.onHeight ? [header.props.onHeight as never] : [];
+      return native.FlatList(props);
+    },
+    RefreshControl: ({ onRefresh }: { onRefresh: () => void }) => {
+      h.refresh = onRefresh;
+      return null;
+    },
+    AppState: { addEventListener: () => ({ remove: vi.fn() }) },
+  };
+});
+vi.mock("../../components/page-bar-backdrop", () => ({ PageBarBackdrop: () => null }));
+vi.mock("../../components/glass-surface", () => ({
+  GlassSurface: ({ children }: PropsWithChildren) => <div>{children}</div>,
+}));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  SafeAreaView: ({ children }: PropsWithChildren) => <div>{children}</div>,
+}));
+vi.mock("sonner-native", () => ({ toast: h.toast }));
+vi.mock("expo-secure-store", () => ({
+  getItemAsync: async () => null,
+  setItemAsync: async () => {},
+  deleteItemAsync: async () => {},
+}));
+vi.mock("expo-image", () => ({ Image: () => null }));
+vi.mock("expo-haptics", () => ({ selectionAsync: vi.fn() }));
+vi.mock("../../components/screen", () => ({
+  Screen: ({ children }: PropsWithChildren) => children,
+}));
+vi.mock("../../components/icons", () => ({
+  Icon: ({ name }: { name: string }) => <span data-testid={`icon-${name}`} />,
+}));
+vi.mock("expo-router", async () => {
+  const { useEffect } = await import("react");
+  return {
+    usePathname: () => "/mail",
+    Stack: {
+      Screen: ({ options }: { options: { statusBarStyle: string } }) => (
+        <i data-testid="status-bar">{options.statusBarStyle}</i>
+      ),
+    },
+    router: { setParams: vi.fn(), push: h.push },
+    useLocalSearchParams: () => h.params,
+    useFocusEffect: (effect: () => undefined | (() => void)) => useEffect(effect, [effect]),
+  };
+});
+vi.mock("../auth/context", () => ({
+  useOptionalAuth: () => null,
+  useAuth: () => ({
+    state: { user: { id: "owner", planningTimezone: "UTC" } },
+    session: { epoch: () => 0, api: () => h.api },
+  }),
+}));
+
+const summary = (id: string, patch: Partial<MailThreadSummary> = {}): MailThreadSummary => ({
+  accountId: "personal",
+  from: { name: "Maya Chen", address: "maya@example.test" },
+  id,
+  mailboxIds: ["personal-inbox"],
+  messageCount: 1,
+  provider: "google",
+  receivedAt: "2026-11-09T12:00:00.000Z",
+  snippet: "Can you confirm?",
+  starred: false,
+  subject: "Board packet",
+  unread: false,
+  updatedAt: "2026-11-09T12:00:00.000Z",
+  ...patch,
+});
+const need = (threadId: string, name: string, patch = {}) => ({
+  threadId,
+  accountId: "personal",
+  from: { name, address: `${threadId}@example.test` },
+  subject: `Question ${threadId}`,
+  waitingSince: "2026-11-09T12:00:00.000Z",
+  reason: "An agent's private reason",
+  draftReady: false,
+  ...patch,
+});
+const wait = (threadId: string, name: string | null) => ({
+  threadId,
+  accountId: "personal",
+  person: { name, address: name ? `${threadId}@example.test` : "" },
+  subject: `Refund ${threadId}`,
+  since: "2026-11-05T12:00:00.000Z",
+});
+const glance = (patch: Partial<MailGlance> = {}): MailGlance => ({
+  version: 1,
+  accounts: [{ id: "personal", label: "Personal", email: "me@example.test" }],
+  needsReply: [need("one", "Maya Chen", { subject: "Board packet", draftReady: true })],
+  waitingOn: [wait("w1", "Rosa Tran"), wait("w2", null)],
+  nextNewSender: null,
+  counts: { needReply: 1, waiting: 2, newSenders: 0, handledToday: 5 },
+  checkedAt: "2026-11-09T12:00:00.000Z",
+  generatedAt: "2026-11-09T13:00:00.000Z",
+  ...patch,
+});
+let client: QueryClient;
+const tone = { current: vi.fn() };
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.fills = [];
+  h.params = {};
+  h.toast.loading.mockReturnValue("toast-1");
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  h.api = {
+    getMailGlance: vi.fn().mockResolvedValue(glance()),
+    listMailThreadSummaries: vi.fn().mockResolvedValue([
+      summary("one"),
+      summary("notice", {
+        unread: true,
+        from: { name: "Harbor", address: "no-reply@example.test" },
+        subject: "New sign-in from a tablet",
+      }),
+    ]),
+    getMailSetupContext: vi.fn().mockResolvedValue({
+      accounts: [{ accountId: "personal", label: "Personal", mailboxes: [] }],
+    }),
+    getManagedMailState: vi.fn().mockResolvedValue({
+      profile: {},
+      lists: [{ id: "trips", title: "Trips", enabled: true, kind: "custom", messages: [] }],
+      decisions: [],
+      latestStatus: { writtenAt: "2026-11-09T12:00:00Z", message: "Two things sorted." },
+    }),
+    getManagedMailHostSetup: vi.fn().mockResolvedValue({ schedules: [] }),
+    getMailRuleSummary: vi.fn().mockResolvedValue({
+      needReply: 2,
+      waiting: 0,
+      filedToday: 0,
+      handledToday: 0,
+      checkedAt: null,
+    }),
+    getMailSenderScreening: vi.fn().mockResolvedValue({ next: null, pending: 0 }),
+    getMailRecap: vi.fn().mockResolvedValue({ items: [] }),
+    getMailThread: vi.fn(),
+    listMailMessages: vi.fn().mockResolvedValue([]),
+    listMailDrafts: vi.fn().mockResolvedValue([]),
+    getMailThreadStewardship: vi.fn().mockResolvedValue({
+      agentSeenAt: null,
+      disposition: null,
+      obligations: [],
+      questions: [],
+    }),
+  };
+});
+afterEach(() => {
+  cleanup();
+  client.clear();
+});
+const wrap = (node: ReactNode) => (
+  <QueryClientProvider client={client}>
+    <WorkspaceHeroTone.Provider value={tone}>
+      <WorkspaceHeaderInset.Provider value={100}>{node}</WorkspaceHeaderInset.Provider>
+    </WorkspaceHeroTone.Provider>
+  </QueryClientProvider>
+);
+const inbox = (accountIds?: string[], scope: MailScope = inboxScope) =>
+  wrap(
+    <InboxControls.Provider value={{ accountIds, title: "all inboxes", heading: <b>Menus</b> }}>
+      <MailThreadList scope={scope} />
+    </InboxControls.Provider>,
+  );
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const heading = (name: string) => screen.findByRole("heading", { name });
+
+it("opens on the letter waiting longest, with the groups and the whole list below it", async () => {
+  render(inbox());
+  // While it loads the sky says so and draws nothing.
+  expect(screen.getByRole("heading", { name: "Checking your mail" })).toBeTruthy();
+  expect(await heading("One person needs you")).toBeTruthy();
+  expect(button("5 handled today")).toBeTruthy();
+  expect(button("Maya Chen. Board packet · draft ready. Nov 9")).toBeTruthy();
+  expect(button("Rosa Tran. Refund w1 · 4 days")).toBeTruthy();
+  // A message to several people is named by its subject.
+  expect(button("Refund w2. 4 days")).toBeTruthy();
+  expect(await heading("Account notices")).toBeTruthy();
+  expect(button("Harbor. New sign-in from a tablet. Nov 9")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Inbox" })).toBeTruthy();
+  expect(screen.getByText("Menus")).toBeTruthy();
+  expect(button("Filed")).toBeTruthy();
+  expect(screen.queryByText(/private reason/)).toBeNull();
+  // The groups replace the plain count line, so its read is not made.
+  expect(h.api.getMailRuleSummary).not.toHaveBeenCalled();
+  expect(screen.getByTestId("status-bar").textContent).toBe("light");
+  expect(tone.current).toHaveBeenLastCalledWith(expect.any(String), "dark", undefined);
+
+  fireEvent.click(button("Open Board packet from Maya Chen"));
+  expect(within(await screen.findByRole("dialog")).getByText("Board packet")).toBeTruthy();
+  expect(h.api.getMailThread).not.toHaveBeenCalled();
+});
+
+it("reads a conversation outside the loaded pages, and only the latest tap opens", async () => {
+  let first: (thread: MailThreadSummary) => void = () => {};
+  h.api.getMailGlance?.mockResolvedValue(
+    glance({
+      needsReply: [
+        need("f1000000-0000-4000-8000-00000000000a", "Ana Ruiz", { subject: "Question a" }),
+        need("f1000000-0000-4000-8000-00000000000b", "Ben Ode"),
+      ],
+      counts: { needReply: 2, waiting: 0, newSenders: 0, handledToday: 0 },
+      waitingOn: [],
+    }),
+  );
+  h.api.getMailThread?.mockImplementation((id: string) =>
+    id === "f1000000-0000-4000-8000-00000000000a"
+      ? new Promise((resolve) => {
+          first = resolve;
+        })
+      : Promise.resolve(
+          summary("f1000000-0000-4000-8000-00000000000b", {
+            subject: "Second letter",
+            accountId: "f1000000-0000-4000-8000-00000000000c",
+            mailboxIds: [],
+          }),
+        ),
+  );
+  render(inbox());
+  await heading("Two people need you");
+  expect(screen.queryByRole("heading", { name: "Waiting on" })).toBeNull();
+  expect(screen.queryByText(/handled today/)).toBeNull();
+  fireEvent.click(button("Open Question a from Ana Ruiz"));
+  fireEvent.click(button(/^Ben Ode\. /));
+  expect(await screen.findByRole("heading", { name: "Second letter" })).toBeTruthy();
+  await act(async () =>
+    first(
+      summary("f1000000-0000-4000-8000-00000000000a", {
+        subject: "First letter",
+        accountId: "f1000000-0000-4000-8000-00000000000c",
+        mailboxIds: [],
+      }),
+    ),
+  );
+  expect(screen.queryByRole("heading", { name: "First letter" })).toBeNull();
+});
+
+it("opens a waiting conversation and an account notice from their rows", async () => {
+  h.api.getMailThread?.mockRejectedValue(new Error("offline"));
+  render(inbox());
+  fireEvent.click(await screen.findByRole("button", { name: "Rosa Tran. Refund w1 · 4 days" }));
+  await waitFor(() => expect(h.api.getMailThread).toHaveBeenCalledWith("w1"));
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Harbor. New sign-in from a tablet. Nov 9" }),
+  );
+  const reader = within(await screen.findByRole("dialog"));
+  expect(reader.getByText("New sign-in from a tablet")).toBeTruthy();
+});
+
+it("offers the rest of a long group as its own view", async () => {
+  h.api.getMailGlance?.mockResolvedValue(
+    glance({
+      needsReply: ["a", "b", "c", "d"].map((id) => need(id, id)),
+      waitingOn: ["e", "f", "g", "h"].map((id) => wait(id, id)),
+      counts: { needReply: 9, waiting: 7, newSenders: 0, handledToday: 0 },
+    }),
+  );
+  const { router } = await import("expo-router");
+  render(inbox());
+  await heading("9 emails need a reply");
+  fireEvent.click(button("Show all 9 that need a reply"));
+  fireEvent.click(button("Show all 7 waiting on others"));
+  expect(router.setParams).toHaveBeenCalledTimes(2);
+});
+
+it("draws a closed letter when nobody waits, and claims nothing before the first check", async () => {
+  const quiet = {
+    needsReply: [],
+    waitingOn: [],
+    counts: { needReply: 0, waiting: 0, newSenders: 0, handledToday: 3 },
+  };
+  h.api.listMailThreadSummaries?.mockResolvedValue([]);
+  h.api.getMailGlance?.mockResolvedValue(glance(quiet));
+  render(inbox());
+  await heading("Nobody is waiting on you");
+  expect(screen.queryByRole("button", { name: /^Open / })).toBeNull();
+  expect(await screen.findByText("Your inbox is empty")).toBeTruthy();
+  fireEvent.click(button("3 handled today"));
+  await waitFor(() => expect(h.api.getMailRecap).toHaveBeenCalled());
+  cleanup();
+  client.clear();
+  h.api.getMailGlance?.mockResolvedValue(
+    glance({ ...quiet, checkedAt: null, counts: { ...quiet.counts, handledToday: 0 } }),
+  );
+  render(inbox());
+  await heading("Your mail is on its way");
+  expect(screen.getByText("The first check hasn’t finished yet.")).toBeTruthy();
+});
+
+it("keeps the plain page, with a title, when the glance fails or no inbox is connected", async () => {
+  h.api.getMailGlance?.mockRejectedValue(new Error("offline"));
+  render(inbox());
+  expect(await screen.findByRole("button", { name: "2 need a reply" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Checking your mail" })).toBeNull();
+  expect(screen.getByRole("heading", { name: "Inbox" })).toBeTruthy();
+  expect(screen.getByTestId("status-bar").textContent).toBe("dark");
+  expect(tone.current).toHaveBeenLastCalledWith(expect.any(String), null, undefined);
+  cleanup();
+  client.clear();
+  h.api.getMailGlance?.mockResolvedValue(glance({ accounts: [] }));
+  render(inbox());
+  await waitFor(() =>
+    expect(screen.queryByRole("heading", { name: "Checking your mail" })).toBeNull(),
+  );
+});
+
+it("leaves the drawing out of filters, lists, other folders and chosen inboxes", async () => {
+  const view = render(inbox());
+  await heading("One person needs you");
+  fireEvent.click(button("Filed"));
+  expect(await heading("Filed")).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "One person needs you" })).toBeNull();
+  expect(h.scrollTo).toHaveBeenLastCalledWith({ offset: 0, animated: false });
+  fireEvent.click(button("Trips"));
+  expect(await heading("Trips")).toBeTruthy();
+  fireEvent.click(button("All"));
+  expect(await heading("One person needs you")).toBeTruthy();
+  view.rerender(inbox(["personal"]));
+  await waitFor(() =>
+    expect(screen.queryByRole("heading", { name: "One person needs you" })).toBeNull(),
+  );
+  cleanup();
+  render(inbox(undefined, { kind: "starred" }));
+  expect(await heading("Starred")).toBeTruthy();
+});
+
+it("moves nothing when a selection starts or is cancelled", async () => {
+  h.api.getManagedMailHostSetup?.mockResolvedValue({ schedules: [{ state: "active" }] });
+  render(inbox());
+  await heading("One person needs you");
+  await screen.findByText("Two things sorted.");
+  const row = await screen.findByRole("button", { name: /^Maya Chen\. Board packet\. Can/ });
+  const head = () => screen.getByTestId("mail-list-head").textContent;
+  const before = head();
+  act(() => h.scroll?.({ nativeEvent: { contentOffset: { y: 270 } } }));
+  h.scrollTo.mockClear();
+  fireEvent.contextMenu(row);
+  expect(await screen.findByText("1 selected")).toBeTruthy();
+  // The page above the rows is all still there, so the list has nothing to correct.
+  expect(head()).toBe(before);
+  expect(screen.getByTestId("status-bar").textContent).toBe("dark");
+  fireEvent.click(button("Cancel selection"));
+  expect(screen.queryByText("1 selected")).toBeNull();
+  expect(head()).toBe(before);
+  expect(screen.getByTestId("status-bar").textContent).toBe("light");
+  expect(h.scrollTo).not.toHaveBeenCalled();
+});
+
+it("puts the page above the rows out of reach during a selection", async () => {
+  render(inbox());
+  await heading("One person needs you");
+  const reach = () => screen.getByTestId("mail-list-head").dataset.pointerEvents;
+  expect(reach()).toBe("auto");
+  fireEvent.contextMenu(
+    await screen.findByRole("button", { name: /^Maya Chen\. Board packet\. Can/ }),
+  );
+  expect(reach()).toBe("none");
+});
+
+it("gives a sender the same color on the letter as in the list", async () => {
+  const { colorRoles } = await import("@personal-os/design-tokens/native");
+  const from = { name: "Maya Chen", address: " Maya@Example.test " };
+  const theme = { ...colorRoles.light, dark: false } as never;
+  expect(senderColor(from.address, theme)).toBe(senderColor("maya@example.test", theme));
+  h.api.getMailGlance?.mockResolvedValue(
+    glance({ needsReply: [need("one", "Maya Chen", { from })] }),
+  );
+  render(inbox());
+  await heading("One person needs you");
+  const { useTheme } = await import("../../theme");
+  const { renderHook } = await import("@testing-library/react");
+  const t = renderHook(() => useTheme()).result.current;
+  expect(h.fills).toContain(senderColor(from.address, t));
+});
+
+it("holds the rows still when the page above them changes height off screen", async () => {
+  render(inbox());
+  await heading("One person needs you");
+  const scrollTo = (y: number) => act(() => h.scroll?.({ nativeEvent: { contentOffset: { y } } }));
+  const height = (value: number) => act(() => h.heights[0]?.(value as never));
+  height(600);
+  scrollTo(1000);
+  h.scrollTo.mockClear();
+  height(900);
+  expect(h.scrollTo).toHaveBeenLastCalledWith({ offset: 1300, animated: false });
+  // A second change before the list reports its new place builds on the first.
+  height(840);
+  expect(h.scrollTo).toHaveBeenLastCalledWith({ offset: 1240, animated: false });
+  // With the changed part still in view, nothing is scrolled away.
+  scrollTo(200);
+  h.scrollTo.mockClear();
+  height(700);
+  expect(h.scrollTo).not.toHaveBeenCalled();
+});
+
+it("takes account notices from the first page only", async () => {
+  const notice = (id: string, name: string) =>
+    summary(id, {
+      unread: true,
+      from: { name, address: "no-reply@example.test" },
+      subject: "New sign-in from a tablet",
+    });
+  const page = Array.from({ length: 50 }, (_, index) => summary(`row-${index}`));
+  h.api.listMailThreadSummaries
+    ?.mockResolvedValueOnce(page)
+    .mockResolvedValueOnce([notice("late", "Harbor")]);
+  render(inbox());
+  await heading("One person needs you");
+  await screen.findAllByRole("button", { name: /^Maya Chen\. Board packet\. Can/ });
+  act(() => h.endReached?.());
+  await screen.findByRole("button", { name: /^Unread\. Harbor/ });
+  expect(screen.queryByRole("heading", { name: "Account notices" })).toBeNull();
+});
+
+it("puts the agent's summary in the page, where it can be dismissed and shown again", async () => {
+  h.api.getManagedMailHostSetup?.mockResolvedValue({ schedules: [{ state: "active" }] });
+  render(inbox());
+  expect(await screen.findByText("Two things sorted.")).toBeTruthy();
+  await heading("One person needs you");
+  fireEvent.click(button("Dismiss inbox summary"));
+  expect(screen.queryByText("Two things sorted.")).toBeNull();
+  fireEvent.click(button("Inbox options"));
+  fireEvent.click(button("Show summary"));
+  expect(screen.getByText("Two things sorted.")).toBeTruthy();
+  expect(h.scrollTo).toHaveBeenLastCalledWith({ offset: 0, animated: true });
+});
+
+it("rereads the glance on a pull and reports a failure once with Sonner", async () => {
+  render(inbox());
+  await heading("One person needs you");
+  h.api.getMailGlance?.mockRejectedValue(new Error("offline"));
+  act(() => h.refresh?.());
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
+  // What was known stays on screen.
+  expect(screen.getByRole("heading", { name: "One person needs you" })).toBeTruthy();
+  expect(screen.queryByText(/Couldn’t refresh/)).toBeNull();
+});
+
+it("closes a conversation with an X after its actions, at the top right", async () => {
+  const close = vi.fn();
+  const archive = { id: "archive", label: "Archive", icon: "archive" as const, onPress: vi.fn() };
+  render(wrap(<MailReader thread={summary("one")} close={close} actions={[archive]} />));
+  const x = button("Close");
+  expect(within(x).getByTestId("icon-cancel")).toBeTruthy();
+  expect(button("Archive").compareDocumentPosition(x)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  fireEvent.click(x);
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it("keeps the filter strip usable from edge to edge", () => {
+  const choose = vi.fn();
+  render(wrap(<MailListFilters lists={[]} filed choose={choose} />));
+  fireEvent.click(button("Filed"));
+  expect(choose).toHaveBeenCalledWith(FILED_VIEW);
+});

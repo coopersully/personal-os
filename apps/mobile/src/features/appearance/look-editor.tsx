@@ -5,17 +5,19 @@ import {
   suggestAppearanceIcon,
 } from "@personal-os/domain";
 import { useState } from "react";
-import { Modal, Pressable, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { formRow } from "../../components/forms/form-row";
+import { formRow, insetRow } from "../../components/forms/form-row";
 import { Field, FormBody, SearchField, Section } from "../../components/forms/form-rows";
-import { FormSave } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { Icon, type IconName } from "../../components/icons";
+import { Modal } from "../../components/modal";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, touchTarget, useTheme } from "../../theme";
 import { listTint } from "../tasks/list-presentation";
 import type { Look, RecordLook } from "./data";
+import { DoneFade } from "./done-fade";
 import { lookIcon, lookIcons, RecordIcon } from "./record-icon";
 
 const colors = [
@@ -71,7 +73,13 @@ export function LookButton(props: Props) {
 }
 
 /** The same sheet, opened from a row in a form that has no large name field. */
-export function LookRow(props: Props) {
+export function LookRow({
+  inset = true,
+  ...props
+}: Props & {
+  /** False inside a card that already pads its sides. */
+  inset?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const label = props.colorless ? "Icon" : "Icon and color";
   return (
@@ -82,13 +90,16 @@ export function LookRow(props: Props) {
         accessibilityState={{ disabled: !!props.disabled }}
         disabled={props.disabled}
         onPress={() => setOpen(true)}
-        style={({ pressed }) => [formRow, { opacity: props.disabled || pressed ? 0.6 : 1 }]}
+        style={({ pressed }) => [
+          inset ? formRow : insetRow,
+          { opacity: props.disabled || pressed ? 0.6 : 1 },
+        ]}
       >
         <SettingLabel>{label}</SettingLabel>
         <RecordIcon {...shown(props)} shape={props.shape} size={32} />
       </Pressable>
       {!!props.record.look.description && (
-        <View style={{ paddingHorizontal: spacing.lg, paddingBottom: spacing.md }}>
+        <View style={{ paddingHorizontal: inset ? spacing.lg : 0, paddingBottom: spacing.md }}>
           <SettingDetail>{props.record.look.description}</SettingDetail>
         </View>
       )}
@@ -123,7 +134,8 @@ function LookSheet({ onClose, ...props }: Props & { onClose: () => void }) {
   };
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: t.canvas }}>
+      {/* The icons run to the sheet's own bottom edge, under the home indicator. */}
+      <SafeAreaView edges={["top", "left", "right"]} style={{ flex: 1, backgroundColor: t.canvas }}>
         <SheetHeader
           title={colorless ? "Icon" : "Icon and color"}
           label="Cancel"
@@ -214,6 +226,8 @@ function LookSheet({ onClose, ...props }: Props & { onClose: () => void }) {
           )}
           <View style={{ height: 80 }} />
         </FormBody>
+        <DoneFade />
+        <FormSaveSpace />
         <FormSave label="Done" disabled={record.pending} onPress={() => void done()} />
       </SafeAreaView>
     </Modal>

@@ -90,6 +90,7 @@ vi.mock("../../components/forms/section-content", () => ({
   SectionNote: ({ children }: PropsWithChildren) => <p>{children}</p>,
 }));
 vi.mock("../../components/forms/form-save", () => ({
+  FormSaveSpace: () => null,
   FloatingAdd: () => null,
   FormSave: ({
     label,

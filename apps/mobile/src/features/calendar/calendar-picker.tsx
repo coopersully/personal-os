@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View } from "react-native";
+import { type PropsWithChildren, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, formRow, Group, Section } from "../../components/forms/form-rows";
 import { Icon } from "../../components/icons";
+import { Modal } from "../../components/modal";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme, workspaceColor } from "../../theme";
@@ -37,6 +38,22 @@ function CalendarLook({
       describe="Practices and matches."
       colorless
     />
+  );
+}
+/** An action as tall as the rows around it, its label starting where theirs do. */
+function ActionRow({ children }: PropsWithChildren) {
+  return (
+    <View
+      testID="calendar-set-action"
+      style={{
+        minHeight: formRow.minHeight,
+        justifyContent: "center",
+        // The action pads its own label by this much.
+        paddingHorizontal: formRow.paddingHorizontal - spacing.md,
+      }}
+    >
+      {children}
+    </View>
   );
 }
 function CalendarDescription({ id }: { id: string }) {
@@ -151,7 +168,7 @@ function CalendarPickerSession({ onClose }: { onClose: () => void }) {
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
       <View style={{ flex: 1, backgroundColor: t.canvas }}>
-        <SheetHeader title="Calendars" label="Done" onClose={close} />
+        <SheetHeader title="Calendars" onClose={close} />
         <ScrollView
           contentContainerStyle={{
             gap: spacing.lg,
@@ -203,7 +220,7 @@ function CalendarPickerSession({ onClose }: { onClose: () => void }) {
                           : [...shown, calendar.id],
                       )
                     }
-                    style={[formRow, { alignItems: "flex-start" }]}
+                    style={formRow}
                   >
                     <CalendarLook calendar={calendar} />
                     <View style={{ flex: 1, gap: 2 }}>
@@ -231,11 +248,9 @@ function CalendarPickerSession({ onClose }: { onClose: () => void }) {
             <SettingsAccentProvider workspace="calendar">
               <Section title="Saved sets">
                 {sets.map((set) => (
-                  <Action
-                    key={set.name}
-                    label={`Show ${set.name}`}
-                    onPress={() => void show(set.selectedIds)}
-                  />
+                  <ActionRow key={set.name}>
+                    <Action label={`Show ${set.name}`} onPress={() => void show(set.selectedIds)} />
+                  </ActionRow>
                 ))}
                 <EnumChoice
                   label="Set name"
@@ -243,7 +258,9 @@ function CalendarPickerSession({ onClose }: { onClose: () => void }) {
                   options={calendarSetNames.map((label) => ({ value: label, label }))}
                   onChange={setName}
                 />
-                <Action label={`Save these as ${name}`} disabled={!owner} onPress={saveSet} />
+                <ActionRow>
+                  <Action label={`Save these as ${name}`} disabled={!owner} onPress={saveSet} />
+                </ActionRow>
               </Section>
             </SettingsAccentProvider>
           )}

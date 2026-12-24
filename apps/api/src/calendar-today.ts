@@ -44,6 +44,17 @@ type Occurrence<T extends Series> = Omit<CalendarOccurrence, "event"> & { event:
 const maximumIterations = 20_000;
 
 /**
+ * How far past midnight the next commitment may start. Late in the evening an event soon after
+ * midnight is still what comes next, though it belongs to tomorrow.
+ */
+const nextPastMidnightMs = 3 * 60 * 60_000;
+
+/** The end of the events the today answer needs: the week's end, or later when midnight is near. */
+export function calendarTodayEnd(now: Date, weekEndsAt: string) {
+  return new Date(Math.max(Date.parse(weekEndsAt), now.getTime() + nextPastMidnightMs));
+}
+
+/**
  * Whether a shown calendar is the person's own. Calendars nohmi can write to, and the primary
  * calendar, are theirs; read-only calendars are someone else's (a colleague's or a family
  * member's calendar shared with them, a subscription or a holiday feed). The providers' access
@@ -466,7 +477,10 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
   const weekEnd = nextWeekStart(today, input.weekStartsOn);
   const todayRange = localDateRange(today, tomorrow, timeZone);
   const aheadRange = localDateRange(tomorrow, weekEnd, timeZone);
-  const span = { from: Date.parse(todayRange.from), to: Date.parse(aheadRange.to) };
+  const span = {
+    from: Date.parse(todayRange.from),
+    to: calendarTodayEnd(now, aheadRange.to).getTime(),
+  };
   const own = new Set(input.calendars.filter(isOwnCalendar).map((calendar) => calendar.id));
   const shown = new Set(input.calendars.map((calendar) => calendar.id));
   // An event also found on one of the person's own calendars is theirs, whichever copy is shown.
@@ -523,7 +537,16 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
     (occurrence.event.transparency ?? "busy") === "busy";
   for (const occurrence of listed) occurrence.countsAsNext = countsAsNext(occurrence);
   const upcoming = notEnded.filter((occurrence) => Date.parse(occurrence.startsAt) > current);
-  const next = upcoming.find(countsAsNext) ?? null;
+  const next =
+    upcoming.find(countsAsNext) ??
+    listed.find(
+      (occurrence) =>
+        !occurrence.event.allDay &&
+        Date.parse(occurrence.startsAt) >= Date.parse(todayRange.to) &&
+        Date.parse(occurrence.startsAt) <= current + nextPastMidnightMs &&
+        countsAsNext(occurrence),
+    ) ??
+    null;
   const later = upcoming.filter((occurrence) => occurrence !== next);
 
   const workStart = localDateTimeToUtc(today, input.workday.start, timeZone).getTime();

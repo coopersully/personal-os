@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import { Keyboard, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../../theme";
-import { GlassButton } from "../glass-button";
+import { GlassButton, glassButtonSize } from "../glass-button";
 import type { IconName } from "../icons";
+/** Space between the action and an open keyboard. */
+export const formSaveGap = 12;
 /**
  * Floating bottom-right form action. It says what it does in words; pass an icon only for a page's
  * own floating button, never for the button that saves a form.
@@ -38,7 +40,10 @@ export function FormSave({
         tint={t.ink}
         disabled={disabled}
         onPress={onPress}
-        style={{ marginBottom: Math.max(insets.bottom, 16) }}
+        style={{
+          // The home indicator is under an open keyboard, so the button sits just above the keys.
+          marginBottom: defaultKeyboardOffset ? formSaveGap : Math.max(insets.bottom, 16),
+        }}
       />
     </View>
   );
@@ -60,6 +65,31 @@ export function useFormKeyboardOffset(enabled = true) {
     };
   }, [enabled, height]);
   return offset;
+}
+
+/**
+ * Holds room for the floating action above an open keyboard, so a form ends there instead of
+ * running under the button. Put it between the form and its `FormSave`. With `always`, the page
+ * also ends above the button while there is no keyboard.
+ */
+export function FormSaveSpace({ always = false }: { always?: boolean }) {
+  const t = useTheme();
+  const insets = useSafeAreaInsets();
+  const offset = useFormKeyboardOffset();
+  if (!offset && !always) return null;
+  return (
+    <View
+      testID="form-save-space"
+      style={{
+        height:
+          offset +
+          (offset ? formSaveGap : Math.max(insets.bottom, 16)) +
+          glassButtonSize.floating +
+          formSaveGap,
+        backgroundColor: t.canvas,
+      }}
+    />
+  );
 }
 
 export function FloatingAdd({

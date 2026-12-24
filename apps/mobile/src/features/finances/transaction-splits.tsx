@@ -9,7 +9,7 @@ import { editorDismissOptions } from "../../components/editor-header";
 import { EntityPicker } from "../../components/forms/entity-picker";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Actions, PaddedSurfaceRows } from "../../components/forms/form-rows";
-import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { TextRow } from "./account-editor";
 import { useCategoryIcon } from "./category-look";
@@ -353,6 +353,7 @@ export function TransactionSplitForm({
           <View style={{ height: 80 }} />
         </FinanceScreen>
       </SettingsAccentProvider>
+      <FormSaveSpace />
       <FormSave
         workspace="finances"
         keyboardOffset={keyboardOffset}

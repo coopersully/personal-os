@@ -21,7 +21,7 @@ import { router, Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { editorDismissOptions } from "../../components/editor-header";
-import { FormSave } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { PlanningPicker } from "../../components/forms/planning-picker";
 import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
@@ -561,6 +561,7 @@ function FinancialProfileEditor({ initial }: { initial: FinanceProfileVersion | 
           qualified account balances are separate.
         </SectionNote>
       </FormBody>
+      <FormSaveSpace />
       <FormSave
         workspace="finances"
         onPress={save}
@@ -1128,6 +1129,7 @@ function PayrollEditor({
           }
         />
       </FormBody>
+      <FormSaveSpace />
       <FormSave
         workspace="finances"
         disabled={!dirty || action.pending || blocked}

@@ -1,6 +1,7 @@
 import type { FinanceBudgetPace, FinanceBudgetPaceCell } from "@personal-os/domain";
 import { useState } from "react";
 import { ScrollView, Text, View } from "react-native";
+import { hasPictures } from "../../components/picture-screen";
 import { spacing, useTheme } from "../../theme";
 import { useFinanceRead, useFinanceRefresh } from "./data";
 import { formatMoney } from "./presentation";
@@ -35,8 +36,9 @@ function Cells({ data }: { data: FinanceBudgetPace }) {
   const t = useTheme();
   const size = data.period === "week" ? 36 : data.period === "month" ? 30 : 12;
   const gap = data.period === "year" ? 3 : 6;
+  const over = hasPictures ? t.warning : t.destructive;
   const color = (status: FinanceBudgetPaceCell["status"]) =>
-    status === "ahead" ? t.success : status === "behind" ? t.destructive : t.line;
+    status === "ahead" ? t.success : status === "behind" ? over : t.line;
   const cell = (key: string, status: FinanceBudgetPaceCell["status"], label?: string) => (
     <View
       key={key}
@@ -126,7 +128,12 @@ export function BudgetPace() {
               <View style={{ gap: spacing.xs }}>
                 <Text
                   style={{
-                    color: latest?.status === "behind" ? t.destructive : t.ink,
+                    color:
+                      latest?.status === "behind"
+                        ? hasPictures
+                          ? t.warning
+                          : t.destructive
+                        : t.ink,
                     fontSize: 17,
                     fontWeight: "600",
                   }}
@@ -140,7 +147,9 @@ export function BudgetPace() {
                 )}
               </View>
               <Cells data={data} />
-              <Copy secondary>Green is ahead of pace, red is over, grey has no signal.</Copy>
+              <Copy secondary>
+                {`Green is ahead of pace, ${hasPictures ? "amber" : "red"} is over, grey has no signal.`}
+              </Copy>
             </>
           ) : null}
         </ReadState>

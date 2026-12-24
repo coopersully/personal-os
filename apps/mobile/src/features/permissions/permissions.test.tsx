@@ -2,6 +2,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Modal } from "../../components/modal";
+import { modalLeaveMs } from "../../components/open-modals";
 import { onAlertPermissionChange } from "../notifications/events";
 import type * as browser from "./device";
 import * as iphone from "./device.ios";
@@ -14,6 +16,9 @@ vi.mock("react", async () => {
 });
 const h = vi.hoisted(() => ({
   ready: true,
+  segments: ["(workspaces)", "today"],
+  tour: vi.fn(),
+  keyboard: {} as Record<string, () => void>,
   saved: null as string | null,
   workspaces: undefined as string[] | undefined,
   setItem: vi.fn(async () => {}),
@@ -24,7 +29,16 @@ const h = vi.hoisted(() => ({
   router: { push: vi.fn(), back: vi.fn(), replace: vi.fn(), canGoBack: vi.fn(() => true) },
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
 }));
-vi.mock("react-native", () => import("../../../test/native"));
+vi.mock("react-native", async () => ({
+  ...(await import("../../../test/native")),
+  Modal: ({ children }: PropsWithChildren) => <div>{children}</div>,
+  Keyboard: {
+    addListener: (name: string, listener: () => void) => {
+      h.keyboard[name] = listener;
+      return { remove: () => {} };
+    },
+  },
+}));
 vi.mock("../auth/context", () => ({
   useAuth: () => ({ state: { user: { workspaces: h.workspaces } } }),
 }));
@@ -32,6 +46,13 @@ vi.mock("expo-router", () => ({
   router: h.router,
   Redirect: ({ href }: { href: string }) => <span>Redirect {href}</span>,
   useRootNavigationState: () => (h.ready ? { key: "root" } : undefined),
+  useSegments: () => h.segments,
+}));
+vi.mock("../auth/first-tour", () => ({
+  FirstTour: ({ ready }: { ready: boolean }) => {
+    h.tour(ready);
+    return null;
+  },
 }));
 vi.mock("expo-secure-store", () => ({
   getItemAsync: async () => h.saved,
@@ -84,6 +105,7 @@ const place = (status: string) => h.place.mockResolvedValue({ status });
 beforeEach(() => {
   vi.clearAllMocks();
   h.ready = true;
+  h.segments = ["(workspaces)", "today"];
   h.saved = null;
   h.workspaces = undefined;
   h.router.canGoBack.mockReturnValue(true);
@@ -126,6 +148,105 @@ it("does not come back for a location allowed only once, but does after a reinst
   alerts(0);
   await prompt();
   expect(h.router.push).toHaveBeenCalledWith("/permissions");
+});
+
+const go = async (view: ReturnType<typeof render>, ...segments: string[]) => {
+  h.segments = segments;
+  view.rerender(<PermissionPrompt />);
+  await act(async () => {});
+};
+it("never opens over an editor, and asks again on the next main page", async () => {
+  let answer = (_: unknown) => {};
+  h.alerts.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  const view = render(<PermissionPrompt />);
+  await act(async () => {});
+  await go(view, "task-editor");
+  // The answer for the page that was left comes in over the open editor.
+  await act(async () => answer({ ios: { status: 0 } }));
+  expect(h.router.push).not.toHaveBeenCalled();
+  await go(view, "(workspaces)", "tasks");
+  expect(h.router.push).toHaveBeenCalledExactlyOnceWith("/permissions");
+});
+
+it("waits for a sheet to close and for typing to end, though neither changes the page", async () => {
+  vi.useFakeTimers();
+  try {
+    const page = (sheet: boolean) => (
+      <>
+        <Modal visible={sheet}>A draft</Modal>
+        <PermissionPrompt />
+      </>
+    );
+    const view = render(page(true));
+    await act(() => vi.advanceTimersByTimeAsync(modalLeaveMs));
+    expect(h.router.push).not.toHaveBeenCalled();
+    act(() => h.keyboard.keyboardWillShow?.());
+    view.rerender(page(false));
+    await act(() => vi.advanceTimersByTimeAsync(modalLeaveMs));
+    expect(h.router.push).not.toHaveBeenCalled();
+    await act(async () => h.keyboard.keyboardDidHide?.());
+    expect(h.router.push).toHaveBeenCalledExactlyOnceWith("/permissions");
+    // The same goes for the tour.
+    h.segments = ["permissions"];
+    view.rerender(page(false));
+    h.segments = ["(workspaces)", "today"];
+    view.rerender(page(true));
+    expect(h.tour).toHaveBeenLastCalledWith(false);
+    view.rerender(page(false));
+    await act(() => vi.advanceTimersByTimeAsync(modalLeaveMs));
+    expect(h.tour).toHaveBeenLastCalledWith(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("holds the tour until the permissions page has closed", async () => {
+  const view = render(<PermissionPrompt />);
+  await act(async () => {});
+  expect(h.router.push).toHaveBeenCalledOnce();
+  expect(h.tour).not.toHaveBeenCalledWith(true);
+  await go(view, "permissions");
+  expect(h.tour).not.toHaveBeenCalledWith(true);
+  await go(view, "(workspaces)", "today");
+  expect(h.tour).toHaveBeenLastCalledWith(true);
+  expect(h.router.push).toHaveBeenCalledOnce();
+});
+
+it("gives up on a read iOS never answers, lets the app go on and tries again later", async () => {
+  vi.useFakeTimers();
+  try {
+    h.alerts.mockReturnValueOnce(new Promise(() => {}));
+    h.place.mockReturnValueOnce(new Promise(() => {}));
+    const view = render(<PermissionPrompt />);
+    await act(() => vi.advanceTimersByTimeAsync(iphone.answerDeadlineMs));
+    expect(h.router.push).not.toHaveBeenCalled();
+    expect(h.tour).toHaveBeenLastCalledWith(true);
+    await go(view, "settings");
+    await go(view, "(workspaces)", "today");
+    expect(h.router.push).toHaveBeenCalledExactlyOnceWith("/permissions");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps its frame while iOS answers, then asks for what it knows about", async () => {
+  vi.useFakeTimers();
+  try {
+    h.place.mockReturnValue(new Promise(() => {}));
+    render(<PermissionsScreen />);
+    expect(screen.getByRole("heading", { name: "Stay up to date" })).toBeVisible();
+    expect(screen.getByRole("progressbar")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+    await act(() => vi.advanceTimersByTimeAsync(iphone.answerDeadlineMs));
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  expect(screen.queryByText("Location")).not.toBeInTheDocument();
+  await proceed();
+  await waitFor(() => expect(h.toast.success).toHaveBeenCalledWith("Notifications are on"));
+  // Location was never asked about, so the next launch may still ask.
+  expect(h.setItem).not.toHaveBeenCalled();
 });
 
 it("says nothing when the permission state cannot be read", async () => {

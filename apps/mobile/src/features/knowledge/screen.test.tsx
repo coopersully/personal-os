@@ -31,6 +31,9 @@ const h = vi.hoisted(() => ({
   toast: { loading: vi.fn(), success: vi.fn(), error: vi.fn(), info: vi.fn(), dismiss: vi.fn() },
   alerts: [] as Alert[],
   back: undefined as (() => void) | undefined,
+  // Like the native header: what one page set stays until another names it.
+  header: {} as Record<string, unknown>,
+  dismiss: undefined as (() => void) | undefined,
   share: { available: true, shareMemoryPage: vi.fn() },
 }));
 vi.mock("../auth/context", () => ({
@@ -46,8 +49,10 @@ vi.mock("expo-router", () => ({
   router: { back: vi.fn() },
   // The header's trailing actions render so tests reach the native action menu.
   Stack: {
-    Screen: ({ options }: { options?: { headerRight?: () => ReactNode } }) =>
-      options?.headerRight ? <header>{options.headerRight()}</header> : null,
+    Screen: ({ options }: { options?: { headerRight?: () => ReactNode } }) => {
+      Object.assign(h.header, options);
+      return options?.headerRight ? <header>{options.headerRight()}</header> : null;
+    },
   },
   useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
   // The last screen to render owns native back, as the one mounted PrivateMemory does.
@@ -104,7 +109,10 @@ vi.mock("../../components/editor-header", async () => {
     "../../components/row-actions",
   );
   return {
-    editorDismissOptions: () => ({}),
+    editorDismissOptions: ({ onPress }: { onPress: () => void }) => {
+      h.dismiss = onPress;
+      return { headerBackVisible: false };
+    },
     editorActionsOptions: (label: string, actions: RowAction[]) => ({
       headerRight: actions.length
         ? () => <RowActions placement="header" label={label} actions={actions} />
@@ -114,6 +122,7 @@ vi.mock("../../components/editor-header", async () => {
 });
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../../components/forms/form-save", () => ({
+  FormSaveSpace: () => null,
   FloatingAdd: ({ label, onPress }: { label: string; onPress: () => void }) => (
     <button type="button" onClick={onPress}>
       {label}
@@ -260,6 +269,8 @@ function pressAlert(text: string) {
   const alert = h.alerts.at(-1);
   act(() => alert?.buttons.find((entry) => entry.text === text)?.onPress?.());
 }
+const submitSearch = () =>
+  fireEvent.keyDown(screen.getByRole("textbox", { name: "Search memory" }), { key: "Enter" });
 const lastQuery = () => h.api.searchKnowledge.mock.calls.at(-1)?.[0];
 const lastUpdate = () => h.api.updateKnowledge.mock.calls.at(-1)?.[0];
 /** Every action reports through one Sonner toast: loading, then its outcome under that id. */
@@ -287,6 +298,8 @@ beforeEach(() => {
   h.epoch = 1;
   h.alerts = [];
   h.back = undefined;
+  h.header = {};
+  h.dismiss = undefined;
   h.share.available = true;
   records.clear();
   records.set(id, base);
@@ -375,9 +388,11 @@ it("filters_by_tag_chip", async () => {
   fireEvent.change(screen.getByRole("textbox", { name: "Search memory" }), {
     target: { value: "  coffee  " },
   });
-  press("Search");
+  submitSearch();
   await waitFor(() => expect(lastQuery()).toEqual({ text: "coffee" }));
-  press("Clear search");
+  fireEvent.change(await screen.findByRole("textbox", { name: "Search memory" }), {
+    target: { value: "" },
+  });
   await waitFor(() => expect(lastQuery()).toEqual({}));
   expect(screen.getByRole("textbox", { name: "Search memory" })).toHaveProperty("value", "");
 });
@@ -1090,6 +1105,15 @@ it.each([
   );
 });
 
+it("shows Back again after Add memory closes", async () => {
+  setup();
+  fireEvent.click(await screen.findByRole("button", { name: "Add memory" }));
+  expect(h.header).toMatchObject({ title: "Add memory", headerBackVisible: false });
+  act(() => h.dismiss?.());
+  await waitFor(() => expect(h.header.title).toBe("Memory"));
+  expect(h.header.headerBackVisible).toBeUndefined();
+});
+
 it("adds_a_memory", async () => {
   const saved = memory({
     id: otherId,
@@ -1391,7 +1415,7 @@ it("native_back_from_detail_keeps_list_state", async () => {
   fireEvent.change(screen.getByRole("textbox", { name: "Search memory" }), {
     target: { value: "style" },
   });
-  press("Search");
+  submitSearch();
   press("#family");
   records.set(id, memory({ status: "archived" }));
   await waitFor(() =>
@@ -1549,10 +1573,12 @@ it("search_text_stops_before_a_character_that_would_cross_the_limit", async () =
   const field = screen.getByRole("textbox", { name: "Search memory" });
   fireEvent.change(field, { target: { value: "tea 😀" } });
   expect(screen.getByRole("textbox", { name: "Search memory" })).toHaveProperty("value", "tea 😀");
-  // Half an emoji is not text the API accepts, so the whole emoji stays out. (A long value
-  // shows as the field's summary row.)
+  // Half an emoji is not text the API accepts, so the whole emoji stays out.
   fireEvent.change(field, { target: { value: `${"a".repeat(499)}😀` } });
-  expect(button(`Search memory, ${"a".repeat(499)}`)).toBeTruthy();
+  expect(screen.getByRole("textbox", { name: "Search memory" })).toHaveProperty(
+    "value",
+    "a".repeat(499),
+  );
 });
 
 it("shares_the_export_page_by_page", async () => {

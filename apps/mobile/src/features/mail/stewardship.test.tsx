@@ -43,6 +43,8 @@ const h = vi.hoisted(() => ({
   answer: vi.fn(),
   toast: { error: vi.fn(), loading: vi.fn(), success: vi.fn(), dismiss: vi.fn() },
 }));
+vi.mock("../../components/page-bar-backdrop", () => ({ PageBarBackdrop: () => null }));
+vi.mock("react-native-svg", async () => import("../../../test/svg"));
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
   type ListProps = Parameters<typeof native.FlatList>[0] & { onEndReached?: () => void };

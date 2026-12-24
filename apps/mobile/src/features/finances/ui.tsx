@@ -19,12 +19,12 @@ import { Placeholder } from "../../components/placeholder";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
 import { useShellTitle } from "../../components/shell-title";
-import { radius, spacing, tabular, useTheme, workspaceColor } from "../../theme";
+import { radius, spacing, tabular, touchTarget, useTheme, workspaceColor } from "../../theme";
 import { FinanceBrowserFrame } from "./browser-frame";
 import { useFinanceRefresh } from "./data";
 
 const refreshKeys: Record<string, readonly string[]> = {
-  Overview: ["spending", "upcoming", "accounts", "recent-activity", "payday"],
+  Overview: ["spending", "upcoming", "accounts", "recent-activity", "payday", "glance"],
   Payday: ["payday"],
   Spending: ["spending", "transactions", "spending-preferences"],
   Accounts: ["accounts"],
@@ -40,7 +40,10 @@ const refreshKeys: Record<string, readonly string[]> = {
   ],
 };
 const noKeys: readonly string[] = [];
-const financeReads = ["finances"];
+/** Every Finances page rereads its own records when the person returns to it. */
+export const useFinancePageRefresh = (title: string) =>
+  useFinanceRefresh(refreshKeys[title] ?? noKeys);
+export const financeReads = ["finances"];
 export function FinanceScreen({
   title,
   children,
@@ -58,7 +61,7 @@ export function FinanceScreen({
   /** Holds a draft, so it has no pull to refresh. */
   editor?: boolean;
 }>) {
-  useFinanceRefresh(refreshKeys[title] ?? noKeys);
+  useFinancePageRefresh(title);
   const frame = useContext(FinanceBrowserFrame);
   const titled = useShellTitle();
   const showHeading = !browserPage || !(frame?.shellTitle || titled);
@@ -99,10 +102,90 @@ export function FinanceScreen({
   );
 }
 export { Copy } from "../../components/copy";
-export function Section({ title, children }: PropsWithChildren<{ title: string }>) {
+/** Returns from a part of a page to the page: its arrow points back, unlike a row that opens. */
+export function BackRow({ title, onPress }: { title: string; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: spacing.sm,
+        minHeight: touchTarget,
+        opacity: pressed ? 0.6 : 1,
+      })}
+    >
+      <View testID="back-arrow" style={{ transform: [{ rotate: "180deg" }] }}>
+        <Icon name="chevron" size={18} color={t.ink} />
+      </View>
+      <Text style={{ flex: 1, color: t.ink, fontSize: 16, fontWeight: "600" }}>{title}</Text>
+    </Pressable>
+  );
+}
+/** The small + that adds a record to the list it heads. */
+export function AddControl({ label, onPress }: { label: string; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        width: touchTarget,
+        height: touchTarget,
+        alignItems: "center",
+        justifyContent: "center",
+        opacity: pressed ? 0.6 : 1,
+      })}
+    >
+      <View
+        style={{
+          width: 40,
+          height: 32,
+          borderRadius: 18,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: t.surface,
+        }}
+      >
+        <Icon name="add" size={16} color={t.secondary} />
+      </View>
+    </Pressable>
+  );
+}
+export function Section({
+  title,
+  action,
+  beside = false,
+  children,
+}: PropsWithChildren<{
+  title: string;
+  /** Puts the action right after the title, clear of the round button at the page's right edge. */
+  beside?: boolean;
+  /** A text action at the end of the heading's line. */
+  action?: ReactNode;
+}>) {
   return (
     <View style={{ gap: spacing.sm, marginTop: spacing.sm }}>
-      <SectionTitle>{title}</SectionTitle>
+      {action ? (
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: beside ? "flex-start" : "space-between",
+            // The action pads its own label; this ends the word on the page's edge.
+            marginRight: -spacing.md,
+          }}
+        >
+          <SectionTitle>{title}</SectionTitle>
+          {action}
+        </View>
+      ) : (
+        <SectionTitle>{title}</SectionTitle>
+      )}
       {children}
     </View>
   );

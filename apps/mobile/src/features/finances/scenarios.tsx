@@ -6,7 +6,7 @@ import { View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Actions, PaddedSurfaceRows, ToggleRow } from "../../components/forms/form-rows";
-import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { DateField } from "../tasks/date-field";
 import { TextRow } from "./account-editor";
@@ -381,6 +381,7 @@ export function FinanceScenarios() {
         )}
         <View style={{ height: 80 }} />
       </FinanceScreen>
+      <FormSaveSpace />
       <FormSave
         workspace="finances"
         keyboardOffset={keyboardOffset}

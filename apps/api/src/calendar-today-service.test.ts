@@ -90,14 +90,16 @@ function service(input: {
   listTasks?: (
     query: Record<string, unknown>,
   ) => Promise<Task[] | { items: Task[]; nextCursor: string | null }>;
+  listEvents?: (query: { from: string; to: string }) => CalendarEvent[];
+  now?: Date;
 }) {
   return createCalendarTodayService({
     db: input.db ?? fakeDb({}),
     listCalendars: async () => [calendar(shownId, true), calendar(hiddenId, false)],
-    listEvents: async () => input.events ?? [],
+    listEvents: async (_user, query) => input.listEvents?.(query) ?? input.events ?? [],
     listTasks: async (_user, query) =>
       input.listTasks ? input.listTasks(query as Record<string, unknown>) : [],
-    now: () => now,
+    now: () => input.now ?? now,
   });
 }
 
@@ -127,6 +129,17 @@ describe("calendar today service", () => {
     }).today(userId);
     expect(today.next?.occurrence.event.title).toBe("Kept");
     expect(today.later).toEqual([]);
+  });
+
+  it("reads past the week's end when its last midnight is near", async () => {
+    const listEvents = vi.fn((_query: { from: string; to: string }) => []);
+    await service({ listEvents }).today(userId);
+    // Saturday, December 12, 11:40 PM in New York; the week ends at midnight.
+    await service({ listEvents, now: new Date("2026-12-13T04:40:00.000Z") }).today(userId);
+    expect(listEvents.mock.calls.map(([query]) => query.to)).toEqual([
+      "2026-12-13T05:00:00.000Z",
+      "2026-12-13T07:40:00.000Z",
+    ]);
   });
 
   it("pages through open tasks from the start of today to the end of the week", async () => {

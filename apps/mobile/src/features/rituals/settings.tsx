@@ -16,7 +16,7 @@ import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { SectionItem, SectionNote } from "../../components/forms/form-rows";
-import { FormSave } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { PlanningPicker } from "../../components/forms/planning-picker";
 import { ReorderList } from "../../components/forms/reorder-list";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
@@ -155,23 +155,25 @@ function RitualHome() {
           onPress={() => void action()}
         />
       </Section>
-      <Section title="Delete data">
-        {(["morning", "evening"] as const)
-          .filter((kind) => definitions.data?.rituals.some((d) => d.template === kind))
-          .map((kind) => (
-            <Action
-              key={kind}
-              destructive
-              disabled={pending}
-              onPress={() => {
-                setConfirmation("");
-                setConfirmKind(kind);
-              }}
-            >
-              Delete {kind === "morning" ? "Morning" : "Evening"} data
-            </Action>
-          ))}
-      </Section>
+      {!!definitions.data?.rituals.length && (
+        <Section title="Delete data">
+          {(["morning", "evening"] as const)
+            .filter((kind) => definitions.data?.rituals.some((d) => d.template === kind))
+            .map((kind) => (
+              <Action
+                key={kind}
+                destructive
+                disabled={pending}
+                onPress={() => {
+                  setConfirmation("");
+                  setConfirmKind(kind);
+                }}
+              >
+                Delete {kind === "morning" ? "Morning" : "Evening"} data
+              </Action>
+            ))}
+        </Section>
+      )}
       {confirmKind && (
         <Section title="Confirm deletion">
           <SectionNote>
@@ -470,6 +472,7 @@ function RitualEditor({
           onClose={() => setOpenStep(null)}
         />
       )}
+      <FormSaveSpace />
       <FormSave
         disabled={pending || !dirty || conflict || !state.user?.planningTimezone}
         onPress={() => void save()}

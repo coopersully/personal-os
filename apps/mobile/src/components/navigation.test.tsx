@@ -3,7 +3,7 @@
 import { ApiClientError } from "@personal-os/api-client";
 import { colorRoles } from "@personal-os/design-tokens/native";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { type PropsWithChildren, type Ref, useState } from "react";
+import { type PropsWithChildren, type Ref, useContext, useState } from "react";
 import type {
   GestureResponderEvent,
   PanResponderCallbacks,
@@ -19,6 +19,7 @@ import { WorkspaceAddButton } from "./workspace-add-button";
 import { useWorkspaceListPadding } from "./workspace-clearance";
 import { Dock, WorkspaceDock } from "./workspace-dock";
 import { WorkspaceHeader } from "./workspace-header";
+import { WorkspaceHeroTone } from "./workspace-header-inset";
 
 vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
 vi.mock("../features/briefing/sky-context", () => ({
@@ -36,6 +37,9 @@ vi.mock("@tanstack/react-query", async () => {
 });
 const h = vi.hoisted(() => ({
   path: "/",
+  focused: true,
+  statusBar: "",
+  tone: { current: (_owner: string, _tone: "dark" | "light" | null) => {} },
   params: {} as { accountSearch?: string; mailSearch?: string; q?: string },
   accessibilityTap: undefined as undefined | (() => void),
   platform: { OS: "web" },
@@ -66,7 +70,19 @@ vi.mock("expo-router", () => ({
   usePathname: () => h.path,
   useLocalSearchParams: () => h.params,
   useGlobalSearchParams: () => ({}),
-  Stack: () => <div data-testid="page-stack" data-list-padding={useWorkspaceListPadding()} />,
+  useIsFocused: () => h.focused,
+  Stack: Object.assign(
+    () => {
+      h.tone = useContext(WorkspaceHeroTone);
+      return <div data-testid="page-stack" data-list-padding={useWorkspaceListPadding()} />;
+    },
+    {
+      Screen: ({ options }: { options: { statusBarStyle: string } }) => {
+        h.statusBar = options.statusBarStyle;
+        return null;
+      },
+    },
+  ),
 }));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 44, bottom: h.bottom }),
@@ -222,6 +238,7 @@ vi.mock("react-native", async () => {
 beforeEach(() => {
   vi.clearAllMocks();
   h.path = "/";
+  h.focused = true;
   h.params = {};
   h.platform.OS = "web";
   h.scheme = "light";
@@ -1163,6 +1180,31 @@ it("puts Ask in one round button on iPhone, and never over the conversation it o
     view.rerender(layout());
     expect(screen.queryByRole("button", { name: /^Ask/ })).toBeNull();
   }
+});
+
+it("keeps the clock light while a sheet is over a dark sky", async () => {
+  h.platform.OS = "ios";
+  h.path = "/tasks";
+  const layout = () => (
+    <MobileDataProvider>
+      <WorkspaceLayout />
+    </MobileDataProvider>
+  );
+  const view = render(layout());
+  await act(async () => {});
+  expect(h.statusBar).toBe("dark");
+  act(() => h.tone.current("todo", "dark"));
+  expect(h.statusBar).toBe("light");
+  // The page lets go of the header as the sheet takes the focus.
+  h.focused = false;
+  h.path = "/task-editor";
+  view.rerender(layout());
+  act(() => h.tone.current("todo", null));
+  expect(h.statusBar).toBe("light");
+  h.focused = true;
+  h.path = "/tasks/views";
+  view.rerender(layout());
+  expect(h.statusBar).toBe("dark");
 });
 
 it("says how each workspace is doing while the switcher is open", async () => {

@@ -2,7 +2,11 @@ import type { FinanceGoal, Goal, GoalLink } from "@personal-os/domain";
 import { router } from "expo-router";
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
+import { GlassButton } from "../../components/glass-button";
 import { Icon, type IconName } from "../../components/icons";
+import type { PictureProps } from "../../components/picture";
+import { picturePalette } from "../../components/picture-palette";
+import { hasPictures, PictureScreen } from "../../components/picture-screen";
 import { Screen } from "../../components/screen";
 import { radius, spacing, touchTarget, useTheme, workspaceColor } from "../../theme";
 import { useLooks } from "../appearance/data";
@@ -13,9 +17,11 @@ import { BackToBrowse } from "./back-to-browse";
 import { useTaskSearch } from "./data";
 import { useGoals, useMoneyGoals, useToday } from "./goal-data";
 import { goalDetail, goalLinks, orderGoals, showsProgress } from "./goal-logic";
+import { Summit, summitHeight } from "./goal-picture";
 import { useHabits } from "./habit-data";
 import { habitProgress } from "./habit-logic";
 import { listTint } from "./list-presentation";
+import { climbDetail, climbingGoal, goalLabels } from "./picture-logic";
 import { Group, PageHeading, Section, State } from "./ui";
 
 const openGoal = (id: string) => router.push({ pathname: "/task-goal", params: { id } });
@@ -43,27 +49,19 @@ export function GoalsScreen() {
   const loose = (money.data ?? []).filter(
     (goal) => goal.status !== "completed" && !claimed.has(goal.id) && matches(goal.name),
   );
-  return (
-    <Screen chrome tabBar onRefresh={() => Promise.all([query.refetch(), money.refetch()])}>
-      <BackToBrowse />
-      <PageHeading title="Goals" />
-      <View style={{ height: spacing.md }} />
-      {current.map((goal) => (
-        <View key={goal.id} style={{ marginBottom: spacing.lg }}>
-          <GoalCard goal={goal} today={today} money={money.data ?? []} />
-        </View>
-      ))}
-      {!current.length && !(query.isSuccess && (loose.length || completed.length)) && (
-        <State
-          loading={query.isPending}
-          retry={query.isError && !query.data ? () => void query.refetch() : undefined}
-          empty={
-            term
-              ? "No matching goals."
-              : "What would you like to change? A direction is enough. You can measure it later."
-          }
-        />
-      )}
+  // Unread money goals may still be open, so they are never counted as finished.
+  const moneyFinished = money.isSuccess && money.data.every((goal) => goal.status === "completed");
+  const climbing = hasPictures ? climbingGoal(current) : undefined;
+  const others = current.filter((goal) => goal !== climbing);
+  const refresh = () => Promise.all([query.refetch(), money.refetch()]);
+  const cards = others.map((goal) => (
+    <View key={goal.id} style={{ marginBottom: spacing.lg }}>
+      <GoalCard goal={goal} today={today} money={money.data ?? []} />
+    </View>
+  ));
+  const retry = query.isError && !query.data ? () => void query.refetch() : undefined;
+  const more = (
+    <>
       {loose.length > 0 && (
         <Section title="Also in Finances">
           {loose.map((goal) => (
@@ -91,23 +89,135 @@ export function GoalsScreen() {
           ))}
         </Section>
       )}
+    </>
+  );
+  // A search lists its matches without a drawing of one of them.
+  if (hasPictures && !term) {
+    const lead = <BackToBrowse color={picturePalette.summit.ink} />;
+    if (climbing)
+      return (
+        <PictureScreen onRefresh={refresh} picture={{ ...summitPicture(climbing, today), lead }}>
+          <GoalLinks goal={climbing} money={money.data ?? []} title="What’s moving it" />
+          {others.length > 0 && (
+            <View>
+              <Text
+                accessibilityRole="header"
+                style={{
+                  color: t.ink,
+                  fontSize: 20,
+                  fontWeight: "700",
+                  marginBottom: spacing.md,
+                }}
+              >
+                Other goals
+              </Text>
+              {cards}
+            </View>
+          )}
+          <View>{more}</View>
+        </PictureScreen>
+      );
+    return (
+      <PictureScreen
+        onRefresh={refresh}
+        picture={{
+          ...plainSky(
+            query.isPending
+              ? "loading"
+              : retry
+                ? "failed"
+                : current.length
+                  ? current.every((goal) => goal.status === "paused")
+                    ? "paused"
+                    : "unmeasured"
+                  : completed.length && moneyFinished
+                    ? "finished"
+                    : "empty",
+          ),
+          lead,
+        }}
+      >
+        {(query.isPending || retry) && <State loading={query.isPending} retry={retry} />}
+        <View>
+          {cards}
+          {more}
+        </View>
+      </PictureScreen>
+    );
+  }
+  return (
+    <Screen chrome tabBar onRefresh={refresh}>
+      <BackToBrowse />
+      <PageHeading title="Goals" />
+      <View style={{ height: spacing.md }} />
+      {cards}
+      {!current.length && !(query.isSuccess && (loose.length || completed.length)) && (
+        <State
+          loading={query.isPending}
+          retry={retry}
+          empty={
+            term
+              ? "No matching goals."
+              : "What would you like to change? A direction is enough. You can measure it later."
+          }
+        />
+      )}
+      {more}
     </Screen>
   );
 }
 
-function GoalCard({
-  goal,
-  today,
-  money,
-}: {
-  goal: Goal;
-  today: string;
-  money: readonly FinanceGoal[];
-}) {
-  const t = useTheme();
+/** The goal as a mountain, with a way into the goal itself. */
+function summitPicture(goal: Goal, today: string): PictureProps {
+  const palette = picturePalette.summit;
+  const labels = goalLabels(goal);
+  return {
+    palette,
+    title: goal.title,
+    detail: climbDetail(goal, today),
+    actions: (
+      <View style={{ flexDirection: "row", marginTop: spacing.md }}>
+        <GlassButton
+          label="Open goal"
+          on={{ ink: palette.ink, dark: palette.dark }}
+          onPress={() => openGoal(goal.id)}
+        />
+      </View>
+    ),
+    art: <Summit share={goal.progress / 100} you={labels.you} summit={labels.top} />,
+    artHeight: summitHeight,
+    artLabel: labels.you
+      ? `At ${labels.you} on the way to ${labels.top}`
+      : `At the top, ${labels.top}`,
+  };
+}
+
+const plainSkies = {
+  loading: { title: "Finding your goals…" },
+  failed: { title: "Your goals didn’t load" },
+  unmeasured: {
+    title: "How will you know?",
+    detail: "Measure a goal, and this shows how far up you are.",
+  },
+  paused: { title: "Your goals are paused", detail: "Pick one up again whenever you’re ready." },
+  finished: { title: "You finished every goal" },
+  empty: {
+    title: "What would you like to change?",
+    detail: "A direction is enough. You can measure it later.",
+  },
+};
+/** No goal to climb yet, so the sky holds only words. */
+const plainSky = (state: keyof typeof plainSkies): PictureProps => ({
+  ...plainSkies[state],
+  palette: picturePalette.fog,
+  art: null,
+  // The drawing usually follows a load, so its room is kept.
+  artHeight: state === "loading" ? summitHeight : 44,
+});
+
+/** Rows for the projects, habits, tasks and money connected to a goal. */
+function useGoalLinks(goal: Goal, money: readonly FinanceGoal[]) {
   const habits = useHabits();
-  const look = useLooks()("goal", goal.id);
-  const detail = goalDetail(goal, today);
   const habitOf = (id: string) => habits.data?.habits.find((habit) => habit.id === id);
   const row = (link: GoalLink): ReactNode => {
     switch (link.kind) {
@@ -167,7 +277,44 @@ function GoalCard({
         return null;
     }
   };
-  const rows = goal.links.map(row).filter(Boolean);
+  return goal.links.map(row).filter(Boolean);
+}
+
+function GoalLinks({
+  goal,
+  money,
+  title,
+}: {
+  goal: Goal;
+  money: readonly FinanceGoal[];
+  title: string;
+}) {
+  const t = useTheme();
+  const rows = useGoalLinks(goal, money);
+  if (!rows.length) return null;
+  return (
+    <View style={{ gap: spacing.md }}>
+      <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 20, fontWeight: "700" }}>
+        {title}
+      </Text>
+      <Group>{rows}</Group>
+    </View>
+  );
+}
+
+function GoalCard({
+  goal,
+  today,
+  money,
+}: {
+  goal: Goal;
+  today: string;
+  money: readonly FinanceGoal[];
+}) {
+  const t = useTheme();
+  const rows = useGoalLinks(goal, money);
+  const look = useLooks()("goal", goal.id);
+  const detail = goalDetail(goal, today);
   return (
     <Group>
       <Pressable
@@ -209,6 +356,14 @@ function GoalCard({
           </View>
         )}
       </Pressable>
+      {hasPictures && !showsProgress(goal) && (
+        <LinkRow
+          icon="target"
+          title="How will you know?"
+          value="Add"
+          onPress={() => openGoal(goal.id)}
+        />
+      )}
       {rows}
     </Group>
   );

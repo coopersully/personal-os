@@ -31,7 +31,8 @@ type DismissAction = { label: string; onPress: () => void; disabled?: boolean };
  *
  * On iPhone, closing or cancelling is an X at the top right (Cooper, December 23, 2026), and a
  * screen that also has record actions uses `editorOppositeActionsOptions` to put
- * them opposite. Back and Done keep their words at the leading edge.
+ * them opposite. Back is the system's arrow at the leading edge, as on every pushed screen, and
+ * Done keeps its word there.
  *
  * On iOS the control is a native bar item: UIKit owns its glass, intrinsic label width,
  * Dynamic Type and disabled appearance, and keeps the title centered. Never pass a custom
@@ -56,7 +57,17 @@ export function editorDismissOptions(action: DismissAction) {
   return {
     headerLeft: () => <EditorClose {...action} />,
     ...(Platform.OS === "ios" && {
-      unstable_headerLeftItems: () => [{ type: "button" as const, ...action }],
+      unstable_headerLeftItems: () => [
+        {
+          type: "button" as const,
+          ...action,
+          ...(action.label === "Back" && {
+            accessibilityLabel: action.label,
+            // UIKit's own back arrow: the bar draws the same one on a pushed screen.
+            icon: { type: "sfSymbol" as const, name: "chevron.backward" as const },
+          }),
+        },
+      ],
     }),
   };
 }

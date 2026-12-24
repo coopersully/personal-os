@@ -40,6 +40,39 @@ export function freeBlockLabel(
   return `${formatClock(block.startsAt, timeZone)} – ${formatClock(block.endsAt, timeZone)}`;
 }
 
+/** Whether an occurrence can be the person's next commitment; answers before the flag count as true. */
+export const holdsTime = (occurrence: CalendarOccurrence) => occurrence.countsAsNext !== false;
+
+/**
+ * The answer moved on to `now`, between two reads of it: ended events drop out, started ones are
+ * happening, and the first commitment still ahead is next.
+ */
+export function todayAt(today: CalendarToday, now: Date): CalendarToday {
+  const current = now.getTime();
+  const left = [
+    ...today.happeningNow,
+    ...(today.next ? [today.next.occurrence] : []),
+    ...today.later,
+  ]
+    .filter(({ endsAt }) => Date.parse(endsAt) > current)
+    .sort((one, other) => Date.parse(one.startsAt) - Date.parse(other.startsAt));
+  const upcoming = left.filter(({ startsAt }) => Date.parse(startsAt) > current);
+  const next = upcoming.find(holdsTime);
+  return {
+    ...today,
+    happeningNow: left.filter(({ startsAt }) => Date.parse(startsAt) <= current),
+    next: next
+      ? {
+          occurrence: next,
+          startsInMinutes: Math.ceil((Date.parse(next.startsAt) - current) / 60_000),
+          joinUrl: next === today.next?.occurrence ? today.next.joinUrl : null,
+        }
+      : null,
+    later: upcoming.filter((occurrence) => occurrence !== next),
+    nothingLeft: !left.length,
+  };
+}
+
 export type TodayRow =
   | { kind: "event"; key: string; occurrence: CalendarOccurrence }
   | { kind: "free"; key: string; block: CalendarFreeBlock };

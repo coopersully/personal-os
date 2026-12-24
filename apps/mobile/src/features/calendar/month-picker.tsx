@@ -1,9 +1,10 @@
 import type { LocalDate } from "@personal-os/domain";
 import { sameLocalDate } from "@personal-os/domain";
 import { useState } from "react";
-import { Modal, Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon } from "../../components/icons";
+import { Modal } from "../../components/modal";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, touchTarget, useTheme, workspaceColor } from "../../theme";
 import { useCalendarEvents, useWeekStart } from "./data";

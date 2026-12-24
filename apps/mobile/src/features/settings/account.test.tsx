@@ -104,6 +104,7 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("../../components/editor-header", () => ({ editorDismissOptions: () => ({}) }));
 vi.mock("../../components/forms/form-save", () => ({
+  FormSaveSpace: () => null,
   FormSave: ({ onPress, disabled }: { onPress: () => void; disabled: boolean }) => (
     <button type="button" disabled={disabled} onClick={onPress}>
       Save changes

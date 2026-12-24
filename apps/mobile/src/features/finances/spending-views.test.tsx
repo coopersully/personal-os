@@ -24,6 +24,7 @@ import {
 } from "./spending-math";
 import { SpendingList } from "./spending-views";
 
+vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -43,7 +44,8 @@ const h = vi.hoisted(() => ({
   setParams: vi.fn(),
   back: vi.fn(),
   alert: vi.fn(),
-  platform: "ios",
+  // The drawings on iPhone have their own suite, money-pages.test.tsx.
+  platform: "web",
   screen: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),
@@ -1326,6 +1328,34 @@ it("describes a notification delivery without inventing changes for it", async (
   expect(screen.queryByText("Records")).toBeNull();
 });
 
+it("writes yes or no, lists and gaps as words and names who approved", async () => {
+  await openActivity(
+    entry({
+      changes: [
+        {
+          ...change(
+            "change-1",
+            { pending: false, tags: ["a"], notes: null },
+            { pending: true, tags: ["a", "b"], notes: "Lunch" },
+          ),
+          action: null,
+        },
+      ],
+      effect: {
+        actionFamilies: [],
+        significance: "low",
+        authorityBasis: "person_approval",
+        humanApproval: true,
+      },
+    }),
+  );
+  expect(screen.getByText(/Pending: no → yes/)).toBeVisible();
+  expect(screen.getByText(/Tags: \["a"\] → \["a","b"\]/)).toBeVisible();
+  expect(screen.getByText(/Notes: none → Lunch/)).toBeVisible();
+  expect(screen.getByText(/Action families: none/)).toBeVisible();
+  expect(screen.getByText(/Approved by a person in review/)).toBeVisible();
+});
+
 it("loads further evidence through one toast and rejects a page that does not continue it", async () => {
   await openActivity(
     entry({
@@ -1828,6 +1858,7 @@ it("invalidates a stale statement comparison on date edits and failed confirmati
 });
 
 it("pages statement history and revokes only the chosen older statement after confirmation", async () => {
+  h.platform = "ios";
   h.api.listFinanceAccounts.mockResolvedValue({
     accounts: [{ id: "checking", name: "Checking", currencyCode: "USD" }],
   });

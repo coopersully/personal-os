@@ -7,16 +7,60 @@ import { router } from "expo-router";
 import { Pressable, Text, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import { Icon } from "../../components/icons";
+import { hasPictures } from "../../components/picture-screen";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import { useCategoryIcon } from "./category-look";
 import { budgetPace, categoryLabel } from "./category-presentation";
 import { useFinance, useFinanceRead, useMonthSpending } from "./data";
-import { financeLabel, formatMoney } from "./presentation";
+import { monthName } from "./money-pictures";
+import { financeLabel, formatLocalDate, formatMoney } from "./presentation";
 import { spendingMonth } from "./spending-math";
 import { Card, Copy, ReadState } from "./ui";
 
+const usd = (amount: number) => formatMoney(amount, "USD");
+
+/** The shared notes; the iPhone pages write their dates the way a person reads them. */
+export function budgetNotes(item: FinanceBudgetStatus) {
+  if (!hasPictures) return financeBudgetStatusNotes(item, usd);
+  const { carry, evidence } = item;
+  return financeBudgetStatusNotes(
+    {
+      ...item,
+      ...(carry && {
+        carry: {
+          ...carry,
+          provisionalMonths: carry.provisionalMonths.map((month) => monthName(month)),
+        },
+      }),
+      ...(evidence?.through && {
+        evidence: { ...evidence, through: formatLocalDate(evidence.through) },
+      }),
+    },
+    usd,
+  );
+}
+
+/** Why nohmi can't say what is left, or null when it can. The iPhone pages say it in words. */
+export function roomUnknown(item: FinanceBudgetStatus) {
+  if (hasFinanceBudgetRoom(item)) return null;
+  if (!hasPictures) return "Room unavailable";
+  const { evidence } = item;
+  if (evidence && !evidence.through)
+    return "This month hasn’t started, so there is nothing to compare yet.";
+  if (evidence?.unsupportedCurrencies.length)
+    return "Some spending is in another currency, so I can’t say what’s left.";
+  return "Some of this month’s spending is still missing, so I can’t say what’s left.";
+}
+
 /** Each track compares spending with that category's own limit, not the whole plan. */
-function CategoryProgress({ item }: { item: FinanceBudgetStatus }) {
+function CategoryProgress({
+  item,
+  shared,
+}: {
+  item: FinanceBudgetStatus;
+  /** Notes true of every category, which the list says once. */
+  shared: ReadonlySet<string>;
+}) {
   const categoryIcon = useCategoryIcon();
   const carried = item.carry?.confirmed ?? 0;
   const label = item.evidence?.categoryLabel ?? item.budget.category;
@@ -24,7 +68,7 @@ function CategoryProgress({ item }: { item: FinanceBudgetStatus }) {
   const room = item.budget.limit + carried;
   const remaining = item.remaining;
   const qualified = hasFinanceBudgetRoom(item);
-  const notes = financeBudgetStatusNotes(item, (amount) => formatMoney(amount, "USD"));
+  const notes = budgetNotes(item);
   const valid = qualified && Number.isFinite(item.spent) && Number.isFinite(room) && room > 0;
   const percent = valid ? Math.max(0, (item.spent / room) * 100) : 0;
   const { timezone } = useFinance();
@@ -32,12 +76,15 @@ function CategoryProgress({ item }: { item: FinanceBudgetStatus }) {
   const over = qualified && remaining < 0;
   const roomLabel = qualified
     ? `${formatMoney(Math.abs(remaining), "USD")} ${over ? "over" : "left"}`
-    : "Room unavailable";
-  const color = over ? t.destructive : pace === "high" ? t.warning : workspaceColor(t, "finances");
+    : hasPictures
+      ? null
+      : roomUnknown(item);
+  const short = hasPictures ? t.warning : t.destructive;
+  const color = over ? short : pace === "high" ? t.warning : workspaceColor(t, "finances");
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${categoryLabel(label)}, ${formatMoney(item.spent, "USD")} ${qualified ? "spent" : "observed"}. ${roomLabel}. ${notes.join(" ")} View transactions and edit limit`}
+      accessibilityLabel={`${categoryLabel(label)}, ${formatMoney(item.spent, "USD")} ${qualified ? "spent" : hasPictures ? "spent so far" : "observed"}. ${roomLabel ?? "Room left is unknown"}. ${notes.join(" ")} View transactions and edit limit`}
       onPress={() =>
         router.push({
           pathname: "/finance-budget-category",
@@ -62,15 +109,17 @@ function CategoryProgress({ item }: { item: FinanceBudgetStatus }) {
             {categoryLabel(label)}
           </Text>
         </View>
-        <Text
-          style={{
-            color: over ? t.destructive : pace === "high" ? t.warning : t.secondary,
-            fontSize: 14,
-            fontVariant: ["tabular-nums"],
-          }}
-        >
-          {roomLabel}
-        </Text>
+        {roomLabel && (
+          <Text
+            style={{
+              color: over ? short : pace === "high" ? t.warning : t.secondary,
+              fontSize: 14,
+              fontVariant: ["tabular-nums"],
+            }}
+          >
+            {roomLabel}
+          </Text>
+        )}
       </View>
       {valid && (
         <View
@@ -97,8 +146,9 @@ function CategoryProgress({ item }: { item: FinanceBudgetStatus }) {
         </View>
       )}
       <Text style={{ color: t.secondary, fontSize: 14, fontVariant: ["tabular-nums"] }}>
-        {qualified ? "" : "Observed · "}
-        {formatMoney(item.spent, "USD")} of {formatMoney(room, "USD")}
+        {qualified || hasPictures ? "" : "Observed · "}
+        {formatMoney(item.spent, "USD")} {qualified || !hasPictures ? "" : "so far "}of{" "}
+        {formatMoney(room, "USD")}
         {pace === "high" ? " · Pacing high" : ""}
       </Text>
       {carried > 0 ? (
@@ -106,11 +156,13 @@ function CategoryProgress({ item }: { item: FinanceBudgetStatus }) {
           Includes {formatMoney(carried, "USD")} carried over
         </Text>
       ) : null}
-      {notes.map((note) => (
-        <Text key={note} style={{ color: t.secondary, fontSize: 13 }}>
-          {note}
-        </Text>
-      ))}
+      {notes
+        .filter((note) => !shared.has(note))
+        .map((note) => (
+          <Text key={note} style={{ color: t.secondary, fontSize: 13 }}>
+            {note}
+          </Text>
+        ))}
     </Pressable>
   );
 }
@@ -126,6 +178,17 @@ export function BudgetOverview() {
     !!month,
   );
   const spending = useMonthSpending();
+  // On iPhone, what is true of every category is said once by the list, not on each row.
+  const rows = limits.data ?? [];
+  const noted = rows.map(budgetNotes);
+  const shared = new Set(
+    hasPictures && rows.length > 1
+      ? noted[0].filter((note) => noted.every((notes) => notes.includes(note)))
+      : [],
+  );
+  const unknown = new Set(
+    hasPictures ? rows.map(roomUnknown).filter((reason) => reason !== null) : [],
+  );
   const budget = plan.data?.data;
   const baseline = spending.data?.monthlyBudget;
   const totals =
@@ -141,7 +204,11 @@ export function BudgetOverview() {
     ? Math.max(0, Math.round((totals.usedCents / totals.budgetCents) * 100))
     : null;
   const ringColor =
-    percent !== null && percent > 100 ? t.destructive : workspaceColor(t, "finances");
+    percent !== null && percent > 100
+      ? hasPictures
+        ? t.warning
+        : t.destructive
+      : workspaceColor(t, "finances");
   const budgetMonth = budget
     ? new Date(
         `${totals && baseline?.state === "qualified" ? baseline.month : budget.effectiveFrom.slice(0, 7)}-01T12:00:00Z`,
@@ -243,8 +310,22 @@ export function BudgetOverview() {
       </ReadState>
       <View style={{ gap: spacing.lg, marginTop: spacing.sm }}>
         <ReadState query={{ ...limits, configurationMissing: !timezone }}>
-          {limits.data?.length ? (
-            limits.data.map((item) => <CategoryProgress key={item.budget.id} item={item} />)
+          {rows.length ? (
+            <>
+              {[...unknown].map((reason) => (
+                <Copy key={reason} secondary>
+                  {reason}
+                </Copy>
+              ))}
+              {rows.map((item) => (
+                <CategoryProgress key={item.budget.id} item={item} shared={shared} />
+              ))}
+              {[...shared].map((note) => (
+                <Copy key={note} secondary>
+                  {note}
+                </Copy>
+              ))}
+            </>
           ) : (
             <Copy secondary>No category limits set for this month.</Copy>
           )}

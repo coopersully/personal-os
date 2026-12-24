@@ -11,6 +11,7 @@ import { monthName } from "./budget-write";
 import { spendingMonth } from "./spending-math";
 
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
+vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");

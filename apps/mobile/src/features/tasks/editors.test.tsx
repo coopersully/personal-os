@@ -2,6 +2,7 @@
 import { ApiClientError } from "@personal-os/api-client";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
+import { Keyboard, type KeyboardEvent } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import ContainerEditorScreen from "../../app/task-container";
 import TaskEditorScreen from "../../app/task-editor";
@@ -69,7 +70,9 @@ const h = vi.hoisted(() => ({
 }));
 // Native primitives are rendered as accessible DOM controls; real form/state/action modules run.
 vi.mock("react-native", () => {
-  const Box = ({ children }: PropsWithChildren) => <div>{children}</div>;
+  const Box = ({ children, testID }: PropsWithChildren<{ testID?: string }>) => (
+    <div data-testid={testID}>{children}</div>
+  );
   return {
     useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1, scale: 3 }),
     Keyboard: { addListener: () => ({ remove: () => {} }) },
@@ -159,6 +162,8 @@ vi.mock("react-native", () => {
     Alert: { alert: vi.fn() },
   };
 });
+vi.mock("react-native-screens", () => ({ FullWindowOverlay: () => null }));
+vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("react-native-safe-area-context", async () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
   SafeAreaView: ({ children }: PropsWithChildren) => <div>{children}</div>,
@@ -1606,4 +1611,23 @@ it.each([
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("ends a new project above its button while the keyboard is open", async () => {
+  const frames = new Set<(event: KeyboardEvent) => void>();
+  const listen = vi.spyOn(Keyboard, "addListener").mockImplementation(((
+    name: string,
+    listener: (event: KeyboardEvent) => void,
+  ) => {
+    if (name === "keyboardWillChangeFrame") frames.add(listener);
+    return { remove: () => frames.delete(listener) };
+  }) as never);
+  h.params = { kind: "project" };
+  render(<ContainerEditorScreen />);
+  expect(screen.queryByTestId("form-save-space")).not.toBeInTheDocument();
+  act(() => {
+    for (const listener of frames) listener({ endCoordinates: { screenY: 0 } } as KeyboardEvent);
+  });
+  expect(screen.getByTestId("form-save-space")).toBeInTheDocument();
+  listen.mockRestore();
 });

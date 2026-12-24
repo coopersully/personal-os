@@ -7,6 +7,7 @@ export default function Page() {
       scope={{ view: "all", sort: "auto", status: "open", group: "none" }}
       initialFilters={{ due: "today" }}
       lead={<HabitsLeft />}
+      today
     />
   );
 }

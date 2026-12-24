@@ -14,7 +14,7 @@ import { useRecordLook } from "../appearance/data";
 import { LookButton } from "../appearance/look-editor";
 import { useTaskApi, useTaskResources } from "./data";
 import { DateField } from "./date-field";
-import { FormSave } from "./form-save";
+import { FormSave, FormSaveSpace } from "./form-save";
 import { useGoalActions, useGoals, useMoneyGoals } from "./goal-data";
 import {
   type GoalDraft,
@@ -276,6 +276,7 @@ function GoalForm({ goal }: { goal?: Goal | undefined }) {
         </MoreOptions>
         {goal && <Connections goal={goal} />}
       </FormBody>
+      <FormSaveSpace />
       <FormSave
         label={opened ? "Save changes" : "Add goal"}
         disabled={!dirty || !goalReady(draft) || action.pending}

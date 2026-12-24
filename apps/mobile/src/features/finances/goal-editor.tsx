@@ -8,23 +8,29 @@ import { View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EnumChoice } from "../../components/forms/enum-choice";
-import { PaddedSurfaceRows } from "../../components/forms/form-rows";
-import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
+import {
+  Field,
+  FormBody,
+  Section,
+  SectionFootnote,
+  SectionNote,
+  TitleField,
+} from "../../components/forms/form-rows";
+import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
+import { MoreOptions } from "../../components/forms/more-options";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useRecordLook } from "../appearance/data";
-import { LookRow } from "../appearance/look-editor";
+import { LookButton } from "../appearance/look-editor";
 import { DateField } from "../tasks/date-field";
-import { TextRow } from "./account-editor";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import { goalPriorities, isCalendarDate, parseTarget } from "./goal-progress";
 import { confirmedRejection } from "./mutations";
-import { Card, Copy, FinanceScreen, ReadState } from "./ui";
+import { Copy, FinanceScreen, ReadState } from "./ui";
 
 function GoalForm({ record, known }: { record: FinanceGoal | null; known: string[] }) {
   const { api, owner, timezone } = useFinance();
   const client = useQueryClient();
-  const keyboardOffset = useFormKeyboardOffset();
   // Keep the reviewed version with the draft; background refresh never overwrites edits.
   const [snapshot] = useState(record);
   const [knownIds] = useState(known);
@@ -205,8 +211,7 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
     <View style={{ flex: 1 }}>
       <Stack.Screen
         options={{
-          // The page heading below names the screen; the bar carries only dismissal.
-          title: "",
+          title: snapshot ? "Goal" : "New goal",
           gestureEnabled: false,
           headerBackVisible: false,
           ...editorDismissOptions({
@@ -216,70 +221,77 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
           }),
         }}
       />
-      <FinanceScreen editor title={snapshot ? "Edit goal" : "Add goal"}>
-        <Card rows>
-          {/* Shared rows pad themselves; let them span the card so every row lines up. */}
-          <PaddedSurfaceRows>
-            <TextRow
+      <SettingsAccentProvider workspace="finances">
+        <FormBody>
+          <Section title={snapshot ? undefined : "What are you saving for?"}>
+            <TitleField
               label="Name"
+              leading={
+                <LookButton
+                  record={look}
+                  name={name}
+                  fallback="target"
+                  describe="Three months of expenses."
+                  disabled={pending}
+                />
+              }
+              placeholder="Emergency fund"
               value={name}
               onChangeText={edit(setName)}
               editable={!pending}
               maxLength={240}
-              placeholder="Required"
               autoFocus={!snapshot}
             />
-            <LookRow
-              record={look}
-              name={name}
-              fallback="target"
-              describe="Three months of expenses."
-              disabled={pending}
-            />
-            <TextRow
+          </Section>
+          <Section>
+            <Field
               label="Target"
+              placeholder="5,000"
+              keyboardType="decimal-pad"
               value={target}
               onChangeText={edit(setTarget)}
               editable={!pending}
-              correction={
-                invalidTarget ? "Enter an amount such as 5000.00, up to 21,474,836.47." : undefined
-              }
-              keyboardType="decimal-pad"
-              placeholder="Required"
             />
-            <SettingsAccentProvider workspace="finances">
-              <DateField
-                label="Deadline"
-                dateOnly
-                value={deadline}
-                onChange={(value) => {
-                  if (!lock.current) edit(setDeadline)(value ? value.slice(0, 10) : null);
-                }}
+            {invalidTarget && (
+              <SectionNote warning>
+                Enter an amount such as 5000.00, up to 21,474,836.47.
+              </SectionNote>
+            )}
+            <DateField
+              label="Deadline"
+              dateOnly
+              value={deadline}
+              onChange={(value) => {
+                if (!lock.current) edit(setDeadline)(value ? value.slice(0, 10) : null);
+              }}
+            />
+            {invalidDeadline && (
+              <SectionNote warning>Enter the deadline as a date such as 2028-03-01.</SectionNote>
+            )}
+          </Section>
+          <MoreOptions open={priority !== "medium"}>
+            <Section>
+              <EnumChoice
+                label="Priority"
+                value={priority}
+                disabled={pending}
+                options={goalPriorities}
+                onChange={(value) => edit(setPriority)(value as FinanceGoal["priority"])}
               />
-            </SettingsAccentProvider>
-            <EnumChoice
-              label="Priority"
-              value={priority}
-              disabled={pending}
-              options={goalPriorities}
-              onChange={(value) => edit(setPriority)(value as FinanceGoal["priority"])}
-            />
-          </PaddedSurfaceRows>
-        </Card>
-        {invalidDeadline && <Copy>Enter the deadline as a date such as 2028-03-01.</Copy>}
-        <Copy secondary>
-          Name and Target are required. Deadline is optional.
-          {timezone ? "" : " Set your account timezone in Settings to choose a deadline."}
-          {snapshot
-            ? " Saving a change starts a new version of the goal, so its progress will need confirming again."
-            : " Progress is confirmed separately once the goal exists."}
-        </Copy>
-        <View style={{ height: 80 }} />
-      </FinanceScreen>
+            </Section>
+          </MoreOptions>
+          <SectionFootnote>
+            {timezone ? "" : "Set your account timezone in Settings to choose a deadline. "}
+            {snapshot
+              ? "Saving a change starts a new version of the goal, so its progress will need confirming again."
+              : "Progress is confirmed separately once the goal exists."}
+          </SectionFootnote>
+        </FormBody>
+      </SettingsAccentProvider>
+      <FormSaveSpace />
       <FormSave
         label={snapshot ? "Save changes" : "Add goal"}
         workspace="finances"
-        keyboardOffset={keyboardOffset}
         disabled={!edited || pending || invalid}
         onPress={() => void save()}
       />

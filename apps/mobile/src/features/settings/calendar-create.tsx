@@ -4,7 +4,7 @@ import { router, Stack } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
 import { editorDismissOptions } from "../../components/editor-header";
-import { FormSave } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { useRecordLook } from "../appearance/data";
 import { LookButton } from "../appearance/look-editor";
@@ -56,6 +56,7 @@ export function CalendarCreateScreen() {
           />
         </Section>
       </FormBody>
+      <FormSaveSpace />
       <FormSave
         label="Create calendar"
         workspace="calendar"

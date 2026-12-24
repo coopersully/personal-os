@@ -141,6 +141,7 @@ vi.mock("../../components/record-row", () => ({
   ),
 }));
 vi.mock("../../components/forms/form-save", () => ({
+  FormSaveSpace: () => null,
   FloatingAdd: ({ label, onPress }: { label: string; onPress: () => void }) => (
     <button type="button" onClick={onPress}>
       {label}

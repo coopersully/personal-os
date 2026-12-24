@@ -68,6 +68,7 @@ vi.mock("expo-router", () => ({
   router: { navigate: h.navigate },
   useFocusEffect: vi.fn(),
 }));
+vi.mock("react-native-svg", () => ({ default: "svg" }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));

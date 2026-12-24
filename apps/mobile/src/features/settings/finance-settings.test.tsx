@@ -270,6 +270,7 @@ it("offers only valid account kinds and repairs all obsolete selections in one s
   });
 });
 vi.mock("../../components/forms/form-save", () => ({
+  FormSaveSpace: () => null,
   FormSave: ({ disabled, onPress }: { disabled: boolean; onPress: () => void }) => (
     <button
       type="button"

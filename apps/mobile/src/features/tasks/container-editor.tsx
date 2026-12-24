@@ -24,7 +24,7 @@ import { LookButton } from "../appearance/look-editor";
 import { containerLook } from "../appearance/record-icon";
 import { useTaskAction, useTaskApi, useTaskResources } from "./data";
 import { DateField } from "./date-field";
-import { FormSave } from "./form-save";
+import { FormSave, FormSaveSpace } from "./form-save";
 import { useDraftField } from "./form-state";
 import { RecordIdentity } from "./record-identity";
 import { SearchableChoice } from "./searchable-choice";
@@ -495,6 +495,7 @@ function ContainerForm({
           <Text style={{ color: t.secondary }}>This container is archived and read-only.</Text>
         )}
       </FormBody>
+      {available && <FormSaveSpace />}
       {available && (
         <FormSave
           label={initial ? "Save changes" : `Add ${kind}`}

@@ -15,7 +15,7 @@ import {
   TitleField,
   ToggleRow,
 } from "../../components/forms/form-rows";
-import { FormSave } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { PlanningPicker } from "../../components/forms/planning-picker";
 import { SectionFootnote, SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
@@ -502,6 +502,7 @@ function EventForm({
             </Section>
           )}
         </FormBody>
+        <FormSaveSpace />
         <FormSave
           label={event ? "Save changes" : "Create event"}
           workspace="calendar"

@@ -13,7 +13,7 @@ import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Actions } from "../../components/forms/form-rows";
-import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { MoreOptions } from "../../components/forms/more-options";
 import { PaddedSurfaceRows } from "../../components/forms/section-content";
 import { SettingsAccentProvider } from "../../components/settings-accent";
@@ -723,6 +723,7 @@ function PlanForm({
           {edited && problem && <Copy secondary>{problem}</Copy>}
           <View style={{ height: 80 }} />
         </FinanceScreen>
+        <FormSaveSpace />
         <FormSave
           workspace="finances"
           label="Review budget"

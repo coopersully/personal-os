@@ -15,6 +15,8 @@ vi.mock("@tanstack/react-query", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
+vi.mock("react-native-svg", async () => import("../../../test/svg"));
+vi.mock("../../components/screen", () => ({ Screen: () => null }));
 vi.mock("react-native", () => import("../../../test/native"));
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: PropsWithChildren) => <div>{children}</div>,

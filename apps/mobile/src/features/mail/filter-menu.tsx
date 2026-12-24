@@ -1,9 +1,10 @@
 import { Image } from "expo-image";
 import { type ComponentRef, useRef, useState } from "react";
-import { Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { GlassSurface } from "../../components/glass-surface";
 import { Icon, type IconName } from "../../components/icons";
+import { Modal } from "../../components/modal";
 import { useTheme } from "../../theme";
 
 type Choice = {

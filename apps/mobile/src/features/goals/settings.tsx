@@ -13,7 +13,7 @@ import { View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { SectionItem, SectionNote } from "../../components/forms/form-rows";
-import { FloatingAdd, FormSave } from "../../components/forms/form-save";
+import { FloatingAdd, FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { PlanningPicker } from "../../components/forms/planning-picker";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { Icon } from "../../components/icons";
@@ -316,6 +316,7 @@ function PersonalEditor({
           </Section>
         )}
       </Screen>
+      <FormSaveSpace />
       <FormSave disabled={!dirty || pending} onPress={() => void run()} />
     </View>
   );

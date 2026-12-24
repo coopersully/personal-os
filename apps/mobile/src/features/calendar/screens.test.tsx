@@ -57,6 +57,8 @@ vi.mock("react-native", async () => ({
     },
   },
 }));
+vi.mock("react-native-svg", () => ({ default: "svg" }));
+vi.mock("../../components/page-bar-backdrop", () => ({ PageBarBackdrop: () => null }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("expo-router", () => ({
   router: { push: h.push, navigate: h.navigate },
@@ -417,8 +419,8 @@ it("saves which calendars are shown and re-reads events", async () => {
   expect(
     sheet.getByRole("checkbox", { name: "Show Holidays, work@example.test, Read only" }),
   ).not.toBeChecked();
-  // Shared chrome: a sheet that only confirms keeps Done trailing, and its rows share one group.
-  const done = sheet.getByRole("button", { name: "Done" });
+  // Shared chrome: a sheet that only confirms keeps its X trailing, and its rows share one group.
+  const done = sheet.getByRole("button", { name: "Close" });
   expect(sheet.getByTestId("sheet-header-trailing").contains(done)).toBe(true);
   expect(sheet.getByTestId("sheet-header-leading").contains(done)).toBe(false);
   expect(
@@ -442,7 +444,7 @@ it("saves which calendars are shown and re-reads events", async () => {
   expect(h.success).not.toHaveBeenCalled();
   expect(h.error).not.toHaveBeenCalled();
 
-  fireEvent.click(sheet.getByRole("button", { name: "Done" }));
+  fireEvent.click(sheet.getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
@@ -705,11 +707,14 @@ it("saves a named set of calendars and shows it again in one tap", async () => {
   mount(<CalendarRoute />);
   await screen.findByText("2 of 3 calendars shown");
   press("Choose calendars");
+  expect(screen.getByRole("button", { name: "Save these as Everyday" }).parentElement).toBe(
+    screen.getByTestId("calendar-set-action"),
+  );
   press("Save these as Everyday");
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Set saved", expect.anything()));
   fireEvent.click(screen.getByRole("checkbox", { name: "Show Work, work@example.test" }));
   await waitFor(() => expect(h.api.applyCalendarSelection).toHaveBeenCalledTimes(1));
-  press("Done");
+  press("Close");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   press("Choose calendars");
   fireEvent.click(await screen.findByRole("button", { name: "Show Everyday" }));
@@ -756,7 +761,7 @@ it.each(["success", "lost acknowledgment"])(
     await screen.findByText("2 of 3 calendars shown");
     press("Choose calendars");
     fireEvent.click(screen.getByRole("checkbox", { name: "Show Work, work@example.test" }));
-    press("Done");
+    press("Close");
     expect(screen.getByRole("dialog")).toBeVisible();
     const confirmed = [work, personal, holidays].map((row) => ({
       ...row,
@@ -810,7 +815,7 @@ it.each(["Day", "Agenda", "Week"])(
         expect.anything(),
       ),
     );
-    press("Done");
+    press("Close");
     expect(screen.queryByRole("button", { name: /^Standup/ })).toBeNull();
     expect(screen.queryByText("Room 4")).toBeNull();
     expect(screen.queryByRole("button", { name: /Join|Directions/ })).toBeNull();

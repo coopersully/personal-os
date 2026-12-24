@@ -10,7 +10,7 @@ import { spacing, touchTarget, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { useTaskApi, useTaskResources } from "./data";
 import { DateField } from "./date-field";
-import { FormSave } from "./form-save";
+import { FormSave, FormSaveSpace } from "./form-save";
 import { SearchableChoice } from "./searchable-choice";
 import { useTemplateActions, useTemplates } from "./template-data";
 import { templateItemDue, templateTaskCount, undoneMessage } from "./template-logic";
@@ -188,6 +188,7 @@ function UseTemplate({ template, onBack }: { template: TaskTemplate; onBack: () 
           ))}
         </Section>
       </FormBody>
+      <FormSaveSpace />
       <FormSave
         label="Create project"
         disabled={action.pending || !typed || !listId}

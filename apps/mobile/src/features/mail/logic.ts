@@ -75,6 +75,12 @@ export function senderName(from: MailAddress) {
   return from.name?.trim() || from.address;
 }
 
+/** The letter or number that stands for a sender without a picture. */
+export function senderInitial(from: MailAddress) {
+  return (senderName(from).match(/[\p{L}\p{N}]/u) ??
+    from.address.match(/[\p{L}\p{N}]/u))?.[0]?.toLocaleUpperCase();
+}
+
 /** Time for today's mail, a calendar date for anything older. */
 export function messageTime(value: string, now = new Date()) {
   const date = new Date(value);

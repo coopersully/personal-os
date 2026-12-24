@@ -2,7 +2,7 @@ import type { FinanceRecurringObligation } from "@personal-os/domain";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useRef, useState } from "react";
 import { EnumChoice } from "../../components/forms/enum-choice";
-import { PaddedSurfaceRows } from "../../components/forms/form-rows";
+import { PaddedSurfaceRows, SectionItem } from "../../components/forms/form-rows";
 import { MoreOptions } from "../../components/forms/more-options";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { DateField } from "../tasks/date-field";
@@ -111,24 +111,29 @@ function CostForm(props: {
       )}
       <Card rows>
         <PaddedSurfaceRows>
-          <FinanceRow
-            centered
-            title="How much"
-            value={recurringAmount(item, account ? [{ ...account, id: item.accountId ?? "" }] : [])}
-            icon="receipt"
-          />
-          <FinanceRow
-            centered
-            title="How often"
-            value={cadenceLabel(item.cadence)}
-            icon="refresh"
-          />
-          <FinanceRow
-            centered
-            title="Account"
-            value={account?.name ?? (item.accountId ? "Unavailable" : "None yet")}
-            icon="finances"
-          />
+          <SectionItem>
+            <FinanceRow
+              centered
+              title="How much"
+              value={recurringAmount(
+                item,
+                account ? [{ ...account, id: item.accountId ?? "" }] : [],
+              )}
+              icon="receipt"
+            />
+            <FinanceRow
+              centered
+              title="How often"
+              value={cadenceLabel(item.cadence)}
+              icon="refresh"
+            />
+            <FinanceRow
+              centered
+              title="Account"
+              value={account?.name ?? (item.accountId ? "Unavailable" : "None yet")}
+              icon="finances"
+            />
+          </SectionItem>
           <EnumChoice
             label="Does it change?"
             icon="wallet"

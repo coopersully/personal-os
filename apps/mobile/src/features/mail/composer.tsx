@@ -12,7 +12,7 @@ import {
   Section,
   SectionNote,
 } from "../../components/forms/form-rows";
-import { FormSave } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { byDisplayName } from "../../lib/display-order";
@@ -463,6 +463,7 @@ export function MailComposer({
                 )}
                 {reviewing && !locked && <View style={{ height: 80 }} />}
               </FormBody>
+              {reviewing && !locked && <FormSaveSpace />}
               {reviewing && !locked && (
                 <FormSave
                   label="Send message"

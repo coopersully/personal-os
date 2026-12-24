@@ -2,12 +2,13 @@ import type { MailAddress, MailDraft, MailThreadSummary } from "@personal-os/dom
 import { decodeHTMLStrict } from "entities";
 import { router } from "expo-router";
 import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from "react";
-import { Modal, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { GlassSurface } from "../../components/glass-surface";
 import { Icon } from "../../components/icons";
+import { Modal } from "../../components/modal";
 import {
   PageRefreshIndicator,
   PageRefreshMark,
@@ -316,6 +317,17 @@ function ConversationReader({
               minHeight: 52,
             }}
           >
+            {(toolbar.length > 0 || extra.length > 0) && (
+              <GlassSurface style={{ flexDirection: "row", borderRadius: touchTarget / 2 }}>
+                {toolbar.map((action) => (
+                  <RowActionButton key={action.id} placement="header" action={action} />
+                ))}
+                {extra.length > 0 && (
+                  <RowActions placement="header" label="Conversation actions" actions={extra} />
+                )}
+              </GlassSurface>
+            )}
+            <View style={{ flex: 1 }} />
             <GlassSurface isInteractive style={{ borderRadius: touchTarget / 2 }}>
               <Pressable
                 accessibilityRole="button"
@@ -328,22 +340,9 @@ function ConversationReader({
                   justifyContent: "center",
                 }}
               >
-                <View style={{ transform: [{ rotate: "180deg" }] }}>
-                  <Icon name="chevron" size={24} color={t.ink} />
-                </View>
+                <Icon name="cancel" size={20} color={t.ink} />
               </Pressable>
             </GlassSurface>
-            <View style={{ flex: 1 }} />
-            {(toolbar.length > 0 || extra.length > 0) && (
-              <GlassSurface style={{ flexDirection: "row", borderRadius: touchTarget / 2 }}>
-                {toolbar.map((action) => (
-                  <RowActionButton key={action.id} placement="header" action={action} />
-                ))}
-                {extra.length > 0 && (
-                  <RowActions placement="header" label="Conversation actions" actions={extra} />
-                )}
-              </GlassSurface>
-            )}
           </View>
         ) : (
           <SheetHeader

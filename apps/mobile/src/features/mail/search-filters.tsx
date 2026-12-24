@@ -7,12 +7,13 @@ import {
   parseMailSearch,
 } from "@personal-os/domain";
 import { useEffect, useState } from "react";
-import { Modal, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Field, ToggleRow } from "../../components/forms/form-rows";
 import { FormSave } from "../../components/forms/form-save";
 import { KeyboardSheetBody } from "../../components/keyboard-scroll-view";
+import { Modal } from "../../components/modal";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";

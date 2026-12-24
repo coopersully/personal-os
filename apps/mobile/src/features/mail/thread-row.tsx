@@ -10,6 +10,9 @@ import { decodeMailPreview } from "./message-content";
 
 import { SenderAvatar } from "./sender-avatar";
 
+/** The phone lines rows up with the page above them; the browser's selected row needs its inset. */
+export const threadRowInset = Platform.OS === "web" ? spacing.md : spacing.page;
+
 export function ThreadRow({
   thread,
   decision = false,
@@ -49,7 +52,7 @@ export function ThreadRow({
       style={{
         backgroundColor: active ? t.surface : t.canvas,
         flexDirection: "row",
-        paddingHorizontal: spacing.md,
+        paddingHorizontal: threadRowInset,
         paddingVertical: spacing.sm,
       }}
     >

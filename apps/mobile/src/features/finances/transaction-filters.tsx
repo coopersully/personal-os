@@ -6,13 +6,14 @@ import type {
 } from "@personal-os/domain";
 import { transactionAmountLimit, transactionSelectionLimit } from "@personal-os/domain";
 import { useState } from "react";
-import { Modal, Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { EnumChoiceLabel } from "../../components/forms/enum-choice-label";
 import { Action, Actions, Field, Group, Section } from "../../components/forms/form-rows";
 import { SegmentedControl } from "../../components/forms/segmented-control";
 import { Icon, type IconName } from "../../components/icons";
+import { Modal } from "../../components/modal";
 import { SettingsAccentProvider, useSettingsAccent } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";

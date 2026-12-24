@@ -2,6 +2,7 @@ import { workspaceAccess } from "@personal-os/client-features/navigation";
 import { type Href, Redirect } from "expo-router";
 import type { ReactElement } from "react";
 import { useAuth } from "../features/auth/context";
+import { opensTour } from "./tour-access";
 
 /** What the signed-in account may open. */
 export const useWorkspaceAccess = () => workspaceAccess(useAuth().state.user);
@@ -23,7 +24,11 @@ export function routeLocation(parent: string, { name, params = {} }: ScreenRoute
 
 function GrantedScreen({ location, children }: { location: string; children: ReactElement }) {
   const access = useWorkspaceAccess();
-  return access.opens(location) ? children : <Redirect href={access.home as Href} />;
+  return access.opens(location) || opensTour(location) ? (
+    children
+  ) : (
+    <Redirect href={access.home as Href} />
+  );
 }
 
 /**

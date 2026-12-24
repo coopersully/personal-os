@@ -11,7 +11,7 @@ import {
 import { randomUUID } from "expo-crypto";
 import { useState } from "react";
 import { View } from "react-native";
-import { FormSave } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { MoreOptions } from "../../components/forms/more-options";
 import { Field, Section, ToggleRow } from "../goals/controls";
 import { SettingsActionRow } from "../settings/settings-row";
@@ -404,11 +404,14 @@ export function MemoryEditor({
         <MemoryText>Enter 1 to 8 tags, separated by commas.</MemoryText>
       )}
     </>,
-    <FormSave
-      label={mode === "add" ? "Add memory" : "Save changes"}
-      disabled={disabled || !dirty || unchanged || choices.length > 0}
-      onPress={submit}
-    />,
+    <>
+      <FormSaveSpace />
+      <FormSave
+        label={mode === "add" ? "Add memory" : "Save changes"}
+        disabled={disabled || !dirty || unchanged || choices.length > 0}
+        onPress={submit}
+      />
+    </>,
   );
 }
 

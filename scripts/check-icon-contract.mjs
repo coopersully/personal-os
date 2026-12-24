@@ -47,6 +47,21 @@ const nativeSvgAllowlist = new Set(
     "apps/mobile/src/features/briefing/ritual-timer.tsx",
     // Sky gradient behind the Mail status.
     "apps/mobile/src/features/mail/status-backdrop.ios.tsx",
+    // The large page drawings; docs/design/pictures.md holds their rules.
+    "apps/mobile/src/components/picture.tsx",
+    "apps/mobile/src/features/calendar/day-sky-picture.tsx",
+    "apps/mobile/src/features/finances/accounts-picture.tsx",
+    "apps/mobile/src/features/finances/overview-picture.tsx",
+    "apps/mobile/src/features/finances/payday-picture.tsx",
+    "apps/mobile/src/features/finances/plan-picture.tsx",
+    "apps/mobile/src/features/finances/spending-picture.tsx",
+    "apps/mobile/src/features/mail/inbox-picture.tsx",
+    "apps/mobile/src/features/tasks/goal-picture.tsx",
+    "apps/mobile/src/features/tasks/project-path.tsx",
+    "apps/mobile/src/features/tasks/today-picture.tsx",
+    // The first-run tour's small example phones.
+    "apps/mobile/src/features/auth/tour-pages.tsx",
+    "apps/mobile/src/features/auth/tour-picture-phone.tsx",
   ].map((path) => resolve(repositoryRoot, path)),
 );
 

@@ -1,5 +1,14 @@
 # nohmi — Implementation Log
 
+## 2026-12-24 — The main pages open on a drawing
+
+- On iPhone, Finances, Calendar, To-do, Goals and Mail open on one large drawing made from the
+  person's own data, with the answer as the title. Spending, Plan, Accounts, Cash and Payday have one too.
+- A missing value is left out of the drawing and named in words. Nothing is estimated to fill a gap.
+- The first-run tour is back. It uses the same drawings with example data and stays in Settings.
+- Permissions open only on a main page. Alert failures are reported once. Notices no longer cover Back.
+- No migration. Needs a new iPhone build. See the [checklist](../issues/iphone-pictures.md). Not yet released.
+
 ## 2026-12-24 — A missed deadline is stated, not shouted
 
 - A task past its deadline says "Was due" with the date, in the row's normal color. The red text, the

@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { AccessibilityInfo, Animated, Easing, Platform } from "react-native";
+import { playMotion } from "../components/motion";
 import { selectedPage, workspacePages } from "./workspace-pages";
 
 export const workspaceOrder = ["index", "tasks", "mail", "finances", "calendar"] as const;
@@ -27,14 +28,18 @@ const animate = (
   done?: () => void,
   easing = arrivalCurve,
 ) => {
-  Animated.timing(value, {
-    toValue,
-    duration,
-    easing,
-    useNativeDriver: Platform.OS !== "web",
-  }).start(({ finished }) => {
-    if (finished) done?.();
-  });
+  playMotion(
+    Animated.timing(value, {
+      toValue,
+      duration,
+      easing,
+      useNativeDriver: Platform.OS !== "web",
+    }),
+    () => {
+      value.setValue(toValue);
+      done?.();
+    },
+  );
 };
 const MotionContext = createContext<{
   switchWorkspace: (id: string) => void;

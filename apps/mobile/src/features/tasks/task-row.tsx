@@ -3,6 +3,7 @@ import type { Person, TaskWorkspaceItem } from "@personal-os/domain";
 import type { ComponentRef, Ref } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Icon } from "../../components/icons";
+import { Arrive, Pop } from "../../components/motion";
 import { separatorWidth } from "../../components/separator";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -66,7 +67,7 @@ export function TaskRow({
   const summary = taskRowSummary(metadata, shown, overdue);
   const hiddenTags = shown.tags.length - visibleRowTags;
   return (
-    <View
+    <Arrive
       style={[
         compact ? { flexDirection: "row", minHeight: 36, paddingHorizontal: 0 } : styles.row,
         {
@@ -104,7 +105,8 @@ export function TaskRow({
           alignItems: "flex-start",
         }}
       >
-        <View
+        <Pop
+          on={done || marked}
           style={{
             width: compact ? 16 : 25,
             height: compact ? 16 : 25,
@@ -117,7 +119,7 @@ export function TaskRow({
           }}
         >
           {(done || marked) && <Icon name="save" size={19} color={t.canvas} />}
-        </View>
+        </Pop>
       </Pressable>
       <Pressable
         ref={openRef}
@@ -202,6 +204,6 @@ export function TaskRow({
           <Avatar person={assignee} size={24} />
         </View>
       )}
-    </View>
+    </Arrive>
   );
 }

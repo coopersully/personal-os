@@ -1,0 +1,366 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { CSSProperties, PropsWithChildren } from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { RunwayPicture } from "../features/finances/overview-picture";
+import { useDrawing } from "./drawing";
+import { popStep, step } from "./drawing-steps";
+import { Arrive, finishMotion, MeterFill, MotionRoot, Pop, setMotionStill } from "./motion";
+import { Picture } from "./picture";
+import { picturePalette } from "./picture-palette";
+import { Placeholder } from "./placeholder";
+
+vi.mock("react", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/package.json`)("react");
+});
+type Run = { to: number; delay: number; end: () => void; stopped: boolean };
+const h = vi.hoisted(() => ({
+  runs: [] as Run[],
+  reduced: async () => false,
+  change: undefined as undefined | ((value: boolean) => void),
+  removed: 0,
+}));
+vi.mock("react-native", async () => {
+  const native = await import("../../test/native");
+  const { useLayoutEffect, useState } = await import("react");
+  class Value {
+    listeners = new Set<(state: { value: number }) => void>();
+    constructor(public value: number) {}
+    setValue(value: number) {
+      this.value = value;
+      for (const listener of [...this.listeners]) listener({ value });
+    }
+    addListener(listener: (state: { value: number }) => void) {
+      this.listeners.add(listener);
+      return listener;
+    }
+    removeListener(listener: (state: { value: number }) => void) {
+      this.listeners.delete(listener);
+    }
+    interpolate({ outputRange }: { outputRange: (string | number)[] }) {
+      return {
+        of: this,
+        read: () =>
+          typeof outputRange[0] === "string"
+            ? `${this.value}%`
+            : (outputRange[0] as number) +
+              ((outputRange[1] as number) - (outputRange[0] as number)) * this.value,
+      };
+    }
+  }
+  type Moving = Value | { of: Value; read: () => string | number };
+  const read = (value: unknown) =>
+    value instanceof Value
+      ? value.value
+      : value && typeof value === "object" && "read" in value
+        ? (value as { read: () => unknown }).read()
+        : value;
+  type Style = Record<string, unknown> & { transform?: Record<string, Moving>[] };
+  const flat = (style: unknown): Style => Object.assign({}, ...[style].flat(9).filter(Boolean));
+  /** Shows the live opacity, width and scale of an animated view. */
+  const Moved = ({
+    style,
+    children,
+    testID,
+  }: PropsWithChildren<{ style?: unknown; testID?: string }>) => {
+    const [, draw] = useState(0);
+    const all = flat(style);
+    const moving = [all.opacity, all.width, ...(all.transform ?? []).flatMap(Object.values)];
+    useLayoutEffect(() => {
+      const values = moving.map((item) =>
+        item instanceof Value ? item : (item as { of?: Value })?.of,
+      );
+      const listener = () => draw((count) => count + 1);
+      for (const value of values) value?.addListener(listener);
+      return () => {
+        for (const value of values) value?.removeListener(listener);
+      };
+    });
+    const scale = all.transform?.find((item) => "scale" in item)?.scale;
+    return (
+      <div
+        data-testid={testID}
+        data-moving=""
+        data-scale={scale === undefined ? undefined : String(read(scale))}
+        style={{ opacity: read(all.opacity), width: read(all.width) } as CSSProperties}
+      >
+        {children}
+      </div>
+    );
+  };
+  return {
+    ...native,
+    Platform: { OS: "ios" },
+    StyleSheet: { ...native.StyleSheet, absoluteFill: {} },
+    View: ({
+      onStartShouldSetResponderCapture: capture,
+      ...props
+    }: Parameters<typeof native.View>[0] & { onStartShouldSetResponderCapture?: () => boolean }) =>
+      capture ? (
+        <div data-testid="root" onMouseDownCapture={() => void capture()}>
+          {props.children}
+        </div>
+      ) : (
+        <native.View {...props} />
+      ),
+    Easing: { out: () => (value: number) => value, back: () => 0 },
+    AccessibilityInfo: {
+      isReduceMotionEnabled: () => h.reduced(),
+      addEventListener: (_name: string, change: (value: boolean) => void) => {
+        h.change = change;
+        return { remove: () => h.removed++ };
+      },
+    },
+    Animated: {
+      Value,
+      View: Moved,
+      sequence: () => ({}),
+      loop: () => ({ start() {}, stop() {} }),
+      timing: (value: Value, { toValue, delay = 0 }: { toValue: number; delay?: number }) => {
+        const run: Run = { to: toValue, delay, end: () => {}, stopped: false };
+        return {
+          start: (done: (result: { finished: boolean }) => void) => {
+            run.end = () => {
+              value.setValue(toValue);
+              done({ finished: true });
+            };
+            h.runs.push(run);
+          },
+          stop: () => {
+            run.stopped = true;
+          },
+        };
+      },
+    },
+  };
+});
+vi.mock("react-native-svg", async () => {
+  const { createElement } = await import("react");
+  const Shape =
+    (name: string) =>
+    ({ children, ...props }: PropsWithChildren<Record<string, unknown>>) =>
+      createElement("i", { "data-shape": JSON.stringify({ name, ...props }) }, children);
+  return Object.assign(
+    { default: Shape("Svg") },
+    ...[
+      "Circle",
+      "ClipPath",
+      "Defs",
+      "G",
+      "Line",
+      "LinearGradient",
+      "Path",
+      "Rect",
+      "Stop",
+      "Text",
+    ].map((name) => ({ [name]: Shape(name) })),
+  );
+});
+
+beforeEach(() => setMotionStill(false));
+afterEach(() => {
+  cleanup();
+  finishMotion();
+  setMotionStill(true);
+  h.runs = [];
+  h.reduced = async () => false;
+});
+const opacity = (id: string) => screen.getByTestId(id).style.opacity;
+
+const page = (ready: boolean) =>
+  ready ? (
+    <>
+      <Arrive testID="first">
+        <Arrive testID="inner">Rent</Arrive>
+      </Arrive>
+      <Arrive testID="second">Power</Arrive>
+    </>
+  ) : (
+    <Placeholder label="Loading bills" />
+  );
+
+it("brings content in, block after block, when it replaces its placeholder", () => {
+  const view = render(page(false));
+  view.rerender(page(true));
+  expect([opacity("first"), opacity("second")]).toEqual(["0", "0"]);
+  expect(h.runs.map((run) => run.delay)).toEqual([0, 45]);
+  // A block inside an arriving block comes with it instead of moving twice.
+  expect(screen.getByTestId("inner")).not.toHaveAttribute("data-moving");
+  act(() => h.runs[0]?.end());
+  expect([opacity("first"), opacity("second")]).toEqual(["1", "0"]);
+  // A refresh plays nothing again.
+  view.rerender(page(true));
+  expect(h.runs).toHaveLength(2);
+});
+
+it("doesn't move cached content, or content beside something that is still loading", async () => {
+  render(page(true));
+  expect(screen.getByTestId("first")).not.toHaveAttribute("data-moving");
+  cleanup();
+  const beside = (open: boolean) => (
+    <>
+      <Placeholder />
+      {open && <Arrive testID="beside">Here</Arrive>}
+    </>
+  );
+  const view = render(beside(false));
+  view.rerender(beside(true));
+  expect(opacity("beside")).toBe("1");
+  expect(h.runs).toHaveLength(0);
+});
+
+it("finishes everything on a tap, and still gives the tap to what is under it", async () => {
+  const press = vi.fn();
+  const app = (ready: boolean) => (
+    <MotionRoot>
+      {page(ready)}
+      <button type="button" onClick={press}>
+        Pay
+      </button>
+    </MotionRoot>
+  );
+  const view = render(app(false));
+  await act(async () => {});
+  view.rerender(app(true));
+  expect(opacity("second")).toBe("0");
+  const button = screen.getByRole("button", { name: "Pay" });
+  fireEvent.mouseDown(button);
+  fireEvent.click(button);
+  expect([opacity("first"), opacity("second")]).toEqual(["1", "1"]);
+  expect(h.runs.every((run) => run.stopped)).toBe(true);
+  expect(press).toHaveBeenCalledOnce();
+  view.unmount();
+  expect(h.removed).toBeGreaterThan(0);
+});
+
+it("shows final states at once under Reduce Motion, also when it is turned on midway", async () => {
+  h.reduced = async () => true;
+  const view = render(<MotionRoot>{page(false)}</MotionRoot>);
+  await act(async () => {});
+  view.rerender(<MotionRoot>{page(true)}</MotionRoot>);
+  expect(screen.getByTestId("first")).not.toHaveAttribute("data-moving");
+  view.rerender(<MotionRoot>{page(false)}</MotionRoot>);
+  act(() => h.change?.(false));
+  view.rerender(<MotionRoot>{page(true)}</MotionRoot>);
+  expect(opacity("first")).toBe("0");
+  act(() => h.change?.(true));
+  expect(opacity("first")).toBe("1");
+});
+
+it("stays still when the setting can't be read", async () => {
+  setMotionStill(true);
+  h.reduced = () => Promise.reject(new Error("unavailable"));
+  render(<MotionRoot>{page(false)}</MotionRoot>);
+  await act(async () => {});
+  render(page(true));
+  expect(h.runs).toHaveLength(0);
+});
+
+it("pops a mark only when it turns on", () => {
+  const mark = (on: boolean) => <Pop testID="mark" on={on} />;
+  const view = render(mark(true));
+  expect(h.runs).toHaveLength(0);
+  view.rerender(mark(false));
+  expect(h.runs).toHaveLength(0);
+  view.rerender(mark(true));
+  expect(screen.getByTestId("mark").dataset.scale).toBe("0.6");
+  act(finishMotion);
+  expect(screen.getByTestId("mark").dataset.scale).toBe("1");
+  view.unmount();
+  setMotionStill(true);
+  render(mark(true));
+  expect(screen.getByTestId("mark")).not.toHaveAttribute("data-moving");
+});
+
+it("fills a bar once, then moves it only when its amount changes", () => {
+  const bar = (percent: number) => (
+    <div data-testid="bar">
+      <MeterFill percent={percent} />
+    </div>
+  );
+  const width = () => (screen.getByTestId("bar").firstElementChild as HTMLElement).style.width;
+  const view = render(bar(40));
+  expect(width()).toBe("0%");
+  act(() => h.runs[0]?.end());
+  expect(width()).toBe("40%");
+  view.rerender(bar(40));
+  expect(h.runs).toHaveLength(1);
+  view.rerender(bar(140));
+  expect(h.runs[1]?.to).toBe(100);
+  // The setting can change while the bar is on screen.
+  act(() => setMotionStill(true));
+  view.rerender(bar(20));
+  expect(width()).toBe("20%");
+  expect(h.runs).toHaveLength(2);
+});
+
+it("moves each step of a drawing within its own part of the time", () => {
+  expect([step(0.1, 0.2, 0.6), step(0.6, 0.2, 0.6), step(1, 0.2, 0.6)]).toEqual([0, 1, 1]);
+  expect(popStep(0, 0, 1)).toBeCloseTo(0);
+  expect(popStep(0.7, 0, 1)).toBeGreaterThan(1);
+  expect(popStep(1, 0, 1)).toBe(1);
+});
+
+const shape = {
+  line: "M0 0H390",
+  area: "M0 0H390V9H0Z",
+  start: { x: 18, y: 20 },
+  sun: { x: 340, y: 40 },
+  keep: null,
+  dots: [{ x: 200, y: 60 }],
+  labels: [],
+  payday: { x: 380, y: 90, text: "Payday" },
+} as unknown as Parameters<typeof RunwayPicture>[0]["shape"];
+it("draws the hill once, and ends on exactly the still drawing", () => {
+  setMotionStill(true);
+  const still = render(<RunwayPicture shape={shape} />);
+  const final = still.container.innerHTML.replace(/_r_\w+_/g, "id");
+  still.unmount();
+  setMotionStill(false);
+  const view = render(<RunwayPicture shape={shape} />);
+  const now = () => view.container.innerHTML.replace(/_r_\w+_/g, "id");
+  expect(now()).not.toBe(final);
+  act(() => h.runs[0]?.end());
+  expect(now()).toBe(final);
+  view.rerender(<RunwayPicture shape={shape} tight />);
+  expect(h.runs).toHaveLength(1);
+});
+
+it("stops a drawing that leaves the screen, and settles one when motion is turned off", () => {
+  const seen: number[] = [];
+  function Drawn() {
+    seen.push(useDrawing());
+    return null;
+  }
+  const view = render(<Drawn />);
+  view.unmount();
+  expect(h.runs[0]?.stopped).toBe(true);
+  render(<Drawn />);
+  act(() => setMotionStill(true));
+  expect(seen.at(-1)).toBe(1);
+});
+
+it("changes the plain sky into the drawing's sky as the words arrive", () => {
+  const sky = (ready: boolean) => (
+    <Picture
+      palette={ready ? picturePalette.calendar : picturePalette.fog}
+      title={ready ? "Standup at 9" : "Loading your day"}
+      art={ready ? <RunwayPicture shape={shape} /> : null}
+      artHeight={100}
+    />
+  );
+  const view = render(sky(false));
+  const skies = () =>
+    [...view.container.querySelectorAll("[data-shape]")].filter((item) =>
+      (item as HTMLElement).dataset.shape?.includes('"width":"10"'),
+    ).length;
+  expect(skies()).toBe(1);
+  view.rerender(sky(true));
+  expect(skies()).toBe(2);
+  const heading = screen.getByRole("heading", { name: "Standup at 9" });
+  expect((heading.closest("[data-moving]") as HTMLElement).style.opacity).toBe("0");
+  act(finishMotion);
+  expect(skies()).toBe(1);
+  expect((heading.closest("[data-moving]") as HTMLElement).style.opacity).toBe("1");
+});

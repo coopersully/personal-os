@@ -1,0 +1,236 @@
+import {
+  createContext,
+  type PropsWithChildren,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { AccessibilityInfo, Animated, Easing, Platform, View, type ViewProps } from "react-native";
+import { motion } from "../theme";
+
+/**
+ * Motion that a person can always cut short: a tap anywhere finishes everything that is playing and
+ * still does what it was for. Reduce Motion shows each final state at once. The rules are in
+ * docs/design/loading-and-motion.md.
+ */
+
+/** Nothing moves until the system setting is known. */
+let still = true;
+export const motionIsStill = () => still;
+export function setMotionStill(value: boolean) {
+  still = value;
+  if (value) finishMotion();
+}
+
+const playing = new Set<() => void>();
+/** Jumps everything that is playing to its end. */
+export function finishMotion() {
+  for (const finish of [...playing]) finish();
+}
+
+/**
+ * Starts an animation that a tap can finish. `finish` puts the final state in place, and runs once
+ * whether the animation ended or was cut short. Returns a way to stop it without finishing.
+ */
+export function playMotion(animation: Animated.CompositeAnimation, finish: () => void) {
+  let over = false;
+  const end = () => {
+    if (over) return false;
+    over = true;
+    playing.delete(skip);
+    return true;
+  };
+  const skip = () => {
+    if (!end()) return;
+    animation.stop();
+    finish();
+  };
+  playing.add(skip);
+  animation.start(({ finished }) => {
+    if (end() && finished) finish();
+  });
+  return () => {
+    if (end()) animation.stop();
+  };
+}
+
+/** Wraps the app: reads the Reduce Motion setting and lets any touch finish what is playing. */
+export function MotionRoot({ children }: PropsWithChildren) {
+  useEffect(() => {
+    let live = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((value) => {
+        if (live) setMotionStill(value);
+      })
+      .catch(() => undefined);
+    const listener = AccessibilityInfo.addEventListener("reduceMotionChanged", (value) => {
+      // A setting change supersedes an outstanding first read.
+      live = false;
+      setMotionStill(value);
+    });
+    return () => {
+      live = false;
+      listener.remove();
+    };
+  }, []);
+  return (
+    <View
+      style={{ flex: 1 }}
+      onStartShouldSetResponderCapture={() => {
+        finishMotion();
+        // The touch goes on to whatever is under it.
+        return false;
+      }}
+    >
+      {children}
+    </View>
+  );
+}
+
+const nativeDriver = Platform.OS !== "web";
+/** Quick at first, then slowing into place. */
+export const settle = (value: number) => 1 - (1 - value) ** 3;
+
+/** Fades its content in while it settles upward. `delay` is read once, and null means don't play. */
+function Rise({
+  delay,
+  style,
+  ...props
+}: Omit<ViewProps, "style"> & { style?: ViewProps["style"]; delay: () => number | null }) {
+  const [value] = useState(() => new Animated.Value(0));
+  const start = useRef(delay);
+  useLayoutEffect(() => {
+    const wait = start.current();
+    if (wait === null) return value.setValue(1);
+    return playMotion(
+      Animated.timing(value, {
+        toValue: 1,
+        delay: wait,
+        duration: motion.arrive,
+        easing: settle,
+        useNativeDriver: nativeDriver,
+      }),
+      () => value.setValue(1),
+    );
+  }, [value]);
+  const translateY = value.interpolate({ inputRange: [0, 1], outputRange: [14, 0] });
+  return (
+    <Animated.View {...props} style={[style, { opacity: value, transform: [{ translateY }] }]} />
+  );
+}
+
+/** Placeholders on screen now, and whether one is being replaced by content in this very commit. */
+let waiting = 0;
+let arriving = false;
+let order = 0;
+
+/** Marks a region as waiting for its first content, for as long as the caller is mounted. */
+export function useWaiting() {
+  useLayoutEffect(() => {
+    waiting += 1;
+    return () => {
+      waiting -= 1;
+      // React removes the old content before it runs the effects of the new, in the same commit.
+      arriving = true;
+      order = 0;
+      queueMicrotask(() => {
+        arriving = false;
+      });
+    };
+  }, []);
+}
+
+/** Blocks after this one arrive together, so a long page is never waited for. */
+const lastStep = 5;
+const Arriving = createContext(false);
+
+/**
+ * A `View` that arrives when it takes the place of a `Placeholder`, one block after another from the
+ * top. Cached content, a refresh and a block inside another arriving block don't move.
+ */
+export function Arrive({ children, ...props }: ViewProps) {
+  const inside = useContext(Arriving);
+  // While the content is being rendered, the placeholder it replaces is still on screen.
+  const [plays] = useState(() => !still && !inside && waiting > 0);
+  if (!plays) return <View {...props}>{children}</View>;
+  return (
+    <Arriving.Provider value>
+      <Rise {...props} delay={() => (arriving ? Math.min(order++, lastStep) * motion.step : null)}>
+        {children}
+      </Rise>
+    </Arriving.Provider>
+  );
+}
+
+/** Content whose owner knows it has just arrived, such as the words over a drawing. */
+export function Arrived({ children, ...props }: ViewProps) {
+  const [plays] = useState(() => !still);
+  if (!plays) return <View {...props}>{children}</View>;
+  return (
+    <Rise {...props} delay={() => 0}>
+      {children}
+    </Rise>
+  );
+}
+
+/** A mark that pops when `on` turns true, such as the circle of a finished task. */
+export function Pop({ on, children, style, ...props }: ViewProps & { on: boolean }) {
+  const [scale] = useState(() => (still ? null : new Animated.Value(1)));
+  const was = useRef(on);
+  useLayoutEffect(() => {
+    const turned = on && !was.current;
+    was.current = on;
+    if (!turned || !scale || still) return;
+    scale.setValue(0.6);
+    return playMotion(
+      Animated.timing(scale, {
+        toValue: 1,
+        duration: motion.pop,
+        easing: Easing.out(Easing.back(3)),
+        useNativeDriver: nativeDriver,
+      }),
+      () => scale.setValue(1),
+    );
+  }, [on, scale]);
+  return scale ? (
+    <Animated.View {...props} style={[style, { transform: [{ scale }] }]}>
+      {children}
+    </Animated.View>
+  ) : (
+    <View {...props} style={style}>
+      {children}
+    </View>
+  );
+}
+
+/** The filled part of a progress bar. It fills once, then moves only when its amount changes. */
+export function MeterFill({ percent, style }: { percent: number; style?: ViewProps["style"] }) {
+  const share = Math.min(100, Math.max(0, percent));
+  const [level] = useState(() => (still ? null : new Animated.Value(0)));
+  useEffect(() => {
+    if (!level) return;
+    if (still) return level.setValue(share);
+    return playMotion(
+      Animated.timing(level, {
+        toValue: share,
+        duration: motion.fill,
+        easing: settle,
+        // Width is layout, which the native driver can't move.
+        useNativeDriver: false,
+      }),
+      () => level.setValue(share),
+    );
+  }, [level, share]);
+  return level ? (
+    <Animated.View
+      style={[
+        style,
+        { width: level.interpolate({ inputRange: [0, 100], outputRange: ["0%", "100%"] }) },
+      ]}
+    />
+  ) : (
+    <View style={[style, { width: `${share}%` }]} />
+  );
+}

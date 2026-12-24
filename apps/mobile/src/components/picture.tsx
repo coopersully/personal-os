@@ -1,7 +1,8 @@
-import { type ReactNode, useId } from "react";
-import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
+import { Animated, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
-import { tabular } from "../theme";
+import { motion, tabular } from "../theme";
+import { Arrived, motionIsStill, playMotion } from "./motion";
 import type { PicturePalette } from "./picture-palette";
 
 /** Drawings are designed on a 390-point-wide canvas and scale with the phone. */
@@ -27,6 +28,58 @@ export type PictureProps = {
   artLabel?: string | undefined;
 };
 
+function Sky({ palette }: { palette: PicturePalette }) {
+  const id = useId().replace(/:/g, "");
+  return (
+    <View
+      pointerEvents="none"
+      accessible={false}
+      importantForAccessibility="no-hide-descendants"
+      accessibilityElementsHidden
+      style={StyleSheet.absoluteFill}
+    >
+      <Svg width="100%" height="100%" preserveAspectRatio="none" viewBox="0 0 10 10">
+        <Defs>
+          <LinearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+            {[
+              { offset: 0, color: palette.top },
+              ...(palette.middle ? [{ offset: 0.62, color: palette.middle }] : []),
+              { offset: 1, color: palette.bottom },
+            ].map((stop) => (
+              <Stop key={stop.offset} offset={stop.offset} stopColor={stop.color} />
+            ))}
+          </LinearGradient>
+        </Defs>
+        <Rect width="10" height="10" fill={`url(#${id})`} />
+      </Svg>
+    </View>
+  );
+}
+
+/** The sky from before the drawing was there, clearing away over the new one. */
+function FadingSky({ palette, onDone }: { palette: PicturePalette; onDone: () => void }) {
+  const [opacity] = useState(() => new Animated.Value(1));
+  const done = useRef(onDone);
+  done.current = onDone;
+  useLayoutEffect(
+    () =>
+      playMotion(
+        Animated.timing(opacity, {
+          toValue: 0,
+          duration: motion.sky,
+          useNativeDriver: true,
+        }),
+        () => done.current(),
+      ),
+    [opacity],
+  );
+  return (
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity }]}>
+      <Sky palette={palette} />
+    </Animated.View>
+  );
+}
+
 /** The sky, the sentence and the drawing. `PictureScreen` puts it at the top of a page. */
 export function Picture({
   palette,
@@ -40,9 +93,25 @@ export function Picture({
   artLabel,
   inset = 0,
 }: PictureProps & { inset?: number }) {
-  const id = useId().replace(/:/g, "");
   const { width } = useWindowDimensions();
   const scale = Math.min(width / pictureWidth, 1.4);
+  // When the drawing takes the place of the plain sky, the sky changes and the new words arrive.
+  const drawn = !!art;
+  const [shown, setShown] = useState({ drawn, palette });
+  const [fading, setFading] = useState<PicturePalette | null>(null);
+  const [changes, setChanges] = useState(0);
+  if (
+    shown.drawn !== drawn ||
+    shown.palette.top !== palette.top ||
+    shown.palette.bottom !== palette.bottom
+  ) {
+    setShown({ drawn, palette });
+    if (drawn && !shown.drawn && !motionIsStill()) {
+      setFading(shown.palette);
+      setChanges(changes + 1);
+    }
+  }
+  const Words = changes ? Arrived : View;
   return (
     <View style={{ paddingTop: inset + 16 }}>
       {/* A pull shows more sky, not a strip of page above it. */}
@@ -56,29 +125,9 @@ export function Picture({
           backgroundColor: palette.top,
         }}
       />
-      <View
-        pointerEvents="none"
-        accessible={false}
-        importantForAccessibility="no-hide-descendants"
-        accessibilityElementsHidden
-        style={StyleSheet.absoluteFill}
-      >
-        <Svg width="100%" height="100%" preserveAspectRatio="none" viewBox="0 0 10 10">
-          <Defs>
-            <LinearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-              {[
-                { offset: 0, color: palette.top },
-                ...(palette.middle ? [{ offset: 0.62, color: palette.middle }] : []),
-                { offset: 1, color: palette.bottom },
-              ].map((stop) => (
-                <Stop key={stop.offset} offset={stop.offset} stopColor={stop.color} />
-              ))}
-            </LinearGradient>
-          </Defs>
-          <Rect width="10" height="10" fill={`url(#${id})`} />
-        </Svg>
-      </View>
-      <View style={{ paddingHorizontal: 18 }}>
+      <Sky palette={palette} />
+      {fading && <FadingSky palette={fading} onDone={() => setFading(null)} />}
+      <Words key={changes} style={{ paddingHorizontal: 18 }}>
         {lead}
         <Text
           accessibilityRole="header"
@@ -117,7 +166,7 @@ export function Picture({
           </Text>
         )}
         {actions}
-      </View>
+      </Words>
       <View
         pointerEvents="none"
         accessible={!!artLabel}

@@ -8,7 +8,16 @@ import {
   type UndoOutcome,
 } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
-import { radius, spacing, useReduceMotion, useTheme, withAlpha, workspaceColor } from "../../theme";
+import { playMotion, settle } from "../../components/motion";
+import {
+  motion,
+  radius,
+  spacing,
+  useReduceMotion,
+  useTheme,
+  withAlpha,
+  workspaceColor,
+} from "../../theme";
 
 export type DecisionWorkspace = WorkspaceDecisionRef["workspace"];
 export type DecisionSide = "yes" | "no";
@@ -121,6 +130,32 @@ export function DecisionStack<T extends StackDecision>({
   const behind = waiting.length - 1;
   const [drag] = useState(() => new Animated.Value(0));
   const width = useRef(320);
+  /** A card is on its way out, and its answer has not been given yet. */
+  const leaving = useRef(false);
+  /** The front card coming forward out of the stack. */
+  const [forward] = useState(() => new Animated.Value(1));
+  const front = useRef(top?.key);
+  useLayoutEffect(() => {
+    const changed = front.current !== undefined && top && front.current !== top.key;
+    front.current = top?.key;
+    if (!changed) return;
+    // The last card may have left the stack sideways; this one starts in its place. An answer to a
+    // card that a refresh replaced on its way out is dropped with it.
+    leaving.current = false;
+    drag.setValue(0);
+    if (reduceMotion) return;
+    forward.setValue(0);
+    return playMotion(
+      Animated.timing(forward, {
+        toValue: 1,
+        duration: motion.arrive,
+        easing: settle,
+        // The same card also follows the finger, which the native driver can't.
+        useNativeDriver: false,
+      }),
+      () => forward.setValue(1),
+    );
+  }, [top, reduceMotion, drag, forward]);
 
   function hide(key: string, hidden: boolean) {
     if (!mounted.current) return;
@@ -204,6 +239,24 @@ export function DecisionStack<T extends StackDecision>({
     else actionToast("Couldn’t confirm this decision. You can retry.").error({ id });
   }
 
+  /** Sends the card off to the side it was answered on, then answers it. */
+  function send(decision: T, side: DecisionSide) {
+    if (busy.current || leaving.current) return;
+    if (reduceMotion) return void answer(decision, side);
+    leaving.current = true;
+    playMotion(
+      Animated.timing(drag, {
+        toValue: (side === "yes" ? 1 : -1) * (width.current + 32),
+        duration: motion.leave,
+        useNativeDriver: false,
+      }),
+      () => {
+        leaving.current = false;
+        void answer(decision, side);
+      },
+    );
+  }
+
   if (!top) return null;
   const color = workspaceColor(t, top.workspace);
   const fill = t[top.workspace];
@@ -212,21 +265,16 @@ export function DecisionStack<T extends StackDecision>({
   const canYes = top.canYes !== false;
   const pan = PanResponder.create({
     onMoveShouldSetPanResponder: (_, g) =>
-      !busy.current && Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+      !busy.current &&
+      !leaving.current &&
+      Math.abs(g.dx) > 12 &&
+      Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
     onPanResponderMove: (_, g) => drag.setValue(g.dx),
     onPanResponderTerminate: restore,
     onPanResponderRelease: (_, g) => {
       if (Math.abs(g.dx) < Math.min(100, width.current * 0.28) || (g.dx > 0 && !canYes))
         return restore();
-      const side: DecisionSide = g.dx > 0 ? "yes" : "no";
-      if (reduceMotion) return void answer(top, side);
-      Animated.timing(drag, {
-        toValue: Math.sign(g.dx) * (width.current + 32),
-        duration: 180,
-        useNativeDriver: false,
-      }).start(({ finished }) => {
-        if (finished) void answer(top, side);
-      });
+      send(top, g.dx > 0 ? "yes" : "no");
     },
   });
   // The tint is a layer over an opaque card so the waiting cards never show through it.
@@ -276,7 +324,11 @@ export function DecisionStack<T extends StackDecision>({
             gap: spacing.sm,
             borderRadius: radius.panel,
             backgroundColor: t.surface,
-            transform: [{ translateX: drag }],
+            transform: [
+              { translateX: drag },
+              { translateY: forward.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) },
+              { scale: forward.interpolate({ inputRange: [0, 1], outputRange: [0.95, 1] }) },
+            ],
           }}
         >
           {!reduceMotion && (
@@ -309,7 +361,7 @@ export function DecisionStack<T extends StackDecision>({
             ]}
             onAccessibilityAction={(event) => {
               const name = event.nativeEvent.actionName;
-              if (name === "yes" || name === "no") void answer(top, name);
+              if (name === "yes" || name === "no") send(top, name);
             }}
             style={{ color: t.ink, fontSize: 17, fontWeight: "600", lineHeight: 22 }}
           >
@@ -329,7 +381,7 @@ export function DecisionStack<T extends StackDecision>({
                   accessibilityLabel={`${label}: ${top.question}`}
                   accessibilityState={{ disabled }}
                   disabled={disabled}
-                  onPress={() => void answer(top, side)}
+                  onPress={() => send(top, side)}
                   style={{
                     flex: 1,
                     minHeight: 44,

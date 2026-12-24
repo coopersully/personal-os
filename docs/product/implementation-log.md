@@ -1,5 +1,15 @@
 # nohmi — Implementation Log
 
+## 2026-12-24 — Pages come to life, and a tap skips it
+
+- Cards, sections and rows arrive one after another when they replace a loading placeholder. The plain
+  sky changes into the drawing's sky, and each drawing draws itself once.
+- A decision card leaves to the side of the answer and the next one comes forward. A finished task's
+  circle pops.
+- A tap anywhere finishes the motion and still presses what is under it. Reduce Motion shows the final
+  state at once.
+- No migration. Needs a new iPhone build. See the [checklist](../issues/iphone-motion.md). Not yet released.
+
 ## 2026-12-24 — The main pages open on a drawing
 
 - On iPhone, Finances, Calendar, To-do, Goals and Mail open on one large drawing made from the

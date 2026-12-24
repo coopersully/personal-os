@@ -6,6 +6,7 @@ import { actionToast } from "../components/action-toast";
 import { AppToaster } from "../components/app-toaster";
 import { stackChromeOptions } from "../components/editor-header";
 import { LaunchMark, LaunchMarkStill } from "../components/launch-mark";
+import { MotionRoot } from "../components/motion";
 import { AuthProvider, useAuth } from "../features/auth/context";
 import { PreviewProvider } from "../features/briefing/context";
 import { LinkOpener } from "../features/links/opener";
@@ -20,12 +21,14 @@ const screenLayout = grantedScreens();
 export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <AuthProvider>
-        <NotificationProvider>
-          <AuthenticatedLayout />
-        </NotificationProvider>
-        <AppToaster />
-      </AuthProvider>
+      <MotionRoot>
+        <AuthProvider>
+          <NotificationProvider>
+            <AuthenticatedLayout />
+          </NotificationProvider>
+          <AppToaster />
+        </AuthProvider>
+      </MotionRoot>
     </GestureHandlerRootView>
   );
 }

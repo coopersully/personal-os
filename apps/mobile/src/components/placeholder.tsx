@@ -1,10 +1,11 @@
 import { View } from "react-native";
 import { radius, spacing, useTheme } from "../theme";
+import { useWaiting } from "./motion";
 import { Pulse } from "./pulse";
 
 /**
  * Stands in for a page's content on its first load, in the content's own shape, so nothing jumps
- * when it arrives. Later reads keep what is on screen and never show this.
+ * when it arrives; what replaces it arrives with `Arrive`. Later reads keep what is on screen and never show this.
  */
 export function Placeholder({
   label = "Loading",
@@ -14,6 +15,7 @@ export function Placeholder({
   shape?: "rows" | "card";
 }) {
   const t = useTheme();
+  useWaiting();
   const bar = (width: `${number}%`, height: number) => (
     <View
       key={`${width}-${height}`}

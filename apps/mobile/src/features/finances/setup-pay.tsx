@@ -21,6 +21,7 @@ import { spacing } from "../../theme";
 import { Field } from "../tasks/ui";
 import { amountCents, useCurrentSession } from "./budget-write";
 import { useFinance } from "./data";
+import { wholeMoney } from "./money-pictures";
 import { formatLocalDate } from "./presentation";
 import {
   Choice,
@@ -117,7 +118,10 @@ export function SetupPaySummary({
 }) {
   return (
     <Stack>
-      <Question title="Gross salary · before tax">
+      <Question
+        title="Salary before tax"
+        detail="Your yearly pay before anything is taken out. Optional."
+      >
         <Lead>
           {gross === null
             ? "Not entered"
@@ -129,15 +133,16 @@ export function SetupPaySummary({
           <Hint>From your payroll profile · rounded to the nearest 5,000</Hint>
         )}
       </Question>
-      <Question title="Estimated take-home · after tax">
+      <Question
+        title="Take-home each month"
+        detail="What reaches your bank after tax. This is the number your budget uses."
+      >
         <Lead>
           {monthlyCents === null || !currency
             ? "Still estimating"
-            : `About ${annual((monthlyCents * 12) / 100, currency)} a year`}
+            : `About ${wholeMoney(monthlyCents / 100, currency)} a month`}
         </Lead>
-        <Hint>
-          Based on the recurring pay you confirm, including linked deposits and amounts you enter.
-        </Hint>
+        <Hint>nohmi adds up the deposits you mark as your pay below.</Hint>
       </Question>
     </Stack>
   );
@@ -165,7 +170,9 @@ function SalaryEditor({
   if (!editing)
     return (
       <TextButton
-        label={profile?.grossAnnualIncome != null ? "Edit gross salary" : "Enter gross salary"}
+        label={
+          profile?.grossAnnualIncome != null ? "Edit salary before tax" : "Enter salary before tax"
+        }
         onPress={() => {
           setText(profile?.grossAnnualIncome?.toString() ?? "");
           setEditing(true);
@@ -449,6 +456,12 @@ export function SetupPayReview({
           : confirm({ transition, manual, ...(unlinkId ? { unlinkId } : {}) })
       }
     >
+      <Lead>Which deposits are your pay?</Lead>
+      <Hint>
+        Pay is money you earn and can count on coming again, like a paycheck. Refunds, transfers,
+        bank interest and money from friends aren’t pay. nohmi uses your next payday to work out
+        what’s left to spend until then.
+      </Hint>
       <SetupPaySummary
         gross={payroll?.grossAnnualIncome ?? null}
         monthlyCents={reviewedTakeHome(draft)}
@@ -505,6 +518,10 @@ export function SetupPayReview({
       {editingChange && (
         <Stack>
           <Lead>What changed with your pay?</Lead>
+          <Hint>
+            If a new job or payroll company changed how your deposits look, pick the old one and the
+            new one. nohmi then won’t count both.
+          </Hint>
           <Question title="Earlier deposit">
             {rows
               .filter((row) => row.id !== currentId)
@@ -570,9 +587,10 @@ export function SetupPayReview({
           />
         </Stack>
       )}
-      <Question title="Which deposits are regular pay now?">
+      <Question title="Deposits that keep coming in">
         <Hint>
-          Only confirmed pay counts toward the estimate. You can review undecided deposits later.
+          Mark each one as your pay or not. Only what you mark as pay counts. You can leave one for
+          later.
         </Hint>
         {invalidCalendar && (
           <Hint>Use Fix amount or day to enter both monthly paydays and a matching next date.</Hint>
@@ -589,13 +607,17 @@ export function SetupPayReview({
         {showOther && other.length > payLimit && (
           <TextButton label="Show more deposits" onPress={() => setPayLimit((n) => n + 50)} />
         )}
-        {!draft.pay.length && <Hint>No recurring deposits are ready to review.</Hint>}
+        {!draft.pay.length && (
+          <Hint>
+            nohmi found no deposits that repeat. Add your pay below if you get a paycheck.
+          </Hint>
+        )}
       </Question>
       {addingPay ? (
         <Stack>
           <Question
-            title="Current pay to add"
-            detail="Use your regular take-home amount per paycheck. Leave any duplicate bank entries unselected."
+            title="Add your pay"
+            detail="Enter what reaches your bank each payday. If that deposit is also listed above, mark it as not pay so it isn’t counted twice."
           >
             <Field
               label="Job or pay source"
@@ -681,7 +703,7 @@ export function SetupPayReview({
         </Stack>
       ) : (
         <TextButton
-          label="Add current pay manually"
+          label="Add pay nohmi missed"
           onPress={() => {
             if (!accountId && funding.length === 1) setAccountId(funding[0].id);
             setAddingPay(true);

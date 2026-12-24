@@ -66,6 +66,20 @@ answer arrive with less.
   recommended. More options means nohmi has not done its job yet.
 - Never turn a reversible choice into a confirmation dialog. Act, then offer undo.
 
+#### Say what you're asking
+
+Cooper's standing rule for every onboarding and setup step, December 24, 2026. A person who has never
+used nohmi must be able to answer from the screen alone. Each step says, in plain words:
+
+1. **What nohmi needs.** The title is the ask itself, such as "Which deposits are your pay?" A step
+   with nothing to answer says so.
+2. **What the word means.** Any word nohmi uses in its own way (bill, pay, goal, buffer, vault, debt)
+   is explained on the step that uses it, with examples of what counts and what doesn't.
+3. **What the answer changes.** One short sentence on why nohmi asks.
+4. **Why nohmi thinks so.** A guess shows its evidence, such as the last three charges.
+
+"All correct?" over an unexplained list fails this rule. Check it by reading only the screen's text.
+
 ### 4. Stay close to the material
 
 From Ryo Lu's Compile 26 talk, "Closer to the material":

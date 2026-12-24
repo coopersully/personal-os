@@ -258,6 +258,9 @@ afterEach(() => {
   document.documentElement.className = "";
 });
 
+/** The screen can appear a moment before its effects run, so a slow machine could press too early. */
+const settled = () => act(async () => {});
+
 function shell(entry?: Parameters<typeof ExpoBrowserShell>[0]["entry"]) {
   return render(
     <ExpoBrowserShell entry={entry}>
@@ -899,6 +902,7 @@ it("opens the account menu from the rail and closes it with Escape or a new page
   h.me = () => json(200, { user: account() });
   const view = shell();
   const button = await screen.findByRole("button", { name: "Account menu" });
+  await settled();
   fireEvent.click(button);
   expect(screen.getByText("account panel")).toBeInTheDocument();
   fireEvent.keyDown(window, { key: "Escape" });
@@ -1153,6 +1157,7 @@ it("shows a Finances-only account no other workspace, conversation or Mac comman
     h.params = { page: "profile" };
     shell();
     const rail = await screen.findByRole("navigation", { name: "Workspace navigation" });
+    await settled();
     expect(
       Array.from(rail.querySelectorAll('[role="link"]')).map((link) =>
         link.getAttribute("aria-label"),

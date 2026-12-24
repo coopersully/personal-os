@@ -207,7 +207,8 @@ export function AddBillStep({
         nextLabel="Add bill"
         disabled={common.disabled || pending || cadence === null}
       >
-        <Lead>{`How often does ${latest.merchant} repeat?`}</Lead>
+        <Lead>{`How often does ${latest.merchant} charge you?`}</Lead>
+        <Hint>nohmi uses this to know when the next one is due and how much to keep for it.</Hint>
         <Chips
           options={addBillCadences}
           selected={cadence}
@@ -238,7 +239,11 @@ export function AddBillStep({
       next={cancel}
       nextLabel="Done"
     >
-      <Lead>Which charge repeats?</Lead>
+      <Lead>Which charge is a bill?</Lead>
+      <Hint>
+        Find one charge from a bill nohmi missed. nohmi copies its amount and works out when the
+        next one is due.
+      </Hint>
       <Question title="Search your charges" detail="From your linked accounts, over the last year">
         <View
           style={{

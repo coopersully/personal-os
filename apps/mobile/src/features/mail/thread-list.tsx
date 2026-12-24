@@ -48,7 +48,7 @@ import {
 import { newStart } from "./draft-logic";
 import { InboxControls } from "./inbox-controls";
 import { InboxCounts } from "./inbox-counts";
-import { InboxHero } from "./inbox-hero";
+import { InboxHero, inboxPalette } from "./inbox-hero";
 import { InboxSections, InboxSectionTitle } from "./inbox-sections";
 import { InboxStatus, StatusHistory } from "./inbox-status";
 import { useMailKeyboard } from "./keyboard";
@@ -375,7 +375,8 @@ export function MailThreadList({
   });
   const [dismissed, setDismissed] = useState<string>();
   const latestStatus = managed.data?.latestStatus;
-  const statusAvailable = showLists && !selecting && !opened;
+  // The phone keeps its page as it was while selecting, so the summary stays in place too.
+  const statusAvailable = showLists && (phone || (!selecting && !opened));
   const hosts = useMailUpkeep();
   const installed = hosts.data?.schedules.some((s) => s.state === "active");
   const [waitingOpen, setWaitingOpen] = useState(false);
@@ -386,7 +387,7 @@ export function MailThreadList({
     (waitingOpen || (inbox && !query && !!latestStatus && dismissed !== latestStatus.writtenAt));
   const listed = useRef<FlatList<MailThreadSummary>>(null);
   /** How far the list is scrolled, and how much room is above its first row. */
-  const place = useRef({ offset: 0, above: 0, selecting: false });
+  const place = useRef({ offset: 0, above: 0 });
   const toTop = (animated: boolean) => {
     place.current.offset = 0;
     listed.current?.scrollToOffset({ offset: 0, animated });
@@ -401,7 +402,7 @@ export function MailThreadList({
     if (list) chooseList(undefined);
     if (phone) toTop(true);
   };
-  const topInset = showLists && (!phone || selecting) ? 0 : inset;
+  const topInset = showLists && !phone ? 0 : inset;
   const selectable = rows.slice(0, MAIL_SELECTION_LIMIT).map((thread) => thread.id);
   // The selection holds still while its action runs: what that action could not confirm is
   // handed back as the selection, and a change made meanwhile would be lost under it.
@@ -471,25 +472,20 @@ export function MailThreadList({
     !query &&
     !list &&
     !filedView &&
-    !selecting &&
     !emptyFilter &&
     !unconnected &&
     !unseen &&
     glance.data?.accounts.length !== 0;
   const sky = usePictureScroll();
-  // Selecting swaps everything above the rows for one bar, and a late read or a triaged row can
-  // resize it off screen. Scroll by the difference, so the rows stay under the finger. A search
-  // holds its rows natively.
+  // A late read or a triaged row can resize the page above the rows while it is off screen.
+  // Scroll by the difference, so the rows stay under the finger. A search holds its rows natively.
   const placeRows = (height: number) => {
     const was = place.current;
-    const above = height + (selecting ? inset + touchTarget : pictured ? 0 : inset);
+    const above = height + (pictured ? 0 : inset);
     const moved =
-      !query &&
-      was.offset > 0 &&
-      above !== was.above &&
-      (was.selecting !== selecting || was.offset >= was.above - inset);
+      !query && was.offset > 0 && above !== was.above && was.offset >= was.above - inset;
     const offset = moved ? Math.max(0, was.offset + above - was.above) : was.offset;
-    place.current = { offset, above, selecting };
+    place.current = { offset, above };
     if (moved) listed.current?.scrollToOffset({ offset, animated: false });
   };
   const openThread = (id: string) => {
@@ -574,7 +570,7 @@ export function MailThreadList({
       },
     },
   ];
-  const options = showLists && !selecting && (phone || !statusOpen) && (
+  const options = showLists && (phone || (!selecting && !statusOpen)) && (
     <RowActions
       label="Inbox options"
       placement="header"
@@ -652,7 +648,7 @@ export function MailThreadList({
     !list &&
     !filedView &&
     !query &&
-    !selecting &&
+    (phone || !selecting) &&
     screening.data?.next &&
     !screenSender.busy(screening.data.next.address) && (
       <NewSenderCard
@@ -687,7 +683,7 @@ export function MailThreadList({
   const phoneTitle = filedView ? "Filed" : (list?.title ?? scopeTitle(scope));
   const firstPage = new Set(threads.data?.pages[0]?.map(({ id }) => id));
   /** The phone page above the rows: the groups under a drawing, then this list's own controls. */
-  const phoneHead = phone && !selecting && (
+  const phoneHead = phone && (
     <View style={{ gap: spacing.md }}>
       {pictured && (
         <InboxSections
@@ -751,15 +747,30 @@ export function MailThreadList({
               : { flex: 1 }
         }
       >
-        {phone && <PictureTone dark={pictured ? true : null} visible={sky.visible} />}
+        {phone && (
+          <PictureTone
+            palette={pictured && !selecting ? inboxPalette(glance.data) : null}
+            scroll={sky}
+          />
+        )}
         {showLists && !covered && (!phone || selecting) && (
           <View
-            pointerEvents={statusOpen ? "none" : "auto"}
-            accessibilityElementsHidden={statusOpen}
-            importantForAccessibility={statusOpen ? "no-hide-descendants" : "auto"}
+            pointerEvents={statusOpen && !phone ? "none" : "auto"}
+            accessibilityElementsHidden={statusOpen && !phone}
+            importantForAccessibility={statusOpen && !phone ? "no-hide-descendants" : "auto"}
             style={{
               paddingTop: inset,
               paddingHorizontal: spacing.page,
+              // Over the phone's list, not above it, so selecting moves nothing.
+              ...(phone && {
+                position: "absolute",
+                top: 0,
+                left: 0,
+                right: 0,
+                zIndex: 1,
+                paddingBottom: spacing.sm,
+                backgroundColor: t.canvas,
+              }),
             }}
           >
             {selecting ? (
@@ -805,7 +816,7 @@ export function MailThreadList({
           contentInsetAdjustmentBehavior="never"
           scrollIndicatorInsets={{ top: topInset }}
           contentContainerStyle={{
-            paddingTop: pictured ? 0 : topInset + (phone && !selecting ? 0 : spacing.sm),
+            paddingTop: pictured ? 0 : topInset + (phone ? 0 : spacing.sm),
             paddingBottom: bottom,
             flexGrow: 1,
           }}
@@ -819,7 +830,6 @@ export function MailThreadList({
                   <View onLayout={sky.onLayout}>
                     <InboxHero
                       glance={glance.data}
-                      rows={rows}
                       inset={inset}
                       open={openThread}
                       recap={() => setRecapOpen(true)}
@@ -828,13 +838,10 @@ export function MailThreadList({
                   </View>
                 )
               }
-              {...(phone && { onHeight: placeRows })}
+              {...(phone && { onHeight: placeRows, resting: selecting })}
             >
               {!pictured && (
-                <PageRefreshMark
-                  refreshing={refresh.refreshing}
-                  top={phone && !selecting ? 0 : -spacing.sm}
-                />
+                <PageRefreshMark refreshing={refresh.refreshing} top={phone ? 0 : -spacing.sm} />
               )}
               {phoneHead}
               {onBack && (
@@ -854,7 +861,7 @@ export function MailThreadList({
                   {scope.account}
                 </Text>
               )}
-              {!selecting && scope.kind !== "drafts" && (!!query || !showLists) && (
+              {(phone || !selecting) && scope.kind !== "drafts" && (!!query || !showLists) && (
                 <View
                   style={{
                     flexDirection: "row",
@@ -1177,17 +1184,27 @@ export function MailThreadList({
 function ListHead({
   drawing,
   onHeight,
+  resting = false,
   children,
 }: {
   drawing: React.ReactNode;
   onHeight?: (height: number) => void;
+  /** Dimmed and out of reach during a selection, but still there so no row moves. */
+  resting?: boolean;
   children: React.ReactNode;
 }) {
   const t = useTheme();
   const room = { paddingHorizontal: spacing.page, paddingBottom: spacing.sm };
   if (!onHeight) return <View style={room}>{children}</View>;
   return (
-    <View onLayout={({ nativeEvent }) => onHeight(nativeEvent.layout.height)}>
+    <View
+      onLayout={({ nativeEvent }) => onHeight(nativeEvent.layout.height)}
+      testID="mail-list-head"
+      pointerEvents={resting ? "none" : "auto"}
+      accessibilityElementsHidden={resting}
+      importantForAccessibility={resting ? "no-hide-descendants" : "auto"}
+      style={{ opacity: resting ? 0.35 : 1 }}
+    >
       {drawing}
       <View
         style={[

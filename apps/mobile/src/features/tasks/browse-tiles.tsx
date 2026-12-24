@@ -37,7 +37,9 @@ export function BrowseTiles({ tiles }: { tiles: BrowseTile[] }) {
       status:
         pace &&
         (pace.going
-          ? `${pace.onTrack} of ${pace.going} on track`
+          ? pace.onTrack
+            ? `${pace.onTrack} of ${pace.going} on track`
+            : `${pace.left} left this week`
           : idleStatus(habits.data?.habits ?? [], (habit) => habit.archived)),
       press: () => router.navigate("/tasks/habits"),
     },

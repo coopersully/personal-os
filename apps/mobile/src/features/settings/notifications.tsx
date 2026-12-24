@@ -6,7 +6,7 @@ import { View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { DetailsBody } from "../../components/forms/details-body";
-import { FormSave } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { useWorkspaceAccess } from "../../navigation/access";
@@ -344,6 +344,7 @@ function NotificationPolicy({
           )}
         </Section>
       </FormBody>
+      <FormSaveSpace />
       <FormSave
         label="Save policy"
         disabled={!changed || action.pending || needsReview}

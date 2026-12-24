@@ -8,7 +8,7 @@ import { picturePalette } from "../../components/picture-palette";
 import { accountStructure } from "./account-kind";
 import { NetWorthLayers, netWorthArtHeight } from "./accounts-picture";
 import { balanceHint, balancesFor, balanceTotal } from "./balances";
-import { type LayerInput, planBands, wholeMoney } from "./money-pictures";
+import { type LayerInput, planBands, wholeAmount, wholeMoney, wholeParts } from "./money-pictures";
 
 /** The person's share of one balance, in dollars. */
 export function ownedBalance(account: FinanceAccountList["accounts"][number]) {
@@ -81,17 +81,23 @@ export function netWorthPicture(
     { key: "retirement", label: "Retirement", amount: split ? retirement : 0 },
     { key: "other", label: "Other assets", amount: (amount("otherAssets") ?? 0) + credit },
   ];
-  const layers = kinds.filter((layer) => layer.amount > 0);
+  const owned = kinds.filter((layer) => layer.amount > 0);
   // An overdrawn account is money owed, so it lies below the ground too.
-  const owed = kinds.reduce(
+  const owedExactly = kinds.reduce(
     (sum, layer) => sum + Math.max(0, -layer.amount),
     Math.max(0, debt ?? 0),
   );
   const { currency } = balances.netWorth;
-  const own = wholeMoney(
-    layers.reduce((sum, layer) => sum + layer.amount, 0),
-    currency,
+  // Rounded once, here: the layers add up to what is owned, and that less what is owed is the total.
+  const owed = wholeAmount(owedExactly);
+  const ownedExactly = owned.reduce((sum, layer) => sum + layer.amount, 0);
+  const adding = wholeAmount(net.amount) + owed;
+  const own = Math.abs(adding - ownedExactly) < 1.01 ? adding : wholeAmount(ownedExactly);
+  const parts = wholeParts(
+    owned.map((layer) => layer.amount),
+    own,
   );
+  const layers = owned.map((layer, index) => ({ ...layer, amount: parts[index] }));
   return {
     palette: picturePalette.ground,
     title: missing.size
@@ -100,8 +106,8 @@ export function netWorthPicture(
     figure: wholeMoney(net.amount, currency),
     detail: [
       debt === null
-        ? `You own ${own}.`
-        : `You own ${own} and owe ${owed ? wholeMoney(owed, currency) : "nothing"}.`,
+        ? `You own ${wholeMoney(own, currency)}.`
+        : `You own ${wholeMoney(own, currency)} and owe ${owed ? wholeMoney(owed, currency) : "nothing"}.`,
       missing.size ? `${net.note}.` : null,
     ]
       .filter(Boolean)

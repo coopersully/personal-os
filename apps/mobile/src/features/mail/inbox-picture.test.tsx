@@ -10,6 +10,7 @@ import { MailListFilters } from "./list-controls";
 import { inboxScope, type MailScope } from "./logic";
 import { MailReader } from "./reader";
 import { FILED_VIEW } from "./rules";
+import { senderColor } from "./sender-avatar";
 import { MailThreadList } from "./thread-list";
 
 vi.mock("react", async () => {
@@ -24,6 +25,7 @@ const h = vi.hoisted(() => ({
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
   params: {} as Record<string, string>,
   push: vi.fn(),
+  fills: [] as (string | undefined)[],
   scrollTo: vi.fn(),
   scroll: undefined as undefined | ((event: object) => void),
   endReached: undefined as undefined | (() => void),
@@ -31,7 +33,13 @@ const h = vi.hoisted(() => ({
   heights: [] as ((event: object) => void)[],
   toast: { error: vi.fn(), loading: vi.fn(), success: vi.fn(), info: vi.fn(), dismiss: vi.fn() },
 }));
-vi.mock("react-native-svg", async () => import("../../../test/svg"));
+vi.mock("react-native-svg", async () => ({
+  ...(await import("../../../test/svg")),
+  Circle: ({ fill }: { fill?: string }) => {
+    h.fills.push(fill);
+    return null;
+  },
+}));
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
   const { useImperativeHandle } = await import("react");
@@ -43,6 +51,17 @@ vi.mock("react-native", async () => {
   };
   return {
     ...native,
+    View: ({
+      pointerEvents,
+      ...props
+    }: Parameters<typeof native.View>[0] & { pointerEvents?: string }) =>
+      props.testID === "mail-list-head" ? (
+        <div data-testid={props.testID} data-pointer-events={pointerEvents}>
+          {props.children}
+        </div>
+      ) : (
+        <native.View {...props} />
+      ),
     FlatList: ({ ref, onScroll, onEndReached, ...props }: ListProps) => {
       useImperativeHandle(ref, () => ({ scrollToOffset: h.scrollTo }));
       h.scroll = onScroll;
@@ -149,6 +168,7 @@ let client: QueryClient;
 const tone = { current: vi.fn() };
 beforeEach(() => {
   vi.clearAllMocks();
+  h.fills = [];
   h.params = {};
   h.toast.loading.mockReturnValue("toast-1");
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -372,31 +392,53 @@ it("leaves the drawing out of filters, lists, other folders and chosen inboxes",
   expect(await heading("Starred")).toBeTruthy();
 });
 
-it("holds the pressed row still when a selection replaces the drawing", async () => {
+it("moves nothing when a selection starts or is cancelled", async () => {
+  h.api.getManagedMailHostSetup?.mockResolvedValue({ schedules: [{ state: "active" }] });
   render(inbox());
   await heading("One person needs you");
+  await screen.findByText("Two things sorted.");
   const row = await screen.findByRole("button", { name: /^Maya Chen\. Board packet\. Can/ });
-  const scrollTo = (y: number) => act(() => h.scroll?.({ nativeEvent: { contentOffset: { y } } }));
-  const height = (value: number) => act(() => h.heights[0]?.(value as never));
-  height(900);
-  scrollTo(1000);
+  const head = () => screen.getByTestId("mail-list-head").textContent;
+  const before = head();
+  act(() => h.scroll?.({ nativeEvent: { contentOffset: { y: 270 } } }));
   h.scrollTo.mockClear();
   fireEvent.contextMenu(row);
   expect(await screen.findByText("1 selected")).toBeTruthy();
-  expect(screen.queryByRole("heading", { name: "One person needs you" })).toBeNull();
-  height(8);
-  // 900 of page became 8 of page and a 144 bar.
-  expect(h.scrollTo).toHaveBeenLastCalledWith({ offset: 252, animated: false });
-  scrollTo(252);
+  // The page above the rows is all still there, so the list has nothing to correct.
+  expect(head()).toBe(before);
+  expect(screen.getByTestId("status-bar").textContent).toBe("dark");
   fireEvent.click(button("Cancel selection"));
-  height(900);
-  expect(h.scrollTo).toHaveBeenLastCalledWith({ offset: 1000, animated: false });
-  // At the top there is no place to keep.
-  scrollTo(0);
-  h.scrollTo.mockClear();
-  fireEvent.contextMenu(row);
-  height(8);
+  expect(screen.queryByText("1 selected")).toBeNull();
+  expect(head()).toBe(before);
+  expect(screen.getByTestId("status-bar").textContent).toBe("light");
   expect(h.scrollTo).not.toHaveBeenCalled();
+});
+
+it("puts the page above the rows out of reach during a selection", async () => {
+  render(inbox());
+  await heading("One person needs you");
+  const reach = () => screen.getByTestId("mail-list-head").dataset.pointerEvents;
+  expect(reach()).toBe("auto");
+  fireEvent.contextMenu(
+    await screen.findByRole("button", { name: /^Maya Chen\. Board packet\. Can/ }),
+  );
+  expect(reach()).toBe("none");
+});
+
+it("gives a sender the same color on the letter as in the list", async () => {
+  const { colorRoles } = await import("@personal-os/design-tokens/native");
+  const from = { name: "Maya Chen", address: " Maya@Example.test " };
+  const theme = { ...colorRoles.light, dark: false } as never;
+  expect(senderColor(from.address, theme)).toBe(senderColor("maya@example.test", theme));
+  h.api.getMailGlance?.mockResolvedValue(
+    glance({ needsReply: [need("one", "Maya Chen", { from })] }),
+  );
+  render(inbox());
+  await heading("One person needs you");
+  const { useTheme } = await import("../../theme");
+  const { renderHook } = await import("@testing-library/react");
+  const t = renderHook(() => useTheme()).result.current;
+  expect(h.fills).toContain(senderColor(from.address, t));
 });
 
 it("holds the rows still when the page above them changes height off screen", async () => {

@@ -104,17 +104,24 @@ export function CashBlocks({
   onOpen: (id: string) => void;
 }) {
   const ranked = [...blocks].sort((a, b) => (b.amount ?? -Infinity) - (a.amount ?? -Infinity));
+  const all = ranked.reduce((sum, block) => sum + Math.max(0, block.amount ?? 0), 0);
   const heights = cashBlockHeights(ranked.map((block) => block.amount ?? 0));
   return (
     <View style={{ gap: 8 }}>
       {ranked.map((block, index) => {
         // An amount that isn't known, or isn't there, has no share to show in color.
         const color = (block.amount ?? 0) > 0 ? blockColors[index % blockColors.length] : noShare;
+        const part = (block.amount ?? 0) / all;
+        const share =
+          part > 0 && part < 1
+            ? `${part < 0.01 ? "Under 1" : Math.round(part * 100)}% of this cash`
+            : null;
+        const detail = [share, block.detail].filter(Boolean).join(" · ");
         return (
           <Pressable
             key={block.id}
             accessibilityRole="button"
-            accessibilityLabel={`${block.name}, ${block.value}, ${block.detail}`}
+            accessibilityLabel={`${block.name}, ${block.value}, ${detail}`}
             onPress={() => onOpen(block.id)}
             style={({ pressed }) => ({
               minHeight: heights[index],
@@ -134,9 +141,7 @@ export function CashBlocks({
               <Text style={{ color: color.text, fontSize: 16, fontWeight: "600" }}>
                 {block.name}
               </Text>
-              <Text style={{ color: color.text, fontSize: 13, lineHeight: 18 }}>
-                {block.detail}
-              </Text>
+              <Text style={{ color: color.text, fontSize: 13, lineHeight: 18 }}>{detail}</Text>
             </View>
             <Text style={{ color: color.text, fontSize: 18, fontWeight: "700", ...tabular }}>
               {block.value}

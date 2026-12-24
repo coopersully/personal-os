@@ -160,7 +160,7 @@ export function BucketTile({
       onPress={onPress}
       style={({ pressed }) => ({
         width: "48.5%",
-        minHeight: 112,
+        minHeight: 128,
         borderRadius: 20,
         borderCurve: "continuous",
         overflow: "hidden",
@@ -168,20 +168,6 @@ export function BucketTile({
         opacity: pressed ? 0.7 : 1,
       })}
     >
-      {fill !== null && (
-        <View
-          style={{
-            position: "absolute",
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: `${fill * 100}%`,
-            backgroundColor: withAlpha(color, t.dark ? 0.45 : 0.3),
-            borderTopWidth: fill > 0 ? 3 : 0,
-            borderTopColor: color,
-          }}
-        />
-      )}
       <View style={{ flex: 1, paddingHorizontal: 14, paddingVertical: 12, gap: 14 }}>
         <View
           style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}
@@ -196,6 +182,26 @@ export function BucketTile({
           <Text style={{ color: t.ink, fontSize: 14, ...tabular }}>{label}</Text>
         </View>
       </View>
+      {/* The fill has its own space below the words, so its edge never crosses them. */}
+      {fill !== null && (
+        <View
+          testID="bucket-fill"
+          style={{
+            height: 40,
+            justifyContent: "flex-end",
+            backgroundColor: withAlpha(color, t.dark ? 0.2 : 0.1),
+          }}
+        >
+          <View
+            style={{
+              height: `${fill * 100}%`,
+              backgroundColor: withAlpha(color, t.dark ? 0.55 : 0.4),
+              borderTopWidth: fill > 0 ? 3 : 0,
+              borderTopColor: color,
+            }}
+          />
+        </View>
+      )}
     </Pressable>
   );
 }

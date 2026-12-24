@@ -8,7 +8,7 @@ import { editorDismissOptions } from "../../components/editor-header";
 import { EntityPicker } from "../../components/forms/entity-picker";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { PaddedSurfaceRows } from "../../components/forms/form-rows";
-import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { byDisplayName } from "../../lib/display-order";
 import { useTheme } from "../../theme";
@@ -19,6 +19,7 @@ import { useCategoryIcon } from "./category-look";
 import { categoryLabel } from "./category-presentation";
 import { type CreationChoice, useFinanceCreation } from "./creation-intent";
 import { useFinance, useFinanceRead } from "./data";
+import { useManualCreation } from "./manual-creation";
 import { localToday, parseAmount } from "./mutations";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 
@@ -30,10 +31,10 @@ const directions = [
 /** Adds a transaction a person records themselves, to an account they maintain themselves. */
 export function TransactionCreateForm({ accountId: preset }: { accountId?: string }) {
   const categoryIcon = useCategoryIcon();
+  const { canAddAccount } = useManualCreation();
   const { owner, timezone } = useFinance();
   const client = useQueryClient();
   const t = useTheme();
-  const keyboardOffset = useFormKeyboardOffset();
   const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
   const categories = useFinanceRead(["categories"], (api) => api.getFinanceCategories());
   // The server removes a transaction only from a manual account, so only those can receive one.
@@ -167,12 +168,23 @@ export function TransactionCreateForm({ accountId: preset }: { accountId?: strin
         )}
         <ReadState query={accounts}>
           {manual.length === 0 ? (
-            <Card>
-              <Copy>
-                A transaction you add yourself belongs to a manual account. Add a manual account in
-                Accounts first.
-              </Copy>
-            </Card>
+            <>
+              <Card>
+                <Copy>
+                  A transaction you add yourself belongs to a manual account. Add one first.
+                </Copy>
+              </Card>
+              {canAddAccount && (
+                <Card rows>
+                  <FinanceRow
+                    centered
+                    title="Add a manual account"
+                    icon="add"
+                    onPress={() => router.push("/finance-account-edit")}
+                  />
+                </Card>
+              )}
+            </>
           ) : (
             <>
               <Card rows>
@@ -288,9 +300,9 @@ export function TransactionCreateForm({ accountId: preset }: { accountId?: strin
         </ReadState>
         <View style={{ height: 80 }} />
       </FinanceScreen>
+      <FormSaveSpace />
       <FormSave
         workspace="finances"
-        keyboardOffset={keyboardOffset}
         label="Add transaction"
         disabled={!edited || locked || invalid}
         onPress={() => void save()}

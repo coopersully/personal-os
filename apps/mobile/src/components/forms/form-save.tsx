@@ -69,17 +69,23 @@ export function useFormKeyboardOffset(enabled = true) {
 
 /**
  * Holds room for the floating action above an open keyboard, so a form ends there instead of
- * running under the button. Put it between the form and its `FormSave`.
+ * running under the button. Put it between the form and its `FormSave`. With `always`, the page
+ * also ends above the button while there is no keyboard.
  */
-export function FormSaveSpace() {
+export function FormSaveSpace({ always = false }: { always?: boolean }) {
   const t = useTheme();
+  const insets = useSafeAreaInsets();
   const offset = useFormKeyboardOffset();
-  if (!offset) return null;
+  if (!offset && !always) return null;
   return (
     <View
       testID="form-save-space"
       style={{
-        height: offset + formSaveGap * 2 + glassButtonSize.floating,
+        height:
+          offset +
+          (offset ? formSaveGap : Math.max(insets.bottom, 16)) +
+          glassButtonSize.floating +
+          formSaveGap,
         backgroundColor: t.canvas,
       }}
     />

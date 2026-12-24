@@ -31,6 +31,8 @@ await build({
     react: resolve(root, "node_modules/react"),
     "react-dom": resolve(root, "node_modules/react-dom"),
     "react-native": "react-native-web",
+    // The browser shows no drawings, so the preview leaves the native drawing library out.
+    "react-native-svg": resolve(root, "preview/svg.ts"),
     "expo-router": resolve(root, "preview/navigation.tsx"),
     "expo-crypto": resolve(root, "preview/uuid.ts"),
     "sonner-native": requireWeb.resolve("sonner"),

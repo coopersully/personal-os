@@ -1,29 +1,34 @@
-import type { MailGlance, MailThreadSummary } from "@personal-os/domain";
+import type { MailGlance } from "@personal-os/domain";
 import { Pressable, Text, useWindowDimensions, View } from "react-native";
 import { Icon } from "../../components/icons";
 import { Picture, pictureOverlap, pictureWidth } from "../../components/picture";
 import { picturePalette } from "../../components/picture-palette";
-import { spacing, touchTarget } from "../../theme";
+import { spacing, touchTarget, useTheme } from "../../theme";
 import { inboxLetter, inboxSentence, subjectText } from "./inbox-glance";
 import { InboxArt, inboxPictureHeight, letterBounds } from "./inbox-picture";
 import { senderName } from "./logic";
+import { senderColor } from "./sender-avatar";
+
+/** Gray until Mail has been read. */
+export const inboxPalette = (glance: MailGlance | undefined) =>
+  glance && (glance.checkedAt || glance.counts.needReply)
+    ? picturePalette.mail
+    : picturePalette.fog;
 
 /** The inbox's large drawing: the letter waiting longest, on the mail already handled today. */
 export function InboxHero({
   glance,
-  rows,
   inset,
   open,
   recap,
 }: {
   /** Undefined while it loads, when the sky is gray and empty. */
   glance: MailGlance | undefined;
-  /** The loaded conversations, for the preview the letter's own row shows. */
-  rows: MailThreadSummary[];
   inset: number;
   open: (threadId: string) => void;
   recap: () => void;
 }) {
+  const t = useTheme();
   const { width } = useWindowDimensions();
   const need = glance?.counts.needReply ? glance.needsReply[0] : undefined;
   const known = !!glance && (!!glance.checkedAt || !!glance.counts.needReply);
@@ -33,7 +38,7 @@ export function InboxHero({
     <View>
       <Picture
         inset={inset}
-        palette={known ? picturePalette.mail : picturePalette.fog}
+        palette={inboxPalette(glance)}
         title={glance ? inboxSentence(glance) : "Checking your mail"}
         actions={
           // The line keeps its height while it loads, so the drawing doesn't move.
@@ -67,14 +72,9 @@ export function InboxHero({
         art={
           known && (
             <InboxArt
-              letter={
-                need
-                  ? inboxLetter(
-                      need,
-                      rows.find((row) => row.id === need.threadId),
-                    )
-                  : null
-              }
+              letter={need ? inboxLetter(need) : null}
+              color={need && senderColor(need.from.address, t)}
+              initialColor={t.canvas}
               waiting={glance.counts.needReply}
               handled={handled}
             />

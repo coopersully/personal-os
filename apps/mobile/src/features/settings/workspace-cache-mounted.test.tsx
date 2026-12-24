@@ -57,6 +57,7 @@ vi.mock("../../theme", () => ({
 vi.mock("../../components/editor-header", () => ({ editorDismissOptions: () => ({}) }));
 vi.mock("../../components/forms/use-dirty-dismiss", () => ({ useDirtyDismiss: () => () => {} }));
 vi.mock("../../components/forms/form-save", () => ({
+  FormSaveSpace: () => null,
   FormSave: () => null,
   FloatingAdd: () => null,
 }));

@@ -11,10 +11,10 @@ import { BudgetPlanDestinations } from "./budget-plan";
 import { FinanceCashflow } from "./cashflow";
 
 import { useCategoryIcon } from "./category-look";
-import { useFinance, useFinanceRead } from "./data";
+import { useFinance, useFinanceRead, useUpcoming } from "./data";
 import { FinanceGoals } from "./goals";
 import { netWorthPicture } from "./net-worth";
-import { planPicture } from "./plan-summary";
+import { cashflowPicture, planPicture } from "./plan-summary";
 import { financeLabel, formatMoney } from "./presentation";
 import { spendingMonth } from "./spending-math";
 import {
@@ -114,6 +114,13 @@ function Budget() {
     </>
   );
 }
+const wealthIcons = {
+  cash: "wallet",
+  investments: "plant",
+  debt: "receipt",
+  otherAssets: "home",
+} as const;
+
 function Wealth() {
   const query = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
   const balances = query.data ? balancesFor(query.data) : null;
@@ -157,7 +164,7 @@ function Wealth() {
                         : undefined
                   }
                   valueTone={balances?.[key].issues.length ? "attention" : undefined}
-                  icon="finances"
+                  icon={wealthIcons[key]}
                 />
               ))}
             </Card>
@@ -169,6 +176,23 @@ function Wealth() {
   );
 }
 type PlanMode = "Budget" | "Cash flow" | "Wealth";
+
+/** Cash flow reads what is coming up only while its tab is open. */
+function CashflowPicturePage({ children }: PropsWithChildren) {
+  useFinancePageRefresh("Plan");
+  const upcoming = useUpcoming();
+  return (
+    <PictureScreen
+      refreshScope={financeReads}
+      picture={cashflowPicture({
+        occurrences: upcoming.data?.occurrences,
+        failed: upcoming.isError,
+      })}
+    >
+      {children}
+    </PictureScreen>
+  );
+}
 
 /** The money as a stream that parts, or as layers of what is owned when the page is on Wealth. */
 function PlanPicturePage({ mode, children }: PropsWithChildren<{ mode: PlanMode }>) {
@@ -217,7 +241,11 @@ export function FinancePlanScreen() {
     </>
   );
   return hasPictures ? (
-    <PlanPicturePage mode={mode}>{page}</PlanPicturePage>
+    mode === "Cash flow" ? (
+      <CashflowPicturePage>{page}</CashflowPicturePage>
+    ) : (
+      <PlanPicturePage mode={mode}>{page}</PlanPicturePage>
+    )
   ) : (
     <FinanceScreen title="Plan" tabBar>
       {page}

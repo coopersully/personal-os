@@ -11,7 +11,7 @@ import type { PictureProps } from "../../components/picture";
 import { picturePalette } from "../../components/picture-palette";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useCategoryIcon } from "./category-look";
-import { monthName, roomWords, shopTotals, wholeMoney } from "./money-pictures";
+import { monthName, roomWords, shareWords, shopTotals, wholeMoney } from "./money-pictures";
 import { formatLocalDate, formatMoney } from "./presentation";
 import { daysBetween, type SpendingPeriod } from "./spending-math";
 import { BucketTile, SpendingClimb, SpendingWater, spendingArtHeight } from "./spending-picture";
@@ -169,10 +169,24 @@ export function spendingPicture({
       : change === 0
         ? `The same as ${words.title}`
         : `${wholeMoney(Math.abs(change))} ${change < 0 ? "less" : "more"} than ${words.title}`;
+  // With no limit, an open bucket is shown as its part of everything spent.
+  const part = name && limit === null && netCents > 0 ? shareWords(spentCents / netCents) : null;
+  const whole =
+    period === "today"
+      ? soFar
+        ? "today’s spending"
+        : "that day’s spending"
+      : period === "week"
+        ? `${when}’s spending`
+        : period === "month"
+          ? `${month}’s spending`
+          : "the spending on these dates";
+  const share = part && `${part} of ${whole}`;
   // Room comes first once it is short, or when one bucket is open.
   const title = (tight || name ? room : null) ?? (name ? total : (compare ?? room ?? total));
   const days = daysToCome + 1;
   const detail = [
+    share && `${share[0].toUpperCase()}${share.slice(1)}`,
     title !== room && room
       ? room
       : name && left !== null && left > 0 && soFar && daysToCome
@@ -184,13 +198,13 @@ export function spendingPicture({
             : `${wholeMoney(spent)} ${soFar ? "spent so far" : "spent"}`,
     ...gaps,
   ].filter(Boolean);
-  // With no limit, an open bucket is shown as its part of everything spent.
-  const ceiling =
-    limit !== null ? limit / 100 : name && netCents > 0 && spent > 0 ? netCents / 100 : null;
+  const ceiling = limit !== null ? limit / 100 : part ? netCents / 100 : null;
   const spentLabel =
-    ceiling === null
-      ? `${wholeMoney(spent)}${soFar ? " so far" : ""}`
-      : `${wholeMoney(spent)} of ${wholeMoney(ceiling)}`;
+    limit !== null
+      ? `${wholeMoney(spent)} of ${wholeMoney(limit / 100)}`
+      : part
+        ? `${wholeMoney(spent)}, ${part}`
+        : `${wholeMoney(spent)}${soFar ? " so far" : ""}`;
   const drawn = ceiling !== null || (usual !== null && Math.max(usual, spent) > 0);
   return {
     palette,
@@ -218,7 +232,10 @@ export function spendingPicture({
     ),
     artHeight: spendingArtHeight,
     artLabel: drawn
-      ? [spentLabel, usual === null ? null : `${words?.line}, ${wholeMoney(usual)}`]
+      ? [
+          share ? `${wholeMoney(spent)}, ${share}` : spentLabel,
+          usual === null ? null : `${words?.line}, ${wholeMoney(usual)}`,
+        ]
           .filter(Boolean)
           .join(". ")
       : undefined,

@@ -134,7 +134,10 @@ export const calendarTodaySchema = z.object({
   timeZone: z.string(),
   /** Today in the account's planning timezone. */
   date: isoDateSchema,
-  /** The next commitment on the person's own calendars that has not started yet. */
+  /**
+   * The next commitment on the person's own calendars that has not started yet: today's, or, when
+   * today has none left, one that starts within three hours, just past midnight.
+   */
   next: z
     .object({
       occurrence: calendarOccurrenceSchema,
@@ -152,7 +155,7 @@ export const calendarTodaySchema = z.object({
   later: z.array(calendarOccurrenceSchema),
   /** Today's all-day events. */
   allDay: z.array(calendarOccurrenceSchema),
-  /** Nothing is in progress and no timed event is left today. */
+  /** Nothing is in progress and no timed event is left today, whatever `next` holds past midnight. */
   nothingLeft: z.boolean(),
   ahead: z.object({
     /** Tomorrow through the last day of the account's week; empty on the week's last day. */

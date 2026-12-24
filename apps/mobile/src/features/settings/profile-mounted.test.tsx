@@ -88,6 +88,7 @@ vi.mock("../../components/sheet-header", () => ({
   ),
 }));
 vi.mock("../../components/forms/form-save", () => ({
+  FormSaveSpace: () => null,
   FormSave: ({ onPress, disabled }: { onPress: () => void; disabled: boolean }) => (
     <button type="button" onClick={onPress} disabled={disabled}>
       Save changes

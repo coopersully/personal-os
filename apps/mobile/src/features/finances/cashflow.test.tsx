@@ -20,6 +20,12 @@ import {
 } from "./cashflow-rules";
 import { localToday } from "./mutations";
 
+vi.mock("react-native-svg", () => import("../../../test/svg"));
+vi.mock("../../components/app-toaster", () => ({ AppToaster: () => null }));
+vi.mock("../../components/setup-avatar", () => ({
+  SetupAvatar: () => null,
+  SetupAvatarMotion: ({ children }: PropsWithChildren) => children,
+}));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -40,6 +46,7 @@ const h = vi.hoisted(() => ({
   alert: vi.fn(),
   platform: "ios",
   screen: vi.fn(),
+  keyboard: {} as Record<string, (event: { endCoordinates: { screenY: number } }) => void>,
   error: vi.fn(),
   success: vi.fn(),
   dismiss: vi.fn(),
@@ -57,6 +64,10 @@ const h = vi.hoisted(() => ({
     confirmFinanceRecurringSchedule: vi.fn(),
     manageFinanceOccurrenceMatch: vi.fn(),
     compareFinanceScenarios: vi.fn(),
+    listFinanceTransactions: vi.fn(),
+    addFinanceSetupBill: vi.fn(),
+    updateFinanceRecurringObligation: vi.fn(),
+    listAppearances: vi.fn(),
   },
 }));
 vi.mock("react-native", () => {
@@ -66,11 +77,40 @@ vi.mock("react-native", () => {
   return {
     StyleSheet: { create: (value: unknown) => value },
     AppState: { currentState: "active", addEventListener: () => ({ remove: vi.fn() }) },
-    Keyboard: { addListener: () => ({ remove: vi.fn() }) },
+    Keyboard: {
+      addListener: (
+        name: string,
+        listener: (event: { endCoordinates: { screenY: number } }) => void,
+      ) => {
+        // Each mounted part of the form listens for itself.
+        const earlier = h.keyboard[name];
+        h.keyboard[name] = (event) => {
+          earlier?.(event);
+          listener(event);
+        };
+        return { remove: vi.fn() };
+      },
+    },
     useWindowDimensions: () => ({ height: 852, width: 393 }),
     Image: () => null,
     View: Box,
     ScrollView: Box,
+    KeyboardAvoidingView: Box,
+    FlatList: ({
+      data,
+      renderItem,
+      ListEmptyComponent,
+    }: {
+      data: { value: string }[];
+      renderItem: (row: { item: { value: string }; index: number }) => ReactNode;
+      ListEmptyComponent: ReactNode;
+    }) => (
+      <div>
+        {data.length
+          ? data.map((item, index) => <div key={item.value}>{renderItem({ item, index })}</div>)
+          : ListEmptyComponent}
+      </div>
+    ),
     Text: Box,
     Modal: ({ children }: PropsWithChildren) => <div role="dialog">{children}</div>,
     ActivityIndicator: ({ accessibilityLabel }: { accessibilityLabel?: string }) => (
@@ -128,11 +168,15 @@ vi.mock("react-native", () => {
       accessibilityLabel,
       value,
       onChangeText,
+      onFocus,
+      onBlur,
       editable = true,
     }: {
       accessibilityLabel?: string;
       value: string;
       onChangeText: (value: string) => void;
+      onFocus?: () => void;
+      onBlur?: () => void;
       editable?: boolean;
     }) => (
       <input
@@ -140,6 +184,8 @@ vi.mock("react-native", () => {
         disabled={!editable}
         value={value}
         onChange={(event) => onChangeText(event.target.value)}
+        onFocus={onFocus}
+        onBlur={onBlur}
       />
     ),
   };
@@ -153,7 +199,10 @@ vi.mock("../../components/icons", () => ({
 vi.mock("../../components/glass-surface", () => ({
   GlassSurface: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
-vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  SafeAreaView: ({ children }: PropsWithChildren) => <div>{children}</div>,
+}));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({
@@ -372,6 +421,7 @@ beforeEach(() => {
   h.timezone = "America/New_York";
   h.params = {};
   h.platform = "ios";
+  h.keyboard = {};
   h.api.listFinanceRecurringItems.mockResolvedValue(items());
   h.api.listFinanceRecurringSchedules.mockResolvedValue([rentSchedule]);
   h.api.listFinanceAccounts.mockResolvedValue({ accounts: [account] });
@@ -671,7 +721,8 @@ it("keeps the outlook a schedule, opens an expected item and offers every view",
 
 it("lists income streams with their status and opens one", async () => {
   open("income");
-  expect(h.screen).toHaveBeenCalledWith({ title: "Income" });
+  // The heading names the page once; the bar does not repeat it.
+  expect(h.screen).toHaveBeenCalledWith({ title: "" });
   press(await screen.findByRole("button", { name: /Acme payroll/ }).then(() => /Acme payroll/));
   const row = button(/Acme payroll/);
   expect(row.textContent).toContain("Needs confirmation · Every two weeks · Next ");
@@ -699,11 +750,83 @@ it("groups bills, subscriptions and savings and states what a change does not do
   expect(screen.getByText("Savings")).toBeTruthy();
   expect(button(/Streaming/).textContent).toContain("Paused · Monthly · Date not established");
   expect(screen.getByText(/does not cancel a subscription/)).toBeTruthy();
+  expect(button(/^Rent/).querySelector('[data-icon="home"]')).not.toBeNull();
+  expect(button(/Vault/).querySelector('[data-icon="finances"]')).not.toBeNull();
   press(/Streaming/);
   expect(h.push).toHaveBeenCalledWith({
     pathname: "/finance-cashflow",
     params: { view: "item", kind: "obligation", id: "ob-2" },
   });
+});
+
+const charge = {
+  id: "tx-9",
+  accountId: "acct-1",
+  merchant: "Peak Gym",
+  merchantId: null,
+  amount: 40,
+  currencyCode: "USD",
+  direction: "expense",
+  pending: false,
+  date: shiftDate(today, -3),
+  categoryId: "cat-1",
+};
+
+it("adds a bill from one of the person's own charges and undoes it", async () => {
+  h.api.listFinanceAccounts.mockResolvedValue({ accounts: [{ ...account, provider: "plaid" }] });
+  h.api.listFinanceTransactions.mockResolvedValue({ items: [charge], nextCursor: null });
+  h.api.addFinanceSetupBill.mockResolvedValue({
+    restored: false,
+    bill: { id: "ob-9", revision: 1, name: "Peak Gym" },
+  });
+  h.api.updateFinanceRecurringObligation.mockResolvedValue({ id: "ob-9", status: "cancelled" });
+  const bills = open("bills");
+  press("Add a bill");
+  expect(h.push).toHaveBeenLastCalledWith({
+    pathname: "/finance-cashflow",
+    params: { view: "add-bill" },
+  });
+  bills.unmount();
+  const view = open("add-bill");
+  fireEvent.click(await screen.findByRole("button", { name: /^Peak Gym, \$40\.00/ }));
+  press("Every month");
+  press("Add bill");
+  await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
+  expect(h.api.addFinanceSetupBill).toHaveBeenCalledWith({
+    idempotencyKey: expect.any(String),
+    transactionId: "tx-9",
+    cadence: "monthly",
+  });
+  view.unmount();
+  const [, options] = h.success.mock.lastCall as [string, { action: { onClick: () => void } }];
+  options.action.onClick();
+  await waitFor(() =>
+    expect(h.success).toHaveBeenLastCalledWith("Peak Gym is no longer a bill", expect.anything()),
+  );
+  expect(h.api.updateFinanceRecurringObligation).toHaveBeenCalledWith("ob-9", {
+    expectedRevision: 1,
+    status: "cancelled",
+  });
+});
+
+it("leaves adding a bill without a change, and asks for a linked account when there is none", async () => {
+  h.api.listFinanceAccounts.mockResolvedValue({ accounts: [{ ...account, provider: "plaid" }] });
+  h.api.listFinanceTransactions.mockResolvedValue({ items: [], nextCursor: null });
+  h.api.getFinanceCategories.mockReturnValue(new Promise(() => undefined));
+  const view = open("add-bill");
+  expect(await screen.findByText("No settled charges yet.")).toBeTruthy();
+  press("Cancel");
+  expect(h.back).toHaveBeenCalledOnce();
+  view.unmount();
+  h.api.listFinanceAccounts.mockResolvedValue({ accounts: [{ ...account, provider: "manual" }] });
+  const none = open("add-bill");
+  expect(await screen.findByText("Link a bank or card first")).toBeTruthy();
+  press("Open Accounts");
+  expect(h.navigate).toHaveBeenCalledWith("/finances/accounts");
+  none.unmount();
+  h.timezone = undefined;
+  open("add-bill");
+  expect(await screen.findByText("Set your timezone")).toBeTruthy();
 });
 
 it("lists the last 30 days of expected items and opens one for matching", async () => {
@@ -727,6 +850,31 @@ it("lists the last 30 days of expected items and opens one for matching", async 
   });
 });
 
+it("tells bills apart by name first and by kind when the name says nothing", async () => {
+  h.api.listFinanceAccounts.mockRejectedValue(rejection(503));
+  h.api.listFinanceRecurringItems.mockResolvedValue(
+    items(
+      [],
+      [
+        { ...rent, displayName: "Zyx", id: "a" },
+        { ...rent, displayName: "Qrs", id: "b", kind: "subscription" },
+        { ...rent, displayName: "City parking", id: "c" },
+      ],
+    ),
+  );
+  open("bills");
+  await screen.findByRole("button", { name: /Zyx/ });
+  const icon = (name: RegExp) =>
+    button(name).querySelector("[data-icon]")?.getAttribute("data-icon");
+  expect([icon(/Zyx/), icon(/Qrs/), icon(/City parking/)]).toEqual([
+    "wallet",
+    "receipt",
+    "categoryTransport",
+  ]);
+  // No savings, so no empty heading.
+  expect(screen.queryByText("Savings")).toBeNull();
+});
+
 it("needs the account timezone before listing dated items", async () => {
   h.timezone = undefined;
   open("recent");
@@ -745,7 +893,7 @@ it("shows an empty recent list and an unknown view as unavailable", async () => 
   view.unmount();
   open("nope");
   expect(screen.getByText("This page is unavailable.")).toBeTruthy();
-  expect(h.screen).toHaveBeenLastCalledWith({ title: "Cash flow" });
+  expect(h.screen).toHaveBeenLastCalledWith({ title: "" });
 });
 
 // ── Recurring item ───────────────────────────────────────────────────────────
@@ -998,16 +1146,15 @@ it("confirms a schedule for the item's own account and revision", async () => {
   // Nothing about the schedule is taken from the detected pattern.
   expect(button("How often, Choose")).toBeTruthy();
   press("More options");
-  expect(screen.getByLabelText("Timezone")).toHaveProperty("value", "America/New_York");
+  expect(button("Timezone, New York time")).toBeTruthy();
   expect(screen.getByLabelText("Currency")).toHaveProperty("value", "USD");
   expect(screen.getByLabelText("First date (ISO date/time)")).toHaveProperty("value", "");
   expect(save()).toHaveProperty("disabled", true);
   fillSchedule();
   expect(save()).toHaveProperty("disabled", false);
-  type("Timezone", "Mars/Olympus");
-  expect(screen.getByText("Enter a timezone such as America/New_York.")).toBeTruthy();
-  expect(save()).toHaveProperty("disabled", true);
-  type("Timezone", "America/Chicago");
+  press("Timezone, New York time");
+  type("Search timezone", "chicago");
+  press("Chicago time");
   type("Use this schedule from (ISO date/time)", "2026-02-30");
   expect(screen.getByText(/Enter the effective date as a date/)).toBeTruthy();
   type("Use this schedule from (ISO date/time)", "2026-01-09");
@@ -1045,7 +1192,17 @@ it("revises a schedule from the previous statement and needs a later effective d
   open("schedule", { kind: "obligation", id: "ob-1" });
   expect(await screen.findByRole("button", { name: "Save schedule" })).toBeTruthy();
   expect(button("How often, Monthly")).toBeTruthy();
-  expect(screen.getByLabelText("How much")).toHaveProperty("value", "1800.00");
+  const amount = screen.getByLabelText("How much");
+  expect(amount).toHaveProperty("value", "$1,800.00");
+  fireEvent.focus(amount);
+  expect(amount).toHaveProperty("value", "1800.00");
+  fireEvent.blur(amount);
+  expect(amount).toHaveProperty("value", "$1,800.00");
+  expect(screen.queryByText(/America\/New/)).toBeNull();
+  // Rows that don't pad themselves take the card's padding inside the full-width group.
+  const rows = screen.getAllByTestId("section-item");
+  expect(rows.some((row) => row.textContent?.includes("Account"))).toBe(true);
+  expect(screen.getByTestId("form-action-space")).toBeTruthy();
   expect(screen.getByLabelText("First date (ISO date/time)")).toHaveProperty("value", "2026-01-01");
   expect(screen.getByText(/replaces the schedule in effect since Jan 1, 2026/)).toBeTruthy();
   type("Use this schedule from (ISO date/time)", "2026-01-01");
@@ -1178,6 +1335,18 @@ it("records a cost statement for the version that is open", async () => {
   });
   expect(h.back).toHaveBeenCalledTimes(1);
   expectNoInlineResult();
+});
+
+it("pads the cost form's own rows and ends the form above its button", async () => {
+  open("cost", { id: "ob-1" });
+  await screen.findByRole("button", { name: "Confirm cost" });
+  const [rows] = screen.getAllByTestId("section-item");
+  for (const title of ["How much", "How often", "Account"])
+    expect(rows?.textContent).toContain(title);
+  expect(screen.getByTestId("form-action-space")).toBeTruthy();
+  act(() => h.keyboard.keyboardWillChangeFrame?.({ endCoordinates: { screenY: 500 } }));
+  expect(screen.getByTestId("form-save-space")).toBeTruthy();
+  expect(screen.queryByTestId("form-action-space")).toBeNull();
 });
 
 it("keeps the cost form open when the item changed elsewhere", async () => {
@@ -1633,7 +1802,8 @@ it("starts a revision from a twice-monthly variable schedule with no account", a
   h.api.listFinanceRecurringSchedules.mockResolvedValue([]);
   open("schedule", { kind: "obligation", id: "ob-4" });
   expect(await screen.findByText("None yet")).toBeTruthy();
-  expect(screen.getByLabelText("Timezone")).toHaveProperty("value", "");
+  expect(button("Timezone, None")).toBeTruthy();
+  expect(screen.getByText("Choose the timezone these dates are in.")).toBeTruthy();
   expect(screen.getByLabelText("Currency")).toHaveProperty("value", "");
 });
 
@@ -1945,4 +2115,35 @@ it("does not reuse an unanswered change's key once the item has changed", async 
   expect(calls[3].idempotencyKey).not.toBe(calls[0].idempotencyKey);
   expect(calls[0].expectedRevision).toBe(rent.revision);
   expect(calls[3].expectedRevision).toBe(3);
+});
+
+it("holds a schedule whose dates were cleared", async () => {
+  open("schedule", { kind: "obligation", id: "ob-1" });
+  await screen.findByRole("button", { name: "Save schedule" });
+  type("Use this schedule from (ISO date/time)", "2026-12-01");
+  expect(save()).toHaveProperty("disabled", false);
+  type("First date (ISO date/time)", "2026-02-30");
+  expect(screen.getByText(/Enter the first date as a date/)).toBeTruthy();
+  type("First date (ISO date/time)", "");
+  expect(save()).toHaveProperty("disabled", true);
+  type("First date (ISO date/time)", "2026-01-01");
+  type("Use this schedule from (ISO date/time)", "");
+  expect(save()).toHaveProperty("disabled", true);
+});
+
+it("starts a new schedule on its first date", async () => {
+  h.api.listFinanceRecurringSchedules.mockResolvedValue([]);
+  h.api.confirmFinanceRecurringSchedule.mockResolvedValue(completed({}));
+  open("schedule", { kind: "income", id: "inc-1" });
+  await screen.findByRole("button", { name: "Confirm schedule" });
+  fillSchedule();
+  // A stated start is kept when the first date moves.
+  press("More options");
+  type("Use this schedule from (ISO date/time)", "2026-02-01");
+  type("First date (ISO date/time)", "2026-01-16");
+  fireEvent.click(save());
+  await waitFor(() => expect(h.back).toHaveBeenCalled());
+  expect(h.api.confirmFinanceRecurringSchedule).toHaveBeenCalledWith(
+    expect.objectContaining({ anchorLocalDate: "2026-01-16", effectiveFrom: "2026-02-01" }),
+  );
 });

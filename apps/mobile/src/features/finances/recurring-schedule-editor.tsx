@@ -2,10 +2,12 @@ import type { FinanceRecurringSchedule } from "@personal-os/domain";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useRef, useState } from "react";
 import { EnumChoice } from "../../components/forms/enum-choice";
-import { PaddedSurfaceRows } from "../../components/forms/form-rows";
+import { PaddedSurfaceRows, SectionItem } from "../../components/forms/form-rows";
 import { MoreOptions } from "../../components/forms/more-options";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { planningTimezoneChoices } from "../settings/planning-timezones";
 import { DateField } from "../tasks/date-field";
+import { SearchableChoice } from "../tasks/searchable-choice";
 import { TextRow } from "./account-editor";
 import {
   until,
@@ -18,13 +20,16 @@ import { CashflowForm } from "./cashflow-form";
 import {
   cashflowDate,
   latestSchedule,
+  parseCents,
   type RecurringItem,
   type RecurringKind,
   type ScheduleDraft,
   scheduleCadences,
   scheduleStatement,
+  timezoneLabel,
 } from "./cashflow-rules";
 import { useFinance } from "./data";
+import { formatMoney } from "./presentation";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState } from "./ui";
 
 const bases = [
@@ -57,6 +62,12 @@ function ScheduleForm(props: {
     currencyCode: account?.currencyCode ?? previous?.currencyCode ?? "",
   });
   const [edited, setEdited] = useState(false);
+  const [typingAmount, setTypingAmount] = useState(false);
+  const [timezones] = useState(() =>
+    planningTimezoneChoices(draft.timezone)
+      .filter(Boolean)
+      .map((value) => ({ value, label: timezoneLabel(value) })),
+  );
   const set = <K extends keyof ScheduleDraft>(key: K) => {
     return (value: ScheduleDraft[K]) => {
       if (write.locked.current) return;
@@ -71,6 +82,12 @@ function ScheduleForm(props: {
     accountId: item.accountId,
     accountCurrency: account?.currencyCode ?? null,
   });
+  const cents = parseCents(draft.amount);
+  // Money reads as money until the person edits it; the field then holds exactly what they type.
+  const amount =
+    typingAmount || cents === undefined || errors.currencyCode
+      ? draft.amount
+      : formatMoney(cents / 100, draft.currencyCode);
   async function save() {
     if (!statement) return;
     const saved = await write.run(
@@ -118,7 +135,9 @@ function ScheduleForm(props: {
           />
           <TextRow
             label="How much"
-            value={draft.amount}
+            value={amount}
+            onFocus={() => setTypingAmount(true)}
+            onBlur={() => setTypingAmount(false)}
             onChangeText={set("amount")}
             editable={!write.pending}
             correction={
@@ -186,12 +205,14 @@ function ScheduleForm(props: {
       >
         <Card rows>
           <PaddedSurfaceRows>
-            <FinanceRow
-              centered
-              title="Account"
-              value={account?.name ?? (item.accountId ? "Unavailable" : "None yet")}
-              icon="finances"
-            />
+            <SectionItem>
+              <FinanceRow
+                centered
+                title="Account"
+                value={account?.name ?? (item.accountId ? "Unavailable" : "None yet")}
+                icon="finances"
+              />
+            </SectionItem>
             <SettingsAccentProvider workspace="finances">
               <DateField
                 label="Use this schedule from"
@@ -200,16 +221,16 @@ function ScheduleForm(props: {
                 onChange={(value) => set("effectiveFrom")(value ? value.slice(0, 10) : null)}
               />
             </SettingsAccentProvider>
-            <TextRow
-              label="Timezone"
-              value={draft.timezone}
-              onChangeText={set("timezone")}
-              editable={!write.pending}
-              correction={draft.timezone.trim() ? errors.timezone : undefined}
-              autoCapitalize="none"
-              autoCorrect={false}
-              placeholder="Required"
-            />
+            <SettingsAccentProvider workspace="finances">
+              <SearchableChoice
+                label="Timezone"
+                icon="clock"
+                value={draft.timezone}
+                disabled={write.pending}
+                options={timezones}
+                onChange={set("timezone")}
+              />
+            </SettingsAccentProvider>
             <TextRow
               label="Currency"
               value={draft.currencyCode}
@@ -224,6 +245,7 @@ function ScheduleForm(props: {
           </PaddedSurfaceRows>
         </Card>
       </MoreOptions>
+      {errors.timezone && <Copy>{errors.timezone}</Copy>}
       {draft.anchorLocalDate && errors.anchorLocalDate && <Copy>{errors.anchorLocalDate}</Copy>}
       {draft.effectiveFrom && errors.effectiveFrom && <Copy>{errors.effectiveFrom}</Copy>}
       <Copy secondary>

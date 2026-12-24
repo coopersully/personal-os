@@ -154,7 +154,9 @@ export function daySky({
     ...today.later,
   ]
     .filter(holdsTime)
-    .map(occurrenceEvent);
+    .map(occurrenceEvent)
+    // The next commitment may be just past midnight, off the right edge of this sky.
+    .filter((event) => eventOccursOnDay(event, day, timeZone));
   const blocks = layoutDayEvents([...finished, ...ahead], day, timeZone)
     .map(({ event, startMinute, endMinute, column, columns }) => ({
       start: startMinute,
@@ -288,8 +290,9 @@ const minutesUntil = (instant: string, now: Date) =>
   Math.max(1, Math.ceil((Date.parse(instant) - now.getTime()) / 60_000));
 
 /**
- * The page's sentence: the next commitment, else the one in progress, else that the day is clear.
- * `lead` is the event the sentence is about. Expects an answer already moved on to `now`.
+ * The page's sentence: the event in progress, else the next commitment, else that the day is
+ * clear. Something that lasts for days, such as a trip, gives way to the next commitment. `lead` is
+ * the event the sentence is about. Expects an answer already moved on to `now`.
  */
 export function todayHeadline(
   today: CalendarToday,
@@ -297,19 +300,24 @@ export function todayHeadline(
 ): { title: string; detail?: string; lead: CalendarOccurrence | null } {
   const next = today.next?.occurrence;
   const current = today.happeningNow.filter(holdsTime);
-  if (next) {
-    const place = eventPlace(next.event);
-    const clash = [...current, ...today.later.filter(holdsTime)].find(
+  const clash =
+    next &&
+    [...current, ...today.later.filter(holdsTime)].find(
       (other) =>
         Date.parse(other.startsAt) < Date.parse(next.endsAt) &&
         Date.parse(other.endsAt) > Date.parse(next.startsAt),
     );
+  const overlaps = clash && `Overlaps ${shorten(clash.event.title, 40)}.`;
+  const brief = current.find((item) => minutesUntil(item.endsAt, now) < 24 * hour);
+  const lead = brief ?? (next ? undefined : current[0]);
+  if (next && !lead) {
+    const place = eventPlace(next.event);
     return {
       lead: next,
       title: `${shorten(next.event.title, 60)} in ${spokenDuration(minutesUntil(next.startsAt, now))}`,
       detail: [
         `${formatClock(next.startsAt, today.timeZone)}${place ? ` at ${shorten(place, 60)}` : ""}.`,
-        clash ? `Overlaps ${shorten(clash.event.title, 40)}.` : null,
+        overlaps,
       ]
         .filter(Boolean)
         .join(" "),
@@ -319,21 +327,18 @@ export function todayHeadline(
   const others =
     today.allDay.length > 0 ||
     [...today.happeningNow, ...today.later].some((item) => !holdsTime(item));
-  const lead = current[0];
   if (!lead)
     return {
       lead: null,
       title: others ? "Nothing else holds your time today" : "Nothing else today",
     };
-  const left = minutesUntil(lead.endsAt, now);
+  const several = current.length > 1 && `${current.length} events are on now.`;
+  const after = next
+    ? `Next, ${shorten(next.event.title, 40)} at ${formatClock(next.startsAt, today.timeZone)}.`
+    : !several && (others ? "Nothing else holds your time today." : "Nothing else today.");
   return {
     lead,
-    title: `${shorten(lead.event.title, 60)} ${left < 24 * hour ? `ends in ${spokenDuration(left)}` : "is on now"}`,
-    detail:
-      current.length > 1
-        ? `${current.length} events are on now.`
-        : others
-          ? "Nothing else holds your time today."
-          : "Nothing else today.",
+    title: `${shorten(lead.event.title, 60)} ${brief ? `until ${formatClock(lead.endsAt, today.timeZone)}` : "is on now"}`,
+    detail: [several, after, overlaps].filter(Boolean).join(" "),
   };
 }

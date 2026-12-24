@@ -7,17 +7,18 @@ import {
 } from "@personal-os/domain";
 import { Stack, useFocusEffect, usePreventRemove } from "expo-router";
 import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
-import { Keyboard, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { FilterChip } from "../../components/filter-chip";
+import { SearchField } from "../../components/forms/form-rows";
 import { FloatingAdd } from "../../components/forms/form-save";
 import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { SettingsAccentProvider, useSettingsAccent } from "../../components/settings-accent";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
-import { confirmDiscard, Field, Section } from "../goals/controls";
+import { confirmDiscard, Section } from "../goals/controls";
 import { SettingsActionRow } from "../settings/settings-row";
 import { SettingsViewSwitcher } from "../settings/view-switcher";
 import {
@@ -407,29 +408,20 @@ function MemoryList({ api, access, list, setList, open, onAdd, onTags }: ListPro
               if (view && !pending) change({ view });
             }}
           />
+          <SearchField
+            accessibilityLabel="Search memory"
+            placeholder="Search memory"
+            clearButtonMode="while-editing"
+            editable={!pending}
+            value={list.draft}
+            onChangeText={(value) => {
+              const draft = clipText(value, 500);
+              // Emptying the field ends the search; anything else waits for the Search key.
+              change(draft ? { draft } : { draft, text: "" });
+            }}
+            onSubmitEditing={() => change({ text: list.draft.trim() })}
+          />
           <Section>
-            <Field
-              label="Search memory"
-              value={list.draft}
-              onChange={(value) => change({ draft: clipText(value, 500) })}
-              disabled={pending}
-            />
-            <SettingsActionRow
-              label="Search"
-              icon="search"
-              disabled={pending || list.draft.trim() === list.text}
-              onPress={() => {
-                Keyboard.dismiss();
-                change({ text: list.draft.trim() });
-              }}
-            />
-            {list.text && (
-              <SettingsActionRow
-                label="Clear search"
-                disabled={pending}
-                onPress={() => change({ text: "", draft: "" })}
-              />
-            )}
             <SettingsActionRow
               label={list.filters ? "Hide filters" : "Filters"}
               disabled={pending}

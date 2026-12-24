@@ -702,9 +702,19 @@ it("adds a goal only once its fields are valid", async () => {
   await screen.findByLabelText("Name");
   expect(save()).toHaveProperty("disabled", true);
   expect(screen.getByRole("button", { name: "Close" })).toBeTruthy();
-  expect(screen.getAllByText("Add goal").length).toBe(2);
-  expect(h.screen.mock.lastCall?.[0]).toMatchObject({ title: "", headerBackVisible: false });
-  expect(screen.getByText(/Name and Target are required\./)).toBeTruthy();
+  // Laid out like the other create sheets: a bar title, a question and the icon beside the name.
+  expect(screen.getAllByText("Add goal").length).toBe(1);
+  expect(h.screen.mock.lastCall?.[0]).toMatchObject({
+    title: "New goal",
+    headerBackVisible: false,
+  });
+  expect(screen.getByText("What are you saving for?")).toBeTruthy();
+  expect(
+    within(screen.getByTestId("title-field-leading")).getByRole("button", {
+      name: "Choose icon and color",
+    }),
+  ).toBeTruthy();
+  expect(screen.queryByText("Required")).toBeNull();
   type("Name", "  House deposit ");
   expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
   expect(save()).toHaveProperty("disabled", true);
@@ -714,9 +724,8 @@ it("adds a goal only once its fields are valid", async () => {
   type("Target", "40,000.50");
   expect(screen.queryByText("Enter an amount such as 5000.00, up to 21,474,836.47.")).toBeNull();
   type("Deadline (ISO date/time)", "2028-03-01");
-  const rows = screen.getByTestId("padded-surface-rows");
-  expect(rows.contains(screen.getByLabelText("Name"))).toBe(true);
-  expect(rows.contains(screen.getByRole("button", { name: "Priority, Medium" }))).toBe(true);
+  expect(screen.queryByRole("button", { name: "Priority, Medium" })).toBeNull();
+  press("More options");
   press("Priority, Medium");
   press("High");
   fireEvent.click(save());
@@ -885,7 +894,8 @@ it("saves only the changed fields of a goal against the version that was opened"
   h.api.manageFinanceGoal.mockResolvedValue(completed({ ...reserve, version: 4 }));
   mount(<FinanceGoalEditor />);
   await screen.findByLabelText("Name");
-  expect(screen.getAllByText("Edit goal").length).toBe(1);
+  expect(h.screen.mock.lastCall?.[0]).toMatchObject({ title: "Goal" });
+  expect(screen.queryByText("What are you saving for?")).toBeNull();
   expect(screen.getByLabelText("Target")).toHaveProperty("value", "10000");
   expect(screen.getByText(/progress will need confirming again/)).toBeTruthy();
   type("Target", "12000");
@@ -1275,4 +1285,65 @@ it("asks through the browser's confirmation where the native alert does nothing"
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("drops the result of an add or an edit when the owner changed meanwhile", async () => {
+  for (const id of [undefined, "goal-1"])
+    for (const settle of ["resolve", "reject"] as const) {
+      h.params = id ? { id } : {};
+      h.api.listFinanceGoals.mockResolvedValue(goals([reserve]));
+      const request = deferred<unknown>();
+      h.api.manageFinanceGoal.mockReturnValue(request.promise);
+      const view = mount(<FinanceGoalEditor />);
+      await screen.findByLabelText("Name");
+      type("Name", "House deposit");
+      type("Target", "5000");
+      fireEvent.click(save());
+      await waitFor(() => expect(h.api.manageFinanceGoal).toHaveBeenCalled());
+      view.unmount();
+      await act(async () =>
+        settle === "resolve" ? request.resolve(completed(reserve)) : request.reject(rejection(422)),
+      );
+      await waitFor(() => expect(h.dismiss).toHaveBeenCalledWith("feedback"));
+      expect(h.success).not.toHaveBeenCalled();
+      expect(h.error).not.toHaveBeenCalled();
+      expect(h.back).not.toHaveBeenCalled();
+      h.dismiss.mockClear();
+      h.api.manageFinanceGoal.mockReset();
+    }
+});
+
+it("shows a chosen priority without opening More options, and saves a new one", async () => {
+  h.params = { id: "goal-1" };
+  h.api.manageFinanceGoal.mockResolvedValue({
+    ...completed(reserve),
+    outcome: "failed",
+    communication: { headline: "That goal can’t change now." },
+  });
+  mount(<FinanceGoalEditor />);
+  await screen.findByLabelText("Name");
+  press("Priority, High");
+  press("Low");
+  fireEvent.click(save());
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("That goal can’t change now.", { id: "feedback" }),
+  );
+  expect(sent().changes).toEqual({ priority: "low" });
+  expect(h.back).not.toHaveBeenCalled();
+  expectNoInlineResult();
+});
+
+it("keeps the add form open when the server declines the goal", async () => {
+  h.api.manageFinanceGoal.mockResolvedValue({
+    ...completed(null),
+    outcome: "failed",
+    communication: { headline: "Too many goals." },
+  });
+  mount(<FinanceGoalEditor />);
+  await screen.findByLabelText("Name");
+  type("Name", "House deposit");
+  type("Target", "5000");
+  fireEvent.click(save());
+  await waitFor(() => expect(h.error).toHaveBeenCalledWith("Too many goals.", { id: "feedback" }));
+  expect(h.back).not.toHaveBeenCalled();
 });

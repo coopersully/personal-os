@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { AppState, Linking, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
-import { FormSave } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { useAuth } from "../auth/context";
 import { SearchableChoice } from "../tasks/searchable-choice";
@@ -232,6 +232,7 @@ function Profile({ initial }: { initial: User }) {
           </Section>
         )}
       </FormBody>
+      <FormSaveSpace />
       <FormSave
         disabled={!edited || userSettings.pending}
         onPress={() => {

@@ -81,6 +81,17 @@ describe("the sky", () => {
     expect(sky(answer(), new Date(at("00:05")))).toMatchObject({ from: 0, now: 5 });
   });
 
+  it("leaves the next event off when it starts past midnight", () => {
+    const train = occurrence("Late train", at("00:15", 10), at("01:00", 10));
+    const today = answer({ next: { occurrence: train, startsInMinutes: 35, joinUrl: null } });
+    const when = new Date(at("23:40"));
+    expect(sky(today, when).blocks).toEqual([]);
+    expect(todayHeadline(todayAt(today, when), when)).toMatchObject({
+      title: "Late train in 35 minutes",
+      detail: "12:15 AM.",
+    });
+  });
+
   it("uses the planning time zone, not the phone's", () => {
     const today = answer({ timeZone: "America/Los_Angeles" });
     expect(sky(today).now).toBe(420);
@@ -228,15 +239,38 @@ describe("the sentence", () => {
     });
     const later = new Date(at("12:01"));
     expect(todayHeadline(todayAt(answer({ later: [lunch, review] }), later), later)).toMatchObject({
-      title: "Review in 29 minutes",
-      detail: "12:30 PM. Overlaps Lunch.",
+      title: "Lunch until 1:00 PM",
+      detail: "Next, Review at 12:30 PM. Overlaps Lunch.",
     });
+  });
+
+  it("leads with what is happening now and puts the next event in the detail", () => {
+    const standup = occurrence("Standup", at("09:45"), at("10:30"));
+    const dinner = occurrence("Dinner", at("19:00"), at("20:00"));
+    const next = { occurrence: dinner, startsInMinutes: 540, joinUrl: null };
+    expect(todayHeadline(answer({ happeningNow: [standup], next }), now)).toEqual({
+      lead: standup,
+      title: "Standup until 10:30 AM",
+      detail: "Next, Dinner at 7:00 PM.",
+    });
+    expect(todayHeadline(answer({ happeningNow: [standup, standup], next }), now).detail).toBe(
+      "2 events are on now. Next, Dinner at 7:00 PM.",
+    );
+    // Neither a trip of several days nor an event that holds no time hides the next one.
+    const trip = occurrence("Trip", at("09:00", 8), at("12:00", 11));
+    const theirs = occurrence("Sam", at("09:00"), at("11:00"), {}, { countsAsNext: false });
+    for (const item of [trip, theirs])
+      expect(todayHeadline(answer({ happeningNow: [item], next }), now)).toMatchObject({
+        lead: dinner,
+        title: "Dinner in about 9 hours",
+      });
+    expect(todayHeadline(answer({ happeningNow: [trip, standup], next }), now).lead).toBe(standup);
   });
 
   it("names the event in progress when nothing follows", () => {
     const today = answer({ happeningNow: [occurrence("Call", at("09:30"), at("10:20"))] });
     expect(todayHeadline(today, now)).toMatchObject({
-      title: "Call ends in 20 minutes",
+      title: "Call until 10:20 AM",
       detail: "Nothing else today.",
     });
     const theirs = occurrence("Sam", at("15:00"), at("16:00"), {}, { countsAsNext: false });

@@ -1,5 +1,10 @@
 import type { FinanceRecurringOccurrence } from "@personal-os/domain";
-import { Stack, useLocalSearchParams } from "expo-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { router, Stack, useLocalSearchParams } from "expo-router";
+import { editorActionsOptions } from "../../components/editor-header";
+import type { IconName } from "../../components/icons";
+import { useTheme } from "../../theme";
+import { lookIcon } from "../appearance/record-icon";
 import {
   cashflowPage,
   useCashflowAccounts,
@@ -7,7 +12,9 @@ import {
   useRecurringItems,
 } from "./cashflow-data";
 import {
+  isObligation,
   occurrenceStateLabel,
+  openOccurrences,
   type RecurringItem,
   type RecurringKind,
   recurringAmount,
@@ -15,7 +22,8 @@ import {
   recurringSummary,
   shiftDate,
 } from "./cashflow-rules";
-import { useFinance, useUpcoming } from "./data";
+import { useCategoryIcon } from "./category-look";
+import { useFinance, useFinanceRead, useUpcoming } from "./data";
 import { localToday } from "./mutations";
 import { FinanceOccurrenceMatch, FinanceOccurrenceScreen } from "./occurrence";
 import {
@@ -29,6 +37,7 @@ import { FinanceRecurringCost } from "./recurring-cost-editor";
 import { FinanceRecurringItemScreen } from "./recurring-item";
 import { FinanceRecurringScheduleEditor } from "./recurring-schedule-editor";
 import { FinanceScenarios } from "./scenarios";
+import { AddBillStep } from "./setup-add-bill";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 import { upcomingCategory, useUpcomingCategories } from "./upcoming-category";
 
@@ -47,14 +56,7 @@ export function FinanceCashflow() {
   const categories = useUpcomingCategories(
     !!query.data?.occurrences.some((item) => item.source?.kind === "obligation"),
   );
-  const occurrences =
-    query.data?.occurrences
-      .filter(
-        (item) =>
-          item.inCurrentSchedule &&
-          (item.matchState === "expected" || item.matchState === "partially_matched"),
-      )
-      .sort((a, b) => a.localDate.localeCompare(b.localDate)) ?? [];
+  const occurrences = openOccurrences(query.data?.occurrences);
   return (
     <>
       <ReadState query={query}>
@@ -114,8 +116,28 @@ export function FinanceCashflow() {
   );
 }
 
+const kindIcons: Record<string, IconName> = {
+  bill: "wallet",
+  subscription: "receipt",
+  savings: "finances",
+};
+/** A bill's own name picks its icon, as a category's name does; its kind decides the rest. */
+function useItemIcon() {
+  const categoryIcon = useCategoryIcon();
+  return (item: RecurringItem): IconName => {
+    if (!isObligation(item)) return "categoryDollar";
+    const named = categoryIcon(item.displayName);
+    return lookIcon(
+      { icon: null, color: null, description: null },
+      item.displayName,
+      named === "categoryTags" ? (kindIcons[item.kind] ?? "wallet") : named,
+    );
+  };
+}
+
 function ItemRows({ items, kind }: { items: readonly RecurringItem[]; kind: RecurringKind }) {
   const accounts = useCashflowAccounts();
+  const icon = useItemIcon();
   return (
     <Card rows>
       {accounts.isError && <ReadState query={accounts}>{null}</ReadState>}
@@ -126,7 +148,7 @@ function ItemRows({ items, kind }: { items: readonly RecurringItem[]; kind: Recu
           subtitle={`${recurringStatusLabel(item.status)} · ${recurringSummary(item)}`}
           value={recurringAmount(item, accounts.data?.accounts)}
           valueTone={item.status === "needs_review" ? "attention" : undefined}
-          icon={kind === "income" ? "categoryDollar" : "wallet"}
+          icon={icon(item)}
           onPress={() => page("item", { kind, id: item.id })}
         />
       ))}
@@ -164,9 +186,18 @@ const billGroups = [
 ] as const;
 function BillsPage() {
   const query = useRecurringItems();
+  const t = useTheme();
   const obligations = query.data?.data.obligations ?? [];
+  const add = () => page("add-bill");
   return (
     <FinanceScreen title="Bills & subscriptions">
+      <Stack.Screen
+        options={editorActionsOptions(
+          "Bill actions",
+          [{ id: "add", label: "Add a bill", icon: "add", onPress: add }],
+          t,
+        )}
+      />
       <Copy secondary>
         Changing a pattern updates its next expected record. It does not cancel a subscription or
         change a payment with its provider.
@@ -184,9 +215,56 @@ function BillsPage() {
         ) : (
           <Card>
             <Copy>No bills or subscriptions yet</Copy>
-            <Copy secondary>Recurring activity appears when there is enough account history.</Copy>
+            <Copy secondary>
+              Recurring activity appears when there is enough account history. You can also add a
+              bill from one of your charges.
+            </Copy>
           </Card>
         )}
+      </ReadState>
+    </FinanceScreen>
+  );
+}
+
+/** Adds a bill from one of the person's own charges, with the same step setup uses. */
+function AddBillPage() {
+  const { owner, timezone } = useFinance();
+  const client = useQueryClient();
+  const accounts = useCashflowAccounts();
+  const categories = useFinanceRead(["categories"], (api) => api.getFinanceCategories());
+  const linked = accounts.data?.accounts.filter((account) => account.provider === "plaid") ?? [];
+  // Undo can finish after this page has closed, so the lists are re-read through the client.
+  const refresh = () => void client.invalidateQueries({ queryKey: ["finances", owner] });
+  if (timezone && linked.length)
+    return (
+      <AddBillStep
+        common={{ step: 0, back: router.back, backLabel: "Back", secondaryLabel: "Cancel" }}
+        asOf={localToday(timezone)}
+        synced={new Set(linked.map((account) => account.id))}
+        categories={categories.data ?? []}
+        added={() => {
+          refresh();
+          router.back();
+        }}
+        refresh={refresh}
+        cancel={() => router.back()}
+      />
+    );
+  return (
+    <FinanceScreen title="Add a bill">
+      <ReadState query={{ ...accounts, configurationMissing: !timezone }}>
+        <Card>
+          <Copy>Link a bank or card first</Copy>
+          <Copy secondary>nohmi adds a bill from a charge in one of your linked accounts.</Copy>
+        </Card>
+        <Card rows>
+          <FinanceRow
+            centered
+            title="Open Accounts"
+            icon="finances"
+            onPress={() => router.navigate("/finances/accounts")}
+          />
+        </Card>
       </ReadState>
     </FinanceScreen>
   );
@@ -242,11 +320,6 @@ function RecentPage() {
   );
 }
 
-const titles: Record<string, string> = {
-  income: "Income",
-  bills: "Bills & subscriptions",
-  recent: "Recent expected items",
-};
 /** One route for every Cash flow page; `view` names the page. */
 export function FinanceCashflowRoute() {
   const { view } = useLocalSearchParams<{ view?: string }>();
@@ -263,10 +336,18 @@ export function FinanceCashflowRoute() {
       return <FinanceOccurrenceMatch />;
     case "scenarios":
       return <FinanceScenarios />;
+    case "add-bill":
+      return (
+        <>
+          <Stack.Screen options={{ title: "" }} />
+          <AddBillPage />
+        </>
+      );
     default:
       return (
         <>
-          <Stack.Screen options={{ title: titles[view ?? ""] ?? "Cash flow" }} />
+          {/* Each page names itself in its heading, so the bar carries only Back. */}
+          <Stack.Screen options={{ title: "" }} />
           {view === "income" ? (
             <IncomePage />
           ) : view === "bills" ? (

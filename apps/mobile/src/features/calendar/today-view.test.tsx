@@ -618,7 +618,7 @@ it("recovers Next from an unconfirmed Apply without exposing the old answer or w
     ),
   );
   expect(screen.queryByText(/Couldn’t confirm/)).toBeNull();
-  press("Done");
+  press("Close");
   expect(await screen.findByRole("button", { name: /Retry loading/ })).toBeVisible();
   expect(screen.queryByText(/Weekly 1:1|Design review|Free ·|5 hr free/)).toBeNull();
 

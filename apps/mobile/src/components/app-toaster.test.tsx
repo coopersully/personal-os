@@ -10,6 +10,7 @@ vi.mock("react", async () => {
 });
 const h = vi.hoisted(() => ({
   platform: { OS: "ios" },
+  path: "/tasks",
   dismiss: vi.fn(),
   toaster: {} as Record<string, unknown>,
   overlay: {} as Record<string, unknown>,
@@ -18,7 +19,7 @@ vi.mock("react-native", async () => ({
   ...(await import("../../test/native")),
   Platform: h.platform,
 }));
-vi.mock("expo-router", () => ({ usePathname: () => "/tasks" }));
+vi.mock("expo-router", () => ({ usePathname: () => h.path }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 50 }) }));
 vi.mock("react-native-screens", () => ({
   FullWindowOverlay: ({ children, ...props }: PropsWithChildren) => {
@@ -37,6 +38,7 @@ vi.mock("./icons", () => ({ Icon: () => null }));
 beforeEach(() => {
   vi.useFakeTimers();
   h.platform.OS = "ios";
+  h.path = "/tasks";
   h.dismiss.mockClear();
 });
 afterEach(() => {
@@ -61,6 +63,16 @@ it("sits below the header buttons and leaves the page to VoiceOver on iPhone", (
   render(<ToastOverlay>Notice</ToastOverlay>);
   expect(screen.getByText("Notice")).toBeVisible();
   expect(h.overlay).toEqual({ unstable_accessibilityContainerViewIsModal: false });
+});
+
+it.each(["/tasks/habits", "/tasks/goals"])("clears the way back to Browse on %s", (path) => {
+  h.path = path;
+  render(<AppToaster />);
+  // The header, up to 20 points of page, the 44-point link.
+  expect(h.toaster.offset).toBeGreaterThanOrEqual(126 + 20 + 44);
+  h.platform.OS = "web";
+  render(<AppToaster />);
+  expect(h.toaster.offset).toBe(62);
 });
 
 it("keeps the browser's place and time", () => {

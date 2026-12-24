@@ -12,7 +12,7 @@ import { View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { Action, Actions, ToggleRow } from "../../components/forms/form-rows";
-import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { PaddedSurfaceRows } from "../../components/forms/section-content";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useLooks, useRecordLook } from "../appearance/data";
@@ -360,6 +360,7 @@ function BucketForm({
           )}
           <View style={{ height: 80 }} />
         </FinanceScreen>
+        <FormSaveSpace />
         <FormSave
           label={snapshot ? "Save changes" : "Add bucket"}
           workspace="finances"

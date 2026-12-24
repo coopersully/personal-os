@@ -1,11 +1,36 @@
 import { router, Stack } from "expo-router";
 import type { PropsWithChildren } from "react";
 import { View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { editorDismissOptions } from "../../components/editor-header";
-import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
+import {
+  FormSave,
+  FormSaveSpace,
+  formSaveGap,
+  useFormKeyboardOffset,
+} from "../../components/forms/form-save";
+import { glassButtonSize } from "../../components/glass-button";
 import type { IconName } from "../../components/icons";
 import { confirmChoice } from "./goal-confirm";
 import { FinanceScreen } from "./ui";
+
+/** Ends the form above its floating action, with or without a keyboard, so neither covers a note. */
+function ActionSpace() {
+  const insets = useSafeAreaInsets();
+  const keyboard = useFormKeyboardOffset();
+  return (
+    <>
+      {!keyboard && (
+        <View
+          testID="form-action-space"
+          style={{ height: Math.max(insets.bottom, 16) + glassButtonSize.floating + formSaveGap }}
+        />
+      )}
+      {/* Always mounted: it measures the keyboard itself, from the event that opens it. */}
+      <FormSaveSpace />
+    </>
+  );
+}
 
 /** Shared chrome of a Cash flow form: dismissal with a discard prompt, and the floating action. */
 export function CashflowForm({
@@ -28,7 +53,6 @@ export function CashflowForm({
   discard?: string;
   onSave: () => void;
 }>) {
-  const keyboardOffset = useFormKeyboardOffset();
   const close = () =>
     edited
       ? confirmChoice({
@@ -57,13 +81,10 @@ export function CashflowForm({
       />
       <FinanceScreen editor title={title}>
         {children}
-        {/* Clears the floating action, also when it rides above the keyboard, so the last
-            row can always be scrolled into full view. */}
-        <View style={{ height: 120 + keyboardOffset }} />
       </FinanceScreen>
+      <ActionSpace />
       <FormSave
         workspace="finances"
-        keyboardOffset={keyboardOffset}
         disabled={!edited || pending || invalid}
         onPress={onSave}
         {...(saveLabel ? { label: saveLabel } : {})}

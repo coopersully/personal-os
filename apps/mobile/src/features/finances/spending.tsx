@@ -54,6 +54,8 @@ import {
   transactionViewQuery,
 } from "./transaction-filters";
 import {
+  AddControl,
+  BackRow,
   Card,
   Copy,
   FinanceRow,
@@ -282,9 +284,7 @@ export function Transactions({
               </>
             ) : (
               <>
-                {onAdd && (
-                  <Action label="Add" accessibilityLabel="Add transaction" onPress={onAdd} />
-                )}
+                {onAdd && <AddControl label="Add transaction" onPress={onAdd} />}
                 <Action
                   label="Select"
                   accessibilityLabel="Select transactions"
@@ -575,11 +575,7 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
   const { canAddTransaction } = useManualCreation();
   const add = canAddTransaction ? () => router.push("/finance-transaction-edit") : undefined;
   // Adding needs nothing from the spending read, so it stays reachable while that loads or fails.
-  const addAction = add && (
-    <SettingsAccentProvider workspace="finances">
-      <Action label="Add" accessibilityLabel="Add transaction" onPress={add} />
-    </SettingsAccentProvider>
-  );
+  const addAction = add && <AddControl label="Add transaction" onPress={add} />;
   // Preferences come first: without them there is no honest period or basis to read.
   const waiting = !timezone
     ? { ...preferences, configurationMissing: true }
@@ -634,9 +630,8 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
   );
   const opened = evidence && (
     <>
-      <FinanceRow
+      <BackRow
         title={view === "List" ? allGroups : `Back to ${view.toLowerCase()}`}
-        icon="views"
         onPress={() => setEvidence(null)}
       />
       {hasPictures && query.data ? (

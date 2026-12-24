@@ -9,7 +9,7 @@ import { AppToaster } from "../../components/app-toaster";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EntityPicker } from "../../components/forms/entity-picker";
 import { PaddedSurfaceRows } from "../../components/forms/form-rows";
-import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useTheme } from "../../theme";
 import { DateField } from "../tasks/date-field";
@@ -317,6 +317,7 @@ function TransactionForm({
         </Copy>
         <View style={{ height: 80 }} />
       </FinanceScreen>
+      <FormSaveSpace />
       <FormSave
         workspace="finances"
         keyboardOffset={keyboardOffset}

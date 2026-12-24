@@ -3,6 +3,7 @@ import type {
   FinanceAccountList,
   FinanceBudgetStatus,
   FinanceBudgetVersion,
+  FinanceRecurringOccurrence,
   FinanceSpendingDashboard,
 } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -20,7 +21,7 @@ import { cashPicture, netWorthPicture } from "./net-worth";
 import { onboardingFixture } from "./onboarding-fixture";
 import { FinancePlanScreen } from "./plan";
 import { PaycheckStream } from "./plan-picture";
-import { planPicture } from "./plan-summary";
+import { cashflowPicture, planPicture } from "./plan-summary";
 import { FinanceSpendingScreen } from "./spending";
 import { BucketTile, SpendingClimb, SpendingWater } from "./spending-picture";
 import { SpendingBuckets, SpendingShops, spendingPicture } from "./spending-summary";
@@ -251,6 +252,17 @@ const plan = {
   assumptions: [],
 } as unknown as FinanceBudgetVersion;
 
+const expected = (kind: string, cents: number | null, extra: Record<string, unknown> = {}) =>
+  ({
+    source: { kind, id: kind },
+    inCurrentSchedule: true,
+    matchState: "expected",
+    localDate: "2026-11-20",
+    currencyCode: "USD",
+    remainingExpectedCents: cents,
+    ...extra,
+  }) as unknown as FinanceRecurringOccurrence;
+
 const status = (value: Record<string, unknown> = {}, category = "Dining") =>
   ({
     budget: { id: category, category, limit: 300, month: "2026-11" },
@@ -286,6 +298,10 @@ beforeEach(() => {
       .mockResolvedValue(accountList([checking, savings, brokerage, card])),
     getFinanceBudget: vi.fn().mockResolvedValue({ data: plan }),
     getFinanceBudgetStatus: vi.fn().mockResolvedValue([]),
+    listFinanceRecurringOccurrences: vi.fn().mockResolvedValue({
+      occurrences: [expected("income", 250_000), expected("obligation", 4000)],
+      unavailableSources: [],
+    }),
     getFinancePayday: vi.fn().mockResolvedValue({ nextPayday: "2026-11-27" }),
     listFinanceGoals: vi.fn().mockResolvedValue({ outcome: "completed", data: [] }),
     getFinanceCategories: vi.fn().mockResolvedValue([]),
@@ -356,7 +372,13 @@ it("opens one bucket as its own page", () => {
   // With no limit it is shown as its part of everything spent.
   const open = compared({ groupId: "food" });
   expect(open.title).toBe("$600 spent on Food");
-  expect(show(open).textContent).toContain("$600 of $900");
+  expect(open.detail).toBe(
+    "About two thirds of November’s spending. The same as last month by now.",
+  );
+  expect(show(open).textContent).toContain("$600, about two thirds");
+  // "$600 of $900" would read as a limit.
+  expect(show(open).textContent).not.toContain("of $900");
+  expect(open.artLabel).toContain("$600, about two thirds of November’s spending");
   const none = spendingWords({
     dashboard: dashboard(0, { groups: [{ id: "food", label: "Food", netCents: 0 }] }),
     groupId: "food",
@@ -408,6 +430,9 @@ it("fills a tile for each bucket and opens what it was spent on", () => {
     </QueryClientProvider>
   );
   const view = render(buckets(dashboard(5000, budget())));
+  // The fill sits below the words, never behind them.
+  const [fill] = screen.getAllByTestId("bucket-fill");
+  expect(fill?.textContent).toBe("");
   press("Food, $200 left");
   expect(onOpen).toHaveBeenCalledWith("Food", month.from, month.through, "food");
   expect(screen.getByRole("button", { name: "Fun, $10 left, Almost gone" })).toBeTruthy();
@@ -480,6 +505,10 @@ it("opens Spending on the drawing and keeps its period, views, add and transacti
   fireEvent.click(await screen.findByRole("button", { name: /^Food/ }));
   expect(await heading("$600 spent on Food")).toBeTruthy();
   expect(await screen.findByText(/Spending contribution/)).toBeTruthy();
+  // Going back is drawn as going back.
+  expect(
+    screen.getByRole("button", { name: "All buckets" }).querySelector('[data-testid="back-arrow"]'),
+  ).not.toBeNull();
   press(/All buckets/);
   expect(await heading("$180 less than last month by now")).toBeTruthy();
   press(/^View, List/);
@@ -620,12 +649,35 @@ it("keeps every part of Plan under the drawing", async () => {
   });
   press("Cash flow");
   expect(screen.getByText("Cash flow plan")).toBeTruthy();
+  // Cash flow says its own thing, not the budget's.
+  expect(await screen.findByText("$2,500 expected in and $40 expected out.")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "The next 30 days" })).toBeTruthy();
+  expect(screen.queryByText("November’s money has a job")).toBeNull();
+  expect(screen.queryByText("$4,000")).toBeNull();
   press("Wealth");
   expect(await heading("Net worth")).toBeTruthy();
   expect(screen.getByText("$13,500")).toBeTruthy();
   // The drawing already says it, so there is no second total.
   expect(screen.queryByText("$13,500.00")).toBeNull();
   expect(screen.getByText("Investments")).toBeTruthy();
+});
+
+it("says what the next 30 days hold without guessing amounts", () => {
+  const words = (occurrences?: FinanceRecurringOccurrence[], failed = false) =>
+    cashflowPicture({ occurrences, failed });
+  expect(words().title).toBe("The next 30 days");
+  expect(words(undefined, true).title).toBe("I couldn’t load your cash flow");
+  expect(words([expected("income", 100, { matchState: "matched" })]).title).toBe(
+    "Nothing is scheduled in the next 30 days",
+  );
+  expect(words([expected("income", 10_000), expected("obligation", null)]).detail).toBe(
+    "$100 expected in and $0 expected out. 1 item has no expected amount yet.",
+  );
+  const mixed = [expected("income", 100), expected("obligation", 100, { currencyCode: "EUR" })];
+  expect(words(mixed).detail).toBeUndefined();
+  expect(words([expected("obligation", null), expected("obligation", null)]).detail).toBe(
+    "2 items have no expected amount yet.",
+  );
 });
 
 it("says once why room is unknown and writes dates in words", async () => {
@@ -755,8 +807,8 @@ it("puts the largest account first and one with no balance last", () => {
     />,
   );
   expect(screen.getAllByRole("button").map((item) => item.getAttribute("aria-label"))).toEqual([
-    "Large, $900, Example bank",
-    "Small, $10, Example bank",
+    "Large, $900, 99% of this cash · Example bank",
+    "Small, $10, 1% of this cash · Example bank",
     "Low, $-5, Example bank",
     "Unknown, Unavailable, Example bank",
   ]);
@@ -790,6 +842,24 @@ it("draws what is owned in layers and what is owed below them, and claims no cha
   expect(netWorthPicture(accountList([checking]), false).detail).toBe(
     "You own $4,000 and owe nothing.",
   );
+});
+
+it("rounds once, so the drawing, the sentence and the total agree", () => {
+  const picture = netWorthPicture(
+    accountList([
+      { ...checking, balance: 1000.4 },
+      { ...brokerage, balance: 2000.5 },
+      account({ id: "o", kind: "other", balance: 3000.3 }),
+      { ...card, balance: 1247.5 },
+    ]),
+    false,
+  );
+  expect(picture).toMatchObject({
+    figure: "$4,754",
+    detail: "You own $6,002 and owe $1,248.",
+    artLabel: "Cash $1,001, Investing $2,001, Other assets $3,000",
+  });
+  expect(show(picture).textContent).toContain("−$1,248");
 });
 
 it("counts a card's credit as owned, so the sentence adds up to the total", () => {
@@ -935,11 +1005,11 @@ it("opens a bucket the last period didn't have", () => {
     previous: dashboard(6000, { groups: [] }, before),
     groupId: "food",
   });
-  expect(picture.detail).toBe("$600 more than last month by now");
+  expect(picture.detail).toContain("$600 more than last month by now");
   // A bucket with no limit in an approved budget is a part of all spending.
   const loose = dashboard(5000, budget({ groups: [] }));
   expect(show(spendingWords({ dashboard: loose, groupId: "food" })).textContent).toContain(
-    "$600 of $900",
+    "$600, about two thirds",
   );
   expect(spendingWords({ dashboard: dashboard(0) }).title).toBe("Nothing spent in November yet");
   expect(spendingWords({ dashboard: dashboard(0), today: "2026-12-02" }).title).toBe(

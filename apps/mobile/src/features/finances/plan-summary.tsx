@@ -1,6 +1,7 @@
-import type { FinanceBudgetVersion } from "@personal-os/domain";
+import type { FinanceBudgetVersion, FinanceRecurringOccurrence } from "@personal-os/domain";
 import type { PictureProps } from "../../components/picture";
 import { picturePalette } from "../../components/picture-palette";
+import { openOccurrences } from "./cashflow-rules";
 import { monthName, planBands, wholeMoney } from "./money-pictures";
 import { PaycheckStream, planArtHeight } from "./plan-picture";
 import { formatLocalDate } from "./presentation";
@@ -60,5 +61,48 @@ export function planPicture({
     artHeight: planArtHeight,
     artLabel:
       bands.map((band) => `${band.label} ${wholeMoney(band.amount)}`).join(", ") || undefined,
+  };
+}
+
+/** What is expected in the next 30 days. The tab has its own words and no drawing. */
+export function cashflowPicture({
+  occurrences,
+  failed,
+}: {
+  /** Undefined until it has loaded, or when it can't. */
+  occurrences: readonly FinanceRecurringOccurrence[] | undefined;
+  failed: boolean;
+}): PictureProps {
+  const page = { palette: picturePalette.okay, art: null, artHeight: 44 };
+  if (!occurrences)
+    return {
+      ...page,
+      palette: picturePalette.fog,
+      title: failed ? "I couldn’t load your cash flow" : "The next 30 days",
+    };
+  const open = openOccurrences(occurrences);
+  if (!open.length) return { ...page, title: "Nothing is scheduled in the next 30 days" };
+  const known = open.filter((item) => item.remainingExpectedCents !== null);
+  const currencies = new Set(known.map((item) => item.currencyCode));
+  const [currency] = currencies;
+  const sum = (income: boolean) =>
+    known
+      .filter((item) => (item.source.kind === "income") === income)
+      .reduce((cents, item) => cents + (item.remainingExpectedCents ?? 0), 0) / 100;
+  const missing = open.length - known.length;
+  return {
+    ...page,
+    title: "The next 30 days",
+    detail:
+      [
+        currencies.size === 1
+          ? `${wholeMoney(sum(true), currency)} expected in and ${wholeMoney(sum(false), currency)} expected out.`
+          : null,
+        missing
+          ? `${missing} ${missing === 1 ? "item has" : "items have"} no expected amount yet.`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(" ") || undefined,
   };
 }

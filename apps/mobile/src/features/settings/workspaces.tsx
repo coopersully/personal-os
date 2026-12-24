@@ -18,7 +18,7 @@ import { View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { DetailsBody } from "../../components/forms/details-body";
-import { FloatingAdd, FormSave } from "../../components/forms/form-save";
+import { FloatingAdd, FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import type { IconName } from "../../components/icons";
@@ -658,6 +658,7 @@ function GuidanceEditor({ initial }: { initial: DomainProfile }) {
           />
         </Section>
       </FormBody>
+      <FormSaveSpace />
       <FormSave disabled={!dirty || action.pending} onPress={save} />
     </View>
   );
@@ -728,7 +729,10 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
         </Section>
       </FormBody>
       {workspace === "calendar" && (
-        <FloatingAdd label="Add calendar" onPress={() => router.push("/settings/calendar/new")} />
+        <>
+          <FormSaveSpace always />
+          <FloatingAdd label="Add calendar" onPress={() => router.push("/settings/calendar/new")} />
+        </>
       )}
     </View>
   );

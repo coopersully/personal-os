@@ -323,6 +323,7 @@ it("keeps web review handoffs on the authoritative HTTPS origin", () => {
 });
 
 vi.mock("../../components/forms/form-save", () => ({
+  FormSaveSpace: () => null,
   FormSave: ({ disabled, onPress }: { disabled: boolean; onPress: () => void }) => (
     <button
       type="button"

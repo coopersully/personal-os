@@ -29,6 +29,8 @@ export function MemoryText({ children }: PropsWithChildren) {
 
 /** Header options for a page with no leading dismiss and no trailing actions of its own. */
 export const plainHeader = {
+  // An editor's X hides the system Back button; options stay set until they are named again.
+  headerBackVisible: undefined,
   headerLeft: undefined,
   unstable_headerLeftItems: undefined,
   headerRight: undefined,

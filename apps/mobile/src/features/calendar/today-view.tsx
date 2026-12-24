@@ -92,7 +92,12 @@ export function TodayAnswer({
   const day = parseLocalDate(today.date);
   const pictured = lead !== undefined;
   const next = today.next?.occurrence;
-  const rows = restOfToday(pictured && next ? { ...today, later: [next, ...today.later] } : today);
+  // Late in the evening the next commitment can be just past midnight, so not part of today.
+  const tomorrow =
+    !!next && localDateToIso(localDateAt(new Date(next.startsAt), today.timeZone)) > today.date;
+  const rows = restOfToday(
+    pictured && next && !tomorrow ? { ...today, later: [next, ...today.later] } : today,
+  );
   const caveats = freeTimeCaveats(today);
   const availabilityComplete = hasCompleteAvailability(today);
   const notes = availabilityComplete ? dayNotes(today.checks, today.timeZone, now) : [];
@@ -134,9 +139,9 @@ export function TodayAnswer({
           </Card>
         </View>
       )}
-      {!pictured && (
+      {(!pictured || tomorrow) && (
         <View style={{ gap: spacing.sm }}>
-          <SectionTitle>Next</SectionTitle>
+          <SectionTitle>{tomorrow ? "After midnight" : "Next"}</SectionTitle>
           {next ? (
             <Card rows>
               <RecordRow
@@ -151,7 +156,7 @@ export function TodayAnswer({
                 leading={<CalendarDot color={eventColor(next.event, calendars)} />}
                 onPress={() => open(next.event)}
               />
-              <AttendanceActions event={next.event} />
+              {next !== lead && <AttendanceActions event={next.event} />}
             </Card>
           ) : (
             <Card>

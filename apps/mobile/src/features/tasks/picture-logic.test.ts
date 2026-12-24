@@ -202,6 +202,8 @@ describe("a week of habits", () => {
       behind: 1,
       onTrack: 1,
       full: 0,
+      left: 4,
+      days: 4,
     });
   });
   it("says it in one sentence", () => {
@@ -212,6 +214,22 @@ describe("a week of habits", () => {
     expect(habitsTitle([fine])).toBe("On track this week");
     expect(habitsTitle([fine, full])).toBe("All two on track");
     expect(habitsTitle(Array(12).fill(fine))).toBe("All 12 on track");
+    // Added this week: not behind, and nothing done yet to praise.
+    const fresh = (completed: number) => habit(completed, 3, { createdAt: "2026-12-22T12:00:00Z" });
+    expect(habitsTitle([fresh(0)])).toBe("3 left this week, 4 days to go");
+    expect(habitsTitle([fresh(1)])).toBe("On track this week");
+    expect(habitsTitle([fresh(0), fine])).toBe("4 left this week, 4 days to go");
+    expect(habitPace([fresh(0)])).toMatchObject({ onTrack: 0, behind: 0 });
+    const sunday = (state: string) => {
+      const last = fresh(0);
+      last.week.days = last.week.days.map((day) => ({ ...day, state: "open" }));
+      last.week.days = last.week.days.map((day, index) =>
+        index === 6 ? ({ ...day, state } as typeof day) : day,
+      );
+      return last;
+    };
+    expect(habitsTitle([sunday("open")])).toBe("3 left this week, 1 day to go");
+    expect(habitsTitle([sunday("logged")])).toBe("3 left this week");
     expect(habitsTitle([full])).toBe("Done for this week");
     expect(habitsTitle([full, full])).toBe("All done for this week");
   });

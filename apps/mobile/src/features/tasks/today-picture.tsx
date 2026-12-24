@@ -3,7 +3,7 @@ import { archStones } from "./picture-logic";
 
 export const archHeight = 214;
 
-/** One stone for each of today's items. A finished one is solid, and the next one is lit. */
+/** One stone for each of today's items. A finished one is solid with a check, and the next is a gold ring. */
 export function TodayArch({ done, total }: { done: number | null; total: number }) {
   const { stones } = archStones(done ?? 0, total);
   return (
@@ -23,7 +23,9 @@ export function TodayArch({ done, total }: { done: number | null; total: number 
                   strokeDasharray: "3 6",
                   strokeLinecap: "round",
                 }
-              : { fill: state === "done" ? "#ffffff" : "#ffd98a" })}
+              : state === "next"
+                ? { fill: "none", stroke: "#ffd98a", strokeWidth: 4 }
+                : { fill: "#ffffff" })}
           />
           {state === "done" && (
             <Path

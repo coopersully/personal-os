@@ -7,6 +7,20 @@ const covered = 26;
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
+/** Whole dollars. Half a dollar rounds away from zero, so an amount and its negative match. */
+export const wholeAmount = (value: number) => Math.sign(value) * Math.round(Math.abs(value)) || 0;
+
+/** Rounds parts to whole dollars that add up to `total`, giving the spare ones to the largest cents. */
+export function wholeParts(amounts: readonly number[], total: number) {
+  const parts = amounts.map(Math.floor);
+  const order = amounts
+    .map((amount, index) => ({ index, cents: amount - Math.floor(amount) }))
+    .sort((a, b) => b.cents - a.cents);
+  const spare = total - parts.reduce((sum, part) => sum + part, 0);
+  for (const { index } of order.slice(0, Math.max(0, spare))) parts[index] += 1;
+  return parts;
+}
+
 /** Money inside a drawing or its sentence: whole units, because the rows below hold the cents. */
 export function wholeMoney(value: number, currency?: string | null) {
   const code = currency || "USD";
@@ -17,7 +31,7 @@ export function wholeMoney(value: number, currency?: string | null) {
     maximumFractionDigits: 0,
     minimumFractionDigits: 0,
   })
-    .format(Math.round(value) || 0)
+    .format(wholeAmount(value))
     .replace(/^-/, "−");
 }
 
@@ -251,12 +265,15 @@ export function netWorthLayers(
   };
 }
 
-/** Block heights by share. Every block keeps room for its words, so a small one is not to scale. */
-export function cashBlockHeights(amounts: readonly number[], total = 404, least = 68) {
+/**
+ * Block heights by share. Every block keeps room for its words, and none grows past `most`, so the
+ * smallest and largest are not to scale; each block also says its share.
+ */
+export function cashBlockHeights(amounts: readonly number[], total = 404, least = 68, most = 150) {
   const sum = amounts.reduce((all, amount) => all + Math.max(0, amount), 0);
   const spare = Math.max(sum ? 140 : 0, total - amounts.length * least);
   return amounts.map((amount) =>
-    Math.round(least + (sum ? (Math.max(0, amount) / sum) * spare : 0)),
+    Math.min(most, Math.round(least + (sum ? (Math.max(0, amount) / sum) * spare : 0))),
   );
 }
 
@@ -279,6 +296,23 @@ export function shopTotals(
   return [...shops.values()]
     .map((shop) => ({ name: shop.name, cents: shop.cents, visits: shop.visits.size }))
     .sort((a, b) => b.cents - a.cents);
+}
+
+/** "about half", for a part of a whole; null when it is not a part of it. */
+export function shareWords(part: number) {
+  if (!(part > 0) || part > 1) return null;
+  if (part < 0.01) return "less than 1%";
+  if (part === 1) return "all";
+  if (part >= 0.95) return "almost all";
+  const near = [
+    [0.25, "a quarter"],
+    [1 / 3, "a third"],
+    [0.5, "half"],
+    [2 / 3, "two thirds"],
+    [0.75, "three quarters"],
+  ] as const;
+  const close = near.find(([value]) => Math.abs(part - value) <= 0.03);
+  return `about ${close ? close[1] : `${Math.round(part * 100)}%`}`;
 }
 
 /** "$38 left for Dining", or how far past its limit it is. */

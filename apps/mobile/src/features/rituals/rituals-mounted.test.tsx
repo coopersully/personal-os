@@ -148,7 +148,10 @@ vi.mock("../../components/record-row", () => ({
     );
   },
 }));
-vi.mock("../../components/forms/form-save", () => ({ FormSave: () => null }));
+vi.mock("../../components/forms/form-save", () => ({
+  FormSave: () => null,
+  FormSaveSpace: () => null,
+}));
 vi.mock("../../components/forms/enum-choice", () => ({
   EnumChoice: ({
     options,

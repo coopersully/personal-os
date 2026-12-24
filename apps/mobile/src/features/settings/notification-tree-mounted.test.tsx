@@ -93,6 +93,7 @@ vi.mock("../notifications/provider", () => ({
   NotificationSettings: () => <div>iPhone device notifications</div>,
 }));
 vi.mock("../../components/forms/form-save", () => ({
+  FormSaveSpace: () => null,
   FormSave: ({
     label,
     disabled,

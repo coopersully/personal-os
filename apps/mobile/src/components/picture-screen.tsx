@@ -36,7 +36,7 @@ export function PictureScreen({
       onRefresh={onRefresh}
       onScroll={scroll.onScroll}
     >
-      <PictureTone dark={picture.palette.dark} visible={scroll.visible} />
+      <PictureTone palette={picture.palette} scroll={scroll} />
       {/* A page above the workspace has the system header, which continues the sky. */}
       {scroll.inset === 0 && (
         <Stack.Screen

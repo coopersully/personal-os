@@ -147,3 +147,11 @@ it("holds room for the button above an open keyboard, and none otherwise", () =>
   hide();
   expect(screen.queryByTestId("form-save-space")).toBeNull();
 });
+
+it("ends a page above its floating button without a keyboard when asked", () => {
+  render(<FormSaveSpace always />);
+  // The 34-point home indicator, the 56-point button and a gap.
+  expect(screen.getByTestId("form-save-space")).toHaveStyle({ height: "102px" });
+  frame(510);
+  expect(screen.getByTestId("form-save-space")).toHaveStyle({ height: "414px" });
+});

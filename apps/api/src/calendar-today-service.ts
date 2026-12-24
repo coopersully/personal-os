@@ -19,7 +19,12 @@ import { addLocalDays, localDateAt, localDateRange } from "@personal-os/domain";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { readCalendarAvailability } from "./calendar-availability.js";
 import { type IcloudOccurrence, icloudSeriesOccurrences } from "./calendar-icloud-series.js";
-import { applyCalendarTodayPrivacy, buildCalendarToday, nextWeekStart } from "./calendar-today.js";
+import {
+  applyCalendarTodayPrivacy,
+  buildCalendarToday,
+  calendarTodayEnd,
+  nextWeekStart,
+} from "./calendar-today.js";
 import { AppError } from "./errors.js";
 import { createWorkspaceSettingsService } from "./workspace-settings/service.js";
 
@@ -143,11 +148,15 @@ export function createCalendarTodayService(options: CalendarTodayServiceOptions)
       const weekEnd = nextWeekStart(today, preferences.weekStartsOn);
       // Today through the last day of the week; `nextWeekStart` is always after today.
       const range = localDateRange(today, weekEnd, user.timeZone);
+      const eventRange = {
+        from: range.from,
+        to: calendarTodayEnd(now, range.to).toISOString(),
+      };
       const canReadTasks = scopes?.has("tasks:read") ?? true;
       const day = localDateRange(today, addLocalDays(today, 1), user.timeZone);
       const [calendars, events, tasks, accountEmails, occupancy] = await Promise.all([
         options.listCalendars(userId),
-        options.listEvents(userId, range, { includeRepeating: true }),
+        options.listEvents(userId, eventRange, { includeRepeating: true }),
         canReadTasks ? openTasksDue(options, userId, range.from, range.to) : Promise.resolve(null),
         options.db
           .select({ calendarId: calendarRows.id, email: calendarAccounts.email })
@@ -164,7 +173,7 @@ export function createCalendarTodayService(options: CalendarTodayServiceOptions)
       const calendarEmails = new Map(
         accountEmails.flatMap(({ calendarId, email }) => (email ? [[calendarId, email]] : [])),
       );
-      const series = await icloudSeries(options.db, userId, events, range, user.timeZone);
+      const series = await icloudSeries(options.db, userId, events, eventRange, user.timeZone);
       const answer = buildCalendarToday({
         now,
         timeZone: user.timeZone,

@@ -6,8 +6,7 @@ import {
   type MailThreadSummary,
 } from "@personal-os/domain";
 import { decodeHTMLStrict } from "entities";
-import { messageTime, senderName } from "./logic";
-import { decodeMailPreview } from "./message-content";
+import { messageTime, senderInitial, senderName } from "./logic";
 
 type Glance = Pick<MailGlance, "needsReply" | "counts" | "checkedAt">;
 
@@ -38,36 +37,50 @@ const measure = (text: string) =>
   [...text].reduce((width, character) => width + advance(character), 0);
 
 /**
- * Text cut to a width in the drawing, where nothing wraps or truncates by itself. The width is
- * estimated, so the drawing clips to the paper as well.
+ * Text broken into lines for the drawing, where nothing wraps or truncates by itself. Lines end
+ * between words, and "…" follows the last whole word when there is more. Only a run too long for
+ * a line of its own, such as Japanese, breaks inside. Widths are estimated, so the drawing clips
+ * to the paper as well.
  */
-export function fitText(text: string, width: number, size: number) {
-  const line = text.replace(/\s+/g, " ").trim();
+export function wrapText(text: string, width: number, size: number, max: number) {
   const room = width / size;
-  if (measure(line) <= room) return line;
-  let cut = "";
-  let used = advance("…");
-  for (const character of line) {
-    used += advance(character);
-    if (used > room) break;
-    cut += character;
+  const pieces = text
+    .trim()
+    .split(/\s+/)
+    .flatMap((word) => {
+      if (measure(word) <= room) return [{ text: word, joined: false }];
+      const parts: { text: string; joined: boolean }[] = [];
+      for (const character of word) {
+        const last = parts.at(-1);
+        if (last && measure(last.text + character) <= room) last.text += character;
+        else parts.push({ text: character, joined: !!last });
+      }
+      return parts;
+    });
+  const lines: string[] = [];
+  let line = "";
+  for (const [index, piece] of pieces.entries()) {
+    const longer = line && !piece.joined ? `${line} ${piece.text}` : line + piece.text;
+    const more = index < pieces.length - 1;
+    if (measure(longer) <= room) {
+      line = longer;
+      if (more) continue;
+      lines.push(line);
+      break;
+    }
+    if (lines.length === max - 1) {
+      // The mark takes the last word's place when it doesn't fit after it.
+      while (measure(`${line}…`) > room && line.includes(" "))
+        line = line.slice(0, line.lastIndexOf(" "));
+      while (measure(`${line}…`) > room) line = [...line].slice(0, -1).join("");
+      lines.push(`${line.replace(/[\s.,:;–—-]+$/, "")}…`);
+      break;
+    }
+    lines.push(line);
+    line = piece.text;
+    if (!more) lines.push(line);
   }
-  return `${cut.trimEnd()}…`;
-}
-
-/** Up to two lines, broken at a word, the second one cut to fit. */
-export function letterLines(text: string, width: number, size: number) {
-  const line = [...text.replace(/\s+/g, " ").trim()];
-  const room = width / size;
-  let end = 0;
-  let used = 0;
-  while (end < line.length && used + advance(line[end] as string) <= room)
-    used += advance(line[end++] as string);
-  if (end === line.length) return [line.join("")].filter(Boolean);
-  // Break at the last space that fits. Text without one, such as Japanese, breaks anywhere.
-  const space = line.lastIndexOf(" ", end);
-  const cut = space > 0 ? space : end;
-  return [line.slice(0, cut).join(""), fitText(line.slice(cut).join(""), width, size)];
+  return lines.filter(Boolean);
 }
 
 export const subjectText = (subject: string) => decodeHTMLStrict(subject) || "No subject";
@@ -75,26 +88,22 @@ export const subjectText = (subject: string) => decodeHTMLStrict(subject) || "No
 export type Letter = {
   initial: string;
   name: string;
+  /** A long name is set smaller before it is shortened. */
+  nameSize?: number;
   about: string;
   lines: string[];
 };
 
-/**
- * What the open letter says: the sender, subject and preview the conversation's own row shows.
- * Without a loaded row there is no preview, so the subject takes its place.
- */
-export function inboxLetter(
-  need: MailGlance["needsReply"][number],
-  row?: Pick<MailThreadSummary, "snippet">,
-): Letter {
+/** What the open letter says: who wrote, since when, and about what. */
+export function inboxLetter(need: MailGlance["needsReply"][number]): Letter {
   const name = senderName(need.from);
-  const subject = subjectText(need.subject);
-  const preview = row ? decodeMailPreview(row.snippet) : "";
+  const nameSize = measure(name) <= 160 / 17 ? 17 : 14;
   return {
-    initial: name.match(/[\p{L}\p{N}]/u)?.[0]?.toLocaleUpperCase() ?? "",
-    name: fitText(name, 104, 14),
-    about: fitText(preview ? subject : `Since ${messageTime(need.waitingSince)}`, 104, 12),
-    lines: letterLines(preview || subject, 138, 14),
+    initial: senderInitial(need.from) ?? "",
+    name: wrapText(name, 160, nameSize, 1)[0] ?? "",
+    nameSize,
+    about: `Since ${messageTime(need.waitingSince)}`,
+    lines: wrapText(subjectText(need.subject), 200, 18, 3),
   };
 }
 

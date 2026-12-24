@@ -9,7 +9,7 @@ import { type InfiniteData, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { EnumChoice } from "../../components/forms/enum-choice";
-import { FormSave } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { KeyboardScrollView } from "../../components/keyboard-scroll-view";
 import { RowActions } from "../../components/row-actions";
 import { separatorWidth } from "../../components/separator";
@@ -245,6 +245,7 @@ export function CompactComposer({
         />
         <View style={{ height: 80 }} />
       </KeyboardScrollView>
+      <FormSaveSpace />
       <FormSave label="Review and send" disabled={reviewDisabled} onPress={review} />
     </>
   );

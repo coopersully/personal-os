@@ -16,7 +16,7 @@ import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { SectionItem, SectionNote } from "../../components/forms/form-rows";
-import { FormSave } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { PlanningPicker } from "../../components/forms/planning-picker";
 import { ReorderList } from "../../components/forms/reorder-list";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
@@ -472,6 +472,7 @@ function RitualEditor({
           onClose={() => setOpenStep(null)}
         />
       )}
+      <FormSaveSpace />
       <FormSave
         disabled={pending || !dirty || conflict || !state.user?.planningTimezone}
         onPress={() => void save()}

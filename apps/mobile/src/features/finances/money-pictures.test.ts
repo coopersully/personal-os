@@ -6,12 +6,14 @@ import {
   monthProgress,
   netWorthLayers,
   planBands,
+  shareWords,
   shopTotals,
   smoothPath,
   spendingClimb,
   spendingLevel,
   streamBands,
   wholeMoney,
+  wholeParts,
 } from "./money-pictures";
 
 it("writes whole amounts without a negative zero", () => {
@@ -19,6 +21,29 @@ it("writes whole amounts without a negative zero", () => {
   expect(wholeMoney(-0.2)).toBe("$0");
   expect(wholeMoney(-1278)).toBe("−$1,278");
   expect(wholeMoney(12, "EUR")).toMatch(/EUR/);
+  // What is owed reads the same with and without its sign.
+  expect([wholeMoney(1247.5), wholeMoney(-1247.5)]).toEqual(["$1,248", "−$1,248"]);
+});
+
+it("shares rounded dollars out so the parts add up to the total", () => {
+  expect(wholeParts([10.4, 10.4, 10.4], 31)).toEqual([11, 10, 10]);
+  expect(wholeParts([10.5, 4.5], 15)).toEqual([11, 4]);
+  expect(wholeParts([3, 2], 4)).toEqual([3, 2]);
+});
+
+it("says a share in words", () => {
+  expect([0.005, 0.12, 0.25, 0.34, 0.48, 0.66, 0.76, 0.97, 1].map(shareWords)).toEqual([
+    "less than 1%",
+    "about 12%",
+    "about a quarter",
+    "about a third",
+    "about half",
+    "about two thirds",
+    "about three quarters",
+    "almost all",
+    "all",
+  ]);
+  expect([shareWords(0), shareWords(1.2)]).toEqual([null, null]);
 });
 
 it("fills the page as far as the budget is used and never past its edges", () => {
@@ -158,7 +183,8 @@ it("leaves words off a sliver, and handles only debt, no debt and nothing", () =
 });
 
 it("makes a cash block as tall as its share, with room for words in the smallest", () => {
-  expect(cashBlockHeights([300, 100])).toEqual([269, 135]);
+  expect(cashBlockHeights([300, 100])).toEqual([150, 135]);
+  expect(cashBlockHeights([12_000])).toEqual([150]);
   expect(cashBlockHeights([0, -5])).toEqual([68, 68]);
   expect(cashBlockHeights(Array.from({ length: 10 }, () => 10))[0]).toBe(82);
 });

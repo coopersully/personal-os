@@ -13,6 +13,10 @@ import { Icon } from "./icons";
 export const briefToastMs = 3000;
 /** A page's or a sheet's top row of buttons, so a notice never lies over Back or Close. */
 const headerRow = 76;
+/** Pages whose own way back is a row under the header; a notice goes below that row too. */
+const backRowPages = new Set(["/tasks/habits", "/tasks/goals"]);
+/** The page's space above that row, the row, and a gap. */
+const backRow = spacing.page + 44 + spacing.sm;
 
 /**
  * The layer above every sheet. The library's own overlay tells VoiceOver that nothing else is on
@@ -81,7 +85,9 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
           ? { zIndex: 200, maxWidth: 480, left: 0, right: 0, marginHorizontal: "auto" }
           : undefined
       }
-      offset={insets.top + (web ? spacing.md : headerRow)}
+      offset={
+        insets.top + (web ? spacing.md : headerRow + (backRowPages.has(pathname) ? backRow : 0))
+      }
       // One notice at a time: a newer outcome replaces the last instead of piling up.
       visibleToasts={1}
       gap={spacing.sm}

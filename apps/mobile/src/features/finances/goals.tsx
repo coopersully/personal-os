@@ -7,10 +7,8 @@ import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorActionsOptions } from "../../components/editor-header";
-import { Action, Actions } from "../../components/forms/form-rows";
 import { hasPictures } from "../../components/picture-screen";
 import type { RowAction } from "../../components/row-action-button";
-import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useTheme, workspaceColor } from "../../theme";
 import { useLooks } from "../appearance/data";
 import { lookIcon, RecordIcon } from "../appearance/record-icon";
@@ -26,7 +24,16 @@ import {
 } from "./goal-progress";
 import { confirmedRejection, localToday } from "./mutations";
 import { formatMoney } from "./presentation";
-import { Card, Copy, FinanceRow, FinanceScreen, Metric, ReadState, Section } from "./ui";
+import {
+  AddControl,
+  Card,
+  Copy,
+  FinanceRow,
+  FinanceScreen,
+  Metric,
+  ReadState,
+  Section,
+} from "./ui";
 
 function useGoals() {
   const { owner, timezone } = useFinance();
@@ -74,16 +81,11 @@ export function FinanceGoals() {
   const { query, owner, today } = useGoals();
   const goals = query.data?.data.filter((goal) => goal.status !== "removed") ?? [];
   return (
-    <Section title="Goals">
-      <SettingsAccentProvider workspace="finances">
-        <Actions inset={false}>
-          <Action
-            label="Add"
-            accessibilityLabel="Add goal"
-            onPress={() => router.push("/finance-goal-edit")}
-          />
-        </Actions>
-      </SettingsAccentProvider>
+    <Section
+      title="Goals"
+      beside
+      action={<AddControl label="Add goal" onPress={() => router.push("/finance-goal-edit")} />}
+    >
       <ReadState query={query}>
         {goals.length ? (
           <Card rows>

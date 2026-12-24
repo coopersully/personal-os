@@ -138,6 +138,7 @@ vi.mock("react-native-gesture-handler", () => ({
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../../components/record-row", () => ({ RecordRow: () => null }));
 vi.mock("../../components/forms/form-save", () => ({
+  FormSaveSpace: () => null,
   FormSave: ({ disabled, onPress }: { disabled: boolean; onPress: () => void }) => (
     <button type="button" disabled={disabled} onClick={onPress}>
       Save changes

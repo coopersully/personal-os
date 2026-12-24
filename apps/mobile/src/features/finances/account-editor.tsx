@@ -15,7 +15,7 @@ import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { formRow, PaddedSurfaceRows } from "../../components/forms/form-rows";
-import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { SettingLabel } from "../../components/settings-row-content";
 import { spacing, useTheme } from "../../theme";
 import { useRecordLook } from "../appearance/data";
@@ -359,9 +359,9 @@ function AccountForm({
             can’t be undone here.
           </Copy>
         )}
-        {/* Clears the floating Save, also when it rides above the keyboard. */}
-        <View style={{ height: 120 + keyboardOffset }} />
+        <View style={{ height: 80 }} />
       </FinanceScreen>
+      <FormSaveSpace />
       <FormSave
         label={snapshot ? "Save changes" : "Add account"}
         workspace="finances"

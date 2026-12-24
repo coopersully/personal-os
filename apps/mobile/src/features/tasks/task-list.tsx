@@ -650,7 +650,7 @@ export function TaskListScreen({
   return (
     <View style={{ flex: 1, backgroundColor: t.canvas }}>
       {drawsToday && (
-        <PictureTone dark={pictured ? picturePalette[day.sky].dark : null} visible={sky.visible} />
+        <PictureTone palette={pictured ? picturePalette[day.sky] : null} scroll={sky} />
       )}
       <FlatList
         ref={listRef}

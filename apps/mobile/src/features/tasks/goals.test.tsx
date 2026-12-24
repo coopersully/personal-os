@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import type { FinanceGoal, Goal } from "@personal-os/domain";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
+import { Keyboard, type KeyboardEvent } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MobileDataProvider } from "./data";
 import { GoalEditorScreen } from "./goal-editor";
@@ -438,4 +439,22 @@ it("reads amounts strictly and sends only what changed", () => {
     id,
     measure: { name: null, unit: "books", baseline: 0, current: 0, target: 12 },
   });
+});
+
+it("ends a new goal above its button while the keyboard is open", async () => {
+  const frames = new Set<(event: KeyboardEvent) => void>();
+  const listen = vi.spyOn(Keyboard, "addListener").mockImplementation(((
+    name: string,
+    listener: (event: KeyboardEvent) => void,
+  ) => {
+    if (name === "keyboardWillChangeFrame") frames.add(listener);
+    return { remove: () => frames.delete(listener) };
+  }) as never);
+  show(<GoalEditorScreen />);
+  expect(screen.queryByTestId("form-save-space")).not.toBeInTheDocument();
+  act(() => {
+    for (const listener of frames) listener({ endCoordinates: { screenY: 0 } } as KeyboardEvent);
+  });
+  expect(screen.getByTestId("form-save-space")).toBeInTheDocument();
+  listen.mockRestore();
 });

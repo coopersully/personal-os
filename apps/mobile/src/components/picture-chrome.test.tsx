@@ -3,12 +3,14 @@ import { act, cleanup, render } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PictureTone, usePictureScroll } from "./picture-chrome";
+import { picturePalette } from "./picture-palette";
 import { WorkspaceHeaderInset, WorkspaceHeroTone } from "./workspace-header-inset";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
+vi.mock("react-native-svg", () => import("../../test/svg"));
 vi.mock("react-native", () => import("../../test/native"));
 const h = vi.hoisted(() => ({ bar: "", tone: vi.fn() }));
 vi.mock("expo-router", () => ({
@@ -24,7 +26,8 @@ vi.mock("expo-router", () => ({
 let scroll: ReturnType<typeof usePictureScroll>;
 function Page({ dark }: { dark: boolean | null }) {
   scroll = usePictureScroll();
-  return <PictureTone dark={dark} visible={scroll.visible} />;
+  const palette = dark === null ? null : dark ? picturePalette.okay : picturePalette.mint;
+  return <PictureTone palette={palette} scroll={scroll} />;
 }
 const report = { current: h.tone };
 const page = (dark: boolean | null) => (
@@ -42,9 +45,9 @@ it("follows the sky until it leaves the header, then the app", () => {
   const view = render(page(true));
   expect([tone(), h.bar]).toEqual(["dark", "light"]);
   act(() => scroll.onLayout({ nativeEvent: { layout: { height: 400 } } }));
-  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 299 } } }));
-  expect(tone()).toBe("dark");
-  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 300 } } }));
+  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 361 } } }));
+  expect(h.tone.mock.calls.at(-1)?.slice(1)).toEqual(["dark", picturePalette.okay.top]);
+  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 362 } } }));
   expect([tone(), h.bar]).toEqual([null, "dark"]);
   act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 0 } } }));
   view.rerender(page(false));

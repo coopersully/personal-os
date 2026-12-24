@@ -327,3 +327,93 @@ it("loads further pages on request", async () => {
     expect.objectContaining({ cursor: "next", limit: 50 }),
   );
 });
+
+it("names money in, money between accounts and what still needs the person, in rows and columns", async () => {
+  const items = [
+    { ...transaction, id: account, merchant: "Acme payroll", direction: "income", pending: true },
+    { ...transaction, id: category, merchant: "To savings", direction: "transfer" },
+    { ...transaction, merchant: "Uncategorized shop", category: null, needsReview: false },
+  ];
+  h.api.listFinanceTransactions.mockResolvedValue({ items, nextCursor: null });
+  h.api.listFinanceAccounts.mockResolvedValue({ ...accounts, accounts: [] });
+  const wide = mount();
+  expect(
+    await screen.findByRole("button", {
+      name: "Acme payroll, +$12.50, Nov 10, Groceries, Pending · Needs review",
+    }),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^To savings, \$12\.50/ })).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Uncategorized shop, −$12.50, Nov 10, Uncategorized" }),
+  ).toBeInTheDocument();
+  wide.unmount();
+  h.width = 500;
+  mount();
+  expect(
+    await screen.findByText("Nov 10 · Groceries · Pending · Needs review"),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Nov 10 · Uncategorized")).toBeInTheDocument();
+});
+
+it("reverses a sort and starts merchant names from A", async () => {
+  h.search = "?sortBy=amount&sortDirection=asc";
+  mount();
+  await screen.findByText("Corner market");
+  fireEvent.click(screen.getByRole("button", { name: "Sort by amount, ascending" }));
+  expect(lastHref()).toBe("/finances/transactions?sortBy=amount&sortDirection=desc");
+  fireEvent.click(screen.getByRole("button", { name: "Sort by merchant, not sorted" }));
+  expect(lastHref()).toBe("/finances/transactions?sortBy=merchant&sortDirection=asc");
+  fireEvent.click(screen.getByRole("button", { name: /^Sorted by/ }));
+  expect(lastHref()).toBe("/finances/transactions");
+  fireEvent.click(screen.getByRole("button", { name: "Posted" }));
+  expect(lastHref()).toContain("pending=posted");
+});
+
+it("words a range with one end, and names a category once it is known", async () => {
+  h.search = `?from=2026-11-01&categoryIds=${category}`;
+  const from = mount();
+  expect(await screen.findByRole("button", { name: "From Nov 1" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Groceries" })).toBeInTheDocument();
+  from.unmount();
+  h.api.getFinanceCategories.mockResolvedValue([]);
+  h.search = `?to=2026-11-30&categoryIds=${category}`;
+  mount();
+  expect(await screen.findByRole("button", { name: "Through Nov 30" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Category" })).toBeInTheDocument();
+});
+
+it("follows a new address, keeping the earlier rows until the next ones arrive", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const page = () => (
+    <QueryClientProvider client={client}>
+      <FinanceTransactionsRoute />
+    </QueryClientProvider>
+  );
+  const view = render(page());
+  await screen.findByText("Corner market");
+  let arrive!: (value: unknown) => void;
+  h.api.listFinanceTransactions.mockReturnValue(
+    new Promise((resolve) => {
+      arrive = resolve;
+    }),
+  );
+  h.search = "?search=harbor&pending=pending";
+  view.rerender(page());
+  expect(await screen.findByLabelText("Updating transactions")).toBeInTheDocument();
+  expect(screen.getByText("Corner market")).toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Search transactions" })).toHaveValue("harbor");
+  fireEvent.click(screen.getByRole("button", { name: "All" }));
+  expect(lastHref()).toBe("/finances/transactions?search=harbor");
+  await act(async () => arrive({ items: [], nextCursor: null }));
+  expect(await screen.findByText("No transactions in this view.")).toBeInTheDocument();
+});
+
+it("holds the next page command while a page is loading", async () => {
+  h.api.listFinanceTransactions
+    .mockResolvedValueOnce({ items: [transaction], nextCursor: "next" })
+    .mockReturnValue(new Promise(() => undefined));
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Load more transactions" }));
+  fireEvent.click(await screen.findByText("Loading…"));
+  expect(h.api.listFinanceTransactions).toHaveBeenCalledTimes(2);
+});

@@ -107,7 +107,7 @@ const pages: readonly TourPage[] = [
   {
     workspace: "tasks",
     title: "Build your day, stone by stone",
-    copy: "Every task today is a stone in the arch. Finished ones turn solid, and the gold one is next.",
+    copy: "Every task today is a stone in the arch. Finished ones turn solid, and the gold ring is next.",
     description: "An arch of eight stones. Five are finished and the sixth is next.",
     palette: picturePalette.tasks,
     screen: {

@@ -28,7 +28,15 @@ drawings for the iPhone app on December 23, 2026. The rules are in [pictures](..
   guess daily spending.
 - Leave-by times and the clash and duplicate screens from the mockups are left out: Calendar has no data for them.
 
+## After the first look at the drawings on a simulator
+
+- [x] The header keeps the sky's color behind it while a drawing scrolls away, so the clock stays readable.
+- [x] Mail doesn't move when a selection starts or ends.
+- [x] Amounts round the same way in the words and the drawing. Cash flow has its own words.
+- [x] Create and edit sheets end above their button. Bills can be added on iPhone.
+- [x] Calendar leads with what is happening now, and looks three hours past midnight for what is next.
+
 ## Remaining
 
-- [ ] Look at every page on a simulator: dark appearance, largest text, small iPhone.
+- [ ] Look at dark appearance, largest text and a small iPhone.
 - [ ] Merge, then install on Cooper's iPhone.

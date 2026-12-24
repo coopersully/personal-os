@@ -7,7 +7,7 @@ import { actionToast, dismissToast } from "../../components/action-toast";
 import { AppToaster } from "../../components/app-toaster";
 import { editorDismissOptions } from "../../components/editor-header";
 import { Action, Actions, insetRow } from "../../components/forms/form-rows";
-import { FormSave } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { Icon } from "../../components/icons";
 import { hasPictures, PictureScreen } from "../../components/picture-screen";
 import { SettingsAccentProvider } from "../../components/settings-accent";
@@ -331,6 +331,7 @@ function LimitForm({ record, onDone }: { record: FinanceBudget; onDone?: () => v
           </View>
         </Card>
       </FinanceScreen>
+      <FormSaveSpace />
       <FormSave
         workspace="finances"
         disabled={!edited || pending || submitted}

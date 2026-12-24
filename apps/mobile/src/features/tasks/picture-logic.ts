@@ -215,18 +215,33 @@ export function climbDetail(goal: Goal, today: string) {
   return `${way}, with ${left} left until ${date}.`;
 }
 
+/** Days of the week that are over. */
+const daysOver = (habit: TrackedHabit) => {
+  const today = habitToday(habit)?.date;
+  return today ? habit.week.days.filter((day) => day.date < today).length : 0;
+};
+const underPace = (habit: TrackedHabit) =>
+  habit.week.completed < Math.round((habit.daysPerWeek * daysOver(habit)) / 7);
+
 /** Behind the pace its own target sets: the same rule nohmi uses before it suggests a time. */
 export function habitBehind(habit: TrackedHabit) {
-  const today = habitToday(habit)?.date;
-  if (!today) return false;
-  const elapsed = habit.week.days.filter((day) => day.date < today).length;
   return (
-    elapsed >= 3 &&
+    daysOver(habit) >= 3 &&
     localDateToIso(localDateAt(new Date(habit.createdAt), habit.week.timeZone)) <
       habit.week.start &&
-    habit.week.completed < Math.round((habit.daysPerWeek * elapsed) / 7)
+    underPace(habit)
   );
 }
+
+/** Praise needs something done: a new habit or a new week is neither on track nor behind. */
+const habitOnTrack = (habit: TrackedHabit) => habit.week.completed > 0 && !underPace(habit);
+
+const habitLeft = (habit: TrackedHabit) => Math.max(0, habit.daysPerWeek - habit.week.completed);
+
+/** Days that can still count, with today until it is logged. */
+const daysToGo = (habit: TrackedHabit) =>
+  habit.week.days.filter((day) => day.state === "upcoming").length +
+  (habitToday(habit)?.state === "open" ? 1 : 0);
 
 const names = ["None", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
 const counted = (value: number) => names[value] ?? String(value);
@@ -238,16 +253,21 @@ export function habitPace(habits: readonly TrackedHabit[]) {
   return {
     going: going.length,
     behind,
-    onTrack: going.length - behind,
+    onTrack: going.filter(habitOnTrack).length,
+    /** Days still to log this week, across every habit. */
+    left: going.reduce((sum, habit) => sum + habitLeft(habit), 0),
+    days: Math.max(0, ...going.filter((habit) => habitLeft(habit) > 0).map(daysToGo)),
     full: going.filter((habit) => habit.week.completed >= habit.daysPerWeek).length,
   };
 }
 
 /** The Habits page in one sentence. Without a habit to count it is only the page's name. */
 export function habitsTitle(habits: readonly TrackedHabit[]) {
-  const { going, behind, onTrack, full } = habitPace(habits);
+  const { going, behind, onTrack, full, left, days } = habitPace(habits);
   if (!going) return "Habits";
   if (full === going) return going === 1 ? "Done for this week" : "All done for this week";
+  if (!behind && onTrack < going)
+    return `${left} left this week${days ? `, ${days} ${days === 1 ? "day" : "days"} to go` : ""}`;
   if (!behind)
     return going === 1 ? "On track this week" : `All ${counted(going).toLowerCase()} on track`;
   return onTrack

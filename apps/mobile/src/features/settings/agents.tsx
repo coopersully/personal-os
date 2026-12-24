@@ -18,7 +18,7 @@ import {
   SectionFootnote,
   SectionNote,
 } from "../../components/forms/form-rows";
-import { FormSave } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { byDisplayName } from "../../lib/display-order";
 import { useAuth } from "../auth/context";
@@ -122,6 +122,7 @@ function Identity({
           it can do.
         </SectionFootnote>
       </FormBody>
+      <FormSaveSpace />
       <FormSave
         disabled={!dirty || action.pending}
         onPress={() =>

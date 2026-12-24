@@ -330,7 +330,7 @@ it("opens the new transaction form from Summary, the Transactions action row and
   // Summary offers Add as a command above its content, while the spending read is still loading.
   const summary = mount(<FinanceSpendingScreen />);
   const first = await screen.findByRole("button", { name: "Add transaction" });
-  expect(first.querySelector('[data-icon="add"]')).toBeNull();
+  expect(first.querySelector('[data-icon="add"]')).not.toBeNull();
   fireEvent.click(first);
   expect(h.push).toHaveBeenLastCalledWith("/finance-transaction-edit");
   summary.unmount();
@@ -342,7 +342,7 @@ it("opens the new transaction form from Summary, the Transactions action row and
   const add = screen.getByRole("button", { name: "Add transaction" });
   // Add sits in the same line of commands as Select and Filters, not over the list.
   expect(add.parentElement).toBe(select.parentElement);
-  expect(add.querySelector('[data-icon="add"]')).toBeNull();
+  expect(add.querySelector('[data-icon="add"]')).not.toBeNull();
   fireEvent.click(add);
   expect(h.push).toHaveBeenCalledWith("/finance-transaction-edit");
   view.unmount();
@@ -446,6 +446,8 @@ it("explains that a manual account is needed instead of offering a form that wou
   expect(await screen.findByText(/belongs to a manual account/)).toBeTruthy();
   expect(screen.queryByLabelText("Merchant")).toBeNull();
   expect(save()).toHaveProperty("disabled", true);
+  await chooseLoaded("Add a manual account");
+  expect(h.push).toHaveBeenLastCalledWith("/finance-account-edit");
 });
 
 it("does not show the empty-account explanation while accounts are loading or failed", async () => {

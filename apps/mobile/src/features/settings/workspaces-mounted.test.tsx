@@ -68,6 +68,8 @@ vi.mock("../../components/forms/use-dirty-dismiss", () => ({
   useDirtyDismiss: () => h.allowDismiss,
 }));
 vi.mock("../../components/forms/form-save", () => ({
+  FormSaveSpace: ({ always }: { always?: boolean }) =>
+    always ? <div data-testid="add-button-room" /> : null,
   FloatingAdd: ({ label, onPress }: { label: string; onPress: () => void }) => (
     <button type="button" onClick={onPress}>
       {label}
@@ -743,6 +745,8 @@ it("configures Calendar visibility and local deletion, opening creation without 
   });
   h.api = { createCalendar: create, deleteCalendar: remove, setCalendarSelected: select };
   const { rerender } = render(<CalendarSettingsScreen />);
+  // The page ends above its round +, so the button never covers the last switches.
+  expect(screen.getByTestId("add-button-room")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Delete Subscribed" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Add calendar" }));
   expect(h.push).toHaveBeenLastCalledWith("/settings/calendar/new");

@@ -1328,6 +1328,34 @@ it("describes a notification delivery without inventing changes for it", async (
   expect(screen.queryByText("Records")).toBeNull();
 });
 
+it("writes yes or no, lists and gaps as words and names who approved", async () => {
+  await openActivity(
+    entry({
+      changes: [
+        {
+          ...change(
+            "change-1",
+            { pending: false, tags: ["a"], notes: null },
+            { pending: true, tags: ["a", "b"], notes: "Lunch" },
+          ),
+          action: null,
+        },
+      ],
+      effect: {
+        actionFamilies: [],
+        significance: "low",
+        authorityBasis: "person_approval",
+        humanApproval: true,
+      },
+    }),
+  );
+  expect(screen.getByText(/Pending: no → yes/)).toBeVisible();
+  expect(screen.getByText(/Tags: \["a"\] → \["a","b"\]/)).toBeVisible();
+  expect(screen.getByText(/Notes: none → Lunch/)).toBeVisible();
+  expect(screen.getByText(/Action families: none/)).toBeVisible();
+  expect(screen.getByText(/Approved by a person in review/)).toBeVisible();
+});
+
 it("loads further evidence through one toast and rejects a page that does not continue it", async () => {
   await openActivity(
     entry({

@@ -102,6 +102,7 @@ it("names consequential Mail disposition and automatic Calendar event policy in 
 });
 
 vi.mock("../../components/forms/form-save", () => ({
+  FormSaveSpace: () => null,
   FormSave: ({ disabled, onPress }: { disabled: boolean; onPress: () => void }) => (
     <button
       type="button"

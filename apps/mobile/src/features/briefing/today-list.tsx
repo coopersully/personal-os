@@ -2,9 +2,12 @@ import { Children, type PropsWithChildren, type ReactNode } from "react";
 import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { Icon, type IconName } from "../../components/icons";
 import { separatorWidth } from "../../components/separator";
+import { captureSize } from "../../components/workspace-clearance";
 import { spacing, tabular, useTheme } from "../../theme";
 
 const GROUP_RADIUS = 20;
+/** On iPhone the round chat button floats 20 points from the edge; a row's words end before it. */
+const buttonRoom = 20 + captureSize + spacing.sm - 18;
 
 /** A section of Today. Render it only with something under it: a title never stands alone. */
 export function TodaySection({
@@ -93,7 +96,8 @@ export function TodayRow({
         flexDirection: "row",
         alignItems: "center",
         gap: spacing.md,
-        paddingHorizontal: spacing.lg,
+        paddingLeft: spacing.lg,
+        paddingRight: Platform.OS === "ios" ? buttonRoom : spacing.lg,
         minHeight: 60,
       }}
     >

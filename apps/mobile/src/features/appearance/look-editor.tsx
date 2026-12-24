@@ -9,7 +9,7 @@ import { Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { formRow, insetRow } from "../../components/forms/form-row";
 import { Field, FormBody, SearchField, Section } from "../../components/forms/form-rows";
-import { FormSave } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { Icon, type IconName } from "../../components/icons";
 import { Modal } from "../../components/modal";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
@@ -227,6 +227,7 @@ function LookSheet({ onClose, ...props }: Props & { onClose: () => void }) {
           <View style={{ height: 80 }} />
         </FormBody>
         <DoneFade />
+        <FormSaveSpace />
         <FormSave label="Done" disabled={record.pending} onPress={() => void done()} />
       </SafeAreaView>
     </Modal>

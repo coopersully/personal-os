@@ -5,7 +5,7 @@ import { parse } from "tldts";
 import { Icon } from "../../components/icons";
 import { useTheme, workspaceColor } from "../../theme";
 import { InboxControls } from "./inbox-controls";
-import { senderName } from "./logic";
+import { senderInitial } from "./logic";
 
 const personalDomains = new Set([
   "gmail.com",
@@ -34,6 +34,21 @@ export function senderIconUrl(address: string) {
   return `https://icons.duckduckgo.com/ip3/${domain}.ico`;
 }
 
+/** A sender's own color, the same everywhere they appear. */
+export function senderColor(address: string, t: ReturnType<typeof useTheme>) {
+  const colors = [
+    workspaceColor(t, "mail"),
+    workspaceColor(t, "tasks"),
+    t.information,
+    t.success,
+    t.warning,
+  ];
+  let hash = 0;
+  for (const character of address.trim().toLowerCase())
+    hash = (Math.imul(31, hash) + character.charCodeAt(0)) >>> 0;
+  return colors[hash % colors.length] as string;
+}
+
 export function SenderAvatar({ from, size = 38 }: { from: MailAddress; size?: number }) {
   const t = useTheme();
   const photos = useContext(InboxControls)?.photos;
@@ -43,18 +58,8 @@ export function SenderAvatar({ from, size = 38 }: { from: MailAddress; size?: nu
   const uri = [photo, senderIconUrl(address)].find(
     (src): src is string => !!src && !failed.includes(src),
   );
-  const colors = [
-    workspaceColor(t, "mail"),
-    workspaceColor(t, "tasks"),
-    t.information,
-    t.success,
-    t.warning,
-  ];
-  let hash = 0;
-  for (const character of address) hash = (Math.imul(31, hash) + character.charCodeAt(0)) >>> 0;
-  const color = colors[hash % colors.length] as string;
-  const initial = (senderName(from).match(/[\p{L}\p{N}]/u) ??
-    address.match(/[\p{L}\p{N}]/u))?.[0]?.toLocaleUpperCase();
+  const color = senderColor(from.address, t);
+  const initial = senderInitial(from);
   return (
     <View
       style={{

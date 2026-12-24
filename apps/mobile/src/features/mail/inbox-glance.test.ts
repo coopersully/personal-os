@@ -1,13 +1,6 @@
 import type { MailGlance, MailThreadSummary } from "@personal-os/domain";
 import { expect, it } from "vitest";
-import {
-  accountNotices,
-  fitText,
-  inboxLetter,
-  inboxSentence,
-  letterLines,
-  waitedFor,
-} from "./inbox-glance";
+import { accountNotices, inboxLetter, inboxSentence, waitedFor, wrapText } from "./inbox-glance";
 
 const need = (address: string, patch = {}): MailGlance["needsReply"][number] => ({
   threadId: address,
@@ -40,31 +33,40 @@ it("counts people only when every waiting conversation is named", () => {
   expect(inboxSentence(glance([], 1))).toBe("1 email needs a reply");
 });
 
-it("cuts text to the paper, wide letters and unspaced scripts included", () => {
-  expect(fitText("  Maya \n Chen ", 104, 14)).toBe("Maya Chen");
-  expect(fitText("Wilhelmina Worthington", 104, 14)).toMatch(/^Wilhelm.*…$/);
-  expect(fitText("W".repeat(40), 104, 14).length).toBeLessThan(9);
-  expect(letterLines("", 138, 14)).toEqual([]);
-  expect(letterLines("Short", 138, 14)).toEqual(["Short"]);
-  expect(letterLines("Could you confirm by Monday?", 138, 14)).toEqual([
-    "Could you confirm",
-    "by Monday?",
-  ]);
-  const [first, second] = letterLines("会".repeat(40), 138, 14);
-  expect(first).toBe("会".repeat(8));
-  expect(second).toMatch(/^会+…$/);
+it("breaks and shortens the letter's text between words, never inside one", () => {
+  expect(wrapText("  ", 200, 18, 3)).toEqual([]);
+  expect(wrapText("Lease \n renewal", 200, 18, 3)).toEqual(["Lease renewal"]);
+  const subject = "Action needed: sign your renewal before Friday so we can file it";
+  const lines = wrapText(subject, 200, 18, 3);
+  expect(lines).toEqual(["Action needed: sign", "your renewal before", "Friday so we can…"]);
+  const words = subject.split(" ");
+  for (const width of [90, 120, 150, 180, 210])
+    for (const max of [1, 2, 3])
+      for (const word of wrapText(subject, width, 18, max).join(" ").replace("…", "").split(" "))
+        expect(words.map((whole) => whole.replace(/:$/, ""))).toContain(word.replace(/:$/, ""));
+  // A run with no spaces is the one thing that has to break inside.
+  expect(wrapText("会".repeat(12), 200, 18, 3)).toEqual(["会".repeat(10), "会会"]);
+  const long = wrapText("W".repeat(90), 200, 18, 2);
+  expect(long).toHaveLength(2);
+  expect(long[1]).toMatch(/^W+…$/);
 });
 
-it("writes only what the conversation's own row shows", () => {
-  expect(inboxLetter(need("a@example.test"), { snippet: "See you there?" })).toEqual({
+it("writes who, since when and about what", () => {
+  expect(inboxLetter(need("a@example.test"))).toEqual({
     initial: "M",
     name: "Maya Chen",
-    about: "Board & packet",
-    lines: ["See you there?"],
+    nameSize: 17,
+    about: "Since Dec 3",
+    lines: ["Board & packet"],
+  });
+  const company = { name: "Harbor Property Management", address: "x@example.test" };
+  expect(inboxLetter(need("a@example.test", { from: company }))).toMatchObject({
+    name: "Harbor Property…",
+    nameSize: 14,
   });
   expect(
-    inboxLetter(need("a@example.test", { from: { name: "🎉", address: "x" }, subject: "" })),
-  ).toEqual({ initial: "", name: "🎉", about: "Since Dec 3", lines: ["No subject"] });
+    inboxLetter(need("a@example.test", { from: { name: "🎉", address: "" }, subject: "" })),
+  ).toMatchObject({ initial: "", lines: ["No subject"] });
 });
 
 it("counts a wait in calendar days of the planning time zone", () => {

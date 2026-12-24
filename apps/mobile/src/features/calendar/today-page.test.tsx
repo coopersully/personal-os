@@ -304,15 +304,33 @@ it("moves on by itself, and names the event in progress without repeating its li
   });
   h.api.getCalendarToday.mockResolvedValue(answer({ next: null, later: [], happeningNow: [call] }));
   mount(<CalendarRoute />);
-  expect(await heading("Call ends in 20 minutes")).toBeVisible();
+  expect(await heading("Call until 10:20 AM")).toBeVisible();
   expect(screen.getByRole("button", { name: "Join call" })).toBeVisible();
   expect(screen.queryByRole("button", { name: /Join video call/ })).toBeNull();
   vi.setSystemTime(new Date("2026-12-09T15:21:00.000Z"));
   appState("background");
-  expect(screen.getByRole("heading", { name: "Call ends in 20 minutes" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Call until 10:20 AM" })).toBeVisible();
   appState("active");
   expect(await heading("Nothing else today")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Join call" })).toBeNull();
+});
+
+it("lists an event just past midnight under its own heading, not the rest of today", async () => {
+  vi.setSystemTime(new Date("2026-12-10T04:40:00.000Z"));
+  const train = occurrence("Late train", "2026-12-10T05:15:00.000Z", "2026-12-10T06:00:00.000Z");
+  h.api.getCalendarToday.mockResolvedValue(
+    answer({
+      next: { occurrence: train, startsInMinutes: 35, joinUrl: null },
+      later: [],
+      nothingLeft: true,
+    }),
+  );
+  mount(<CalendarRoute />);
+  expect(await heading("Late train in 35 minutes")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "After midnight" })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Late train/ })).toHaveTextContent(
+    "12:15 AM · In 35 min",
+  );
 });
 
 it("asks again once the day has changed", async () => {

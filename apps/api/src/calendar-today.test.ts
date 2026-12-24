@@ -250,6 +250,66 @@ describe("calendar today", () => {
     expect(today.nothingLeft).toBe(true);
   });
 
+  describe("around midnight", () => {
+    const after = event({
+      title: "Late train",
+      startsAt: "2026-12-10T05:15:00.000Z",
+      endsAt: "2026-12-10T06:00:00.000Z",
+    });
+    const at = (instant: string, values = {}) =>
+      buildCalendarToday({ ...base, now: new Date(instant), events: [after], ...values });
+
+    it("offers a commitment soon after midnight before and after the day turns", () => {
+      const before = at("2026-12-10T04:40:00.000Z");
+      expect(before.date).toBe("2026-12-09");
+      expect(before.next).toMatchObject({
+        startsInMinutes: 35,
+        occurrence: { event: { title: "Late train" }, countsAsNext: true },
+      });
+      expect(before).toMatchObject({ later: [], nothingLeft: true });
+      const turned = at("2026-12-10T05:05:00.000Z");
+      expect(turned).toMatchObject({ date: "2026-12-10", nothingLeft: false });
+      expect(turned.next?.startsInMinutes).toBe(10);
+    });
+
+    it("follows the planning time zone's midnight, not the phone's", () => {
+      // 11:40 PM in New York is 10:40 PM in Chicago, where the event is still today's.
+      const chicago = at("2026-12-10T04:40:00.000Z", { timeZone: "America/Chicago" });
+      expect(chicago.next?.occurrence.event.title).toBe("Late train");
+      expect(chicago.nothingLeft).toBe(false);
+      // In London it is already the event's own day.
+      const london = at("2026-12-10T04:40:00.000Z", { timeZone: "Europe/London" });
+      expect(london.next?.startsInMinutes).toBe(35);
+    });
+
+    it("works on the last day of the week, and keeps today's commitments first", () => {
+      const sunday = event({
+        startsAt: "2026-12-13T05:15:00.000Z",
+        endsAt: "2026-12-13T06:00:00.000Z",
+      });
+      expect(at("2026-12-13T04:40:00.000Z", { events: [sunday] }).next?.startsInMinutes).toBe(35);
+      const tonight = event({
+        title: "Call",
+        startsAt: "2026-12-10T04:50:00.000Z",
+        endsAt: "2026-12-10T04:55:00.000Z",
+      });
+      const today = at("2026-12-10T04:40:00.000Z", { events: [after, tonight] });
+      expect(today.next?.occurrence.event.title).toBe("Call");
+      expect(today.later).toEqual([]);
+    });
+
+    it("leaves out what is hours away, all day, free or someone else's", () => {
+      expect(at("2026-12-10T02:00:00.000Z").next).toBeNull();
+      for (const values of [{ allDay: true }, { transparency: "free" }, { calendarId: othersId }])
+        expect(
+          at("2026-12-10T04:40:00.000Z", {
+            calendars: [...base.calendars, calendar(othersId, { isWritable: false })],
+            events: [{ ...after, ...values }],
+          }).next,
+        ).toBeNull();
+    });
+  });
+
   it("never offers an event on someone else's calendar as the next commitment", () => {
     const theirs = event({
       calendarId: othersId,

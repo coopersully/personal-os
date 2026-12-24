@@ -85,6 +85,7 @@ vi.mock("./data", () => ({
   }),
 }));
 vi.mock("../../components/forms/form-save", () => ({
+  FormSaveSpace: () => null,
   FormSave: ({
     label,
     disabled,

@@ -522,6 +522,11 @@ it("fills Browse with tiles that each say one true thing", async () => {
   const empty = show(<TasksHub mode="views" />);
   await waitFor(() => expect(screen.getAllByText("None yet")).toHaveLength(2));
   empty.unmount();
+  const fresh = { createdAt: "2026-12-22T12:00:00Z" };
+  h.listHabits.mockResolvedValue({ habits: [habit("walk", 0, fresh)], suggestions: [] });
+  const started = show(<TasksHub mode="views" />);
+  expect(await screen.findByText("3 left this week")).toBeVisible();
+  started.unmount();
   const idle = async (habits: object[], goals: Goal[], status: string) => {
     h.listHabits.mockResolvedValue({ habits, suggestions: [] });
     h.listGoals.mockResolvedValue(goals);

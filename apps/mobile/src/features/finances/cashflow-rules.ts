@@ -112,6 +112,10 @@ export function isTimezone(text: string) {
   }
 }
 
+/** "America/New_York" reads as "New York time"; a zone that names no city keeps its name. */
+export const timezoneLabel = (zone: string) =>
+  zone.includes("/") ? `${zone.slice(zone.lastIndexOf("/") + 1).replaceAll("_", " ")} time` : zone;
+
 export interface ScheduleDraft {
   cadence: string;
   timezone: string;
@@ -157,7 +161,7 @@ export function scheduleStatement(
   const errors: Partial<Record<ScheduleField, string>> = {};
   if (!cadences[draft.cadence]) errors.cadence = "Choose how often this repeats.";
   const timezone = draft.timezone.trim();
-  if (!isTimezone(timezone)) errors.timezone = "Enter a timezone such as America/New_York.";
+  if (!isTimezone(timezone)) errors.timezone = "Choose the timezone these dates are in.";
   if (!draft.anchorLocalDate || !isCalendarDate(draft.anchorLocalDate))
     errors.anchorLocalDate = "Enter the first date as a date such as 2026-01-15.";
   if (!draft.effectiveFrom || !isCalendarDate(draft.effectiveFrom))
@@ -198,6 +202,16 @@ export function scheduleStatement(
     },
   };
 }
+
+/** Occurrences still to come or only partly matched, soonest first. */
+export const openOccurrences = (items: readonly FinanceRecurringOccurrence[] | undefined) =>
+  (items ?? [])
+    .filter(
+      (item) =>
+        item.inCurrentSchedule &&
+        (item.matchState === "expected" || item.matchState === "partially_matched"),
+    )
+    .sort((a, b) => a.localDate.localeCompare(b.localDate));
 
 const occurrenceStates: Record<FinanceRecurringOccurrence["matchState"], string> = {
   expected: "Expected",

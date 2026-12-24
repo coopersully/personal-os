@@ -766,9 +766,12 @@ export const financeMaintenanceResultSchema = z.object({
     refreshed: z.boolean(),
   }),
   questions: z.object({
+    /** Questions the person has not been told about before. */
     created: z.int().nonnegative(),
     /** Questions this run held back because enough are already waiting on the person. */
     deferred: z.int().nonnegative().optional(),
+    /** Questions the person was already asked, which this run kept instead of asking again. */
+    reused: z.int().nonnegative().optional(),
     total: z.int().nonnegative(),
   }),
   verification: z.object({

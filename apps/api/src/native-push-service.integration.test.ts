@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import {
+  attentionItems,
   createDatabaseClient,
   type DatabaseClient,
   financeAccounts,
@@ -1073,8 +1074,36 @@ describe.sequential("private native Finance delivery", () => {
     const expired = await publish("completed_with_questions", {
       code: "finance_challenge_expired",
     });
+    // Neither does a run that only kept questions the person already has.
+    clock = new Date(clock.getTime() + 60 * 60_000);
+    const kept = await publish("completed_with_questions", {
+      questions: { created: 0, reused: 25, total: 25 },
+    });
+    clock = new Date(clock.getTime() + 60 * 60_000);
+    const fresh = await publish("completed_with_questions", {
+      questions: { created: 1, reused: 24, total: 25 },
+    });
+    // Asking for a fact only the person knows is news, even with no new transaction question.
+    clock = new Date(clock.getTime() + 60 * 60_000);
+    await database.db.insert(attentionItems).values({
+      createdAt: clock,
+      domain: "finances",
+      importance: "normal",
+      kind: "follow_up",
+      relatedEntityType: "finance_person_fact",
+      status: "open",
+      summary: "A fact only the person knows.",
+      title: "Tell nohmi one fact",
+      userId: principal.userId,
+    });
+    const fact = await publish("completed_with_questions", {
+      questions: { created: 0, reused: 25, total: 25 },
+    });
     const events = await database.db.select().from(nativePushEvents);
+    expect(events.filter((row) => row.sourceId === fact?.id)).toHaveLength(1);
     expect(events.filter((row) => row.sourceId === expired?.id)).toHaveLength(0);
+    expect(events.filter((row) => row.sourceId === kept?.id)).toHaveLength(0);
+    expect(events.filter((row) => row.sourceId === fresh?.id)).toHaveLength(1);
     expect(events.filter((row) => row.sourceId === asked?.id)).toHaveLength(1);
     const askedEvent = events.find((row) => row.sourceId === asked?.id);
     if (!askedEvent) throw new Error("missing question notification");

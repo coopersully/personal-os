@@ -4,11 +4,11 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import { useReduceMotion } from "../../theme";
 import { RitualDot, RitualOrb } from "./ritual-arc";
-import { climbingPath } from "./ritual-geometry";
+import { climbingPath, haloOf } from "./ritual-geometry";
 import type { RitualPalette } from "./ritual-palette";
 
 const ORB = 34;
-/** The screen's own side padding, taken back so the sun's glow is never cut off. */
+/** The screen's own side padding, taken back so the sun is never cut off. */
 const GUTTER = 22;
 
 /**
@@ -68,7 +68,7 @@ export function RitualPath({
                 color={done ? palette.ink : palette.ahead}
               />
             );
-          const halo = ORB * 1.45;
+          const halo = haloOf(ORB);
           return (
             <View
               key={step.id}

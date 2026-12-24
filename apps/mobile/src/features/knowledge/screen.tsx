@@ -13,7 +13,7 @@ import { Stack, useFocusEffect, useLocalSearchParams, usePreventRemove } from "e
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
-import { editorDismissOptions } from "../../components/editor-header";
+import { editorDismissOptions, stackChromeOptions } from "../../components/editor-header";
 import { FilterChip } from "../../components/filter-chip";
 import { SearchField } from "../../components/forms/form-rows";
 import { FloatingAdd } from "../../components/forms/form-save";
@@ -48,6 +48,7 @@ import {
   memoryFreshness,
   memoryKinds,
   memoryLabels,
+  memoryStatement,
   memoryStatus,
   memorySummary,
   originLabels,
@@ -243,6 +244,7 @@ function PrivateMemory({
   kept,
   linked,
 }: PrivateProps) {
+  const t = useTheme();
   const [destination, setDestination] = useState<Destination>(initial);
   const [dirty, setDirty] = useState(false);
   const commands = useMemoryCommands(access.capture, access.recover);
@@ -307,6 +309,8 @@ function PrivateMemory({
       <>
         <Stack.Screen
           options={{
+            // Memory's sky was here a moment ago, and options stay set until they are named again.
+            ...stackChromeOptions(t),
             title: hasPictures ? "Remember something" : "Add memory",
             ...plainHeader,
             headerShown: true,
@@ -803,7 +807,9 @@ function MemoryListResults({
 }
 
 function MemoryRow({ record, open }: { record: KnowledgeRecord; open: () => void }) {
-  const summary = memorySummary(memoryContent(record));
+  const { title, text } = hasPictures
+    ? { title: memoryStatement(record), text: "" }
+    : memorySummary(memoryContent(record));
   const t = useTheme();
   const meta = [...memoryLabels(record), memoryStatus(record), memoryFreshness(record)].filter(
     Boolean,
@@ -811,7 +817,7 @@ function MemoryRow({ record, open }: { record: KnowledgeRecord; open: () => void
   const tags = record.tags.map((tag) => `#${tag}`).join(" ");
   return (
     <RecordRow
-      title={summary.title}
+      title={title}
       leading={
         <Icon
           name={record.origin === "inferred" ? "agent" : "profile"}
@@ -819,9 +825,7 @@ function MemoryRow({ record, open }: { record: KnowledgeRecord; open: () => void
           color={t.secondary}
         />
       }
-      subtitle={[summary.text === summary.title ? "" : summary.text, tags, meta.join(" · ")]
-        .filter(Boolean)
-        .join("\n")}
+      subtitle={[text === title ? "" : text, tags, meta.join(" · ")].filter(Boolean).join("\n")}
       onPress={open}
     />
   );

@@ -1,6 +1,6 @@
 import { readableText } from "@personal-os/domain";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef } from "react";
+import { type PropsWithChildren, useEffect, useRef } from "react";
 import { Linking, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { editorActionsOptions } from "../../components/editor-header";
@@ -10,6 +10,8 @@ import { Placeholder } from "../../components/placeholder";
 import { RecordRow } from "../../components/record-row";
 import type { RowAction } from "../../components/row-action-button";
 import { Screen } from "../../components/screen";
+import { WorkspaceChrome } from "../../components/workspace-chrome";
+import { leaveTo } from "../../navigation/leave-to";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import { confirm } from "../tasks/ui";
 import { AttendanceActions } from "./attendance";
@@ -46,6 +48,18 @@ function open(url: string) {
   void Linking.openURL(url).catch(() => actionToast("Couldn’t open this link.").error());
 }
 
+/** The iPhone page's own Back and "…", there in every state. The browser keeps the system's bar. */
+function Chrome({ menu, children }: PropsWithChildren<{ menu?: readonly RowAction[] }>) {
+  if (!hasPictures) return children;
+  return (
+    <WorkspaceChrome
+      detail={{ title: "", onBack: () => leaveTo("/calendar"), ...(menu?.length && { menu }) }}
+    >
+      {children}
+    </WorkspaceChrome>
+  );
+}
+
 /**
  * Event details. Edit and Delete are offered only where the person may change the event;
  * Block time wherever another calendar can take a block, even for an event that is read only.
@@ -74,17 +88,19 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
   if (!event) {
     const gone = !id || isNotFound(query.error);
     return (
-      <Screen refreshScope={["calendar", "settings"]}>
-        {query.isError || gone ? (
-          <RecordRow
-            title={gone ? "This event is no longer available." : "Retry loading"}
-            leading={<Icon name="disconnected" color={tint} />}
-            onPress={gone ? undefined : () => void query.refetch()}
-          />
-        ) : (
-          <Placeholder label="Loading event" shape="card" />
-        )}
-      </Screen>
+      <Chrome>
+        <Screen chrome={hasPictures} refreshScope={["calendar", "settings"]}>
+          {query.isError || gone ? (
+            <RecordRow
+              title={gone ? "This event is no longer available." : "Retry loading"}
+              leading={<Icon name="disconnected" color={tint} />}
+              onPress={gone ? undefined : () => void query.refetch()}
+            />
+          ) : (
+            <Placeholder label="Loading event" shape="card" />
+          )}
+        </Screen>
+      </Chrome>
     );
   }
   const calendar = calendars.data?.find((candidate) => candidate.id === event.calendarId);
@@ -120,7 +136,7 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
         .join(" "),
       () =>
         void writes.remove(event).then((result) => {
-          if (result.ok && shown.current) (close ?? (() => router.back()))();
+          if (result.ok && shown.current) (close ?? (() => leaveTo("/calendar")))();
         }),
       true,
     );
@@ -159,14 +175,15 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
   ];
   if (hasPictures)
     return (
-      <EventPage
-        event={event}
-        calendars={calendars.data}
-        timeZone={timeZone}
-        actions={actions}
-        onOpenLink={open}
-        onBlocks={blockable ? openBlocks : undefined}
-      />
+      <Chrome menu={actions}>
+        <EventPage
+          event={event}
+          calendars={calendars.data}
+          timeZone={timeZone}
+          onOpenLink={open}
+          onBlocks={blockable ? openBlocks : undefined}
+        />
+      </Chrome>
     );
   return (
     <Screen refreshScope={["calendar", "settings"]}>

@@ -1,5 +1,6 @@
 import { localDateAt, localDateToIso, type TaskWorkspaceItem } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
+import { useAuth } from "../auth/context";
 import { useTaskApi } from "./data";
 import { useLocalDay } from "./today-data";
 
@@ -37,6 +38,7 @@ const counted = ({ count, more }: { count: number; more: boolean }) => `${count}
 
 /** The lines on the Browse tiles that need more than one total. Undefined until read. */
 export function useBrowseFacts() {
+  const owner = useAuth().state.user?.id;
   const api = useTaskApi();
   const day = useLocalDay();
   const quiet = { scopedReadFeedback: true };
@@ -68,9 +70,10 @@ export function useBrowseFacts() {
     },
   });
   const rituals = useQuery({
-    queryKey: ["rituals", "names"],
+    // The Rituals page's own read, so a ritual turned on there is on here too.
+    queryKey: ["personal-rituals", owner, "definitions"],
     meta: quiet,
-    queryFn: async () => (await api.listRituals()).rituals,
+    queryFn: () => api.listRituals(),
   });
   const tags = useQuery({
     queryKey: ["tasks", "tags"],
@@ -96,7 +99,7 @@ export function useBrowseFacts() {
   return {
     upcoming: upcoming.data && `${counted(upcoming.data)} this week`,
     done: done.data && `${counted(done.data)} this month`,
-    rituals: rituals.data && ritualLine(rituals.data),
+    rituals: rituals.data && ritualLine(rituals.data.rituals),
     tags: tags.data ?? [],
   };
 }

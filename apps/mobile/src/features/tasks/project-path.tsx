@@ -64,15 +64,16 @@ export function ProjectPath({
 
 /** The same road, wider, across an opened project's sky. */
 export function ProjectRoad({ share }: { share: number }) {
-  const at = roadPoint(Math.min(1, Math.max(0, share)));
-  const part = Array.from({ length: 33 }, (_, index) => roadPoint((share * index) / 32))
+  const walked = Math.min(1, Math.max(0, share)) * step(useDrawing(), 0, 0.9);
+  const at = roadPoint(walked);
+  const part = Array.from({ length: 33 }, (_, index) => roadPoint((walked * index) / 32))
     .map(({ x, y }, index) => `${index ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`)
     .join(" ");
   const road = { fill: "none", stroke: "#ffffff", strokeWidth: 7, strokeLinecap: "round" } as const;
   return (
     <>
       <Path {...road} d="M24 64 C120 60 240 40 356 16" strokeOpacity={0.4} />
-      {share > 0 && <Path {...road} d={part} />}
+      {walked > 0 && <Path {...road} d={part} />}
       <Circle cx={at.x} cy={at.y} r={13} fill="#ffd98a" />
     </>
   );

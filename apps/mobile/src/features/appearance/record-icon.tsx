@@ -10,7 +10,8 @@ import { Icon, type IconName } from "../../components/icons";
 import { entityDictionary } from "../../product/entities";
 import { useTheme } from "../../theme";
 import { listIcons, listTint, normalizedListColor } from "../tasks/list-presentation";
-import type { Look } from "./data";
+import type { Look, useLooks } from "./data";
+import { standardColor } from "./look-colors";
 
 /** The registry glyph for each icon a person can choose. */
 export const lookIcons: Record<AppearanceIcon, IconName> = {
@@ -106,8 +107,17 @@ export function containerLook(
         : look.icon || !older
           ? lookIcon(look, record.name, entityDictionary[kind].icon)
           : older,
-    color: look.color ?? (normalizedListColor(list?.color) || null),
+    color:
+      look.color ??
+      (normalizedListColor(list?.color) ||
+        (list?.kind === "inbox" ? null : standardColor(record.id))),
   };
+}
+
+/** A habit's look, with a color of its own while the person has chosen none. */
+export function habitLook(habit: { id: string }, looks: ReturnType<typeof useLooks>): Look {
+  const look = looks("habit", habit.id);
+  return { ...look, color: look.color ?? standardColor(habit.id) };
 }
 
 /** A record's icon on a soft patch of its own color. Lists are round and projects are square. */

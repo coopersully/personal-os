@@ -6,8 +6,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useRecordLook } from "./data";
+import { standardColor, unusedColor } from "./look-colors";
 import { LookButton, LookRow } from "./look-editor";
-import { containerLook, lookIcon } from "./record-icon";
+import { containerLook, habitLook, lookIcon } from "./record-icon";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -170,7 +171,13 @@ it.each([
 });
 
 it("prefers a chosen icon, then the list's own, then one from the name", () => {
-  const list = { name: "Garden", kind: "standard", icon: "star", color: "blue" } as TaskList;
+  const list = {
+    id: "garden",
+    name: "Garden",
+    kind: "standard",
+    icon: "star",
+    color: "blue",
+  } as TaskList;
   expect(containerLook("list", list, none)).toEqual({ icon: "star", color: "#3b82f6" });
   expect(containerLook("list", list, { ...none, icon: "tree", color: "#22c55e" })).toEqual({
     icon: "tree",
@@ -178,7 +185,25 @@ it("prefers a chosen icon, then the list's own, then one from the name", () => {
   });
   expect(containerLook("list", { ...list, icon: "list", color: null }, none).icon).toBe("plant");
   expect(containerLook("list", { ...list, kind: "inbox" }, none).icon).toBe("inbox");
-  expect(containerLook("project", { name: "Zed" } as TaskProject, none).icon).toBe("project");
+  expect(containerLook("project", { id: "zed", name: "Zed" } as TaskProject, none).icon).toBe(
+    "project",
+  );
   // An icon added after this version shipped.
   expect(lookIcon({ ...none, icon: "rocketship" }, "Zed", "target")).toBe("target");
+});
+
+it("gives a record without a chosen color one of its own, always the same", () => {
+  const ids = Array.from({ length: 70 }, (_, index) => `${index}-record`);
+  const colors = ids.map(standardColor);
+  expect(ids.map(standardColor)).toEqual(colors);
+  expect(new Set(colors).size).toBe(7);
+  const project = { id: ids[0], name: "Zed" } as TaskProject;
+  expect(containerLook("project", project, none).color).toBe(colors[0]);
+  expect(containerLook("project", project, { ...none, color: "#007f3d" }).color).toBe("#007f3d");
+  const inbox = { id: ids[0], name: "Inbox", kind: "inbox" } as TaskList;
+  expect(containerLook("list", inbox, none).color).toBeNull();
+  expect(habitLook({ id: ids[1] }, () => none).color).toBe(colors[1]);
+  // A new record starts with a color the others don't have.
+  expect(unusedColor("#d4005a", [])).toBe("#d4005a");
+  expect(unusedColor("#d4005a", ["#d4005a"])).toBe("#b8480b");
 });

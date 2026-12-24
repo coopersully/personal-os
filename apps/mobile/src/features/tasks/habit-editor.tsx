@@ -12,6 +12,7 @@ import { Icon } from "../../components/icons";
 import { hasPictures } from "../../components/picture-chrome";
 import { spacing, touchTarget, useTheme } from "../../theme";
 import { useRecordLook } from "../appearance/data";
+import { standardColor } from "../appearance/look-colors";
 import { LookButton } from "../appearance/look-editor";
 import { useTaskAction, useTaskApi } from "./data";
 import { FormSave, FormSaveSpace } from "./form-save";
@@ -147,6 +148,7 @@ function HabitForm({ habit }: { habit?: TrackedHabit | undefined }) {
                 record={look}
                 name={draft.name}
                 fallback="refresh"
+                standard={opened && { color: standardColor(opened.id) }}
                 describe="Twenty minutes outside, any pace."
                 disabled={action.pending}
               />

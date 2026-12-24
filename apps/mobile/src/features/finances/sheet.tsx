@@ -2,11 +2,10 @@ import { type AppearanceIcon, suggestAppearanceIcon } from "@personal-os/domain"
 import { Children, isValidElement, type PropsWithChildren, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Icon, type IconName } from "../../components/icons";
+import { MeterFill } from "../../components/motion";
 import { Screen } from "../../components/screen";
 import { tabular, touchTarget, useTheme, withAlpha, workspaceColor } from "../../theme";
-import { useAppearances } from "../appearance/data";
-import { lookIcon, lookIcons } from "../appearance/record-icon";
-import { categoryIcon } from "./category-presentation";
+import { lookIcons } from "../appearance/record-icon";
 
 /** The sheet under each Finances drawing on iPhone: headings, grouped rows and quiet notes. */
 export function SheetSection({
@@ -166,13 +165,9 @@ export function SheetRow({
               backgroundColor: withAlpha(t.ink, 0.1),
             }}
           >
-            <View
-              style={{
-                width: `${Math.min(1, Math.max(0, progress)) * 100}%`,
-                height: 6,
-                borderRadius: 3,
-                backgroundColor: t.finances,
-              }}
+            <MeterFill
+              percent={progress * 100}
+              style={{ height: 6, borderRadius: 3, backgroundColor: t.finances }}
             />
           </View>
         )}

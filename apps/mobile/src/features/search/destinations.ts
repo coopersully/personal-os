@@ -1,12 +1,15 @@
 import { parseDestination } from "@personal-os/client-features/navigation";
 import {
   idSchema,
+  localDateAt,
+  localDateToIso,
   type SearchableWorkspace,
   type WorkspaceSearchResult,
 } from "@personal-os/domain";
 import type { Href } from "expo-router";
 import type { IconName } from "../../components/icons";
 import { nativeDestination } from "../../navigation/destinations";
+import { formatClock } from "../calendar/logic";
 import { workspaceSettingsPath } from "../settings/navigation";
 
 const icons: Record<string, IconName> = {
@@ -28,10 +31,40 @@ export function searchResultIcon(workspace: SearchableWorkspace, kind: string): 
   return icons[kind] ?? workspace;
 }
 
-/** Server previews join optional parts with " · "; drop the parts a record does not have. */
-export function searchResultPreview(preview: string) {
-  return preview
-    .split(" · ")
+const isoDay = /^\d{4}-\d\d-\d\d$/;
+/** The server's own writing of an event's start, on the account's clock. */
+const serverTime = /^[A-Z][a-z]{2} \d\d, \d{4} \d\d:\d\d$/;
+
+/**
+ * When an event starts, on the clock the person reads: "Today at 5:00", "Dec 28 at 9:00". An
+ * all-day event is only a date, so no time zone moves it.
+ */
+export function searchEventTime(startsAt: string, timeZone: string, now = new Date()) {
+  const allDay = isoDay.test(startsAt);
+  const date = allDay ? startsAt : localDateToIso(localDateAt(new Date(startsAt), timeZone));
+  const today = localDateToIso(localDateAt(now, timeZone));
+  const days = (Date.parse(date) - Date.parse(today)) / 86_400_000;
+  const name =
+    ({ "-1": "Yesterday", "0": "Today", "1": "Tomorrow" } as Record<string, string>)[days] ??
+    new Intl.DateTimeFormat("en-US", {
+      day: "numeric",
+      month: "short",
+      ...(date.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }),
+      timeZone: "UTC",
+    }).format(Date.parse(date));
+  return allDay ? name : `${name} at ${formatClock(startsAt, timeZone).replace(/ [AP]M$/, "")}`;
+}
+
+/**
+ * Server previews join optional parts with " · "; drop the parts a record does not have, and say
+ * an event's start as people do.
+ */
+export function searchResultPreview(
+  { preview, startsAt }: Pick<WorkspaceSearchResult, "preview" | "startsAt">,
+  timeZone: string,
+) {
+  const [first = "", ...rest] = preview.split(" · ");
+  return [startsAt && serverTime.test(first) ? searchEventTime(startsAt, timeZone) : first, ...rest]
     .map((part) => part.trim())
     .filter(Boolean)
     .join(" · ");
@@ -49,14 +82,15 @@ const day = (date: string) =>
  * One result as a row says it: what kind of thing it is, unless the workspace's own icon already
  * says so, then where and when. A payment's amount goes on the right.
  */
-export function searchResultLine({ kind, preview, state }: WorkspaceSearchResult) {
-  const parts = searchResultPreview(preview).split(" · ");
+export function searchResultLine(result: WorkspaceSearchResult, timeZone: string) {
+  const { kind, state } = result;
+  const parts = searchResultPreview(result, timeZone).split(" · ");
   if (parts[0] === kind) parts.shift();
   const [, currency, amount] = /^([A-Z]{3}) (-?\d+\.\d\d)$/.exec(parts[0] ?? "") ?? [];
   if (currency) parts.shift();
   const value = Number(amount);
   return {
-    detail: [state, ...parts.map((part) => (/^\d{4}-\d\d-\d\d$/.test(part) ? day(part) : part))]
+    detail: [state, ...parts.map((part) => (isoDay.test(part) ? day(part) : part))]
       .filter(Boolean)
       .join(" · "),
     ...(currency && {

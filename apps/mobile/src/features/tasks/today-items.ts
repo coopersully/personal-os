@@ -47,13 +47,15 @@ const shortDay = (at: string, timeZone: string) =>
     new Date(at),
   );
 
-/** The day a deadline falls on, in the words of a row: "due today", "due Jan 9". */
-export function dueWords(dueAt: string | null, day: LocalDay) {
+/** The day a deadline falls on, in the words of a row: "due today", "due Jan 9".
+ * As the `first` words of the row they start with a capital. */
+export function dueWords(dueAt: string | null, day: LocalDay, first = false) {
   if (!dueAt) return undefined;
+  const due = first ? "Due" : "due";
   const at = Date.parse(dueAt);
   return at >= Date.parse(day.from) && at < Date.parse(day.to)
-    ? "due today"
-    : `due ${shortDay(dueAt, day.timeZone)}`;
+    ? `${due} today`
+    : `${due} ${shortDay(dueAt, day.timeZone)}`;
 }
 
 /** The line under a To-do item and the one value beside it: its time today, or how long it takes. */
@@ -70,7 +72,9 @@ export function todayRow(
         task ? names.list : "Reminder",
         names.project && `for ${names.project}`,
         // The time beside the row already says it is today.
-        time ? undefined : dueWords(item.record.dueAt, day),
+        time
+          ? undefined
+          : dueWords(item.record.dueAt, day, !!task && !names.list && !names.project),
       ]
         .filter(Boolean)
         .join(" · ") || undefined,

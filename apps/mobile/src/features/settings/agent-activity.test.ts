@@ -1,11 +1,19 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { AuditEvent } from "@personal-os/api-client";
 import type { AgentOverview, AgentOverviewAgent } from "@personal-os/domain";
-import { workspaceAgentKeys } from "@personal-os/domain";
-import { describe, expect, it, vi } from "vitest";
+import {
+  isRoutineActivity,
+  knowledgeLifecycleInputSchema,
+  workspaceAgentKeys,
+} from "@personal-os/domain";
+import { describe, expect, it } from "vitest";
+import { phrases } from "./activity-phrases";
 import {
   agentLine,
   changeLine,
   changesLine,
+  clockTime,
   daySection,
   groupActivity,
   nightDetail,
@@ -17,9 +25,56 @@ import {
   yourLine,
 } from "./agent-activity";
 
-vi.mock("./activity", () => ({
-  activityTitle: (action: string) => action.replaceAll(/[._]/g, " "),
-}));
+/** Every activity name written in the API's source, with the parts it fills in by hand below. */
+function recordedActions() {
+  const root = join(process.cwd(), "apps/api/src");
+  const names = new Set<string>();
+  for (const file of readdirSync(root, { recursive: true, encoding: "utf8" })) {
+    if (!file.endsWith(".ts") || /test|qa-/.test(file)) continue;
+    const source = readFileSync(join(root, file), "utf8");
+    if (!/auditValues|insert\(auditEvents\)/.test(source)) continue;
+    for (const [value = ""] of source.matchAll(
+      /\baction:[^;{}]{0,300}?,\n|\baudit\(\s*tx,[^;]{0,60}|agent_account\.\w+/g,
+    ))
+      for (const [, name = ""] of value.matchAll(/"?\b([a-z][a-z_]*(?:\.[a-z_]+)+)"/g))
+        names.add(name);
+  }
+  return [...names];
+}
+const filledIn = [
+  ...["prepared", "skipped", "resumed"].map((name) => `week_plan.${name}`),
+  ...["created", "revised", "cancelled", "expired"].map((name) => `finance.context.${name}`),
+  ...["held", "moved", "declined", "reopened"].map((name) => `finance.payday_choice_${name}`),
+  ...["completed", "reviewed"].map((name) => `finance.onboarding.${name}`),
+  ...["created", "revised", "disabled", "baseline_confirmed", "proposed", "withdrawn"].map(
+    (name) => `finances.budget_policy.${name}`,
+  ),
+  "finances.budget_policy.preview_saved",
+  ...["review_batch", "budget_start_preview", "review_batch_undo"].map(
+    (name) => `finance_${name}.declined`,
+  ),
+  ...["provider_removed", "provider_corrected"].map((name) => `finance.reimbursement_bank_${name}`),
+  ...[
+    "definition_saved",
+    "response_saved",
+    "completed_by_answers",
+    "skip",
+    "undo_skip",
+    "complete",
+  ].map((name) => `ritual.${name}`),
+  ...knowledgeLifecycleInputSchema.options.map(({ shape }) => `knowledge.${shape.action.value}`),
+  ...["created", "tags.merged", "tags.unmerged"].map((name) => `knowledge.${name}`),
+  ...["create", "update", "confirm_progress", "complete", "pause", "resume", "remove"].map(
+    (name) => `finance.goal.${name}`,
+  ),
+  ...["mail", "tasks", "calendar", "coordinator"].flatMap((agent) =>
+    ["register", "disconnect", "instructions_loaded", "run_retired"].map(
+      (name) => `${agent}.host.${name}`,
+    ),
+  ),
+  ...["claim", "checkpoint", "reply"].map((name) => `texting.agent.${name}`),
+  ...["completed", "cancelled"].map((name) => `task.${name}`),
+];
 
 const local = (hour: number, minute = 0, day = 14) => new Date(2026, 6, day, hour, minute);
 const now = local(8, 10);
@@ -56,15 +111,36 @@ describe("what changed, in words", () => {
   it("counts things and names what happened to them", () => {
     expect(changeLine("finance.transaction_categorized", 9)).toBe("9 charges sorted");
     expect(changeLine("task.completed", 1)).toBe("1 task closed");
-    expect(changeLine("goal.linked", 1)).toBe("goal linked");
-    expect(changeLine("goal.linked", 3)).toBe("goal linked, 3 times");
+    expect(changeLine("task.trashed", 2)).toBe("2 tasks moved to Trash");
+    expect(changeLine("finance.budget_updated", 3)).toBe("Your budget changed");
   });
 
   it("says what the person did themselves", () => {
     expect(yourLine("task.completed", 2)).toBe("You closed 2 tasks");
     expect(yourLine("calendar_event.created", 1)).toBe("You added an event");
-    expect(yourLine("goal.linked", 1)).toBe("You: goal linked");
-    expect(yourLine("task.trashed", 1)).toBe("You: 1 task moved to Trash");
+    expect(yourLine("finance.account_updated", 1)).toBe("You updated an account");
+    expect(yourLine("finance.goal.updated", 1)).toBe("You changed a savings goal");
+    expect(yourLine("task.trashed", 1)).toBe("You moved a task to Trash");
+    expect(yourLine("finance.budget_updated", 2)).toBe("You changed your budget");
+    expect(yourLine("mail_question.created", 1)).toBe("1 mail question ready");
+  });
+
+  it("has words for everything the API records, or folds it away as routine", () => {
+    const recorded = recordedActions();
+    expect(recorded.length).toBeGreaterThan(200);
+    const actions = new Set([...recorded, ...filledIn]);
+    expect([...actions].filter((name) => !phrases[name] && !isRoutineActivity(name))).toEqual([]);
+    // Nothing the person reads shows a code name.
+    for (const name of actions)
+      for (const line of [changeLine(name, 1), yourLine(name, 2)])
+        expect(line).not.toMatch(/[_.:]|undefined|null/);
+  });
+
+  it("still reads naturally for a change it has no words for", () => {
+    expect(yourLine("finance.spaceship_docked", 1)).toBe("You made a change in Finances");
+    expect(yourLine("spaceship.docked", 2)).toBe("You made 2 changes");
+    expect(changeLine("mail.spaceship_docked", 3)).toBe("3 changes in Mail");
+    expect(changeLine("spaceship.docked", 1)).toBe("A change");
   });
 
   it("adds up actions that read the same and keeps the two biggest", () => {
@@ -147,6 +223,9 @@ describe("the night", () => {
     expect(runTime(local(7, 2).toISOString(), now)).toBe("7:02");
     expect(runTime(local(7, 2).toISOString(), local(21))).toBe("7:02 AM");
     expect(runTime(local(7, 2, 10).toISOString(), now)).toBe("Jul 10");
+    // Under a heading that says the day, an older row keeps its time.
+    expect(clockTime(local(7, 2, 10).toISOString(), now)).toBe("7:02 AM");
+    expect(clockTime(local(7, 2).toISOString(), now)).toBe("7:02");
   });
 });
 
@@ -166,7 +245,7 @@ describe("activity rows", () => {
       ["a", "2 charges sorted", false, "finances"],
       ["c", "You sorted a charge", true, "finances"],
       ["d", "1 charge sorted", false, "finances"],
-      ["e", "goal updated", false, "other"],
+      ["e", "1 goal changed", false, "tasks"],
     ]);
   });
 

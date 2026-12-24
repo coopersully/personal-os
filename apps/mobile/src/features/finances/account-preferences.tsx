@@ -1,20 +1,32 @@
 import type { FinanceAccount } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { useEffect, useRef, useState } from "react";
+import {
+  Children,
+  type PropsWithChildren,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { actionToast, confirmWithUndo, dismissToast } from "../../components/action-toast";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Actions, formRow, PaddedSurfaceRows } from "../../components/forms/form-rows";
-import { Icon } from "../../components/icons";
+import { Icon, type IconName } from "../../components/icons";
+import { hasPictures } from "../../components/picture-screen";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { useTheme } from "../../theme";
 import { useFinance } from "./data";
 import { financeUndo } from "./mutations";
-import { financeLabel } from "./presentation";
+import { IconTile, moneyTone, SheetRows } from "./sheet";
 
-export function AccountPreferences({ account }: { account: FinanceAccount }) {
+/** On iPhone the choices join the page's own group, after `children`. */
+export function AccountPreferences({
+  account,
+  children,
+}: PropsWithChildren<{ account: FinanceAccount }>) {
   const { api, owner, currentSession } = useFinance();
   const client = useQueryClient();
   const t = useTheme();
@@ -110,34 +122,42 @@ export function AccountPreferences({ account }: { account: FinanceAccount }) {
       if (active.current === owner) setPending(false);
     }
   }
-  return (
-    <PaddedSurfaceRows>
-      <EnumChoice
-        label="Ownership"
-        icon="people"
-        value={joint ? "joint" : account.ownershipType}
-        valueLabel={
-          joint
-            ? "Joint"
-            : account.ownershipType === "joint"
-              ? `Joint · ${((account.ownershipShare ?? 0) * 100).toLocaleString(undefined, { maximumFractionDigits: 2 })}%`
-              : financeLabel(account.ownershipType)
+  const share100 = ((account.ownershipShare ?? 0) * 100).toLocaleString(undefined, {
+    maximumFractionDigits: 2,
+  });
+  const words = hasPictures ? plain : standard;
+  const ownership = (
+    <EnumChoice
+      label={words.ownership}
+      {...(!hasPictures && { icon: "people" as const })}
+      value={joint ? "joint" : account.ownershipType}
+      valueLabel={
+        joint
+          ? words.joint
+          : account.ownershipType === "joint"
+            ? `${words.joint} · ${share100}%`
+            : account.ownershipType === "individual"
+              ? words.individual
+              : words.unknown
+      }
+      valueColor={account.ownershipType === "unknown" ? t.warning : undefined}
+      disabled={pending}
+      options={[
+        { label: words.individual, value: "individual", icon: "people" },
+        { label: words.joint, value: "joint", icon: "people" },
+      ]}
+      onChange={(value) => {
+        if (value === "joint") setJoint(true);
+        else if (value === "individual") {
+          setJoint(false);
+          if (account.ownershipType !== "individual")
+            void save({ ownershipType: "individual", ownershipShare: 1 });
         }
-        valueColor={account.ownershipType === "unknown" ? t.warning : undefined}
-        disabled={pending}
-        options={[
-          { label: "Individual", value: "individual", icon: "people" },
-          { label: "Joint", value: "joint", icon: "people" },
-        ]}
-        onChange={(value) => {
-          if (value === "joint") setJoint(true);
-          else if (value === "individual") {
-            setJoint(false);
-            if (account.ownershipType !== "individual")
-              void save({ ownershipType: "individual", ownershipShare: 1 });
-          }
-        }}
-      />
+      }}
+    />
+  );
+  const part = (
+    <>
       {!joint && account.ownershipType === "joint" && (
         <Pressable
           accessibilityRole="button"
@@ -151,12 +171,7 @@ export function AccountPreferences({ account }: { account: FinanceAccount }) {
         >
           <Icon name="people" color={t.secondary} size={22} />
           <SettingLabel>Your share</SettingLabel>
-          <SettingValue>
-            {((account.ownershipShare ?? 0) * 100).toLocaleString(undefined, {
-              maximumFractionDigits: 2,
-            })}
-            %
-          </SettingValue>
+          <SettingValue>{share100}%</SettingValue>
           <Icon name="chevron" color={t.secondary} size={16} />
         </Pressable>
       )}
@@ -202,20 +217,81 @@ export function AccountPreferences({ account }: { account: FinanceAccount }) {
           </Actions>
         </SettingsAccentProvider>
       )}
-      <EnumChoice
-        label="Planning"
-        icon="wallet"
-        value={account.includeInPlanning ? "included" : "excluded"}
-        disabled={pending}
-        options={[
-          { label: "Included", value: "included" },
-          { label: "Excluded", value: "excluded" },
+    </>
+  );
+  const planning = (
+    <EnumChoice
+      label={words.planning}
+      {...(!hasPictures && { icon: "wallet" as const })}
+      value={account.includeInPlanning ? "included" : "excluded"}
+      disabled={pending}
+      options={[
+        { label: words.included, value: "included" },
+        { label: words.excluded, value: "excluded" },
+      ]}
+      onChange={(value) => {
+        if ((value === "included") !== account.includeInPlanning)
+          void save({ includeInPlanning: value === "included" });
+      }}
+    />
+  );
+  if (hasPictures)
+    return (
+      <SheetRows>
+        {[
+          ...Children.toArray(children),
+          <ChoiceRow key="ownership" icon="people" tone={moneyTone.teal}>
+            {ownership}
+          </ChoiceRow>,
+          ...(joint || account.ownershipType === "joint" ? [<View key="share">{part}</View>] : []),
+          <ChoiceRow key="planning" icon="wallet" tone={moneyTone.green}>
+            {planning}
+          </ChoiceRow>,
         ]}
-        onChange={(value) => {
-          if ((value === "included") !== account.includeInPlanning)
-            void save({ includeInPlanning: value === "included" });
-        }}
-      />
+      </SheetRows>
+    );
+  return (
+    <PaddedSurfaceRows>
+      {ownership}
+      {part}
+      {planning}
     </PaddedSurfaceRows>
+  );
+}
+
+const standard = {
+  ownership: "Ownership",
+  individual: "Individual",
+  joint: "Joint",
+  unknown: "Unknown",
+  planning: "Planning",
+  included: "Included",
+  excluded: "Excluded",
+};
+const plain = {
+  ownership: "Whose it is",
+  individual: "Just yours",
+  joint: "Shared",
+  unknown: "Not set",
+  planning: "In your totals",
+  included: "Yes",
+  excluded: "No",
+};
+
+/** A choice with the tinted square every money row starts with. */
+function ChoiceRow({
+  icon,
+  tone,
+  children,
+}: {
+  icon: IconName;
+  tone: string;
+  children: ReactNode;
+}) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 16, minHeight: 60 }}>
+      <IconTile icon={icon} tone={tone} />
+      <View style={{ flex: 1, minWidth: 0, marginLeft: -4 }}>{children}</View>
+    </View>
   );
 }

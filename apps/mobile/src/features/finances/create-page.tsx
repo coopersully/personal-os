@@ -61,6 +61,31 @@ export function MoneyCreatePage({
   );
 }
 
+/** The same page before its form can be shown: what it waits for, and still the way out. */
+export function MoneyCreateWaiting({
+  title,
+  onClose,
+  children,
+}: PropsWithChildren<{ title: string; onClose: () => void }>) {
+  const t = useTheme();
+  const insets = useSafeAreaInsets();
+  return (
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: t.canvas,
+        paddingHorizontal: 18,
+        paddingTop: Math.max(20, insets.top),
+        gap: 14,
+      }}
+    >
+      <Stack.Screen options={{ title, headerShown: false }} />
+      <CreateHeader title={title} onClose={onClose} />
+      {children}
+    </View>
+  );
+}
+
 /** The amount under a finger that is `x` points along a bar `width` wide. */
 export const amountAt = (x: number, width: number, max: number, step: number) =>
   Math.max(0, Math.min(max, Math.round(((x / Math.max(1, width)) * max) / step) * step));

@@ -2,12 +2,12 @@ import { useEffect, useState } from "react";
 import { Animated, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import { useReduceMotion } from "../../theme";
-import { arcPath, arcPoints, type RitualPoint } from "./ritual-geometry";
+import { arcEdge, arcPath, arcPoints, haloOf, type RitualPoint } from "./ritual-geometry";
 import type { RitualPalette } from "./ritual-palette";
 
 /** The sun or moon marking the current step. It has no label: the step's name is beside it. */
 export function RitualOrb({ palette, size }: { palette: RitualPalette; size: number }) {
-  const halo = size * 1.45;
+  const halo = haloOf(size);
   return (
     <View
       style={{
@@ -17,7 +17,6 @@ export function RitualOrb({ palette, size }: { palette: RitualPalette; size: num
         backgroundColor: palette.halo,
         alignItems: "center",
         justifyContent: "center",
-        ...(size > 30 ? { boxShadow: `0 0 ${size * 1.3}px ${size * 0.3}px ${palette.halo}` } : {}),
       }}
     >
       <View
@@ -71,7 +70,8 @@ export function RitualArc({
   dot: number;
 }) {
   const [width, setWidth] = useState<number | null>(null);
-  const points = arcPoints(width ?? 0, height, count);
+  const edge = arcEdge(orb);
+  const points = arcPoints(width ?? 0, height, count, edge);
   const finished = done >= count;
   const at = Math.min(done, count - 1);
   const reduceMotion = useReduceMotion();
@@ -92,7 +92,7 @@ export function RitualArc({
       ? position.interpolate({ inputRange: values.map((_, index) => index), outputRange: values })
       : (values[0] ?? 0);
   };
-  const halo = orb * 1.45;
+  const halo = haloOf(orb);
   return (
     <View
       pointerEvents="none"
@@ -103,7 +103,12 @@ export function RitualArc({
     >
       {width !== null && (
         <Svg width={width} height={height} style={{ position: "absolute", overflow: "visible" }}>
-          <Path d={arcPath(width, height)} stroke={palette.track} strokeWidth={2} fill="none" />
+          <Path
+            d={arcPath(width, height, edge)}
+            stroke={palette.track}
+            strokeWidth={2}
+            fill="none"
+          />
         </Svg>
       )}
       {(width === null ? [] : points).map((point, index) =>

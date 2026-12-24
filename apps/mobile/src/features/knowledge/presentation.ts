@@ -3,6 +3,7 @@ import {
   knowledgeClaimKey,
   knowledgeContentSchema,
   knowledgePurposeSchema,
+  knowledgeStatement,
   knowledgeSummary,
   knowledgeWriteContentSchema,
 } from "@personal-os/domain";
@@ -31,6 +32,10 @@ export function memoryContent(record: KnowledgeRecord): MemoryContent {
   }
   return record.content;
 }
+
+/** A memory as one line, for a list, its own page and Search. */
+export const memoryStatement = (record: KnowledgeRecord) =>
+  knowledgeStatement(memoryContent(record));
 
 /** The shared readable title and text of a memory. */
 export const memorySummary = knowledgeSummary;

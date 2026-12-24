@@ -40,6 +40,7 @@ it("says a row's list, project and one value", () => {
   expect(todayRow(item({}, "reminder"), day, {})).toEqual({ detail: "Reminder", value: undefined });
   expect(todayRow(item({}), day, {}).detail).toBeUndefined();
   expect(dueWords("2027-01-09T12:00:00Z", day)).toBe("due Jan 9");
+  expect(dueWords("2027-01-09T12:00:00Z", day, true)).toBe("Due Jan 9");
   expect(dueWords(null, day)).toBeUndefined();
 });
 

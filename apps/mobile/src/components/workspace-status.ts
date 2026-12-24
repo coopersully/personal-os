@@ -2,6 +2,7 @@ import type { TodayGlance, TodayGlanceWorkspace } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../features/auth/context";
 import { glanceClock, glanceKey } from "../features/briefing/live-data";
+import { useAwayTimeZone } from "../features/calendar/shown-zone";
 import { useWorkspaceAccess } from "../navigation/access";
 
 export type WorkspaceStatuses = Partial<Record<string, string>>;
@@ -61,9 +62,10 @@ export function useWorkspaceStatuses(open: boolean): WorkspaceStatuses {
   const { session, state } = useAuth();
   const owner = state.user?.id;
   const { full } = useWorkspaceAccess();
+  const zone = useAwayTimeZone();
   const { data } = useQuery({
     queryKey: glanceKey(owner),
-    queryFn: () => session.api().getTodayGlance(),
+    queryFn: () => session.api().getTodayGlance(zone),
     // The glance is Today's, which only a full account has.
     enabled: open && full && !!owner,
     staleTime: 30_000,

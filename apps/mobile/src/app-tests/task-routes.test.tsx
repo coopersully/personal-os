@@ -21,10 +21,16 @@ const h = vi.hoisted(() => ({
   params: {} as Record<string, unknown>,
   list: {} as Record<string, unknown>,
   redirect: {} as Record<string, unknown>,
+  options: {} as Record<string, unknown>,
 }));
 vi.mock("expo-router", () => ({
   useLocalSearchParams: () => h.params,
-  Stack: { Screen: () => null },
+  Stack: {
+    Screen: ({ options }: { options: Record<string, unknown> }) => {
+      h.options = options;
+      return null;
+    },
+  },
   Redirect: ({ href }: { href: Record<string, unknown> }) => {
     h.redirect = href;
     return <span>redirecting</span>;
@@ -55,8 +61,15 @@ it("validates browser link parameters and preserves valid scoped task filters", 
     standalone: true,
     scope: { view: "all", kind: "task", due: "today", sort: "auto" },
   });
+  // A project's sky hides the bar on this same route, so a plain list names it again.
+  expect(h.options).toMatchObject({
+    title: "My tasks",
+    headerShown: true,
+    statusBarStyle: "dark",
+  });
   h.params = { view: "invalid" };
   rerender(<TaskBrowser />);
+  expect(h.options).toEqual({ headerShown: true });
   expect(screen.getByText("This task link is invalid.")).toBeVisible();
   expect(screen.queryByText("My tasks")).not.toBeInTheDocument();
   h.params = {};

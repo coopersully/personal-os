@@ -27,6 +27,8 @@ import { useWorkspaceAccess } from "../../navigation/access";
 import { leaveTo } from "../../navigation/leave-to";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
+import { useShownTimeZone } from "../calendar/shown-zone";
+import { memoryStatement } from "../knowledge/presentation";
 import { managerDraft } from "../manager/conversation-draft";
 import {
   opensSettings,
@@ -71,6 +73,7 @@ export function SearchScreen() {
   const insets = useSafeAreaInsets();
   const access = useWorkspaceAccess();
   const { state, session } = useAuth();
+  const zone = useShownTimeZone();
   const { q = "", page } = useLocalSearchParams<{ q?: string; page?: string }>();
   const [query, setQuery] = useState(q);
   const [archiveOverride, setArchiveOverride] = useState<boolean | null>(null);
@@ -87,16 +90,15 @@ export function SearchScreen() {
     .flatMap(({ workspace, items }) => items.map((item) => ({ workspace, item })))
     .map((match, order) => ({ ...match, order, rank: searchTitleRank(match.item.title, text) }))
     .sort((a, b) => b.rank - a.rank || a.order - b.order)
-    .map(({ workspace, item, rank }) => ({ rank, row: resultRow(workspace, item) }));
+    .map(({ workspace, item, rank }) => ({ rank, row: resultRow(workspace, item, zone) }));
   const remembered: Row[] = (text && memories.data ? memories.data.items : []).map((record) => {
-    const { title, text: value } = knowledgeSummary(record.content);
     const isPrivate = record.sensitivity === "sensitive";
     return {
       key: `memory:${record.id}`,
       workspace: null,
       icon: "memory",
-      title: isPrivate ? title : value,
-      detail: isPrivate ? "Private memory" : `Memory · ${title}`,
+      title: isPrivate ? knowledgeSummary(record.content).title : memoryStatement(record),
+      detail: isPrivate ? "Private memory" : "Memory",
       onPress: () => router.push({ pathname: "/memory", params: { id: record.id } }),
     };
   });
@@ -294,8 +296,12 @@ function settingsRows(
   }));
 }
 
-function resultRow(workspace: SearchableWorkspace, item: WorkspaceSearchResult): Row {
-  const { detail, amount } = searchResultLine(item);
+function resultRow(
+  workspace: SearchableWorkspace,
+  item: WorkspaceSearchResult,
+  timeZone: string,
+): Row {
+  const { detail, amount } = searchResultLine(item, timeZone);
   return {
     key: `${workspace}:${item.kind}:${item.id}`,
     workspace,

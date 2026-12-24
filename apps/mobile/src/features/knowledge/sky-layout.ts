@@ -8,8 +8,6 @@ import {
 /** The drawing's own height, and with the row that a sixth and seventh cluster need. */
 const skyHeight = 240;
 const tallSkyHeight = 324;
-/** Dots past this many would run together; the cluster's page says how many are drawn. */
-export const dotsPerCluster = 18;
 /** From a cluster's middle down to its name. */
 const labelDrop = 44;
 
@@ -36,6 +34,35 @@ const lowerRow: readonly Point[] = [
   { x: 126, y: 236 },
   { x: 272, y: 236 },
 ];
+
+/**
+ * Where a cluster's memories go around its middle, in the order they were learned. The first few
+ * lie far apart, so two to five already read as a shape; the rest fill in between.
+ */
+const spots: readonly Point[] = (
+  [
+    [-42, -6],
+    [40, 8],
+    [-2, -18],
+    [14, 14],
+    [-22, 14],
+    [22, -16],
+    [0, 0],
+    [-24, -14],
+    [44, -10],
+    [-44, 10],
+    [24, 0],
+    [-20, 0],
+    [30, 22],
+    [-2, 22],
+    [-38, 22],
+    [9, -9],
+    [54, -1],
+    [-54, 2],
+  ] as const
+).map(([x, y]) => ({ x, y }));
+/** Dots past this many would run together; the cluster's page says how many are drawn. */
+export const dotsPerCluster = spots.length;
 
 /** A number from 0 to 1 that is always the same for the same memory. */
 function seeded(id: string, salt: number) {
@@ -65,24 +92,27 @@ export type SkyCluster = {
   links: [SkyDot, SkyDot][];
 };
 
-/** Joins about half the dots to their nearest neighbor, so a cluster reads as one shape. */
+/** Joins every dot to its nearest neighbor already joined, so a cluster reads as one shape. */
 function linkDots(dots: readonly SkyDot[]): [SkyDot, SkyDot][] {
-  const loose = [...dots].sort((a, b) => a.id.localeCompare(b.id));
+  const [first, ...loose] = dots;
+  const joined = first ? [first] : [];
   const links: [SkyDot, SkyDot][] = [];
-  for (let from = loose.shift(); from && loose.length; from = loose.shift()) {
-    const { x, y } = from;
-    const near = loose.reduce((best, dot) =>
-      Math.hypot(dot.x - x, dot.y - y) < Math.hypot(best.x - x, best.y - y) ? dot : best,
-    );
-    links.push([from, near]);
-    loose.splice(loose.indexOf(near), 1);
+  while (loose.length) {
+    const near = loose
+      .flatMap((from) => joined.map((to) => ({ from, to })))
+      .reduce((best, pair) => (apart(pair) < apart(best) ? pair : best));
+    links.push([near.from, near.to]);
+    joined.push(near.from);
+    loose.splice(loose.indexOf(near.from), 1);
   }
   return links;
 }
+const apart = ({ from, to }: { from: Point; to: Point }) =>
+  Math.hypot(from.x - to.x, from.y - to.y);
 
 /**
- * One dot per memory, in the same place every time: a dot's spot comes only from its own ID, so
- * learning something new never moves what was already there.
+ * One dot per memory. The oldest memory takes the first spot, the next one the second, so learning
+ * something new never moves what was there: past the last spot it takes the place of the oldest.
  */
 export function skyClusters({ clusters, memories }: KnowledgeOverview): SkyCluster[] {
   const shown = knowledgeClusters.filter((id) => clusters.some((cluster) => cluster.id === id));
@@ -91,24 +121,27 @@ export function skyClusters({ clusters, memories }: KnowledgeOverview): SkyClust
     ...lowerRow,
   ];
   return shown.map((id) => {
+    const count = clusters.find((cluster) => cluster.id === id)?.count ?? 0;
+    // Clusters side by side are mirrored, so they don't all draw the same shape.
+    const index = knowledgeClusters.indexOf(id);
+    const flip = { x: index % 2 ? -1 : 1, y: index % 4 > 1 ? -1 : 1 };
     const center = homes[id] ?? free.shift() ?? { x: 194, y: 236 };
     const dots = memories
       .filter((memory) => memory.cluster === id)
       .slice(0, dotsPerCluster)
-      .map((memory): SkyDot => {
-        const angle = seeded(memory.id, 1) * 2 * Math.PI;
-        const reach = 0.15 + 0.85 * seeded(memory.id, 2);
+      .map((memory, newer): SkyDot => {
+        const spot = spots[Math.max(0, count - 1 - newer) % spots.length] ?? { x: 0, y: 0 };
         return {
           id: memory.id,
           r: dotSize(memory),
-          x: Math.min(380, Math.max(10, center.x + Math.cos(angle) * reach * 54)),
-          y: center.y + Math.sin(angle) * reach * 24,
+          x: center.x + flip.x * spot.x + 3 * seeded(memory.id, 1) - 1.5,
+          y: center.y + flip.y * spot.y + 3 * seeded(memory.id, 2) - 1.5,
         };
       });
     return {
       id,
       ...clusterLooks[id],
-      count: clusters.find((cluster) => cluster.id === id)?.count ?? 0,
+      count,
       center,
       labelY: center.y + labelDrop,
       dots,

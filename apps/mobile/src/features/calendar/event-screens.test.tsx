@@ -52,6 +52,9 @@ vi.mock("react-native", async () => ({
   AppState: { addEventListener: () => ({ remove: () => {} }) },
 }));
 vi.mock("react-native-svg", () => ({ default: "svg" }));
+vi.mock("../../components/workspace-chrome", () => ({
+  WorkspaceChrome: ({ children }: PropsWithChildren) => children,
+}));
 vi.mock("../../components/page-bar-backdrop", () => ({ PageBarBackdrop: () => null }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("expo-router", () => ({

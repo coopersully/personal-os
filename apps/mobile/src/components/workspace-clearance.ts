@@ -4,7 +4,8 @@ import { workspacePages } from "../navigation/workspace-pages";
 
 /** Finances' conversation takes the whole iPhone page, with Back in the header. */
 export function hasWorkspaceDock(path: string) {
-  if (Platform.OS === "ios" && path === "/finances/assistant") return false;
+  if (Platform.OS === "ios" && (path === "/finances/assistant" || path === "/finances/chat"))
+    return false;
   return Object.hasOwn(workspacePages, path.split("/")[1]);
 }
 

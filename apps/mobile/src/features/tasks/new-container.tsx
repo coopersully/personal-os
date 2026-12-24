@@ -13,10 +13,10 @@ import { TextInput, View } from "react-native";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { entityDictionary } from "../../product/entities";
 import { useTheme } from "../../theme";
-import { useRecordLook } from "../appearance/data";
+import { useLooks, useNewColor, useRecordLook } from "../appearance/data";
 import { LookButton } from "../appearance/look-editor";
 import { LookChoices, LookPatch, LookPreview } from "../appearance/look-fields";
-import { lookIcon } from "../appearance/record-icon";
+import { containerLook, lookIcon } from "../appearance/record-icon";
 import { CreatePage, MoreLine, SurfaceInput } from "./create-page";
 import { ChoiceRow, DateRow } from "./create-rows";
 import { useTaskAction, useTaskApi, useTaskResources } from "./data";
@@ -69,7 +69,17 @@ export function NewContainer({ kind }: { kind: "list" | "project" }) {
   const dirty = !!(name || description || why || targetDate || share || look.drafted);
   const leave = useDirtyDismiss(dirty, action.pending);
   const example = words[kind];
-  const color = look.look.color ?? example.color;
+  const looks = useLooks();
+  const others: (TaskList | TaskProject)[] | undefined = resources[`${kind}s`].data;
+  const fresh = useNewColor(
+    example.color,
+    others?.map(
+      (row) =>
+        containerLook(kind, row, looks(kind === "list" ? "task_list" : "task_project", row.id))
+          .color ?? "",
+    ),
+  );
+  const color = look.look.color ?? fresh;
   const { icon } = entityDictionary[kind];
   const locked = unsure || action.pending;
 
@@ -192,13 +202,7 @@ export function NewContainer({ kind }: { kind: "list" | "project" }) {
           onChangeText={setDescription}
           maxLength={kind === "list" ? 2000 : 10000}
         />
-        <LookChoices
-          record={look}
-          name={name}
-          fallback={icon}
-          color={example.color}
-          disabled={locked}
-        />
+        <LookChoices record={look} name={name} fallback={icon} color={fresh} disabled={locked} />
         {kind === "project" && (
           <>
             <RowGroup>

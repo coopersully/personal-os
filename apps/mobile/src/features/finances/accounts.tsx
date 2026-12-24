@@ -178,7 +178,7 @@ const roleByKind = {
 const plainName =
   /\b(checking|savings|card|brokerage|account|bank|cash|investment|loan|ira|401)\b/i;
 
-function useAccountTile(structure: Map<string, FinanceAccountStructure>) {
+export function useAccountTile(structure: Map<string, FinanceAccountStructure>) {
   const looks = useLooks();
   return (account: FinanceAccount): { icon: IconName; tone: string } => {
     const look = looks("finance_account", account.id);

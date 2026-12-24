@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { idSchema, isoDateTimeSchema } from "./common.js";
 import { type KnowledgeRecord, knowledgeRecordSchema } from "./knowledge.js";
+import { isPersonSubject } from "./knowledge-core.js";
 
 /** What a memory is about. `you` holds everything the others don't. */
 export const knowledgeClusters = [
@@ -56,9 +57,11 @@ export function knowledgeStatement(
   content: KnowledgeRecord["content"],
   titleOf: (id: string) => string | undefined = () => undefined,
 ): string {
-  // Memories about the person use the subject "owner", which nobody calls themselves.
+  // The person needs no name in their own memory, and nobody needs naming twice.
   const about = (subject: string, text: string) =>
-    subject.toLowerCase() === "owner" ? text : `${subject}: ${text}`;
+    isPersonSubject(subject) || text.toLowerCase().startsWith(`${subject.toLowerCase()} `)
+      ? text
+      : `${subject}: ${text}`;
   const line = () => {
     switch (content.kind) {
       case "fact":

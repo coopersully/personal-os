@@ -5,7 +5,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import type { PanResponderCallbacks } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { askHeader, openWorkspace, takeHeaderRequest, useWorkspaceHeader } from "./header-page";
-import { WorkspaceBar } from "./workspace-bar";
+import { MoreCircle, WorkspaceBar } from "./workspace-bar";
 import { WorkspaceChrome } from "./workspace-chrome";
 
 vi.mock("react", async () => {
@@ -351,4 +351,56 @@ it("turns light over Today's dark sky", () => {
   render(<WorkspaceChrome>page</WorkspaceChrome>);
   expect(h.stackOptions).toEqual({ statusBarStyle: "light" });
   expect(h.gradients).toEqual([]);
+});
+
+it("gives a page above the workspaces the same header, in the ink of its sky", () => {
+  const onBack = vi.fn();
+  const share = vi.fn();
+  const view = render(
+    <WorkspaceChrome
+      detail={{
+        title: "Your week",
+        onBack,
+        menu: [{ id: "share", label: "Share", icon: "target", onPress: share }],
+      }}
+    >
+      <p>Seven days</p>
+    </WorkspaceChrome>,
+  );
+  expect(h.stackOptions).toMatchObject({ headerShown: false });
+  expect(screen.getByRole("heading", { name: "Your week" })).toBeVisible();
+  expect(screen.getByText("Seven days")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Search" })).toBeNull();
+  // Only its own rows: the account's belong to the workspaces.
+  expect(menu()).toEqual(["Share"]);
+  press("Share");
+  expect(share).toHaveBeenCalledOnce();
+  press("Back");
+  expect(onBack).toHaveBeenCalledOnce();
+  view.rerender(
+    <WorkspaceChrome detail={{ title: "Your week", onBack }}>
+      <p>Seven days</p>
+    </WorkspaceChrome>,
+  );
+  expect(menu()).toEqual([]);
+});
+
+it("hands a page's own trailing piece the tone it sits on", () => {
+  render(
+    <WorkspaceChrome
+      detail={{
+        title: "",
+        onBack: vi.fn(),
+        trailing: ({ ink }) => (
+          <>
+            <span data-testid="ink">{ink}</span>
+            <MoreCircle tone={{ ink, fill: ink }} label="Actions" actions={[]} />
+          </>
+        ),
+      }}
+    >
+      <p>Project</p>
+    </WorkspaceChrome>,
+  );
+  expect(screen.getByTestId("ink").textContent).toMatch(/^#/);
 });

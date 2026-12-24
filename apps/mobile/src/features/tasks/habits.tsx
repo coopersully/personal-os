@@ -16,7 +16,7 @@ import {
   workspaceColor,
 } from "../../theme";
 import { useLooks } from "../appearance/data";
-import { lookIcon, RecordIcon } from "../appearance/record-icon";
+import { habitLook, lookIcon, RecordIcon } from "../appearance/record-icon";
 import {
   type DecisionResult,
   DecisionStack,
@@ -92,7 +92,6 @@ export function HabitsScreen() {
   useWorkspaceHeader({
     // The page says its own name, in a sentence.
     detail: { title: "" },
-    menu: [{ id: "new", label: "New habit", icon: "add", onPress: newHabit }],
   });
   if (hasPictures)
     return (
@@ -183,7 +182,7 @@ export function HabitsScreen() {
 function useHabitRow(habit: TrackedHabit, timer: string | undefined) {
   const t = useTheme();
   const entries = useHabitLog();
-  const look = useLooks()("habit", habit.id);
+  const look = habitLook(habit, useLooks());
   const color = listTint(look.color, t.dark, workspaceColor(t, "tasks"));
   const today = habitToday(habit);
   const [entry] = today?.entries ?? [];

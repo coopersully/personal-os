@@ -8,11 +8,12 @@ import { actionToast } from "../../components/action-toast";
 import { agentMessageText } from "../../components/agent-message-text";
 import { hasPictures } from "../../components/picture-screen";
 import { WorkspaceChatQueue } from "../../components/workspace-chat-queue";
+import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { radius, spacing, useTheme, withAlpha } from "../../theme";
 import { ConversationComposer, DockedConversationComposer } from "./conversation-composer";
 import { conversationUnreadKey, useConversationUnread } from "./conversation-unread";
 import { useFinance } from "./data";
-import { Copy, FinanceRow, ReadState } from "./ui";
+import { Copy, FinanceRow, ReadState, readShown } from "./ui";
 
 const referenceLabels = {
   transaction: "Attached transaction",
@@ -83,7 +84,7 @@ export function withSourceMessages(
  * `target` is a referenced source message (`/finances/chat?message=<id>`): it is loaded with its
  * neighbours, marked, and scrolled into view instead of the latest message.
  */
-export function Conversation({ target }: { target?: string } = {}) {
+export function Conversation({ target }: { target?: string | undefined } = {}) {
   const [focused, setFocused] = useState(false);
   useFocusEffect(
     useCallback(() => {
@@ -115,6 +116,9 @@ function Transcript({
   const transcript = useRef<ComponentRef<typeof ScrollView>>(null);
   const nearBottom = useRef(!target);
   const targetShown = useRef(false);
+  // On iPhone the page starts under the header, so messages scroll away beneath its fade.
+  const header = useWorkspaceHeaderInset();
+  const top = hasPictures && !docked ? header : 0;
   const [keyboardInset, setKeyboardInset] = useState(0);
   const client = useQueryClient();
   const unread = useConversationUnread();
@@ -245,7 +249,8 @@ function Transcript({
   return (
     <View ref={frame} style={{ flex: 1, minHeight: 0 }}>
       <View style={{ flex: 1, minHeight: 0, paddingBottom: keyboardInset }}>
-        <View style={{ flex: 1, minHeight: 0 }}>
+        {/* What stands in for the transcript while it loads doesn't scroll, so it starts below. */}
+        <View style={{ flex: 1, minHeight: 0, paddingTop: readShown(query) ? 0 : top }}>
           <ReadState
             query={{ ...query, feedbackKey: JSON.stringify(["finances", owner, "conversation"]) }}
             notifyErrors={!paused}
@@ -258,6 +263,7 @@ function Transcript({
               keyboardDismissMode="interactive"
               keyboardShouldPersistTaps="handled"
               scrollEventThrottle={32}
+              scrollIndicatorInsets={{ top }}
               maintainVisibleContentPosition={{ minIndexForVisible: 1 }}
               onScroll={({ nativeEvent: { contentOffset, layoutMeasurement, contentSize } }) => {
                 nearBottom.current =
@@ -270,7 +276,12 @@ function Transcript({
               onLayout={() => {
                 if (nearBottom.current) transcript.current?.scrollToEnd({ animated: false });
               }}
-              contentContainerStyle={{ flexGrow: 1, gap: spacing.md, paddingVertical: spacing.sm }}
+              contentContainerStyle={{
+                flexGrow: 1,
+                gap: spacing.md,
+                paddingTop: top + spacing.sm,
+                paddingBottom: spacing.sm,
+              }}
             >
               <View key="older-messages">
                 {query.hasNextPage && (
@@ -298,7 +309,7 @@ function Transcript({
                             if (targetShown.current) return;
                             targetShown.current = true;
                             transcript.current?.scrollTo({
-                              y: Math.max(0, nativeEvent.layout.y - spacing.md),
+                              y: Math.max(0, nativeEvent.layout.y - top - spacing.md),
                               animated: false,
                             });
                           }

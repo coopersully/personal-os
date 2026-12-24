@@ -340,6 +340,55 @@ describe.sequential("workspace discovery and account preferences", () => {
       expect(page.items.map((item) => item.title).join()).not.toMatch(/deleted|private|trash/);
     },
   );
+  it("gives an event's start as an instant, or only its date when it lasts all day", async () => {
+    const [calendar] = await database.db
+      .select()
+      .from(calendars)
+      .where(eq(calendars.userId, userId));
+    if (!calendar) throw new Error("Missing calendar");
+    const [owner] = await database.db.select().from(users).where(eq(users.id, userId));
+    await database.db
+      .update(users)
+      .set({ planningTimezone: "America/New_York" })
+      .where(eq(users.id, userId));
+    const event = (
+      title: string,
+      startsAt: string,
+      allDay: boolean,
+      provider: "local" | "google",
+    ) => ({
+      userId,
+      calendarId: calendar.id,
+      provider,
+      title,
+      startsAt: new Date(startsAt),
+      endsAt: new Date(Date.parse(startsAt) + 86_400_000),
+      timezone: "America/New_York",
+      allDay,
+    });
+    await database.db
+      .insert(calendarEvents)
+      .values([
+        event("Clockwork timed", "2026-12-28T23:00:00Z", false, "local"),
+        event("Clockwork local day", "2026-12-28T05:00:00Z", true, "local"),
+        event("Clockwork provider day", "2026-12-28T00:00:00Z", true, "google"),
+      ]);
+    const { items } = await search.search(
+      userId,
+      "calendar",
+      workspaceSearchQuerySchema.parse({ q: "Clockwork" }),
+    );
+    expect(Object.fromEntries(items.map(({ title, startsAt }) => [title, startsAt]))).toEqual({
+      "Clockwork timed": "2026-12-28T23:00:00Z",
+      "Clockwork local day": "2026-12-28",
+      "Clockwork provider day": "2026-12-28",
+    });
+    await database.db.delete(calendarEvents).where(sql`${calendarEvents.title} LIKE 'Clockwork%'`);
+    await database.db
+      .update(users)
+      .set({ planningTimezone: owner?.planningTimezone ?? "UTC" })
+      .where(eq(users.id, userId));
+  });
   it("formats deadlines in the owner's planning timezone", async () => {
     await database.db
       .update(users)

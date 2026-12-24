@@ -6,9 +6,10 @@ import {
   setAppearanceInputSchema,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { actionToast } from "../../components/action-toast";
 import { useAuth } from "../auth/context";
+import { unusedColor } from "./look-colors";
 
 export type Look = Pick<Appearance, "icon" | "color" | "description">;
 const none: Look = { icon: null, color: null, description: null };
@@ -104,3 +105,13 @@ export function useRecordLook(kind: AppearanceKind, id: string | undefined) {
   };
 }
 export type RecordLook = ReturnType<typeof useRecordLook>;
+
+/**
+ * The color a new record starts with, given the colors already in use. It is settled once those
+ * are known, so saving the record doesn't change what the form shows.
+ */
+export function useNewColor(first: string, used: readonly string[] | undefined) {
+  const settled = useRef<string>(undefined);
+  if (used) settled.current ??= unusedColor(first, used);
+  return settled.current ?? first;
+}

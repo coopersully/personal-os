@@ -1593,6 +1593,13 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           security,
           summary:
             "Read the shared Today glance: verdict, needs-you rows, checklist, next event, money line, handled count and per-source coverage",
+          parameters: [
+            {
+              ...queryParameter("timeZone", { maxLength: 100, minLength: 1, type: "string" }),
+              description:
+                "Where the person is now. Sets the day and every time in the answer; the account's planning time zone by default.",
+            },
+          ],
           responses: {
             200: {
               description:
@@ -1603,6 +1610,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
                 },
               },
             },
+            400: { description: "Unknown time zone" },
             403: { description: "Requires today:read" },
           },
         },

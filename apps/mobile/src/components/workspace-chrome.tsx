@@ -5,7 +5,7 @@ import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTodaySky } from "../features/briefing/sky-context";
 import { useTheme } from "../theme";
-import { type HeaderPlace, WorkspaceBar } from "./workspace-bar";
+import { DetailBar, type DetailBarProps, type HeaderPlace, WorkspaceBar } from "./workspace-bar";
 import {
   type HeroTone,
   WorkspaceHeaderInset,
@@ -19,9 +19,14 @@ type ReportTone = (owner: string, tone: HeroTone, backdrop?: string) => void;
 /**
  * The iPhone header over a page, and what the page tells it: the room it takes, and the sky behind
  * it. The workspaces share one. A page outside them that has the same header, such as Memory, wraps
- * itself in one with its `place`.
+ * itself in one with its `place`, and a page opened above them says its `detail`: its title, its way
+ * back and its "…".
  */
-export function WorkspaceChrome({ place, children }: PropsWithChildren<{ place?: HeaderPlace }>) {
+export function WorkspaceChrome({
+  place,
+  detail,
+  children,
+}: PropsWithChildren<{ place?: HeaderPlace; detail?: DetailBarProps }>) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const report = useRef<(visible: boolean) => void>(() => {});
@@ -39,7 +44,7 @@ export function WorkspaceChrome({ place, children }: PropsWithChildren<{ place?:
           zIndex: 20,
         }}
       >
-        <Header place={place} report={report} reportTone={reportTone} />
+        <Header place={place} detail={detail} report={report} reportTone={reportTone} />
       </View>
       <WorkspaceHeroVisibility.Provider value={report}>
         <WorkspaceHeroTone.Provider value={reportTone}>
@@ -54,17 +59,19 @@ export function WorkspaceChrome({ place, children }: PropsWithChildren<{ place?:
 
 function Header({
   place,
+  detail,
   report,
   reportTone,
 }: {
   place: HeaderPlace | undefined;
+  detail: DetailBarProps | undefined;
   report: RefObject<(visible: boolean) => void>;
   reportTone: RefObject<ReportTone>;
 }) {
   const { sky } = useTodaySky();
   const insets = useSafeAreaInsets();
   const theme = useTheme();
-  const today = usePathname() === "/" && !place;
+  const today = usePathname() === "/" && !place && !detail;
   const [visible, setVisible] = useState(true);
   const [picture, setPicture] = useState<{
     owner: string;
@@ -96,6 +103,7 @@ function Header({
   }, [focused, current]);
   const dark = focused ? current : held;
   // Nothing that passes under the header can be read through the clock or between its buttons.
+  const behind = dark === null ? null : dark ? "dark" : "light";
   const backdrop = dark === null ? theme.canvas : picture?.backdrop;
   return (
     <>
@@ -103,7 +111,7 @@ function Header({
       <Stack.Screen
         options={{
           statusBarStyle: (dark ?? theme.dark) ? "light" : "dark",
-          ...(place && { headerShown: false }),
+          ...((place || detail) && { headerShown: false }),
         }}
       />
       {!!backdrop && (
@@ -120,7 +128,11 @@ function Header({
           }}
         />
       )}
-      <WorkspaceBar sky={dark === null ? null : dark ? "dark" : "light"} place={place} />
+      {detail ? (
+        <DetailBar sky={behind} {...detail} />
+      ) : (
+        <WorkspaceBar sky={behind} place={place} />
+      )}
     </>
   );
 }

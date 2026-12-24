@@ -1,9 +1,12 @@
 import { router, useLocalSearchParams } from "expo-router";
+import { hasPictures } from "../../components/picture-screen";
 import { BudgetBucketEditor, BudgetBuckets } from "./budget-buckets";
 import { BudgetPlanEditor } from "./budget-plan-editor";
 import { BudgetScope } from "./budget-qualification";
 import { budgetMonth } from "./budget-write";
 import { useFinance, useFinanceRead } from "./data";
+import { PushedPage } from "./pushed-page";
+import { SheetPage } from "./sheet";
 import { spendingMonth } from "./spending-math";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 
@@ -60,6 +63,14 @@ export function BudgetPlanDestinations() {
   );
 }
 
+const missingTimezone = {
+  configurationMissing: true,
+  isPending: false,
+  isError: false,
+  data: undefined,
+  refetch: async () => ({ isError: false }),
+};
+
 /** One route for the budget plan's pages; `view` names the page. */
 export function FinanceBudgetPlanScreen() {
   const params = useLocalSearchParams<{ view?: string; id?: string; month?: string }>();
@@ -70,6 +81,15 @@ export function FinanceBudgetPlanScreen() {
   if (params.view === "bucket" && month)
     return (
       <BudgetBucketEditor key={`${owner}:${params.id ?? "new"}`} id={params.id} month={month} />
+    );
+  // Its bar is hidden on iPhone, so it needs a way back even before there is a month to show.
+  if (hasPictures && params.view === "buckets")
+    return (
+      <PushedPage title="Budget buckets" parent="/finances/spending">
+        <SheetPage>
+          <ReadState query={missingTimezone}>{null}</ReadState>
+        </SheetPage>
+      </PushedPage>
     );
   if (params.view === "scope" && month) return <BudgetScope key={owner} month={month} />;
   return (

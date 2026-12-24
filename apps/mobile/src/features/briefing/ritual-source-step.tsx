@@ -15,6 +15,7 @@ import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { GlassSurface } from "../../components/glass-surface";
 import { Icon } from "../../components/icons";
 import { useAuth } from "../auth/context";
+import { useAwayTimeZone } from "../calendar/shown-zone";
 import { InboxStack, type InboxWorkspace } from "../decisions/inbox-stack";
 import { glanceKey, openGlancePath } from "./live-data";
 import type { RitualAnswerOption } from "./ritual-answers";
@@ -29,11 +30,12 @@ export function chartWorkspaces(template: RitualTemplate | null | undefined): In
 }
 
 function useGlance(wanted: boolean) {
+  const zone = useAwayTimeZone();
   const { session, state } = useAuth();
   const owner = state.user?.id;
   return useQuery({
     queryKey: glanceKey(owner),
-    queryFn: () => session.api().getTodayGlance(),
+    queryFn: () => session.api().getTodayGlance(zone),
     enabled: !!owner && wanted,
     staleTime: 30_000,
     meta: { scopedReadFeedback: true },
@@ -83,6 +85,7 @@ export function useRitualSource(
 ): RitualSource {
   const { session, state } = useAuth();
   const owner = state.user?.id;
+  const zone = useAwayTimeZone();
   const reads = ritualSourceReads(step.source);
   const query = useQuery({
     queryKey: ["today", owner, "ritual-source", reads],
@@ -90,7 +93,7 @@ export function useRitualSource(
       const api = session.api();
       return reads === "finance"
         ? { finance: await api.getFinanceGlance() }
-        : { today: await api.getTodayGlance() };
+        : { today: await api.getTodayGlance(zone) };
     },
     enabled: !!owner,
     staleTime: 60_000,

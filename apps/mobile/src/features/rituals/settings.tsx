@@ -61,6 +61,12 @@ export function RitualsSettingsScreen() {
   const { state } = useAuth();
   return <RitualHome key={state.user?.id} />;
 }
+const timeLabel = (time: string) =>
+  new Intl.DateTimeFormat(undefined, {
+    timeZone: "UTC",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(`2000-01-01T${time}:00Z`));
 function RitualHome() {
   const { state, session } = useAuth();
   const api = session.api();
@@ -117,14 +123,20 @@ function RitualHome() {
   };
   return (
     <Screen onRefresh={refreshDefinitions}>
-      <Stack.Screen options={{ title: "Rituals" }} />
+      <Stack.Screen
+        options={{
+          title: "Rituals",
+          ...(phone &&
+            editorDismissOptions({ label: "Back", onPress: () => leaveTo("/settings") })),
+        }}
+      />
       <ReadState
         pending={definitions.isPending}
         error={definitions.isError}
         retry={() => void definitions.refetch()}
       />
       {definitions.data && (
-        <Section title="Rituals">
+        <Section title={phone ? undefined : "Rituals"}>
           {(["morning", "evening"] as const).map((kind) => {
             const definition = definitions.data.rituals.find((d) => d.template === kind);
             return (
@@ -133,9 +145,13 @@ function RitualHome() {
                 key={kind}
                 label={kind === "morning" ? "Morning" : "Evening"}
                 value={
-                  definition
-                    ? `${new Intl.DateTimeFormat(undefined, { timeZone: "UTC", hour: "numeric", minute: "2-digit" }).format(new Date(`2000-01-01T${definition.time}:00Z`))} · ${definition.enabled ? "Enabled" : "Disabled"}`
-                    : "Not configured"
+                  phone
+                    ? definition?.enabled
+                      ? timeLabel(definition.time)
+                      : "Off"
+                    : definition
+                      ? `${timeLabel(definition.time)} · ${definition.enabled ? "Enabled" : "Disabled"}`
+                      : "Not configured"
                 }
                 onPress={() =>
                   router.push({ pathname: "/settings/rituals/edit", params: { kind } })

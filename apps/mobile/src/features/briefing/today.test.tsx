@@ -791,7 +791,8 @@ it("rests a due ritual as a card that never opens by itself, and skips in one ta
   expect(screen.queryByText(/lose|break|warning/i)).toBeNull();
 
   fireEvent.click(card);
-  // Skip is one tap: no confirmation, one Sonner result with a ten-second Undo.
+  // Skip sits under Later: no confirmation, one Sonner result with a ten-second Undo.
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Later" }));
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Skip today" }));
   await waitFor(() =>
     expect(h.api.recordRitualAction).toHaveBeenCalledExactlyOnceWith(

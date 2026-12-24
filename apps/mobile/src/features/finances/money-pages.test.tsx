@@ -29,6 +29,7 @@ import { FinanceSpendingScreen } from "./spending";
 import { BucketTile, SpendingClimb, SpendingWater } from "./spending-picture";
 import { SpendingBuckets, SpendingShops, spendingPicture } from "./spending-summary";
 
+vi.mock("../../components/workspace-chrome", () => import("../../../test/workspace-chrome"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -576,7 +577,11 @@ it("opens Spending on the drawing and keeps everything else in the menu", async 
   expect(h.page?.detail?.title).toBe("Statements");
   act(() => h.page?.detail?.onBack?.());
   await menu("All transactions");
+  // The list is only its rows until a command in the menu asks for more.
+  await menu("Search transactions");
   expect(await screen.findByPlaceholderText("Search transactions")).toBeTruthy();
+  await menu("Close search");
+  expect(screen.queryByPlaceholderText("Search transactions")).toBeNull();
   await menu("Change dates");
   fireEvent.click(await screen.findByRole("radio", { name: "Today" }));
   expect(h.router.setParams).toHaveBeenLastCalledWith({ period: "today" });

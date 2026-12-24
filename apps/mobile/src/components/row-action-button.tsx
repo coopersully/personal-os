@@ -13,16 +13,18 @@ export type RowActionsProps = {
   chevron?: boolean;
   placement?: "card" | "header";
   /** The dots' color, for a header on a sky. */
-  color?: string;
+  color?: string | undefined;
   label: string;
   actions: readonly RowAction[];
 };
 export function RowActionButton({
   action,
   placement,
+  color,
 }: {
   action: RowAction;
   placement?: "card" | "header";
+  color?: string | undefined;
 }) {
   const t = useTheme();
   return (
@@ -41,7 +43,11 @@ export function RowActionButton({
         opacity: action.disabled ? 0.4 : pressed ? 0.6 : 1,
       })}
     >
-      <Icon name={action.icon} size={20} color={action.destructive ? t.destructive : t.ink} />
+      <Icon
+        name={action.icon}
+        size={20}
+        color={action.destructive ? t.destructive : (color ?? t.ink)}
+      />
     </Pressable>
   );
 }

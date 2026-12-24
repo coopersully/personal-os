@@ -45,7 +45,13 @@ export function MemorySkyArt({
               fontSize={13}
               fontWeight="600"
               fill="#ffffff"
-              {...(outline && { stroke: outline, strokeWidth: 4 })}
+              {...(outline && {
+                stroke: outline,
+                strokeWidth: 4,
+                // Sharp joins would grow spikes out of the letters.
+                strokeLinejoin: "round" as const,
+                strokeLinecap: "round" as const,
+              })}
             >
               {`${label} ${count}`}
             </Text>

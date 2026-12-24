@@ -38,6 +38,7 @@ const h = vi.hoisted(() => ({
   left: vi.fn(),
   height: 844,
   title: "",
+  statusBar: "light",
 }));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
@@ -53,7 +54,8 @@ vi.mock("expo-router", () => ({
   router: { back: vi.fn() },
   useLocalSearchParams: () => h.params,
   Stack: {
-    Screen: ({ options }: { options?: { title?: string } }) => {
+    Screen: ({ options }: { options?: { title?: string; statusBarStyle?: string } }) => {
+      if (options?.statusBarStyle) h.statusBar = options.statusBarStyle;
       if (options?.title) h.title = options.title;
       return null;
     },
@@ -141,6 +143,9 @@ vi.mock("../../components/workspace-chrome", async () => {
   };
 });
 vi.mock("../../components/editor-header", () => ({
+  stackChromeOptions: ({ dark }: { dark: boolean }) => ({
+    statusBarStyle: dark ? "light" : "dark",
+  }),
   editorDismissOptions: () => ({}),
   editorActionsOptions: () => ({}),
 }));
@@ -263,6 +268,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(now);
+  h.statusBar = "light";
   h.owner = "owner";
   h.height = 844;
   h.epoch = 1;
@@ -689,6 +695,8 @@ it("remembers_a_sentence_with_what_it_is_about", async () => {
   h.api.saveKnowledge.mockResolvedValue(receipt(saved));
   await remember("Sam is my roommate");
   expect(h.title).toBe("Remember something");
+  // Its page is light, so the clock is dark again after Memory's night sky.
+  expect(h.statusBar).toBe("dark");
   press("Money");
   press("A person");
   fireEvent.click(screen.getByRole("switch", { name: /Private/ }));

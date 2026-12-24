@@ -5,13 +5,14 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { useTheme } from "../../theme";
-import { useRecordLook } from "../appearance/data";
+import { useLooks, useNewColor, useRecordLook } from "../appearance/data";
 import { LookButton } from "../appearance/look-editor";
 import { LookPatch } from "../appearance/look-fields";
-import { lookIcon } from "../appearance/record-icon";
+import { habitLook, lookIcon } from "../appearance/record-icon";
 import { BigInput, CreatePage, FieldLabel, MoreLine } from "./create-page";
 import { ChoiceRow, InputRow } from "./create-rows";
 import { useTaskAction, useTaskApi } from "./data";
+import { useHabits } from "./habit-data";
 import { habitDraft, habitKinds, newHabit, sessionLengths } from "./habit-logic";
 import { RowGroup } from "./page-parts";
 import { ToggleRow } from "./ui";
@@ -94,7 +95,13 @@ export function NewHabit() {
   const change = (patch: Partial<typeof draft>) => setDraft((now) => ({ ...now, ...patch }));
   const dirty = look.drafted || JSON.stringify(draft) !== JSON.stringify(habitDraft());
   const leave = useDirtyDismiss(dirty, action.pending);
-  const color = look.look.color ?? habitColor;
+  const looks = useLooks();
+  const others = useHabits({ optional: true }).data?.habits;
+  const fresh = useNewColor(
+    habitColor,
+    others?.map((habit) => habitLook(habit, looks).color ?? habitColor),
+  );
+  const color = look.look.color ?? fresh;
   const ready = !!draft.name.trim() && (draft.kind !== "quantity" || !!draft.unit.trim());
   const save = () =>
     void action.run(

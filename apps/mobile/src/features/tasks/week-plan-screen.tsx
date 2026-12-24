@@ -10,7 +10,6 @@ import { router, Stack } from "expo-router";
 import { useRef, useState } from "react";
 import { Linking, Text, View } from "react-native";
 import { actionToast, confirmWithUndo } from "../../components/action-toast";
-import { editorActionsOptions } from "../../components/editor-header";
 import { FilterChip } from "../../components/filter-chip";
 import { Action, Section, SectionNote, ToggleRow } from "../../components/forms/form-rows";
 import { MoreOptions } from "../../components/forms/more-options";
@@ -19,6 +18,8 @@ import { hasPictures, PictureScreen } from "../../components/picture-screen";
 import { Placeholder } from "../../components/placeholder";
 import type { RowAction } from "../../components/row-action-button";
 import { Screen } from "../../components/screen";
+import { WorkspaceChrome } from "../../components/workspace-chrome";
+import { leaveTo } from "../../navigation/leave-to";
 import { spacing, useTheme, withAlpha, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
 import {
@@ -190,10 +191,11 @@ export function WeekPlanScreen() {
     };
   }
 
-  if (!data)
-    return (
+  const back = () => leaveTo("/tasks");
+  if (!data) {
+    const waiting = (
       <Screen refreshScope={["tasks", "coordinator"]}>
-        <Stack.Screen options={{ title: screenTitle }} />
+        {!hasPictures && <Stack.Screen options={{ title: screenTitle }} />}
         <Section>
           {plan.isError ? (
             <Action label="Try again" onPress={() => void plan.refetch()} />
@@ -203,6 +205,11 @@ export function WeekPlanScreen() {
         </Section>
       </Screen>
     );
+    if (!hasPictures) return waiting;
+    return (
+      <WorkspaceChrome detail={{ title: screenTitle, onBack: back }}>{waiting}</WorkspaceChrome>
+    );
+  }
 
   const { weekOf, revision, timezone } = data;
   const decisions = data.cards
@@ -377,73 +384,72 @@ export function WeekPlanScreen() {
         ];
     const answered = data.cards.length - decisions.length;
     return (
-      <PictureScreen
-        tabBar={false}
-        refreshScope={["tasks", "coordinator"]}
-        picture={{
-          palette: picturePalette.tasks,
-          title: weekTitle(data, today),
-          detail: data.skipped
-            ? "nohmi won’t suggest any times."
-            : !data.calendarReady
-              ? "nohmi can’t tell when you’re free until it updates."
-              : unread
-                ? events.isError
-                  ? "Your booked time didn’t load. Pull down to try again."
-                  : "Reading your calendar…"
-                : offers
-                  ? "White is booked. Yellow is what I’d add."
-                  : days.some((day) => day.booked)
-                    ? "White is booked."
-                    : "Nothing is booked yet.",
-          art: (height) => <WeekTowers days={days} height={height} />,
-          artHeight: weekPictureHeight,
-          artLabel: unread || !data.calendarReady ? undefined : weekWords(days),
-        }}
-      >
-        <Stack.Screen
-          options={{ title: screenTitle, ...editorActionsOptions("Week options", menu, t) }}
-        />
-        {decisions.length > 0 && !data.skipped && (
-          <DecisionStack
-            decisions={decisions}
-            decide={decide}
-            count={data.cards.length > 1 ? `${answered + 1} of ${data.cards.length}` : null}
-          />
-        )}
-        {!decisions.length && lengthQuestion}
-        <RowGroup>
-          {data.skipped && (
-            <PageRow
-              key="resume"
-              title="Plan this week"
-              leading={<Patch icon="calendar" color={t.tasks} />}
-              disabled={busy}
-              onPress={() => void resume()}
+      <WorkspaceChrome detail={{ title: screenTitle, menu, onBack: back }}>
+        <PictureScreen
+          tabBar={false}
+          refreshScope={["tasks", "coordinator"]}
+          picture={{
+            palette: picturePalette.tasks,
+            title: weekTitle(data, today),
+            detail: data.skipped
+              ? "nohmi won’t suggest any times."
+              : !data.calendarReady
+                ? "nohmi can’t tell when you’re free until it updates."
+                : unread
+                  ? events.isError
+                    ? "Your booked time didn’t load. Pull down to try again."
+                    : "Reading your calendar…"
+                  : offers
+                    ? "White is booked. Yellow is what I’d add."
+                    : days.some((day) => day.booked)
+                      ? "White is booked."
+                      : "Nothing is booked yet.",
+            art: (height) => <WeekTowers days={days} height={height} />,
+            artHeight: weekPictureHeight,
+            artLabel: unread || !data.calendarReady ? undefined : weekWords(days),
+          }}
+        >
+          {decisions.length > 0 && !data.skipped && (
+            <DecisionStack
+              decisions={decisions}
+              decide={decide}
+              count={data.cards.length > 1 ? `${answered + 1} of ${data.cards.length}` : null}
             />
           )}
-          {!data.skipped && data.calendarReady && !decisions.length && count > 0 && (
+          {!decisions.length && lengthQuestion}
+          <RowGroup>
+            {data.skipped && (
+              <PageRow
+                key="resume"
+                title="Plan this week"
+                leading={<Patch icon="calendar" color={t.tasks} />}
+                disabled={busy}
+                onPress={() => void resume()}
+              />
+            )}
+            {!data.skipped && data.calendarReady && !decisions.length && count > 0 && (
+              <PageRow
+                key="suggest"
+                title={data.cards.length ? "Suggest more" : "Plan my week"}
+                detail="One yes or no at a time"
+                leading={<Patch icon="tasks" color={t.tasks} />}
+                disabled={busy}
+                onPress={() => void suggest()}
+              />
+            )}
             <PageRow
-              key="suggest"
-              title={data.cards.length ? "Suggest more" : "Plan my week"}
-              detail="One yes or no at a time"
-              leading={<Patch icon="tasks" color={t.tasks} />}
-              disabled={busy}
-              onPress={() => void suggest()}
+              key="talk"
+              title="Talk it through"
+              detail="Continue with Claude"
+              leading={<Patch icon="memory" color={t.dark ? withAlpha(t.white, 0.16) : t.ink} />}
+              onPress={talkItThrough}
             />
+          </RowGroup>
+          {!data.skipped && (planned.length > 0 || (data.calendarReady && rest.length > 0)) && (
+            <MoreOptions>{settled}</MoreOptions>
           )}
-          <PageRow
-            key="talk"
-            title="Talk it through"
-            detail="Continue with Claude"
-            leading={<Patch icon="memory" color={t.dark ? withAlpha(t.white, 0.16) : t.ink} />}
-            onPress={talkItThrough}
-          />
-        </RowGroup>
-        {!data.skipped && (planned.length > 0 || (data.calendarReady && rest.length > 0)) && (
-          <MoreOptions>{settled}</MoreOptions>
-        )}
-      </PictureScreen>
+        </PictureScreen>
+      </WorkspaceChrome>
     );
   }
   return (

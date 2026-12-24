@@ -66,7 +66,9 @@ vi.mock("sonner-native", () => ({
   },
 }));
 vi.mock("expo-asset", () => ({
-  useAssets: (sources: unknown[]) => {
+  // Like the real one, it loads what it was mounted with and never looks at the list again.
+  useAssets: (given: unknown[]) => {
+    const [sources] = useState(given);
     h.sources.push(sources);
     return [h.assetsReady ? sources.map((source) => ({ localUri: `asset:${source}` })) : undefined];
   },
@@ -442,4 +444,52 @@ it("hosts one high-contrast notice at a time, only on the active screen layer", 
   h.path = "/tasks";
   rerender(<AppToaster editor />);
   expect(screen.queryByTestId("toaster")).not.toBeInTheDocument();
+});
+
+it("gives every row its own picture when one menu goes from page to page", () => {
+  const row = (label: string, icon: "pin" | "target" | "settings" | "comment" | "logout") => ({
+    id: label,
+    label,
+    icon,
+    onPress: vi.fn(),
+  });
+  const pictures = () =>
+    screen
+      .getAllByRole("button")
+      .map((button) => button.querySelector("img")?.getAttribute("src") ?? null);
+  const today = [row("Pin", "pin"), row("Goals", "target")];
+  const tasks = [
+    row("Goals", "target"),
+    row("Agent chat", "comment"),
+    row("Settings", "settings"),
+    row("Pin", "pin"),
+  ];
+  const { rerender, unmount } = render(
+    <RowActions label="More" placement="header" actions={today} />,
+  );
+  const first = pictures();
+  rerender(<RowActions label="More" placement="header" actions={tasks} />);
+  const moved = pictures();
+  unmount();
+  render(<RowActions label="More" placement="header" actions={tasks} />);
+  expect(moved).toEqual(pictures());
+  expect(new Set(moved).size).toBe(4);
+  expect(moved).not.toContain(null);
+  expect([moved[3], moved[0]]).toEqual(first);
+});
+it("follows the same row to another icon", () => {
+  const row = (icon: "pin" | "target") => [
+    { id: "a", label: "Change", icon, onPress: vi.fn() },
+    { id: "b", label: "Other", icon: "settings" as const, onPress: vi.fn() },
+  ];
+  const source = () =>
+    screen
+      .getByRole("button", { name: /Change/ })
+      .querySelector("img")
+      ?.getAttribute("src");
+  const { rerender } = render(<RowActions label="More" actions={row("pin")} />);
+  const before = source();
+  rerender(<RowActions label="More" actions={row("target")} />);
+  expect(source()).toBeTruthy();
+  expect(source()).not.toBe(before);
 });

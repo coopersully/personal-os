@@ -1,16 +1,13 @@
 import type { Calendar, CalendarEvent } from "@personal-os/domain";
 import { readableText } from "@personal-os/domain";
-import { Stack } from "expo-router";
 import { useContext, useMemo } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Circle, G, Path } from "react-native-svg";
 import { actionToast, confirmWithUndo } from "../../components/action-toast";
-import { editorActionsOptions } from "../../components/editor-header";
 import { MoreOptions } from "../../components/forms/more-options";
 import type { PictureProps } from "../../components/picture";
 import { picturePalette } from "../../components/picture-palette";
 import { PictureScreen } from "../../components/picture-screen";
-import type { RowAction } from "../../components/row-action-button";
 import { useTheme } from "../../theme";
 import { useLooks } from "../appearance/data";
 import { useAttendance } from "./attendance";
@@ -62,15 +59,12 @@ export function EventPage({
   event,
   calendars,
   timeZone,
-  actions,
   onOpenLink,
   onBlocks,
 }: {
   event: CalendarEvent;
   calendars: readonly Calendar[] | undefined;
   timeZone: string;
-  /** What the "…" menu offers for this event. */
-  actions: readonly RowAction[];
   onOpenLink: (url: string) => void;
   /** Opens Block time; undefined when it can't be changed here. */
   onBlocks: (() => void) | undefined;
@@ -119,9 +113,6 @@ export function EventPage({
       }}
       refreshScope={["calendar", "settings"]}
     >
-      <Stack.Screen
-        options={{ headerShown: true, title: "", ...editorActionsOptions("More", actions, t) }}
-      />
       {hasRows && (
         <RowGroup>
           {!!place && (

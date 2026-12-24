@@ -18,6 +18,7 @@ import { FinanceGoalScreen, FinanceGoals } from "./goals";
 import { localToday } from "./mutations";
 import { formatMoney } from "./presentation";
 
+vi.mock("../../components/workspace-chrome", () => import("../../../test/workspace-chrome"));
 vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react", async () => {
@@ -37,7 +38,9 @@ const h = vi.hoisted(() => ({
   setParams: vi.fn(),
   back: vi.fn(),
   alert: vi.fn(),
-  platform: "ios",
+  // The pages are chosen once, as they load: these are the browser's. The iPhone's are in
+  // money-details.test.tsx.
+  platform: "web",
   screen: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),

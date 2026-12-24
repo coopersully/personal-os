@@ -1,11 +1,16 @@
 import { expect, it, vi } from "vitest";
-import { arcPoints, climbingPath } from "./ritual-geometry";
+import { arcs } from "../auth/setup-sky";
+import { arcEdge, arcPoints, climbingPath, haloOf } from "./ritual-geometry";
 import { cardPalette, ritualPalette, skyAt } from "./ritual-palette";
 import { timerClock, timerLeft } from "./ritual-timer";
 
 vi.mock("react-native", () => import("../../../test/native"));
 vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("expo-haptics", () => ({}));
+vi.mock("expo-linear-gradient", () => ({ LinearGradient: () => null }));
+vi.mock("react-native-safe-area-context", () => ({}));
+vi.mock("../../components/glass-surface", () => ({ GlassSurface: () => null }));
+vi.mock("../auth/setup-buttons", () => ({ PressableFade: () => null }));
 
 it("spreads the steps along the arc, highest in the middle, and centers a lone one", () => {
   const points = arcPoints(320, 40, 5);
@@ -53,4 +58,26 @@ it("knows the sky's color at any height, so a fading edge matches it", () => {
     "#804000",
     "#ff8000",
   ]);
+});
+
+it("keeps the whole sun on the page at every step", () => {
+  const orb = 60;
+  const reach = haloOf(orb) / 2;
+  // The arc's own width on a 375 and a 390 point iPhone; the page adds 22 at each side, 16 on top.
+  for (const width of [331, 346])
+    for (const count of [1, 2, 4])
+      for (const { x, y } of arcPoints(width, 150, count, arcEdge(orb))) {
+        expect(x - reach).toBeGreaterThanOrEqual(-22);
+        expect(x + reach).toBeLessThanOrEqual(width + 22);
+        expect(y - reach).toBeGreaterThanOrEqual(-16);
+      }
+});
+
+it("gives setup's skies room for their whole sun", () => {
+  for (const { top, width, height, sun } of Object.values(arcs)) {
+    expect(sun.x - sun.halo).toBeGreaterThanOrEqual(0);
+    expect(sun.x + sun.halo).toBeLessThanOrEqual(width);
+    expect(sun.y - sun.halo).toBeGreaterThanOrEqual(top);
+    expect(sun.y + sun.halo).toBeLessThanOrEqual(top + height);
+  }
 });

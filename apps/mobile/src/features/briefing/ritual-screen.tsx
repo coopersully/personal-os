@@ -9,7 +9,15 @@ import {
   ritualThenLine,
 } from "@personal-os/domain";
 import { type PropsWithChildren, type ReactNode, useState } from "react";
-import { ScrollView, StatusBar, Text, TextInput, useWindowDimensions, View } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  StatusBar,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { GlassButton } from "../../components/glass-button";
@@ -27,7 +35,7 @@ import { RitualTimerRing, useRitualTimer } from "./ritual-timer";
 /** From this many steps the ritual opens as the whole climbing path instead of one at a time. */
 export const RITUAL_PATH_STEPS = 6;
 
-/** The scrolling part reaches the screen's edges, so the sun's glow is never cut off. */
+/** The scrolling part reaches the screen's edges, so the sun is never cut off. */
 const GUTTER = 22;
 /** How far above the buttons a list starts to fade; its last row still scrolls clear of it. */
 const FADE = 24;
@@ -66,6 +74,8 @@ export type RitualScreenProps = {
   onClose: () => void;
 };
 
+type StepProps = RitualScreenProps & { onMenu: () => void };
+
 /**
  * An opened ritual. The person opened it, and the X always leaves it as it is. Short rituals show
  * one step at a time under the sun's arc; longer ones show the whole path. A step that needs more
@@ -75,16 +85,29 @@ export function RitualScreen(props: RitualScreenProps) {
   const { name, progress, current, palette, onUndo, onClose } = props;
   const insets = useSafeAreaInsets();
   const total = progress.steps.length;
-  const more = progress.upcoming.length > 0;
+  const [menu, setMenu] = useState(false);
   // A timer's Start and a task pick's "None today" take the left button, so leaving sits up here.
   const picking = !!current && ritualStepPicksTask(current);
   const picks = useTaskPicks(picking);
   const leaveOnTop = !!current && (ritualStepTimer(current) !== null || (picking && !typed(picks)));
   const path = total >= RITUAL_PATH_STEPS && !!current && isPlain(current);
-  // Skipping stays one tap: it sits up here whenever the bottom bar has no room for it. Undo
-  // takes the place once there is an answer to take back, except where nothing else would leave.
-  const bottomPutsOff = !!current && !props.onFinish && more;
-  const top = path || leaveOnTop || (bottomPutsOff && !onUndo) ? skip(props) : null;
+  // Later is where a ritual is put off, so what else gets out of a step sits under it. A step with
+  // another left button keeps those in "…" beside the X; most steps show only the X.
+  const later = !!current && !leaveOnTop && leave(props).label === laterLabel;
+  const undo = onUndo ? [{ label: "Undo", onPress: onUndo }] : [];
+  const choices: RitualButton[] = !current
+    ? []
+    : later
+      ? [
+          { label: "Do this step later", onPress: () => props.onLater(current) },
+          ...undo,
+          skip(props),
+        ]
+      : leaveOnTop
+        ? [...undo, skip(props)]
+        : undo;
+  const openMenu = () => setMenu(true);
+  const bar = { ...props, onMenu: openMenu };
   return (
     <View style={{ flex: 1, backgroundColor: palette.top }}>
       <StatusBar barStyle={palette.dark ? "light-content" : "dark-content"} animated />
@@ -108,16 +131,8 @@ export function RitualScreen(props: RitualScreenProps) {
           >
             {name} · {progress.doneCount} of {total}
           </Text>
-          {/* The bottom bar holds the two likeliest answers; the third way out sits up here. */}
-          {!current ? null : top ? (
-            <GlassButton
-              label={top.label}
-              on={palette}
-              onPress={top.onPress}
-              disabled={!!top.disabled}
-            />
-          ) : (
-            onUndo && <GlassButton label="Undo" on={palette} onPress={onUndo} />
+          {!later && choices.length > 0 && (
+            <GlassButton label="More" icon="more" on={palette} onPress={openMenu} />
           )}
           <GlassButton label="Close" icon="cancel" on={palette} onPress={onClose} />
         </View>
@@ -139,15 +154,89 @@ export function RitualScreen(props: RitualScreenProps) {
             </FadingEdge>
             <RitualButtons
               palette={palette}
-              secondary={leave(props, current)}
+              secondary={leave(bar)}
               primary={{ label: "Done", onPress: () => props.onAnswer(current, true) }}
             />
           </>
         ) : (
           // Each step starts with its own draft, timer and choice.
-          <Step key={current.id} {...props} step={current} picks={picks} />
+          <Step key={current.id} {...bar} step={current} picks={picks} />
         )}
       </KeyboardAvoidingPage>
+      {menu && choices.length > 0 && (
+        <Choices
+          palette={palette}
+          choices={choices}
+          place={
+            later
+              ? { left: GUTTER, bottom: Math.max(insets.bottom, 20) + 64 }
+              : { right: GUTTER, top: insets.top + 62 }
+          }
+          onClose={() => setMenu(false)}
+        />
+      )}
+    </View>
+  );
+}
+
+/** The other ways out of a step, over the page until one is picked. */
+function Choices({
+  palette,
+  choices,
+  place,
+  onClose,
+}: {
+  palette: RitualPalette;
+  choices: readonly RitualButton[];
+  place: { left: number; bottom: number } | { right: number; top: number };
+  onClose: () => void;
+}) {
+  return (
+    <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Close menu"
+        onPress={onClose}
+        style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+      />
+      <View
+        accessibilityViewIsModal
+        onAccessibilityEscape={onClose}
+        style={{
+          position: "absolute",
+          ...place,
+          minWidth: 220,
+          maxWidth: "85%",
+          borderRadius: 22,
+          overflow: "hidden",
+          backgroundColor: palette.button,
+        }}
+      >
+        {choices.map(({ label, onPress, disabled = false }) => (
+          <Pressable
+            key={label}
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            accessibilityState={{ disabled }}
+            disabled={disabled}
+            onPress={() => {
+              onClose();
+              onPress();
+            }}
+            style={({ pressed }) => ({
+              minHeight: 50,
+              justifyContent: "center",
+              paddingHorizontal: 20,
+              paddingVertical: 10,
+              opacity: disabled ? 0.45 : pressed ? 0.6 : 1,
+            })}
+          >
+            <Text style={{ color: palette.onButton, fontSize: 17, fontWeight: "500" }}>
+              {label}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
     </View>
   );
 }
@@ -180,13 +269,14 @@ function skip({ onFinish, onSkip, busy }: RitualScreenProps): RitualButton {
     : { label: "Skip today", onPress: onSkip, disabled: busy };
 }
 
+const laterLabel = "Later";
 /**
  * The left button: put the step off while others wait, leave the optional rest once only those are
- * left, otherwise skip today.
+ * left, otherwise skip today. Later opens the ways to put things off, so the page needs no other.
  */
-function leave(props: RitualScreenProps, step: RitualStep): RitualButton {
+function leave(props: RitualScreenProps & { onMenu?: () => void }): RitualButton {
   if (!props.onFinish && props.progress.upcoming.length)
-    return { label: "Later", onPress: () => props.onLater(step) };
+    return { label: laterLabel, onPress: () => props.onMenu?.() };
   return skip(props);
 }
 
@@ -293,7 +383,7 @@ type Picks = RitualAnswerOption[] | undefined;
 /** Nothing to pick from: the step still takes the person's own words. */
 const typed = (picks: Picks) => picks?.length === 0;
 
-function Step(props: RitualScreenProps & { step: RitualStep; picks: Picks }) {
+function Step(props: StepProps & { step: RitualStep; picks: Picks }) {
   const { step } = props;
   const type = ritualStepType(step);
   const minutes = ritualStepTimer(step);
@@ -308,7 +398,7 @@ function Step(props: RitualScreenProps & { step: RitualStep; picks: Picks }) {
       {...props}
       big
       primary={{ label: "Done", onPress: () => props.onAnswer(step, true) }}
-      secondary={leave(props, step)}
+      secondary={leave(props)}
     />
   );
 }
@@ -323,7 +413,7 @@ function Frame({
   children,
   primary,
   secondary,
-}: RitualScreenProps & {
+}: StepProps & {
   step: RitualStep;
   big?: boolean;
   /** Content over the step's name. */
@@ -351,7 +441,7 @@ function Frame({
             paddingHorizontal: GUTTER,
           }}
         >
-          <View style={{ marginTop: big ? 6 : 12 }}>
+          <View style={{ marginTop: big ? 16 : 12 }}>
             {big ? (
               <RitualArc {...arc} height={150} orb={60} dot={12} />
             ) : (
@@ -379,10 +469,7 @@ function Frame({
   );
 }
 
-function TimerStep({
-  minutes,
-  ...props
-}: RitualScreenProps & { step: RitualStep; minutes: number }) {
+function TimerStep({ minutes, ...props }: StepProps & { step: RitualStep; minutes: number }) {
   const timer = useRitualTimer(minutes);
   return (
     <Frame
@@ -398,13 +485,13 @@ function TimerStep({
   );
 }
 
-function ChoiceStep(props: RitualScreenProps & { step: RitualStep }) {
+function ChoiceStep(props: StepProps & { step: RitualStep }) {
   const { step, palette, value } = props;
   const [chosen, setChosen] = useState(typeof value === "string" ? value : null);
   return (
     <Frame
       {...props}
-      secondary={leave(props, step)}
+      secondary={leave(props)}
       primary={{
         label: "Next",
         disabled: chosen === null,
@@ -422,7 +509,7 @@ function ChoiceStep(props: RitualScreenProps & { step: RitualStep }) {
 }
 
 /** "Pick the one thing": today's open tasks as answers, with their own names as the saved answer. */
-function PickStep(props: RitualScreenProps & { step: RitualStep; picks: Picks }) {
+function PickStep(props: StepProps & { step: RitualStep; picks: Picks }) {
   const { step, palette, value, picks } = props;
   const [chosen, setChosen] = useState(typeof value === "string" ? value : null);
   if (typed(picks)) return <WriteStep {...props} />;
@@ -456,7 +543,7 @@ const placeholder: Partial<Record<RitualStep["kind"], string>> = {
   number: "0",
 };
 
-function WriteStep(props: RitualScreenProps & { step: RitualStep }) {
+function WriteStep(props: StepProps & { step: RitualStep }) {
   const { step, palette, value } = props;
   const [draft, setDraft] = useState(typeof value === "string" ? value : "");
   // "7:30" is how people write it; answers are stored as "07:30".
@@ -466,7 +553,7 @@ function WriteStep(props: RitualScreenProps & { step: RitualStep }) {
   return (
     <Frame
       {...props}
-      secondary={leave(props, step)}
+      secondary={leave(props)}
       primary={{ label: "Next", disabled: !valid, onPress: next }}
     >
       <GlassSurface
@@ -498,7 +585,7 @@ function WriteStep(props: RitualScreenProps & { step: RitualStep }) {
 
 /** A Show step (read, then Next) or a Decide step (answer what waits, then Done). */
 function SourceStep(
-  props: RitualScreenProps & { step: RitualStep & { source: NonNullable<RitualStep["source"]> } },
+  props: StepProps & { step: RitualStep & { source: NonNullable<RitualStep["source"]> } },
 ) {
   const { step, palette, template } = props;
   const decide = ritualStepType(step) === "decide";
@@ -513,7 +600,7 @@ function SourceStep(
   return (
     <Frame
       {...props}
-      secondary={leave(props, step)}
+      secondary={leave(props)}
       primary={
         !decide
           ? { label: "Next", onPress: () => props.onSeen(step) }

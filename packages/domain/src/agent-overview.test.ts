@@ -11,6 +11,12 @@ describe("routine activity", () => {
     "finance.host_schedule.changed",
     "mail.maintenance_superseded",
     "activity.read",
+    "finance.budget_baseline_qualified",
+    "finance.budget_baseline_review_prepared",
+    "finance.provider_item_backfilled",
+    "calendar_event.updated_by_connector",
+    "task.moved_with_list",
+    "ritual.occurrence_expiry_changed",
   ])("folds %s", (action) => expect(isRoutineActivity(action)).toBe(true));
 
   it.each([
@@ -20,5 +26,9 @@ describe("routine activity", () => {
     "tasks.host.register",
     "calendar_event.created",
     "connector.disconnected",
+    "finance.account_updated",
+    "finance.goal.updated",
+    "task.moved",
+    "finance.review_resolved",
   ])("keeps %s in what changed", (action) => expect(isRoutineActivity(action)).toBe(false));
 });

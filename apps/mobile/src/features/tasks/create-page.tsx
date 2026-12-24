@@ -1,4 +1,4 @@
-import { Stack } from "expo-router";
+import { router, Stack } from "expo-router";
 import type { PropsWithChildren, ReactNode } from "react";
 import { Pressable, ScrollView, Text, TextInput, type TextInputProps, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -78,8 +78,16 @@ export function CreatePage({
   const bottom = keyboard ? keyboard + formSaveGap : Math.max(insets.bottom, 20);
   return (
     <View style={{ flex: 1, backgroundColor: t.canvas }}>
-      <Stack.Screen options={{ title, headerShown: false }} />
-      <View style={{ paddingHorizontal: pageSide, paddingTop: 20, paddingBottom: 6 }}>
+      {/* `newRecordOptions` hides the bar: hiding it from in here would mount the sheet again. */}
+      <Stack.Screen options={{ title }} />
+      <View
+        style={{
+          paddingHorizontal: pageSide,
+          // A link that opens it first has no sheet: it fills the screen, under the clock.
+          paddingTop: router.canGoBack() ? 20 : Math.max(20, insets.top),
+          paddingBottom: 6,
+        }}
+      >
         <CreateHeader title={title} onClose={onClose} />
       </View>
       <KeyboardScrollView

@@ -2,6 +2,9 @@ import { type Href, router, useFocusEffect } from "expo-router";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useSyncExternalStore } from "react";
 import type { RowAction } from "./row-action-button";
 
+/** A header's right side, drawn to suit what is behind it. */
+export type HeaderTrailing = ReactNode | ((tone: { ink: string; fill: string }) => ReactNode);
+
 /** What a page adds to the iPhone header above it while the page is on screen. */
 export type HeaderPage = {
   /** Rows of the "…" menu, above the usual ones. */
@@ -12,7 +15,7 @@ export type HeaderPage = {
     /** Goes back when left out. */
     onBack?: () => void;
     /** Takes the place of "…", such as the people a project is shared with. */
-    trailing?: ReactNode;
+    trailing?: HeaderTrailing;
   };
 };
 

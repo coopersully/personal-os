@@ -156,7 +156,8 @@ const pageNames = {
 } as const;
 type AssistantMode = keyof typeof pageNames;
 
-export function FinanceAssistantScreen() {
+/** `message` opens the conversation at a referenced source message. */
+export function FinanceAssistantScreen({ message }: { message?: string | undefined } = {}) {
   const { owner } = useFinance();
   // On iPhone the round button asks for a conversation; the browser's tab opens on what waits.
   const home: AssistantMode = hasPictures ? "Conversation" : "For you";
@@ -193,7 +194,7 @@ export function FinanceAssistantScreen() {
   });
   const page =
     mode === "Conversation" ? (
-      <Conversation key={owner} />
+      <Conversation key={`${owner}:${message ?? "latest"}`} target={message} />
     ) : mode === "Activity" ? (
       <Activity key={owner} onConversation={openConversation} />
     ) : (
@@ -241,7 +242,7 @@ export function FinanceAssistantScreen() {
   if (hasPictures && mode !== "Conversation") return <SheetPage>{page}</SheetPage>;
   if (hasPictures)
     return (
-      <Screen chrome scroll={false}>
+      <Screen chrome edgeToEdge scroll={false}>
         {page}
       </Screen>
     );

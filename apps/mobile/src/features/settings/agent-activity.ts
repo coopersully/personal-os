@@ -1,7 +1,7 @@
 import type { AuditEvent } from "@personal-os/api-client";
 import type { AgentOverview, AgentOverviewAgent, WorkspaceAgentKey } from "@personal-os/domain";
 import { shortDate } from "../../components/when";
-import { activityTitle } from "./activity";
+import { phrases } from "./activity-phrases";
 
 export const agentNames: Record<WorkspaceAgentKey, string> = {
   finances: "Finances",
@@ -15,55 +15,39 @@ export const upkeepAgents = ["mail", "tasks", "calendar", "finances"] as const;
 export type UpkeepAgent = (typeof upkeepAgents)[number];
 export const surfaceNames = { claude_code_routine: "Claude", codex_desktop: "Codex" } as const;
 
-/** What was done, as a counted thing: one, several, and what happened to it. */
-const phrases: Record<string, readonly [string, string, string]> = {
-  "finance.transaction_categorized": ["charge", "charges", "sorted"],
-  "finance.transaction.classified": ["charge", "charges", "sorted"],
-  "finance.transaction_reviewed": ["charge", "charges", "checked"],
-  "finance.transaction_enriched": ["charge", "charges", "cleaned up"],
-  "finance.transaction_created": ["charge", "charges", "added"],
-  "finance.review_question.created": ["money question", "money questions", "ready"],
-  "finance.contextual_question.created": ["money question", "money questions", "ready"],
-  "finance.question_answered": ["money question", "money questions", "answered"],
-  "finance.review_answer.accepted": ["money question", "money questions", "answered"],
-  "finance.rule_saved": ["money rule", "money rules", "saved"],
-  "finance.recurring_updated": ["bill", "bills", "updated"],
-  "finance.merchant_renamed": ["merchant", "merchants", "renamed"],
-  "finance.account_updated": ["account", "accounts", "updated"],
-  "mail.thread.updated": ["email", "emails", "sorted"],
-  "mail_disposition.set": ["email", "emails", "sorted"],
-  "mail.rule.durable_applied": ["email", "emails", "filed"],
-  "mail_obligation.created": ["email", "emails", "for you"],
-  "mail_question.created": ["mail question", "mail questions", "ready"],
-  "mail.sent": ["email", "emails", "sent"],
-  "task.created": ["task", "tasks", "added"],
-  "task.updated": ["task", "tasks", "updated"],
-  "task.completed": ["task", "tasks", "closed"],
-  "task.trashed": ["task", "tasks", "moved to Trash"],
-  "task.moved": ["task", "tasks", "moved"],
-  "calendar_event.created": ["event", "events", "added"],
-  "calendar_event.updated": ["event", "events", "updated"],
-  "calendar_event.deleted": ["event", "events", "removed"],
-  "calendar_event.blocked": ["event", "events", "blocked off"],
-  "reminder.created": ["reminder", "reminders", "added"],
-  "reminder.updated": ["reminder", "reminders", "updated"],
-};
-
-/** "9 charges sorted", or the action in plain words when it has no phrase of its own. */
-export function changeLine(action: string, count: number, entityType?: string) {
-  const phrase = phrases[action];
-  if (phrase) return `${count.toLocaleString()} ${phrase[count === 1 ? 0 : 1]} ${phrase[2]}`;
-  const title = activityTitle(action, entityType);
-  return count === 1 ? title : `${title}, ${count.toLocaleString()} times`;
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+const tailed = (verb: string, tail?: string) => (tail ? `${verb} ${tail}` : verb);
+/** A change this app has no words for yet still says whose it is and where. */
+function placeOf(action: string) {
+  const area = activityArea(action);
+  return area === "other" ? "" : ` in ${areaNames[area]}`;
 }
 
+/** "9 charges sorted": what was done, for work an agent did. */
+export function changeLine(action: string, count: number) {
+  const phrase = phrases[action];
+  if (!phrase)
+    return `${count === 1 ? "A change" : `${count.toLocaleString()} changes`}${placeOf(action)}`;
+  const [one, many, verb, tail] = phrase;
+  const thing = many ? `${count.toLocaleString()} ${count === 1 ? one : many}` : capital(one);
+  return `${thing} ${tailed(verb, tail)}`;
+}
+
+/** Things that happen to the person rather than things they do. */
+const notDone = new Set(["ready", "for you", "failed", "expired"]);
 /** "You sorted 2 charges", for work the person did themselves. */
-export function yourLine(action: string, count: number, entityType?: string) {
-  const [one, many, verb] = phrases[action] ?? [];
-  if (!one || !verb || !/^(\w+ed|sent)$/.test(verb))
-    return `You: ${changeLine(action, count, entityType)}`;
-  const thing = count === 1 ? `${/^[aeiou]/.test(one) ? "an" : "a"} ${one}` : `${count} ${many}`;
-  return `You ${verb} ${thing}`;
+export function yourLine(action: string, count: number) {
+  const phrase = phrases[action];
+  if (!phrase)
+    return `You made ${count === 1 ? "a change" : `${count.toLocaleString()} changes`}${placeOf(action)}`;
+  const [one, many, verb, tail] = phrase;
+  if (notDone.has(verb)) return changeLine(action, count);
+  const thing = !many
+    ? one
+    : count === 1
+      ? `${/^[aeiou]/.test(one) ? "an" : "a"} ${one}`
+      : `${count.toLocaleString()} ${many}`;
+  return `You ${tailed(`${verb} ${thing}`, tail)}`;
 }
 
 /** The two biggest things an agent did. Actions that read the same count together. */
@@ -98,7 +82,12 @@ const hourLabel = (at: Date) =>
 export function runTime(value: string, now: Date) {
   const at = new Date(value);
   const away = now.getTime() - at.getTime();
-  if (away >= 24 * hourMs) return shortDate(value, now.getTime());
+  return away >= 24 * hourMs ? shortDate(value, now.getTime()) : clockTime(value, now);
+}
+/** The time alone, for a row whose heading or neighbor already says the day. */
+export function clockTime(value: string, now: Date) {
+  const at = new Date(value);
+  const away = now.getTime() - at.getTime();
   const time = at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
   return away < 12 * hourMs ? time.replace(/\s?[AP]M$/, "") : time;
 }
@@ -196,15 +185,29 @@ export type ActivityGroup = {
   title: string;
   at: string;
   you: boolean;
-  area: UpkeepAgent | "other";
+  area: UpkeepAgent | "memory" | "other";
   count: number;
+  /** The person sorted money by hand, which carries their initial instead of the workspace. */
+  byHand: boolean;
 };
 export function activityArea(name: string): ActivityGroup["area"] {
-  if (/^financ/.test(name)) return "finances";
+  if (/^(financ|correct_expected)/.test(name)) return "finances";
   if (/^(mail|email)/.test(name)) return "mail";
-  if (/^(task|reminder)/.test(name)) return "tasks";
+  if (/^(task|reminder|active_reminder|habit|goal|motive|week_plan|shared_project)/.test(name))
+    return "tasks";
+  if (/^knowledge/.test(name)) return "memory";
   return /^calendar/.test(name) ? "calendar" : "other";
 }
+/** What each area is called in a row. Work outside them says whose it is instead. */
+export const areaNames = {
+  mail: "Mail",
+  tasks: "Tasks",
+  calendar: "Calendar",
+  finances: "Finances",
+  memory: "Memory",
+} as const satisfies Record<Exclude<ActivityGroup["area"], "other">, string>;
+const handSorted =
+  /^finance[.](transaction[._](categorized|classified|reviewed)|review_answer[.]accepted|stated_decision_recorded)$/;
 const isYou = (actorType: string) => actorType === "user" || actorType === "human";
 const dayKey = (value: string | Date) => new Date(value).toLocaleDateString("en-CA");
 
@@ -214,7 +217,7 @@ export function groupActivity(events: readonly AuditEvent[]): ActivityGroup[] {
     const key = [
       dayKey(event.createdAt),
       isYou(event.actorType),
-      phrases[event.action]?.join(" ") ?? `${event.action} ${event.entityType}`,
+      phrases[event.action]?.join(" ") ?? activityArea(event.action),
     ].join("|");
     const group = groups.get(key);
     // Newest first, so the first of each kind carries the latest time.
@@ -225,11 +228,12 @@ export function groupActivity(events: readonly AuditEvent[]): ActivityGroup[] {
     const you = isYou(event.actorType);
     return {
       id: event.id,
-      title: (you ? yourLine : changeLine)(event.action, count, event.entityType),
+      title: (you ? yourLine : changeLine)(event.action, count),
       at: event.createdAt,
       you,
       area: activityArea(event.action),
       count,
+      byHand: you && handSorted.test(event.action),
     };
   });
 }

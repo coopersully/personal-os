@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
+
 /** The iPhone pages with drawings. The other tests here run as the browser, which has none. */
 import type { Goal, TrackedHabit } from "@personal-os/domain";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type PropsWithChildren, type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { RowAction } from "../../components/row-action-button";
 import { ritualLine, weekEnd } from "./browse-data";
 import { MobileDataProvider, TaskSearchProvider } from "./data";
 import { BrowsePage, ListsPage, ProjectsPage } from "./directory-pages";
@@ -83,6 +86,36 @@ vi.mock("expo-router", () => ({
     Screen: ({ options }: { options: { headerRight?: () => ReactNode } }) =>
       options.headerRight?.(),
   },
+}));
+type Detail = { title: string; menu?: RowAction[]; trailing?: unknown; onBack: () => void };
+// The page's own header, with its "…" menu laid open.
+vi.mock("../../components/workspace-chrome", () => ({
+  WorkspaceChrome: ({ detail, children }: { detail: Detail; children: ReactNode }) => (
+    <>
+      <header>
+        {detail.title}
+        <button type="button" onClick={detail.onBack}>
+          Back
+        </button>
+        {typeof detail.trailing === "function"
+          ? detail.trailing({ ink: "#ffffff", fill: "#ffffff2b" })
+          : detail.menu?.map(({ id, label, onPress }) => (
+              <button type="button" key={id} onClick={onPress}>
+                {label}
+              </button>
+            ))}
+      </header>
+      {children}
+    </>
+  ),
+}));
+vi.mock("../../components/workspace-bar", () => ({
+  MoreCircle: ({ actions }: { actions: RowAction[] }) =>
+    actions.map(({ id, label, onPress }) => (
+      <button type="button" key={id} onClick={onPress}>
+        {label}
+      </button>
+    )),
 }));
 vi.mock("../../components/header-page", () => ({
   useWorkspaceHeader: (page: typeof h.page) => {
@@ -472,6 +505,8 @@ it("gives each planned day of a habit a bead, and logs today from the next empty
     [3, 0],
   ]);
   expect(screen.queryByTestId("habit-progress-rest")).toBeNull();
+  // The round button adds a habit, so the header keeps its usual "…".
+  expect(h.page.menu).toBeUndefined();
   expect(screen.getByText("After work")).toBeVisible();
   // One bead a habit is a button, and none once the week is full.
   expect(screen.getAllByRole("button", { name: /^Log / })).toHaveLength(2);
@@ -594,6 +629,9 @@ it("opens a project on its own road, with finished tasks struck through below", 
   await waitFor(() => expect(h.reopenTask).toHaveBeenCalledOnce());
   fireEvent.click(screen.getByRole("button", { name: "Search, select and sort" }));
   expect(arrange).toHaveBeenCalledOnce();
+  expect(screen.getByRole("button", { name: "People in this project" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(h.back).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole("button", { name: "Add task" }));
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/task-new",
@@ -626,7 +664,7 @@ it("opens a project on its own road, with finished tasks struck through below", 
   await waitFor(() => expect(h.page.menu?.map(({ label }) => label)).toContain("Edit project"));
   expect(screen.queryByTestId("add-space")).toBeNull();
   h.page.detail?.onBack?.();
-  expect(h.back).toHaveBeenCalledOnce();
+  expect(h.back).toHaveBeenCalledTimes(2);
   inside.unmount();
   show(<ProjectScreen projectId="move" title="Move apartments" onArrange={arrange} />);
   expect(await screen.findByText(/^No tasks yet\./)).toBeVisible();
@@ -683,7 +721,17 @@ it("fills Browse with tiles that each say one true thing", async () => {
       { title: "Weekly", enabled: false },
     ],
   });
-  const view = show(<BrowsePage />);
+  let client: QueryClient | undefined;
+  const Client = () => {
+    client = useQueryClient();
+    return null;
+  };
+  const view = show(
+    <>
+      <Client />
+      <BrowsePage />
+    </>,
+  );
   for (const fact of [
     "1 of 2 on track",
     "1 going",
@@ -693,6 +741,10 @@ it("fills Browse with tiles that each say one true thing", async () => {
     "Morning, Evening",
   ])
     expect(await screen.findByText(fact)).toBeVisible();
+  // The Rituals page rereads this key after a save, so a ritual turned off there is off here.
+  h.listRituals.mockResolvedValue({ rituals: [{ title: "Evening", enabled: true }] });
+  await act(() => client?.invalidateQueries({ queryKey: ["personal-rituals", "fixture"] }));
+  expect(await screen.findByText("Evening")).toBeVisible();
   const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
   press("Habits");
   expect(h.navigate).toHaveBeenLastCalledWith("/tasks/habits");

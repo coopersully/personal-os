@@ -13,7 +13,11 @@ import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "
 import { View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Body, Facts, Heading } from "../../components/detail-content";
-import { editorActionsOptions, editorDismissOptions } from "../../components/editor-header";
+import {
+  editorActionsOptions,
+  editorDismissOptions,
+  stackChromeOptions,
+} from "../../components/editor-header";
 import { hasPictures } from "../../components/picture-chrome";
 import type { RowAction } from "../../components/row-action-button";
 import { useTheme } from "../../theme";
@@ -48,10 +52,15 @@ import {
   memoryFreshness,
   memoryLabel,
   memoryLabels,
+  memoryStatement,
   memoryStatus,
   memorySummary,
 } from "./presentation";
 import { confirmDeleteNow, confirmTrash, TrashedMemory } from "./trash";
+
+/** What a memory is called in a sentence or a link: on iPhone, the memory itself. */
+const memoryName = (record: KnowledgeRecord) =>
+  hasPictures ? memoryStatement(record) : memorySummary(memoryContent(record)).title;
 
 /** The handler native back runs while a memory is open; the screen owns the gesture. */
 export type BackHandler = RefObject<(() => void) | undefined>;
@@ -222,10 +231,7 @@ function useLinkedMemories(api: MemoryApi, access: MemoryAccess, record: Knowled
             api.getKnowledge({ id }).then(
               (result): Linked => ({
                 id,
-                title:
-                  "state" in result
-                    ? "A deleted memory"
-                    : memorySummary(memoryContent(result)).title,
+                title: "state" in result ? "A deleted memory" : memoryName(result),
               }),
               (): Linked => ({ id, title: "A memory you can’t open" }),
             ),
@@ -387,8 +393,7 @@ function RecordSession({
       const blockers = await Promise.all(
         blockedBy.map((blocker) =>
           api.getKnowledge({ id: String(blocker) }).then(
-            (result) =>
-              "state" in result ? null : `“${memorySummary(memoryContent(result)).title}”`,
+            (result) => ("state" in result ? null : `“${memoryName(result)}”`),
             () => "a memory you can’t open",
           ),
         ),
@@ -465,6 +470,7 @@ function RecordSession({
       <>
         <Stack.Screen
           options={{
+            ...stackChromeOptions(t),
             title: mode === "edit" ? "Edit memory" : "Replace memory",
             ...plainHeader,
             headerShown: true,
@@ -608,7 +614,7 @@ function RecordSession({
       destructive: true,
       onPress: () =>
         confirmTrash(
-          summary.title,
+          memoryName(baseline),
           linked.value
             ? links.map((link) => link.title)
             : linkedMemoryIds(baseline).map((linkedId) => `Memory ${linkedId}`),
@@ -644,7 +650,7 @@ function RecordSession({
           deleteNow={() => {
             const expectedTrashVersion = baseline.trashVersion;
             if (expectedTrashVersion === undefined) return;
-            confirmDeleteNow(summary.title, () =>
+            confirmDeleteNow(memoryName(baseline), () =>
               update(
                 { action: "delete_now", ...identity, expectedTrashVersion },
                 {

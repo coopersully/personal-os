@@ -94,19 +94,13 @@ export function GoalsScreen() {
   const newGoal = () => router.push("/task-goal");
   useWorkspaceHeader({
     detail: { title: "Goals" },
-    menu: [
-      ...(climbing
-        ? [
-            {
-              id: "open",
-              label: "Open goal",
-              icon: "flag" as const,
-              onPress: () => openGoal(climbing.id),
-            },
-          ]
-        : []),
-      { id: "new", label: "New goal", icon: "add", onPress: newGoal },
-    ],
+    // Alone, "New goal" would be a second + beside the round one.
+    ...(climbing && {
+      menu: [
+        { id: "open", label: "Open goal", icon: "flag", onPress: () => openGoal(climbing.id) },
+        { id: "new", label: "New goal", icon: "add", onPress: newGoal },
+      ],
+    }),
   });
   // A search lists its matches without a drawing of one of them.
   if (hasPictures) {

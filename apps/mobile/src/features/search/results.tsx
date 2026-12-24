@@ -6,6 +6,7 @@ import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { wordLabel } from "../../presentation-words";
 import { useTheme, workspaceColor } from "../../theme";
+import { useShownTimeZone } from "../calendar/shown-zone";
 import { nameList as list, useWorkspaceSearch } from "./data";
 import { searchResultIcon, searchResultPreview } from "./destinations";
 import { openSearchResult } from "./open-result";
@@ -24,6 +25,7 @@ export function WorkspaceSearchResults({
   onOpen: () => void;
 }) {
   const t = useTheme();
+  const zone = useShownTimeZone();
   const [archiveOverride, setArchiveOverride] = useState<boolean | null>(null);
   const search = useWorkspaceSearch(scope, query, archiveOverride);
   const shown = search.groups.filter((group) => group.items.length);
@@ -55,7 +57,7 @@ export function WorkspaceSearchResults({
               <RecordRow
                 key={`${item.kind}:${item.id}`}
                 title={item.title.trim() || `Untitled ${item.kind.toLowerCase()}`}
-                subtitle={searchResultPreview(item.preview)}
+                subtitle={searchResultPreview(item, zone)}
                 subtitleLines={2}
                 {...(item.state ? { value: item.state } : {})}
                 leading={

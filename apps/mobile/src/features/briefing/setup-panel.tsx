@@ -82,6 +82,7 @@ export function TodaySetupPanel({
           // A cached check-in may belong to the definition that just changed; reread it now, so a
           // later failure cannot leave this saved change showing stale.
           void client.invalidateQueries({ queryKey: currentRitualKey(state.user?.id) });
+          void client.invalidateQueries({ queryKey: ["personal-rituals", state.user?.id] });
         } catch (error) {
           actionToast(
             `${ritual === "morning" ? "Morning" : "Evening"} check-in not ${answer ? "turned on" : "turned off"}`,

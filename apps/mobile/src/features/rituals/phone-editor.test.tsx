@@ -5,7 +5,7 @@ import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { PictureProps } from "../../components/picture";
 import { stepsTitle } from "./phone-editor";
-import { RitualEditorScreen } from "./settings";
+import { RitualEditorScreen, RitualsSettingsScreen } from "./settings";
 import { stepSummary } from "./step-editor";
 import { stepPoints } from "./steps-picture";
 
@@ -20,6 +20,7 @@ type Pan = {
 };
 const h = vi.hoisted(() => ({
   pans: [] as Pan[],
+  header: {} as { title?: string; dismiss?: { label: string; onPress: () => void } },
   look: vi.fn(),
   save: vi.fn(),
   list: vi.fn(),
@@ -99,7 +100,12 @@ vi.mock("@tanstack/react-query", () => ({
 }));
 vi.mock("expo-router", () => ({
   router: { back: h.back, push: vi.fn(), canGoBack: () => true },
-  Stack: { Screen: () => null },
+  Stack: {
+    Screen: ({ options }: { options: typeof h.header }) => {
+      h.header = options;
+      return null;
+    },
+  },
   useLocalSearchParams: () => h.params,
   usePreventRemove: () => () => {},
 }));
@@ -150,7 +156,9 @@ vi.mock("../../theme", async (importOriginal) => ({
 vi.mock("../../components/screen", () => ({
   Screen: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
-vi.mock("../../components/editor-header", () => ({ editorDismissOptions: () => ({}) }));
+vi.mock("../../components/editor-header", () => ({
+  editorDismissOptions: (dismiss: object) => ({ dismiss }),
+}));
 vi.mock("react-native-gesture-handler", () => ({
   usePanGesture: (config: Pan) => config,
   GestureDetector: ({ gesture, children }: { gesture: Pan; children: React.ReactNode }) => {
@@ -314,4 +322,18 @@ it("spreads the dots from one side to the other, and puts a single one at the to
   const [first, middle, last] = stepPoints(3);
   expect(first?.y).toBeCloseTo(last?.y ?? 0);
   expect(middle?.y).toBeLessThan(first?.y ?? 0);
+});
+
+it("lists each ritual's time, or Off, under one title with a way back", () => {
+  h.definitions = [definition];
+  render(<RitualsSettingsScreen />);
+  expect(screen.getByRole("button", { name: /Evening.*8:00\sPM$/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /Morning.*Off$/ })).toBeVisible();
+  expect(screen.queryByText(/abled|configured/)).toBeNull();
+  // The header says it; the page doesn't repeat it.
+  expect(screen.queryByText("Rituals")).toBeNull();
+  expect(h.header.title).toBe("Rituals");
+  expect(h.header.dismiss?.label).toBe("Back");
+  h.header.dismiss?.onPress();
+  expect(h.back).toHaveBeenCalledOnce();
 });

@@ -305,6 +305,20 @@ export function todayHeadline(
   now: Date,
 ): { title: string; detail?: string; lead: CalendarOccurrence | null } {
   const next = today.next?.occurrence;
+  // Something sooner on a calendar the person can't change doesn't take their time, so it isn't
+  // next, but skipping it without a word would read as a mistake.
+  const sooner =
+    next &&
+    today.later.find(
+      (item) =>
+        !holdsTime(item) &&
+        item.event.status !== "cancelled" &&
+        item.event.transparency !== "free" &&
+        Date.parse(item.startsAt) < Date.parse(next.startsAt),
+    );
+  const before =
+    sooner &&
+    `Before it, ${shorten(sooner.event.title, 40)} at ${formatClock(sooner.startsAt, today.timeZone)}.`;
   const current = today.happeningNow.filter(holdsTime);
   const clash =
     next &&
@@ -323,6 +337,7 @@ export function todayHeadline(
       title: `${shorten(next.event.title, 60)} in ${spokenDuration(minutesUntil(next.startsAt, now))}`,
       detail: [
         `${formatClock(next.startsAt, today.timeZone).replace(/ [AP]M$/, "")}${place ? ` at ${shorten(place, 60)}` : ""}.`,
+        before,
         overlaps,
       ]
         .filter(Boolean)
@@ -345,6 +360,6 @@ export function todayHeadline(
   return {
     lead,
     title: `${shorten(lead.event.title, 60)} ${brief ? `until ${formatClock(lead.endsAt, today.timeZone)}` : "is on now"}`,
-    detail: [several, after, overlaps].filter(Boolean).join(" "),
+    detail: [several, after, before, overlaps].filter(Boolean).join(" "),
   };
 }

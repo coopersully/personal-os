@@ -74,7 +74,6 @@ export function AwayRows({
           key={event.id}
           event={event}
           calendars={calendars}
-          color={quietColor}
           detail={`${weekday(event.startsAt, timeZone, "long")} ${clockWord(event.startsAt, timeZone)} · ${eventPlace(event)}`}
         />
       ))}

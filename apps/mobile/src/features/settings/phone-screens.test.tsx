@@ -850,6 +850,28 @@ describe("Activity", () => {
     expect(h.api.listActivityPage).toHaveBeenCalledWith({ changes: true, limit: 100 });
   });
 
+  it("gives a change its workspace's icon, a charge filed by hand an initial, and older rows a time", async () => {
+    const yesterday = (id: string, action: string, hour: number) => ({
+      ...event(id, action, "user", hour),
+      createdAt: new Date(2026, 6, 13, hour, 5).toISOString(),
+    });
+    h.api.listActivityPage?.mockResolvedValue({
+      events: [
+        yesterday("y1", "finance.account_updated", 9),
+        yesterday("y2", "finance.transaction_categorized", 8),
+        yesterday("y3", "finance.budget_baseline_qualified", 7),
+      ],
+    });
+    show(<PhoneActivityScreen />);
+    const changed = await row("You updated an account");
+    expect(screen.getByRole("heading", { name: "Yesterday" })).toBeVisible();
+    expect(changed.textContent).toContain("Finances · 9:05 AM");
+    const initial = (state: HTMLElement) => /^[A-Z?]You/.test(state.textContent ?? "");
+    expect(initial(changed)).toBe(false);
+    expect(initial(await row("You sorted a charge"))).toBe(true);
+    expect(screen.queryByText(/baseline|change in Finances/)).toBeNull();
+  });
+
   it("shows one side at a time", async () => {
     busy();
     show(<PhoneActivityScreen />);

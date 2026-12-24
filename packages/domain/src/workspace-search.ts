@@ -21,6 +21,8 @@ export type WorkspaceSearchResult = {
   preview: string;
   href: string;
   state: string | null;
+  /** When an event starts, for clients that show their own clock: its instant, or its date all day. */
+  startsAt?: string | null;
 };
 export type WorkspaceSearchPage = {
   items: WorkspaceSearchResult[];

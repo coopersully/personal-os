@@ -167,6 +167,7 @@ it("finds memories, and keeps a private one's words off the page", async () => {
   await h.memoryQuery.queryFn?.();
   expect(h.searchKnowledge).toHaveBeenCalledWith({ text: "tea", limit: 5 });
   expect(screen.queryByText(/Secret/)).toBeNull();
+  expect(screen.getByText("Drinks: Green tea")).toBeTruthy();
   press(/Private memory/);
   expect(h.router.push).toHaveBeenLastCalledWith({ pathname: "/memory", params: { id: "k2" } });
 });

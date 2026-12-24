@@ -67,6 +67,26 @@ vi.mock("./away", async (original) => ({
 }));
 vi.mock("../../components/page-bar-backdrop", () => ({ PageBarBackdrop: () => null }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
+vi.mock("../../components/workspace-chrome", () => ({
+  WorkspaceChrome: ({
+    detail,
+    children,
+  }: PropsWithChildren<{
+    detail: { onBack: () => void; menu?: { id: string; label: string; onPress: () => void }[] };
+  }>) => (
+    <>
+      <button type="button" onClick={detail.onBack}>
+        Back
+      </button>
+      {detail.menu?.map(({ id, label, onPress }) => (
+        <button key={id} type="button" onClick={onPress}>
+          {`Menu: ${label}`}
+        </button>
+      ))}
+      {children}
+    </>
+  ),
+}));
 vi.mock("../../components/keyboard-avoiding-page", () => ({
   KeyboardAvoidingPage: ({ children }: PropsWithChildren) => children,
 }));
@@ -503,6 +523,19 @@ it("offers to hide what is at home while the phone keeps another time", async ()
   expect(await heading(/^Dinner with Maya in/)).toBeVisible();
 });
 
+it("counts home events in the headline until the person hides them", async () => {
+  h.deviceZone = "America/Chicago";
+  vi.setSystemTime(new Date(today("22:30")));
+  const plan = event("plan", "Plan tomorrow", "23:50", "23:59", { location: null });
+  h.api.listEvents = vi.fn().mockResolvedValue([dinner, plan]);
+  h.api.getCalendarToday = vi.fn().mockResolvedValue(answer([dinner, plan]));
+  mount(<CalendarRoute />);
+  expect(await heading("Dinner with Maya in 30 minutes")).toBeVisible();
+  expect(screen.getByLabelText(/^Your day as a sky. Events: 2 still to come/)).toBeInTheDocument();
+  await press(/^Hide 1:/);
+  expect(await heading(/^Plan tomorrow in/)).toBeVisible();
+});
+
 it("hides every event it counted, however many there are", async () => {
   h.deviceZone = "America/Chicago";
   const many = Array.from({ length: 30 }, (_, index) => ({ ...dinner, id: `home-${index}` }));
@@ -843,6 +876,20 @@ it("opens directions, the call and the link, with the rest under More options", 
     pathname: "/calendar-event-edit",
     params: { id: "dinner" },
   });
+});
+
+it("always has a way out, and finds Calendar when it is the first page", async () => {
+  h.params = { id: "missing" };
+  h.api.getEvent = vi.fn().mockRejectedValue(new Error("offline"));
+  mount(<CalendarEventRoute />);
+  await press("Back");
+  expect(h.back).toHaveBeenCalledOnce();
+  expect(await button("Retry loading")).toBeVisible();
+  cleanup();
+  h.history = false;
+  await openEvent(dinner);
+  await press("Back");
+  expect(h.replace).toHaveBeenCalledWith("/calendar");
 });
 
 it("draws a flight as its route, and an all-day event without a block", async () => {

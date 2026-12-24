@@ -116,6 +116,9 @@ vi.mock("../../components/editor-header", async () => {
     "../../components/row-actions",
   );
   return {
+    stackChromeOptions: ({ dark }: { dark: boolean }) => ({
+      statusBarStyle: dark ? "light" : "dark",
+    }),
     editorDismissOptions: ({ onPress }: { onPress: () => void }) => {
       h.dismiss = onPress;
       return { headerBackVisible: false };

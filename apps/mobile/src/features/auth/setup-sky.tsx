@@ -36,11 +36,16 @@ export function SetupSky({ sky, children }: PropsWithChildren<{ sky: SetupSkyNam
   );
 }
 
-const arcs = {
+/**
+ * Each drawing's box holds its whole sun, halo included, because iOS cuts an svg off at its box
+ * whatever `overflow` says.
+ */
+export const arcs = {
   /** The sun at the top, halfway through its day. */
   dawn: {
+    top: -14,
     width: 346,
-    height: 170,
+    height: 184,
     path: "M8 160 Q173 -83.5 338 160",
     dots: [
       { x: 21, y: 141 },
@@ -52,8 +57,9 @@ const arcs = {
   },
   /** Every step behind it. */
   day: {
-    width: 312,
-    height: 190,
+    top: 0,
+    width: 346,
+    height: 212,
     path: "M8 180 Q156 -94.5 304 180",
     dots: [
       { x: 20, y: 159 },
@@ -67,7 +73,7 @@ const arcs = {
 /** The sun crossing the sky. Decorative: the words under it say what matters. */
 export function SetupArc({ sky }: { sky: SetupSkyName }) {
   const key = useId();
-  const { width, height, path, dots, sun } = arcs[sky];
+  const { top, width, height, path, dots, sun } = arcs[sky];
   const { ink, orb } = setupSky[sky];
   return (
     <View
@@ -76,13 +82,7 @@ export function SetupArc({ sky }: { sky: SetupSkyName }) {
       importantForAccessibility="no-hide-descendants"
       style={{ width: "100%", maxWidth: width, aspectRatio: width / height, alignSelf: "center" }}
     >
-      <Svg
-        width="100%"
-        height="100%"
-        viewBox={`0 0 ${width} ${height}`}
-        // The halo reaches a little past the drawing.
-        style={{ overflow: "visible" }}
-      >
+      <Svg width="100%" height="100%" viewBox={`0 ${top} ${width} ${height}`}>
         <Path d={path} fill="none" stroke={ink} strokeOpacity={0.2} strokeWidth={2} />
         {dots.map((dot) => (
           <Circle

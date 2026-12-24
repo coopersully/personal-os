@@ -6,6 +6,7 @@ import type { PropsWithChildren } from "react";
 import { expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ glance: vi.fn(), workspaces: undefined as string[] | undefined }));
+vi.mock("../features/calendar/shown-zone", () => ({ useAwayTimeZone: () => "America/Chicago" }));
 vi.mock("expo-router", () => ({ Redirect: () => null }));
 vi.mock("../features/auth/context", () => ({
   useAuth: () => ({
@@ -118,6 +119,8 @@ it("reads Today's glance only while the switcher is open", async () => {
   view.rerender({ open: true });
   await waitFor(() => expect(view.result.current.tasks).toBe("Nothing due"));
   expect(client.getQueryCache().find({ queryKey: ["today", "owner", "glance"] })).toBeDefined();
+  // The phone's own clock sets the day and its times.
+  expect(h.glance).toHaveBeenCalledWith("America/Chicago");
 });
 
 it("never asks for Today's glance on an account without Today", () => {

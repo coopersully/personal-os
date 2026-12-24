@@ -47,6 +47,16 @@ it("files a memory by tag, then kind, then workspace", () => {
 
 it("reads every kind of memory as one line", () => {
   expect(knowledgeStatement(fact("I’m allergic to peanuts."))).toBe("I’m allergic to peanuts.");
+  for (const subject of ["You", "user", "The user", "me"])
+    expect(knowledgeStatement(fact("Trains for a 10K in February", { subject }))).toBe(
+      "Trains for a 10K in February",
+    );
+  expect(knowledgeStatement(fact("Trains for a 10K in February", { subject: "Sam" }))).toBe(
+    "Sam: Trains for a 10K in February",
+  );
+  expect(knowledgeStatement(fact("Sam trains for a 10K", { subject: "Sam" }))).toBe(
+    "Sam trains for a 10K",
+  );
   expect(knowledgeStatement(fact("tea"))).toBe("Favorite drink: tea");
   expect(knowledgeStatement(fact(3, { predicate: "kids" }))).toBe("Kids: 3");
   expect(knowledgeStatement(fact(true, { predicate: "drinks_coffee" }))).toBe("Drinks coffee");

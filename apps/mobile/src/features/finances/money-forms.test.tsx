@@ -12,6 +12,7 @@ import { CategoryCreate } from "./category-create";
 import { billMatches, billMonths, onDay } from "./new-bill";
 import { usualSpending } from "./usual-spending";
 
+vi.mock("../../components/workspace-chrome", () => import("../../../test/workspace-chrome"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -454,8 +455,10 @@ it("needs two whole months before it calls anything usual", () => {
 
 it("makes a bucket, fills it and gives it money from the cushion", async () => {
   openPlan("bucket");
-  expect(await screen.findByText("New bucket")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Add bucket" })).toBeDisabled();
+  // The way out is there before the form is.
+  expect(screen.getByRole("heading", { name: "New bucket" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Close" })).toBeEnabled();
+  expect(await screen.findByRole("button", { name: "Add bucket" })).toBeDisabled();
   type("Name", "Eating out");
   fireEvent.click(await screen.findByRole("button", { name: "Dining" }));
   expect(await screen.findByText("You usually spend $400 by now")).toBeTruthy();
@@ -856,4 +859,26 @@ it("groups a shop's charges whatever they cost, and draws only months that had o
   expect(onDay("monthly", "2026-12-03")).toBe("on the 3rd");
   expect(onDay("yearly", "2026-12-03")).toBe("next Dec 3");
   expect(onDay("yearly", null)).toBeUndefined();
+});
+
+it.each([
+  ["edit", "Budget"],
+  ["bucket", "New bucket"],
+])("keeps the title and the way out while %s waits, or can't be read", async (view, title) => {
+  h.api.getFinanceBudget?.mockReturnValue(new Promise(() => undefined));
+  h.api.listFinanceBudgetBuckets?.mockReturnValue(new Promise(() => undefined));
+  openPlan(view);
+  expect(screen.getAllByRole("heading").map((node) => node.textContent)).toEqual([title]);
+  press("Close");
+  expect(h.back).toHaveBeenCalledOnce();
+});
+
+it("keeps the way out of a new bill when no bank is linked", async () => {
+  h.api.listFinanceAccounts?.mockResolvedValue({ accounts: [] });
+  h.params = { view: "add-bill" };
+  mount(<FinanceCashflowRoute />);
+  expect(await screen.findByText("Link a bank or card first")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "New bill" })).toBeTruthy();
+  press("Close");
+  expect(h.back).toHaveBeenCalledOnce();
 });

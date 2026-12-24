@@ -61,10 +61,19 @@ export type AgentOverview = z.infer<typeof agentOverviewSchema>;
 
 /**
  * Activity that keeps nohmi running rather than changing anything a person would look for:
- * source syncs, instruction loads, check-ins and reads. The same pattern runs in PostgreSQL,
+ * source syncs, instruction loads, check-ins, reads, bookkeeping and what follows from another change. The same pattern runs in PostgreSQL,
  * so it stays within the syntax both understand.
  */
 export const routineActivityPattern =
-  "(^|[._])(synced|sync_requested|sync_health_initialized|instructions_loaded|insights_refreshed|recurring_refreshed|income_stream_refreshed|read|volume)$|_projected$|[.]host_(schedule|delivery|run|answer|prompt)[.]|[.]run_retired$|[.]maintenance_|^texting[.]agent[.](claim|checkpoint)$|[.]export[.]|_reconciled$|[.]reconciled$";
+  "(^|[._])(synced|sync_requested|sync_health_initialized|instructions_loaded|insights_refreshed|recurring_refreshed|income_stream_refreshed|read|volume)$|_projected$|[.]host_(schedule|delivery|run|answer|prompt)[.]|[.]run_retired$|[.]maintenance_|^texting[.]agent[.](claim|checkpoint)$|[.]export[.]|_reconciled$|[.]reconciled$|" +
+  // Bookkeeping: checks, queues and repairs that need nobody and change nothing a person sees.
+  "[.]budget_baseline_|[.]budget_policy[.](baseline_confirmed|preview_saved)$|[.]legacy_ledger_|[.]provider_item_|" +
+  "[.]plaid_cursor_|[.]evidence_refresh[.]|[.]source_facts_|[.](alert|review|transfer_candidate)_queued$|" +
+  "[.]transfer_heuristic_|[.]relationship_retired$|^finance[.]reimbursement_bank_|^finance_conversation_|" +
+  "^finance_review_batch[.]continuation_|_requeued$|[.]durable_state_changed$|^mail_calendar_intake[.]|" +
+  "[.]source_unavailable$|_by_(connector|full_sync)$|[.]attention[.]detached$|[.]demoted_unapproved$|" +
+  "^ritual[.](definition_zone|occurrence_expiry)_changed$|[.]connection_linked$|" +
+  // A project or list takes its tasks along; only what the person moved is worth a row.
+  "_with_(list|project)$|[.]moved_from_completed_project$";
 const routine = new RegExp(routineActivityPattern);
 export const isRoutineActivity = (action: string) => routine.test(action);

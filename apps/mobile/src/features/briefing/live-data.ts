@@ -15,6 +15,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Platform } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { mobileAppOrigin, useAuth } from "../auth/context";
+import { useAwayTimeZone } from "../calendar/shown-zone";
 import type { DecisionResult } from "../decisions/decision-stack";
 import { nativeLink } from "../links/parse";
 import { offerLink } from "../links/pending";
@@ -96,6 +97,8 @@ export function useTodayData() {
   const api = session.api();
   const owner = state.user?.id;
   const client = useQueryClient();
+  // Times and "today" follow the clock the person reads, as in Calendar.
+  const zone = useAwayTimeZone();
   // The account a write or reread started in; a late result never lands in another account.
   const scope = useRef(owner);
   useEffect(() => {
@@ -106,7 +109,7 @@ export function useTodayData() {
   }, [owner]);
   const glance = useQuery({
     queryKey: glanceKey(owner),
-    queryFn: () => api.getTodayGlance(),
+    queryFn: () => api.getTodayGlance(zone),
     enabled: !!owner,
     staleTime: 30_000,
     refetchInterval: 60_000,

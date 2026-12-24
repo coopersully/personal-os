@@ -1,16 +1,17 @@
 import type { TaskWorkspaceItem } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
-import { router, Stack } from "expo-router";
-import type { ReactNode } from "react";
+import { router } from "expo-router";
 import { Pressable, Text, View } from "react-native";
-import { useWorkspaceHeader } from "../../components/header-page";
+import { type HeaderTrailing, useWorkspaceHeader } from "../../components/header-page";
 import { PictureScreen } from "../../components/picture-screen";
 import { RoundButton } from "../../components/round-button";
 import type { RowAction } from "../../components/row-action-button";
-import { RowActions } from "../../components/row-actions";
+import { MoreCircle } from "../../components/workspace-bar";
+import { WorkspaceChrome } from "../../components/workspace-chrome";
 import { leaveTo } from "../../navigation/leave-to";
 import { useTheme } from "../../theme";
 import { useLooks } from "../appearance/data";
+import { standardColor } from "../appearance/look-colors";
 import { containerLook } from "../appearance/record-icon";
 import { useAuth } from "../auth/context";
 import { AvatarStack } from "../sharing/avatars";
@@ -39,7 +40,7 @@ function taskLine(item: TaskWorkspaceItem, day: LocalDay, person: string | undef
             ? { weekday: "long" }
             : { month: "short", day: "numeric" }),
         }).format(new Date(completedAt))
-      : dueWords(item.record.dueAt, day);
+      : dueWords(item.record.dueAt, day, !person);
   return [person, when].filter(Boolean).join(" · ") || undefined;
 }
 
@@ -118,37 +119,32 @@ export function ProjectScreen({
     return id === me ? "You" : people.get(id)?.displayName.split(" ")[0];
   };
   const description = project?.why || project?.notes || shared?.notes;
-  const headerRight = (
-    <View style={{ flexDirection: "row", alignItems: "center" }}>
-      {shared && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="People in this project"
-          onPress={share}
-        >
-          <AvatarStack people={shared.members} max={3} size={32} />
-        </Pressable>
-      )}
-      <RowActions
-        placement="header"
-        label={`Actions for ${name}`}
-        color={docked ? "#ffffff" : undefined}
-        actions={actions}
-      />
-    </View>
-  );
-  return (
+  const trailing = shared
+    ? (tone: { ink: string; fill: string }) => (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="People in this project"
+            onPress={share}
+          >
+            <AvatarStack people={shared.members} max={3} size={32} />
+          </Pressable>
+          <MoreCircle tone={tone} label={`Actions for ${name}`} actions={actions} />
+        </View>
+      )
+    : undefined;
+  const page = (
     <View style={{ flex: 1 }}>
-      {docked ? (
-        <DockedHeader menu={actions} trailing={shared && headerRight} />
-      ) : (
-        <Stack.Screen options={{ title: "", headerRight: () => headerRight }} />
-      )}
+      {docked && <DockedHeader menu={actions} trailing={trailing} />}
       <PictureScreen
         tabBar={docked}
         refreshScope={["tasks"]}
         picture={{
-          palette: { ...projectSky(look?.color, t.tasks), ink: "#ffffff", dark: true },
+          palette: {
+            ...projectSky(look?.color ?? standardColor(projectId), t.tasks),
+            ink: "#ffffff",
+            dark: true,
+          },
           title: name,
           detail:
             [
@@ -218,10 +214,18 @@ export function ProjectScreen({
       )}
     </View>
   );
+  if (docked) return page;
+  return (
+    <WorkspaceChrome
+      detail={{ title: "", menu: actions, trailing, onBack: () => leaveTo("/tasks/projects") }}
+    >
+      {page}
+    </WorkspaceChrome>
+  );
 }
 
 /** The workspace's header, turned into this project's: Back, and who it is shared with. */
-function DockedHeader({ menu, trailing }: { menu: RowAction[]; trailing: ReactNode }) {
+function DockedHeader({ menu, trailing }: { menu: RowAction[]; trailing: HeaderTrailing }) {
   useWorkspaceHeader({
     menu,
     detail: { title: "", onBack: () => leaveTo("/tasks/projects"), trailing },

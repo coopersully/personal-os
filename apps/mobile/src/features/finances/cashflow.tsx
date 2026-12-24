@@ -24,6 +24,7 @@ import {
   shiftDate,
 } from "./cashflow-rules";
 import { useCategoryIcon } from "./category-look";
+import { MoneyCreateWaiting } from "./create-page";
 import { useFinance, useFinanceRead, useUpcoming } from "./data";
 import { localToday } from "./mutations";
 import { NewBill } from "./new-bill";
@@ -254,23 +255,28 @@ function AddBillPage() {
         cancel={() => router.back()}
       />
     );
-  return (
-    <FinanceScreen title="Add a bill">
-      <ReadState query={{ ...accounts, configurationMissing: !timezone }}>
-        <Card>
-          <Copy>Link a bank or card first</Copy>
-          <Copy secondary>nohmi adds a bill from a charge in one of your linked accounts.</Copy>
-        </Card>
-        <Card rows>
-          <FinanceRow
-            centered
-            title="Open Accounts"
-            icon="finances"
-            onPress={() => router.navigate("/finances/accounts")}
-          />
-        </Card>
-      </ReadState>
-    </FinanceScreen>
+  const link = (
+    <ReadState query={{ ...accounts, configurationMissing: !timezone }}>
+      <Card>
+        <Copy>Link a bank or card first</Copy>
+        <Copy secondary>nohmi adds a bill from a charge in one of your linked accounts.</Copy>
+      </Card>
+      <Card rows>
+        <FinanceRow
+          centered
+          title="Open Accounts"
+          icon="finances"
+          onPress={() => router.navigate("/finances/accounts")}
+        />
+      </Card>
+    </ReadState>
+  );
+  return hasPictures ? (
+    <MoneyCreateWaiting title="New bill" onClose={() => router.back()}>
+      {link}
+    </MoneyCreateWaiting>
+  ) : (
+    <FinanceScreen title="Add a bill">{link}</FinanceScreen>
   );
 }
 
@@ -343,7 +349,7 @@ export function FinanceCashflowRoute() {
     case "add-bill":
       return (
         <>
-          <Stack.Screen options={{ title: "" }} />
+          {!hasPictures && <Stack.Screen options={{ title: "" }} />}
           <AddBillPage />
         </>
       );

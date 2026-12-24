@@ -15,15 +15,11 @@ import { useFinance } from "./data";
 import { useManualCreation } from "./manual-creation";
 import { confirmedRejection, trackingStopped } from "./mutations";
 
-/** Top-right account actions: edit, provider sync, duplicate review, stop tracking and removal. */
-export function AccountActions({
-  account,
-  duplicate,
-}: {
-  account: FinanceAccount;
-  duplicate: boolean;
-}) {
-  const t = useTheme();
+/** An account's actions: edit, provider sync, duplicate review, stop tracking and removal. */
+export function useAccountActions(
+  account: FinanceAccount | undefined,
+  duplicate: boolean,
+): RowAction[] {
   const { api, owner } = useFinance();
   const client = useQueryClient();
   const { canAddTransaction } = useManualCreation();
@@ -37,8 +33,9 @@ export function AccountActions({
       active.current = undefined;
     };
   }, [owner]);
-  const tracked = account.provider === "plaid" && !trackingStopped(account);
   const repair = useAccountRepair();
+  if (!account) return [];
+  const tracked = account.provider === "plaid" && !trackingStopped(account);
 
   async function run(loading: string, action: (id: string | number) => Promise<void>) {
     if (!owner || busy.current) return;
@@ -204,5 +201,17 @@ export function AccountActions({
           ],
         ),
     });
+  return actions;
+}
+
+export function AccountActions({
+  account,
+  duplicate,
+}: {
+  account: FinanceAccount;
+  duplicate: boolean;
+}) {
+  const t = useTheme();
+  const actions = useAccountActions(account, duplicate);
   return <Stack.Screen options={editorActionsOptions("Account actions", actions, t)} />;
 }

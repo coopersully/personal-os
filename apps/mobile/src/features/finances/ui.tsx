@@ -302,6 +302,18 @@ function retryRead(key: string) {
   void readHosts.get(key)?.values().next().value?.();
 }
 
+/** Whether a read has something to show, rather than its placeholder or a way to try again. */
+export function readShown(query: {
+  isPending: boolean;
+  isError: boolean;
+  error?: unknown;
+  data: unknown;
+}) {
+  const unavailable =
+    query.error instanceof ApiClientError && [401, 403, 404].includes(query.error.status);
+  return !query.isPending && !(query.isError && (!query.data || unavailable));
+}
+
 export function ReadState({
   query,
   children,
@@ -390,9 +402,7 @@ export function ReadState({
       />
     );
   if (query.isPending) return <Placeholder label="Loading finance data" />;
-  const unavailable =
-    query.error instanceof ApiClientError && [401, 403, 404].includes(query.error.status);
-  if (query.isError && (!query.data || unavailable))
+  if (!readShown(query))
     return <FinanceRow title="Retry loading" icon="disconnected" onPress={() => void retry()} />;
   return <>{children}</>;
 }

@@ -31,6 +31,8 @@ const h = vi.hoisted(() => ({
   error: vi.fn(),
   loading: vi.fn(() => "toast"),
   dismiss: vi.fn(),
+  sheet: true,
+  headerTop: 0,
   api: {
     createTask: vi.fn(),
     trashTask: vi.fn(),
@@ -56,6 +58,14 @@ const h = vi.hoisted(() => ({
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
   type Touch = { nativeEvent: { locationX: number } };
+  const spaceAbove = (props: object) => {
+    const { paddingTop, paddingBottom } = ((props as { style?: object }).style ?? {}) as Record<
+      string,
+      number
+    >;
+    if (paddingTop && paddingBottom === 6) h.headerTop = paddingTop;
+    return null;
+  };
   return {
     ...native,
     Platform: { OS: "ios" },
@@ -70,6 +80,7 @@ vi.mock("react-native", async () => {
       onLayout?: (event: { nativeEvent: { layout: { width: number } } }) => void;
     }) => (
       <>
+        {spaceAbove(props)}
         <native.View {...props} />
         {onAccessibilityAction && (
           <>
@@ -103,7 +114,7 @@ vi.mock("react-native", async () => {
 vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: PropsWithChildren) => <div>{children}</div>,
-  useSafeAreaInsets: () => ({ bottom: 20, top: 0 }),
+  useSafeAreaInsets: () => ({ bottom: 20, top: 59 }),
 }));
 vi.mock("expo-glass-effect", () => ({
   isLiquidGlassAvailable: () => false,
@@ -121,7 +132,7 @@ vi.mock("../auth/context", () => ({
   }),
 }));
 vi.mock("expo-router", () => ({
-  router: { push: h.push, back: h.back, replace: h.replace },
+  router: { push: h.push, back: h.back, replace: h.replace, canGoBack: () => h.sheet },
   useLocalSearchParams: () => h.params,
   useFocusEffect: () => {},
   Redirect: () => null,
@@ -150,6 +161,7 @@ const list = (id: string, name: string, kind: string) => ({
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-24T17:00:00Z") });
   h.params = {};
+  h.sheet = true;
   h.api.listTaskLists.mockResolvedValue({
     items: [list(inbox, "Inbox", "inbox"), list(home, "Home", "custom")],
     nextCursor: null,
@@ -478,4 +490,14 @@ it("spreads what is left over the time there is", () => {
   expect(pace("2026-12-24")).toBeNull();
   expect(pace("2027-01-21", { current: 10 })).toBeNull();
   expect(pace("2027-01-21", { baseline: 20, current: 9 })).toBeNull();
+});
+
+it("keeps a new record clear of the clock only when no sheet holds it", () => {
+  h.params = { kind: "list" };
+  const sheet = show(<ContainerEditorScreen />);
+  expect(h.headerTop).toBe(20);
+  sheet.unmount();
+  h.sheet = false;
+  show(<ContainerEditorScreen />);
+  expect(h.headerTop).toBe(59);
 });

@@ -2,7 +2,7 @@
 import type { WeekPlan } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { PropsWithChildren } from "react";
+import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { PictureProps } from "../../components/picture";
 import type { RowAction } from "../../components/row-action-button";
@@ -52,6 +52,7 @@ const h = vi.hoisted(() => ({
   schedules: [] as unknown[],
   openURL: vi.fn(),
   push: vi.fn(),
+  back: vi.fn(),
   draft: { text: "", change: vi.fn() },
   api: {
     getWeekPlan: vi.fn(),
@@ -72,24 +73,30 @@ vi.mock("react-native", async () => ({
 vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("expo-glass-effect", () => ({}));
 vi.mock("expo-router", () => ({
-  router: { push: h.push },
-  // The header's "…" menu, laid open.
-  Stack: {
-    Screen: ({ options }: { options: { title: string; menu?: RowAction[] } }) => (
+  router: { push: h.push, back: h.back, canGoBack: () => true },
+  Stack: { Screen: () => null },
+}));
+type Detail = { title: string; menu?: RowAction[]; trailing?: unknown; onBack: () => void };
+// The page's own header, with its "…" menu laid open.
+vi.mock("../../components/workspace-chrome", () => ({
+  WorkspaceChrome: ({ detail, children }: { detail: Detail; children: ReactNode }) => (
+    <>
       <header>
-        {options.title}
-        {options.menu?.map(({ id, label, onPress }) => (
+        {detail.title}
+        <button type="button" onClick={detail.onBack}>
+          Back
+        </button>
+        {detail.menu?.map(({ id, label, onPress }) => (
           <button type="button" key={id} onClick={onPress}>
             {label}
           </button>
         ))}
       </header>
-    ),
-  },
+      {children}
+    </>
+  ),
 }));
-vi.mock("../../components/editor-header", () => ({
-  editorActionsOptions: (_label: string, menu: RowAction[]) => ({ menu }),
-}));
+
 vi.mock("../../components/picture-screen", () => ({
   hasPictures: true,
   PictureScreen: ({ picture, children }: PropsWithChildren<{ picture: PictureProps }>) => (

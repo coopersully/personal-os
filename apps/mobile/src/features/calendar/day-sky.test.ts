@@ -230,6 +230,19 @@ describe("the sky", () => {
 describe("the sentence", () => {
   const lunch = occurrence("Lunch", at("12:00"), at("13:00"), { location: "Cafe\nBack room" });
 
+  it("says when something sooner is on a calendar that doesn't take the person's time", () => {
+    const dinner = { ...occurrence("Dinner", at("17:00"), at("18:00")), countsAsNext: false };
+    const plan = occurrence("Plan tomorrow", at("20:00"), at("20:30"));
+    const words = (later: unknown[]) =>
+      todayHeadline(todayAt(answer({ later: later as never }), now), now);
+    expect(words([dinner, plan])).toMatchObject({
+      lead: plan,
+      detail: "8:00. Before it, Dinner at 5:00 PM.",
+    });
+    const free = { ...dinner, event: { ...dinner.event, transparency: "free" as const } };
+    expect(words([free, plan]).detail).toBe("8:00.");
+  });
+
   it("names the next event, its place and a clash", () => {
     const review = occurrence("Review", at("12:30"), at("13:30"));
     expect(todayHeadline(todayAt(answer({ later: [lunch, review] }), now), now)).toEqual({

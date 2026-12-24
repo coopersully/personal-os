@@ -6,6 +6,10 @@ import { RowActions } from "./row-actions";
 
 /** The theme colors a header action may take; pass the screen's `useTheme()` value. */
 type ActionTheme = { destructive: string };
+/** The bar hands its controls its own tint, which follows the sky behind a picture. */
+type BarItem = { tintColor?: unknown };
+const barColor = (item?: BarItem) =>
+  typeof item?.tintColor === "string" ? item.tintColor : undefined;
 type StackTheme = { dark: boolean; ink: string; canvas: string };
 
 /**
@@ -92,7 +96,9 @@ export function editorActionsOptions(
     };
   if (actions.length === 1) return editorActionOptions(only, theme);
   return {
-    headerRight: () => <RowActions placement="header" label={label} actions={actions} />,
+    headerRight: (item?: BarItem) => (
+      <RowActions placement="header" label={label} color={barColor(item)} actions={actions} />
+    ),
     ...(Platform.OS === "ios" && { unstable_headerRightItems: undefined }),
   };
 }
@@ -114,7 +120,14 @@ export function editorOppositeActionsOptions(
 /** Single header actions use the same native bar-item sizing and material as dismissal. */
 export function editorActionOptions(action: RowAction, theme: ActionTheme) {
   return {
-    headerRight: () => <RowActions placement="header" label={action.label} actions={[action]} />,
+    headerRight: (item?: BarItem) => (
+      <RowActions
+        placement="header"
+        label={action.label}
+        color={barColor(item)}
+        actions={[action]}
+      />
+    ),
     ...(Platform.OS === "ios" && {
       unstable_headerRightItems: () => [
         {

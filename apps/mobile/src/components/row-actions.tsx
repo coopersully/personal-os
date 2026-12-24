@@ -8,7 +8,8 @@ export function RowActions({ label, actions, placement, chevron, color }: RowAct
   const t = useTheme();
   const [open, setOpen] = useState(false);
   if (!actions.length) return null;
-  if (actions.length === 1) return <RowActionButton action={actions[0]} placement={placement} />;
+  if (actions.length === 1)
+    return <RowActionButton action={actions[0]} placement={placement} color={color} />;
   return (
     <>
       <Pressable

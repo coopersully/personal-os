@@ -17,6 +17,8 @@ export type SearchSource = {
   deep?: string;
   href: string;
   state: string;
+  /** An event's start as ISO text, or only its date when it lasts all day. */
+  startsAt?: string;
   where: string;
 };
 const source = (value: SearchSource) => value;
@@ -31,6 +33,9 @@ export const workspaceSearchSources: Record<SearchableWorkspace, SearchSource[]>
       text: "concat(t.title, ' ', t.notes, ' ', t.location, ' ', c.name)",
       href: "'/calendar?follow=0&date=' || to_char(t.starts_at AT TIME ZONE u.planning_timezone, 'YYYY-MM-DD') || '&event=' || t.id",
       state: "CASE WHEN NOT c.is_selected THEN 'Hidden calendar' ELSE NULL END",
+      // A provider's all-day event is a date at UTC midnight; a local one starts at home's midnight.
+      startsAt:
+        "CASE WHEN t.all_day THEN to_char(t.starts_at AT TIME ZONE CASE WHEN t.provider = 'local' THEN u.planning_timezone ELSE 'UTC' END, 'YYYY-MM-DD') ELSE to_char(t.starts_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') END",
       where: "t.deleted_at IS NULL AND c.deleted_at IS NULL AND t.status <> 'cancelled'",
     }),
     source({

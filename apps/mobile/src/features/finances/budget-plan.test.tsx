@@ -10,6 +10,7 @@ import { BudgetPlanDestinations, FinanceBudgetPlanScreen } from "./budget-plan";
 import { monthName } from "./budget-write";
 import { spendingMonth } from "./spending-math";
 
+vi.mock("../../components/workspace-chrome", () => import("../../../test/workspace-chrome"));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("react", async () => {

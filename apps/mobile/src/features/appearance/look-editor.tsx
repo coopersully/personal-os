@@ -21,8 +21,6 @@ import { DoneFade } from "./done-fade";
 import { lookColors } from "./look-colors";
 import { lookIcon, lookIcons, RecordIcon } from "./record-icon";
 
-const colors = [{ value: null, label: "No color" }, ...lookColors] as const;
-
 type Props = {
   record: RecordLook;
   /** The record's name as typed. It heads the preview and suggests an icon. */
@@ -114,6 +112,9 @@ function LookSheet({ onClose, ...props }: Props & { onClose: () => void }) {
   const change = (patch: Partial<Look>) => setDraft((now) => ({ ...now, ...patch }));
   const preview = shown({ ...props, record: { ...record, look: draft } });
   const tint = listTint(preview.color, t.dark, t.ink);
+  // Without a choice, a record that has a color of its own keeps it.
+  const own = props.standard?.color;
+  const colors = [{ value: null, label: own ? "Standard color" : "No color" }, ...lookColors];
   const suggested = suggestAppearanceIcon(name);
   const found = searchAppearanceIcons(search);
   // The suggested icon leads, so the likely choice never needs a search.
@@ -186,10 +187,12 @@ function LookSheet({ onClose, ...props }: Props & { onClose: () => void }) {
                         borderRadius: touchTarget / 2,
                         alignItems: "center",
                         justifyContent: "center",
-                        backgroundColor: value ?? t.canvas,
+                        backgroundColor: value ?? own ?? t.canvas,
                       }}
                     >
-                      {selected && <Icon name="save" size={20} color={value ? "#ffffff" : t.ink} />}
+                      {selected && (
+                        <Icon name="save" size={20} color={value || own ? "#ffffff" : t.ink} />
+                      )}
                     </Pressable>
                   );
                 })}

@@ -227,13 +227,29 @@ function MessageDraft({
             accessibilityLabel="Connect your Finance assistant"
             accessibilityHint={financeLabel(readiness.data.reason)}
             onPress={() => router.navigate("/settings")}
-            style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 44 }}
+            {...(hasPictures && { hitSlop: 6 })}
+            style={
+              hasPictures
+                ? {
+                    alignSelf: "flex-start",
+                    paddingHorizontal: 12,
+                    paddingVertical: 7,
+                    borderRadius: 16,
+                    backgroundColor: t.surface,
+                  }
+                : { flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 44 }
+            }
           >
-            <Icon name="settings" color={t.secondary} size={18} />
-            <Text style={{ flex: 1, color: t.secondary, fontSize: 14 }}>
+            {!hasPictures && <Icon name="settings" color={t.secondary} size={18} />}
+            <Text
+              style={{
+                ...(hasPictures ? { fontSize: 14.5 } : { flex: 1, fontSize: 14 }),
+                color: t.secondary,
+              }}
+            >
               Connect your Finance assistant
             </Text>
-            <Icon name="chevron" color={t.secondary} size={16} />
+            {!hasPictures && <Icon name="chevron" color={t.secondary} size={16} />}
           </Pressable>
         )}
         {previous && !text && (

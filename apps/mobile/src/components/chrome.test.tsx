@@ -403,6 +403,15 @@ describe("stack header options", () => {
       headerBackButtonDisplayMode: "minimal",
     });
   });
+  it("draws the trailing control in the ink the bar has over a picture", () => {
+    for (const actions of [[action("Edit")], [action("Edit"), action("Share")]]) {
+      const { headerRight } = editorActionsOptions("Actions", actions, theme);
+      const color = (item?: { tintColor?: string }) =>
+        (headerRight?.(item) as ReactElement<{ color?: string }> | undefined)?.props;
+      expect(color({ tintColor: "#ffffff" })).toMatchObject({ color: "#ffffff" });
+      expect(color()).toMatchObject({ color: undefined });
+    }
+  });
   it("keeps a single destructive action red in the screen's theme", () => {
     const archive = action("Archive", true);
     const light = editorActionsOptions("Record actions", [archive], theme);

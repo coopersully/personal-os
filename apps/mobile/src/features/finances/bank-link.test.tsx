@@ -8,6 +8,7 @@ import { FinanceAccountsScreen } from "./accounts";
 import { FinanceAccountScreen } from "./details";
 import { onboardingFixture } from "./onboarding-fixture";
 
+vi.mock("../../components/workspace-chrome", () => import("../../../test/workspace-chrome"));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("react", async () => {
@@ -446,7 +447,7 @@ it("offers no bank connection outside the iPhone build", async () => {
   expect(screen.queryByRole("button", { name: /Connect a bank/ })).toBeNull();
   view.unmount();
   mount(<FinanceAccountScreen />);
-  await screen.findByText("Reconnect needed");
+  await screen.findByText("Updates are paused");
   expect(screen.queryByRole("button", { name: /Reconnect account/ })).toBeNull();
 });
 

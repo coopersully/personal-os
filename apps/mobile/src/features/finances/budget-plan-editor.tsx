@@ -18,6 +18,7 @@ import { FormSave, FormSaveSpace, useFormKeyboardOffset } from "../../components
 import { MoreOptions } from "../../components/forms/more-options";
 import { PaddedSurfaceRows } from "../../components/forms/section-content";
 import { hasPictures } from "../../components/picture-screen";
+import { Placeholder } from "../../components/placeholder";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { byDisplayName } from "../../lib/display-order";
 import { TextRow } from "./account-editor";
@@ -31,6 +32,7 @@ import {
   useCurrentSession,
   writeFailure,
 } from "./budget-write";
+import { MoneyCreateWaiting } from "./create-page";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import { formatMoney } from "./presentation";
@@ -880,6 +882,14 @@ export function BudgetPlanEditor() {
     actionToast("Latest plan loaded").success({ id });
     setGeneration((value) => value + 1);
   }
+  if (hasPictures && (!query.data || waits))
+    return (
+      <MoneyCreateWaiting title="Budget" onClose={() => router.back()}>
+        <ReadState query={query}>
+          <Placeholder label="Loading finance data" />
+        </ReadState>
+      </MoneyCreateWaiting>
+    );
   return (
     <ReadState query={query}>
       {query.data && !waits ? (

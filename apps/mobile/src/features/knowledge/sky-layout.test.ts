@@ -47,7 +47,37 @@ it("draws at most eighteen dots a cluster and still counts every memory", () => 
   );
   expect(people?.count).toBe(52);
   expect(people?.dots).toHaveLength(dotsPerCluster);
-  expect(people?.links).toHaveLength(9);
+  expect(people?.links).toHaveLength(dotsPerCluster - 1);
+});
+
+it("draws a few memories as one spread-out, connected shape", () => {
+  const gap = (a: { x: number; y: number }, b: { x: number; y: number }) =>
+    Math.hypot(a.x - b.x, a.y - b.y);
+  for (const size of [2, 3, 4, 5, dotsPerCluster]) {
+    const [people] = skyClusters(
+      overview(Array.from({ length: size }, (_, index) => memory(`memory-${index}`))),
+    );
+    const dots = people?.dots ?? [];
+    const gaps = dots.flatMap((dot, index) =>
+      dots.slice(index + 1).map((other) => gap(dot, other)),
+    );
+    expect(Math.min(...gaps)).toBeGreaterThan(size > 5 ? 8 : 20);
+    // Following the lines from any dot reaches every other one.
+    const reached = new Set([dots[0]?.id]);
+    for (let step = 0; step < size; step += 1)
+      for (const [from, to] of people?.links ?? [])
+        if (reached.has(from.id) || reached.has(to.id)) reached.add(from.id).add(to.id);
+    expect(reached.size).toBe(size);
+  }
+});
+
+it("puts the newest memory in the oldest one's place once the sky is full", () => {
+  const known = Array.from({ length: 40 }, (_, index) => memory(`memory-${index}`));
+  const [before] = skyClusters(overview(known));
+  const [after] = skyClusters(overview([memory("new"), ...known]));
+  const kept = after?.dots.filter(({ id }) => id !== "new") ?? [];
+  expect(kept).toHaveLength(dotsPerCluster - 1);
+  for (const dot of kept) expect(before?.dots).toContainEqual(dot);
 });
 
 it("sizes a dot by how much nohmi leans on it", () => {

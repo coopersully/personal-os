@@ -16,9 +16,15 @@ import {
   headerStyles,
   headerTone,
 } from "./header-circle";
-import { takeHeaderRequest, useHeaderPage, workspaceHref } from "./header-page";
+import {
+  type HeaderTrailing,
+  takeHeaderRequest,
+  useHeaderPage,
+  workspaceHref,
+} from "./header-page";
 import { Icon } from "./icons";
 import { usePageSearch } from "./page-search";
+import type { RowAction } from "./row-action-button";
 import { RowActions } from "./row-actions";
 import { useLogout } from "./use-logout";
 import { WorkspacePicker } from "./workspace-picker";
@@ -37,6 +43,7 @@ const detailPages: Readonly<Record<string, { title: string; parent: Href }>> = {
   "/tasks/habits": { title: "Habits", parent: "/tasks/views" },
   "/tasks/goals": { title: "Goals", parent: "/tasks/views" },
   "/finances/assistant": { title: "Ask Finances", parent: "/finances" },
+  "/finances/chat": { title: "Ask Finances", parent: "/finances" },
 };
 
 /**
@@ -113,32 +120,16 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
   const detail = page?.detail ?? parent;
   // A detail page's menu is about that one thing, so its own rows stand alone.
   const actions = detail && page?.menu ? page.menu : [...(page?.menu ?? []), ...usual];
-  const more = (
-    <View style={[headerStyles.circle, { backgroundColor: tone.fill }]}>
-      <RowActions placement="header" label="More" color={tone.ink} actions={actions} />
-    </View>
-  );
   return (
     <Animated.View style={[styles.bar, motion && regionMotion(motion.workspaceProgress, 10)]}>
       {detail ? (
-        <>
-          <HeaderCircle
-            icon="chevron"
-            back
-            label="Back"
-            tone={tone}
-            onPress={page?.detail?.onBack ?? (() => leaveTo(parent?.parent ?? "/"))}
-          />
-          <Text
-            accessibilityRole="header"
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.3}
-            style={[styles.title, { color: tone.ink }]}
-          >
-            {detail.title}
-          </Text>
-          {page?.detail?.trailing ?? more}
-        </>
+        <DetailItems
+          tone={tone}
+          title={detail.title}
+          menu={actions}
+          trailing={page?.detail?.trailing}
+          onBack={page?.detail?.onBack ?? (() => leaveTo(parent?.parent ?? "/"))}
+        />
       ) : filtering || editing ? (
         <View style={[styles.field, { backgroundColor: tone.fill }]}>
           <Icon name="search" size={18} color={tone.ink} />
@@ -197,8 +188,72 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
           />
         </>
       )}
-      {!detail && more}
+      {!detail && <MoreCircle tone={tone} actions={actions} />}
     </Animated.View>
+  );
+}
+
+type Tone = ReturnType<typeof headerTone>;
+
+/** The round "…" with a page's actions, or one action's own icon. */
+export function MoreCircle({
+  tone,
+  label = "More",
+  actions,
+}: {
+  tone: Tone;
+  label?: string;
+  actions: readonly RowAction[];
+}) {
+  return (
+    <View style={[headerStyles.circle, { backgroundColor: tone.fill }]}>
+      <RowActions placement="header" label={label} color={tone.ink} actions={actions} />
+    </View>
+  );
+}
+
+export type DetailBarProps = {
+  title: string;
+  onBack: () => void;
+  menu?: readonly RowAction[];
+  /** Takes the place of "…". */
+  trailing?: HeaderTrailing;
+};
+function DetailItems({
+  tone,
+  title,
+  onBack,
+  menu = [],
+  trailing,
+}: DetailBarProps & { tone: Tone }) {
+  return (
+    <>
+      <HeaderCircle icon="chevron" back label="Back" tone={tone} onPress={onBack} />
+      <Text
+        accessibilityRole="header"
+        numberOfLines={1}
+        maxFontSizeMultiplier={1.3}
+        style={[styles.title, { color: tone.ink }]}
+      >
+        {title}
+      </Text>
+      {(typeof trailing === "function" ? trailing(tone) : trailing) ??
+        (menu.length ? (
+          <MoreCircle tone={tone} actions={menu} />
+        ) : (
+          // Keeps the title in the middle.
+          <View style={{ width: headerSize }} />
+        ))}
+    </>
+  );
+}
+
+/** The same header on a page above the workspaces: Back, its title and "…". */
+export function DetailBar({ sky, ...props }: DetailBarProps & { sky: HeaderSky }) {
+  return (
+    <View style={styles.bar}>
+      <DetailItems tone={headerTone(useTheme(), sky)} {...props} />
+    </View>
   );
 }
 

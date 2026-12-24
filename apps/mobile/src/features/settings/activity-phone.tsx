@@ -23,9 +23,10 @@ import {
 import {
   type ActivityGroup,
   agentNames,
+  areaNames,
+  clockTime,
   daySection,
   groupActivity,
-  runTime,
   type UpkeepAgent,
 } from "./agent-activity";
 import { useAgentOverview } from "./agents-overview";
@@ -49,12 +50,15 @@ type Entry = {
   detail: string;
   trailing?: ReactNode;
   onPress?: () => void;
+  /** Shows the person's initial: they sorted it by hand, or no workspace owns it. */
+  initial?: boolean;
 };
 const areaTile = {
   mail: "mail",
   tasks: "tasks",
   calendar: "calendar",
   finances: "finances",
+  memory: "memory",
   other: "history",
 } as const;
 const fullLog = "/settings/activity-log" as Href;
@@ -148,9 +152,10 @@ function Activity() {
   ]);
   const plain = (events.data?.events ?? []).filter(
     (event) =>
-      event.actorType === "user" ||
-      (!shown.has(event.entityId) &&
-        !(mail && /^mail/.test(event.action) && daySection(event.createdAt, now) === today)),
+      !isRoutineActivity(event.action) &&
+      (event.actorType === "user" ||
+        (!shown.has(event.entityId) &&
+          !(mail && /^mail/.test(event.action) && daySection(event.createdAt, now) === today))),
   );
   const entries: Entry[] = [
     ...closed.map((item) => ({
@@ -198,7 +203,7 @@ function Activity() {
             you: false,
             area: "mail" as const,
             title: mail === 1 ? "1 email sorted" : `${mail} emails sorted`,
-            detail: sortedAt ? `Mail · ${runTime(sortedAt, now)}` : "Mail",
+            detail: sortedAt ? `Mail · ${clockTime(sortedAt, now)}` : "Mail",
             trailing: (
               <RowButton
                 label="See"
@@ -212,7 +217,8 @@ function Activity() {
     ...failedRuns(overview.data, now),
     ...groupActivity(plain).map((group) => ({
       ...group,
-      detail: `${group.area === "other" ? (group.you ? "You" : "Agent") : agentNames[group.area]} · ${runTime(group.at, now)}`,
+      initial: group.byHand || (group.you && group.area === "other"),
+      detail: `${group.area === "other" ? (group.you ? "You" : "Agent") : areaNames[group.area]} · ${clockTime(group.at, now)}`,
       onPress: () => router.push(fullLog),
     })),
   ]
@@ -327,7 +333,7 @@ export function failedRuns(
         title: `${agentNames[run.agent]} didn’t finish a run`,
         detail: !next
           ? "It tries again next time"
-          : `Ran again at ${runTime(next.at, now)}${next.failed ? "" : ", all good"}`,
+          : `Ran again at ${clockTime(next.at, now)}${next.failed ? "" : ", all good"}`,
         onPress: () => router.push(`/settings/agents/upkeep?agent=${run.agent}` as Href),
       },
     ];
@@ -344,12 +350,18 @@ function Day({ title, rows, name }: { title: string; rows: readonly Entry[]; nam
           <PageRow
             key={row.id}
             leading={
-              row.you ? (
+              row.initial ? (
                 <Initials name={name} />
               ) : (
                 <RowTile
                   icon={areaTile[row.area]}
-                  color={row.area === "other" ? rowTone.gray : t[row.area]}
+                  color={
+                    row.area === "other"
+                      ? rowTone.gray
+                      : row.area === "memory"
+                        ? rowTone.memory
+                        : t[row.area]
+                  }
                 />
               )
             }

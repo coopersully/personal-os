@@ -89,7 +89,7 @@ Retry preserves the failed request’s scope, including the direction of a pagin
 request; refreshing page one is not recovery for a failed next page.
 Keep keyboard focus on Retry while it is pending and after a failed attempt. Mark it busy and
 unavailable, and guard duplicate activation, without removing the focused control from tab order.
-Place recovery-action Sonner feedback at the top center so it cannot cover a mobile drawer’s
+Place recovery-action Sonner feedback at the top center (the browser and the Mac) so it cannot cover a mobile drawer’s
 title or retry controls.
 
 Check connected-account health as soon as a signed-in session opens, regardless of workspace.
@@ -200,10 +200,12 @@ uncertain disconnect, refresh its state before offering another action.
   The shared feedback layer owns positioning, durations, dismissal, and styling;
   features own the action-specific language and recovery.
 - Start with 5 seconds for short success/info messages as a product default, and 3 seconds on
-  iPhone, where a notice lies over the page. This is not an accessibility guarantee. On iPhone a
-  notice sits below the header buttons, and VoiceOver can still reach the page beneath it. Errors/actions should remain until dismissed
+  iPhone, where a notice lies over the page. This is not an accessibility guarantee. Errors/actions should remain until dismissed
   or resolved unless the same explanation and recovery are persistently
   available in context. A sticky toast alone does not replace an ongoing status.
+- On iPhone every notice rests at the bottom, above the bar and the round or Save button, and above
+  an open keyboard. There it covers no page title, workspace menu, Back or Close. VoiceOver can
+  still reach the page beneath it. The browser and the Mac keep notices at the top center.
 - Provide accessible dismissal and keyboard access to actions. Verify pause
   behavior on hover/focus and ensure toast placement does not cover essential
   controls on mobile or inside modal flows.

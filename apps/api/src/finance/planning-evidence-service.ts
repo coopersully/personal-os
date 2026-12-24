@@ -164,6 +164,8 @@ export function createFinancePlanningEvidenceService({
     }: Mutation<ConfirmFinanceObligationEvidenceInput>) {
       requirePlanningConfirmation(context);
       const input = obligationInputSchema.parse(raw);
+      if (input.newAmountCents !== undefined && context.actorType !== "user")
+        throw new AppError("forbidden", "Only the owner can change what a bill costs.");
       requireCurrentDate(input.asOf, await todayForOwner(tx, context.userId));
       const [before] = await tx
         .select()
@@ -212,10 +214,15 @@ export function createFinancePlanningEvidenceService({
             "The evidence currency differs from the source account currency.",
           );
       }
+      const expectedAmount = input.newAmountCents ?? before.expectedAmount;
       const [source] = await tx
         .update(financeRecurringObligations)
         .set({
-          scheduleCarry: carrySchedule(before, {}),
+          // The person's own amount stays: account activity only rewrites amounts it inferred.
+          ...(expectedAmount !== before.expectedAmount
+            ? { expectedAmount, source: "user" as const }
+            : {}),
+          scheduleCarry: carrySchedule(before, { expectedAmount }),
           revision: before.revision + 1,
           updatedAt: now(),
         })

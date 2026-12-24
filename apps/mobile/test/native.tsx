@@ -21,7 +21,7 @@ export const StyleSheet = {
 };
 export const useColorScheme = () => "light";
 export const useWindowDimensions = () => ({ width: 390, height: 844, fontScale: 1, scale: 3 });
-export const Keyboard = { addListener: () => ({ remove: () => {} }) };
+export const Keyboard = { addListener: () => ({ remove: () => {} }), dismiss: () => {} };
 export const View = ({
   children,
   testID,

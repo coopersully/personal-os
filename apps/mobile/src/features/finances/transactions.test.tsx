@@ -349,7 +349,7 @@ it("opens the new transaction form from Summary, the Transactions action row and
   h.params = { id: account.id };
   mount(<FinanceAccountScreen />);
   await openActions("Account actions");
-  press("Add transaction");
+  await chooseLoaded("Add transaction");
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/finance-transaction-edit",
     params: { accountId: account.id },
@@ -613,6 +613,10 @@ it("creates a category from the editor and selects it for the transaction", asyn
   mount(<FinanceTransactionEditor />);
   fireEvent.click(await screen.findByRole("button", { name: "New category" }));
   expect(screen.getByRole("button", { name: "Add category" })).toHaveProperty("disabled", true);
+  // The keyboard covers everything below the name, so its buttons share the name's own row.
+  const nameRow = screen.getByLabelText("New category name").parentElement as HTMLElement;
+  for (const name of ["Cancel new category", "Add category"])
+    expect(nameRow.contains(screen.getByRole("button", { name }))).toBe(true);
   type("New category name", "  Pet care ");
   press("Add category");
   await waitFor(() =>

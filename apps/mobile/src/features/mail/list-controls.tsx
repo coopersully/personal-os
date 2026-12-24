@@ -223,6 +223,7 @@ export function MailListFilters({
         >
           <Text
             numberOfLines={1}
+            maxFontSizeMultiplier={1.6}
             style={{
               maxWidth: width * 0.65,
               fontSize: 14,
@@ -259,44 +260,57 @@ export function MailListFilters({
       </Pressable>
     );
   }
-  return (
-    <>
-      <ScrollView
-        ref={strip}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        // On the phone the strip runs to both screen edges, so a chip leaves at the edge.
-        style={Platform.OS === "web" ? undefined : { marginHorizontal: -spacing.page }}
-        contentContainerStyle={{
-          gap: 8,
+  const add = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="New list"
+      onPress={() => setEditor({ mode: "create" })}
+      style={{ minWidth: 44, minHeight: 44, justifyContent: "center", alignItems: "center" }}
+    >
+      <View
+        style={{
+          backgroundColor: t.surface,
+          borderRadius: 18,
+          width: 40,
+          height: 32,
           alignItems: "center",
-          ...(Platform.OS !== "web" && { paddingHorizontal: spacing.page }),
+          justifyContent: "center",
         }}
       >
-        {chip()}
-        {filed && chip({ id: FILED_VIEW, title: "Filed", builtIn: true })}
-        {lists.map((list) => chip(list))}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="New list"
-          onPress={() => setEditor({ mode: "create" })}
-          style={{ minWidth: 44, minHeight: 44, justifyContent: "center", alignItems: "center" }}
+        <Icon name="add" size={16} color={t.secondary} />
+      </View>
+    </Pressable>
+  );
+  return (
+    <>
+      <View
+        // On the phone the strip runs to both screen edges, so a chip leaves at the edge.
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          ...(Platform.OS !== "web" && { marginHorizontal: -spacing.page }),
+        }}
+      >
+        <ScrollView
+          ref={strip}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          style={{ flex: 1 }}
+          contentContainerStyle={{
+            gap: 8,
+            alignItems: "center",
+            ...(Platform.OS !== "web" && { paddingHorizontal: spacing.page }),
+          }}
         >
-          <View
-            style={{
-              backgroundColor: t.surface,
-              borderRadius: 18,
-              width: 40,
-              height: 32,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Icon name="add" size={16} color={t.secondary} />
-          </View>
-        </Pressable>
-      </ScrollView>
+          {chip()}
+          {filed && chip({ id: FILED_VIEW, title: "Filed", builtIn: true })}
+          {lists.map((list) => chip(list))}
+          {Platform.OS === "web" && add}
+        </ScrollView>
+        {/* Beside the strip, not at its end, where many lists would push it out of sight. */}
+        {Platform.OS !== "web" && <View style={{ paddingRight: spacing.page }}>{add}</View>}
+      </View>
       {menu && (
         <Modal transparent visible animationType="fade" onRequestClose={() => setMenu(null)}>
           <View style={{ flex: 1 }} accessibilityViewIsModal>

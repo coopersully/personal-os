@@ -1,7 +1,7 @@
 import DateTimePicker from "@expo/ui/community/datetime-picker";
 import { localDateAt, localDateTimeToUtc } from "@personal-os/domain";
 import { useEffect, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Keyboard, Pressable, View } from "react-native";
 import { Action, Actions, formRow } from "../../components/forms/form-rows";
 import { useSettingsAccent } from "../../components/settings-accent";
 import { SettingLabel, SettingValue } from "../../components/settings-row-content";
@@ -24,6 +24,11 @@ export function DateField({
     return () => clearInterval(timer);
   }, []);
   const [editing, setEditing] = useState(open);
+  // The calendar opens below the row, where an open keyboard would cover it.
+  const edit = () => {
+    Keyboard.dismiss();
+    setEditing(true);
+  };
   const { state } = useAuth();
   const timezone = state.user?.planningTimezone;
   const dateString = (date: Date) => {
@@ -37,7 +42,7 @@ export function DateField({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${label}${overdue ? ", past due" : ""}, ${value}`}
-        onPress={() => setEditing(true)}
+        onPress={edit}
         style={({ pressed }) => [formRow, { opacity: pressed ? 0.6 : 1 }]}
       >
         <SettingLabel>
@@ -77,9 +82,7 @@ export function DateField({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Set ${label.toLowerCase()}`}
-        onPress={() => {
-          setEditing(true);
-        }}
+        onPress={edit}
         style={({ pressed }) => [formRow, { opacity: pressed ? 0.6 : 1 }]}
       >
         <SettingLabel>{label}</SettingLabel>

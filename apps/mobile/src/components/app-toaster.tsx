@@ -7,16 +7,19 @@ import { FullWindowOverlay } from "react-native-screens";
 import { Toaster } from "sonner-native";
 import { radius, spacing, useTheme } from "../theme";
 import { dismissToast, type ToastId } from "./action-toast";
+import { useFormKeyboardOffset } from "./forms/form-save";
 import { Icon } from "./icons";
+import { captureGap, captureSize, hasWorkspaceDock } from "./workspace-clearance";
 
 /** How long a plain outcome stays on a phone, where it lies over the page. */
 export const briefToastMs = 3000;
-/** A page's or a sheet's top row of buttons, so a notice never lies over Back or Close. */
-const headerRow = 76;
-/** Pages whose own way back is a row under the header; a notice goes below that row too. */
-const backRowPages = new Set(["/tasks/habits", "/tasks/goals"]);
-/** The page's space above that row, the row, and a gap. */
-const backRow = spacing.page + 44 + spacing.sm;
+/** The icon row at the bottom of a workspace. */
+const dockRow = 56;
+/**
+ * The round button or a form's Save, with the space around it. A notice on a phone rests above it,
+ * where it covers no title, menu, Back or Close.
+ */
+const buttonRow = captureGap + captureSize + spacing.sm;
 
 /**
  * The layer above every sheet. The library's own overlay tells VoiceOver that nothing else is on
@@ -56,6 +59,7 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const pathname = usePathname();
+  const keyboard = useFormKeyboardOffset(Platform.OS !== "web");
   const inEditor =
     pathname === "/task-editor" ||
     pathname === "/task-container" ||
@@ -75,7 +79,7 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
       {...(Platform.OS === "ios" && overlay ? { ToasterOverlayWrapper: ToastOverlay } : {})}
       {...(web ? {} : { ToastWrapper: BriefToast })}
       theme={t.dark ? "light" : "dark"}
-      position="top-center"
+      position={web ? "top-center" : "bottom-center"}
       // Across a desktop window a notice stays the width of its words, clear of the page title.
       style={Platform.OS === "web" ? { maxWidth: 480, marginHorizontal: "auto" } : undefined}
       // In a browser, notices stay above the account recovery screen, whose only feedback they are.
@@ -86,7 +90,12 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
           : undefined
       }
       offset={
-        insets.top + (web ? spacing.md : headerRow + (backRowPages.has(pathname) ? backRow : 0))
+        web
+          ? insets.top + spacing.md
+          : buttonRow +
+            // An open keyboard covers the dock and the home indicator.
+            (keyboard ||
+              Math.max(insets.bottom, spacing.lg) + (hasWorkspaceDock(pathname) ? dockRow : 0))
       }
       // One notice at a time: a newer outcome replaces the last instead of piling up.
       visibleToasts={1}

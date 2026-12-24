@@ -281,7 +281,7 @@ function Preferences({
           />
         )}
       </FormBody>
-      <FormSaveSpace />
+      <FormSaveSpace always />
       <FormSave
         disabled={!edited || action.pending || needsReview}
         onPress={() =>

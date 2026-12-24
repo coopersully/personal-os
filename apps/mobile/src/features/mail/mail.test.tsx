@@ -3565,6 +3565,23 @@ const travelList: ManagedMailList = {
   expiresAt: null,
   messages: [],
 };
+it.each([
+  ["ios", false],
+  ["web", true],
+])("keeps New list beside the chips on %s, where many lists can't hide it", async (os, inside) => {
+  const { Platform } = await import("../../../test/native");
+  const previous = Platform.OS;
+  Platform.OS = os;
+  try {
+    render(wrap(<MailListFilters lists={[travelList]} choose={vi.fn()} />));
+    const strip = screen.getByRole("button", { name: "All" }).parentElement;
+    expect(strip).toContainElement(screen.getByRole("button", { name: "Travel" }));
+    const add = screen.getByRole("button", { name: "New list" });
+    expect(strip?.contains(add)).toBe(inside);
+  } finally {
+    Platform.OS = previous;
+  }
+});
 it("keeps a failed list draft open, then selects the confirmed new list after retry", async () => {
   const choose = vi.fn();
   h.createList.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(travelList);

@@ -30,7 +30,7 @@ export function planPicture({
             ? "I couldn’t load your plan"
             : "Getting your plan",
       detail: plan === null ? "Make one, and each dollar gets a job before it lands." : undefined,
-      art: null,
+      art: () => null,
       artHeight: plan === null ? 80 : planArtHeight,
     };
   const bands = planBands(plan.allocations);
@@ -57,7 +57,7 @@ export function planPicture({
       ]
         .filter(Boolean)
         .join(" ") || undefined,
-    art: <PaycheckStream bands={bands} />,
+    art: (height) => <PaycheckStream bands={bands} height={height} />,
     artHeight: planArtHeight,
     artLabel:
       bands.map((band) => `${band.label} ${wholeMoney(band.amount)}`).join(", ") || undefined,

@@ -1,6 +1,6 @@
 import type { MailThreadSummary } from "@personal-os/domain";
 import { decodeHTMLStrict } from "entities";
-import { Platform, Pressable, Text, View } from "react-native";
+import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { Icon } from "../../components/icons";
 import type { RowAction } from "../../components/row-action-button";
 import { RowActions } from "../../components/row-actions";
@@ -36,6 +36,8 @@ export function ThreadRow({
   onSelect?: () => void;
 }) {
   const t = useTheme();
+  // At accessibility text sizes the date takes its own line, so the name keeps the first.
+  const large = useWindowDimensions().fontScale > 1.4;
   const accent = workspaceColor(t, "mail");
   const sender = senderName(thread.from);
   const subject = decodeHTMLStrict(thread.subject) || "No subject";
@@ -47,6 +49,17 @@ export function ThreadRow({
   const time = messageTime(thread.receivedAt);
   const star = actions.find((action) => action.id === "star");
   const remaining = actions.filter((action) => action.id !== "star");
+  const date = (
+    <Text
+      style={{
+        color: thread.unread ? t.ink : t.secondary,
+        fontSize: 12,
+        fontWeight: thread.unread ? "600" : "400",
+      }}
+    >
+      {time}
+    </Text>
+  );
   return (
     <View
       style={{
@@ -121,7 +134,7 @@ export function ThreadRow({
           <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
               <Text
-                numberOfLines={1}
+                numberOfLines={large ? 2 : 1}
                 style={{
                   color: t.ink,
                   flex: 1,
@@ -146,16 +159,9 @@ export function ThreadRow({
                 </View>
               )}
               {thread.agentDiscussedAt && <Icon name="comment" size={15} color={t.secondary} />}
-              <Text
-                style={{
-                  color: thread.unread ? t.ink : t.secondary,
-                  fontSize: 12,
-                  fontWeight: thread.unread ? "600" : "400",
-                }}
-              >
-                {time}
-              </Text>
+              {!large && date}
             </View>
+            {large && date}
             <View style={{ paddingRight: !selecting && star ? touchTarget : 0 }}>
               <Text
                 numberOfLines={Platform.OS === "web" ? 1 : 2}

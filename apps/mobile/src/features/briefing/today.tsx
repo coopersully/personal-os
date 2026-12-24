@@ -418,6 +418,8 @@ export default function TodayHome() {
       <Stack.Screen
         options={{
           statusBarStyle: (heroVisible ? atmosphere.sky.chromeDark : t.dark) ? "light" : "dark",
+          // iOS shades the top edge in the app's appearance, a dark smudge on a daytime sky.
+          scrollEdgeEffects: { top: heroVisible ? "hidden" : "automatic" },
         }}
       />
       <View
@@ -467,6 +469,7 @@ export default function TodayHome() {
             )}
             <Text
               accessibilityRole="header"
+              maxFontSizeMultiplier={1.6}
               style={{
                 color: sky.ink,
                 fontSize: 36,

@@ -276,7 +276,7 @@ function GoalForm({ goal }: { goal?: Goal | undefined }) {
         </MoreOptions>
         {goal && <Connections goal={goal} />}
       </FormBody>
-      <FormSaveSpace />
+      <FormSaveSpace always />
       <FormSave
         label={opened ? "Save changes" : "Add goal"}
         disabled={!dirty || !goalReady(draft) || action.pending}

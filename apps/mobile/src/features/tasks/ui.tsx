@@ -43,6 +43,7 @@ export function Heading({
       )}
       <Text
         accessibilityRole="header"
+        maxFontSizeMultiplier={1.6}
         style={{ color: t.ink, fontSize: 28, lineHeight: 34, fontWeight: "700", flexShrink: 1 }}
       >
         {children}

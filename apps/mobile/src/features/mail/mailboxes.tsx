@@ -152,7 +152,11 @@ export function MailboxesScreen({
       }
     >
       <View style={{ gap: spacing.lg, paddingTop: spacing.sm, paddingBottom: 100 }}>
-        <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}>
+        <Text
+          accessibilityRole="header"
+          maxFontSizeMultiplier={1.6}
+          style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}
+        >
           Mailboxes
         </Text>
         <Section>

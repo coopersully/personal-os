@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, useWindowDimensions, View } from "react-native";
 import { useTheme } from "../theme";
 import { Icon } from "./icons";
 
@@ -30,6 +30,7 @@ export function RecordRow({
   interactive?: boolean;
 }) {
   const t = useTheme();
+  const { fontScale } = useWindowDimensions();
   const body = (
     <View
       style={{
@@ -54,7 +55,7 @@ export function RecordRow({
           <Text
             style={{
               // Wrap the amount as one unit before the name is squeezed to a few letters.
-              flexBasis: 100,
+              flexBasis: 100 * Math.max(1, fontScale),
               flexGrow: 1,
               flexShrink: 1,
               minWidth: 0,

@@ -46,6 +46,7 @@ export function MailFilterMenu({
       >
         <Text
           numberOfLines={1}
+          maxFontSizeMultiplier={1.4}
           style={{ flexShrink: 1, color: theme.secondary, fontSize: 14, fontWeight: "600" }}
         >
           {title}

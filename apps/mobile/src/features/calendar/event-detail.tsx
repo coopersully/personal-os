@@ -166,7 +166,11 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
         }}
       />
       <View style={{ gap: spacing.lg }}>
-        <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}>
+        <Text
+          accessibilityRole="header"
+          maxFontSizeMultiplier={1.6}
+          style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}
+        >
           {event.title}
         </Text>
         <Card rows>

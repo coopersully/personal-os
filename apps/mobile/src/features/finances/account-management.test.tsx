@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { AccountActions } from "./account-actions";
 import { FinanceAccountDuplicate } from "./account-duplicate";
 import { FinanceAccountEditor } from "./account-editor";
 import { FinanceAccountsScreen } from "./accounts";
@@ -54,6 +55,7 @@ const h = vi.hoisted(() => ({
     updateFinanceAccount: vi.fn(),
     syncFinanceAccount: vi.fn(),
     disconnectFinanceAccount: vi.fn(),
+    deleteFinanceAccount: vi.fn(),
     getFinanceAccountDuplicatePreview: vi.fn(),
     resolveFinanceAccountDuplicate: vi.fn(),
     requestFinanceAccountRepair: vi.fn(),
@@ -281,7 +283,7 @@ it("adds a manual account only once its fields are valid", async () => {
     true,
   );
   // The form says why Save is unavailable, and only the heading and the button name the action.
-  expect(screen.getByText(/Name and Institution are required\./)).toBeTruthy();
+  expect(screen.getByText(/Name, Institution and Currency are required\./)).toBeTruthy();
   expect(screen.getAllByText("Add account").length).toBe(2);
   expect(h.screen.mock.lastCall?.[0]).toMatchObject({ title: "", headerBackVisible: false });
   type("Name", "  Travel fund ");
@@ -335,7 +337,7 @@ it("keeps the draft when adding is rejected and leaves an unknown balance blank"
     }),
   );
   expect(h.api.createFinanceAccount).toHaveBeenCalledWith(
-    expect.objectContaining({ balance: null, currencyCode: null, kind: "cash" }),
+    expect.objectContaining({ balance: null, currencyCode: "USD", kind: "cash" }),
   );
   expect(h.back).not.toHaveBeenCalled();
   expect(screen.getByLabelText("Name")).toHaveProperty("value", "Travel fund");
@@ -2053,3 +2055,117 @@ it("lets a person assign a vault only to another cash account and identifies it 
     }),
   );
 });
+
+it.each([
+  ["the most common currency", ["EUR", "USD", "EUR", null], "EUR"],
+  ["USD with no other accounts", [], "USD"],
+])("starts a hand-entered account in %s and never without one", async (_name, held, expected) => {
+  h.api.listFinanceAccounts.mockResolvedValue(
+    accounts(held.map((currencyCode, index) => ({ ...manual, id: `held-${index}`, currencyCode }))),
+  );
+  mount(<FinanceAccountEditor />);
+  expect(await screen.findByLabelText("Currency")).toHaveProperty("value", expected);
+  type("Name", "Wallet");
+  type("Institution", "By hand");
+  const add = () => screen.getByRole("button", { name: /^(Save changes|Add account)$/ });
+  expect(add()).toHaveProperty("disabled", false);
+  type("Currency", "");
+  expect(add()).toHaveProperty("disabled", true);
+  // A CSV export states its own currency, so it may stay blank there.
+  press("Records from, Entered by hand");
+  press("Venmo CSV exports");
+  expect(add()).toHaveProperty("disabled", false);
+});
+
+it("gives a hand-entered account without a currency one in Edit account", async () => {
+  const wallet = { ...manual, currencyCode: null };
+  h.params = { id: wallet.id };
+  h.api.listFinanceAccounts.mockResolvedValue(accounts([wallet]));
+  h.api.updateFinanceAccount.mockResolvedValue(completed(manual));
+  mount(<FinanceAccountEditor />);
+  expect(await screen.findByLabelText("Currency")).toHaveProperty("value", "");
+  expect(screen.getByText(/can’t be added to your totals/)).toBeTruthy();
+  type("Currency", "usd");
+  press(/^(Save changes|Add account)$/);
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Account updated", { id: "feedback" }),
+  );
+  expect(h.api.updateFinanceAccount).toHaveBeenCalledWith(wallet.id, {
+    currencyCode: "USD",
+    expectedUpdatedAt: wallet.updatedAt,
+    idempotencyKey: expect.any(String),
+  });
+});
+
+it("removes a hand-entered account only after confirming, and no other kind", async () => {
+  h.api.deleteFinanceAccount.mockResolvedValue(undefined);
+  const view = mount(<AccountActions account={manual as never} duplicate={false} />);
+  press("Remove account");
+  expect(h.alert).toHaveBeenCalledWith(
+    "Remove House fund?",
+    expect.stringContaining("every transaction in it"),
+    expect.any(Array),
+  );
+  expect(h.api.deleteFinanceAccount).not.toHaveBeenCalled();
+  confirm("Remove");
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Account removed", { id: "feedback" }),
+  );
+  expect(h.api.deleteFinanceAccount).toHaveBeenCalledWith(manual.id);
+  expect(h.back).toHaveBeenCalledOnce();
+  view.unmount();
+  mount(<AccountActions account={linked as never} duplicate={false} />);
+  expect(screen.queryByRole("button", { name: "Remove account" })).toBeNull();
+});
+
+it.each([
+  [rejection(409), /depends on it/],
+  [rejection(422), /Nothing was changed/],
+  [new Error("offline"), /Couldn’t confirm the account was removed/],
+])("keeps the account page open when removing fails (%s)", async (error, message) => {
+  h.api.deleteFinanceAccount.mockRejectedValue(error);
+  mount(<AccountActions account={manual as never} duplicate={false} />);
+  press("Remove account");
+  confirm("Remove");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(expect.stringMatching(message), { id: "feedback" }),
+  );
+  expect(h.back).not.toHaveBeenCalled();
+  expect(h.success).not.toHaveBeenCalled();
+  expectNoInlineResult();
+});
+
+it("counts an account that is already gone as removed", async () => {
+  h.api.deleteFinanceAccount.mockRejectedValue(rejection(404));
+  mount(<AccountActions account={manual as never} duplicate={false} />);
+  press("Remove account");
+  confirm("Remove");
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Account removed", { id: "feedback" }),
+  );
+});
+
+it.each(["resolve", "reject"])("says nothing when the page closed first (%s)", async (stage) => {
+  const held = deferredRemoval();
+  const view = mount(<AccountActions account={manual as never} duplicate={false} />);
+  press("Remove account");
+  confirm("Remove");
+  await waitFor(() => expect(h.api.deleteFinanceAccount).toHaveBeenCalledOnce());
+  view.unmount();
+  await act(async () => (stage === "resolve" ? held.resolve() : held.reject(new Error("offline"))));
+  await waitFor(() => expect(h.dismiss).toHaveBeenCalledWith("feedback"));
+  expect(h.success).not.toHaveBeenCalled();
+  expect(h.error).not.toHaveBeenCalled();
+  expect(h.back).not.toHaveBeenCalled();
+});
+function deferredRemoval() {
+  let resolve = () => {};
+  let reject = (_error: Error) => {};
+  h.api.deleteFinanceAccount.mockReturnValue(
+    new Promise<void>((yes, no) => {
+      resolve = yes;
+      reject = no;
+    }),
+  );
+  return { resolve: () => resolve(), reject: (error: Error) => reject(error) };
+}

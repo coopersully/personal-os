@@ -40,6 +40,7 @@ vi.mock("react-native", async () => {
     </div>
   );
   return {
+    useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1, scale: 3 }),
     Platform: { OS: "ios" },
     Keyboard: (await import("../../../test/native")).Keyboard,
     StyleSheet: { create: <T,>(value: T) => value, hairlineWidth: 1 },

@@ -43,7 +43,13 @@ export function RoundButton({
             pointerEvents="none"
             style={[styles.badge, { backgroundColor: workspaceColor(theme, workspace) }]}
           >
-            <Text style={[styles.badgeText, { color: theme.white }]}>{badge}</Text>
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+              style={[styles.badgeText, { color: theme.white }]}
+            >
+              {badge}
+            </Text>
           </View>
         )}
       </Pressable>

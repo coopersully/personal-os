@@ -32,7 +32,7 @@ import {
   financeTransactionFlowSchema,
   maintenanceRunStatusSchema,
   manageFinanceGoalInputSchema,
-  manageFinanceRecurringItemInputSchema,
+  manageFinanceRecurringItemAgentInputSchema,
   manageFinanceRuleInputSchema,
   prepareFinanceBudgetBaselineQualificationInputSchema,
   previewFinanceRuleInputSchema,
@@ -1540,12 +1540,12 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
       annotations: { idempotentHint: true, openWorldHint: false },
       description:
         "Pause, resume, cancel, or correct recurring income or an obligation using its reviewed revision from list_finance_recurring_items. Review changes before retrying.",
-      inputSchema: manageFinanceRecurringItemInputSchema,
+      inputSchema: manageFinanceRecurringItemAgentInputSchema,
       title: "Manage Finance recurring item",
     },
     async (input) =>
       financeApiResult(() =>
-        api.manageFinanceRecurringItem(manageFinanceRecurringItemInputSchema.parse(input)),
+        api.manageFinanceRecurringItem(manageFinanceRecurringItemAgentInputSchema.parse(input)),
       ),
   );
 }

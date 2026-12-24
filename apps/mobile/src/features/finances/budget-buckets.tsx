@@ -66,8 +66,12 @@ export function BudgetBuckets({ month }: { month: string }) {
                       key={rollup.bucketId ?? "unmapped"}
                       title={rollup.label}
                       subtitle={count(rollup.categoryIds.length)}
-                      value={`${formatMoney(rollup.spent, "USD")} of ${formatMoney(rollup.budgeted, "USD")}`}
-                      valueTone={rollup.remaining < 0 ? "attention" : undefined}
+                      value={
+                        rollup.budgeted
+                          ? `${formatMoney(rollup.spent, "USD")} of ${formatMoney(rollup.budgeted, "USD")}`
+                          : `${formatMoney(rollup.spent, "USD")} spent, no limit`
+                      }
+                      valueTone={rollup.budgeted && rollup.remaining < 0 ? "attention" : undefined}
                       icon="categoryLayers"
                     />
                   ))}
@@ -309,7 +313,6 @@ function BucketForm({
                 editable={!pending}
                 maxLength={80}
                 placeholder="Required"
-                autoFocus={!snapshot}
               />
               <LookRow record={look} name={name} fallback="categoryLayers" disabled={pending} />
               <TextRow

@@ -311,6 +311,7 @@ export function Field({
           {...props}
           accessibilityLabel={label}
           placeholderTextColor={t.secondary}
+          maxFontSizeMultiplier={2}
           // The input stays compact so the row keeps its standard height; the slop keeps
           // the full row height tappable.
           hitSlop={{ top: spacing.md, bottom: spacing.md }}
@@ -330,6 +331,7 @@ export function Field({
               props.keyboardType === "number-pad" || props.keyboardType === "numeric"
                 ? "30%"
                 : "55%",
+            flexShrink: 1,
             textAlign: "right",
             padding: 0,
           }}

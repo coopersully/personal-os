@@ -1613,7 +1613,7 @@ it.each([
   }
 });
 
-it("ends a new project above its button while the keyboard is open", async () => {
+it("ends a new project above its button, with and without the keyboard", async () => {
   const frames = new Set<(event: KeyboardEvent) => void>();
   const listen = vi.spyOn(Keyboard, "addListener").mockImplementation(((
     name: string,
@@ -1624,10 +1624,21 @@ it("ends a new project above its button while the keyboard is open", async () =>
   }) as never);
   h.params = { kind: "project" };
   render(<ContainerEditorScreen />);
-  expect(screen.queryByTestId("form-save-space")).not.toBeInTheDocument();
+  expect(screen.getByTestId("form-save-space")).toBeInTheDocument();
   act(() => {
     for (const listener of frames) listener({ endCoordinates: { screenY: 0 } } as KeyboardEvent);
   });
   expect(screen.getByTestId("form-save-space")).toBeInTheDocument();
   listen.mockRestore();
+});
+
+it("ends the form above Save while there is no keyboard, so no value sits under it", () => {
+  h.params = { kind: "task", id: existingTask().id };
+  h.record = { ...existingTask(), scheduledAt: "2026-12-01T11:00:00Z" };
+  render(<TaskEditorScreen />);
+  const space = screen.getByTestId("form-save-space");
+  const following = (a: Element, b: Element) =>
+    a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
+  expect(following(screen.getByLabelText("Reserved time (ISO date/time)"), space)).toBeTruthy();
+  expect(following(space, save())).toBeTruthy();
 });

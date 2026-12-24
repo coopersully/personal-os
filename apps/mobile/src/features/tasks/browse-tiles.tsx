@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, useWindowDimensions, View } from "react-native";
 import { Icon, type IconName } from "../../components/icons";
 import { spacing, useTheme, withAlpha } from "../../theme";
 import { useGoals } from "./goal-data";
@@ -25,6 +25,8 @@ function idleStatus<T>(records: readonly T[], over: (record: T) => boolean) {
 /** iPhone Browse: two tiles in a row, each with one true line about what is behind it. */
 export function BrowseTiles({ tiles }: { tiles: BrowseTile[] }) {
   const t = useTheme();
+  // Accessibility text sizes need the whole width for one word.
+  const large = useWindowDimensions().fontScale > 1.4;
   const habits = useHabits({ optional: true });
   const goals = useGoals({ optional: true });
   const pace = habits.data && habitPace(habits.data.habits);
@@ -70,7 +72,7 @@ export function BrowseTiles({ tiles }: { tiles: BrowseTile[] }) {
             onPress={press}
             style={({ pressed }) => ({
               flexGrow: 1,
-              flexBasis: "45%",
+              flexBasis: large ? "100%" : "45%",
               minHeight: 112,
               padding: 14,
               gap: spacing.md,

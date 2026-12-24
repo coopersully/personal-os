@@ -495,7 +495,7 @@ function ContainerForm({
           <Text style={{ color: t.secondary }}>This container is archived and read-only.</Text>
         )}
       </FormBody>
-      {available && <FormSaveSpace />}
+      {available && <FormSaveSpace always />}
       {available && (
         <FormSave
           label={initial ? "Save changes" : `Add ${kind}`}

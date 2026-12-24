@@ -1303,7 +1303,7 @@ it("records a cost statement for the version that is open", async () => {
   expect(await screen.findByRole("button", { name: "Confirm cost" })).toBeTruthy();
   press("More options");
   expect(screen.getByLabelText("As of (ISO date/time)")).toHaveProperty("value", today);
-  expect(screen.getByText("$1,800.00")).toBeTruthy();
+  expect(screen.getByLabelText("How much")).toHaveProperty("value", "$1,800.00");
   expect(save()).toHaveProperty("disabled", true);
   press("The same every time");
   expect(save()).toHaveProperty("disabled", false);
@@ -1337,12 +1337,34 @@ it("records a cost statement for the version that is open", async () => {
   expectNoInlineResult();
 });
 
+it("changes what a bill costs", async () => {
+  h.api.manageFinanceRecurringItem.mockResolvedValue(completed(rent));
+  open("cost", { id: "ob-1" });
+  await screen.findByRole("button", { name: "Confirm cost" });
+  press("The same every time");
+  fireEvent.focus(screen.getByLabelText("How much"));
+  for (const wrong of ["", "0", "12.345"]) {
+    type("How much", wrong);
+    expect(screen.getByText("Enter an amount such as 1250.00.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Confirm cost" })).toHaveProperty("disabled", true);
+  }
+  type("How much", "1950.5");
+  fireEvent.blur(screen.getByLabelText("How much"));
+  expect(screen.getByLabelText("How much")).toHaveProperty("value", "$1,950.50");
+  expect(screen.getByText(/confirm that again afterwards/)).toBeTruthy();
+  press("Save new cost");
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Cost changed", { id: "feedback" }));
+  expect(h.api.manageFinanceRecurringItem).toHaveBeenCalledWith(
+    expect.objectContaining({ expectedAmountCents: 180_000, newAmountCents: 195_050 }),
+  );
+  expectNoInlineResult();
+});
+
 it("pads the cost form's own rows and ends the form above its button", async () => {
   open("cost", { id: "ob-1" });
   await screen.findByRole("button", { name: "Confirm cost" });
   const [rows] = screen.getAllByTestId("section-item");
-  for (const title of ["How much", "How often", "Account"])
-    expect(rows?.textContent).toContain(title);
+  for (const title of ["How often", "Account"]) expect(rows?.textContent).toContain(title);
   expect(screen.getByTestId("form-action-space")).toBeTruthy();
   act(() => h.keyboard.keyboardWillChangeFrame?.({ endCoordinates: { screenY: 500 } }));
   expect(screen.getByTestId("form-save-space")).toBeTruthy();
@@ -2146,4 +2168,34 @@ it("starts a new schedule on its first date", async () => {
   expect(h.api.confirmFinanceRecurringSchedule).toHaveBeenCalledWith(
     expect.objectContaining({ anchorLocalDate: "2026-01-16", effectiveFrom: "2026-02-01" }),
   );
+});
+
+it("opens Change schedule with a cost stated after the schedule", async () => {
+  h.api.listFinanceRecurringItems.mockResolvedValue(
+    items(
+      [],
+      [
+        {
+          ...rent,
+          revision: 3,
+          expectedAmount: 1950,
+          planningEvidence: {
+            sourceId: "ob-1",
+            sourceRevision: 3,
+            expectedAmountCents: 195_000,
+            cadence: rent.cadence,
+            accountId: rent.accountId,
+            fixedness: "variable",
+            provenance: "explicit_user",
+            currencyCode: "USD",
+            asOf: "2026-10-01",
+          },
+        },
+      ],
+    ),
+  );
+  h.api.listFinanceRecurringSchedules.mockResolvedValue([rentSchedule]);
+  open("schedule", { kind: "obligation", id: "ob-1" });
+  expect(await screen.findByLabelText("How much")).toHaveProperty("value", "$1,950.00");
+  expect(button("Does it change?, It changes")).toBeTruthy();
 });

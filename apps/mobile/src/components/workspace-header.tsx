@@ -87,8 +87,15 @@ export function AccountMenuPanel({
     <View style={[styles.accountMenu, style]}>
       <GlassSurface glassEffectStyle="regular" style={styles.material}>
         <View style={{ padding: 14 }}>
-          <Text style={[styles.label, { color: t.ink }]}>{auth.user?.displayName}</Text>
-          <Text style={{ color: t.secondary, fontSize: 12, marginTop: 4 }}>{auth.user?.email}</Text>
+          <Text maxFontSizeMultiplier={1.4} style={[styles.label, { color: t.ink }]}>
+            {auth.user?.displayName}
+          </Text>
+          <Text
+            maxFontSizeMultiplier={1.4}
+            style={{ color: t.secondary, fontSize: 12, marginTop: 4 }}
+          >
+            {auth.user?.email}
+          </Text>
         </View>
         {(
           [
@@ -122,7 +129,9 @@ export function AccountMenuPanel({
                 style={({ pressed }) => [styles.option, pressed && { backgroundColor: t.surface }]}
               >
                 <Icon name={item.icon} color={t.secondary} size={21} />
-                <Text style={[styles.label, { color: t.ink }]}>{item.label}</Text>
+                <Text maxFontSizeMultiplier={1.4} style={[styles.label, { color: t.ink }]}>
+                  {item.label}
+                </Text>
               </Pressable>
             </Fragment>
           ))}
@@ -136,7 +145,9 @@ export function AccountMenuPanel({
           style={styles.option}
         >
           <Icon name="logout" color={t.secondary} size={21} />
-          <Text style={[styles.label, { color: t.secondary }]}>Log out</Text>
+          <Text maxFontSizeMultiplier={1.4} style={[styles.label, { color: t.secondary }]}>
+            Log out
+          </Text>
         </Pressable>
       </GlassSurface>
     </View>
@@ -434,6 +445,7 @@ export function WorkspaceHeader({
         onBlur: leaveSearch,
       })}
       maxLength={200}
+      maxFontSizeMultiplier={1.3}
       autoCorrect={false}
       clearButtonMode="while-editing"
       style={[styles.input, compact && styles.compactInput, { color: chromeInk ?? t.ink }]}
@@ -515,7 +527,13 @@ export function WorkspaceHeader({
       ) : (
         <View style={styles.bar}>
           {/* Keep glass outside the menu ancestry so iOS cannot lift the whole search bar. */}
-          <GlassSurface pointerEvents="none" colorScheme="auto" style={StyleSheet.absoluteFill} />
+          <GlassSurface
+            pointerEvents="none"
+            // The sky behind it decides, not the app's appearance: a day sky keeps light glass.
+            colorScheme={chromeDark === undefined ? "auto" : chromeDark ? "dark" : "light"}
+            onSky={Platform.OS !== "web" && chromeDark !== undefined && chromeDark !== t.dark}
+            style={StyleSheet.absoluteFill}
+          />
           <Animated.View
             style={[styles.barContents, motion && regionMotion(motion.workspaceProgress, 10)]}
           >

@@ -36,7 +36,18 @@ drawings for the iPhone app on December 23, 2026. The rules are in [pictures](..
 - [x] Create and edit sheets end above their button. Bills can be added on iPhone.
 - [x] Calendar leads with what is happening now, and looks three hours past midnight for what is next.
 
+## After the look in dark, large text and a small iPhone
+
+- [x] No crashes in dark appearance, at the largest text or on an iPhone SE.
+- [x] An account added by hand has a currency, can be given a missing one, and can be removed. A blank
+  currency hid net worth.
+- [x] Change cost changes a bill's amount. Only the owner can; agents can't.
+- [x] Words don't break at large text, and dates move below names.
+- [x] Notices on iPhone rest above the bar instead of over the title.
+- [x] Shorter drawings on short screens, so tabs and filters clear the round button.
+- [x] Each net worth amount rounds the way Cash and the rows do.
+
 ## Remaining
 
-- [ ] Look at dark appearance, largest text and a small iPhone.
-- [ ] Merge, then install on Cooper's iPhone.
+- [ ] See these last fixes on a simulator.
+- [ ] Install on Cooper's iPhone.

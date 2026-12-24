@@ -90,6 +90,9 @@ export function TodayRow({
   const t = useTheme();
   // Accessibility text sizes fit a word or two per line, so a name gets the lines it needs.
   const large = useWindowDimensions().fontScale > 1.4;
+  const fact = !!value && (
+    <Text style={[tabular, { color: t.secondary, fontSize: 14 }]}>{value}</Text>
+  );
   return (
     <View
       style={{
@@ -149,16 +152,15 @@ export function TodayRow({
               {reason}
             </Text>
           )}
+          {large && fact}
         </View>
-        {value ? (
-          <Text style={[tabular, { color: t.secondary, fontSize: 14 }]}>{value}</Text>
-        ) : (
-          // On a phone the round chat button passes over the right edge and would cover an arrow.
-          Platform.OS === "web" &&
-          onPress &&
-          !action &&
-          !leading && <Icon name="chevron" color={t.secondary} size={16} />
-        )}
+        {value
+          ? !large && fact
+          : // On a phone the round chat button passes over the right edge and would cover an arrow.
+            Platform.OS === "web" &&
+            onPress &&
+            !action &&
+            !leading && <Icon name="chevron" color={t.secondary} size={16} />}
       </Pressable>
       {action && (
         <Pressable

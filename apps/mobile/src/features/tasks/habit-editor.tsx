@@ -230,7 +230,7 @@ function HabitForm({ habit }: { habit?: TrackedHabit | undefined }) {
           </Section>
         </MoreOptions>
       </FormBody>
-      <FormSaveSpace />
+      <FormSaveSpace always />
       <FormSave
         label={opened ? "Save changes" : "Add habit"}
         disabled={!dirty || !ready || action.pending}

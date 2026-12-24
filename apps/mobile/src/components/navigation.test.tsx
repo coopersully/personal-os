@@ -132,7 +132,11 @@ vi.mock("../features/finances/conversation-unread", () => ({
 }));
 vi.mock("expo-glass-effect", () => ({
   isLiquidGlassAvailable: () => true,
-  GlassView: ({ children }: PropsWithChildren) => <div data-testid="glass">{children}</div>,
+  GlassView: ({ children, colorScheme }: PropsWithChildren<{ colorScheme?: string }>) => (
+    <div data-testid="glass" data-scheme={colorScheme}>
+      {children}
+    </div>
+  ),
 }));
 vi.mock("react-native-svg", async () => import("../../test/svg"));
 vi.mock("react-native", async () => {
@@ -956,6 +960,16 @@ it("keeps workspace glyph contrast aligned with dark and light Today hero chrome
   expect(
     screen.getByRole("button", { name: "Switch workspace, Today" }).querySelector("[data-icon]"),
   ).toHaveAttribute("data-color", "#202024");
+});
+it("tints the search bar for the sky behind it, not the app's appearance", () => {
+  h.scheme = "dark";
+  const scheme = () => screen.getAllByTestId("glass")[0]?.dataset.scheme;
+  const view = render(<WorkspaceHeader chromeDark={false} />);
+  expect(scheme()).toBe("light");
+  view.rerender(<WorkspaceHeader chromeDark />);
+  expect(scheme()).toBe("dark");
+  view.rerender(<WorkspaceHeader />);
+  expect(scheme()).toBe("auto");
 });
 it("cancels a pending workspace hold when the header unmounts", async () => {
   h.platform.OS = "ios";

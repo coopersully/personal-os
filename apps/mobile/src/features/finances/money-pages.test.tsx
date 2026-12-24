@@ -43,6 +43,7 @@ const h = vi.hoisted(() => ({
     dismiss: vi.fn(),
   }),
   link: vi.fn(),
+  window: { width: 390, height: 844, fontScale: 1, scale: 3 },
   canLink: true,
   timezone: "America/New_York" as string | undefined,
   params: {} as Record<string, string>,
@@ -52,6 +53,7 @@ const h = vi.hoisted(() => ({
 vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
   Platform: { OS: "ios" },
+  useWindowDimensions: () => h.window,
   Alert: { alert: vi.fn() },
   AppState: { currentState: "active", addEventListener: () => ({ remove: vi.fn() }) },
 }));
@@ -1063,4 +1065,23 @@ it("opens Plan without a plan or a timezone", async () => {
   h.api.getFinanceBudget.mockResolvedValue({ data: null });
   mount(<FinancePlanScreen />);
   expect(await heading("Your money has no plan yet")).toBeTruthy();
+});
+
+it("draws a lower picture on a short phone, with every amount still written", () => {
+  const picture = netWorthPicture(accountList([checking, card, brokerage]), false);
+  const drawing = () => {
+    const view = render(<Picture {...picture} />);
+    const art = view.container.querySelectorAll("svg")[1];
+    const result = { height: Number(art?.getAttribute("height")), words: art?.textContent };
+    view.unmount();
+    return result;
+  };
+  const tall = drawing();
+  h.window = { ...h.window, width: 375, height: 667 };
+  const short = drawing();
+  h.window = { ...h.window, width: 390, height: 844 };
+  expect(tall.height).toBe(236);
+  // At least 75 points lower, which lifts the filters under it clear of the round button.
+  expect(short.height).toBeLessThan((236 * 375) / 390 - 75);
+  expect(short.words).toBe(tall.words);
 });

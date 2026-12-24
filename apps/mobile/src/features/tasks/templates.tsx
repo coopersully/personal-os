@@ -188,7 +188,7 @@ function UseTemplate({ template, onBack }: { template: TaskTemplate; onBack: () 
           ))}
         </Section>
       </FormBody>
-      <FormSaveSpace />
+      <FormSaveSpace always />
       <FormSave
         label="Create project"
         disabled={action.pending || !typed || !listId}

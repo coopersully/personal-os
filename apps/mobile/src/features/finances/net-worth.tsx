@@ -22,7 +22,7 @@ export function ownedBalance(account: FinanceAccountList["accounts"][number]) {
 const waiting = (failed: boolean, subject: string): PictureProps => ({
   palette: picturePalette.fog,
   title: failed ? "I couldn’t load your accounts" : `Adding up ${subject}`,
-  art: null,
+  art: () => null,
   artHeight: netWorthArtHeight,
 });
 /** Why there is no total: nothing to count, or the first thing to fix. */
@@ -106,7 +106,9 @@ export function netWorthPicture(
     ]
       .filter(Boolean)
       .join(" "),
-    art: <NetWorthLayers layers={owned} owed={owed} currency={currency} />,
+    art: (height) => (
+      <NetWorthLayers layers={owned} owed={owed} currency={currency} height={height} />
+    ),
     artHeight: netWorthArtHeight,
     artLabel: owned
       .map((layer) => `${layer.label} ${wholeMoney(layer.amount, currency)}`)

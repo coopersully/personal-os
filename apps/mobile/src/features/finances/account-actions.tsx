@@ -1,3 +1,4 @@
+import { ApiClientError } from "@personal-os/api-client";
 import { type FinanceAccount, financeAccountRepairAvailable } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
@@ -14,7 +15,7 @@ import { useFinance } from "./data";
 import { useManualCreation } from "./manual-creation";
 import { confirmedRejection, trackingStopped } from "./mutations";
 
-/** Top-right account actions: edit, provider sync, duplicate review and stop tracking. */
+/** Top-right account actions: edit, provider sync, duplicate review, stop tracking and removal. */
 export function AccountActions({
   account,
   duplicate,
@@ -96,6 +97,27 @@ export function AccountActions({
         ).error({ id });
       }
     });
+  const remove = () =>
+    run("Removing account…", async (id) => {
+      try {
+        await api.deleteFinanceAccount(account.id).catch((error: unknown) => {
+          // An earlier attempt that couldn't be confirmed had removed it.
+          if (!(error instanceof ApiClientError && error.status === 404)) throw error;
+        });
+        if (active.current !== owner) return void dismissToast(id);
+        actionToast("Account removed").success({ id });
+        router.back();
+      } catch (error) {
+        if (active.current !== owner) return void dismissToast(id);
+        actionToast(
+          error instanceof ApiClientError && error.status === 409
+            ? "This account can’t be removed because a schedule, reimbursement or other record depends on it. You can exclude it under Planning instead."
+            : confirmedRejection(error)
+              ? "Couldn’t remove this account. Nothing was changed."
+              : "Couldn’t confirm the account was removed. Check Accounts before retrying.",
+        ).error({ id });
+      }
+    });
   const actions: RowAction[] = [
     {
       id: "edit",
@@ -162,6 +184,23 @@ export function AccountActions({
           [
             { text: "Keep connected", style: "cancel" },
             { text: "Stop tracking", style: "destructive", onPress: () => void disconnect() },
+          ],
+        ),
+    });
+  if (account.provider === "manual")
+    actions.push({
+      id: "remove",
+      label: "Remove account",
+      icon: "trash",
+      destructive: true,
+      disabled: pending,
+      onPress: () =>
+        Alert.alert(
+          `Remove ${account.name}?`,
+          "This deletes the account, its balance and every transaction in it. It can’t be undone.",
+          [
+            { text: "Keep account", style: "cancel" },
+            { text: "Remove", style: "destructive", onPress: () => void remove() },
           ],
         ),
     });

@@ -221,6 +221,7 @@ export function CalendarScreen({
               <Text
                 accessibilityRole="header"
                 accessibilityLabel={next ? `Today, ${formatDay(today)}` : formatDay(day)}
+                maxFontSizeMultiplier={1.6}
                 style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}
               >
                 {next ? "Today" : dayTitle(day, today)}
@@ -299,7 +300,12 @@ export function CalendarScreen({
                   backgroundColor: t.surface,
                 }}
               >
-                <Text style={{ color: tint, fontSize: 15, fontWeight: "600" }}>Today</Text>
+                <Text
+                  maxFontSizeMultiplier={1.3}
+                  style={{ color: tint, fontSize: 15, fontWeight: "600" }}
+                >
+                  Today
+                </Text>
               </Pressable>
             )}
           </View>
@@ -327,7 +333,7 @@ export function CalendarScreen({
                     onPress={() => setPicked(date)}
                     style={{ flex: 1, minHeight: 60, alignItems: "center", gap: spacing.xs }}
                   >
-                    <Text style={{ color: t.secondary, fontSize: 12 }}>
+                    <Text maxFontSizeMultiplier={1.3} style={{ color: t.secondary, fontSize: 12 }}>
                       {formatDay(date, "weekday")}
                     </Text>
                     <View
@@ -341,6 +347,7 @@ export function CalendarScreen({
                       }}
                     >
                       <Text
+                        maxFontSizeMultiplier={1.3}
                         style={{
                           color: selected ? t.canvas : current ? tint : t.ink,
                           fontSize: 16,

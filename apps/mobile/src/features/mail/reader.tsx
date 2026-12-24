@@ -377,6 +377,7 @@ function ConversationReader({
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <Text
               accessibilityRole="header"
+              maxFontSizeMultiplier={1.6}
               style={{ flex: 1, color: t.ink, fontWeight: "700", fontSize: 26 }}
             >
               {decodeHTMLStrict(thread.subject) || "No subject"}

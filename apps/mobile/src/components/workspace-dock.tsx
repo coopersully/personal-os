@@ -177,13 +177,20 @@ export function Dock({
                     importantForAccessibility="no-hide-descendants"
                     accessibilityElementsHidden
                   >
-                    <Text style={[styles.badgeText, { color: theme.white }]}>{badge.value}</Text>
+                    <Text
+                      maxFontSizeMultiplier={1.2}
+                      style={[styles.badgeText, { color: theme.white }]}
+                    >
+                      {badge.value}
+                    </Text>
                   </View>
                 )}
               </View>
               <Text
                 numberOfLines={1}
                 maxFontSizeMultiplier={1.3}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
                 importantForAccessibility="no"
                 style={[
                   styles.label,

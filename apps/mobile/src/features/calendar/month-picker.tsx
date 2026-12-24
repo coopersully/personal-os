@@ -80,6 +80,7 @@ export function MonthPicker({
                 key={date.day}
                 accessible={false}
                 importantForAccessibility="no"
+                maxFontSizeMultiplier={1.3}
                 style={{ flex: 1, textAlign: "center", color: t.secondary, fontSize: 12 }}
               >
                 {formatDay(date, "weekday")}

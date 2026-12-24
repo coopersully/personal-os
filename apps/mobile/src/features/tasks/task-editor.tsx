@@ -901,7 +901,7 @@ function TaskEditor({
           </Section>
         )}
       </FormBody>
-      {writable && <FormSaveSpace />}
+      {writable && <FormSaveSpace always />}
       {writable && (
         <FormSave
           label={persisted ? "Save changes" : `Add ${kind}`}

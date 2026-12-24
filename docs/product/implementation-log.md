@@ -1,5 +1,16 @@
 # nohmi — Implementation Log
 
+## 2026-12-24 — Hand-entered accounts always count, and large text holds together
+
+- An account added by hand starts with your usual currency and needs one. An older one without a currency
+  can be given one, once, and a hand-entered account can be removed on iPhone.
+- Change cost changes what a bill costs. Agents can't use it for that. A changed bill's schedule is
+  confirmed again.
+- On iPhone, notices rest above the bar, words don't break at the largest text, and drawings are shorter on
+  small phones.
+- No migration. Deploy the API before the iPhone build. See the
+  [checklist](../issues/iphone-pictures.md). Not yet released.
+
 ## 2026-12-24 — The main pages open on a drawing
 
 - On iPhone, Finances, Calendar, To-do, Goals and Mail open on one large drawing made from the

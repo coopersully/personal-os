@@ -21,7 +21,8 @@ export type PictureProps = {
   /** Buttons under the words, on the sky. */
   actions?: ReactNode;
   /** The drawing, `artHeight` tall on a 390-wide canvas, its bottom edge the bottom of the sky. */
-  art: ReactNode;
+  art: ReactNode | ((height: number) => ReactNode);
+  /** A drawing given as a function can be drawn at any height, so a short phone gets a lower one. */
   artHeight: number;
   /** Everything the drawing shows, in words, when the title and detail don't already say it. */
   artLabel?: string | undefined;
@@ -41,8 +42,11 @@ export function Picture({
   inset = 0,
 }: PictureProps & { inset?: number }) {
   const id = useId().replace(/:/g, "");
-  const { width } = useWindowDimensions();
+  const { width, height: windowHeight } = useWindowDimensions();
   const scale = Math.min(width / pictureWidth, 1.4);
+  const drawn = typeof art === "function";
+  // Keeps the tabs under the drawing above the round button on a 667-point-high phone.
+  const canvas = drawn && windowHeight < 700 ? Math.round(artHeight * 0.64) : artHeight;
   return (
     <View style={{ paddingTop: inset + 16 }}>
       {/* A pull shows more sky, not a strip of page above it. */}
@@ -129,11 +133,11 @@ export function Picture({
       >
         <Svg
           width={width}
-          height={artHeight * scale}
-          viewBox={`0 0 ${pictureWidth} ${artHeight}`}
+          height={canvas * scale}
+          viewBox={`0 0 ${pictureWidth} ${canvas}`}
           preserveAspectRatio={width / pictureWidth > scale ? "none" : "xMidYMax meet"}
         >
-          {art}
+          {drawn ? art(canvas) : art}
         </Svg>
       </View>
     </View>

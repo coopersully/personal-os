@@ -14,13 +14,17 @@ const h = vi.hoisted(() => ({
   dismiss: vi.fn(),
   toaster: {} as Record<string, unknown>,
   overlay: {} as Record<string, unknown>,
+  keyboard: 0,
 }));
 vi.mock("react-native", async () => ({
   ...(await import("../../test/native")),
   Platform: h.platform,
 }));
 vi.mock("expo-router", () => ({ usePathname: () => h.path }));
-vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 50 }) }));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 50, bottom: 34 }),
+}));
+vi.mock("./forms/form-save", () => ({ useFormKeyboardOffset: () => h.keyboard }));
 vi.mock("react-native-screens", () => ({
   FullWindowOverlay: ({ children, ...props }: PropsWithChildren) => {
     h.overlay = props;
@@ -39,6 +43,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   h.platform.OS = "ios";
   h.path = "/tasks";
+  h.keyboard = 0;
   h.dismiss.mockClear();
 });
 afterEach(() => {
@@ -53,10 +58,12 @@ const show = (props: Record<string, unknown>) => (
 );
 const after = (ms: number) => act(() => vi.advanceTimersByTime(ms));
 
-it("sits below the header buttons and leaves the page to VoiceOver on iPhone", () => {
+it("rests above the dock and round button and leaves the page to VoiceOver on iPhone", () => {
   render(<AppToaster />);
   expect(h.toaster).toMatchObject({
-    offset: 126,
+    position: "bottom-center",
+    // The home indicator, the dock, then the 56-point button with its space.
+    offset: 34 + 56 + 76,
     ToasterOverlayWrapper: ToastOverlay,
     ToastWrapper: BriefToast,
   });
@@ -65,20 +72,20 @@ it("sits below the header buttons and leaves the page to VoiceOver on iPhone", (
   expect(h.overlay).toEqual({ unstable_accessibilityContainerViewIsModal: false });
 });
 
-it.each(["/tasks/habits", "/tasks/goals"])("clears the way back to Browse on %s", (path) => {
-  h.path = path;
+it("rests lower without a dock, and above an open keyboard", () => {
+  h.path = "/settings";
   render(<AppToaster />);
-  // The header, up to 20 points of page, the 44-point link.
-  expect(h.toaster.offset).toBeGreaterThanOrEqual(126 + 20 + 44);
-  h.platform.OS = "web";
+  expect(h.toaster.offset).toBe(34 + 76);
+  h.path = "/tasks";
+  h.keyboard = 336;
   render(<AppToaster />);
-  expect(h.toaster.offset).toBe(62);
+  expect(h.toaster.offset).toBe(336 + 76);
 });
 
 it("keeps the browser's place and time", () => {
   h.platform.OS = "web";
   render(<AppToaster />);
-  expect(h.toaster).toMatchObject({ offset: 62, duration: 5000 });
+  expect(h.toaster).toMatchObject({ position: "top-center", offset: 62, duration: 5000 });
   expect(h.toaster).not.toHaveProperty("ToasterOverlayWrapper");
   expect(h.toaster).not.toHaveProperty("ToastWrapper");
 });

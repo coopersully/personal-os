@@ -1156,10 +1156,13 @@ it("shows a Finances-only account no other workspace, conversation or Mac comman
     ).toEqual(["Finances", "Settings"]);
     const pane = screen.getByRole("complementary", { name: "Agent chat" });
     expect(pane.querySelector('[role="heading"], h1, h2')).toHaveTextContent("Finances");
+    // The window listens for commands just after it draws. A command sent earlier is refused too,
+    // so the one that works goes first.
+    await waitFor(() => expect(send("finances")).toBe(true));
+    expect(h.push).toHaveBeenLastCalledWith("/finances");
+    h.push.mockClear();
     for (const command of ["today", "mail", "task", "event"]) expect(send(command)).toBe(false);
     expect(h.push).not.toHaveBeenCalled();
-    expect(send("finances")).toBe(true);
-    expect(h.push).toHaveBeenLastCalledWith("/finances");
   } finally {
     Reflect.deleteProperty(window, "webkit");
   }

@@ -254,7 +254,7 @@ it("qualifies owner-verified export history separately from checking and live ba
         currencyCode: "EUR",
       };
       await expect(accounts.update(accountId, update, context)).rejects.toThrow(
-        "conflicts with imported",
+        "conflicts with this account",
       );
       const updated = await accounts.update(
         accountId,

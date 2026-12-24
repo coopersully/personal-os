@@ -8,7 +8,16 @@ import {
   type UndoOutcome,
 } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
-import { radius, spacing, useReduceMotion, useTheme, withAlpha, workspaceColor } from "../../theme";
+import { playMotion, settle } from "../../components/motion";
+import {
+  motion,
+  radius,
+  spacing,
+  useReduceMotion,
+  useTheme,
+  withAlpha,
+  workspaceColor,
+} from "../../theme";
 
 export type DecisionWorkspace = WorkspaceDecisionRef["workspace"];
 export type DecisionSide = "yes" | "no";
@@ -121,6 +130,33 @@ export function DecisionStack<T extends StackDecision>({
   const behind = waiting.length - 1;
   const [drag] = useState(() => new Animated.Value(0));
   const width = useRef(320);
+  /** The front card coming forward out of the stack. */
+  const [forward] = useState(() => new Animated.Value(1));
+  const topKey = top?.key;
+  const front = useRef(topKey);
+  useLayoutEffect(() => {
+    const before = front.current;
+    if (before === topKey) return;
+    front.current = topKey;
+    // The last card may have left the stack sideways; the next one starts in its place.
+    drag.setValue(0);
+    if (reduceMotion || before === undefined || topKey === undefined) return;
+    forward.setValue(0);
+    const stop = playMotion(
+      Animated.timing(forward, {
+        toValue: 1,
+        duration: motion.arrive,
+        easing: settle,
+        // The same card also follows the finger, which the native driver can't.
+        useNativeDriver: false,
+      }),
+      () => forward.setValue(1),
+    );
+    return () => {
+      stop();
+      forward.setValue(1);
+    };
+  }, [topKey, reduceMotion, drag, forward]);
 
   function hide(key: string, hidden: boolean) {
     if (!mounted.current) return;
@@ -204,6 +240,24 @@ export function DecisionStack<T extends StackDecision>({
     else actionToast("Couldn’t confirm this decision. You can retry.").error({ id });
   }
 
+  /** Moves the card off to the side it was answered on. */
+  function leave(side: DecisionSide, then?: () => void) {
+    const toValue = (side === "yes" ? 1 : -1) * (width.current + 32);
+    playMotion(
+      Animated.timing(drag, { toValue, duration: motion.leave, useNativeDriver: false }),
+      () => {
+        drag.setValue(toValue);
+        then?.();
+      },
+    );
+  }
+  /** A button answers at once, while the card leaves; if the answer fails the card comes back. */
+  function press(decision: T, side: DecisionSide) {
+    if (busy.current) return;
+    if (!reduceMotion) leave(side);
+    void answer(decision, side);
+  }
+
   if (!top) return null;
   const color = workspaceColor(t, top.workspace);
   const fill = t[top.workspace];
@@ -220,13 +274,7 @@ export function DecisionStack<T extends StackDecision>({
         return restore();
       const side: DecisionSide = g.dx > 0 ? "yes" : "no";
       if (reduceMotion) return void answer(top, side);
-      Animated.timing(drag, {
-        toValue: Math.sign(g.dx) * (width.current + 32),
-        duration: 180,
-        useNativeDriver: false,
-      }).start(({ finished }) => {
-        if (finished) void answer(top, side);
-      });
+      leave(side, () => void answer(top, side));
     },
   });
   // The tint is a layer over an opaque card so the waiting cards never show through it.
@@ -276,7 +324,11 @@ export function DecisionStack<T extends StackDecision>({
             gap: spacing.sm,
             borderRadius: radius.panel,
             backgroundColor: t.surface,
-            transform: [{ translateX: drag }],
+            transform: [
+              { translateX: drag },
+              { translateY: forward.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) },
+              { scale: forward.interpolate({ inputRange: [0, 1], outputRange: [0.95, 1] }) },
+            ],
           }}
         >
           {!reduceMotion && (
@@ -309,7 +361,7 @@ export function DecisionStack<T extends StackDecision>({
             ]}
             onAccessibilityAction={(event) => {
               const name = event.nativeEvent.actionName;
-              if (name === "yes" || name === "no") void answer(top, name);
+              if (name === "yes" || name === "no") press(top, name);
             }}
             style={{ color: t.ink, fontSize: 17, fontWeight: "600", lineHeight: 22 }}
           >
@@ -329,7 +381,7 @@ export function DecisionStack<T extends StackDecision>({
                   accessibilityLabel={`${label}: ${top.question}`}
                   accessibilityState={{ disabled }}
                   disabled={disabled}
-                  onPress={() => void answer(top, side)}
+                  onPress={() => press(top, side)}
                   style={{
                     flex: 1,
                     minHeight: 44,

@@ -69,8 +69,23 @@ export const textStyle = {
 /** Digits that line up and don't shift as values update: times, dates, counts and money. */
 export const tabular: TextStyle = { fontVariant: ["tabular-nums"] };
 
-/** Shared disclosure timing from the motion guidelines. */
-export const motion = { feedback: 140 } as const;
+/** Shared timing in milliseconds; docs/design/loading-and-motion.md says when each one plays. */
+export const motion = {
+  feedback: 140,
+  /** A mark that was just checked. */
+  pop: 260,
+  /** A card leaving to the side it was answered on. */
+  leave: 180,
+  /** Content taking the place of its placeholder, and the wait between one block and the next. */
+  arrive: 320,
+  step: 45,
+  /** The sky changing behind a drawing. */
+  sky: 450,
+  /** A progress bar filling. */
+  fill: 600,
+  /** A drawing drawing itself. */
+  draw: 1000,
+} as const;
 
 /** The system Reduce Motion setting, for components built on React Native `Animated`. */
 export function useReduceMotion() {

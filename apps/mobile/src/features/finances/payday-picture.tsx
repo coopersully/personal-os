@@ -1,9 +1,14 @@
 import { Circle, Path } from "react-native-svg";
+import { useDrawing } from "../../components/drawing";
+import { step } from "../../components/drawing-steps";
 
 export const sunriseHeight = 286;
-/** Payday morning. The sun is up once the paycheck has arrived, and still behind the hill before. */
+/**
+ * Payday morning. The sun is up once the paycheck has arrived, and still behind the hill before. It
+ * comes up from below.
+ */
 export function SunrisePicture({ arrived }: { arrived: boolean }) {
-  const y = arrived ? 156 : 232;
+  const y = (arrived ? 156 : 232) + (1 - step(useDrawing(), 0, 1)) * 110;
   return (
     <>
       <Circle cx={195} cy={y} r={150} fill="#ffffff" opacity={0.18} />

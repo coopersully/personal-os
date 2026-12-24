@@ -1,5 +1,8 @@
+import { useId } from "react";
 import { Pressable, Text, View } from "react-native";
-import { Circle, G, Path, Text as SvgText } from "react-native-svg";
+import { Circle, ClipPath, Defs, G, Path, Rect, Text as SvgText } from "react-native-svg";
+import { useDrawing } from "../../components/drawing";
+import { step } from "../../components/drawing-steps";
 import { Icon, type IconName } from "../../components/icons";
 import { tabular, useTheme, withAlpha } from "../../theme";
 import { bucketState, smoothPath, spendingClimb, spendingLevel } from "./money-pictures";
@@ -11,7 +14,7 @@ const colors = (dark: boolean, tight: boolean) => ({
   ink: dark ? "#ffffff" : "#202024",
 });
 
-/** The page fills up with spending. The dotted line is an amount to compare it with. */
+/** The page fills up with spending from the bottom. The dotted line is an amount to compare it with. */
 export function SpendingWater({
   height = spendingArtHeight,
   spent,
@@ -31,29 +34,35 @@ export function SpendingWater({
   tight?: boolean;
   dark?: boolean;
 }) {
+  const progress = useDrawing();
   const level = spendingLevel(height, spent, limit, usual);
   if (!level) return null;
   const { fill, ink } = colors(dark, tight);
   // The two waves lie either side of the true level.
   const y = level.water - 9;
+  const rest = (1 - step(progress, 0, 0.8)) * (height - y);
+  const words = step(progress, 0.55, 1);
   const under = level.line !== null && level.line >= level.water + 10;
   return (
     <G>
-      <Path
-        d={`M0 ${y + 8} C50 ${y - 8} 90 ${y - 6} 140 ${y + 6} S250 ${y + 18} 300 ${y + 4} S370 ${y - 6} 390 ${y + 2} V${height} H0Z`}
-        fill={fill}
-        opacity={0.45}
-      />
-      <Path
-        d={`M0 ${y + 16} C70 ${y + 28} 120 ${y + 8} 190 ${y + 10} S320 ${y + 28} 390 ${y + 12} V${height} H0Z`}
-        fill={fill}
-      />
+      <G transform={`translate(0 ${rest})`}>
+        <Path
+          d={`M0 ${y + 8} C50 ${y - 8} 90 ${y - 6} 140 ${y + 6} S250 ${y + 18} 300 ${y + 4} S370 ${y - 6} 390 ${y + 2} V${height} H0Z`}
+          fill={fill}
+          opacity={0.45}
+        />
+        <Path
+          d={`M0 ${y + 16} C70 ${y + 28} 120 ${y + 8} 190 ${y + 10} S320 ${y + 28} 390 ${y + 12} V${height} H0Z`}
+          fill={fill}
+        />
+      </G>
       {level.line !== null && (
         <Path
           d={`M0 ${level.line} H390`}
           stroke={under ? "#ffffff" : ink}
           strokeWidth={2}
           strokeDasharray="2 7"
+          opacity={words}
           strokeLinecap="round"
         />
       )}
@@ -61,6 +70,7 @@ export function SpendingWater({
         <SvgText
           x={372}
           y={level.lineLabel.y}
+          opacity={words}
           textAnchor="end"
           fontSize={13}
           fontWeight="600"
@@ -72,6 +82,7 @@ export function SpendingWater({
       <SvgText
         x={18}
         y={level.spentLabel.y}
+        opacity={words}
         fontSize={16}
         fontWeight="600"
         fill={level.spentLabel.under ? "#ffffff" : ink}
@@ -96,30 +107,54 @@ export function SpendingClimb({
   through: string;
   dark?: boolean;
 }) {
+  const id = useId().replace(/:/g, "");
+  const progress = useDrawing();
   const points = spendingClimb(bins, height);
   const last = points.at(-1);
   if (!last) return null;
   const { fill, ink } = colors(dark, false);
   const line = smoothPath(points);
+  const clip = progress < 1 ? { clipPath: `url(#${id})` } : {};
+  const words = step(progress, 0.65, 1);
   const edge = last.x > 372;
   // Early in the period there is no room to write on the climb, so the day stands beside it.
   const beside = last.x < 150;
   return (
     <G>
+      <Defs>
+        <ClipPath id={id}>
+          <Rect width={last.x * step(progress, 0, 0.9)} height={height} />
+        </ClipPath>
+      </Defs>
       {/* The total so far, level across the days still to come. */}
-      <Path d={`M0 ${last.y} H390 V${height} H0Z`} fill={fill} opacity={0.25} />
-      <Path d={`${line} V${height} H0Z`} fill={fill} />
+      <Path d={`M0 ${last.y} H390 V${height} H0Z`} fill={fill} opacity={0.25 * words} />
+      <Path d={`${line} V${height} H0Z`} fill={fill} {...clip} />
       {!edge && (
-        <Circle cx={last.x} cy={last.y} r={8} fill={fill} stroke="#ffffff" strokeWidth={3} />
+        <Circle
+          cx={last.x}
+          cy={last.y}
+          r={8 * words}
+          fill={fill}
+          stroke="#ffffff"
+          strokeWidth={3 * words}
+        />
       )}
       {!beside && from !== through && (
-        <SvgText x={18} y={height - 42} fontSize={13} fontWeight="600" fill="#ffffff">
+        <SvgText
+          x={18}
+          y={height - 42}
+          opacity={words}
+          fontSize={13}
+          fontWeight="600"
+          fill="#ffffff"
+        >
           {from}
         </SvgText>
       )}
       <SvgText
         x={beside ? last.x + 14 : Math.min(372, last.x - 12)}
         y={height - 42}
+        opacity={words}
         textAnchor={beside ? "start" : "end"}
         fontSize={13}
         fontWeight="600"

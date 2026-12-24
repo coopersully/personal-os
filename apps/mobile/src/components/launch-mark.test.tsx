@@ -2,6 +2,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { LaunchMark, LaunchMarkStill } from "./launch-mark";
+import { finishMotion } from "./motion";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -65,9 +66,20 @@ it("pulses while loading, then zooms into the mark's center and reports when it 
   rerender(<LaunchMark ready onDone={onDone} />);
   // Dip, zoom and fade run as one sequence after the pulse stops.
   expect(h.steps).toEqual(["start:timing:1", "start:loop", "stop:loop", "start:sequence:3"]);
-  act(() => h.finish[0]?.({ finished: false }));
   expect(onDone).not.toHaveBeenCalled();
   act(() => h.finish[0]?.({ finished: true }));
+  expect(onDone).toHaveBeenCalledOnce();
+});
+
+it("opens at once on a tap, and reports nothing when the zoom was interrupted", () => {
+  const onDone = vi.fn();
+  const first = render(<LaunchMark ready onDone={onDone} />);
+  act(() => h.finish[0]?.({ finished: false }));
+  expect(onDone).not.toHaveBeenCalled();
+  first.unmount();
+  render(<LaunchMark ready onDone={onDone} />);
+  act(finishMotion);
+  expect(h.steps.at(-1)).toBe("stop:sequence:3");
   expect(onDone).toHaveBeenCalledOnce();
 });
 

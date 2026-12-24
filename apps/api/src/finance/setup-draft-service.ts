@@ -71,8 +71,11 @@ function billCharges(
         normalizedMerchant(row.merchant) === normalizedMerchant(bill.merchant)),
   );
   const found = detectBill(own, own.at(-1)?.transactionDate ?? "");
+  // A bill the person added is tied to one charge's dates, and another series can share its price.
   const isThisBill =
     found &&
+    !bill.anchorDate &&
+    found.cadence.cadence === bill.cadence &&
     Math.abs(expectedBillAmount(found.rows) - bill.expectedAmountCents) <=
       financeSetupBillTolerance(bill);
   const rows = isThisBill

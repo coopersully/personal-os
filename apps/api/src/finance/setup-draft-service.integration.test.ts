@@ -823,6 +823,35 @@ describe.sequential("Finance setup draft", () => {
       source: "inferred",
       status: "needs_review",
     });
+    // A yearly bill must not borrow the dates of a monthly one at the same price.
+    await db.insert(financeRecurringObligations).values({
+      userId: f.owner.id,
+      accountId: f.checking.id,
+      merchant: "EXAMPLE CLUB",
+      displayName: "Club",
+      kind: "bill",
+      cadence: "yearly",
+      expectedAmount: 2_000,
+      amountTolerance: 300,
+      anchorTransactionId: (
+        await db
+          .insert(financeTransactions)
+          .values({ ...charge("2026-02-20", 2_000, fees.id), merchant: "EXAMPLE CLUB" })
+          .returning({ id: financeTransactions.id })
+      )[0]?.id,
+      sourceCurrencyCode: "USD",
+      lastObservedDate: "2026-02-20",
+      nextExpectedDate: "2027-02-20",
+      confidence: 10_000,
+      source: "user",
+      status: "active",
+    });
+    await db.insert(financeTransactions).values(
+      ["2026-07-08", "2026-08-08", "2026-09-08", "2026-10-08", "2026-11-08"].map((date) => ({
+        ...charge(date, 2_000, fees.id),
+        merchant: "EXAMPLE CLUB",
+      })),
+    );
     await db.insert(financeTransactions).values(
       (
         [
@@ -846,10 +875,11 @@ describe.sequential("Finance setup draft", () => {
     const draft = await f.service.getFinanceSetupDraft(f.owner.id);
     const evidence = (name: string) => draft.bills.find((row) => row.name === name)?.recentCharges;
     expect(evidence("Car insurance")).toEqual([{ date: "2026-03-14", amountCents: 95_500 }]);
+    expect(evidence("Club")?.map((row) => row.date)).toEqual(["2026-02-20"]);
     expect(evidence("Power")?.map((row) => row.amountCents)).toEqual([5_200, 7_400, 12_500]);
-    expect(draft.plan.setAsides).toEqual([
-      expect.objectContaining({ name: "Car insurance", categoryId: insurance.id }),
-    ]);
+    expect(draft.plan.setAsides.find((row) => row.name === "Car insurance")?.categoryId).toBe(
+      insurance.id,
+    );
   });
 
   it("does not save a partial income total for one regular and one irregular job", async () => {

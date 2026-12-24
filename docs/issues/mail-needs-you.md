@@ -56,4 +56,6 @@ including that Got it archives in Gmail.
 
 - [x] Merge #746 and #749.
 - [x] Read an event's end when written "5:00 p.m. - 7:30 p.m.", and the address under the time.
-- [ ] Deploy the API, then install a new build on Cooper's iPhone.
+- [x] Deploy the API with #749, then install a new build on Cooper's iPhone (December 24).
+- [x] Leave "Having trouble viewing this email?" out of the opening, and stop it counting as a question.
+- [ ] See the new screens on an iPhone.

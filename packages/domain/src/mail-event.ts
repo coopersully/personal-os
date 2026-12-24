@@ -92,6 +92,10 @@ const weekdayOf = (date: LocalDate) =>
 const real = (date: LocalDate) =>
   localDateToIso(addLocalDays(date, 0)) === localDateToIso(date) ? date : null;
 
+/** The line mailing tools put above an email, such as "Having trouble viewing this email? Click here". */
+const viewOnline =
+  /^\s*(?:(?:having )?(?:trouble|problems) (?:viewing|reading|seeing) this\b|(?:can['’]?t|cannot|unable to) (?:see|view|read) this (?:e-?mail|message)\b|view (?:(?:this )?(?:e-?mail|message) |it )?(?:online|(?:in|with|as) (?:a|your) (?:web ?)?(?:browser|page)|in browser)\b).{0,100}?\s*$/i;
+
 /** What the sender wrote in this message: the quoted conversation under a reply is left out. */
 export function mailOwnText(bodyText: string): string {
   const text = readableText(bodyText.slice(0, SCANNED * 4));
@@ -100,7 +104,7 @@ export function mailOwnText(bodyText: string): string {
   );
   return (quoted >= 0 ? text.slice(0, quoted) : text)
     .split("\n")
-    .filter((line) => !/^\s*>/.test(line))
+    .filter((line) => !/^\s*>/.test(line) && !viewOnline.test(line))
     .join("\n")
     .trim();
 }

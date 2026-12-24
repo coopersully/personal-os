@@ -18,20 +18,12 @@ it("rejects overlapping downloads before provider I/O and releases the slot afte
     await next();
   });
   app.onError(errorResponse);
-  let resolve!: (value: unknown) => void;
-  let started!: () => void;
-  const ready = new Promise<void>((r) => {
-    started = r;
-  });
+  const held: ((value: unknown) => void)[] = [];
+  const hold = () => new Promise((resolve) => held.push(resolve));
   const downloadAttachment = vi
     .fn()
-    .mockImplementationOnce(
-      () =>
-        new Promise((r) => {
-          resolve = r;
-          started();
-        }),
-    )
+    .mockImplementationOnce(hold)
+    .mockImplementationOnce(hold)
     .mockResolvedValue({ data: "YQ==" });
   registerMailRoutes({
     app,
@@ -39,16 +31,16 @@ it("rejects overlapping downloads before provider I/O and releases the slot afte
     mutationContext: () => ({ principal, requestId: "test" }),
   });
   const url = "/v1/mail/messages/message/attachments/attachment";
-  const first = app.request(url);
-  await ready;
-  const second = await app.request(url);
-  expect(second.status).toBe(429);
-  expect(downloadAttachment).toHaveBeenCalledTimes(1);
-  resolve({ data: "YQ==" });
-  expect((await first).status).toBe(200);
-  const third = await app.request(url);
-  expect(third.status).toBe(200);
-  expect(third.headers.get("Cache-Control")).toBe("no-store");
+  // A preview and the file the person opens can overlap; a third read waits its turn.
+  const both = [app.request(url), app.request(url)];
+  await vi.waitFor(() => expect(held).toHaveLength(2));
+  expect((await app.request(url)).status).toBe(429);
+  expect(downloadAttachment).toHaveBeenCalledTimes(2);
+  for (const resolve of held) resolve({ data: "YQ==" });
+  for (const response of await Promise.all(both)) expect(response.status).toBe(200);
+  const next = await app.request(url);
+  expect(next.status).toBe(200);
+  expect(next.headers.get("Cache-Control")).toBe("no-store");
 });
 
 it("passes request cancellation to the download and releases the user's slot after it stops", async () => {
@@ -97,11 +89,22 @@ it("passes request cancellation to the download and releases the user's slot aft
   const url = "/v1/mail/messages/message/attachments/attachment";
   const first = app.request(url, { signal: controller.signal });
   await ready;
+  let finish!: (value: unknown) => void;
+  downloadAttachment.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const other = app.request(url);
+  await vi.waitFor(() => expect(finish).toBeDefined());
   expect((await app.request(url)).status).toBe(429);
   controller.abort();
   await first;
   expect(downloadSignal?.aborted).toBe(true);
   expect(stopped).toHaveBeenCalledOnce();
   expect((await app.request(url)).status).toBe(200);
-  expect(downloadAttachment).toHaveBeenCalledTimes(2);
+  finish({ data: "YQ==" });
+  expect((await other).status).toBe(200);
+  expect(downloadAttachment).toHaveBeenCalledTimes(3);
 });

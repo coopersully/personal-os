@@ -1378,6 +1378,41 @@ export function icalendarAllDayDates(data: string): { start: string; end: string
   }
 }
 
+/** What an invitation attached to an email says; null for a cancellation or unreadable data. */
+export type CalendarInvite = {
+  title: string;
+  startsAt: string;
+  endsAt: string;
+  allDay: boolean;
+  timezone: string;
+  location: string | null;
+};
+
+export function readCalendarInvite(data: string, fallbackTimezone: string): CalendarInvite | null {
+  try {
+    if (/^METHOD:(?:CANCEL|REPLY)\s*$/im.test(data)) return null;
+    const event = normalizeCalendarObject({ data, url: "invite" }, fallbackTimezone);
+    if (event.status === "cancelled") return null;
+    let timezone = event.timezone === "Z" ? "UTC" : event.timezone;
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: timezone });
+    } catch {
+      // Outlook names its own zones; the instants are already right without one.
+      timezone = fallbackTimezone;
+    }
+    return {
+      allDay: event.allDay,
+      endsAt: event.endsAt.toISOString(),
+      location: event.location ?? event.conferenceUrl ?? null,
+      startsAt: event.startsAt.toISOString(),
+      timezone,
+      title: event.title,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function normalizeCalendarObject(
   object: DAVCalendarObject & { data: string },
   fallbackTimezone: string,

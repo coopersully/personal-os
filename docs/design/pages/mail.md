@@ -207,6 +207,17 @@ The main inbox is sorted by rules that need no agent, so a new account is alread
 - **Got it.** The main button at the bottom right of an open inbox conversation, beside Reply. It
   archives and opens the next conversation in the same sheet, or closes after the last. Forward,
   Reply all and Ask agent are behind Reply's chevron.
+- **What it says first.** An open conversation starts on a short summary when an agent has written one
+  about its newest message, with **Show full email** under it. With no agent, a conversation that needs
+  the person starts on its own first lines when there is more to read; other mail opens in full. The
+  choice is made once and never swaps under the reader; a summary slower than 1.5 seconds is skipped.
+- **Add to calendar.** An email about one event shows when and where it is. An attached invitation is
+  read first, then the agent's reading, then a date and time in the text. An email listing several
+  days, a deadline, a delivery or a sale offers nothing. The event editor opens over the email with
+  the details filled in, and nothing is saved until the person presses **Add to calendar** there. An
+  event already on a calendar reads "On your calendar".
+- **The main button follows the email.** It is filled and last: **Add to calendar** for an invitation or
+  an event, **Reply** when a person asked something, otherwise **Got it**.
 - **Status line.** One line under the inbox heading: “3 need a reply”, “2 waiting on others”, “41
   handled today”, leaving out zero parts. Each part is its own button. With nothing outstanding it reads “Nothing needs you right now”.
   It is hidden in a list, the Filed view and search results.
@@ -389,7 +400,12 @@ charset (UTF-8 when omitted); unsupported charset labels fall back to download. 
 PDFs, documents, archives, and other file types are download-only. Show loading per file,
 disable duplicate requests, and keep an inline error with Retry when retrieval fails.
 Release preview object URLs when closed and never persist attachment bodies in browser storage.
-Downloads are user-initiated; never auto-fetch every attachment while reading a thread.
+Downloads are user-initiated, except small previews on iPhone and pictures elsewhere.
+
+Each tile shows an icon for the kind of file and a plain label such as "PDF, 53 KB". Up to six files
+of the newest visible message, 12 MB together, are read one at a time to show their first page. The
+bytes stay in memory only while the conversation is open and are reused when the person taps the file.
+Reading stops when the conversation closes.
 
 The Mail API verifies message ownership and attachment membership before asking the connected
 account's provider for bytes. Gmail uses the attachment endpoint or inline MIME-part data;

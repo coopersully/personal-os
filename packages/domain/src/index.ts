@@ -55,6 +55,8 @@ export * from "./knowledge-lifecycle.js";
 export * from "./knowledge-retrieval.js";
 export * from "./knowledge-tags.js";
 export * from "./mail.js";
+export * from "./mail-brief.js";
+export * from "./mail-event.js";
 export * from "./mail-glance.js";
 export * from "./mail-ingest.js";
 export * from "./mail-learning.js";

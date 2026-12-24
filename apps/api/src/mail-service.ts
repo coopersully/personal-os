@@ -112,6 +112,7 @@ import {
 import { connectionHealthForAccount } from "./connector-sync-health.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError } from "./errors.js";
+import { createMailBriefService } from "./mail-brief-service.js";
 import { managedWaitDetailsSql, managedWaitingSql } from "./mail-follow-up.js";
 import { createMailLearningService } from "./mail-learning-service.js";
 import { createManagedMailService, verifyManagedMailSend } from "./mail-managed-service.js";
@@ -1151,6 +1152,7 @@ export function createMailService({
 
   return {
     managed: createManagedMailService(db, now),
+    brief: createMailBriefService({ db, gateway, now }),
     learning,
     /** The counts behind the inbox's status line; every count is a plain rule, not a model. */
     async ruleSummary(userId: string): Promise<MailRuleSummary> {
@@ -1241,12 +1243,22 @@ export function createMailService({
                 where m.thread_id = mail_threads.id
                 order by m.received_at desc, m.id desc limit 1
               )`,
-              reason: sql<string | null>`(
+              // The agent's reason for a decision, else its summary of the newest message.
+              reason: sql<string | null>`coalesce((
                 select c.card->>'title' from managed_mail_decisions c
                 where c.thread_id = mail_threads.id
                   and c.user_id = ${userId}
                   and c.card->>'state' = 'open'
-              )`,
+              ), (
+                select s.summary from mail_thread_summaries s
+                where s.thread_id = mail_threads.id
+                  and s.user_id = ${userId}
+                  and s.message_id = (
+                    select m.id from mail_messages m
+                    where m.thread_id = mail_threads.id
+                    order by m.received_at desc, m.id desc limit 1
+                  )
+              ))`,
               receivedAt: mailThreads.receivedAt,
               subject: mailThreads.subject,
             })

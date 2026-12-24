@@ -201,6 +201,22 @@ export function useMailMessages(threadId: string) {
 }
 
 /**
+ * What a conversation comes down to. The email reads fine without it, so a failure stays silent.
+ */
+export function useMailBrief(threadId: string) {
+  const { api, owner } = useMail();
+  return useQuery({
+    queryKey: ["mail", owner, "brief", threadId],
+    meta: { ...messageMeta, scopedReadFeedback: true },
+    enabled: !!owner,
+    queryFn: () => api.getMailBrief(threadId),
+    retry: false,
+    gcTime: MAIL_MESSAGE_RESOURCE.freshness.gcTimeMs,
+    staleTime: MAIL_MESSAGE_RESOURCE.freshness.staleTimeMs,
+  });
+}
+
+/**
  * The findings reads made for an action that reports its own outcome, by cached query. Each is
  * known by the query's failure count: `after` is the count when the read began, and `failure`
  * the count of the failure that read itself ended in (`null` when it ended in none), unset while

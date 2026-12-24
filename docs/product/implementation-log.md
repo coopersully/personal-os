@@ -1,5 +1,16 @@
 # nohmi — Implementation Log
 
+## 2026-12-24 — An email says what it is about before you read it
+
+- A conversation opens on a short summary written during upkeep, with the full email one tap away.
+  With no agent, mail that needs the person opens on its own first lines.
+- An email about one event offers **Add to calendar**. The person checks the event before it saves.
+- The main button follows the email: Add to calendar, Reply or Got it.
+- Attachments show a preview, an icon for the kind of file and a plain label such as "PDF, 53 KB".
+- Agents write summaries with `summarize_mail`. Mail agent instructions are now version 6.
+- Migration 0273 adds one table and changes no existing data. File previews need a new iPhone build.
+  See the [checklist](../issues/mail-needs-you.md). Not yet released.
+
 ## 2026-12-24 — Mail you are done with leaves in one tap
 
 - An open inbox conversation has **Got it**: it archives, in Gmail too, and opens the next one. Undo is

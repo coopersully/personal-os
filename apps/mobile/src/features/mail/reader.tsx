@@ -21,8 +21,11 @@ import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { relativeTime } from "../../components/when";
 import { spacing, touchTarget, useTheme } from "../../theme";
+import { useCalendarScope } from "../calendar/data";
+import { FoundEventSheet } from "../calendar/event-editor";
 import { mailChatDraft } from "../manager/conversation-draft";
 import { listedAttachments, MessageAttachments } from "./attachments";
+import { MailEventLine, MailSummary, useSummaryFirst } from "./brief";
 import { MailComposer } from "./composer";
 import { type ComposerGuard, guardConversationComposer } from "./composer-guard";
 import {
@@ -30,6 +33,7 @@ import {
   retryMailRead,
   useMail,
   useMailAccounts,
+  useMailBrief,
   useMailMessages,
   useMailStewardship,
   useMailUpkeep,
@@ -83,10 +87,63 @@ type ReaderProps = {
   };
   inline?: boolean;
   sheet?: ReactNode;
+  /** The conversation waits on the person, so it opens on what it says rather than all of it. */
+  needsYou?: boolean;
   /** Moves on once the person is done with this conversation; without it the reader closes. */
   leave?: () => void;
   close: () => void;
 };
+const hints: Record<string, string> = {
+  "add-event": "Opens the event to check before it is added",
+  done: "Archives this and opens the next conversation",
+  "no-reply": "Takes it off Waiting on and opens the next conversation",
+};
+/** One of the buttons at the bottom of a conversation; the filled one is the main action. */
+function BarButton({
+  action,
+  filled,
+  icon,
+}: {
+  action: RowAction;
+  filled: boolean;
+  icon: boolean;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={action.label}
+      accessibilityHint={hints[action.id]}
+      accessibilityState={{ disabled: !!action.disabled }}
+      disabled={action.disabled}
+      onPress={action.onPress}
+      style={({ pressed }) => ({
+        flex: 1,
+        minHeight: touchTarget,
+        borderRadius: touchTarget / 2,
+        paddingHorizontal: spacing.sm,
+        flexDirection: "row",
+        gap: spacing.sm,
+        alignItems: "center",
+        justifyContent: "center",
+        ...(filled && { backgroundColor: t.primary }),
+        opacity: action.disabled ? 0.4 : pressed ? 0.65 : 1,
+      })}
+    >
+      {icon && (
+        <View style={{ transform: [{ scaleX: action.id === "forward" ? -1 : 1 }] }}>
+          <Icon name="reply" color={t.ink} size={17} />
+        </View>
+      )}
+      <Text
+        numberOfLines={1}
+        style={{ color: filled ? t.onPrimary : t.ink, fontSize: 15, fontWeight: "600" }}
+      >
+        {action.label}
+      </Text>
+    </Pressable>
+  );
+}
 export type DraftStart = "opened" | "blocked" | "kept";
 type Viewed = (thread: MailThreadSummary) => void;
 export function MailReader(props: ReaderProps & { onViewed?: Viewed }) {
@@ -116,6 +173,7 @@ function ConversationReader({
   replying,
   inline = false,
   sheet,
+  needsYou = false,
   leave,
   close,
   onViewed,
@@ -136,6 +194,19 @@ function ConversationReader({
   const [showEarlier, setShowEarlier] = useState(false);
   const [composing, setComposing] = useState<ComposeStart | null>(null);
   const loaded = messages.data;
+  const { data: brief, isError: noBrief, refetch: rereadBrief } = useMailBrief(thread.id);
+  const { view, showEmail } = useSummaryFirst({
+    brief,
+    failed: noBrief,
+    needsYou,
+    // A link to one message, or a reply to write, needs the email itself.
+    skip: !!sourceMessageId || !!replying?.open,
+  });
+  const { timeZone } = useCalendarScope();
+  const [added, setAdded] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const event = timeZone && brief?.event ? brief.event : null;
+  const saved = added || !!event?.onCalendar;
   const readable = useMemo(
     () => new Map(loaded?.map((m) => [m.id, readableMail(m.bodyText, m.bodyHtml)] as const)),
     [loaded],
@@ -260,7 +331,8 @@ function ConversationReader({
       ]
     : [];
   // The newest message is what the person came to read, so the ones before it fold to a line.
-  const newest = loaded?.at(-1)?.id;
+  const last = loaded?.at(-1);
+  const newest = last?.id;
   const folded = (id: string) => id !== newest && id !== sourceMessageId && !unfolded.has(id);
   const earlier = loaded?.findIndex((message) => !folded(message.id)) ?? 0;
   const foldedAway = !showEarlier && earlier > EARLIER_SHOWN ? earlier : 0;
@@ -335,23 +407,41 @@ function ConversationReader({
     ? { ...archive, id: "done", label: "Got it", icon: "check" }
     : noReply;
   const other = archive && noReply ? [noReply] : [];
-  // Forward sits under Reply's menu, or on its own when there is no Reply to hold it.
-  const canReply = offered.some((action) => action.id === "reply");
-  const replies = offered.filter(
-    (action) => action.id === "reply" || ((!done || !canReply) && action.id === "forward"),
-  );
-  const replyMenu = [
-    ...groupAction,
-    ...offered.filter((action) => done && action.id === "forward"),
-    ...discuss,
-  ];
+  const add: RowAction | undefined =
+    event && !saved
+      ? {
+          id: "add-event",
+          label: "Add to calendar",
+          icon: "calendar",
+          onPress: () => setAdding(true),
+        }
+      : undefined;
   const toolbar = (actions ?? []).filter((action) => action.id === "unread");
+  const reply = offered.find((action) => action.id === "reply");
+  const forward = offered.find((action) => action.id === "forward");
+  // One button is filled and last: the step most likely to finish this email.
+  const lead = brief?.next === "add_to_calendar" ? add : undefined;
+  const replyLeads = !lead && brief?.next === "reply" && done !== noReply && !!done && !!reply;
+  const primary = lead ?? (replyLeads ? reply : done);
+  const buttons = (
+    replyLeads
+      ? [done, reply]
+      : // Forward stands alone only when there is no Reply, or nothing else beside it.
+        [reply, reply && done ? undefined : forward, done, lead]
+  ).filter((action) => !!action);
+  // Reply holds a menu while there is room for it; otherwise its choices join the ones on top.
+  const replyMenu =
+    reply && !replyLeads && !lead
+      ? [...groupAction, ...(forward && done ? [forward] : []), ...discuss]
+      : [];
   const extra = [
     ...other,
     ...discuss,
+    ...(replyMenu.length ? [] : groupAction),
+    ...(forward && !replyMenu.length && !buttons.includes(forward) ? [forward] : []),
     ...(actions ?? []).filter((action) => action !== archive && !toolbar.includes(action)),
   ];
-  const bar = !composing && (native ? replies.length > 0 || !!done : !!done);
+  const bar = !composing && (native ? buttons.length > 0 : !!primary);
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.canvas }}>
       <View style={{ flex: 1 }}>
@@ -473,10 +563,25 @@ function ConversationReader({
               This conversation has no messages to show.
             </Text>
           )}
-          {foldedAway > 0 && (
+          {event && timeZone && (
+            <MailEventLine
+              event={event}
+              saved={saved}
+              timeZone={timeZone}
+              add={() => setAdding(true)}
+            />
+          )}
+          {!!loaded?.length && view === "deciding" && <Placeholder label="Loading conversation" />}
+          {view === "summary" && brief && last && (
+            <>
+              <MailSummary brief={brief} message={last} showEmail={showEmail} />
+              <MessageAttachments message={last} />
+            </>
+          )}
+          {view === "email" && foldedAway > 0 && (
             <EarlierMessages count={foldedAway} show={() => setShowEarlier(true)} />
           )}
-          {messages.data?.slice(foldedAway).map((message) =>
+          {(view === "email" ? messages.data : undefined)?.slice(foldedAway).map((message) =>
             folded(message.id) ? (
               <FoldedMessage
                 key={message.id}
@@ -574,73 +679,35 @@ function ConversationReader({
               paddingVertical: spacing.sm,
             }}
           >
-            {replies.map((action) => (
-              <GlassSurface
-                key={action.id}
-                isInteractive
-                style={{ flex: 1, flexDirection: "row", borderRadius: touchTarget / 2 }}
-              >
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={action.label}
-                  onPress={action.onPress}
-                  style={({ pressed }) => ({
-                    flex: 1,
-                    minHeight: touchTarget,
-                    borderRadius: touchTarget / 2,
-
-                    flexDirection: "row",
-                    gap: spacing.sm,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    opacity: pressed ? 0.65 : 1,
-                  })}
+            {buttons.map((action) => {
+              const filled = action === primary;
+              const icon = !filled && !lead && (action.id === "reply" || action.id === "forward");
+              const button = <BarButton key="button" action={action} filled={filled} icon={icon} />;
+              return filled ? (
+                <View
+                  key={action.id}
+                  style={{ flex: action.id === "done" ? 1 : 1.4, flexDirection: "row" }}
                 >
-                  <View style={{ transform: [{ scaleX: action.id === "forward" ? -1 : 1 }] }}>
-                    <Icon name="reply" color={t.ink} size={17} />
-                  </View>
-                  <Text style={{ color: t.ink, fontSize: 15, fontWeight: "600" }}>
-                    {action.label}
-                  </Text>
-                </Pressable>
-                {native && action.id === "reply" && replyMenu.length > 0 && (
-                  <RowActions
-                    placement="header"
-                    chevron
-                    label="Reply and conversation options"
-                    actions={[action, ...replyMenu]}
-                  />
-                )}
-              </GlassSurface>
-            ))}
-            {done && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={done.label}
-                accessibilityHint={
-                  done === noReply
-                    ? "Takes it off Waiting on and opens the next conversation"
-                    : "Archives this and opens the next conversation"
-                }
-                accessibilityState={{ disabled: !!done.disabled }}
-                disabled={done.disabled}
-                onPress={done.onPress}
-                style={({ pressed }) => ({
-                  flex: done === noReply ? 1.4 : 1,
-                  minHeight: touchTarget,
-                  borderRadius: touchTarget / 2,
-                  paddingHorizontal: spacing.md,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  backgroundColor: t.primary,
-                  opacity: done.disabled ? 0.4 : pressed ? 0.65 : 1,
-                })}
-              >
-                <Text style={{ color: t.onPrimary, fontSize: 15, fontWeight: "600" }}>
-                  {done.label}
-                </Text>
-              </Pressable>
-            )}
+                  {button}
+                </View>
+              ) : (
+                <GlassSurface
+                  key={action.id}
+                  isInteractive
+                  style={{ flex: 1, flexDirection: "row", borderRadius: touchTarget / 2 }}
+                >
+                  {button}
+                  {native && action.id === "reply" && replyMenu.length > 0 && (
+                    <RowActions
+                      placement="header"
+                      chevron
+                      label="Reply and conversation options"
+                      actions={[action, ...replyMenu]}
+                    />
+                  )}
+                </GlassSurface>
+              );
+            })}
           </View>
         )}
       </View>
@@ -654,6 +721,23 @@ function ConversationReader({
             composerGuard.current = guard;
           }}
         />
+      )}
+      {adding && event && (
+        <Modal
+          visible
+          animationType="slide"
+          presentationStyle="pageSheet"
+          onRequestClose={() => setAdding(false)}
+        >
+          <FoundEventSheet
+            found={event}
+            close={() => setAdding(false)}
+            saved={() => {
+              setAdded(true);
+              void rereadBrief();
+            }}
+          />
+        </Modal>
       )}
       {sheet}
     </SafeAreaView>

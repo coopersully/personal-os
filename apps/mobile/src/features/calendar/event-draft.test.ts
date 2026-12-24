@@ -1,5 +1,5 @@
 import type { Calendar, CalendarEvent } from "@personal-os/domain";
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   canChangeEvent,
   canRestoreFaithfully,
@@ -10,6 +10,7 @@ import {
   type EventDraft,
   eventRevision,
   eventTimes,
+  foundEventDraft,
   matchesDraft,
   newEventDraft,
   updateInput,
@@ -714,4 +715,46 @@ it("sends supported options only to local destinations on create", () => {
   expect(connected).not.toHaveProperty("transparency");
   expect(connected).not.toHaveProperty("visibility");
   expect(connected).not.toHaveProperty("eventType");
+});
+
+describe("an event found in an email", () => {
+  const zone = "America/Chicago";
+  const found = {
+    title: "Glow pickleball",
+    startsAt: "2026-12-27T01:00:00.000Z",
+    endsAt: "2026-12-27T07:00:00.000Z",
+    allDay: false,
+    location: "12 Oak St",
+  };
+  it("fills the draft in the person's own timezone, past midnight too", () => {
+    expect(foundEventDraft(found, zone, 45)).toMatchObject({
+      allDay: false,
+      endDate: "2026-12-27",
+      endTime: "01:00",
+      location: "12 Oak St",
+      startDate: "2026-12-26",
+      startTime: "19:00",
+      title: "Glow pickleball",
+    });
+  });
+  it("gives an event with no end the usual length", () => {
+    expect(foundEventDraft({ ...found, endsAt: null, location: null }, zone, 45)).toMatchObject({
+      endTime: "19:45",
+      location: "",
+    });
+  });
+  it("keeps the days of an all-day event", () => {
+    const trip = {
+      ...found,
+      allDay: true,
+      startsAt: "2026-12-27T00:00:00.000Z",
+      endsAt: "2026-12-30T00:00:00.000Z",
+    };
+    expect(foundEventDraft(trip, zone, 45)).toMatchObject({
+      allDay: true,
+      endDate: "2026-12-29",
+      startDate: "2026-12-27",
+    });
+    expect(foundEventDraft({ ...trip, endsAt: null }, zone, 45).endDate).toBe("2026-12-27");
+  });
 });

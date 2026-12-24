@@ -100,7 +100,8 @@ export function createQueuedReadBudget(options: {
   };
 }
 
-export const attachmentReadBudget = createReadBudget({ concurrent: 2, perUser: 1, perMinute: 30 });
+// Two per person, so opening a file never waits for the preview being read.
+export const attachmentReadBudget = createReadBudget({ concurrent: 4, perUser: 2, perMinute: 60 });
 export const workspaceSearchBudget = createQueuedReadBudget({
   concurrent: 2,
   maxQueued: 8,

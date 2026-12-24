@@ -42,12 +42,13 @@ const questions = {
   "profile:income_stability": {
     answerType: "income_stability",
     id: "profile:income_stability",
-    prompt: "Is your income stable, variable, seasonal, or unknown?",
+    prompt: "Is your pay about the same each month?",
   },
   "profile:debts": {
     answerType: "debts",
     id: "profile:debts",
-    prompt: "Which debts and minimum monthly payments should this plan consider?",
+    prompt:
+      "Do you owe money on any loans or cards, and what is the least you must pay each month?",
   },
   "profile:buffer_target": {
     answerType: "currency",
@@ -58,22 +59,22 @@ const questions = {
   "profile:household_size": {
     answerType: "positive_integer",
     id: "profile:household_size",
-    prompt: "How many people are in your financial household, including you?",
+    prompt: "How many people does your money support, including you?",
   },
   "profile:liquid_reserves": {
     answerType: "currency",
     id: "profile:liquid_reserves",
-    prompt: "About how much do you currently have in liquid cash reserves?",
+    prompt: "About how much do you have in savings you could use today?",
   },
   "profile:location": {
     answerType: "location",
     id: "profile:location",
-    prompt: "Where do you live for tax and cost-of-living purposes?",
+    prompt: "Where do you live?",
   },
   "profile:monthly_take_home": {
     answerType: "currency",
     id: "profile:monthly_take_home",
-    prompt: "What is your expected monthly take-home income?",
+    prompt: "About how much reaches your bank each month after tax?",
   },
 } satisfies Record<string, FinanceInteractionQuestion>;
 

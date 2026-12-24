@@ -901,9 +901,14 @@ ask, are:
    "Can't tell yet" and why.
    It lists the pay, bills and ignored transfers it used. Check these walks the steps below; Looks
    right, skip saves nohmi's answers as they are and goes to How your budget works.
-9. Pay: one card per income source with its amount, cadence, Steady or Irregular and next payday;
-   Yes, my pay or Not pay, and Fix amount or day.
-10. Bills: "N bills found. All correct?" Untick to remove; tap to fix the amount or next due date.
+9. Pay: says what counts as pay (money you earn and can count on coming again) and what doesn't,
+   then one card per deposit with its amount, cadence, Steady or Irregular and next payday;
+   This is my pay or Not my pay, and Fix amount or day. Bank interest and deposits on a card or loan
+   account are never offered as pay.
+10. Bills: "Are these N bills you still pay?" with what a bill is in the same words every time
+   (`BillMeaning`). Each row says why it is there: its last charges and the account they came from.
+   Untick to remove; tap to fix the amount or next due date. nohmi lists a bill only when the
+   charges show one; see [how nohmi finds bills](../product/finance-bill-detection.md).
    The page appears whenever a bank is synced, with "No bills found yet." when there are none.
    Add another one (a grey row with a chevron) searches the person's own settled spending from
    linked accounts over the last year, one row per merchant with its latest charge. Tapping one asks
@@ -925,14 +930,14 @@ ask, are:
    runs over, and the weekly check-in day. It never borrows from next month, and bills and
    set-asides never cover an overspend. The page says each can be changed in Settings › Finances.
    If the settings don't load, one Sonner error offers Try again and the rows are left out.
-13. Your budget for <month>: monthly, with flexible spending from the average of up to three full
+13. Does this budget for <month> look right?: monthly, with flexible spending from the average of up to three full
    months (fixable). Lines are grouped Fixed (confirmed bills, by category), Flexible (that amount
    split by how the person spends in each category) and Goals; what carries over follows the
    rollover settings. Each
    active goal with a date gets what it needs each month to reach its target, highest priority
    first, capped by what's left; the line's reason says when it's short. The rest is the buffer.
    Every line carries its reason and group (`description`, `group` on the allocation).
-   Start with: This month or Next month; in the last seven days of a month Next month is chosen and
+   When should it start?: This month or Next month; in the last seven days of a month Next month is chosen and
    the page says why (`financeSetupBudgetStart`). The budget's `effectiveFrom` is that month, and
    goals are paced from its first day. Bills every 3 months or once a year become a Fixed
    "<name> set-aside" line (marked `setAside` on the allocation) of a third or a twelfth of the bill, with the amount and next due month
@@ -949,10 +954,10 @@ ask, are:
    Continue with Claude opens the person's own Claude (`claude.ai/new`) with a prompt to read their
    finances through the nohmi connector and propose a budget with `create_finance_budget`, without
    approving it. When the app returns to the front, setup reads the newest budget again. A proposed
-   budget created by an agent while onboarding is incomplete shows "It looks like you already made a
-   budget. Continue?" with its Fixed, Flexible and Goals totals; Start over sets it aside for
+   budget created by an agent while onboarding is incomplete shows "Use the budget you made with
+   Claude?" with its Fixed, Flexible and Goals totals; Start over sets it aside for
    nohmi's draft.
-14. What nohmi can track for you: categorized lines are tracked from the charges nohmi sorts into
+14. Approve this budget?: categorized lines are tracked from the charges nohmi sorts into
    them, goals from the progress the person confirms, and a line with no category is flagged as one
    nohmi can't follow. Approve budget creates and approves nohmi's draft, or approves the Claude
    version as it is. Skip for now leaves the budget unapproved.

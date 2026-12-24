@@ -646,7 +646,7 @@ it("saves a reviewed bill list before starting the budget", async () => {
   // The rules read the person's own rollover settings, here the defaults.
   await screen.findByText("Starts fresh each month");
   screen.getByText("What you’ve saved stays saved");
-  screen.getByText("Yearly and quarterly bills keep building");
+  screen.getByText("Money kept each month for yearly and quarterly bills keeps building");
   screen.getByText("Goes to savings at month end");
   screen.getByText("Sunday");
   screen.getByText("Never borrows from next month. Bills and set-asides never cover an overspend.");
@@ -750,9 +750,9 @@ async function reachApproval() {
   confirmDraftBills();
   await screen.findByText("How your budget works");
   press("Next");
-  await screen.findByText("Your budget for December");
+  await screen.findByText("Does this budget for December look right?");
   press("Looks good");
-  await screen.findByText("What nohmi can track for you");
+  await screen.findByText("Approve this budget?");
   press("Approve budget");
   return ui;
 }
@@ -881,7 +881,7 @@ it("does not use another owner's approval and holds a failed recovery for a fres
   confirmDraftBills();
   await screen.findByText("How your budget works");
   press("Next");
-  await screen.findByText("Your budget for December");
+  await screen.findByText("Does this budget for December look right?");
 });
 
 it("clears an interrupted attempt with no saved proposal before setup", async () => {
@@ -945,7 +945,7 @@ it("walks pay, bills and transfers, then approves a balanced plan and finishes",
   mount();
   await screen.findByText("Draft");
   press("Review pay");
-  await screen.findByText("Which deposits are regular pay now?");
+  await screen.findByText("Which deposits are your pay?");
   expect(screen.getByText("$2,000.00 every 2 weeks · Steady")).toBeTruthy();
   expect(screen.getByText("Expected payday Dec 11")).toBeTruthy();
   press("Fix amount or day");
@@ -955,7 +955,7 @@ it("walks pay, bills and transfers, then approves a balanced plan and finishes",
   await screen.findByText("Draft");
   press("Review bills");
 
-  await screen.findByText("2 bills found. All correct?");
+  await screen.findByText("Are these 2 bills you still pay?");
   fireEvent.click(screen.getByRole("checkbox", { name: "Gym is a bill" }));
   press("Continue");
 
@@ -980,7 +980,7 @@ it("walks pay, bills and transfers, then approves a balanced plan and finishes",
   press("Correct");
   await screen.findByText("How your budget works");
   press("Next");
-  await screen.findByText("Your budget for December");
+  await screen.findByText("Does this budget for December look right?");
   expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledWith({
     reviewRevision: "a".repeat(64),
     idempotencyKey: expect.any(String),
@@ -1003,7 +1003,7 @@ it("walks pay, bills and transfers, then approves a balanced plan and finishes",
   screen.getByText("Flexible · $1,500.00");
   expect(screen.getAllByText("Your average over 3 months")).toHaveLength(3);
   press("Looks good");
-  await screen.findByText("What nohmi can track for you");
+  await screen.findByText("Approve this budget?");
   screen.getByText("Housing, Groceries, Fitness");
   expect(h.api.createFinanceBudget).not.toHaveBeenCalled();
   press("Approve budget");
@@ -1055,7 +1055,7 @@ it("walks pay, bills and transfers, then approves a balanced plan and finishes",
   });
   expect(h.success).toHaveBeenCalledWith("Your budget is approved", { id: "feedback" });
   press("Got it");
-  await screen.findByText("Tell you when this changes?");
+  await screen.findByText("Should nohmi notify you about your money?");
 
   press("Yes, tell me");
   await reviewAndSave();
@@ -1109,7 +1109,7 @@ it("says it can't tell instead of inventing a verdict or a plan", async () => {
   press("Continue");
   await screen.findByText("How your budget works");
   press("Next");
-  await screen.findByText("Your budget for December");
+  await screen.findByText("Does this budget for December look right?");
   expect(button("Looks good").disabled).toBe(true);
   expect(
     screen.getByText(/Can’t tell yet: nohmi hasn’t found steady pay, so there’s nothing to budget/),
@@ -1409,7 +1409,7 @@ it("reports a budget that was saved but not approved", async () => {
   mount();
   await skipToBudget();
   press("Looks good");
-  await screen.findByText("What nohmi can track for you");
+  await screen.findByText("Approve this budget?");
   press("Approve budget");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
@@ -1417,7 +1417,7 @@ it("reports a budget that was saved but not approved", async () => {
       { id: "feedback" },
     ),
   );
-  expect(screen.getByText("What nohmi can track for you")).toBeTruthy();
+  expect(screen.getByText("Approve this budget?")).toBeTruthy();
 });
 
 it("balances the plan to the cent or refuses when pay doesn't cover it", () => {
@@ -1536,16 +1536,16 @@ it("finds a budget made with Claude on return and approves that one", async () =
   latest = fromClaude;
   const [, onChange] = h.appState.mock.calls.at(-1) as unknown as [string, (s: string) => void];
   onChange("active");
-  await screen.findByText("It looks like you already made a budget. Continue?");
+  await screen.findByText("Use the budget you made with Claude?");
   screen.getByText("Big trip");
   screen.getByText("2 lines");
   press("Start over");
-  await screen.findByText("Your budget for December");
-  expect(screen.queryByText("It looks like you already made a budget. Continue?")).toBeNull();
+  await screen.findByText("Does this budget for December look right?");
+  expect(screen.queryByText("Use the budget you made with Claude?")).toBeNull();
   press("Back");
   await screen.findByText("How your budget works");
   press("Next");
-  await screen.findByText("Your budget for December");
+  await screen.findByText("Does this budget for December look right?");
 }, 10_000);
 
 it("continues a budget made with Claude without making another", async () => {
@@ -1573,9 +1573,9 @@ it("continues a budget made with Claude without making another", async () => {
   confirmDraftBills();
   await screen.findByText("How your budget works");
   press("Next");
-  await screen.findByText("It looks like you already made a budget. Continue?");
+  await screen.findByText("Use the budget you made with Claude?");
   press("Continue");
-  await screen.findByText("What nohmi can track for you");
+  await screen.findByText("Approve this budget?");
   screen.getByText("Approving makes this your budget from December. Change it any time from Plan.");
   screen.getByText("Rent");
   screen.getByText("Has no category, so nohmi can’t follow it from bank data");
@@ -1613,8 +1613,8 @@ it("ignores an agent's proposal for another month", async () => {
   confirmDraftBills();
   await screen.findByText("How your budget works");
   press("Next");
-  await screen.findByText("Your budget for December");
-  expect(screen.queryByText("It looks like you already made a budget. Continue?")).toBeNull();
+  await screen.findByText("Does this budget for December look right?");
+  expect(screen.queryByText("Use the budget you made with Claude?")).toBeNull();
 });
 
 it("won't approve a budget it can't split into categories", async () => {
@@ -1651,7 +1651,7 @@ async function skipToBudget() {
   confirmDraftBills();
   await screen.findByText("How your budget works");
   press("Next");
-  await screen.findByText("Your budget for December");
+  await screen.findByText("Does this budget for December look right?");
 }
 
 const undoOf = (_toast: typeof h.success, call: number) =>
@@ -1683,7 +1683,11 @@ it("asks about you, goals and what to keep in mind, saving each with an Undo", a
   await screen.findByText("A few things about you");
   expect(screen.getByText("Your history · 3 of 12 months")).toBeTruthy();
   expect((screen.getByLabelText("Where you live") as HTMLInputElement).value).toBe("Durham, NC");
-  expect(screen.getByText("From your phone. For cost of living and taxes.")).toBeTruthy();
+  expect(
+    screen.getByText(
+      "Filled in from your phone. City and state are enough. nohmi uses it for taxes and local prices.",
+    ),
+  ).toBeTruthy();
   fireEvent.click(screen.getByRole("radio", { name: "Me and a partner" }));
   fireEvent.click(screen.getByRole("radio", { name: "Rent" }));
   press("Continue");
@@ -1802,7 +1806,9 @@ it("keeps a family's size, refuses a size under two, and says which part of abou
   fireEvent.change(size, { target: { value: "3" } });
   expect(screen.queryByText("Enter how many people, 2 or more.")).toBeNull();
   fireEvent.change(screen.getByLabelText("Where you live"), { target: { value: "Raleigh, NC" } });
-  expect(screen.getByText("For cost of living and taxes.")).toBeTruthy();
+  expect(
+    screen.getByText("City and state are enough. nohmi uses it for taxes and local prices."),
+  ).toBeTruthy();
   press("Continue");
   await waitFor(() => expect(h.error).toHaveBeenCalledTimes(1));
   expect(String(h.error.mock.calls[0]?.[0])).not.toContain("The rest was saved.");
@@ -1961,10 +1967,10 @@ it("adds a missed bill from a searched charge, with an Undo that removes it", as
   mount();
   await screen.findByText("Draft");
   press("Review bills");
-  await screen.findByText("2 bills found. All correct?");
+  await screen.findByText("Are these 2 bills you still pay?");
   press("Add another one");
 
-  await screen.findByText("Which charge repeats?");
+  await screen.findByText("Which charge is a bill?");
   await screen.findByRole("button", { name: "Peak Gym, $45.00 on Nov 3" });
   expect(screen.getByText("Nov 3 · Fitness · 2 charges")).toBeTruthy();
   // Income, pending charges and manual accounts are never offered.
@@ -1981,14 +1987,14 @@ it("adds a missed bill from a searched charge, with an Undo that removes it", as
   );
   fireEvent.click(await screen.findByRole("button", { name: "Peak Gym, $45.00 on Nov 3" }));
 
-  await screen.findByText("How often does Peak Gym repeat?");
+  await screen.findByText("How often does Peak Gym charge you?");
   expect(button("Add bill").disabled).toBe(true);
   expect(screen.getByText("1 this year")).toBeTruthy();
   fireEvent.click(screen.getByRole("radio", { name: "Every month" }));
   expect(screen.getByText("Jan 3")).toBeTruthy();
   press("Add bill");
 
-  await screen.findByText("3 bills found. All correct?");
+  await screen.findByText("Are these 3 bills you still pay?");
   expect(h.api.addFinanceSetupBill).toHaveBeenCalledWith({
     idempotencyKey: expect.any(String),
     transactionId: id(30),
@@ -2021,7 +2027,7 @@ it("adds a missed bill from a searched charge, with an Undo that removes it", as
   expect(screen.queryByText("All correct")).toBeNull();
   expect(h.api.confirmFinanceSetupDraft).not.toHaveBeenCalled();
   press("Try again");
-  await screen.findByText("2 bills found. All correct?");
+  await screen.findByText("Are these 2 bills you still pay?");
 
   // Moving on saves the bills again, so the profile hears about what changed.
   press("All correct");
@@ -2067,7 +2073,7 @@ it("rechecks changed bill revisions across all pages after adding and undoing an
   fireEvent.click(await screen.findByRole("radio", { name: "Every month" }));
   press("Add bill");
 
-  await screen.findByText("52 bills found. All correct?");
+  await screen.findByText("Are these 52 bills you still pay?");
   expect(button("Review next 2 bills")).toBeDisabled();
   expect(screen.getByText(/\$1,450.00 every month/)).toBeTruthy();
   expect(screen.getByRole("checkbox", { name: "Gym is a bill" })).not.toBeChecked();
@@ -2083,7 +2089,7 @@ it("rechecks changed bill revisions across all pages after adding and undoing an
     bills: [rent, draft.bills[1], ...extra.slice(0, -1), { ...extra[48], revision: 5 }],
   });
   undo.action.onClick();
-  await screen.findByText("51 bills found. All correct?");
+  await screen.findByText("Are these 51 bills you still pay?");
   press("Review next bill");
   expect(button("Continue")).toBeDisabled();
   expect(screen.getByRole("checkbox", { name: "Bill 48 is a bill" })).toBeChecked();
@@ -2117,7 +2123,7 @@ it("keeps the charge picked when a bill can't be added", async () => {
   press("Add bill");
   await waitFor(() => expect(h.error).toHaveBeenCalled());
   expect(String(h.error.mock.calls.at(-1)?.[0])).toMatch(/^Not added\./);
-  expect(screen.getByText("How often does Peak Gym repeat?")).toBeTruthy();
+  expect(screen.getByText("How often does Peak Gym charge you?")).toBeTruthy();
   h.api.addFinanceSetupBill.mockRejectedValueOnce(new TypeError("Network request failed"));
   press("Add bill");
   await waitFor(() =>
@@ -2128,12 +2134,12 @@ it("keeps the charge picked when a bill can't be added", async () => {
   );
   expectNoInlineResult();
   press("Back");
-  await screen.findByText("Which charge repeats?");
+  await screen.findByText("Which charge is a bill?");
   h.api.listFinanceTransactions.mockRejectedValue(new TypeError("Network request failed"));
   fireEvent.change(screen.getByLabelText("Search your charges"), { target: { value: "x" } });
   await screen.findByText("Couldn’t search your charges. Check your connection and try again.");
   press("Cancel");
-  await screen.findByText("2 bills found. All correct?");
+  await screen.findByText("Are these 2 bills you still pay?");
 });
 
 it("offers Add another one when no bills were found", async () => {
@@ -2190,7 +2196,7 @@ it("says when Undo of an added bill wasn't confirmed, and when a search finds no
   await screen.findByText("None found");
   fireEvent.click(screen.getByRole("radio", { name: "Every week" }));
   press("Add bill");
-  await screen.findByText("3 bills found. All correct?");
+  await screen.findByText("Are these 3 bills you still pay?");
   const [title, options] = h.success.mock.calls.at(-1) as unknown as [
     string,
     { action: { onClick: () => void } },
@@ -2740,7 +2746,7 @@ it("describes the rules by the person's own rollover settings", () => {
     [trip],
   );
   expect(rows.map(({ title, value }) => [title, value])).toEqual([
-    ["Flexible left over", "Carries over"],
+    ["Everyday money left over", "Carries over"],
     ["Goals", "Reset"],
     ["Set-asides", "Reset"],
     ["Everything else left over", "Trip"],
@@ -2748,7 +2754,9 @@ it("describes the rules by the person's own rollover settings", () => {
     ["Weekly check-in", "Friday"],
   ]);
   expect(rows[0]?.detail).toBe("Adds to the same line next month");
-  expect(rows[4]?.detail).toBe("Buffer, then flexible lines. Goals are never touched.");
+  expect(rows[4]?.detail).toBe(
+    "Taken from the buffer, then everyday spending. Goals are never touched.",
+  );
   // A goal that's gone falls back to savings and says so.
   const gone = budgetRuleRows(
     workspacePreferenceSchemas.finances.parse({
@@ -2860,7 +2868,7 @@ it("suggests next month late in a month, lets the person pick, and starts the bu
   confirmDraftBills();
   await screen.findByText("How your budget works");
   press("Next");
-  await screen.findByText("Your budget for January");
+  await screen.findByText("Does this budget for January look right?");
   screen.getByText("December is almost over, so nohmi suggests starting in January.");
   expect(screen.getByRole("radio", { name: "Next month, January" })).toHaveAttribute(
     "aria-checked",
@@ -2871,11 +2879,11 @@ it("suggests next month late in a month, lets the person pick, and starts the bu
     "$1,200.00 a year, next due Mar 2027. Set aside each month so it’s ready. You said you forget yearly renewals.",
   );
   fireEvent.click(screen.getByRole("radio", { name: "This month, December" }));
-  await screen.findByText("Your budget for December");
+  await screen.findByText("Does this budget for December look right?");
   fireEvent.click(screen.getByRole("radio", { name: "Next month, January" }));
-  await screen.findByText("Your budget for January");
+  await screen.findByText("Does this budget for January look right?");
   press("Looks good");
-  await screen.findByText("What nohmi can track for you");
+  await screen.findByText("Approve this budget?");
   press("Approve budget");
   await waitFor(() =>
     expect(h.api.createFinanceBudget).toHaveBeenCalledWith(
@@ -2948,16 +2956,16 @@ it("words a short, syncing draft with two pays, irregular pay and every kind of 
     screen.getByText("Your pay looks irregular, so the plan can’t be filled in from it yet."),
   ).toBeTruthy();
   expect(
-    screen.getByText("Card payments count as bills. Card balances stay separate."),
+    screen.getByText("This doesn’t subtract what you owe on your credit cards yet."),
   ).toBeTruthy();
   press("Review pay");
-  await screen.findByText("Which deposits are regular pay now?");
+  await screen.findByText("Which deposits are your pay?");
   expect(screen.getByText("Upcoming payday unknown")).toBeTruthy();
   expect(screen.getByText("Expected payday Dec 11")).toBeTruthy();
   press("Confirm selected pay");
   await screen.findByText("Draft");
   press("Review bills");
-  await screen.findByText("1 bill found. All correct?");
+  await screen.findByText("Is this a bill you still pay?");
   press("All correct");
   await screen.findByText(
     "nohmi won’t count 2 transfers, 1 card payment, 1 refund as spending. Correct?",
@@ -2967,7 +2975,7 @@ it("words a short, syncing draft with two pays, irregular pay and every kind of 
   press("Correct");
   await screen.findByText("How your budget works");
   press("Next");
-  await screen.findByText(/^Your budget for/);
+  await screen.findByText(/^Does this budget for/);
   expect(screen.getByText("Your average over 1 month")).toBeTruthy();
   expect(
     screen.getByText(
@@ -3285,7 +3293,7 @@ it("finishes from Not now without turning notifications on", async () => {
   mount();
   await toDoes();
   press("Got it");
-  await screen.findByText("Tell you when this changes?");
+  await screen.findByText("Should nohmi notify you about your money?");
   press("Not now");
   await reviewAndSave();
   await screen.findByText("Finances is set up");
@@ -3307,7 +3315,7 @@ it("counts card payments and refunds left out of spending", async () => {
   mount();
   await screen.findByText("Draft");
   press("Review bills");
-  await screen.findByText("2 bills found. All correct?");
+  await screen.findByText("Are these 2 bills you still pay?");
   press("All correct");
   await screen.findByText("nohmi won’t count 2 card payments, 3 refunds as spending. Correct?");
 });
@@ -3327,7 +3335,7 @@ it("reports a budget the server didn't save, with its headline or a fallback", a
   mount();
   await skipToBudget();
   press("Looks good");
-  await screen.findByText("What nohmi can track for you");
+  await screen.findByText("Approve this budget?");
   press("Approve budget");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("Your budget wasn’t saved.", { id: "feedback" }),
@@ -3340,7 +3348,7 @@ it("reports a budget the server didn't save, with its headline or a fallback", a
     expect(h.error).toHaveBeenCalledWith("Check your categories first.", { id: "feedback" }),
   );
   expect(h.api.approveFinanceBudget).not.toHaveBeenCalled();
-  expect(screen.getByText("What nohmi can track for you")).toBeTruthy();
+  expect(screen.getByText("Approve this budget?")).toBeTruthy();
 });
 
 it("gives the server's reason for a refused approval", async () => {
@@ -3348,13 +3356,13 @@ it("gives the server's reason for a refused approval", async () => {
   mount();
   await skipToBudget();
   press("Looks good");
-  await screen.findByText("What nohmi can track for you");
+  await screen.findByText("Approve this budget?");
   press("Approve budget");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("Budget not approved. Over budget.", { id: "feedback" }),
   );
   expect(h.api.approveFinanceBudget).not.toHaveBeenCalled();
-  expect(screen.getByText("What nohmi can track for you")).toBeTruthy();
+  expect(screen.getByText("Approve this budget?")).toBeTruthy();
 });
 
 it("only dismisses its toast when an approval lands after setup was left", async () => {
@@ -3366,7 +3374,7 @@ it("only dismisses its toast when an approval lands after setup was left", async
   const view = mount();
   await skipToBudget();
   press("Looks good");
-  await screen.findByText("What nohmi can track for you");
+  await screen.findByText("Approve this budget?");
   press("Approve budget");
   await waitFor(() => expect(h.api.approveFinanceBudget).toHaveBeenCalled());
   view.unmount();
@@ -3381,7 +3389,7 @@ it("only dismisses its toast when a failed approval lands after setup was left",
   const view = mount();
   await skipToBudget();
   press("Looks good");
-  await screen.findByText("What nohmi can track for you");
+  await screen.findByText("Approve this budget?");
   press("Approve budget");
   await waitFor(() => expect(h.api.createFinanceBudget).toHaveBeenCalled());
   view.unmount();
@@ -3396,7 +3404,7 @@ it("only dismisses its toast when an unsaved budget lands after setup was left",
   const view = mount();
   await skipToBudget();
   press("Looks good");
-  await screen.findByText("What nohmi can track for you");
+  await screen.findByText("Approve this budget?");
   press("Approve budget");
   await waitFor(() => expect(h.api.createFinanceBudget).toHaveBeenCalled());
   view.unmount();
@@ -3439,11 +3447,38 @@ it("says there isn't a month of spending to average yet", async () => {
   expect(screen.queryByRole("button", { name: /Flexible spending/ })).toBeNull();
 });
 
+it("says what a bill is and why each one is listed", async () => {
+  h.api.getFinanceSetupDraft.mockResolvedValue({
+    ...draft,
+    bills: [
+      {
+        ...draft.bills[0],
+        accountLabel: "Checking",
+        recentCharges: ["2026-11-08", "2026-10-08", "2026-09-08"].map((date) => ({
+          date,
+          amountCents: 120_000,
+        })),
+      },
+      {
+        ...draft.bills[1],
+        recentCharges: [{ date: "2026-11-20", amountCents: 4_000 }],
+      },
+    ],
+  });
+  mount();
+  await screen.findByText("Draft");
+  press("Review bills");
+  await screen.findByText("Are these 2 bills you still pay?");
+  expect(screen.getByText(/A bill is something you’re charged for on a schedule/)).toBeTruthy();
+  expect(screen.getByText("Charged Nov 8, Oct 8 and Sep 8 · Checking")).toBeTruthy();
+  expect(screen.getByText("Charged Nov 20")).toBeTruthy();
+});
+
 it("unticks a bill and ticks it back, keeping a fix only while it's a bill", async () => {
   mount();
   await screen.findByText("Draft");
   press("Review bills");
-  await screen.findByText("2 bills found. All correct?");
+  await screen.findByText("Are these 2 bills you still pay?");
   fireEvent.click(screen.getByRole("button", { name: "Fix Rent" }));
   fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "1250" } });
   fireEvent.change(screen.getByLabelText("Next due"), { target: { value: "2026-13-40" } });
@@ -3481,7 +3516,7 @@ it("words an overdrawn draft, card balances left out and a mixed-currency verdic
   expect(screen.queryByText(/About \$0.00 left/)).toBeNull();
   screen.getByText("Payments through payday are $200.00 more than your checking balance.");
   screen.getByText("2 bills through payday, $1,200.00");
-  screen.getByText("Card payments count as bills. Card balances stay separate.");
+  screen.getByText("This doesn’t subtract what you owe on your credit cards yet.");
   view.unmount();
   h.api.getFinanceSetupDraft.mockResolvedValueOnce({
     ...draft,
@@ -3504,7 +3539,7 @@ it("says flexible spending is the person's own amount when there was no history 
   mount();
   await skipToBudget();
   press("Looks good");
-  await screen.findByText("What nohmi can track for you");
+  await screen.findByText("Approve this budget?");
   press("Approve budget");
   await screen.findByText("Moves money, pays bills, or signs in to your bank.");
   expect(h.api.createFinanceBudget).toHaveBeenCalledWith(
@@ -4047,7 +4082,7 @@ const withMail = (finds: unknown[]) => {
   h.api.getFinanceMailAccounts.mockResolvedValue({ mailConnected: true, finds });
 };
 async function checkMail() {
-  await screen.findByText("Check connected Mail for bank and card accounts?");
+  await screen.findByText("Look in your Mail for accounts you haven’t connected?");
   press("Check Mail");
 }
 
@@ -4205,7 +4240,7 @@ it("adds a bill once however often Add bill is pressed", async () => {
   press("Add bill");
   press("Add bill");
   await act(async () => adding.resolve(addedBill()));
-  await screen.findByText("2 bills found. All correct?");
+  await screen.findByText("Are these 2 bills you still pay?");
   expect(h.api.addFinanceSetupBill).toHaveBeenCalledTimes(1);
 });
 
@@ -4214,7 +4249,7 @@ it("says when the Undo of an added bill was refused", async () => {
   h.api.updateFinanceRecurringObligation.mockRejectedValueOnce(rejection(409, "Already paid."));
   await toCadence();
   press("Add bill");
-  await screen.findByText("2 bills found. All correct?");
+  await screen.findByText("Are these 2 bills you still pay?");
   undoAt(0)();
   undoAt(0)();
   await waitFor(() =>
@@ -4316,7 +4351,7 @@ it("requires a deliberate choice to omit goals when a read fails", async () => {
   expect(button("Looks good").disabled).toBe(true);
   fireEvent.click(screen.getByRole("radio", { name: "Continue without funding goals" }));
   press("Looks good");
-  await screen.findByText("What nohmi can track for you");
+  await screen.findByText("Approve this budget?");
   expect(
     screen.getByText("Goals couldn’t load. This plan sets nothing aside for goals."),
   ).toBeTruthy();
@@ -4382,7 +4417,7 @@ it("keeps gross salary separate from net pay and retains an unsaved correction t
   });
   mount();
   await screen.findByText("Your pay");
-  press("Enter gross salary");
+  press("Enter salary before tax");
   const field = screen.getByLabelText("Annual gross salary before tax");
   fireEvent.change(field, { target: { value: "0" } });
   expect(button("Save salary")).toBeDisabled();
@@ -4408,7 +4443,7 @@ it("keeps gross salary separate from net pay and retains an unsaved correction t
   );
   expect(h.success).toHaveBeenCalledWith("Gross salary saved", { id: "feedback" });
   expect(screen.getByText("Still estimating")).toBeTruthy();
-  press("Edit gross salary");
+  press("Edit salary before tax");
   expect(screen.getByLabelText("Annual gross salary before tax")).toHaveValue("146012.34");
   press("Cancel");
   expect(button("Continue")).toBeEnabled();
@@ -4427,7 +4462,7 @@ it("requires the selected deposit account, a future day and both anchors for man
   mount();
   await screen.findByText("Review pay");
   press("Review pay");
-  press("Add current pay manually");
+  press("Add pay nohmi missed");
   const type = (name: string, value: string) =>
     fireEvent.change(screen.getByLabelText(name), { target: { value } });
   type("Job or pay source", " Job ");
@@ -4804,7 +4839,7 @@ it("blocks an unmatched twice-monthly payday until both anchors match the correc
   });
   mount(<FinanceSetupFlow payOnly />);
   await screen.findByText("Your pay");
-  fireEvent.click(screen.getByRole("radio", { name: "Current pay" }));
+  fireEvent.click(screen.getByRole("radio", { name: "This is my pay" }));
   expect(button("Confirm selected pay")).toBeDisabled();
   expect(screen.getByText(/enter both monthly paydays/)).toBeTruthy();
   press("Fix amount or day");
@@ -4864,7 +4899,7 @@ it("removes a payroll link without bringing the old deposit back into the foreca
   expect(screen.queryByText(/Confirm to remove the link/)).toBeNull();
   press("Unlink Harbor payroll from Earlier payroll");
   press("View excluded deposits");
-  fireEvent.click(screen.getAllByRole("radio", { name: "Current pay" })[1]);
+  fireEvent.click(screen.getAllByRole("radio", { name: "This is my pay" })[1]);
   press("Keep excluded");
   expect(screen.queryByText("Keep excluded")).toBeNull();
   press("Confirm selected pay");
@@ -4887,7 +4922,7 @@ it("returns from pay-only review without writing when no deposit was changed", a
   });
   mount(<FinanceSetupFlow payOnly />);
   await screen.findByText("Currency unavailable");
-  press("Add current pay manually");
+  press("Add pay nohmi missed");
   expect(screen.getByText(/Connect a current checking account/)).toBeTruthy();
   expect(button("Confirm selected pay")).toBeDisabled();
   press("Cancel new pay");
@@ -4907,8 +4942,8 @@ it("retains the salary draft and requires comparison after a concurrent edit", a
     .mockRejectedValueOnce(rejection(409))
     .mockResolvedValueOnce({ ...newer, grossAnnualIncome: 147400 });
   mount(<FinanceSetupFlow payOnly />);
-  await screen.findByText("Enter gross salary");
-  press("Enter gross salary");
+  await screen.findByText("Enter salary before tax");
+  press("Enter salary before tax");
   const gross = screen.getByLabelText("Annual gross salary before tax");
   fireEvent.change(gross, { target: { value: "147400" } });
   h.api.getFinanceProfile.mockRejectedValueOnce(rejection(503)).mockResolvedValueOnce(newer);
@@ -4928,7 +4963,7 @@ it("retains the salary draft and requires comparison after a concurrent edit", a
       expect.objectContaining({ expectedUpdatedAt: newer.updatedAt, grossAnnualIncome: 147400 }),
     ),
   );
-  await screen.findByText("Edit gross salary");
+  await screen.findByText("Edit salary before tax");
 });
 
 it("keeps a first salary unsaved while approval is pending, then accepts the applied profile", async () => {
@@ -4940,8 +4975,8 @@ it("keeps a first salary unsaved while approval is pending, then accepts the app
       result: { ...knownPayroll, grossAnnualIncome: 147400 },
     });
   mount(<FinanceSetupFlow payOnly />);
-  await screen.findByText("Enter gross salary");
-  press("Enter gross salary");
+  await screen.findByText("Enter salary before tax");
+  press("Enter salary before tax");
   const gross = screen.getByLabelText("Annual gross salary before tax");
   fireEvent.change(gross, { target: { value: "147400" } });
   press("Save salary");
@@ -4982,7 +5017,7 @@ it("pages uncertain deposits without treating unreviewed rows as pay", async () 
   expect(screen.queryByText("Deposit 50")).toBeNull();
   press("Show more deposits");
   expect(screen.getByText("Deposit 50")).toBeTruthy();
-  fireEvent.click(screen.getAllByRole("radio", { name: "Exclude from forecast" })[50]);
+  fireEvent.click(screen.getAllByRole("radio", { name: "Not my pay" })[50]);
   press("Hide other deposits");
   expect(screen.queryByText("Deposit 50")).toBeNull();
   press("Continue");
@@ -5236,13 +5271,13 @@ it("requires a future date when resuming regular pay and leaves irregular pay un
   mount(<FinanceSetupFlow payOnly />);
   await screen.findByText("View excluded deposits");
   press("View excluded deposits");
-  fireEvent.click(screen.getAllByRole("radio", { name: "Current pay" })[0]);
+  fireEvent.click(screen.getAllByRole("radio", { name: "This is my pay" })[0]);
   expect(button("Confirm selected pay")).toBeDisabled();
   expect(screen.getByLabelText("Next payday")).toHaveValue("");
   enterCorrection("Next payday", "2026-12-03");
   expect(button("Confirm selected pay")).toBeDisabled();
   enterCorrection("Next payday", "2026-12-14");
-  fireEvent.click(screen.getAllByRole("radio", { name: "Current pay" })[1]);
+  fireEvent.click(screen.getAllByRole("radio", { name: "This is my pay" })[1]);
   press("Confirm selected pay");
   await waitFor(() => expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledOnce());
   expect(h.api.confirmFinanceSetupDraft.mock.calls[0][0].pay).toEqual([
@@ -5439,8 +5474,8 @@ it("disambiguates and naturally sorts pay accounts, and requires reselection aft
     ),
   });
   const { client } = mount(<FinanceSetupFlow payOnly />);
-  await screen.findByText("Add current pay manually");
-  press("Add current pay manually");
+  await screen.findByText("Add pay nohmi missed");
+  press("Add pay nohmi missed");
   enterCorrection("Job or pay source", "Job");
   enterCorrection("Take-home per paycheck", "1450.72");
   enterCorrection("Next payday (YYYY-MM-DD)", "2026-12-11");
@@ -5490,7 +5525,7 @@ it("keeps a resumed pay date visible when hiding other excluded deposits and res
   mount(<FinanceSetupFlow payOnly />);
   await screen.findByText("View excluded deposits");
   press("View excluded deposits");
-  fireEvent.click(screen.getByRole("radio", { name: "Current pay" }));
+  fireEvent.click(screen.getByRole("radio", { name: "This is my pay" }));
   enterCorrection("Amount", "0");
   press("Hide excluded deposits");
   expect(screen.getByLabelText("Amount")).toHaveValue("0");
@@ -5563,7 +5598,7 @@ it.each([true, false])(
     const { client } = mount(<FinanceSetupFlow payOnly />);
     const invalidate = vi.spyOn(client, "invalidateQueries");
     await screen.findByText("Your pay");
-    fireEvent.click(screen.getByRole("radio", { name: "Current pay" }));
+    fireEvent.click(screen.getByRole("radio", { name: "This is my pay" }));
     press("Confirm selected pay");
     await screen.findByText("Review bills");
     expect(h.back).not.toHaveBeenCalled();

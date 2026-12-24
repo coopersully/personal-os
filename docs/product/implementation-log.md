@@ -1,5 +1,16 @@
 # nohmi — Implementation Log
 
+## 2026-12-24 — Bills are bills, and Finances setup says what it means
+
+- Finances lists a bill only when its charges show a steady schedule that is still running. Habits,
+  card payments, transfers, ended bills and disconnected accounts no longer count. Bills nohmi found
+  by itself under the old rules are withdrawn on the next refresh. Confirmed bills are untouched.
+- Bank interest and card refunds are no longer offered as pay, and interest no longer sets a payday.
+- Every Finances setup step says what nohmi needs, what the words mean and what the answer changes.
+  Each bill shows the charges behind it. Confirmed bills answer the closing question about bills.
+- No migration. Needs an API deploy; the wording needs an app update. See the
+  [checklist](../issues/finance-setup-bills.md). Not yet released.
+
 ## 2026-12-24 — The main pages open on a drawing
 
 - On iPhone, Finances, Calendar, To-do, Goals and Mail open on one large drawing made from the

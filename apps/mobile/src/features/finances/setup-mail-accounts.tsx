@@ -294,7 +294,11 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
         secondary={advance}
         secondaryLabel="Skip"
       >
-        <Lead>Check connected Mail for bank and card accounts?</Lead>
+        <Lead>Look in your Mail for accounts you haven’t connected?</Lead>
+        <Hint>
+          Banks and card companies email statements and alerts. nohmi can use them to spot an
+          account you forgot, so its bills and balance aren’t missing. You decide what to link.
+        </Hint>
         <Hint>
           nohmi looks for statements and alerts from the last year in up to 20 connected mailboxes
           at a time. nohmi can only use messages when your mail provider verifies the sender. Some
@@ -348,7 +352,9 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
               ? "No mailboxes checked."
               : "No more accounts found in the mail we checked."}
           </Lead>
-          <Hint>Linked accounts and previous answers stay off this list.</Hint>
+          <Hint>
+            nohmi was looking for banks and cards you haven’t connected. There’s nothing to do here.
+          </Hint>
         </>
       ) : (
         <>
@@ -357,6 +363,10 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
               ? "1 possible account to check."
               : `${finds.length} possible accounts to check.`}
           </Lead>
+          <Hint>
+            Your Mail mentions these, but they aren’t connected. Link the ones you still use. Mark
+            the rest as closed or not yours, and nohmi stops asking.
+          </Hint>
           {byDisplayName(finds, mailFindName).map((find) => (
             <View key={find.id} style={[card(t), { gap: spacing.md }]}>
               <View accessible accessibilityLabel={`${mailFindName(find)}, ${detail(find)}`}>

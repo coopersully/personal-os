@@ -82,6 +82,11 @@ export function needsCurrentPayReview(row: FinanceSetupPay, asOf: string) {
 const interestDeposit =
   /\binterest\s+(?:earned|paid|payment|credit|deposit|posted)\b|^(?:(?:monthly|savings|bank|credit|accrued|deposit)\s+)*interest$/i;
 
+/** Interest the bank paid. It is money in, but never a paycheck, and never sets a payday. */
+export function isBankInterestDeposit(name: string) {
+  return interestDeposit.test(name.trim());
+}
+
 /**
  * The deposits that still have to be reviewed before a payday can be trusted. Bank interest is
  * never a paycheck, and a deposit worth less than a tenth of confirmed pay cannot be the job that
@@ -96,7 +101,7 @@ export function unresolvedCurrentPay(pay: readonly FinanceSetupPay[], asOf: stri
   return pay.filter(
     (row) =>
       needsCurrentPayReview(row, asOf) &&
-      !interestDeposit.test(row.name.trim()) &&
+      !isBankInterestDeposit(row.name) &&
       (row.reviewed || (monthly(row) ?? confirmed) * 10 >= confirmed),
   );
 }
@@ -190,6 +195,12 @@ export const financeSetupBillSchema = z.object({
   cadence: financeSetupBillCadenceSchema,
   nextDate: isoDateSchema.nullable(),
   status: z.enum(["active", "needs_review"]),
+  accountLabel: z.string().nullable().optional(),
+  /** The newest charges behind this bill, latest first, so the person can see why it is here. */
+  recentCharges: z
+    .array(z.object({ date: isoDateSchema, amountCents: centsSchema }))
+    .max(3)
+    .optional(),
 });
 export type FinanceSetupBill = z.infer<typeof financeSetupBillSchema>;
 
@@ -897,7 +908,16 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
     : synced.every((account) => account.syncCurrent)
       ? "ready"
       : "syncing";
+  const debtIds = new Set(
+    input.accounts.filter((row) => row.kind === "debt").map((account) => account.id),
+  );
   const payRows: FinanceSetupPay[] = input.incomeStreams
+    // Asking whether bank interest, or a refund or payment on a card, is pay only wastes a tap.
+    .filter(
+      (row) =>
+        row.reviewed ||
+        !(isBankInterestDeposit(row.displayName) || (row.accountId && debtIds.has(row.accountId))),
+    )
     .map((row) => ({
       id: row.id,
       revision: row.revision,
@@ -1037,7 +1057,7 @@ export function financeSetupBlocker(
 
 /** Projects the setup draft from synced facts. Pure; the caller supplies every row. */
 export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): FinanceSetupDraft {
-  const { source, currencyCode, pay, pastPay, bills, verdict } = projectFinanceLeftToSpend(input);
+  const { source, currencyCode, pay, pastPay, verdict, ...left } = projectFinanceLeftToSpend(input);
   const unavailableReason = financeSetupBlocker(input) ?? input.spendingBlocker;
   const { split } = classifySetupDeposits(input.accounts);
   const fundingAccounts = input.accounts
@@ -1055,6 +1075,22 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
     (row) => row.status === "active" || row.status === "needs_review",
   );
 
+  const accountNames = new Map(input.accounts.map((row) => [row.id, row.name ?? null]));
+  const obligationsById = new Map(keptObligations.map((row) => [row.id, row]));
+  const bills = left.bills.map((bill) => {
+    const row = obligationsById.get(bill.id);
+    return {
+      ...bill,
+      accountLabel: bill.accountId ? (accountNames.get(bill.accountId) ?? null) : null,
+      recentCharges: input.expenses
+        .filter(
+          (expense) => expense.amountCents > 0 && row && financeSetupChargeIsBill(row, expense),
+        )
+        .toSorted((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id))
+        .slice(0, 3)
+        .map(({ date, amountCents }) => ({ date, amountCents })),
+    };
+  });
   const billsMonthlyCents = bills.reduce(
     (sum, row) => sum + (financeSetupMonthlyCents(row.amountCents, row.cadence) ?? 0),
     0,

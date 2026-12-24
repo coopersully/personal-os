@@ -2841,6 +2841,7 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
           .insert(financeRecurringObligations)
           .values({
             ...inferred("target subscription", otherMerchant.merchantId),
+            source: "user",
             kind: "subscription",
             status: "active",
             cadence: "yearly",

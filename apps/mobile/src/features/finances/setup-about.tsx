@@ -368,13 +368,16 @@ export function AboutYouStep({
     >
       <HistoryProgress months={months} syncing={syncing} />
       <Lead>A few things about you</Lead>
-      <Hint>Pay, bills and balances come from your accounts, so nohmi doesn’t ask. Skip any.</Hint>
+      <Hint>
+        Your bank can’t tell nohmi these. They help it judge whether your spending is normal for
+        your home. Everything here is optional.
+      </Hint>
       <Question
         title="Where you live"
         detail={
           fromPhone && where === fromPhone
-            ? "From your phone. For cost of living and taxes."
-            : "For cost of living and taxes."
+            ? "Filled in from your phone. City and state are enough. nohmi uses it for taxes and local prices."
+            : "City and state are enough. nohmi uses it for taxes and local prices."
         }
       >
         <TextInput
@@ -387,7 +390,10 @@ export function AboutYouStep({
           style={inputStyle(t)}
         />
       </Question>
-      <Question title="Who your money supports">
+      <Question
+        title="Who your money supports"
+        detail="Everyone whose food, housing or bills you pay for, you included."
+      >
         <Chips
           options={supportsChoices}
           selected={supports}
@@ -406,7 +412,10 @@ export function AboutYouStep({
         )}
         {badFamily && <Hint>Enter how many people, 2 or more.</Hint>}
       </Question>
-      <Question title="Your home">
+      <Question
+        title="Your home"
+        detail="This tells nohmi whether to expect rent, a mortgage or neither."
+      >
         <Chips options={homeChoices} selected={home} onSelect={(key) => setHome(key as Home)} />
       </Question>
     </Page>
@@ -550,7 +559,11 @@ export function GoalsStep({
     >
       <HistoryProgress months={months} syncing={syncing} />
       <Lead>What are you saving for?</Lead>
-      <Hint>Pick any. Each becomes a savings bucket with an amount and date.</Hint>
+      <Hint>
+        A goal is something you’re setting money aside for, or a debt you’re paying off. Pick any,
+        then say how much it takes and by when. nohmi saves room for them in your budget and never
+        moves the money itself.
+      </Hint>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
         {offered.map((name) => (
           <Chip
@@ -708,7 +721,10 @@ export function KeepInMindStep({
     >
       <HistoryProgress months={months} syncing={syncing} />
       <Lead>What should nohmi keep in mind?</Lead>
-      <Hint>What you’re good at, what you want help with. Your agent reads this too.</Hint>
+      <Hint>
+        Tell nohmi about your money habits, so it knows what to point out and what to leave alone.
+        Pick any that fit or write your own. An agent you connect reads these too.
+      </Hint>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
         {notePresets.map((note) => (
           <Chip

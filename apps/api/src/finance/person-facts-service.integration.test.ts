@@ -329,6 +329,50 @@ describe.sequential("Finance person facts", () => {
     expect((await facts.read(userId)).facts[0]?.basis).toContain("2026-12-20");
   });
 
+  it("takes the payday from pay in savings, never from bank interest", async () => {
+    const { userId, accountId } = await owner();
+    await seed(userId, accountId);
+    const [savings] = await database.db
+      .insert(financeAccounts)
+      .values({
+        userId,
+        provider: "manual",
+        status: "connected",
+        name: "Savings",
+        institution: "Credit union",
+        kind: "cash",
+        providerSubtype: "savings",
+        balance: 100_000,
+        currencyCode: "USD",
+        ownershipType: "individual",
+        ownershipShareBps: 10_000,
+      })
+      .returning();
+    if (!savings) throw new Error("Missing savings account");
+    await database.db
+      .update(financeIncomeStreams)
+      .set({ accountId: savings.id })
+      .where(eq(financeIncomeStreams.userId, userId));
+    await database.db.insert(financeIncomeStreams).values({
+      userId,
+      accountId,
+      payer: "Credit union",
+      displayName: "Interest Earned",
+      cadence: "monthly",
+      expectedAmount: 12,
+      amountTolerance: 0,
+      nextExpectedDate: "2026-12-13",
+      confidence: 9_500,
+      source: "inferred",
+      status: "active",
+    });
+    const { facts } = services();
+    await facts.inferMissing(userId);
+    expect((await facts.read(userId)).facts[0]?.basis).toContain(
+      "before the next payday on 2026-12-18",
+    );
+  });
+
   it("asks once per inferred fact, and the owner's answer stores person and resolves it", async () => {
     const { userId, accountId } = await owner();
     await seed(userId, accountId);

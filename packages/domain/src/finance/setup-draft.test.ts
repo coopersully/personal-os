@@ -190,6 +190,64 @@ describe("projectFinanceSetupDraft", () => {
       });
   });
 
+  it("leaves bank interest and card deposits out of the pay to review", () => {
+    const deposit = (n: number, displayName: string, over: object = {}) => ({
+      ...payroll,
+      id: id(n),
+      displayName,
+      reviewed: false,
+      status: "needs_review" as const,
+      ...over,
+    });
+    const names = (rows: ReturnType<typeof deposit>[]) =>
+      projectFinanceSetupDraft(base({ incomeStreams: rows, accounts: [checking, card] })).pay.map(
+        (row) => row.name,
+      );
+    expect(
+      names([
+        deposit(30, "Second job", { accountId: checking.id }),
+        deposit(31, "Interest Earned", { accountId: checking.id }),
+        deposit(32, "Shop refund", { accountId: card.id }),
+      ]),
+    ).toEqual(["Second job"]);
+    // What the person already answered stays visible, so they can change it.
+    expect(names([deposit(31, "Interest Earned", { reviewed: true })])).toEqual([
+      "Interest Earned",
+    ]);
+  });
+
+  it("shows the latest charges and account behind each bill", () => {
+    const charge = (n: number, date: string, amountCents = 120_000) => ({
+      id: id(n),
+      date,
+      accountId: checking.id,
+      amountCents,
+      currencyCode: "USD",
+      merchant: "LANDLORD",
+      merchantId: id(90),
+      notSpending: false,
+    });
+    const [bill] = projectFinanceSetupDraft(
+      base({
+        accounts: [checking],
+        obligations: [{ ...rent, accountId: checking.id, currencyCode: "USD" }],
+        expenses: [
+          charge(41, "2026-09-08"),
+          charge(42, "2026-10-08"),
+          charge(43, "2026-11-08"),
+          charge(44, "2026-12-01"),
+          charge(45, "2026-12-02", 900),
+        ],
+      }),
+    ).bills;
+    expect(bill?.accountLabel).toBe("Checking");
+    expect(bill?.recentCharges?.map((row) => row.date)).toEqual([
+      "2026-12-01",
+      "2026-11-08",
+      "2026-10-08",
+    ]);
+  });
+
   it("suggests the largest regular deposit as the paycheck until one is confirmed", () => {
     const row = (n: number, name: string, amountCents: number, reviewed = false) => ({
       ...(projectFinanceSetupDraft(base()).pay[0] as FinanceSetupPay),

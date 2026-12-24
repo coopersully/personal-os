@@ -392,7 +392,7 @@ export function budgetRuleRows(
   const day = preferences.financeCheckInDay;
   return [
     {
-      title: "Flexible left over",
+      title: "Everyday money left over",
       detail: carries(preferences.financeRolloverFlexible)
         ? "Adds to the same line next month"
         : "Starts fresh each month",
@@ -408,7 +408,7 @@ export function budgetRuleRows(
     {
       title: "Set-asides",
       detail: carries(preferences.financeRolloverSetAsides)
-        ? "Yearly and quarterly bills keep building"
+        ? "Money kept each month for yearly and quarterly bills keeps building"
         : "Start fresh each month",
       value: carries(preferences.financeRolloverSetAsides) ? "Carry over" : "Reset",
     },
@@ -425,13 +425,13 @@ export function budgetRuleRows(
       title: "If a month runs over",
       detail:
         preferences.financeRolloverOverrun === "protect_goals"
-          ? "Buffer, then flexible lines. Goals are never touched."
-          : "Buffer, then flexible lines, then goals from low to high priority",
+          ? "Taken from the buffer, then everyday spending. Goals are never touched."
+          : "Taken from the buffer, then everyday spending, then your least important goals",
       value: preferences.financeRolloverOverrun === "protect_goals" ? "Goals safe" : "Lowest first",
     },
     {
       title: "Weekly check-in",
-      detail: "Your weekly pace starts this day",
+      detail: "The day nohmi starts counting your week’s spending",
       value: `${day.slice(0, 1).toUpperCase()}${day.slice(1)}`,
     },
   ];
@@ -454,10 +454,14 @@ export function BudgetRulesStep({ common, next }: { common: Common; next: () => 
   return (
     <Page {...common} title="How it works" next={next} nextLabel="Next">
       <Lead>How your budget works</Lead>
+      <Hint>
+        Next, nohmi makes you a budget. These are the rules it follows when a month ends with money
+        left over, or runs out. There’s nothing to fill in.
+      </Hint>
       <Stack>
         <Line
           title="Every dollar gets a job"
-          detail="Pay = fixed + flexible + saving. What’s left is your buffer."
+          detail="Your pay is split into bills, everyday spending and goals. What’s left is your buffer, extra room for surprises."
           value="On"
         />
         {settings.data &&
@@ -590,7 +594,7 @@ export function ClaudeBudgetStep({
       >
         {`From Claude · ${made}`}
       </Text>
-      <Lead>It looks like you already made a budget. Continue?</Lead>
+      <Lead>Use the budget you made with Claude?</Lead>
       <Stack>
         {groups.map(({ group, label }) => {
           const rows = lines.filter((line) => line.group === group);
@@ -667,7 +671,11 @@ export function TrackStep({
       next={approve}
       nextLabel="Approve budget"
     >
-      <Lead>What nohmi can track for you</Lead>
+      <Lead>Approve this budget?</Lead>
+      <Hint>
+        This is what nohmi can follow by itself once you approve. It compares your charges with each
+        part of the budget and tells you when one is running over.
+      </Hint>
       {goalNotes.map((note) => (
         <Hint key={note}>{note}</Hint>
       ))}
@@ -713,6 +721,8 @@ export function DoesStep({ common, next }: { common: Common; next: () => void })
       nextLabel="Got it"
     >
       <View style={{ gap: spacing.sm }}>
+        <Lead>What nohmi does with your money info</Lead>
+        <Hint>There’s nothing to answer here. Tap Change to adjust any of it.</Hint>
         <Kicker>On its own</Kicker>
         {item("check", "Syncs charges and balances from the accounts you linked.")}
         {item("check", "Sorts charges it’s sure about. Unsure ones wait for you.")}

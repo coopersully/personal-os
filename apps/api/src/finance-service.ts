@@ -159,6 +159,7 @@ import {
 } from "./finance/balance-basis-service.js";
 import { readFinanceBalanceReconciliation } from "./finance/balance-evidence.js";
 import { restoreFinanceBatchEffect } from "./finance/batch-effect-state.js";
+import { billTolerance, detectBill, expectedBillAmount } from "./finance/bill-detection.js";
 import {
   type FinanceBudgetApproval,
   requireActiveBudgetAuthority,
@@ -281,7 +282,6 @@ import {
 } from "./finance-allocation-projections.js";
 import { detectFinanceAnomalies } from "./finance-anomaly-service.js";
 import {
-  cadenceFromDates,
   obsoleteMissingAlertIds,
   payCadenceFromDates,
   selectEffectiveRecord,
@@ -392,17 +392,6 @@ export type FinanceSyncHealthInitializationResult = {
 
 const financeMaintenanceClaimMs = 2 * 60_000;
 const financeSyncBatchLimit = 25;
-/** Provider categories for everyday spending, which the bill finder never treats as a bill. */
-const everydayProviderCategories = new Set([
-  "FOOD_AND_DRINK",
-  "GENERAL_MERCHANDISE",
-  "ENTERTAINMENT",
-  "PERSONAL_CARE",
-  "TRAVEL",
-]);
-const everydayCategoryNames =
-  /^(groceries|dining|restaurants?|food( and drink)?|coffee( shops?)?|shopping|entertainment|personal care|travel)$/i;
-
 const categoryRules: Array<[RegExp, string]> = [
   [/uber|lyft|mta|transit|amtrak|airlines/i, "Transportation"],
   [/whole foods|trader joe|grocery|market/i, "Groceries"],
@@ -3931,24 +3920,6 @@ export function createFinanceService({
     title: row.title,
     type: row.type,
   });
-  function isSubscription(row: typeof financeTransactions.$inferSelect) {
-    return (
-      row.category?.toLowerCase() === "subscriptions" ||
-      /netflix|spotify|adobe|apple\.com\/bill|icloud|youtube|hulu|disney|amazon prime|dropbox|notion|chatgpt|github/i.test(
-        row.merchant,
-      )
-    );
-  }
-  /**
-   * Everyday spending: groceries, restaurants, shopping and the like. Regular charges here are
-   * habits, not bills, so the bill finder never infers a bill from them.
-   */
-  function isEverydaySpending(row: typeof financeTransactions.$inferSelect) {
-    return (
-      everydayProviderCategories.has(row.providerCategory ?? "") ||
-      everydayCategoryNames.test(row.category?.trim() ?? "")
-    );
-  }
   async function openAlert(
     input: {
       body: string;
@@ -4418,17 +4389,107 @@ export function createFinanceService({
             (row.currencyCode === bill.sourceCurrencyCode &&
               Math.abs(row.amount - bill.expectedAmount) <= bill.amountTolerance),
         );
-    for (const rows of expensesByMerchant.values()) {
+    const withdrawBill = async (
+      row: typeof financeRecurringObligations.$inferSelect,
+      evidence: typeof financeTransactions.$inferSelect | undefined,
+    ) => {
+      const [saved] = await executor
+        .update(financeRecurringObligations)
+        .set({
+          status: "cancelled",
+          revision: sql`${financeRecurringObligations.revision} + 1`,
+          updatedAt: now(),
+        })
+        .where(
+          and(
+            eq(financeRecurringObligations.id, row.id),
+            eq(financeRecurringObligations.userId, userId),
+            eq(financeRecurringObligations.revision, row.revision),
+            eq(financeRecurringObligations.source, "inferred"),
+            eq(financeRecurringObligations.status, row.status),
+          ),
+        )
+        .returning({ id: financeRecurringObligations.id });
+      if (saved && context?.maintenance) {
+        const source = evidence
+          ? await financeTransactionSource(userId, evidence, executor)
+          : financeRecurringObligationSourceValue(row);
+        await executor.insert(auditEvents).values(
+          auditValues({
+            action: "finance.recurring_refreshed",
+            after: {
+              accountId: row.accountId,
+              cadence: row.cadence,
+              expectedAmount: row.expectedAmount,
+              source: row.source,
+              status: "cancelled",
+              ...maintenanceAuditAttribution(context, source),
+            },
+            before: {
+              accountId: row.accountId,
+              cadence: row.cadence,
+              expectedAmount: row.expectedAmount,
+              source: row.source,
+              status: row.status,
+            },
+            entityId: row.id,
+            entityType: "finance_recurring_obligation",
+            ...context,
+          }),
+        );
+      }
+    };
+    // Which merchants are bills today, decided before any stored bill changes. An account that is
+    // closed, disconnected or left out of planning no longer says anything about today's bills.
+    const billAccounts = new Map(
+      (
+        await executor
+          .select({
+            id: financeAccounts.id,
+            provider: financeAccounts.provider,
+            includeInPlanning: financeAccounts.includeInPlanning,
+            status: financeAccounts.status,
+            syncErrorCode: financeAccounts.syncErrorCode,
+            lastSyncedAt: financeAccounts.lastSyncedAt,
+          })
+          .from(financeAccounts)
+          .where(eq(financeAccounts.userId, userId))
+      ).map((row) => [row.id, row]),
+    );
+    const lastPostingByAccount = new Map(
+      transactions.map((row) => [row.accountId, row.transactionDate]),
+    );
+    const detectedBills = new Map(
+      [...expensesByMerchant].map(([key, rows]) => {
+        const account = billAccounts.get(rows[0]?.accountId ?? "");
+        if (
+          !account?.includeInPlanning ||
+          account.syncErrorCode === "finance_account_disconnected" ||
+          account.syncErrorCode === "finance_account_legacy_disconnected"
+        )
+          return [key, null] as const;
+        // Without a live connection, silence means nohmi stopped hearing, not that a bill stopped.
+        const knownThrough =
+          account.status === "connected"
+            ? today
+            : account.provider === "manual" || !account.lastSyncedAt
+              ? (lastPostingByAccount.get(account.id) ?? today)
+              : financeSpendingLocalDate(account.lastSyncedAt.toISOString(), timezone);
+        return [key, detectBill(rows, knownThrough < today ? knownThrough : today)] as const;
+      }),
+    );
+    for (const [key, charges] of expensesByMerchant) {
+      const detected = detectedBills.get(key);
+      if (!detected) continue;
+      const { cadence, kind, rows } = detected;
       // Do not average known amounts from different currencies. Preserve the
       // established single-posting legacy path when its currency is unspecified.
       const currencies = new Set(
-        rows.flatMap((row) => (row.currencyCode ? [row.currencyCode] : [])),
+        charges.flatMap((row) => (row.currencyCode ? [row.currencyCode] : [])),
       );
       if (currencies.size > 1) continue;
       const merchant = normalizedMerchant(rows.at(-1)?.merchant ?? "");
       if (!merchant) continue;
-      const cadence = cadenceFromDates(rows.map((row) => row.transactionDate));
-      if (!cadence || cadence.cadence === "irregular") continue;
       const lastRow = rows.at(-1);
       // A retained inferred alias can keep its key when a withdrawn peer owns the
       // canonical key. Recover only one compatible, previously observed alias when
@@ -4633,72 +4694,17 @@ export function createFinanceService({
         );
       if (!matches.length && directLiveMatches.some((row) => row.status === "paused")) continue;
       if (blockedCurrencies.size && !matches.some((row) => row.status !== "cancelled")) continue;
-      const everyday =
-        lastRow !== undefined &&
-        !isSubscription(lastRow) &&
-        rows.filter(isEverydaySpending).length * 2 >= rows.length;
-      // An inferred bill still waiting for review is withdrawn when it's everyday spending, or when
-      // it repeats a bill the person already has; what the person confirmed always stays.
+      // An inferred bill still waiting for review is withdrawn when it repeats a bill the person
+      // already has; what the person confirmed always stays.
       const confirmed = matches.some((row) => row.source === "user");
       const withdrawn = matches.filter(
         (row, index) =>
-          row.source === "inferred" &&
-          row.status === "needs_review" &&
-          (everyday || confirmed || index > 0),
+          row.source === "inferred" && row.status === "needs_review" && (confirmed || index > 0),
       );
-      if (withdrawn.length || everyday) {
-        for (const row of withdrawn) {
-          const [saved] = await executor
-            .update(financeRecurringObligations)
-            .set({
-              status: "cancelled",
-              revision: sql`${financeRecurringObligations.revision} + 1`,
-              updatedAt: now(),
-            })
-            .where(
-              and(
-                eq(financeRecurringObligations.id, row.id),
-                eq(financeRecurringObligations.userId, userId),
-                eq(financeRecurringObligations.revision, row.revision),
-                eq(financeRecurringObligations.source, "inferred"),
-                eq(financeRecurringObligations.status, "needs_review"),
-              ),
-            )
-            .returning({ id: financeRecurringObligations.id });
-          if (saved && context?.maintenance && lastRow) {
-            const source = await financeTransactionSource(userId, lastRow, executor);
-            await executor.insert(auditEvents).values(
-              auditValues({
-                action: "finance.recurring_refreshed",
-                after: {
-                  accountId: row.accountId,
-                  cadence: row.cadence,
-                  expectedAmount: row.expectedAmount,
-                  source: row.source,
-                  status: "cancelled",
-                  ...maintenanceAuditAttribution(context, source),
-                },
-                before: {
-                  accountId: row.accountId,
-                  cadence: row.cadence,
-                  expectedAmount: row.expectedAmount,
-                  source: row.source,
-                  status: row.status,
-                },
-                entityId: row.id,
-                entityType: "finance_recurring_obligation",
-                ...context,
-              }),
-            );
-          }
-        }
-        if (everyday) continue;
-      }
+      for (const row of withdrawn) await withdrawBill(row, lastRow);
       const amounts = rows.map((row) => row.amount);
-      const expectedAmount = Math.round(
-        amounts.reduce((total, amount) => total + amount, 0) / amounts.length,
-      );
-      const tolerance = Math.max(300, Math.round(expectedAmount * 0.08));
+      const expectedAmount = expectedBillAmount(rows);
+      const tolerance = billTolerance(expectedAmount);
       const last = rows.at(-1);
       if (!last) continue;
       const highConfidence =
@@ -4721,11 +4727,6 @@ export function createFinanceService({
             row.accountId === last.accountId &&
             row.merchant === merchant,
         );
-      const kind = isSubscription(last)
-        ? ("subscription" as const)
-        : /rent|mortgage|insurance|utility|electric|water|internet|loan/i.test(last.merchant)
-          ? ("bill" as const)
-          : ("bill" as const);
       if (!existing[0] || existing[0].source === "inferred") {
         const values = {
           accountId: last.accountId,
@@ -4831,6 +4832,26 @@ export function createFinanceService({
           context,
           await financeTransactionSource(userId, last, executor),
         );
+    }
+    // A bill nohmi found by itself goes away once its charges stop looking like one: the habit
+    // broke, the bill ended, or it was never a bill. Bills the person confirmed stay.
+    for (const row of knownObligations) {
+      if (row.source !== "inferred" || !["active", "needs_review"].includes(row.status)) continue;
+      const names = new Set([
+        normalizedMerchant(row.merchant),
+        normalizedMerchant(row.displayName),
+      ]);
+      const groups = [...expensesByMerchant].filter(
+        ([, charges]) =>
+          charges[0]?.accountId === row.accountId &&
+          charges.some(
+            (charge) =>
+              names.has(normalizedMerchant(charge.merchant)) ||
+              Boolean(row.merchantId && charge.merchantId === row.merchantId),
+          ),
+      );
+      if (groups.some(([key]) => detectedBills.get(key))) continue;
+      await withdrawBill(row, groups.at(-1)?.[1].at(-1));
     }
     // Maintenance refreshes run inside one fenced transaction client. Keep
     // these reads sequential: pg does not support concurrent queries on one

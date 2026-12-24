@@ -32,6 +32,8 @@ records, or only show them?
 | Goal | Something you want, stated once. One record type, shown where it is used: money goals in Finances, other goals in Tasks with the work behind them. | A task, a budget line, or a separate Finance goal | "Save $10k for a car by June" |
 | Friend / shared Project | A person you invite into one Tasks Project, who sees only that Project. Social actions stay human-only. | Shared workspaces or households | Two roommates on "Move apartments" |
 | Memory (User Knowledge) | What nohmi and agents know about you: typed, sourced, correctable and deletable. | Goals or rules. Agent memory is never authority | "Paid twice a month, on the 1st and 15th" |
+| Bill | Something you are charged for on a schedule and still pay: rent, phone, insurance, a subscription. Setup and Finances explain it in these words. See [how nohmi finds bills](finance-bill-detection.md). | Groceries, eating out, a card payment, a transfer | "Phone, every month, next Jan 5" |
+| Pay | Money you earn and can count on coming again. | A refund, bank interest, a transfer, money from a friend | "Paycheck, every 2 weeks" |
 
 ## Agent side
 

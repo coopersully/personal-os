@@ -27,16 +27,16 @@ import { Card, Copy, FinanceRow, Section } from "./ui";
 
 const blockerCopy: Record<FinanceOnboardingBlocker, string> = {
   source_required: "Add an account or import records to continue.",
-  ownership_required: "Review account ownership to continue.",
+  ownership_required: "Say which accounts are yours to continue.",
   source_unavailable: "Your financial records could not be checked.",
-  context_review_required: "Review each financial context answer.",
-  context_unavailable: "Your financial context could not be checked.",
+  context_review_required: "Answer each question, or say you’re not sure.",
+  context_unavailable: "Your answers could not be checked.",
   display_review_required: "Review your display preferences.",
-  automation_choice_required: "Choose whether to set up automation now or later.",
-  registration_required: "Connect an authorized agent and choose its cadence, or select Later.",
+  automation_choice_required: "Choose whether to set up an agent now or later.",
+  registration_required: "Connect an agent and pick how often it runs, or choose Later.",
 };
 const automationOptions = [
-  { value: "later", label: "Later — use Finance manually" },
+  { value: "later", label: "Later. nohmi works without it" },
   { value: "now", label: "Set up automation now" },
 ] as const;
 
@@ -260,6 +260,11 @@ export function SetupReview({
       }
     >
       <SettingsAccentProvider workspace="finances">
+        <Copy secondary>
+          {complete
+            ? "These are the answers nohmi uses. Tap Back when you’re done."
+            : "These are the last things nohmi needs to know. Tap any that need an answer. If you’re not sure, say so and move on."}
+        </Copy>
         <Section title="Financial questions">
           <Copy secondary>
             {snapshot.questions.length - questionsToReview.length} of {snapshot.questions.length}{" "}
@@ -320,11 +325,15 @@ export function SetupReview({
             />
           </Group>
         </Section>
+        <Copy secondary>
+          Automation means an AI agent you connect, like Claude, checks your finances on a schedule
+          and sorts charges for you. nohmi works without it.
+        </Copy>
         {choice === "now" && !complete && (
           <Card rows>
             <FinanceRow
               title="Finance automations"
-              subtitle="Register a host and the schedule you expect it to keep"
+              subtitle="Pick the agent and how often it checks"
               icon="agent"
               onPress={() => router.push("/finance-automations")}
             />

@@ -797,6 +797,7 @@ describe.sequential("Finance setup draft", () => {
       accountId: f.checking.id,
       merchant: "GEICO",
       amount,
+      currencyCode: "USD",
       categoryId,
       direction: "expense" as const,
       transactionDate,
@@ -807,10 +808,78 @@ describe.sequential("Finance setup draft", () => {
       // A small fee at the same merchant is not the bill.
       charge("2026-05-02", 1_500, fees.id),
     ]);
+    // A power bill is never the same twice, so few charges match what it is expected to cost.
+    await db.insert(financeRecurringObligations).values({
+      userId: f.owner.id,
+      accountId: f.checking.id,
+      merchant: "EXAMPLE POWER",
+      displayName: "Power",
+      kind: "bill",
+      cadence: "monthly",
+      expectedAmount: 8_200,
+      amountTolerance: 656,
+      nextExpectedDate: "2026-12-20",
+      confidence: 9_000,
+      source: "inferred",
+      status: "needs_review",
+    });
+    // A yearly bill must not borrow the dates of a monthly one at the same price.
+    await db.insert(financeRecurringObligations).values({
+      userId: f.owner.id,
+      accountId: f.checking.id,
+      merchant: "EXAMPLE CLUB",
+      displayName: "Club",
+      kind: "bill",
+      cadence: "yearly",
+      expectedAmount: 2_000,
+      amountTolerance: 300,
+      anchorTransactionId: (
+        await db
+          .insert(financeTransactions)
+          .values({ ...charge("2026-02-20", 2_000, fees.id), merchant: "EXAMPLE CLUB" })
+          .returning({ id: financeTransactions.id })
+      )[0]?.id,
+      sourceCurrencyCode: "USD",
+      lastObservedDate: "2026-02-20",
+      nextExpectedDate: "2027-02-20",
+      confidence: 10_000,
+      source: "user",
+      status: "active",
+    });
+    await db.insert(financeTransactions).values(
+      ["2026-07-08", "2026-08-08", "2026-09-08", "2026-10-08", "2026-11-08"].map((date) => ({
+        ...charge(date, 2_000, fees.id),
+        merchant: "EXAMPLE CLUB",
+      })),
+    );
+    await db.insert(financeTransactions).values(
+      (
+        [
+          ["2026-07-05", 6_100],
+          ["2026-08-05", 9_800],
+          ["2026-09-05", 12_500],
+          ["2026-10-05", 7_400],
+          ["2026-11-05", 5_200],
+        ] as const
+      ).map(([transactionDate, amount]) => ({
+        userId: f.owner.id,
+        accountId: f.checking.id,
+        merchant: "EXAMPLE POWER",
+        amount,
+        currencyCode: "USD",
+        category: "Utilities",
+        direction: "expense" as const,
+        transactionDate,
+      })),
+    );
     const draft = await f.service.getFinanceSetupDraft(f.owner.id);
-    expect(draft.plan.setAsides).toEqual([
-      expect.objectContaining({ name: "Car insurance", categoryId: insurance.id }),
-    ]);
+    const evidence = (name: string) => draft.bills.find((row) => row.name === name)?.recentCharges;
+    expect(evidence("Car insurance")).toEqual([{ date: "2026-03-14", amountCents: 95_500 }]);
+    expect(evidence("Club")?.map((row) => row.date)).toEqual(["2026-02-20"]);
+    expect(evidence("Power")?.map((row) => row.amountCents)).toEqual([5_200, 7_400, 12_500]);
+    expect(draft.plan.setAsides.find((row) => row.name === "Car insurance")?.categoryId).toBe(
+      insurance.id,
+    );
   });
 
   it("does not save a partial income total for one regular and one irregular job", async () => {

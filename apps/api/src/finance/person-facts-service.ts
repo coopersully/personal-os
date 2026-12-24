@@ -19,6 +19,7 @@ import {
   financeProtectionHistoryDays,
   financeSpendingAccount,
   inferFinancePersonFacts,
+  isBankInterestDeposit,
   type SetFinancePersonFactsInput,
 } from "@personal-os/domain";
 import { and, eq, gte, sql } from "drizzle-orm";
@@ -103,6 +104,7 @@ export function createFinancePersonFactsService({
     const incomeStreams = await tx
       .select({
         accountId: financeIncomeStreams.accountId,
+        displayName: financeIncomeStreams.displayName,
         currencyCode: financeIncomeStreams.sourceCurrencyCode,
         payCalendarDays: financeIncomeStreams.payCalendarDays,
         status: financeIncomeStreams.status,
@@ -139,16 +141,17 @@ export function createFinancePersonFactsService({
       .select()
       .from(financeAccounts)
       .where(eq(financeAccounts.userId, userId));
-    const spendingIds = new Set(
-      classifyFinanceSpendingAccounts(accounts.map(financeSpendingAccount)).spendingIds,
-    );
+    const split = classifyFinanceSpendingAccounts(accounts.map(financeSpendingAccount));
+    const spendingIds = new Set(split.spendingIds);
+    const reserveIds = new Set(split.reserveIds);
     const accountsById = new Map(accounts.map((account) => [account.id, account]));
-    const eligibleIncome = incomeStreams.filter((row) => {
+    const usableIncome = incomeStreams.filter((row) => {
       const account = row.accountId ? accountsById.get(row.accountId) : null;
       const currency = row.currencyCode ?? account?.currencyCode;
       return (
         account &&
-        spendingIds.has(account.id) &&
+        !isBankInterestDeposit(row.displayName) &&
+        (spendingIds.has(account.id) || reserveIds.has(account.id)) &&
         currency?.toUpperCase() === "USD" &&
         account.currencyCode?.toUpperCase() === "USD" &&
         (account.status === "connected" ||
@@ -157,6 +160,16 @@ export function createFinancePersonFactsService({
         (account.ownershipShareBps ?? 0) > 0
       );
     });
+    // Pay into a spending account sets the payday. When none does, pay into savings does.
+    const spendingIncome = usableIncome.filter(
+      (row) =>
+        row.accountId &&
+        spendingIds.has(row.accountId) &&
+        row.status === "active" &&
+        row.cadence !== "irregular" &&
+        row.nextExpectedDate !== null,
+    );
+    const eligibleIncome = spendingIncome.length ? spendingIncome : usableIncome;
     const normalizedObligations = obligations.map((row) => ({
       ...row,
       anchorDate: row.anchorTransactionId ? (row.anchorDate ?? row.lastObservedDate) : null,

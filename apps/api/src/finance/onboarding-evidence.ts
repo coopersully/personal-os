@@ -3,6 +3,7 @@ import {
   automationHostSchedules,
   type Database,
   financeGoals,
+  financeRecurringObligations,
   financeSetupSessions,
 } from "@personal-os/database";
 import {
@@ -31,6 +32,8 @@ export interface FinanceOnboardingEvidenceInput {
   accounts: FinanceAccount[];
   preferences: WorkspaceSettings<"finances">["preferences"];
   goals: Goal[];
+  /** Names of the bills the person confirmed in setup or Finances, so they are not asked twice. */
+  confirmedBills?: string[];
   existingAccess: boolean;
   legacyUnknownQuestionIds?: string[];
   registrationCount: number;
@@ -51,6 +54,9 @@ const essentialQuestions = availableSetupQuestions(null).filter((question) =>
 );
 function reviewedValue(input: FinanceOnboardingEvidenceInput, id: string): string | null {
   const p = input.profile;
+  const bills = input.confirmedBills ?? [];
+  if (id === "planning:obligations" && !p?.planning?.obligations && bills.length)
+    return bills.join(", ");
   if (!p) return null;
   switch (id) {
     case "profile:monthly_take_home":
@@ -154,7 +160,7 @@ export function projectFinanceOnboardingEvidence(
   const goals = input.goals.filter((goal) => goal.status !== "removed");
   questions.push({
     questionId: "profile:goals",
-    label: "Which financial goals and priorities should nohmi consider?",
+    label: "What are you saving for?",
     disposition: goals.length ? "answered" : "unreviewed",
     answerSummary: goals.length
       ? goals.map((goal) => `${goal.name} (${goal.priority} priority)`).join(", ")
@@ -235,6 +241,17 @@ export function createFinanceOnboardingEvidenceLoader(options: {
     });
     const preferences = await createWorkspaceSettingsService(db, now).get(userId, "finances");
     const goals = await executor.select().from(financeGoals).where(eq(financeGoals.userId, userId));
+    const confirmedBills = await executor
+      .select({ name: financeRecurringObligations.displayName })
+      .from(financeRecurringObligations)
+      .where(
+        and(
+          eq(financeRecurringObligations.userId, userId),
+          eq(financeRecurringObligations.source, "user"),
+          eq(financeRecurringObligations.status, "active"),
+        ),
+      )
+      .orderBy(financeRecurringObligations.displayName);
     const schedules = await executor
       .select()
       .from(automationHostSchedules)
@@ -306,6 +323,7 @@ export function createFinanceOnboardingEvidenceLoader(options: {
       accounts: accounts.accounts,
       preferences: preferences.preferences,
       goals,
+      confirmedBills: confirmedBills.map((bill) => bill.name),
       existingAccess: await options.hasLegacyAccess(executor, userId),
       // Legacy skip is explicit unknown; unrelated profile revisions must not restart it.
       legacyUnknownQuestionIds:

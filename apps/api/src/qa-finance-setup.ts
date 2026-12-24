@@ -135,12 +135,49 @@ export function addFinanceSetupFixture(
     obligation.source = "inferred";
     obligation.status = "needs_review";
   }
+  // nohmi only keeps a guessed bill while its charges back it, so each one has three monthly
+  // charges leading up to its due date. Category records: 422 Housing, 424 Subscriptions.
+  const charge = (
+    record: number,
+    accountId: string,
+    merchant: string,
+    amount: number,
+    offset: number,
+    [categoryRecord, category]: readonly [number, string],
+  ) =>
+    data.financeTransactions.push({
+      id: id(record),
+      userId,
+      accountId,
+      merchant,
+      amount,
+      categoryId: id(categoryRecord),
+      category,
+      direction: "expense",
+      transactionDate: day(offset),
+      pending: false,
+      needsReview: false,
+      providerTransactionId: `fixture-bill-${id(record)}`,
+      createdAt: now,
+      updatedAt: now,
+    });
+  const housing = [422, "Housing"] as const;
+  const subscriptions = [424, "Subscriptions"] as const;
   const bills = [
-    [9101, "Rent", "RENT", "bill", 165_000, 5],
-    [9102, "Con Edison", "CON EDISON", "bill", 8_400, 9],
-    [9103, "Verizon", "VERIZON", "subscription", 6_500, 17],
+    [9101, "Rent", "RENT", "bill", 165_000, 5, housing],
+    [9102, "Con Edison", "CON EDISON", "bill", 8_400, 9, housing],
+    [9103, "Verizon", "VERIZON", "subscription", 6_500, 17, subscriptions],
   ] as const;
-  for (const [record, name, merchant, kind, amount, offset] of bills)
+  for (const [index, [record, name, merchant, kind, amount, offset, category]] of bills.entries()) {
+    for (const cycle of [1, 2, 3])
+      charge(
+        9400 + index * 10 + cycle,
+        checkingId,
+        merchant,
+        amount,
+        offset - cycle * 30,
+        category,
+      );
     data.financeRecurringObligations.push({
       id: id(record),
       userId,
@@ -159,6 +196,21 @@ export function addFinanceSetupFixture(
       createdAt: now,
       updatedAt: now,
     });
+  }
+  // The shared fixture already holds Figma's latest charge, four days ago.
+  const figma = data.financeRecurringObligations.find(
+    (row) => row.userId === userId && row.merchant === "FIGMA",
+  );
+  if (figma?.accountId)
+    for (const cycle of [1, 2])
+      charge(
+        9430 + cycle,
+        figma.accountId,
+        "FIGMA",
+        figma.expectedAmount,
+        -4 - cycle * 30,
+        subscriptions,
+      );
   const year = local.year;
   const month = local.month;
   let record = 9200;
@@ -168,17 +220,13 @@ export function addFinanceSetupFixture(
       new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), dayOfMonth))
         .toISOString()
         .slice(0, 10);
-    // Category records come from the shared fixture: 420 Dining, 421 Groceries, 422 Housing,
-    // 424 Subscriptions. Transit stays uncategorized on purpose.
+    // Category records come from the shared fixture: 420 Dining and 421 Groceries.
+    // Transit stays uncategorized on purpose.
     const spend: Array<[number, string, number, [number, string] | null]> = [
-      // Two recent rent and phone receipts back the in-progress linked setup. The oldest
-      // month belongs to the prior lease and phone plan, before the current due dates.
-      [1, offset === 3 ? "River Apartments" : "RENT", 165_000, [422, "Housing"]],
       [3, "Whole Foods", 11_240 + offset * 310, [421, "Groceries"]],
       [8, "Joe's Pizza", 3_150, [420, "Dining"]],
       [11, "Trader Joe's", 8_760 - offset * 120, [421, "Groceries"]],
       [15, "MTA", 13_200, null],
-      [17, offset === 3 ? "Metro Mobile" : "VERIZON", 6_500, [424, "Subscriptions"]],
       [19, "Whole Foods", 9_980, [421, "Groceries"]],
       [23, "Hudson Table", 6_400 + offset * 250, [420, "Dining"]],
       [27, "Trader Joe's", 7_430, [421, "Groceries"]],

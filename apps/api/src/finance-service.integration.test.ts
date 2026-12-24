@@ -8541,6 +8541,106 @@ describe.sequential("finance service", () => {
     ).toEqual(confirmed);
   });
 
+  it("keeps real bills and withdraws ones that were habits, ended or left with their account", async () => {
+    const userId = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id: userId,
+      displayName: "Real bills",
+      email: `real-bills-${userId}@example.com`,
+      passwordHash: "hash",
+      planningTimezone: "UTC",
+    });
+    const context = { principal: financePrincipal(userId), requestId: "real-bills" };
+    const service = createFinanceService({ db: database.db, now: () => now });
+    const open = (name: string) =>
+      service.createAccount(
+        { balance: 5_000, institution: "Bank", kind: "cash", name, provider: "manual" },
+        context,
+      );
+    const account = await open("Checking");
+    const closed = await open("Old checking");
+    const unheard = await open("Failing sync");
+    const charge = (
+      merchant: string,
+      amount: number,
+      dates: string[],
+      category: string,
+      accountId = account.id,
+    ) =>
+      dates.map((transactionDate) => ({
+        accountId,
+        amount,
+        category,
+        currencyCode: "USD",
+        direction: "expense" as const,
+        merchant,
+        transactionDate,
+        userId,
+      }));
+    const months = ["2026-04-03", "2026-05-03", "2026-06-03", "2026-07-03"];
+    await database.db
+      .insert(financeTransactions)
+      .values([
+        ...charge("Example Power", 8_400, months, "Utilities"),
+        ...charge("Example Pizza", 1_900, months, "Dining"),
+        ...charge("Example Alarm", 5_000, ["2025-10-03", "2025-11-03", "2025-12-03"], "Bills"),
+        ...charge("Example Phone", 4_000, months, "Phone", closed.id),
+        ...charge(
+          "Example Internet",
+          6_000,
+          ["2026-03-03", "2026-04-03", "2026-05-03"],
+          "Internet",
+          unheard.id,
+        ),
+      ]);
+    const guess = (merchant: string, over: object = {}) => ({
+      accountId: account.id,
+      amountTolerance: 700,
+      cadence: "monthly" as const,
+      confidence: 8_200,
+      displayName: merchant,
+      expectedAmount: 5_000,
+      kind: "bill" as const,
+      merchant: merchant.toLowerCase(),
+      nextExpectedDate: "2026-08-01",
+      source: "inferred" as const,
+      status: "needs_review" as const,
+      userId,
+      ...over,
+    });
+    await database.db
+      .insert(financeRecurringObligations)
+      .values([
+        guess("Example Pizza"),
+        guess("Example Alarm", { status: "active", kind: "subscription" }),
+        guess("Example Phone", { accountId: closed.id }),
+        guess("Example Club", { source: "user", status: "active" }),
+      ]);
+    await database.db
+      .update(financeAccounts)
+      .set({ includeInPlanning: false })
+      .where(eq(financeAccounts.id, closed.id));
+    // Still connected, but nothing has come through since May.
+    await database.db
+      .update(financeAccounts)
+      .set({ provider: "plaid", lastSyncedAt: new Date("2026-05-20T12:00:00Z") })
+      .where(eq(financeAccounts.id, unheard.id));
+
+    await service.refreshCashflowInsights(userId);
+
+    const found = new Map(
+      (await service.listRecurringObligations(userId)).map((row) => [row.displayName, row.status]),
+    );
+    expect(Object.fromEntries(found)).toEqual({
+      "Example Power": "needs_review",
+      "Example Internet": "needs_review",
+      "Example Pizza": "cancelled",
+      "Example Alarm": "cancelled",
+      "Example Phone": "cancelled",
+      "Example Club": "active",
+    });
+  });
+
   it("keeps the same inferred bill open on every refresh when a withdrawn twin exists", async () => {
     const userId = crypto.randomUUID();
     await database.db.insert(users).values({
@@ -8571,14 +8671,6 @@ describe.sequential("finance service", () => {
       userId,
       createdAt,
     });
-    // A withdrawn guess, stored first, and the open bill for the same merchant.
-    const [withdrawn, open] = await database.db
-      .insert(financeRecurringObligations)
-      .values([
-        bill("CON EDISON", "cancelled", new Date("2026-05-01T00:00:00Z")),
-        bill("con edison", "needs_review", new Date("2026-06-01T00:00:00Z")),
-      ])
-      .returning();
     for (const date of ["2026-04-03", "2026-05-03", "2026-06-03", "2026-07-03"])
       await service.createTransaction(
         {
@@ -8593,6 +8685,17 @@ describe.sequential("finance service", () => {
         },
         context,
       );
+    await database.db
+      .delete(financeRecurringObligations)
+      .where(eq(financeRecurringObligations.userId, userId));
+    // A withdrawn guess, stored first, and the open bill for the same merchant.
+    const [withdrawn, open] = await database.db
+      .insert(financeRecurringObligations)
+      .values([
+        bill("CON EDISON", "cancelled", new Date("2026-05-01T00:00:00Z")),
+        bill("con edison", "needs_review", new Date("2026-06-01T00:00:00Z")),
+      ])
+      .returning();
     const statuses = async () =>
       new Map((await service.listRecurringObligations(userId)).map((row) => [row.id, row.status]));
     await service.refreshCashflowInsights(userId);

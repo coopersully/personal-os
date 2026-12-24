@@ -19,7 +19,7 @@ import {
 import { Action, Choice, confirm, Field, Group, State } from "../tasks/ui";
 import { useFinance, useFinanceRead } from "./data";
 import { leaveFinanceSetup } from "./setup-navigation";
-import { Lead, Page } from "./setup-pieces";
+import { Hint, Lead, Page } from "./setup-pieces";
 
 type Props = {
   question: FinanceOnboardingSnapshot["questions"][number];
@@ -43,6 +43,24 @@ export const questionTitles: Record<string, string> = {
   "profile:debts": "Debts",
   "planning:obligations": "Bills",
   "profile:goals": "Financial goals",
+};
+/** What each question means and why nohmi asks, in plain words under the question. */
+export const questionHelp: Record<string, string> = {
+  "profile:location": "City and state are enough. nohmi uses it for taxes and local prices.",
+  "profile:household_size":
+    "Everyone whose food, housing or bills you pay for, you included. It helps nohmi judge whether your spending is normal.",
+  "profile:monthly_take_home":
+    "What reaches your bank in a normal month, after tax. nohmi checks your budget against it.",
+  "profile:liquid_reserves":
+    "Savings you could use today if something went wrong. Leave out checking, retirement and investments.",
+  "profile:income_stability":
+    "Stable means about the same every payday. Variable means it changes, like tips or freelance work. Seasonal means some months pay much more than others.",
+  "profile:debts":
+    "A debt is money you owe over time, like a student loan, a car loan or a card balance you don’t pay in full. The minimum is the least you must pay each month. nohmi keeps that money aside.",
+  "planning:obligations":
+    "A bill is something you’re charged for on a schedule, like rent, your phone, insurance or a subscription. Add any that never show up in your connected accounts.",
+  "profile:goals":
+    "A goal is something you’re setting money aside for, like an emergency fund or a trip. nohmi saves room for it in your budget.",
 };
 export function SetupQuestion(props: Props) {
   const profile = useFinanceRead(
@@ -89,6 +107,7 @@ function GoalQuestion({ question, step, back, next }: Props) {
       disabled={goals.data?.outcome !== "completed" || (!active.length && !question.allowsNone)}
     >
       <Lead>{question.label}</Lead>
+      {questionHelp[question.questionId] && <Hint>{questionHelp[question.questionId]}</Hint>}
       {(goals.isError || (!!goals.data && goals.data.outcome !== "completed")) && (
         <Action label="Retry loading goals" onPress={() => void goals.refetch()} />
       )}
@@ -215,6 +234,7 @@ function ProfileQuestion({
       disabled={!valid || action.pending || recovery}
     >
       <Lead>{question.label}</Lead>
+      {questionHelp[question.questionId] && <Hint>{questionHelp[question.questionId]}</Hint>}
       {key && (
         <Group>
           <NullableNumber

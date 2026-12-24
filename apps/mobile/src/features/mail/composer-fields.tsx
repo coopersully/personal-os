@@ -35,7 +35,7 @@ type Props = {
   pending: boolean;
   close: () => void;
   save: () => void;
-  review: () => void;
+  send: () => void;
   discard?: () => void;
 };
 
@@ -49,14 +49,14 @@ export function CompactComposer({
   pending,
   close,
   save,
-  review,
+  send,
   discard,
 }: Props) {
   const t = useTheme();
   const client = useQueryClient();
   const [ccOpen, setCcOpen] = useState(Boolean(form.cc));
   const [focused, setFocused] = useState<"to" | "cc" | null>(null);
-  const reviewDisabled = pending || sendProblem(form) !== null;
+  const sendDisabled = pending || sendProblem(form) !== null;
   const completion = recipientCompletion(focused ? form[focused] : "");
   const term = completion.term.toLowerCase();
   const matches = new Map<string, MailAddress>();
@@ -175,7 +175,7 @@ export function CompactComposer({
     <>
       <SheetHeader
         title={title}
-        label="Cancel"
+        label="Close"
         disabled={pending}
         onClose={close}
         leading={
@@ -246,7 +246,7 @@ export function CompactComposer({
         <View style={{ height: 80 }} />
       </KeyboardScrollView>
       <FormSaveSpace />
-      <FormSave label="Review and send" disabled={reviewDisabled} onPress={review} />
+      <FormSave label="Send" disabled={sendDisabled} onPress={send} />
     </>
   );
 }

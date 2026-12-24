@@ -21,6 +21,9 @@ export const ACCOUNT_NOTICE_SUBJECT_PATTERN =
 /** Subjects carrying a one-time sign-in code, useless once it expires. */
 export const SIGN_IN_CODE_SUBJECT_PATTERN =
   "((verification|security|login|log-in|sign-in|signin|access|authentication|one-time|confirmation) (code|passcode|pin)|(code|passcode) (is|to (sign|log) in)|one-time password)";
+/** Subjects about an app's builds, test invites and automated runs. Same dual-engine constraint. */
+export const BUILD_NOTICE_SUBJECT_PATTERN =
+  "(testflight|(is|are) (now )?(ready|available) (to|for) test|build[^a-z]*[0-9.()]* (is |was |has )?(ready|processed|completed|succeeded|failed)|completed processing|(run|workflow|pipeline|deployment|deploy) (has |was )?(failed|succeeded|cancell?ed|completed))";
 /**
  * A mailing list's way out: its unsubscribe link or footer, not a person who mentions
  * unsubscribing. Same dual-engine constraint.
@@ -50,6 +53,7 @@ export const MAIL_RULE_WAITING_WINDOW_DAYS = 14;
 const automatedLocalPart = new RegExp(AUTOMATED_LOCAL_PART_PATTERN, "i");
 const receiptSubject = new RegExp(RECEIPT_SUBJECT_PATTERN, "i");
 const accountNoticeSubject = new RegExp(ACCOUNT_NOTICE_SUBJECT_PATTERN, "i");
+const buildNoticeSubject = new RegExp(BUILD_NOTICE_SUBJECT_PATTERN, "i");
 const bulkBody = new RegExp(BULK_BODY_PATTERN, "i");
 const signInCodeSubject = new RegExp(SIGN_IN_CODE_SUBJECT_PATTERN, "i");
 
@@ -84,8 +88,17 @@ export function wouldFlagByRule(input: FlagRuleInput, at: Date): boolean {
   return input.unread || input.starred || input.messageCount > 1;
 }
 
-export const mailFilingSchema = z.enum(["receipt", "newsletter", "code"]);
+export const mailFilingSchema = z.enum(["receipt", "build", "newsletter", "code"]);
 export type MailFiling = z.infer<typeof mailFilingSchema>;
+/** How each kind reads, for the person and for agents. The rest of what is filed is "newsletter". */
+export const mailFilingLabel: Record<MailFiling, string> = {
+  receipt: "Receipts",
+  build: "Builds and testing",
+  newsletter: "Newsletters and updates",
+  code: "Sign-in codes",
+};
+/** How far back the inbox's groups of filed mail count. */
+export const MAIL_FILED_GROUP_DAYS = 7;
 
 /**
  * Receipts, newsletters and expired sign-in codes leave the main list by rule, while account
@@ -110,7 +123,8 @@ export function mailFilingByRule(
     return expired ? "code" : null;
   }
   if (accountNoticeSubject.test(input.subject)) return null;
-  return receiptSubject.test(input.subject) ? "receipt" : "newsletter";
+  if (receiptSubject.test(input.subject)) return "receipt";
+  return buildNoticeSubject.test(input.subject) ? "build" : "newsletter";
 }
 
 /** The counts behind the inbox's one-line status, all computed without a model. */

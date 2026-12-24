@@ -207,6 +207,17 @@ The main inbox is sorted by rules that need no agent, so a new account is alread
 - **Got it.** The main button at the bottom right of an open inbox conversation, beside Reply. It
   archives and opens the next conversation in the same sheet, or closes after the last. Forward,
   Reply all and Ask agent are behind Reply's chevron.
+- **What it says first.** An open conversation starts on a short summary when an agent has written one
+  about its newest message, with **Show full email** under it. With no agent, a conversation that needs
+  the person starts on its own first lines when there is more to read; other mail opens in full. The
+  choice is made once and never swaps under the reader; a summary slower than 1.5 seconds is skipped.
+- **Add to calendar.** An email about one event shows when and where it is. An attached invitation is
+  read first, then the agent's reading, then a date and time in the text. An email listing several
+  days, a deadline, a delivery or a sale offers nothing. The event editor opens over the email with
+  the details filled in, and nothing is saved until the person presses **Add to calendar** there. An
+  event already on a calendar reads "On your calendar".
+- **The main button follows the email.** It is filled and last: **Add to calendar** for an invitation or
+  an event, **Reply** when a person asked something, otherwise **Got it**.
 - **Status line.** One line under the inbox heading: “3 need a reply”, “2 waiting on others”, “41
   handled today”, leaving out zero parts. Each part is its own button. With nothing outstanding it reads “Nothing needs you right now”.
   It is hidden in a list, the Filed view and search results.
@@ -235,10 +246,16 @@ clients that do not ask for rules see the provider inbox unchanged.
 - **Status line.** “45 handled today” is the last part of the status line. Handled counts
   what the rules filed plus what an agent archived, snoozed or drafted since local midnight, less
   anything undone.
-- **Recap.** That part opens “Handled for you”: one count
-  line (“41 filed, 2 archived”), then Filed, Archived, Snoozed and Drafted groups. A row opens its
+- **Recap.** That part opens a drawing with one envelope for each email handled (up to 24), titled
+  “43 handled today”, with one count line (“41 filed, 2 archived”), then Filed, Archived, Snoozed and Drafted groups. A row opens its
   conversation; Undo moves a filed or archived conversation back to the inbox, ends a snooze or
   deletes an unsent draft. Each undo is one Sonner toast; an item already undone reads “Undone”.
+- **Learned.** Under the recap, each habit Mail learned from the person has its own Undo.
+- **Filed this week.** On iPhone the inbox groups the last seven days of filed mail into Receipts,
+  Builds and testing, Newsletters and updates, and Sign-in codes, each with its newest senders and
+  a count. A row opens that kind; a kind with nothing in it is left out.
+- **You decided.** Decisions is titled by how many are open (“3 quick ones”). Under the stack, the
+  latest five senders let in or screened out each have Undo, which asks about them again.
 - **Empty day.** With nothing handled that part is left out and there is no recap.
 
 ### What needs you
@@ -389,7 +406,12 @@ charset (UTF-8 when omitted); unsupported charset labels fall back to download. 
 PDFs, documents, archives, and other file types are download-only. Show loading per file,
 disable duplicate requests, and keep an inline error with Retry when retrieval fails.
 Release preview object URLs when closed and never persist attachment bodies in browser storage.
-Downloads are user-initiated; never auto-fetch every attachment while reading a thread.
+Downloads are user-initiated, except small previews on iPhone and pictures elsewhere.
+
+Each tile shows an icon for the kind of file and a plain label such as "PDF, 53 KB". Up to six files
+of each message shown in full, 12 MB together, are read one at a time to show their first page. The
+bytes stay in memory only while the conversation is open and are reused when the person taps the file.
+Reading stops when the conversation closes.
 
 The Mail API verifies message ownership and attachment membership before asking the connected
 account's provider for bytes. Gmail uses the attachment endpoint or inline MIME-part data;
@@ -434,7 +456,7 @@ Mobile Mail uses a Mailboxes section landing page for Inbox, Unread, Starred, Sn
 
 On iPhone, a compact pair of menus selects the conversation folder and which accounts it includes. All Conversations across All Inboxes opens by default. Each account has its own checkmark and provider profile photo when available. The folder menu includes Snoozed, Starred, Sent, Scheduled, Drafts, Spam, Trash, and Archive. Scheduled displays the provider's synchronized scheduled folders. Drafts includes editable nohmi drafts and synchronized provider conversations.
 
-The dock groups Inbox and Decisions on the left with a separate compose button on the right. Decisions opens the swipeable Mail cards, review lists and agent chat. Swipe right on an inbox row to toggle its read status or left to archive it. A trailing star updates the conversation. Pulling down refreshes Mail with a pulsing nohmi mark. The composer offers recipients from known correspondents and keeps explicit review before send. On iPhone the reader displays the original email layout in an ephemeral WebKit view. Sender styles, tables and HTTPS images render inside the message. Page scripts and automatic navigation are disabled. The HTML canvas has 12-point continuous corners. Back, conversation actions, Reply and Forward float above the scrollable conversation on Liquid Glass. Opening a linked message from a review list or decision brings that message into view beneath the toolbar.
+The dock groups Inbox and Decisions on the left with a separate compose button on the right. Decisions opens the swipeable Mail cards, review lists and agent chat. Swipe right on an inbox row to toggle its read status or left to archive it. A trailing star updates the conversation. Pulling down refreshes Mail with a pulsing nohmi mark. The composer offers recipients from known correspondents and has one Send at the bottom right. Send saves the message, then holds it for ten seconds with Undo; leaving the app sends it at once. Undo leaves it in Drafts. Closing the composer keeps what was typed as a draft. An unsent draft waiting on a conversation shows under it with Edit and Review and send, and that review is kept, because the person may not have written it. The browser keeps its review before send. On iPhone the reader displays the original email layout in an ephemeral WebKit view. Sender styles, tables and HTTPS images render inside the message. Page scripts and automatic navigation are disabled. The HTML canvas has 12-point continuous corners. Back, conversation actions, Reply and Forward float above the scrollable conversation on Liquid Glass. Opening a linked message from a review list or decision brings that message into view beneath the toolbar.
 
 iPhone conversation avatars use the connected account photo when the sender address matches.
 Organization senders can use a cached site icon. The lookup sends only the public registrable

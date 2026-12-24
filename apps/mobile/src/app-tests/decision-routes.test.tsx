@@ -24,6 +24,7 @@ vi.mock("../features/mail/data", () => ({
   useMailUpkeep: () => ({ data: upkeep, isPending: false }),
 }));
 const params = vi.hoisted(() => ({ current: {} as Record<string, string | string[]> }));
+vi.mock("../features/mail/decided-senders", () => ({ DecidedSenders: () => <p>You decided</p> }));
 vi.mock("react-native", () => import("../../test/native"));
 vi.mock("expo-router", () => ({
   useLocalSearchParams: () => params.current,

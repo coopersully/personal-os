@@ -470,6 +470,13 @@
       "when": 1798137094589,
       "tag": "0272_mail_thread_clears",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1798138378292,
+      "tag": "0273_mail_thread_summaries",
+      "breakpoints": true
     }
   ]
 }

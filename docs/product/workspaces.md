@@ -221,7 +221,12 @@ inbox from then on, with Undo. Nothing changes at the provider. Agents read the 
 `get_mail_rule_summary` and change the same setting with `keep_mail_in_inbox`. `clear_mail_need` is "Not expecting a reply" for
 agents.
 
-An open conversation in the inbox has one main button, **Got it**. It archives the email, in the
+The newest message of a conversation has one brief: a summary an agent wrote, the event it is about
+and the likely next step. The person sees it before the email, and agents read the same brief in
+`read_mail`. `summarize_mail` writes it for exactly one message; a newer message hides it. Mail never
+adds an event by itself: the person checks it and presses Add to calendar.
+
+An open conversation in the inbox has one main button, **Got it** unless the brief suggests another. It archives the email, in the
 provider's mailbox too, and opens the next one: the next person who needs a reply, or the next row.
 The one toast offers Undo. An email with no text shows its files in place of an empty body.
 
@@ -241,7 +246,9 @@ list answers with `list_screened_mail_senders` and record the person's answer wi
 The inbox status line answers three things: what needs you, what is waiting on others and what was
 handled. Each count opens what it counted. The handled count opens the day's recap: receipts and
 newsletters the rules filed, and conversations an agent archived, snoozed or drafted, with counts.
-Each conversation is one tap away and each item has Undo. On a day when nothing was handled there is
+Each conversation is one tap away and each item has Undo. What Mail learned is listed under it, each
+with Undo. The inbox also groups the last seven days of filed mail by kind; agents read the same
+groups in `get_mail_glance` and open one with `list_mail` (`rules: filed`, `filing`). On a day when nothing was handled there is
 no recap. The recap is in the app only; nohmi does not text or push it. Agents read the same recap
 with `get_mail_recap` and undo an item with `undo_mail_recap_item`.
 

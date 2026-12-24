@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type CreateEventInput,
+  localDateTimeToUtc,
   type MailAddress,
   normalizeProviderAllDayRange,
   providerAllDayDate,
@@ -1378,6 +1379,41 @@ export function icalendarAllDayDates(data: string): { start: string; end: string
   }
 }
 
+/** What an invitation attached to an email says; null for a cancellation or unreadable data. */
+export type CalendarInvite = {
+  title: string;
+  startsAt: string;
+  endsAt: string;
+  allDay: boolean;
+  timezone: string;
+  location: string | null;
+};
+
+export function readCalendarInvite(data: string, fallbackTimezone: string): CalendarInvite | null {
+  try {
+    if (/^METHOD:(?:CANCEL|REPLY)\s*$/im.test(data)) return null;
+    const event = normalizeCalendarObject({ data, url: "invite" }, fallbackTimezone);
+    if (event.status === "cancelled") return null;
+    let timezone = event.timezone === "Z" ? "UTC" : event.timezone;
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: timezone });
+    } catch {
+      // Outlook names its own zones; the instants are already right without one.
+      timezone = fallbackTimezone;
+    }
+    return {
+      allDay: event.allDay,
+      endsAt: event.endsAt.toISOString(),
+      location: event.location ?? event.conferenceUrl ?? null,
+      startsAt: event.startsAt.toISOString(),
+      timezone,
+      title: event.title,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function normalizeCalendarObject(
   object: DAVCalendarObject & { data: string },
   fallbackTimezone: string,
@@ -1410,6 +1446,15 @@ function normalizeCalendarObject(
   const allDayRange = event.startDate.isDate
     ? normalizeProviderAllDayRange(event.startDate.toString(), event.endDate.toString())
     : null;
+  // A time with no zone is the person's own clock, not the server's.
+  const instant = (time: ICAL.Time) =>
+    time.zone?.tzid === "floating"
+      ? localDateTimeToUtc(
+          { year: time.year, month: time.month, day: time.day },
+          time.hour * 60 + time.minute,
+          fallbackTimezone,
+        )
+      : time.toJSDate();
   const status = String(component.getFirstPropertyValue("status") ?? "confirmed").toLowerCase();
   const recurrence = component.getAllProperties("rrule").map((property) => {
     const value = property.getFirstValue();
@@ -1448,14 +1493,14 @@ function normalizeCalendarObject(
     allDay: event.startDate.isDate,
     attendees,
     conferenceUrl: extractConferenceUrl(event.description) ?? extractConferenceUrl(event.location),
-    endsAt: allDayRange?.endsAt ?? event.endDate.toJSDate(),
+    endsAt: allDayRange?.endsAt ?? instant(event.endDate),
     etag: object.etag ?? null,
     location: event.location || null,
     notes: event.description || null,
     raw: { data: object.data, url: object.url },
     recurrence,
     remoteEventId: object.url,
-    startsAt: allDayRange?.startsAt ?? event.startDate.toJSDate(),
+    startsAt: allDayRange?.startsAt ?? instant(event.startDate),
     status: status === "cancelled" || status === "tentative" ? status : "confirmed",
     timezone,
     title: event.summary || "Untitled event",

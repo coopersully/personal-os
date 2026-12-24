@@ -7,19 +7,24 @@ const viewer = requireNativeModule<{ previewFile(uri: string, title: string): Pr
   "MailPresentation",
 );
 
-/**
- * Opens a downloaded attachment in the iPhone's own viewer, which can share, save and print it.
- * The file sits in the app's cache only while the viewer is open.
- */
-export async function openAttachmentFile(content: MailAttachmentContent) {
+/** Holds a downloaded attachment as a file in the app's cache only while `use` runs. */
+export async function withAttachmentFile<T>(
+  content: MailAttachmentContent,
+  use: (uri: string) => Promise<T>,
+) {
   const folder = new Directory(Paths.cache, `mail-attachment-${randomUUID()}`);
   try {
     folder.create();
     const file = new File(folder, content.filename);
     file.create();
     await file.write(content.data, { encoding: "base64" });
-    await viewer.previewFile(file.uri, content.filename);
+    return await use(file.uri);
   } finally {
     if (folder.exists) folder.delete();
   }
+}
+
+/** Opens a downloaded attachment in the iPhone's own viewer, which can share, save and print it. */
+export async function openAttachmentFile(content: MailAttachmentContent) {
+  await withAttachmentFile(content, (uri) => viewer.previewFile(uri, content.filename));
 }

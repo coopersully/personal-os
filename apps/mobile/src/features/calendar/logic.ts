@@ -99,7 +99,7 @@ export function calendarRange(from: LocalDate, count: number, timeZone: string) 
 
 /** Provider all-day events are date-only; local ones are instants in the account timezone. */
 export function allDaySpan(
-  event: CalendarEvent,
+  event: Pick<CalendarEvent, "provider" | "startsAt" | "endsAt">,
   timeZone: string,
 ): { first: LocalDate; last: LocalDate } {
   if (event.provider !== "local") {
@@ -286,7 +286,10 @@ export function eventTimeLabel(event: CalendarEvent, day: LocalDate, timeZone: s
 }
 
 /** The complete date and time of an event for its detail view. */
-export function eventWhenLabel(event: CalendarEvent, timeZone: string) {
+export function eventWhenLabel(
+  event: Pick<CalendarEvent, "allDay" | "provider" | "startsAt" | "endsAt">,
+  timeZone: string,
+) {
   if (event.allDay) {
     const { first, last } = allDaySpan(event, timeZone);
     return sameLocalDate(first, last)

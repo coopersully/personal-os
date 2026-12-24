@@ -186,6 +186,60 @@ export function newEventDraft(
   };
 }
 
+/** An event found elsewhere, such as in an email, for the person to check before it is saved. */
+export type FoundEvent = {
+  title: string;
+  startsAt: string;
+  endsAt: string | null;
+  allDay: boolean;
+  location: string | null;
+};
+
+/** A found event in the person's own timezone; one with no end gets the usual length. */
+export function foundEventDraft(
+  found: FoundEvent,
+  timeZone: string,
+  durationMinutes: number,
+): EventDraft {
+  if (found.allDay) {
+    const start = found.startsAt.slice(0, 10);
+    const { first, last } = allDaySpan(
+      {
+        provider: "google",
+        startsAt: start,
+        endsAt: found.endsAt ?? localDateToIso(addLocalDays(parseLocalDate(start), 1)),
+      },
+      timeZone,
+    );
+    return {
+      ...newEventDraft(localDateToIso(first), new Date(), timeZone, durationMinutes),
+      allDay: true,
+      // Taken from the event: late in the evening a new draft for today starts tomorrow.
+      startDate: localDateToIso(first),
+      endDate: localDateToIso(last),
+      location: found.location ?? "",
+      title: found.title,
+    };
+  }
+  const start = new Date(found.startsAt);
+  const minutes = found.endsAt
+    ? Math.max(1, Math.round((Date.parse(found.endsAt) - start.getTime()) / 60_000))
+    : durationMinutes;
+  const { date, time } = wallClock(start, timeZone);
+  const startInstant = occurrenceChoice(start, timeZone);
+  const end = new Date(start.getTime() + minutes * 60_000);
+  const to = wallClock(end, timeZone);
+  return {
+    ...newEventDraft(date, new Date(), timeZone, minutes, time),
+    ...(startInstant && { startInstant }),
+    endDate: to.date,
+    endInstant: occurrenceChoice(end, timeZone),
+    endTime: to.time,
+    location: found.location ?? "",
+    title: found.title,
+  };
+}
+
 export function draftFromEvent(event: CalendarEvent, timeZone: string): EventDraft {
   const shared = {
     title: event.title,

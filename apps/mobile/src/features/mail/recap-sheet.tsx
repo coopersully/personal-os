@@ -4,11 +4,15 @@ import { useRef, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { Icon } from "../../components/icons";
 import { Modal } from "../../components/modal";
+import { Picture } from "../../components/picture";
+import { picturePalette } from "../../components/picture-palette";
 import { separatorWidth } from "../../components/separator";
-import { SheetHeader } from "../../components/sheet-header";
-import { spacing, useTheme } from "../../theme";
+import { spacing, touchTarget, useTheme } from "../../theme";
 import { useMail } from "./data";
+import { RecapArt, recapArtHeight } from "./inbox-picture";
+import { useAnswerMailLearning, useMailLearning } from "./learning";
 import { messageTime, senderName } from "./logic";
 
 const heading: Record<MailHandledKind, string> = {
@@ -77,33 +81,117 @@ export function RecapSheet({
     actionToast(copy.done).success({ id });
     await cache.invalidateQueries({ queryKey: ["mail", owner] });
   }
+  const learning = useMailLearning();
+  const answer = useAnswerMailLearning();
+  const learned = [...(learning.data?.rules ?? []), ...(learning.data?.habits ?? [])];
+  const counts = recap.data?.counts;
+  const handled = counts ? counts.filed + counts.archived + counts.snoozed + counts.drafted : 0;
   const items = recap.data?.items ?? [];
   const kinds = (["filed", "archived", "snoozed", "drafted"] as const).filter((kind) =>
     items.some((item) => item.kind === kind),
   );
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: t.canvas }}>
-        <SheetHeader title="Handled for you" onClose={close} />
-        <ScrollView contentContainerStyle={{ paddingHorizontal: spacing.page, paddingBottom: 32 }}>
-          {recap.data && (
-            <Text style={{ color: t.secondary, fontSize: 15, marginBottom: spacing.sm }}>
-              {mailRecapLine(recap.data.counts) || "Nothing handled today."}
-            </Text>
-          )}
-          {kinds.map((kind) => (
-            <View key={kind} style={{ marginTop: spacing.md }}>
-              <Text
-                accessibilityRole="header"
-                style={{ color: t.secondary, fontSize: 13, fontWeight: "600" }}
+      <SafeAreaView edges={["bottom"]} style={{ flex: 1, backgroundColor: t.canvas }}>
+        <ScrollView contentContainerStyle={{ paddingBottom: 32 }}>
+          <Picture
+            palette={handled ? picturePalette.okay : picturePalette.fog}
+            lead={
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                onPress={close}
+                style={({ pressed }) => ({
+                  alignSelf: "flex-end",
+                  width: touchTarget,
+                  height: touchTarget,
+                  alignItems: "flex-end",
+                  justifyContent: "center",
+                  opacity: pressed ? 0.6 : 1,
+                })}
               >
-                {heading[kind]}
-              </Text>
-              {items
-                .filter((item) => item.kind === kind)
-                .map((item) => (
+                <Icon name="cancel" size={20} color="#ffffff" />
+              </Pressable>
+            }
+            title={
+              !recap.data
+                ? "Handled for you"
+                : handled
+                  ? `${handled} handled today`
+                  : "Nothing handled today"
+            }
+            detail={recap.data && mailRecapLine(recap.data.counts)}
+            art={<RecapArt handled={handled} />}
+            artHeight={recapArtHeight(handled)}
+          />
+          <View style={{ paddingHorizontal: spacing.page }}>
+            {kinds.map((kind) => (
+              <View key={kind} style={{ marginTop: spacing.md }}>
+                <Text
+                  accessibilityRole="header"
+                  style={{ color: t.secondary, fontSize: 13, fontWeight: "600" }}
+                >
+                  {heading[kind]}
+                </Text>
+                {items
+                  .filter((item) => item.kind === kind)
+                  .map((item) => (
+                    <View
+                      key={`${item.kind}-${item.id}`}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: spacing.sm,
+                        minHeight: 52,
+                        borderBottomWidth: separatorWidth(0.5),
+                        borderColor: t.line,
+                      }}
+                    >
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Open ${item.subject || "conversation"}`}
+                        disabled={!item.threadId}
+                        onPress={() => item.threadId && open(item.threadId)}
+                        style={{ flex: 1, paddingVertical: 8 }}
+                      >
+                        <Text numberOfLines={1} style={{ color: t.ink, fontSize: 15 }}>
+                          {item.subject || "(no subject)"}
+                        </Text>
+                        <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 13 }}>
+                          {[item.from ? senderName(item.from) : null, messageTime(item.at)]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </Text>
+                      </Pressable>
+                      {item.undone ? (
+                        <Text style={{ color: t.secondary, fontSize: 13 }}>Undone</Text>
+                      ) : (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Undo ${heading[kind].toLowerCase()} ${item.subject}`}
+                          accessibilityState={{ disabled: pending.has(`${item.kind}-${item.id}`) }}
+                          disabled={pending.has(`${item.kind}-${item.id}`)}
+                          onPress={() => void undo(item)}
+                          style={{ minHeight: 44, minWidth: 44, justifyContent: "center" }}
+                        >
+                          <Text style={{ color: t.information, fontWeight: "600" }}>Undo</Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  ))}
+              </View>
+            ))}
+            {learned.length > 0 && (
+              <View style={{ marginTop: spacing.lg }}>
+                <Text
+                  accessibilityRole="header"
+                  style={{ color: t.ink, fontSize: 20, fontWeight: "700" }}
+                >
+                  Learned
+                </Text>
+                {learned.map(({ key, summary }) => (
                   <View
-                    key={`${item.kind}-${item.id}`}
+                    key={key}
                     style={{
                       flexDirection: "row",
                       alignItems: "center",
@@ -113,40 +201,24 @@ export function RecapSheet({
                       borderColor: t.line,
                     }}
                   >
+                    <Text style={{ flex: 1, color: t.ink, fontSize: 15, paddingVertical: 8 }}>
+                      {summary}
+                    </Text>
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={`Open ${item.subject || "conversation"}`}
-                      disabled={!item.threadId}
-                      onPress={() => item.threadId && open(item.threadId)}
-                      style={{ flex: 1, paddingVertical: 8 }}
+                      accessibilityLabel={`Undo: ${summary}`}
+                      accessibilityState={{ disabled: answer.busy(key) }}
+                      disabled={answer.busy(key)}
+                      onPress={() => void answer(key, "remove")}
+                      style={{ minHeight: 44, minWidth: 44, justifyContent: "center" }}
                     >
-                      <Text numberOfLines={1} style={{ color: t.ink, fontSize: 15 }}>
-                        {item.subject || "(no subject)"}
-                      </Text>
-                      <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 13 }}>
-                        {[item.from ? senderName(item.from) : null, messageTime(item.at)]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </Text>
+                      <Text style={{ color: t.information, fontWeight: "600" }}>Undo</Text>
                     </Pressable>
-                    {item.undone ? (
-                      <Text style={{ color: t.secondary, fontSize: 13 }}>Undone</Text>
-                    ) : (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Undo ${heading[kind].toLowerCase()} ${item.subject}`}
-                        accessibilityState={{ disabled: pending.has(`${item.kind}-${item.id}`) }}
-                        disabled={pending.has(`${item.kind}-${item.id}`)}
-                        onPress={() => void undo(item)}
-                        style={{ minHeight: 44, minWidth: 44, justifyContent: "center" }}
-                      >
-                        <Text style={{ color: t.information, fontWeight: "600" }}>Undo</Text>
-                      </Pressable>
-                    )}
                   </View>
                 ))}
-            </View>
-          ))}
+              </View>
+            )}
+          </View>
         </ScrollView>
       </SafeAreaView>
     </Modal>

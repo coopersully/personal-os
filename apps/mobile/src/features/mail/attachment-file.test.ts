@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ steps: [] as string[], preview: vi.fn() }));
-vi.mock("expo", () => ({ requireNativeModule: () => ({ previewFile: h.preview }) }));
+const h = vi.hoisted(() => ({ steps: [] as string[], preview: vi.fn(), thumbnail: vi.fn() }));
+vi.mock("expo", () => ({
+  requireNativeModule: () => ({ previewFile: h.preview, thumbnailFile: h.thumbnail }),
+}));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "id" }));
 vi.mock("expo-file-system", () => ({
   Paths: { cache: "cache" },
@@ -21,6 +23,8 @@ vi.mock("expo-file-system", () => ({
 
 import { openAttachmentFile as save } from "./attachment-file";
 import { openAttachmentFile as preview } from "./attachment-file.ios";
+import { attachmentPreview as browserPreview } from "./attachment-preview";
+import { attachmentPreview } from "./attachment-preview.ios";
 
 const content = { filename: "agenda.pdf", contentType: "text/html", data: btoa("hi"), size: 2 };
 
@@ -50,4 +54,23 @@ it("saves through the browser as a download that never runs as a page", async ()
   vi.runAllTimers();
   expect(revoke).toHaveBeenCalledWith("blob:one");
   vi.useRealTimers();
+});
+
+it("draws the first page on iPhone, and deletes the file even when it can't", async () => {
+  h.thumbnail.mockResolvedValue("data:image/png;base64,page");
+  expect(await attachmentPreview(content)).toBe("data:image/png;base64,page");
+  expect(h.thumbnail).toHaveBeenCalledWith("file:///cache/agenda.pdf", 340);
+  expect(h.steps.at(-1)).toBe("deleted");
+  h.steps = [];
+  h.thumbnail.mockRejectedValue(new Error("unreadable"));
+  await expect(attachmentPreview(content)).rejects.toThrow("unreadable");
+  expect(h.steps.at(-1)).toBe("deleted");
+});
+
+it("shows only pictures in the browser, never a page or script", async () => {
+  expect(await browserPreview({ ...content, contentType: "image/png" })).toMatch(
+    /^data:image\/png/,
+  );
+  expect(await browserPreview(content)).toBeNull();
+  expect(await browserPreview({ ...content, contentType: "image/svg+xml" })).toBeNull();
 });

@@ -9,6 +9,8 @@
 - Today, Tasks, Calendar, Finances, rituals, chat, Settings, first setup and the create screens follow the
   mockups. Calendar folds copies of one event, asks about likely duplicates, and offers free time for a clash.
 - Net worth uses the balances nohmi already stored, so it shows change over time.
+- Drop-down menus are drawn by nohmi in its own color and size, and every chevron is one shared piece.
+- Event times on iPhone follow the phone's time zone. A record without a chosen color keeps one of its own.
 - The browser and the Mac keep their layout, except that Today's empty headline says "Nothing left for today".
 - New read-only API routes: memory overview and use, agents overview, balance history, event copies. No
   migration. Deploy the API before the iPhone build. See the [checklist](../issues/iphone-mockups.md). Not yet
@@ -25,11 +27,18 @@
 - No migration. Deploy the API before the iPhone build. See the
   [checklist](../issues/iphone-pictures.md). Not yet released.
 
+## 2026-12-24 — Mail arrives instead of appearing
+
+- The inbox's rows arrive one after another when they replace the loading placeholder, and so do an
+  opened conversation and its summary. The placeholder pulses like the others. A tap skips it.
+- No migration. Needs a new iPhone build. See the [checklist](../issues/iphone-motion.md). Not yet released.
+
 ## 2026-12-24 — An email says what it is about before you read it
 
 - A conversation opens on a short summary written during upkeep, with the full email one tap away.
   With no agent, mail that needs the person opens on its own first lines.
 - An email about one event offers **Add to calendar**. The person checks the event before it saves.
+  The end time and the address under it come along, in the time zone of that address.
 - The main button follows the email: Add to calendar, Reply or Got it.
 - Attachments show a preview, an icon for the kind of file and a plain label such as "PDF, 53 KB".
 - Filed mail reads as a few rows (Receipts, Builds and testing, Newsletters and updates, Sign-in

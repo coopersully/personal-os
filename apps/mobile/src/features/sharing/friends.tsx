@@ -2,6 +2,7 @@ import type { Friend, Person } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Pressable, View } from "react-native";
+import { Chevron } from "../../components/chevron";
 import { DetailsBody } from "../../components/forms/details-body";
 import { SectionNote } from "../../components/forms/section-content";
 import { Icon } from "../../components/icons";
@@ -38,7 +39,6 @@ export function FriendsSettingsScreen() {
 }
 
 function Friends() {
-  const t = useTheme();
   const friends = useFriends();
   const action = useSettingsAction();
   const refresh = useAfterChange();
@@ -90,7 +90,7 @@ function Friends() {
                   </SettingLabel>
                   <SettingDetail numberOfLines={1}>{sharedLine(friend)}</SettingDetail>
                 </View>
-                <Icon name="chevron" color={t.secondary} size={16} />
+                <Chevron />
               </Pressable>
             ))
           )}

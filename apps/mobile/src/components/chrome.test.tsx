@@ -445,7 +445,8 @@ describe("BackLink", () => {
     expect(link.textContent).toBe("Mailboxes");
     expect(styleOf(link)).toMatchObject({ minHeight: 44, flexDirection: "row", opacity: 1 });
     const chevron = screen.getByTestId("back-link-chevron");
-    expect(styleOf(chevron)).toEqual({ transform: [{ rotate: "180deg" }] });
+    // The box is the drawn arrow's own size, so the gap beside it is the one a person sees.
+    expect(styleOf(chevron)).toMatchObject({ width: (16 * 11) / 24, height: (16 * 20) / 24 });
     expect(chevron.querySelector('[data-icon="chevron"]')).not.toBeNull();
     expect(h.icons).toEqual([expect.objectContaining({ name: "chevron", size: 16 })]);
     fireEvent.click(link);

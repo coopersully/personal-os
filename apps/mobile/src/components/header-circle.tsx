@@ -1,5 +1,6 @@
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet } from "react-native";
 import { type useTheme, withAlpha } from "../theme";
+import { Chevron } from "./chevron";
 import { Icon, type IconName } from "./icons";
 
 /** The sky behind a header, which does not follow the app's light or dark theme. */
@@ -25,7 +26,7 @@ export function HeaderCircle({
   icon: IconName;
   label: string;
   tone: { ink: string; fill: string };
-  /** Points the chevron the other way. */
+  /** Draws the way back in place of the icon. */
   back?: boolean;
   onPress: () => void;
 }) {
@@ -39,9 +40,11 @@ export function HeaderCircle({
         { backgroundColor: tone.fill, opacity: pressed ? 0.6 : 1 },
       ]}
     >
-      <View style={back && { transform: [{ rotate: "180deg" }] }}>
+      {back ? (
+        <Chevron direction="left" size="button" color={tone.ink} />
+      ) : (
         <Icon name={icon} size={20} color={tone.ink} />
-      </View>
+      )}
     </Pressable>
   );
 }

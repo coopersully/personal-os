@@ -10,7 +10,7 @@ import { hasPictures, PictureScreen } from "../../components/picture-screen";
 import { Screen } from "../../components/screen";
 import { radius, spacing, touchTarget, useTheme, withAlpha, workspaceColor } from "../../theme";
 import { useLooks } from "../appearance/data";
-import { lookIcon, RecordIcon } from "../appearance/record-icon";
+import { lookIcon, RecordIcon, recordLook } from "../appearance/record-icon";
 import { useAuth } from "../auth/context";
 import { confirmedProgress, goalSummary } from "../finances/goal-progress";
 import { useTaskSearch } from "./data";
@@ -322,7 +322,7 @@ function GoalLinks({ goal, money }: { goal: Goal; money: readonly FinanceGoal[] 
 /** Another goal on iPhone: how far it is and its date, or a way to say how you will know. */
 function GoalRow({ goal, today }: { goal: Goal; today: string }) {
   const t = useTheme();
-  const look = useLooks()("goal", goal.id);
+  const look = recordLook("goal", goal, useLooks());
   const color = listTint(look.color, t.dark, t.tasks);
   const measured = showsProgress(goal);
   const facts = [
@@ -360,7 +360,9 @@ function GoalRow({ goal, today }: { goal: Goal; today: string }) {
               />
             </View>
             {facts.length > 0 && (
-              <Text style={{ color: t.secondary, fontSize: 13 }}>{facts.join(" · ")}</Text>
+              <Text maxFontSizeMultiplier={1.6} style={{ color: t.secondary, fontSize: 13 }}>
+                {facts.join(" · ")}
+              </Text>
             )}
           </View>
         ) : (
@@ -383,7 +385,7 @@ function GoalCard({
 }) {
   const t = useTheme();
   const rows = useGoalLinks(goal, money);
-  const look = useLooks()("goal", goal.id);
+  const look = recordLook("goal", goal, useLooks());
   const detail = goalDetail(goal, today);
   return (
     <Group>

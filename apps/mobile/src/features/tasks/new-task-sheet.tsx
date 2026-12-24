@@ -16,6 +16,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFormKeyboardOffset } from "../../components/forms/form-save";
 import { useAuth } from "../auth/context";
 import { useSharedProject } from "../sharing/data";
@@ -52,6 +53,7 @@ export function NewTaskSheet() {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const { height } = useWindowDimensions();
   const keyboard = useFormKeyboardOffset();
+  const insets = useSafeAreaInsets();
 
   const now = new Date();
   const today = localDateAt(now, timeZone);
@@ -164,8 +166,7 @@ export function NewTaskSheet() {
     <View
       testID="new-task-sheet"
       style={{
-        // The sheet is as tall as its content until that would reach the clock or the keyboard.
-        maxHeight: height - 60 - keyboard,
+        maxHeight: sheetRoom(height, insets, keyboard),
         paddingTop: 20,
         paddingBottom: keyboard ? 12 : 34,
       }}
@@ -292,3 +293,14 @@ export function NewTaskSheet() {
     </View>
   );
 }
+
+/**
+ * The most the sheet's content can take; past it the form scrolls and Add task stays in view. iOS
+ * stops a sheet a little under the clock and adds the home indicator's space below the content, so
+ * anything taller ends up behind the keyboard.
+ */
+export const sheetRoom = (
+  height: number,
+  insets: { top: number; bottom: number },
+  keyboard: number,
+) => height - insets.top - insets.bottom - 20 - keyboard;

@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useRecordLook } from "./data";
 import { standardColor, unusedColor } from "./look-colors";
 import { LookButton, LookRow } from "./look-editor";
-import { containerLook, habitLook, lookIcon } from "./record-icon";
+import { containerLook, lookIcon, recordLook } from "./record-icon";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -202,7 +202,8 @@ it("gives a record without a chosen color one of its own, always the same", () =
   expect(containerLook("project", project, { ...none, color: "#007f3d" }).color).toBe("#007f3d");
   const inbox = { id: ids[0], name: "Inbox", kind: "inbox" } as TaskList;
   expect(containerLook("list", inbox, none).color).toBeNull();
-  expect(habitLook({ id: ids[1] }, () => none).color).toBe(colors[1]);
+  for (const kind of ["habit", "goal"] as const)
+    expect(recordLook(kind, { id: ids[1] }, () => none).color).toBe(colors[1]);
   // A new record starts with a color the others don't have.
   expect(unusedColor("#d4005a", [])).toBe("#d4005a");
   expect(unusedColor("#d4005a", ["#d4005a"])).toBe("#b8480b");

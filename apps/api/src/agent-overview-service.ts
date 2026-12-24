@@ -42,6 +42,7 @@ export const agentStepTitles = {
     "Check that Mail is up to date",
     "Read the whole conversation before deciding",
     "Save what needs you, with its reason",
+    "Sum up each email before you open it",
     "Write replies in your voice",
     "Say what the inbox needs in a sentence",
     "File the rest in your lists",

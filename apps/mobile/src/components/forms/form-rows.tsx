@@ -11,7 +11,8 @@ import {
   View,
 } from "react-native";
 import { radius, spacing, touchTarget, useTheme } from "../../theme";
-import { Icon, type IconName } from "../icons";
+import { Chevron } from "../chevron";
+import type { IconName } from "../icons";
 import { KeyboardScrollView } from "../keyboard-scroll-view";
 import { Arrive } from "../motion";
 import { useSettingsAccent, useSettingsAccentColor } from "../settings-accent";
@@ -164,7 +165,6 @@ export function NavigationRow({
   onPress: () => void;
   disabled?: boolean;
 }) {
-  const t = useTheme();
   const tiles = useRowTiles();
   return (
     <Pressable
@@ -176,7 +176,7 @@ export function NavigationRow({
     >
       <RowIcon name={icon} />
       <SettingLabel>{label}</SettingLabel>
-      {!tiles && <Icon name="chevron" color={t.secondary} size={16} />}
+      {!tiles && <Chevron />}
     </Pressable>
   );
 }

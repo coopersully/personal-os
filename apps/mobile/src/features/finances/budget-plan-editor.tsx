@@ -35,6 +35,7 @@ import {
 import { MoneyCreateWaiting } from "./create-page";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmChoice } from "./goal-confirm";
+import { bandLabel, bandOf } from "./money-pictures";
 import { formatMoney } from "./presentation";
 import { spendingMonth } from "./spending-math";
 import { Card, Copy, FinanceScreen, ReadState, Section } from "./ui";
@@ -235,6 +236,7 @@ function PlanForm({
   buckets,
   usual,
   first,
+  band,
   onReload,
 }: {
   record: FinanceBudgetVersion | null;
@@ -245,6 +247,8 @@ function PlanForm({
   usual: UsualSpending | null;
   /** What a first plan on iPhone starts from. */
   first: ReturnType<typeof firstBudget> | null;
+  /** The part of the plan that was tapped on iPhone. */
+  band: string | undefined;
   onReload: () => void;
 }) {
   const { api, owner, timezone } = useFinance();
@@ -281,6 +285,12 @@ function PlanForm({
             cushionDraft,
           )
         : [{ ...allocationDraft(), key: "Spending" }],
+  );
+  // Settled once, so a line never leaves its place while its amount changes.
+  const [leadIds] = useState(() =>
+    allocations
+      .filter(({ original }) => original && bandOf(original) === band)
+      .map(({ rowId }) => rowId),
   );
   const [edited, setEdited] = useState(false);
   const [pending, setPending] = useState(false);
@@ -768,6 +778,20 @@ function PlanForm({
           onClose={close}
           onUse={() => void save()}
           conflict={conflict}
+          lead={
+            leadIds.length
+              ? {
+                  title: bandLabel(band) ?? "",
+                  rowIds: leadIds,
+                  nameOf: (rowId) => {
+                    const line = allocations.find((row) => row.rowId === rowId);
+                    return [...goals, ...accounts].find(
+                      (item) => item.id === (line?.goalId || line?.accountId),
+                    )?.name;
+                  },
+                }
+              : null
+          }
         >
           {lines}
           <Section title="Notes">
@@ -844,7 +868,7 @@ function PlanForm({
 }
 
 /** Revises the current plan, or creates the first one, as a proposal that still needs approval. */
-export function BudgetPlanEditor() {
+export function BudgetPlanEditor({ band }: { band?: string | undefined }) {
   const { timezone } = useFinance();
   const month = timezone ? spendingMonth(timezone) : undefined;
   const query = useFinanceRead(["budget"], (api) => api.getFinanceBudget());
@@ -906,6 +930,7 @@ export function BudgetPlanEditor() {
               ? firstBudget(spent.usual, streams.data ?? [], categories.data ?? [])
               : null
           }
+          band={band}
           onReload={() => void reload()}
         />
       ) : null}

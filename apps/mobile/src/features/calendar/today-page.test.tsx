@@ -450,7 +450,15 @@ it("draws a sun by day and a moon at night, and keeps every shape on the canvas"
   const day = drawing(plainSky);
   expect(day.querySelector('[fill="#ffb62e"]')).not.toBeNull();
   cleanup();
-  const block = { start: 1435, end: 1440, color: "#005be6", lane: 5, lanes: 6, finished: true };
+  const block = {
+    start: 1435,
+    end: 1440,
+    color: "#005be6",
+    lane: 5,
+    lanes: 6,
+    finished: true,
+    theirs: false,
+  };
   const night = drawing({ ...plainSky, from: 0, to: 1440, now: 2, blocks: [block] });
   expect(night.querySelector('[fill="#ffb62e"]')).toBeNull();
   expect(night.querySelector('[fill="#ffe9b0"]')).not.toBeNull();

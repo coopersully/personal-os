@@ -1,7 +1,7 @@
 import type { HabitSuggestion, TrackedHabit } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, useWindowDimensions, View } from "react-native";
 import { useWorkspaceHeader } from "../../components/header-page";
 import { Icon } from "../../components/icons";
 import { hasPictures } from "../../components/picture-chrome";
@@ -16,7 +16,7 @@ import {
   workspaceColor,
 } from "../../theme";
 import { useLooks } from "../appearance/data";
-import { habitLook, lookIcon, RecordIcon } from "../appearance/record-icon";
+import { lookIcon, RecordIcon, recordLook } from "../appearance/record-icon";
 import {
   type DecisionResult,
   DecisionStack,
@@ -182,7 +182,7 @@ export function HabitsScreen() {
 function useHabitRow(habit: TrackedHabit, timer: string | undefined) {
   const t = useTheme();
   const entries = useHabitLog();
-  const look = habitLook(habit, useLooks());
+  const look = recordLook("habit", habit, useLooks());
   const color = listTint(look.color, t.dark, workspaceColor(t, "tasks"));
   const today = habitToday(habit);
   const [entry] = today?.entries ?? [];
@@ -250,6 +250,13 @@ type HabitRowProps = { habit: TrackedHabit; timer?: string | undefined };
 function HabitCard({ habit, timer }: HabitRowProps) {
   const { t, look, detail, link, press, checked, pending } = useHabitRow(habit, timer);
   const color = listTint(look.color, t.dark, t.tasks);
+  // At accessibility sizes the count takes a line of its own, so the name keeps whole words.
+  const large = useWindowDimensions().fontScale > 1.4;
+  const count = (
+    <Text maxFontSizeMultiplier={1.6} style={{ color: t.secondary, fontSize: 14, ...tabular }}>
+      {habitProgress(habit)}
+    </Text>
+  );
   return (
     <Pressable
       {...link}
@@ -276,14 +283,24 @@ function HabitCard({ habit, timer }: HabitRowProps) {
       >
         <Patch round icon={lookIcon(look, habit.name, "refresh")} color={color} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>{habit.name}</Text>
+          <Text
+            maxFontSizeMultiplier={1.6}
+            style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}
+          >
+            {habit.name}
+          </Text>
           {!!detail && (
-            <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 13 }}>
+            <Text
+              numberOfLines={large ? 2 : 1}
+              maxFontSizeMultiplier={1.6}
+              style={{ color: t.secondary, fontSize: 13 }}
+            >
               {detail}
             </Text>
           )}
+          {large && count}
         </View>
-        <Text style={{ color: t.secondary, fontSize: 14, ...tabular }}>{habitProgress(habit)}</Text>
+        {!large && count}
       </View>
       {!habit.paused && (
         <View testID={`habit-progress-${habit.id}`} style={{ flexDirection: "row", gap: 7 }}>

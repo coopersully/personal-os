@@ -20,6 +20,7 @@ import { FinanceBudgetCategoryScreen } from "./budget-category";
 import { BudgetOverview } from "./budget-overview";
 import { categoryPicture } from "./budget-picture";
 import { Conversation } from "./conversation";
+import { bandTargets } from "./money-pictures";
 import { cashPicture, netWorthPicture } from "./net-worth";
 import { onboardingFixture } from "./onboarding-fixture";
 import { FinancePlanScreen } from "./plan";
@@ -756,6 +757,35 @@ it("offers a proposed plan for review", async () => {
     pathname: "/finance-chat-reference",
     params: { kind: "budget_plan", id: "plan", versionId: "version" },
   });
+});
+
+it("opens the budget at the band that was tapped", async () => {
+  mount(<FinancePlanScreen />);
+  const [band] = await screen.findAllByRole("button", { name: /^Change (Bills|Everyday) \$/ });
+  fireEvent.click(band as HTMLElement);
+  expect(h.router.push).toHaveBeenCalledWith({
+    pathname: "/finance-budget-plan",
+    params: { view: "edit", band: expect.stringMatching(/^(bills|everyday)$/) },
+  });
+});
+
+it("gives each band its own place to tap, without overlap, on tall and short phones", () => {
+  const bands = [
+    { key: "bills", label: "Bills", amount: 2000 },
+    { key: "debt", label: "Debt", amount: 20 },
+    { key: "goals", label: "Goals", amount: 600 },
+  ] as const;
+  for (const height of [262, 168]) {
+    const targets = bandTargets(bands, height);
+    expect(targets.map(({ key }) => key)).toEqual(["bills", "debt", "goals"]);
+    targets.forEach((target, index) => {
+      expect(target.height).toBeGreaterThan(20);
+      const next = targets[index + 1];
+      if (next) expect(target.y + target.height).toBeCloseTo(next.y);
+      else expect(target.y + target.height).toBe(height - 26);
+    });
+  }
+  expect(bandTargets([], 262)).toEqual([]);
 });
 
 it("says what the next 30 days hold without guessing amounts", () => {

@@ -32,6 +32,7 @@ import {
   View,
 } from "react-native";
 import { actionToast, dismissToast, type ToastId } from "../../components/action-toast";
+import { Chevron } from "../../components/chevron";
 import { Collapsible } from "../../components/dashboard-ui";
 import { editorActionsOptions } from "../../components/editor-header";
 import { Icon } from "../../components/icons";
@@ -624,9 +625,7 @@ function Conversation({
               <Text style={{ flex: 1, fontWeight: "500", color: theme.ink }}>
                 Sunday follow-ups
               </Text>
-              <View style={{ transform: [{ rotate: weeklyOpen ? "-90deg" : "90deg" }] }}>
-                <Icon name="chevron" size={14} color={theme.secondary} />
-              </View>
+              <Chevron direction={weeklyOpen ? "up" : "down"} size="text" />
             </Pressable>
             {weeklyOpen && weekly.isPending && (
               <ActivityIndicator accessibilityLabel="Loading check-in" />
@@ -731,9 +730,7 @@ function Conversation({
                     : decision.count + " items need your decision"
                   : "Clear previous decision"}
             </Text>
-            <View style={{ transform: [{ rotate: linked ? "-90deg" : "90deg" }] }}>
-              <Icon name="chevron" size={14} color={theme.secondary} />
-            </View>
+            <Chevron direction={linked ? "up" : "down"} size="text" />
           </Pressable>
         )}
         {ready && (

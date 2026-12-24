@@ -11,6 +11,7 @@ import {
 } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { actionToast, confirmWithUndo, dismissToast } from "../../components/action-toast";
+import { Chevron } from "../../components/chevron";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Actions, formRow, PaddedSurfaceRows } from "../../components/forms/form-rows";
 import { Icon, type IconName } from "../../components/icons";
@@ -172,7 +173,7 @@ export function AccountPreferences({
           <Icon name="people" color={t.secondary} size={22} />
           <SettingLabel>Your share</SettingLabel>
           <SettingValue>{share100}%</SettingValue>
-          <Icon name="chevron" color={t.secondary} size={16} />
+          <Chevron />
         </Pressable>
       )}
       {joint && (

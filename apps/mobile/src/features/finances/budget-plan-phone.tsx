@@ -2,15 +2,47 @@ import type { FinanceBudgetBucket } from "@personal-os/domain";
 import { Stack } from "expo-router";
 import { type PropsWithChildren, type ReactNode, useState } from "react";
 import { Text, View } from "react-native";
-import { Icon } from "../../components/icons";
+import { Icon, type IconName } from "../../components/icons";
 import { tabular, useTheme, withAlpha } from "../../theme";
 import { MoreLine, SurfaceInput } from "../tasks/create-page";
-import { type BudgetLine, type BudgetRow, barScale, budgetRows } from "./budget-rows";
+import {
+  type BudgetLead,
+  type BudgetLine,
+  type BudgetRow,
+  barScale,
+  budgetRows,
+  lineCents,
+} from "./budget-rows";
 import { categoryIcon } from "./category-presentation";
 import { AmountDrag, DiscloseLine, MoneyCreatePage } from "./create-page";
 import { wholeMoney } from "./money-pictures";
-import { moneyTone, SheetNote } from "./sheet";
+import { moneyTone, namedIcon, SheetNote, SheetSection } from "./sheet";
 import type { UsualSpending } from "./usual-spending";
+
+/** The rows of the part being changed: its buckets and categories, and its goals or debts. */
+export function leadRows(
+  lines: readonly BudgetLine[],
+  rows: readonly BudgetRow[],
+  { rowIds, nameOf }: BudgetLead,
+): BudgetRow[] {
+  return [
+    ...rows.filter((row) => row.rowIds.some((id) => rowIds.includes(id))),
+    ...lines
+      // The cushion is what the rest leaves, so it is never set by hand.
+      .filter((line) => rowIds.includes(line.rowId) && !["spending", "buffer"].includes(line.kind))
+      .map((line): BudgetRow => {
+        const name = nameOf(line.rowId) ?? line.key;
+        return {
+          id: `line-${line.rowId}`,
+          name,
+          kind: "category",
+          rowIds: [line.rowId],
+          cents: lineCents(line),
+          icon: namedIcon(name, line.kind === "debt" ? "wallet" : "target"),
+        };
+      }),
+  ];
+}
 
 /** How the plan's spending compares with an ordinary month. */
 export function budgetCompared(cents: number, usual: UsualSpending | null) {
@@ -46,6 +78,53 @@ export function balanceWords(
 const joined = (names: readonly string[]) =>
   names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
 
+/** One line of the budget: how much of the longest bar it fills, its icon, name and amount. */
+export function BudgetBarFace({
+  name,
+  icon,
+  amount,
+  scale,
+}: {
+  name: string;
+  icon: IconName;
+  amount: number;
+  scale: number;
+}) {
+  const t = useTheme();
+  const text = { color: t.ink, fontSize: 16 };
+  return (
+    <View
+      style={{
+        minHeight: 50,
+        borderRadius: 16,
+        borderCurve: "continuous",
+        overflow: "hidden",
+        backgroundColor: t.surface,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+        paddingHorizontal: 14,
+        paddingVertical: 8,
+      }}
+    >
+      <View
+        testID="budget-bar"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          bottom: 0,
+          width: `${Math.min(1, amount / scale) * 100}%`,
+          backgroundColor: withAlpha(moneyTone.leaf, 0.3),
+        }}
+      />
+      <Icon name={icon} size={20} color={t.ink} />
+      <Text style={{ ...text, flex: 1, fontWeight: "500" }}>{name}</Text>
+      <Text style={{ ...text, fontWeight: "700", ...tabular }}>{wholeMoney(amount)}</Text>
+    </View>
+  );
+}
+
 function BudgetBar({
   row,
   scale,
@@ -59,9 +138,7 @@ function BudgetBar({
   onChange: (cents: number) => void;
   onDone: () => void;
 }) {
-  const t = useTheme();
   const amount = row.cents / 100;
-  const text = { color: t.ink, fontSize: 16 };
   return (
     <AmountDrag
       label={row.name}
@@ -72,35 +149,12 @@ function BudgetBar({
       onChange={(value) => onChange(value * 100)}
       onDone={onDone}
     >
-      <View
-        style={{
-          minHeight: 50,
-          borderRadius: 16,
-          borderCurve: "continuous",
-          overflow: "hidden",
-          backgroundColor: t.surface,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 12,
-          paddingHorizontal: 14,
-          paddingVertical: 8,
-        }}
-      >
-        <View
-          testID="budget-bar"
-          style={{
-            position: "absolute",
-            left: 0,
-            top: 0,
-            bottom: 0,
-            width: `${Math.min(1, amount / scale) * 100}%`,
-            backgroundColor: withAlpha(moneyTone.leaf, 0.3),
-          }}
-        />
-        <Icon name={categoryIcon(row.name, undefined, row.kind)} size={20} color={t.ink} />
-        <Text style={{ ...text, flex: 1, fontWeight: "500" }}>{row.name}</Text>
-        <Text style={{ ...text, fontWeight: "700", ...tabular }}>{wholeMoney(amount)}</Text>
-      </View>
+      <BudgetBarFace
+        name={row.name}
+        icon={row.icon ?? categoryIcon(row.name, undefined, row.kind)}
+        amount={amount}
+        scale={scale}
+      />
     </AmountDrag>
   );
 }
@@ -125,6 +179,7 @@ export function BudgetPlanPhone({
   onClose,
   onUse,
   conflict,
+  lead,
   children,
 }: PropsWithChildren<{
   title: string;
@@ -148,16 +203,31 @@ export function BudgetPlanPhone({
   onUse: () => void;
   /** The way out when the plan changed elsewhere. */
   conflict: ReactNode;
+  /** The part of the plan the person tapped. Its lines come first, whatever kind they are. */
+  lead: BudgetLead | null;
 }>) {
   const t = useTheme();
-  const rows = budgetRows(lines, buckets);
+  const spent = budgetRows(lines, buckets);
+  const first = lead ? leadRows(lines, spent, lead) : [];
+  const others = spent.filter((row) => !first.some((item) => item.id === row.id));
+  const rows = [...first, ...others];
   // Set again when the finger lifts, so the bars never move under it.
   const [scale, setScale] = useState(() => barScale(rows));
   const full = Math.max(scale, ...rows.map((row) => row.cents / 100));
   const [noted, setNoted] = useState(false);
   const [more, setMore] = useState(open);
-  const spending = rows.reduce((sum, row) => sum + row.cents, 0);
+  const spending = spent.reduce((sum, row) => sum + row.cents, 0);
   const balance = balanceWords(lines, incomeCents, plannedCents);
+  const bar = (row: BudgetRow) => (
+    <BudgetBar
+      key={row.id}
+      row={row}
+      scale={full}
+      disabled={pending}
+      onChange={(cents) => onAmount(row.rowIds, cents)}
+      onDone={() => setScale(barScale(rows))}
+    />
+  );
   return (
     <MoneyCreatePage
       title={title}
@@ -194,18 +264,16 @@ export function BudgetPlanPhone({
           onChangeText={onIncome}
         />
       )}
-      <View style={{ gap: 12 }}>
-        {rows.map((row) => (
-          <BudgetBar
-            key={row.id}
-            row={row}
-            scale={full}
-            disabled={pending}
-            onChange={(cents) => onAmount(row.rowIds, cents)}
-            onDone={() => setScale(barScale(rows))}
-          />
-        ))}
-      </View>
+      {first.length > 0 && lead ? (
+        <>
+          <SheetSection title={lead.title}>{first.map(bar)}</SheetSection>
+          {others.length > 0 && (
+            <SheetSection title="Everything else">{others.map(bar)}</SheetSection>
+          )}
+        </>
+      ) : (
+        <View style={{ gap: 12 }}>{rows.map(bar)}</View>
+      )}
       {balance && <SheetNote>{balance}</SheetNote>}
       {problem && more && <SheetNote>{problem}</SheetNote>}
       {noted ? (

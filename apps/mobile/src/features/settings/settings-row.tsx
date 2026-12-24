@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Pressable, Text, useWindowDimensions, View } from "react-native";
+import { Chevron } from "../../components/chevron";
 import { formRow } from "../../components/forms/form-row";
 import { RowIcon, useRowTiles } from "../../components/forms/row-look";
 import { Icon, type IconName } from "../../components/icons";
@@ -54,7 +55,7 @@ export function SettingsRow({
       <SettingsRowText label={label} value={value} />
       {!tiles && (
         <View>
-          <Icon name="chevron" color={t.secondary} size={16} />
+          <Chevron />
         </View>
       )}
     </Pressable>

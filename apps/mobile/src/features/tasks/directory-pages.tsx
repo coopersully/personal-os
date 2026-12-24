@@ -157,6 +157,7 @@ export function ProjectsPage() {
 
 function ProjectCard({ project }: { project: TaskProject }) {
   const t = useTheme();
+  const large = useWindowDimensions().fontScale > 1.4;
   const me = useAuth().state.user?.id;
   const look = containerLook("project", project, useLooks()("task_project", project.id));
   const color = listTint(look.color, t.dark, workspaceColor(t, "tasks"));
@@ -215,9 +216,18 @@ function ProjectCard({ project }: { project: TaskProject }) {
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 6 }}>
         <RecordIcon icon={look.icon} color={color} size={48} solid />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={{ color: t.ink, fontSize: 19, fontWeight: "700" }}>{project.name}</Text>
+          <Text
+            maxFontSizeMultiplier={1.6}
+            style={{ color: t.ink, fontSize: 19, fontWeight: "700" }}
+          >
+            {project.name}
+          </Text>
           {!!about && (
-            <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 14 }}>
+            <Text
+              numberOfLines={large ? 2 : 1}
+              maxFontSizeMultiplier={1.6}
+              style={{ color: t.secondary, fontSize: 14 }}
+            >
               {about}
             </Text>
           )}
@@ -233,12 +243,15 @@ function ProjectCard({ project }: { project: TaskProject }) {
       )}
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12, rowGap: 2, marginTop: 4 }}>
         <Text
-          numberOfLines={1}
+          numberOfLines={large ? 2 : 1}
+          maxFontSizeMultiplier={1.6}
           style={{ flexGrow: 1, flexShrink: 1, flexBasis: 140, color: t.ink, fontSize: 14 }}
         >
           {progress?.next ? `Next: ${progress.next}` : ""}
         </Text>
-        <Text style={{ color: t.secondary, fontSize: 14, ...tabular }}>{facts}</Text>
+        <Text maxFontSizeMultiplier={1.6} style={{ color: t.secondary, fontSize: 14, ...tabular }}>
+          {facts}
+        </Text>
       </View>
     </Pressable>
   );
@@ -507,9 +520,13 @@ function BrowseTile({ label, icon, color, fact, press }: Tile) {
     >
       <Icon name={icon} size={26} color={tint} />
       <View>
-        <Text style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>{label}</Text>
+        <Text maxFontSizeMultiplier={1.6} style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>
+          {label}
+        </Text>
         {/* The line keeps its height, so a tile doesn't grow when its fact arrives. */}
-        <Text style={{ color: t.secondary, fontSize: 14 }}>{fact ?? " "}</Text>
+        <Text maxFontSizeMultiplier={1.6} style={{ color: t.secondary, fontSize: 14 }}>
+          {fact ?? " "}
+        </Text>
       </View>
     </Pressable>
   );

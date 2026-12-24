@@ -25,7 +25,7 @@ therefore be top-aligned on a project card and vertically centered in a Project 
 - `TitleField` owns the prominent, growing record name/title input.
 - `Field` owns a persistent label and its text input. Stacked labels and multiline notes are one
   field block, not a key/value row; multiline text starts at the top of its input.
-- `Choice` owns finite single-selection choices using native popup menus on iOS. `SearchableChoice` owns entity association selection with
+- `Choice` owns finite single-selection choices using the shared app-drawn menu. `SearchableChoice` owns entity association selection with
   the canonical entity icon, search, selection, cancellation, and a no-results state.
 - `ToggleRow` owns label/switch presentation. `DateField` owns the native date/time control.
 - `Section`/`Group` own rounded surfaces and inset seams. `FormBody` owns scroll and keyboard insets.
@@ -146,7 +146,7 @@ On a sheet, keep the X at the top right and `FormSave` at the bottom right. A st
 native leading Close or Cancel. Existing-record lifecycle actions
 (complete, reopen, cancel record, archive, trash, restore) share the top-right action
 control, reachable without scrolling. One action gets its own icon button; multiple actions use
-the standard native vertical-ellipsis menu. Header glyphs are centered in their touch target;
+the shared `RowActions` menu. Header glyphs are centered in their touch target;
 content-card action glyphs retain top-right alignment. Record cancellation is distinct from
 closing an unsaved draft. Preserve destructive confirmations and API conflict/move previews.
 
@@ -166,7 +166,7 @@ and remain visible. Allow rows to grow for accessibility rather than forcing cli
 Action menus show semantic icons. Put ordinary actions first, then a separated destructive
 group at the bottom in red. Cancelling a record and deleting/trashing are destructive; dismissing
 a picker or cancelling an unsaved editor is not a destructive record action. Preserve confirmations
-and disabled states. Native menus own their section separators and destructive rendering.
+and disabled states. `Dropdown` draws the hairline between groups and the destructive color.
 
 ## Form session state and Save
 
@@ -223,8 +223,8 @@ range in the planning timezone, written to the same Due after and Due before bou
 presets. A shortcut or a due date picked by hand replaces a due state such as Today & overdue,
 and choosing a due state clears the range. A range edited by hand reads Custom range.
 
-Sort by and Group by are presentation choices, separate from matching filters. On iOS use native
-menu pickers with system selection marks, not check characters prefixed to option text. Describe
+Sort by and Group by are presentation choices, separate from matching filters. Both are
+titled groups in the shared menu, with its trailing check, not check characters prefixed to option text. Describe
 choices in user language (Open & completed, Due date, Newest first), never raw enum values. Show
 the effective sort/group summary next to the result count, including inherited defaults.
 
@@ -238,18 +238,16 @@ a distinct explicit action with Sonner feedback and existing revision safeguards
 ## Selection menus and dates
 
 Finite single-selection settings such as Priority, Mail conversation layout and list density use
-one compact label/value row that opens Apple's native popup menu on iOS. Compose the shared
-`EnumChoice` (also exported as `Choice`); SwiftUI Menu and Picker own Liquid Glass, placement,
-dismissal and adaptive selection marks. Do not expand enum options below the row or recreate the
-system popup with a custom glass sheet. Selection updates the visible value through the existing
+one compact label/value row that opens the shared menu on every platform. Compose the shared
+`EnumChoice` (also exported as `Choice`); `components/dropdown.tsx` owns its surface, placement,
+dismissal and selection marks. Do not expand enum options below the row, open a second menu design
+or use Apple's SwiftUI Menu and Picker. Selection updates the visible value through the existing
 draft/autosave callback; do not change a screen's persistence or confirmation semantics.
 
 Vertically center the semantic field icon, leading label, trailing current value and accessory.
 Use neutral value foreground across workspaces and explicit field metadata for semantic icons;
-entity identities still come from the dictionary. Option labels start-align. Native iOS menus use
-the platform’s leading selection mark; non-iOS selection dialogs keep checks trailing. Preserve
-disabled states and accessible label/current-value names. Non-iOS uses an accessible bounded
-selection dialog. Page/view navigation retains its navigation controls;
+entity identities still come from the dictionary. Option labels start-align. The selected
+option has a trailing check. Preserve disabled states and accessible label/current-value names. Page/view navigation retains its navigation controls;
 multiselect, date/time and long searchable entity associations retain their appropriate editors.
 This popup contract supersedes the earlier inline-enum expansion guidance.
 
@@ -276,7 +274,7 @@ not an exception to the goal of reversible actions.
 References: Apple's [Pickers](https://developer.apple.com/design/human-interface-guidelines/pickers)
 guidance favors contextual, predictably ordered selection and provides inline date and time
 styles. [Undo and redo](https://developer.apple.com/design/human-interface-guidelines/undo-and-redo)
-asks for predictable reversal and visible results. Our native popup choices and Sonner actions
+asks for predictable reversal and visible results. Our menu choices and Sonner actions
 are nohmi's application of those principles, not claims of native UIKit menu or undo-manager behavior.
 
 ## Native Settings contracts

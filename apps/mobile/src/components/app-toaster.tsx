@@ -1,16 +1,18 @@
 import { colorRoles } from "@personal-os/design-tokens/native";
 import { usePathname } from "expo-router";
 import { isValidElement, type PropsWithChildren, useEffect } from "react";
-import { Platform } from "react-native";
+import { Platform, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FullWindowOverlay } from "react-native-screens";
 import { Toaster } from "sonner-native";
-import { radius, spacing, useTheme } from "../theme";
+import { radius, spacing, touchTarget, useTheme } from "../theme";
 import { dismissToast, type ToastId, useNoticesKept } from "./action-toast";
 import { useFormKeyboardOffset } from "./forms/form-save";
 import { Icon } from "./icons";
 import { captureGap, captureSize, hasWorkspaceDock } from "./workspace-clearance";
 
+/** Notices stop growing here, so the largest text still leaves room for the page. */
+const maxNoticeText = 1.6;
 /** How long a plain outcome stays on a phone, where it lies over the page. */
 export const briefToastMs = 3000;
 /** The icon row at the bottom of a workspace. */
@@ -60,6 +62,10 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
   const insets = useSafeAreaInsets();
   const pathname = usePathname();
   const keyboard = useFormKeyboardOffset(Platform.OS !== "web");
+  const { height, fontScale } = useWindowDimensions();
+  // A notice reports; it never takes over the page. Its words keep to a third of the screen.
+  const line = 20 * Math.min(maxNoticeText, Math.max(1, fontScale));
+  const lines = Math.max(2, Math.floor((height / 3 - spacing.sm * 2 - touchTarget) / line));
   const kept = useNoticesKept();
   const inEditor =
     pathname === "/task-editor" ||
@@ -103,6 +109,7 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
       visibleToasts={kept ? 20 : 1}
       gap={spacing.sm}
       duration={5000}
+      maxFontSizeMultiplier={maxNoticeText}
       closeButton
       autoWiggleOnUpdate="never"
       icons={{
@@ -137,11 +144,19 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
         titleStyle: {
           color: foreground,
           fontSize: 15,
+          lineHeight: 20,
+          maxHeight: lines * line,
           fontWeight: "600",
           flexGrow: 1,
           flexShrink: 1,
         },
-        descriptionStyle: { color: foreground, fontSize: 14, width: "100%" },
+        descriptionStyle: {
+          color: foreground,
+          fontSize: 14,
+          lineHeight: 20,
+          maxHeight: Math.max(2, lines - 2) * line,
+          width: "100%",
+        },
         buttonsStyle: { marginTop: 0, flexDirection: "row", gap: spacing.sm },
         actionButtonStyle: {
           minHeight: 44,

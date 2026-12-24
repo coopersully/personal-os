@@ -6,7 +6,7 @@ import { picturePalette } from "../../components/picture-palette";
 import { PictureScreen } from "../../components/picture-screen";
 import { useTheme, workspaceColor } from "../../theme";
 import { useLooks } from "../appearance/data";
-import { habitLook, lookIcon } from "../appearance/record-icon";
+import { lookIcon, recordLook } from "../appearance/record-icon";
 import { useSharedProjectNames } from "../sharing/data";
 import {
   actWithUndo,
@@ -175,7 +175,7 @@ export function TodoScreen() {
 /** A habit still open today. Log acts at once; an amount needs a number, so it opens the habit. */
 function HabitDue({ habit }: { habit: TrackedHabit }) {
   const t = useTheme();
-  const look = habitLook(habit, useLooks());
+  const look = recordLook("habit", habit, useLooks());
   const entries = useHabitLog();
   const today = habitToday(habit);
   const open = () => router.push({ pathname: "/task-habit", params: { id: habit.id } });

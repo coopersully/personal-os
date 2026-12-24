@@ -114,10 +114,14 @@ export function containerLook(
   };
 }
 
-/** A habit's look, with a color of its own while the person has chosen none. */
-export function habitLook(habit: { id: string }, looks: ReturnType<typeof useLooks>): Look {
-  const look = looks("habit", habit.id);
-  return { ...look, color: look.color ?? standardColor(habit.id) };
+/** A habit's or goal's look, with a color of its own while the person has chosen none. */
+export function recordLook(
+  kind: "habit" | "goal",
+  record: { id: string },
+  looks: ReturnType<typeof useLooks>,
+): Look {
+  const look = looks(kind, record.id);
+  return { ...look, color: look.color ?? standardColor(record.id) };
 }
 
 /** A record's icon on a soft patch of its own color. Lists are round and projects are square. */

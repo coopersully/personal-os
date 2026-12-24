@@ -629,6 +629,23 @@ it("folds a routine, and lists what was added from Mail with Undo", async () => 
   await waitFor(() => expect(h.error).toHaveBeenCalledWith("Couldn’t undo", expect.anything()));
 });
 
+it("counts a family's event as the next thing on the day, drawn as an outline", async () => {
+  const theirs = { ...dinner, calendarId: "holidays" };
+  const plan = event("plan", "Plan tomorrow", "23:50", "23:59");
+  h.api.listEvents = vi.fn().mockResolvedValue([theirs, plan]);
+  h.api.getCalendarToday = vi.fn().mockResolvedValue(
+    answer([], {
+      next: { occurrence: occurrence(plan), startsInMinutes: 530, joinUrl: null },
+      later: [{ ...occurrence(theirs), countsAsNext: false }],
+    }),
+  );
+  mount(<CalendarRoute />);
+  expect(await heading(/^Dinner with Maya in/)).toBeVisible();
+  expect(screen.getByLabelText(/^Your day as a sky. Events: 2 still to come/)).toBeInTheDocument();
+  expect(document.querySelectorAll('rect[stroke-width="1.5"]')).toHaveLength(1);
+  expect(screen.getByRole("button", { name: /^Plan tomorrow/ })).toBeVisible();
+});
+
 /* Day and Agenda. */
 
 it("shows a day as hours with free time named, and adds at the hour that is tapped", async () => {
@@ -741,6 +758,17 @@ it("says a week is loading rather than empty", async () => {
   await waitFor(() => expect(screen.getByLabelText("Loading calendar")).toBeInTheDocument());
   await press("Agenda");
   await waitFor(() => expect(screen.getByLabelText("Loading calendar")).toBeInTheDocument());
+});
+
+it("keeps an event that ran into the first hour under Earlier today", async () => {
+  vi.setSystemTime(new Date(today("15:45"))); // 10:45 in New York
+  h.api.listEvents = vi.fn().mockResolvedValue([event("ran", "Standup", "14:30", "15:20"), dinner]);
+  mount(<CalendarRoute />);
+  await press("Day");
+  await button(/^Dinner with Maya/);
+  expect(screen.queryByRole("button", { name: /^Standup/ })).toBeNull();
+  await press("Earlier today, 1 event");
+  expect(await button(/^Standup/)).toBeVisible();
 });
 
 it("moves between days and weeks, from the week, the month and the menu", async () => {

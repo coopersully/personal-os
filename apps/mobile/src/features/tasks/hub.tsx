@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { FlatList, Pressable, ScrollView, Text, View } from "react-native";
+import { Chevron } from "../../components/chevron";
 import { FilterChip } from "../../components/filter-chip";
 import { Icon, type IconName } from "../../components/icons";
 import {
@@ -448,7 +449,7 @@ function CountRow({
       <Icon name={icon} color={t.secondary} size={22} />
       <SettingLabel>{label}</SettingLabel>
       {count !== undefined && <SettingValue>{count.toLocaleString("en-US")}</SettingValue>}
-      <Icon name="chevron" color={t.secondary} size={16} />
+      <Chevron />
     </Pressable>
   );
 }

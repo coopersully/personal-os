@@ -21,6 +21,7 @@ import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, Pressable, Text, TextInput, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { Chevron } from "../../components/chevron";
 import { Icon } from "../../components/icons";
 import { relativeTime } from "../../components/when";
 import { useWorkspaceAccess } from "../../navigation/access";
@@ -1713,7 +1714,7 @@ function AddAnotherRow({ onPress }: { onPress: () => void }) {
       <Text style={{ flex: 1, color: t.ink, fontSize: 16, fontWeight: "600" }}>
         Add another one
       </Text>
-      <Icon name="chevron" size={16} color={t.secondary} />
+      <Chevron />
     </Pressable>
   );
 }

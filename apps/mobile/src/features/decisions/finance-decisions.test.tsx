@@ -13,6 +13,9 @@ import {
   WorkspaceDecisions,
 } from "./finance-decisions";
 
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 vi.mock("./inbox-review", () => ({ InboxReview: () => <div>Inbox review</div> }));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");

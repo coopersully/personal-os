@@ -70,7 +70,7 @@ export function useWorkspaceHeader(page: HeaderPage) {
       };
     }, [owner, show]),
   );
-  // An open native menu closes when its rows change, so only a real change is told.
+  // Rows are new objects on every render, so only a real change is told.
   const shape = JSON.stringify([
     page.menu?.map(({ onPress: _, ...action }) => action),
     page.detail && { title: page.detail.title, back: !!page.detail.onBack },

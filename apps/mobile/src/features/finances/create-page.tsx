@@ -3,6 +3,7 @@ import { type PropsWithChildren, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppToaster } from "../../components/app-toaster";
+import { Chevron } from "../../components/chevron";
 import { FootButton, FootButtons, footSpace } from "../../components/forms/foot-buttons";
 import { formSaveGap, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { Icon } from "../../components/icons";
@@ -177,9 +178,7 @@ export function DiscloseLine({ label, onPress }: { label: string; onPress: () =>
       })}
     >
       <Text style={{ flex: 1, color: t.secondary, fontSize: 16 }}>{label}</Text>
-      <View style={{ transform: [{ rotate: "90deg" }] }}>
-        <Icon name="chevron" size={16} color={t.secondary} />
-      </View>
+      <Chevron direction="down" />
     </Pressable>
   );
 }

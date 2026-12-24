@@ -73,10 +73,15 @@ const missingTimezone = {
 
 /** One route for the budget plan's pages; `view` names the page. */
 export function FinanceBudgetPlanScreen() {
-  const params = useLocalSearchParams<{ view?: string; id?: string; month?: string }>();
+  const params = useLocalSearchParams<{
+    view?: string;
+    id?: string;
+    month?: string;
+    band?: string;
+  }>();
   const { owner, timezone } = useFinance();
   const month = budgetMonth(params.month) ?? (timezone ? spendingMonth(timezone) : undefined);
-  if (params.view === "edit") return <BudgetPlanEditor key={owner} />;
+  if (params.view === "edit") return <BudgetPlanEditor key={owner} band={params.band} />;
   if (params.view === "buckets" && month) return <BudgetBuckets month={month} />;
   if (params.view === "bucket" && month)
     return (

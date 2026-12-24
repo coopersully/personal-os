@@ -24,6 +24,7 @@ vi.mock("@tanstack/react-query", async () => {
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
 const h = vi.hoisted(() => ({
+  fontScale: 1,
   page: { menu: [] } as {
     menu?: { label: string; onPress: () => void }[];
     detail?: { onBack?: () => void };
@@ -56,7 +57,12 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
-  return { ...native, Platform: { OS: "ios" }, useColorScheme: () => "light" };
+  return {
+    ...native,
+    Platform: { OS: "ios" },
+    useColorScheme: () => "light",
+    useWindowDimensions: () => ({ width: 390, height: 844, fontScale: h.fontScale, scale: 3 }),
+  };
 });
 vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("react-native-safe-area-context", () => ({
@@ -231,6 +237,7 @@ let open: object[];
 let history: (query: { cursor?: string }) => Promise<object>;
 beforeEach(() => {
   vi.clearAllMocks();
+  h.fontScale = 1;
   vi.useFakeTimers({ toFake: ["Date"], now });
   h.listRituals.mockResolvedValue({ rituals: [] });
   open = [task("one", { title: "Renew passport", estimateMinutes: 20 }), task("two")];
@@ -524,6 +531,20 @@ const progress = (done: number, total: number) =>
         : page([], total)
       : page([]),
   );
+it("puts a habit's count under its name at the largest sizes, so the name keeps whole words", async () => {
+  h.listHabits.mockResolvedValue({ habits: [habit("one", 1)], suggestions: [] });
+  const under = async () => {
+    const name = await screen.findByText("Habit one");
+    return /1/.test(name.parentElement?.textContent ?? "");
+  };
+  const view = show(<HabitsScreen />);
+  expect(await under()).toBe(false);
+  view.unmount();
+  h.fontScale = 3.1;
+  show(<HabitsScreen />);
+  expect(await under()).toBe(true);
+});
+
 it("draws a project as a path to its flag, and none before it has a task", async () => {
   h.listTaskProjects.mockResolvedValue({ items: [project()], nextCursor: null });
   progress(6, 14);

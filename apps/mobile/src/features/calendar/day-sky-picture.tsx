@@ -96,6 +96,8 @@ export function DaySkyPicture({ sky }: { sky: DaySky }) {
             height={height * open}
             rx={Math.min(8, height / 2, width / 2)}
             fill={block.color}
+            // Someone else's event is an outline: on the day, but not taking the person's time.
+            {...(block.theirs && { fillOpacity: 0.2, stroke: block.color, strokeWidth: 1.5 })}
             opacity={(block.finished ? 0.45 : 1) * open}
           />
         );

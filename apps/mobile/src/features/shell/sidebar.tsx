@@ -1,7 +1,8 @@
 import { type TaskList, type TaskProject, taskDirectoryRecordPath } from "@personal-os/domain";
 import { useUnstableGlobalHref } from "expo-router";
-import { type PropsWithChildren, useState } from "react";
+import type { PropsWithChildren } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Chevron } from "../../components/chevron";
 import { Icon, type IconName } from "../../components/icons";
 import { regionMotion, useWorkspaceMotion } from "../../navigation/workspace-motion";
 import type { WorkspaceWithPages } from "../../navigation/workspace-pages";
@@ -151,9 +152,7 @@ function SidebarGroup({ title, id, children }: PropsWithChildren<{ title: string
           style={styles.groupHeader}
         >
           {heading}
-          <View style={{ transform: [{ rotate: hidden ? "0deg" : "90deg" }] }}>
-            <Icon name="chevron" size={13} color={t.secondary} />
-          </View>
+          <Chevron direction={hidden ? "right" : "down"} size="text" />
         </Pressable>
       ) : (
         <View style={styles.groupHeader}>{heading}</View>

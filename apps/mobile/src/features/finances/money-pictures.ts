@@ -146,7 +146,10 @@ const bandLabels = [
   ["extra", "Extra"],
 ] as const;
 
-function bandOf(item: FinanceBudgetAllocation): PlanBand["key"] {
+export const bandLabel = (key: string | undefined) =>
+  bandLabels.find(([band]) => band === key)?.[1];
+
+export function bandOf(item: FinanceBudgetAllocation): PlanBand["key"] {
   if (item.kind === "buffer") return "extra";
   if (item.kind === "debt") return "debt";
   if (item.kind === "goal" || item.kind === "savings" || item.group === "saving") return "goals";
@@ -207,6 +210,22 @@ export function streamBands(bands: readonly PlanBand[], height: number): StreamB
     from += thickness;
     to += thickness + gapAfter(thickness);
     return placed;
+  });
+}
+
+/** Where a finger finds each band: down to the next one, so a thin band is still easy to tap. */
+export function bandTargets(bands: readonly PlanBand[], height: number) {
+  const placed = streamBands(bands, height);
+  return placed.map((band, index) => {
+    const y = Math.max(0, band.to - 6);
+    const next = placed[index + 1];
+    return {
+      key: band.key,
+      x: 170,
+      y,
+      width: 220,
+      height: (next ? next.to - 6 : height - covered) - y,
+    };
   });
 }
 

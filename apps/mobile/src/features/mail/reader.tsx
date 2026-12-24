@@ -22,6 +22,7 @@ import { Action, Actions } from "../../components/forms/form-rows";
 import { GlassSurface } from "../../components/glass-surface";
 import { Icon } from "../../components/icons";
 import { Modal } from "../../components/modal";
+import { Arrive } from "../../components/motion";
 import {
   PageRefreshIndicator,
   PageRefreshMark,
@@ -64,7 +65,7 @@ import {
 import { sendUnconfirmed, useMailDrafts, useUnconfirmedSendsRestored } from "./drafts";
 import { EARLIER_SHOWN, EarlierMessages, FoldedMessage } from "./folded-message";
 import { useHeldSends } from "./held-send";
-import { actionsKey, senderName } from "./logic";
+import { senderName } from "./logic";
 import { MailMessageBody } from "./message-body";
 import { readableMail } from "./message-content";
 import { useExpectNoReply } from "./rules";
@@ -211,7 +212,6 @@ function ConversationReader({
   actions,
   compose = false,
   replying,
-  inline = false,
   sheet,
   needsYou,
   leave,
@@ -585,7 +585,7 @@ function ConversationReader({
             leading={
               offered.length ? (
                 <RowActions
-                  key={inline ? thread.id : actionsKey(offered)}
+                  key={thread.id}
                   placement="header"
                   label="Conversation actions"
                   actions={[...offered, ...(waiting && done ? [done] : []), ...other]}
@@ -656,32 +656,35 @@ function ConversationReader({
             </Text>
           )}
           {event && timeZone && (
-            <MailEventLine
-              event={event}
-              saved={saved}
-              timeZone={timeZone}
-              add={() => setAdding(event)}
-            />
+            <Arrive>
+              <MailEventLine
+                event={event}
+                saved={saved}
+                timeZone={timeZone}
+                add={() => setAdding(event)}
+              />
+            </Arrive>
           )}
           {!!loaded?.length && view === "deciding" && <Placeholder label="Loading conversation" />}
           {view === "summary" && brief && last && (
-            <>
+            <Arrive style={{ gap: spacing.xl }}>
               <MailSummary brief={brief} message={last} showEmail={showEmail} />
               <MessageAttachments message={last} />
-            </>
+            </Arrive>
           )}
           {view === "email" && foldedAway > 0 && (
             <EarlierMessages count={foldedAway} show={() => setShowEarlier(true)} />
           )}
           {(view === "email" ? messages.data : undefined)?.slice(foldedAway).map((message) =>
             folded(message.id) ? (
-              <FoldedMessage
-                key={message.id}
-                message={message}
-                open={() => setUnfolded((current) => new Set(current).add(message.id))}
-              />
+              <Arrive key={message.id}>
+                <FoldedMessage
+                  message={message}
+                  open={() => setUnfolded((current) => new Set(current).add(message.id))}
+                />
+              </Arrive>
             ) : (
-              <View
+              <Arrive
                 key={message.id}
                 style={{ gap: spacing.md }}
                 onLayout={
@@ -754,7 +757,7 @@ function ConversationReader({
                 )}
                 <MessageAttachments message={message} />
                 {Platform.OS !== "web" && <View style={{ height: 0.5, backgroundColor: t.line }} />}
-              </View>
+              </Arrive>
             ),
           )}
           {waiting && !composing && !!loaded?.length && <WaitingDraft body={waiting.body} />}

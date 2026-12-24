@@ -2,12 +2,12 @@ import type { ManagedMailList } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ComponentRef, useEffect, useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
+import { type Anchor, DropdownMenu, touchAnchor } from "../../components/dropdown";
 import { Field, ToggleRow } from "../../components/forms/form-rows";
 import { FormSave } from "../../components/forms/form-save";
-import { GlassSurface } from "../../components/glass-surface";
-import { Icon, type IconName } from "../../components/icons";
+import { Icon } from "../../components/icons";
 import { KeyboardSheetBody } from "../../components/keyboard-scroll-view";
 import { Modal } from "../../components/modal";
 import { SettingsAccentProvider } from "../../components/settings-accent";
@@ -19,7 +19,7 @@ import { useMail } from "./data";
 import { FILED_VIEW } from "./rules";
 
 type Editor = { mode: "create" | "edit" | "rename"; list?: ManagedMailList };
-type Menu = { list: ManagedMailList; x: number; y: number };
+type Held = { list: ManagedMailList; anchor: Anchor };
 
 function useSaveList() {
   const { api, owner } = useMail();
@@ -172,9 +172,10 @@ export function MailListFilters({
   choose: (id: string) => void;
 }) {
   const t = useTheme();
-  const { width, height } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
-  const [menu, setMenu] = useState<Menu | null>(null);
+  const { width } = useWindowDimensions();
+  // The list stays known while its menu leaves.
+  const [held, setHeld] = useState<Held | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [editor, setEditor] = useState<Editor | null>(null);
   const { api, save, busy } = useSaveList();
   const strip = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -207,7 +208,10 @@ export function MailListFilters({
         accessibilityHint={editable ? "Touch and hold for list options" : undefined}
         onLongPress={
           list && !("builtIn" in list)
-            ? (e) => setMenu({ list, x: e.nativeEvent.pageX, y: e.nativeEvent.pageY })
+            ? (e) => {
+                setHeld({ list, anchor: touchAnchor(e) });
+                setMenuOpen(true);
+              }
             : undefined
         }
         onPress={() => choose(id)}
@@ -234,29 +238,6 @@ export function MailListFilters({
             {list?.title ?? "All"}
           </Text>
         </View>
-      </Pressable>
-    );
-  }
-  function option(label: string, icon: IconName, action: () => void) {
-    return (
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => {
-          setMenu(null);
-          action();
-        }}
-        style={{
-          flexDirection: "row",
-          gap: 10,
-          alignItems: "center",
-          minHeight: 44,
-          paddingHorizontal: 12,
-        }}
-      >
-        <Icon name={icon} color={t.ink} size={17} />
-        <Text numberOfLines={1} style={{ color: t.ink, flexShrink: 1 }}>
-          {label}
-        </Text>
       </Pressable>
     );
   }
@@ -311,47 +292,46 @@ export function MailListFilters({
         {/* Beside the strip, not at its end, where many lists would push it out of sight. */}
         {Platform.OS !== "web" && <View style={{ paddingRight: spacing.page }}>{add}</View>}
       </View>
-      {menu && (
-        <Modal transparent visible animationType="fade" onRequestClose={() => setMenu(null)}>
-          <View style={{ flex: 1 }} accessibilityViewIsModal>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Close list menu"
-              onPress={() => setMenu(null)}
-              style={{ position: "absolute", inset: 0 }}
-            />
-            <GlassSurface
-              style={{
-                position: "absolute",
-                top: Math.max(insets.top + 8, Math.min(height - insets.bottom - 184, menu.y + 12)),
-                left: Math.max(insets.left + 12, Math.min(menu.x - 70, width - insets.right - 218)),
-                width: 206,
-                borderRadius: 20,
-                paddingVertical: 6,
-                overflow: "hidden",
-              }}
-            >
-              {option("Rename", "edit", () => setEditor({ mode: "rename", list: menu.list }))}
-              {option("Edit details", "settings", () =>
-                setEditor({ mode: "edit", list: menu.list }),
-              )}
-              {option(
-                menu.list.agentManaged === false ? "Allow agent edits" : "Pause agent edits",
-                "agent",
-                () => {
-                  if (!busy)
+      {held && (
+        <DropdownMenu
+          anchor={menuOpen ? held.anchor : null}
+          label={`Options for ${held.list.title}`}
+          onClose={() => setMenuOpen(false)}
+          groups={[
+            {
+              id: "list",
+              items: [
+                {
+                  id: "rename",
+                  label: "Rename",
+                  icon: "edit",
+                  onPress: () => setEditor({ mode: "rename", list: held.list }),
+                },
+                {
+                  id: "edit",
+                  label: "Edit details",
+                  icon: "settings",
+                  onPress: () => setEditor({ mode: "edit", list: held.list }),
+                },
+                {
+                  id: "agent",
+                  label:
+                    held.list.agentManaged === false ? "Allow agent edits" : "Pause agent edits",
+                  icon: "agent",
+                  disabled: busy,
+                  onPress: () =>
                     void save(
                       () =>
-                        api.updateManagedMailList(menu.list.id, {
-                          agentManaged: menu.list.agentManaged === false,
+                        api.updateManagedMailList(held.list.id, {
+                          agentManaged: held.list.agentManaged === false,
                         }),
                       () => {},
-                    );
+                    ),
                 },
-              )}
-            </GlassSurface>
-          </View>
-        </Modal>
+              ],
+            },
+          ]}
+        />
       )}
       {editor && (
         <MailListEditor

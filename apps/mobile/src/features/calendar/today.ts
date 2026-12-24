@@ -44,6 +44,48 @@ export function freeBlockLabel(
 export const holdsTime = (occurrence: CalendarOccurrence) => occurrence.countsAsNext !== false;
 
 /**
+ * Whether an occurrence is part of the day on the iPhone's Next: also what is on a calendar the
+ * person shows but can't change, such as a family's. Free time stays the server's own rule.
+ */
+export const onYourDay = (occurrence: CalendarOccurrence) =>
+  holdsTime(occurrence) ||
+  (occurrence.event.status !== "cancelled" && occurrence.event.transparency !== "free");
+
+/** The answer with the first thing still ahead on the person's day as next, whoever's it is. */
+export function nextOnYourDay(today: CalendarToday, now: Date): CalendarToday {
+  const upcoming = [...(today.next ? [today.next.occurrence] : []), ...today.later].sort(
+    (one, other) => Date.parse(one.startsAt) - Date.parse(other.startsAt),
+  );
+  const next = upcoming.find(onYourDay);
+  if (!next || next === today.next?.occurrence) return today;
+  return {
+    ...today,
+    next: {
+      occurrence: next,
+      startsInMinutes: Math.ceil((Date.parse(next.startsAt) - now.getTime()) / 60_000),
+      joinUrl: null,
+    },
+    later: upcoming.filter((occurrence) => occurrence !== next),
+  };
+}
+
+type Stretch = { start: number; end: number };
+/** What is left of some free stretches once what is shown over them is taken out. */
+export const carve = (free: readonly Stretch[], taken: readonly Stretch[]) =>
+  taken.reduce<Stretch[]>(
+    (left, { start, end }) =>
+      left.flatMap((stretch) =>
+        start >= stretch.end || end <= stretch.start
+          ? [stretch]
+          : [
+              { start: stretch.start, end: start },
+              { start: end, end: stretch.end },
+            ].filter((piece) => piece.end > piece.start),
+      ),
+    [...free],
+  );
+
+/**
  * The answer moved on to `now`, between two reads of it: ended events drop out, started ones are
  * happening, and the first commitment still ahead is next.
  */

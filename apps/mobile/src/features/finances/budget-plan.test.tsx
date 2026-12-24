@@ -55,6 +55,7 @@ const h = vi.hoisted(() => ({
     getFinanceBudgetPace: vi.fn(),
   },
 }));
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react-native", () => {
   const Box = ({
     children,

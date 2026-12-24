@@ -1,5 +1,5 @@
 import { Children, type PropsWithChildren, type ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Icon, type IconName } from "../../components/icons";
 import { spacing, tabular, touchTarget, useTheme, withAlpha } from "../../theme";
 
@@ -26,6 +26,7 @@ export function SectionTitle({ title }: { title: string }) {
   return (
     <Text
       accessibilityRole="header"
+      maxFontSizeMultiplier={1.6}
       style={{ color: t.ink, fontSize: 20, fontWeight: "700", marginTop: 10 }}
     >
       {title}
@@ -126,6 +127,16 @@ export function PageRow({
   onLongPress,
 }: PageRowProps) {
   const t = useTheme();
+  // At accessibility sizes the value takes a line of its own, so the title keeps whole words.
+  const large = useWindowDimensions().fontScale > 1.4;
+  const fact = !!value && (
+    <Text
+      maxFontSizeMultiplier={1.6}
+      style={{ color: action ? t.ink : t.secondary, fontSize: 16, ...tabular }}
+    >
+      {value}
+    </Text>
+  );
   const row = (
     <Pressable
       accessibilityRole={onPress ? "button" : undefined}
@@ -151,7 +162,7 @@ export function PageRow({
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text
           // The longest words in a row still fit on one line of a small iPhone.
-          maxFontSizeMultiplier={1.8}
+          maxFontSizeMultiplier={1.6}
           style={{
             color: done ? t.secondary : t.ink,
             fontSize: 16,
@@ -162,19 +173,18 @@ export function PageRow({
           {title}
         </Text>
         {typeof detail === "string" ? (
-          <Text style={{ color: t.secondary, fontSize: 13, marginTop: 1 }}>{detail}</Text>
+          <Text
+            maxFontSizeMultiplier={1.6}
+            style={{ color: t.secondary, fontSize: 13, marginTop: 1 }}
+          >
+            {detail}
+          </Text>
         ) : (
           detail
         )}
+        {large && fact}
       </View>
-      {!!value && (
-        <Text
-          maxFontSizeMultiplier={1.6}
-          style={{ color: action ? t.ink : t.secondary, fontSize: 16, ...tabular }}
-        >
-          {value}
-        </Text>
-      )}
+      {!large && fact}
     </Pressable>
   );
   // A control inside another control can't be reached with VoiceOver, so they sit side by side.

@@ -62,6 +62,7 @@ const h = vi.hoisted(() => ({
 vi.mock("../../components/placeholder", () => ({
   Placeholder: ({ label }: { label: string }) => <span role="progressbar" aria-label={label} />,
 }));
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react-native", () => {
   const Box = ({ children, testID }: PropsWithChildren<{ testID?: string }>) => (
     <div data-testid={testID}>{children}</div>

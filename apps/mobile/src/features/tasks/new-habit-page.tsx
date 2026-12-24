@@ -8,7 +8,7 @@ import { useTheme } from "../../theme";
 import { useLooks, useNewColor, useRecordLook } from "../appearance/data";
 import { LookButton } from "../appearance/look-editor";
 import { LookPatch } from "../appearance/look-fields";
-import { habitLook, lookIcon } from "../appearance/record-icon";
+import { lookIcon, recordLook } from "../appearance/record-icon";
 import { BigInput, CreatePage, FieldLabel, MoreLine } from "./create-page";
 import { ChoiceRow, InputRow } from "./create-rows";
 import { useTaskAction, useTaskApi } from "./data";
@@ -99,7 +99,7 @@ export function NewHabit() {
   const others = useHabits({ optional: true }).data?.habits;
   const fresh = useNewColor(
     habitColor,
-    others?.map((habit) => habitLook(habit, looks).color ?? habitColor),
+    others?.map((habit) => recordLook("habit", habit, looks).color ?? habitColor),
   );
   const color = look.look.color ?? fresh;
   const ready = !!draft.name.trim() && (draft.kind !== "quantity" || !!draft.unit.trim());

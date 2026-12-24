@@ -12,8 +12,8 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { Chevron } from "../../components/chevron";
 import { GlassSurface } from "../../components/glass-surface";
-import { Icon } from "../../components/icons";
 import { useAuth } from "../auth/context";
 import { useAwayTimeZone } from "../calendar/shown-zone";
 import { InboxStack, type InboxWorkspace } from "../decisions/inbox-stack";
@@ -190,7 +190,7 @@ export function RitualSourceItems({
                   <Text style={{ color: palette.secondary, fontSize: 15 }}>{item.detail}</Text>
                 ) : null}
               </View>
-              {item.path ? <Icon name="chevron" color={palette.secondary} size={16} /> : null}
+              {item.path ? <Chevron color={palette.secondary} /> : null}
             </Pressable>
           </GlassSurface>
         ))

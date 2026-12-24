@@ -69,6 +69,7 @@ const h = vi.hoisted(() => ({
   },
 }));
 // Native primitives are rendered as accessible DOM controls; real form/state/action modules run.
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react-native", () => {
   const Box = ({ children, testID }: PropsWithChildren<{ testID?: string }>) => (
     <div data-testid={testID}>{children}</div>

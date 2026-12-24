@@ -8,6 +8,7 @@ import { leaveTo } from "../navigation/leave-to";
 import { useStablePan } from "../navigation/use-stable-pan";
 import { regionMotion, useWorkspaceMotion } from "../navigation/workspace-motion";
 import { useTheme } from "../theme";
+import { Chevron } from "./chevron";
 import { useMenuWorkspaces, type Workspace, workspaceAt } from "./current-workspace";
 import {
   HeaderCircle,
@@ -362,9 +363,7 @@ function PlacePill({
           >
             {label}
           </Text>
-          <View style={{ transform: [{ rotate: "90deg" }] }}>
-            <Icon name="chevron" size={16} color={tone.ink} />
-          </View>
+          <Chevron direction="down" color={tone.ink} />
         </Pressable>
       </View>
       {open && (
@@ -407,7 +406,7 @@ const styles = StyleSheet.create({
     paddingRight: 14,
     flexDirection: "row",
     alignItems: "center",
-    gap: 7,
+    gap: 6,
   },
   name: { fontSize: 17, fontWeight: "600", flexShrink: 1 },
   title: { flex: 1, fontSize: 17, fontWeight: "600", textAlign: "center" },

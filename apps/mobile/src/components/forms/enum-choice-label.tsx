@@ -1,5 +1,6 @@
 import { Image, Text, View } from "react-native";
 import { useTheme } from "../../theme";
+import { Chevron } from "../chevron";
 import { Icon, type IconName } from "../icons";
 import { SettingLabel, SettingValue } from "../settings-row-content";
 import { formRow } from "./form-row";
@@ -81,7 +82,7 @@ export function EnumChoiceLabel({
             </Text>
           </View>
         </View>
-        <Icon name="chevron" color={t.secondary} size={16} />
+        <Chevron direction="down" />
       </View>
     );
   }
@@ -100,7 +101,7 @@ export function EnumChoiceLabel({
       <SettingValue style={{ color: valueColor ?? t.secondary }}>
         {valueLabel ?? options.find((option) => option.value === value)?.label ?? "None"}
       </SettingValue>
-      <Icon name="chevron" color={t.secondary} size={16} />
+      <Chevron direction="down" />
     </View>
   );
 }

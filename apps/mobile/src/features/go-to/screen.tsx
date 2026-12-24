@@ -4,6 +4,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { type Href, router } from "expo-router";
 import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Chevron } from "../../components/chevron";
 import { HeaderCircle, headerTone } from "../../components/header-circle";
 import { openWorkspace } from "../../components/header-page";
 import { Icon, type IconName } from "../../components/icons";
@@ -76,7 +77,7 @@ function Card({
             </Text>
           )}
         </View>
-        {!half && <Icon name="chevron" size={16} color={look.ink} />}
+        {!half && <Chevron color={look.ink} />}
       </LinearGradient>
     </Pressable>
   );

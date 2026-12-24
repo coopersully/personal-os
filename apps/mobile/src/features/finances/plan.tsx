@@ -251,6 +251,8 @@ function PlanPicturePage() {
         month: timezone ? spendingMonth(timezone) : undefined,
         nextPayday: payday.data?.nextPayday,
         failed: plan.isError,
+        onBand: (band) =>
+          router.push({ pathname: "/finance-budget-plan", params: { view: "edit", band } }),
       })}
     >
       {plan.isError && <ReadState query={plan}>{null}</ReadState>}

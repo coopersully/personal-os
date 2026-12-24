@@ -8,6 +8,7 @@ import { NetWorthLayers } from "./accounts-picture";
 import { FinanceAssistantScreen } from "./assistant";
 import { bucketsPicture } from "./budget-buckets";
 import { FinanceBudgetPlanScreen } from "./budget-plan";
+import { FinanceConversationReference } from "./conversation-reference";
 import { accountPicture, FinanceAccountScreen } from "./details";
 import { FinanceGoalScreen, goalPicture } from "./goals";
 import { netWorthLayers } from "./money-pictures";
@@ -691,4 +692,132 @@ it("leaves net worth exactly as the still drawing once it has grown", async () =
     expect(path.getAttribute("transform")).toBe("translate(0 0) scale(1 1)");
   for (const words of view?.container.querySelectorAll("text") ?? [])
     expect(words.getAttribute("opacity")).toBe("1");
+});
+
+// Reviewing a proposed budget
+
+const proposal = {
+  id: "v3",
+  planId: "plan",
+  version: 3,
+  profileVersionId: "profile",
+  status: "proposed",
+  effectiveFrom: "2027-01",
+  rationale: "Leaves more for the trip.",
+  assumptions: ["Pay stays the same.", "Pay stays the same."],
+  resources: [{ key: "Paycheck", kind: "income", amount: 4200 }],
+  allocations: [
+    { key: "Rent", kind: "spending", group: "fixed", amount: 1800 },
+    { key: "food", kind: "spending", categoryId: "groceries", amount: 600 },
+    { key: "trip", kind: "goal", goalId: "trip", amount: 500 },
+    { key: "loan", kind: "debt", accountId: "checking", amount: 300 },
+    { key: "cushion", kind: "buffer", description: "Cushion", amount: 1000 },
+  ],
+  expectedResources: 4200,
+  allocatedTotal: 4200,
+  balanceDelta: 0,
+};
+const reviewPlan = (data: unknown = proposal, more: Record<string, unknown> = {}) => {
+  h.params = { kind: "budget_plan", id: "plan", versionId: "v3" };
+  Object.assign(h.api, {
+    getFinanceBudget: vi.fn().mockResolvedValue({ data, approvalReadiness: { ready: true } }),
+    getFinanceCategories: vi.fn().mockResolvedValue([{ id: "groceries", name: "Groceries" }]),
+    listFinanceAccounts: vi.fn().mockResolvedValue(accounts([account()])),
+    listFinanceGoals: vi.fn().mockResolvedValue({ data: [{ id: "trip", name: "Summer trip" }] }),
+    listFinanceBudgetBuckets: vi.fn().mockResolvedValue({ taxonomy: null }),
+    approveFinanceBudget: vi.fn().mockResolvedValue({ data: { ...proposal, status: "active" } }),
+    ...more,
+  });
+  return mount(<FinanceConversationReference />);
+};
+const button = (name: string | RegExp) => screen.findByRole("button", { name });
+
+it("reviews a plan as Plan's own drawing with a bar for each line, and uses it with one yes", async () => {
+  reviewPlan();
+  expect(await screen.findByText("A plan for January is ready to review")).toBeTruthy();
+  expect(screen.getByText("$4,200")).toBeTruthy();
+  expect(screen.getByLabelText(/^Bills \$1,800, Everyday \$600, Debt \$300/)).toBeTruthy();
+  expect(await screen.findByLabelText("Groceries, $600 a month")).toBeTruthy();
+  expect(screen.getByLabelText("Cushion, $1,000 a month")).toBeTruthy();
+  expect(screen.getByText("$4,200.00")).toBeTruthy();
+  fireEvent.click(await button("Summer trip, $500 a month"));
+  expect(h.router.push).toHaveBeenLastCalledWith({
+    pathname: "/finance-goal",
+    params: { id: "trip" },
+  });
+  fireEvent.click(await button("Everyday checking, $300 a month"));
+  expect(h.router.push).toHaveBeenLastCalledWith({
+    pathname: "/finance-account",
+    params: { id: "checking" },
+  });
+  fireEvent.click(await button("What this assumes"));
+  expect(screen.getAllByText("Pay stays the same.")).toHaveLength(1);
+  fireEvent.click(await button("Ask for changes"));
+  expect(h.router.push).toHaveBeenLastCalledWith("/finances/chat");
+  const use = await button("Use this budget");
+  await waitFor(() => expect(use).toBeEnabled());
+  fireEvent.click(use);
+  await waitFor(() => expect(h.router.back).toHaveBeenCalledOnce());
+  expect(h.api.approveFinanceBudget?.mock.calls[0]?.[0]).toMatchObject({
+    budgetVersionId: "v3",
+    expectedVersion: 3,
+    expectedProfileVersionId: "profile",
+  });
+  expect(h.toast.success).toHaveBeenCalledWith("Budget approved", { id: "toast" });
+  expect(screen.queryByText("Budget approved")).toBeNull();
+});
+
+it("stays on the plan when its approval is not confirmed, and can change it instead", async () => {
+  reviewPlan(proposal, { approveFinanceBudget: vi.fn().mockRejectedValue(new Error("offline")) });
+  const use = await button("Use this budget");
+  await waitFor(() => expect(use).toBeEnabled());
+  fireEvent.click(use);
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalled());
+  await waitFor(() => expect(use).toBeEnabled());
+  expect(h.router.back).not.toHaveBeenCalled();
+  fireEvent.click(await button("Change it"));
+  expect(h.router.replace).toHaveBeenCalledWith({
+    pathname: "/finance-budget-plan",
+    params: { view: "edit" },
+  });
+});
+
+it("says what a plan still needs before it can be used", async () => {
+  reviewPlan(proposal, {
+    getFinanceBudget: vi.fn().mockResolvedValue({
+      data: proposal,
+      approvalReadiness: { ready: false, message: "Refresh your financial profile first." },
+    }),
+    listFinanceGoals: vi.fn().mockResolvedValue({ data: [] }),
+  });
+  expect(await screen.findByText("Refresh your financial profile first.")).toBeTruthy();
+  expect(await button("Use this budget")).toBeDisabled();
+  fireEvent.click(await button(/^Check linked accounts and goals/));
+  await waitFor(() => expect(h.api.listFinanceGoals).toHaveBeenCalledTimes(2));
+  cleanup();
+  reviewPlan({ ...proposal, status: "incomplete" });
+  fireEvent.click(await button("Finish this plan"));
+  expect(h.router.replace).toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "Use this budget" })).toBeNull();
+  cleanup();
+  reviewPlan({ ...proposal, status: "active" });
+  expect(await screen.findByText("January’s money has a job")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Change it" })).toBeNull();
+});
+
+it("leads on from a plan that was replaced, removed or could not load", async () => {
+  reviewPlan({ ...proposal, id: "v4" });
+  expect(await screen.findByText("A newer plan replaced this one")).toBeTruthy();
+  fireEvent.click(await button("Review the newer plan"));
+  expect(h.router.setParams).toHaveBeenLastCalledWith({ versionId: "v4" });
+  cleanup();
+  reviewPlan(null);
+  expect(await screen.findByText("This plan isn’t here anymore")).toBeTruthy();
+  fireEvent.click(await button("See your plan"));
+  expect(h.router.replace).toHaveBeenLastCalledWith("/finances/plan");
+  cleanup();
+  reviewPlan(null, { getFinanceBudget: vi.fn().mockRejectedValue(new Error("offline")) });
+  expect(await screen.findByText("I couldn’t load your plan")).toBeTruthy();
+  fireEvent.click(await button("Back"));
+  expect(h.router.back).toHaveBeenCalled();
 });

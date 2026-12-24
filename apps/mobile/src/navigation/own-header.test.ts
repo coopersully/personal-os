@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   budgetPlanOptions,
   cashflowOptions,
+  financeReferenceOptions,
   newRecordOptions,
   pictureOptions,
   taskBrowserOptions,
@@ -22,6 +23,19 @@ const cases = [
   ["the buckets", budgetPlanOptions, { view: "buckets", month: "2026-12" }, true],
   ["a saved bucket", budgetPlanOptions, { view: "bucket", id: "a" }, false],
   ["the budget's history", budgetPlanOptions, { view: "history" }, false],
+  [
+    "a budget to review",
+    financeReferenceOptions,
+    { kind: "budget_plan", id: "a", versionId: "b" },
+    true,
+  ],
+  [
+    "a budget link without its version",
+    financeReferenceOptions,
+    { kind: "budget_plan", id: "a" },
+    false,
+  ],
+  ["a review case", financeReferenceOptions, { kind: "review_case", id: "a" }, false],
   ["a new bill", cashflowOptions, { view: "add-bill" }, true],
   ["the bills", cashflowOptions, { view: "bills" }, false],
   ["a project", taskBrowserOptions, { projectId: "a" }, true],

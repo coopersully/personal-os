@@ -12,6 +12,7 @@ import { GoalEditorScreen } from "./goal-editor";
 import { goalPace } from "./goal-logic";
 import { HabitEditorScreen } from "./habit-editor";
 import { beadAt, timesWords } from "./new-habit-page";
+import { sheetRoom } from "./new-task-sheet";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -271,6 +272,11 @@ it("moves the reminder with the day, and puts the keyboard away for a picker", a
       expect.objectContaining({ workDay: "2026-12-25", dueAt: "2026-12-25T19:00:00.000Z" }),
     ),
   );
+});
+
+it("ends above the keyboard with room for the clock and the home indicator", () => {
+  expect(sheetRoom(844, { top: 47, bottom: 34 }, 336)).toBe(407);
+  expect(sheetRoom(667, { top: 20, bottom: 0 }, 260)).toBe(367);
 });
 
 it("opens the pickers, and closes without saving", () => {

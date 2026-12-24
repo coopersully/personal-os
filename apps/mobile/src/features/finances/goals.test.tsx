@@ -52,6 +52,7 @@ const h = vi.hoisted(() => ({
     manageFinanceGoal: vi.fn(),
   },
 }));
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react-native", () => {
   const Box = ({ children, testID }: PropsWithChildren<{ testID?: string }>) => (
     <div data-testid={testID}>{children}</div>
@@ -378,7 +379,6 @@ it("shows a goal's confirmed progress, target, deadline, priority and status", a
     .getAllByRole("button")
     .map((button) => button.textContent);
   expect(labels).toEqual([
-    "",
     "Edit goal",
     "Confirm progress",
     "Pause goal",

@@ -350,6 +350,46 @@ it("puts the month's budget in use after a drag, with the cushion making up the 
   );
 });
 
+it("opens on the part of the plan that was tapped, with its goals and debts to drag", async () => {
+  const mixed = {
+    ...plan,
+    allocations: [
+      ...plan.allocations.slice(0, 3),
+      { key: "Trip", kind: "goal", goalId: NEW, amount: 500 },
+      { key: "Loan", kind: "debt", accountId: FOOD, amount: 300 },
+      { key: "Reserve", kind: "buffer", amount: 1000 },
+    ],
+  };
+  h.api.getFinanceBudget?.mockResolvedValue({ data: mixed });
+  h.api.listFinanceGoals?.mockResolvedValue(completed([{ id: NEW, name: "Summer trip" }]));
+  const open = async (band: string) => {
+    cleanup();
+    h.params = { view: "edit", band };
+    mount(<FinanceBudgetPlanScreen />);
+    await screen.findByRole("adjustable", { name: "Food" });
+  };
+  const bars = () => screen.getAllByRole("adjustable").map((bar) => bar.getAttribute("aria-label"));
+  await open("debt");
+  expect(screen.getByRole("heading", { name: "Debt" })).toBeTruthy();
+  expect(bars()).toEqual(["Loan", "Food", "Dining"]);
+  await open("everyday");
+  expect(screen.queryByText("Everything else")).toBeNull();
+  // The cushion is what the rest leaves, so there is nothing of its own to drag.
+  await open("extra");
+  expect(screen.queryByRole("heading", { name: "Extra" })).toBeNull();
+  expect(bars()).toEqual(["Food", "Dining"]);
+  await open("goals");
+  expect(await screen.findByRole("adjustable", { name: "Summer trip" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Everything else" })).toBeTruthy();
+  press("increment Summer trip");
+  // The big number is still the spending, which did not change.
+  expect(screen.getByText("$1,200")).toBeTruthy();
+  press("Use this budget");
+  await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
+  expect(lines()).toContainEqual(["Trip", "goal", 510]);
+  expect(lines()).toContainEqual(["Reserve", "buffer", 990]);
+});
+
 it("keeps what the server would not approve as a proposal to review", async () => {
   h.api.approveFinanceBudget?.mockResolvedValue({ ...completed(null), outcome: "needs_input" });
   openPlan("edit");

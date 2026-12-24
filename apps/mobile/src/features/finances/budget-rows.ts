@@ -6,6 +6,7 @@ import type {
   FinanceIncomeStream,
 } from "@personal-os/domain";
 import { financeSetupMonthlyCents } from "@personal-os/domain";
+import type { IconName } from "../../components/icons";
 import { amountCents } from "./budget-write";
 import { categoryLabel } from "./category-presentation";
 import type { UsualSpending } from "./usual-spending";
@@ -25,9 +26,17 @@ export type BudgetRow = {
   kind: "bucket" | "category";
   rowIds: number[];
   cents: number;
+  /** What its name alone would not bring up, such as a goal's target. */
+  icon?: IconName;
+};
+/** The lines to show first, and what to call the ones that are not spending. */
+export type BudgetLead = {
+  title: string;
+  rowIds: readonly number[];
+  nameOf: (rowId: number) => string | undefined;
 };
 const written = (cents: number) => (cents / 100).toFixed(2);
-const lineCents = (line: BudgetLine) => amountCents(line.amount) ?? 0;
+export const lineCents = (line: BudgetLine) => amountCents(line.amount) ?? 0;
 
 /** What the spending lines are for, in the plan's order, with a bucket's lines as one row. */
 export function budgetRows(
@@ -100,7 +109,7 @@ export function withCushion<Line extends BudgetLine>(
 }
 
 /** Whole dollars a full bar stands for: a little more than the largest one. */
-export const barScale = (rows: readonly BudgetRow[]) =>
+export const barScale = (rows: readonly Pick<BudgetRow, "cents">[]) =>
   (Math.floor(Math.max(0, ...rows.map((row) => row.cents / 100)) / 50) + 1) * 50;
 
 const ten = (cents: number) => Math.round(cents / 1000) * 10;

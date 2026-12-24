@@ -8,9 +8,9 @@ import { randomUUID } from "expo-crypto";
 import { type ReactNode, useCallback, useState } from "react";
 import { Pressable, Text, useWindowDimensions, View } from "react-native";
 import { actionToast, type UndoOutcome } from "../../components/action-toast";
+import { Chevron } from "../../components/chevron";
 import { rowTone } from "../../components/forms/row-look";
 import { useWorkspaceHeader } from "../../components/header-page";
-import { Icon } from "../../components/icons";
 import { picturePalette } from "../../components/picture-palette";
 import { hasPictures, PictureScreen } from "../../components/picture-screen";
 import { Placeholder } from "../../components/placeholder";
@@ -282,7 +282,6 @@ function toDecision(ask: KnowledgeQuestion, open: (id: string) => void): Questio
 }
 
 function OpenMemory({ onPress }: { onPress: () => void }) {
-  const t = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
@@ -291,7 +290,7 @@ function OpenMemory({ onPress }: { onPress: () => void }) {
       hitSlop={12}
       style={{ width: 24, alignItems: "flex-end" }}
     >
-      <Icon name="chevron" size={16} color={t.secondary} />
+      <Chevron />
     </Pressable>
   );
 }

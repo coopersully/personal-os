@@ -1,9 +1,7 @@
 import type { TaskWorkspaceQuery } from "@personal-os/domain";
-import { useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
-import { Modal } from "../../components/modal";
-import { radius, spacing, touchTarget, useTheme } from "../../theme";
-import { Action, Choice } from "./ui";
+import { Dropdown } from "../../components/dropdown";
+import { Icon } from "../../components/icons";
+import { touchTarget, useTheme } from "../../theme";
 export type OptionsMenuProps = {
   choices: {
     key: keyof TaskWorkspaceQuery;
@@ -16,82 +14,37 @@ export type OptionsMenuProps = {
   onAdvanced: () => void;
   onReset: () => void;
 };
+/** Order and grouping are set here; filters are edited in their own sheet. */
 export function OptionsMenu({ choices, onChange, onAdvanced, onReset }: OptionsMenuProps) {
   const t = useTheme();
-  const [open, setOpen] = useState(false);
-
-  const close = () => {
-    setOpen(false);
-  };
   return (
-    <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Task view options"
-        accessibilityState={{ expanded: open }}
-        onPress={() => setOpen(!open)}
-        style={{
-          minWidth: touchTarget,
-          minHeight: touchTarget,
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        <Text style={{ fontSize: 26, color: t.ink }}>⋮</Text>
-      </Pressable>
-      <Modal transparent visible={open} onRequestClose={close} animationType="fade">
-        <Pressable
-          accessibilityLabel="Dismiss view options"
-          onPress={close}
-          style={{ position: "absolute", inset: 0 }}
-        />
-        <View
-          accessibilityViewIsModal
-          style={{
-            alignSelf: "flex-end",
-            marginTop: 120,
-            marginRight: spacing.page,
-            width: 300,
-            maxWidth: "90%",
-            maxHeight: "70%",
-            borderRadius: radius.menu,
-            backgroundColor: t.surface,
-            overflow: "hidden",
-          }}
-        >
-          <ScrollView keyboardShouldPersistTaps="handled">
-            <Action
-              label="Filters…"
-              onPress={() => {
-                close();
-                onAdvanced();
-              }}
-            />
-            {choices
-              .filter((choice) => choice.section === "presentation")
-              .map((choice) => (
-                <Choice
-                  key={choice.key}
-                  label={choice.label}
-                  value={choice.value}
-                  options={choice.options}
-                  onChange={(value) => {
-                    onChange(choice.key, value);
-                    close();
-                  }}
-                />
-              ))}
-            <Action
-              label="Reset view"
-              onPress={() => {
-                close();
-                onReset();
-              }}
-            />
-            <Action label="Close" onPress={close} />
-          </ScrollView>
-        </View>
-      </Modal>
-    </>
+    <Dropdown
+      label="Task view options"
+      groups={[
+        { id: "filters", items: [{ id: "filters", label: "Filters…", onPress: onAdvanced }] },
+        ...choices
+          .filter((choice) => choice.section === "presentation")
+          .map((choice) => ({
+            id: choice.key,
+            title: choice.label,
+            items: choice.options.map((option) => ({
+              id: `${choice.key}:${option.value}`,
+              label: option.label,
+              choice: "radio" as const,
+              selected: option.value === choice.value,
+              onPress: () => onChange(choice.key, option.value),
+            })),
+          })),
+        { id: "reset", items: [{ id: "reset", label: "Reset view", onPress: onReset }] },
+      ]}
+      style={{
+        minWidth: touchTarget,
+        minHeight: touchTarget,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <Icon name="more" size={22} color={t.ink} />
+    </Dropdown>
   );
 }

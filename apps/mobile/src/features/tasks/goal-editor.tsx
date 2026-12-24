@@ -12,6 +12,7 @@ import { Icon, type IconName } from "../../components/icons";
 import { hasPictures } from "../../components/picture-chrome";
 import { spacing, touchTarget, useTheme } from "../../theme";
 import { useRecordLook } from "../appearance/data";
+import { standardColor } from "../appearance/look-colors";
 import { LookButton } from "../appearance/look-editor";
 import { useTaskApi, useTaskResources } from "./data";
 import { DateField } from "./date-field";
@@ -192,6 +193,7 @@ function GoalForm({ goal }: { goal?: Goal | undefined }) {
                 record={look}
                 name={draft.title}
                 fallback="target"
+                standard={opened && { color: standardColor(opened.id) }}
                 disabled={action.pending}
               />
             }

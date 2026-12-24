@@ -1,5 +1,13 @@
 import { useEffect, useState } from "react";
-import { Keyboard, Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
+import {
+  Keyboard,
+  type KeyboardEvent,
+  Platform,
+  Pressable,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../../theme";
 import { GlassButton, glassButtonSize } from "../glass-button";
@@ -97,12 +105,15 @@ export function useFormKeyboardOffset(enabled = true) {
   const [offset, setOffset] = useState(0);
   useEffect(() => {
     if (!enabled) return;
-    const change = Keyboard.addListener("keyboardWillChangeFrame", (event) => {
+    const measure = (event: KeyboardEvent) =>
       setOffset(Math.max(0, height - event.endCoordinates.screenY));
-    });
+    const change = Keyboard.addListener("keyboardWillChangeFrame", measure);
+    // A field that takes the focus as its page opens can start the keyboard before the line above.
+    const shown = Keyboard.addListener("keyboardDidShow", measure);
     const hide = Keyboard.addListener("keyboardDidHide", () => setOffset(0));
     return () => {
       change.remove();
+      shown.remove();
       hide.remove();
     };
   }, [enabled, height]);

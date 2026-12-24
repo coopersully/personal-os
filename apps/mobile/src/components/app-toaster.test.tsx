@@ -16,10 +16,12 @@ const h = vi.hoisted(() => ({
   toaster: {} as Record<string, unknown>,
   overlay: {} as Record<string, unknown>,
   keyboard: 0,
+  window: { width: 390, height: 844, fontScale: 1, scale: 3 },
 }));
 vi.mock("react-native", async () => ({
   ...(await import("../../test/native")),
   Platform: h.platform,
+  useWindowDimensions: () => h.window,
 }));
 vi.mock("expo-router", () => ({ usePathname: () => h.path }));
 vi.mock("react-native-safe-area-context", () => ({
@@ -82,6 +84,27 @@ it("rests lower without a dock, and above an open keyboard", () => {
   render(<AppToaster />);
   expect(h.toaster.offset).toBe(336 + 80);
 });
+
+it.each([
+  [1, 844],
+  [3.1, 844],
+  [3.1, 667],
+])(
+  "keeps a notice's words to a third of the screen at text size %s on %s points",
+  (scale, height) => {
+    h.window = { ...h.window, height, fontScale: scale };
+    render(<AppToaster />);
+    h.window = { ...h.window, height: 844, fontScale: 1 };
+    expect(h.toaster.maxFontSizeMultiplier).toBe(1.6);
+    const { titleStyle } = h.toaster.toastOptions as {
+      titleStyle: { maxHeight: number; lineHeight: number };
+    };
+    expect(titleStyle.maxHeight).toBeLessThanOrEqual(height / 3);
+    // Whole lines only, so no line is cut through.
+    const line = titleStyle.lineHeight * Math.min(1.6, scale);
+    expect(titleStyle.maxHeight / line).toBeCloseTo(Math.round(titleStyle.maxHeight / line));
+  },
+);
 
 it("shows newer notices beside one that must keep its Undo", () => {
   render(<AppToaster />);

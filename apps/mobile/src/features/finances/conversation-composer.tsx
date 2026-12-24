@@ -4,6 +4,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { Chevron } from "../../components/chevron";
 import { Icon } from "../../components/icons";
 import { hasPictures } from "../../components/picture-screen";
 import { radius, spacing, useTheme } from "../../theme";
@@ -249,7 +250,7 @@ function MessageDraft({
             >
               Connect your Finance assistant
             </Text>
-            {!hasPictures && <Icon name="chevron" color={t.secondary} size={16} />}
+            {!hasPictures && <Chevron />}
           </Pressable>
         )}
         {previous && !text && (

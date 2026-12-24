@@ -17,6 +17,7 @@ import { Screen } from "../../components/screen";
 import { leaveTo } from "../../navigation/leave-to";
 import { tabular, useTheme, withAlpha, workspaceColor } from "../../theme";
 import { useLooks } from "../appearance/data";
+import { standardColor } from "../appearance/look-colors";
 import { containerLook, RecordIcon } from "../appearance/record-icon";
 import { listTint } from "../tasks/list-presentation";
 import { useProjectProgress } from "../tasks/navigation-counts";
@@ -61,6 +62,8 @@ export function ProjectSharePage({
   sendLink: () => void;
 }) {
   const t = useTheme();
+  // Another person's project has no look here, only the color its page opens with.
+  const sharedColor = project ? listTint(standardColor(project.id), t.dark, t.tasks) : t.tasks;
   const [choice, setChoice] = useState<string>(link);
   // Someone who joined while this was open is no longer there to invite.
   const chosen = friends.find((friend) => friend.userId === choice);
@@ -104,8 +107,8 @@ export function ProjectSharePage({
           ) : (
             <ProjectCard
               name={project?.name ?? "Project"}
-              color={workspaceColor(t, "tasks")}
-              icon={<RecordIcon icon="project" color={t.tasks} size={48} solid />}
+              color={sharedColor}
+              icon={<RecordIcon icon="project" color={sharedColor} size={48} solid />}
               people={names}
               fact={joined([
                 project && `${project.openTaskCount} to do`,

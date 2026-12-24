@@ -22,6 +22,10 @@ export const newRecordOptions = ownHeader((params) => !params.id);
 export const budgetPlanOptions = ownHeader(
   ({ view, id }) => view === "edit" || view === "buckets" || (view === "bucket" && !id),
 );
+/** Reviewing a proposed budget. The other finance references keep the bar. */
+export const financeReferenceOptions = ownHeader(
+  ({ kind, id, versionId }) => kind === "budget_plan" && !!id && !!versionId,
+);
 export const cashflowOptions = ownHeader(({ view }) => view === "add-bill");
 /** A project opens as a picture; its tasks can still be arranged in a plain list. */
 export const taskBrowserOptions = ownHeader(

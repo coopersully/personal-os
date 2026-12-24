@@ -6,6 +6,7 @@ import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SenderAvatar } from "../features/mail/sender-avatar";
 import { ThreadRow } from "../features/mail/thread-row";
+import { PageRow } from "../features/tasks/page-parts";
 import { RecordRow } from "./record-row";
 import { RoundButton } from "./round-button";
 import { Segments } from "./segments";
@@ -109,10 +110,22 @@ it("moves a message's date below the sender only at large sizes", () => {
 
 it("gives names and labels room for a whole word", () => {
   render(<RecordRow title="Merchant" value="$1,200.00" leading={null} />);
-  expect(styleOf(screen.getByText("Merchant")).flexBasis).toBeCloseTo(310);
+  expect(styleOf(screen.getByText("Merchant")).flexBasis).toBeCloseTo(160);
   render(<SettingLabel>Notifications</SettingLabel>);
   expect(styleOf(screen.getByText("Notifications")).minWidth).toBe(170);
   h.fontScale = 1;
   render(<SettingLabel>Calendar</SettingLabel>);
   expect(styleOf(screen.getByText("Calendar")).minWidth).toBe(0);
+});
+
+it("puts a row's value under its title only at large sizes", () => {
+  const row = <PageRow title="Remember the milk" value="Tomorrow" />;
+  const view = render(row);
+  const title = screen.getByText("Remember the milk");
+  expect(title.dataset.cap).toBe("1.6");
+  expect(title.parentElement?.contains(screen.getByText("Tomorrow"))).toBe(true);
+  h.fontScale = 1;
+  view.rerender(<div>{row}</div>);
+  const small = screen.getByText("Remember the milk");
+  expect(small.parentElement?.contains(screen.getByText("Tomorrow"))).toBe(false);
 });

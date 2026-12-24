@@ -1584,7 +1584,7 @@ it("marks a conversation read from the list once the API confirms it", async () 
   fireEvent.click(screen.getByRole("button", { name: "Actions for Board packet" }));
   expect(screen.getByRole("button", { name: "Mark as unread" })).toHaveProperty("disabled", true);
   expect(screen.getByRole("button", { name: "Archive" })).toHaveProperty("disabled", true);
-  fireEvent.click(screen.getByRole("button", { name: "Dismiss actions" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close menu" }));
   expect(h.toast.loading).toHaveBeenCalledExactlyOnceWith("Marking as read…");
   expect(h.toast.success).not.toHaveBeenCalled();
   expect(h.update).toHaveBeenCalledExactlyOnceWith("one", {
@@ -3527,7 +3527,7 @@ it("shows Reply and Got it on iPhone, with Forward behind Reply's menu, in the r
     expect(reader.queryByRole("button", { name: "Forward" })).toBeNull();
     fireEvent.click(reader.getByRole("button", { name: "Reply and conversation options" }));
     expect(screen.getByRole("button", { name: "Forward" })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss actions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close menu" }));
     const replyButton = reader.getByRole("button", { name: "Reply" });
     const gotIt = reader.getByRole("button", { name: "Got it" });
     expect(replyButton.compareDocumentPosition(gotIt)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
@@ -3744,7 +3744,7 @@ it("renames, edits and pauses agent management from the list filter without sele
   render(wrap(<MailListFilters lists={[travelList]} choose={choose} />));
   const chip = screen.getByRole("button", { name: "Travel" });
   fireEvent.contextMenu(chip);
-  fireEvent.click(screen.getByRole("button", { name: "Close list menu" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close menu" }));
   for (const [option, field, value, expected] of [
     ["Rename", "Name", "Travel plans", { title: "Travel plans" }],
     ["Edit details", "Description", "Flights and hotels", { description: "Flights and hotels" }],

@@ -37,7 +37,7 @@ import { AwayRows, PairTiles } from "./question-parts";
 import { awayQuestion, type CalendarQuestion, clashQuestion, pairQuestion } from "./questions";
 import { AddedForYou, MergedForYou, RestOfToday } from "./rest-of-today";
 import { maybeSame, withoutEvents } from "./same-event";
-import { todayAt } from "./today";
+import { nextOnYourDay, todayAt } from "./today";
 import { currentAnswer } from "./today-view";
 import type { CalendarsById } from "./ui";
 
@@ -99,9 +99,12 @@ export function TodayPage({
   const noneShown = !!shown && !shown.length;
   const today =
     data && current && !noneShown
-      ? withoutEvents(
-          shownIn(todayAt(currentAnswer(data, read), now), away?.timeZone ?? data.timeZone, now),
-          events.gone,
+      ? nextOnYourDay(
+          withoutEvents(
+            shownIn(todayAt(currentAnswer(data, read), now), away?.timeZone ?? data.timeZone, now),
+            events.gone,
+          ),
+          now,
         )
       : null;
   const questions: CalendarQuestion[] = [];

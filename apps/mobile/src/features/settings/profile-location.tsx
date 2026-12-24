@@ -2,6 +2,7 @@ import type { HomeLocation } from "@personal-os/domain";
 import { useEffect, useState } from "react";
 import { FlatList, KeyboardAvoidingView, Platform, Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { Chevron } from "../../components/chevron";
 import { Icon } from "../../components/icons";
 import { Modal } from "../../components/modal";
 import { SettingLabel, SettingValue } from "../../components/settings-row-content";
@@ -45,7 +46,7 @@ export function ProfileLocation({
         <Icon name="location" color={t.secondary} size={22} />
         <SettingLabel>Home location</SettingLabel>
         <SettingValue>{value?.label ?? "Not set"}</SettingValue>
-        <Icon name="chevron" color={t.secondary} size={16} />
+        <Chevron />
       </Pressable>
       <Modal
         visible={open}

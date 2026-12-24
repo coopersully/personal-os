@@ -181,7 +181,11 @@ export function Picture({
           </Text>
         )}
         {!!detail && (
-          <Text style={{ color: palette.ink, fontSize: 16, lineHeight: 22, marginTop: 6 }}>
+          // Capped like the title, so the words under it never grow larger than it.
+          <Text
+            maxFontSizeMultiplier={1.6}
+            style={{ color: palette.ink, fontSize: 16, lineHeight: 22, marginTop: 6 }}
+          >
             {detail}
           </Text>
         )}

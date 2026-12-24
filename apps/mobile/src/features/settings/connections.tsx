@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { AppState, Linking, Pressable, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
+import { Chevron } from "../../components/chevron";
 import { formRow } from "../../components/forms/form-row";
 import { SectionFootnote, SectionNote } from "../../components/forms/section-content";
 import { Icon } from "../../components/icons";
@@ -169,7 +170,7 @@ function Connections({ detailId }: { detailId?: string } = {}) {
                 >
                   {account.health.state === "ready" ? "Connected" : "Needs attention"}
                 </SettingValue>
-                <Icon name="chevron" color={t.secondary} size={16} />
+                <Chevron />
               </Pressable>
             </View>
           ))}

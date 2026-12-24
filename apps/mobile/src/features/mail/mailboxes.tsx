@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
+import { Chevron } from "../../components/chevron";
 import {
   Action,
   NavigationRow,
@@ -248,7 +249,7 @@ export function MailboxesScreen({
                             leading={<Icon name={mailboxIcon(mailbox.role)} color={accent} />}
                           />
                         </View>
-                        <Icon name="chevron" size={16} color={t.secondary} />
+                        <Chevron />
                       </Pressable>
                     </SectionItem>
                   ))

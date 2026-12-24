@@ -8,6 +8,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { Chevron } from "../../components/chevron";
 import { Icon, type IconName } from "../../components/icons";
 import { Modal } from "../../components/modal";
 import { useSettingsAccent } from "../../components/settings-accent";
@@ -66,7 +67,7 @@ export function SearchableChoice({
         )}
         <SettingLabel>{label}</SettingLabel>
         <SettingValue style={{ color: accent }}>{chosen?.label ?? "None"}</SettingValue>
-        <Icon name="chevron" size={16} color={t.secondary} />
+        <Chevron />
       </Pressable>
       <Modal
         visible={open}

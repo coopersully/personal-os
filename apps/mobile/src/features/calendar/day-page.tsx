@@ -7,11 +7,18 @@ import type {
 import { addLocalDays, localDateAt, localDateToIso, sameLocalDate } from "@personal-os/domain";
 import { router } from "expo-router";
 import { useContext, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Placeholder } from "../../components/placeholder";
 import { useTheme, withAlpha } from "../../theme";
 import { useNow } from "./data";
-import { freeGaps, hourWord, minuteWord, phoneHours } from "./day-timeline";
+import {
+  freeGaps,
+  hourWord,
+  leastEventMinutes,
+  minuteWord,
+  phoneHours,
+  placeEvents,
+} from "./day-timeline";
 import {
   agendaDayCount,
   agendaSections,
@@ -30,7 +37,6 @@ import { EventLine, PageRow, Patch, Quiet, RowButton, RowGroup, SheetHeading } f
 import { DayTaskItems } from "./task-items";
 import { CalendarEventNavigation, type CalendarsById, eventColor } from "./ui";
 
-const hourHeight = 66;
 const gutter = 44;
 const nowColor = "#d4005a";
 
@@ -173,7 +179,7 @@ export function DayPage({
   canAdd,
 }: PageProps & { day: LocalDate; canAdd: boolean }) {
   const { allDay, timed } = useMemo(
-    () => dayEvents(events, day, timeZone),
+    () => dayEvents(events, day, timeZone, leastEventMinutes),
     [events, day, timeZone],
   );
   const due = useMemo(() => itemsDueOnDay(items, day, timeZone), [items, day, timeZone]);
@@ -235,9 +241,9 @@ function Timeline({
   const [earlier, setEarlier] = useState(false);
   const [width, setWidth] = useState(0);
   const { startHour, endHour, folded } = phoneHours(layouts, minuteNow, earlier);
-  const top = (minute: number) => (minute / 60 - startHour) * hourHeight;
+  const { fontScale } = useWindowDimensions();
+  const { perHour, top, earlier: passed, placed } = placeEvents(layouts, startHour, fontScale);
   const hours = Array.from({ length: endHour - startHour }, (_, index) => startHour + index);
-  const passed = layouts.filter((layout) => layout.endMinute <= startHour * 60).length;
   const line = withAlpha(t.ink, 0.14);
   return (
     <View>
@@ -254,7 +260,7 @@ function Timeline({
           />
         </Pressable>
       )}
-      <View style={{ height: hours.length * hourHeight, marginTop: 8 }}>
+      <View style={{ height: hours.length * perHour, marginTop: 8 }}>
         {hours.map((hour) => (
           <Pressable
             key={hour}
@@ -272,7 +278,7 @@ function Timeline({
               left: 0,
               right: 0,
               top: top(hour * 60),
-              height: hourHeight,
+              height: perHour,
               flexDirection: "row",
             }}
           >
@@ -319,80 +325,84 @@ function Timeline({
                 </Text>
               </View>
             ))}
-          {layouts
-            .filter((layout) => layout.endMinute > startHour * 60)
-            .map(({ event, startMinute, endMinute, column, columns }) => {
-              const height = Math.max(28, top(endMinute) - top(startMinute) - 4);
-              const narrow = columns > 2;
-              const textWidth = width / columns - (narrow ? 12 : 26);
-              const others = copyNames(event, groups, calendars);
-              const detail = [
-                startMinute > 0 ? minuteWord(startMinute) : null,
-                eventPlace(event),
-                others && `also on ${others}`,
-              ];
-              return (
-                <Pressable
-                  key={event.id}
-                  testID="calendar-timeline-event"
-                  accessibilityRole="button"
-                  accessibilityLabel={[
-                    event.title,
-                    eventTimeLabel(event, day, timeZone),
-                    calendars.get(event.calendarId)?.name,
-                    others && `also on ${others}`,
-                    columns > 1 ? "overlaps another event" : null,
-                  ]
-                    .filter(Boolean)
-                    .join(", ")}
-                  accessibilityHint="Opens event details"
-                  hitSlop={{ top: 8, bottom: 8 }}
-                  onPress={() => openEvent(event)}
-                  style={{
-                    position: "absolute",
-                    top: top(startMinute) + 2,
-                    left: `${(column / columns) * 100}%`,
-                    width: `${100 / columns}%`,
-                    height,
-                    paddingRight: columns > 1 ? 3 : 0,
-                    opacity: event.status === "cancelled" ? 0.6 : 1,
-                  }}
-                >
-                  {/* An opaque base keeps the hour lines from showing through the event. */}
-                  <View style={{ flex: 1, borderRadius: 13, backgroundColor: t.canvas }}>
-                    <View
-                      style={{
-                        flex: 1,
-                        overflow: "hidden",
-                        borderRadius: 13,
-                        backgroundColor: `${eventColor(event, calendars)}2b`,
-                        paddingHorizontal: narrow ? 5 : 12,
-                        paddingVertical: height < 40 ? 4 : 7,
-                      }}
+          {placed.map(({ event, startMinute, column, columns, top: from, height }) => {
+            // Short events one after another sit side by side without being at the same time.
+            const overlaps = layouts.some(
+              (other) =>
+                other.event !== event &&
+                Date.parse(other.event.startsAt) < Date.parse(event.endsAt) &&
+                Date.parse(other.event.endsAt) > Date.parse(event.startsAt),
+            );
+            const narrow = columns > 2;
+            const textWidth = width / columns - (narrow ? 12 : 26);
+            const others = copyNames(event, groups, calendars);
+            const detail = [
+              startMinute > 0 ? minuteWord(startMinute) : null,
+              eventPlace(event),
+              others && `also on ${others}`,
+            ];
+            return (
+              <Pressable
+                key={event.id}
+                testID="calendar-timeline-event"
+                accessibilityRole="button"
+                accessibilityLabel={[
+                  event.title,
+                  eventTimeLabel(event, day, timeZone),
+                  calendars.get(event.calendarId)?.name,
+                  others && `also on ${others}`,
+                  overlaps ? "overlaps another event" : null,
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+                accessibilityHint="Opens event details"
+                hitSlop={{ top: 8, bottom: 8 }}
+                onPress={() => openEvent(event)}
+                style={{
+                  position: "absolute",
+                  top: from,
+                  left: `${(column / columns) * 100}%`,
+                  width: `${100 / columns}%`,
+                  height,
+                  paddingRight: columns > 1 ? 3 : 0,
+                  opacity: event.status === "cancelled" ? 0.6 : 1,
+                }}
+              >
+                {/* An opaque base keeps the hour lines from showing through the event. */}
+                <View style={{ flex: 1, borderRadius: 13, backgroundColor: t.canvas }}>
+                  <View
+                    style={{
+                      flex: 1,
+                      overflow: "hidden",
+                      borderRadius: 13,
+                      backgroundColor: `${eventColor(event, calendars)}2b`,
+                      paddingHorizontal: narrow ? 5 : 12,
+                      paddingVertical: height < 40 ? 4 : 7,
+                    }}
+                  >
+                    <Text
+                      numberOfLines={
+                        narrow ? timelineTitleLines(event.title, textWidth, height) : 1
+                      }
+                      maxFontSizeMultiplier={1.4}
+                      style={{ color: t.ink, fontSize: narrow ? 13 : 15, fontWeight: "600" }}
                     >
+                      {event.title}
+                    </Text>
+                    {height >= 44 && !narrow && (
                       <Text
-                        numberOfLines={
-                          narrow ? timelineTitleLines(event.title, textWidth, height) : 1
-                        }
+                        numberOfLines={1}
                         maxFontSizeMultiplier={1.4}
-                        style={{ color: t.ink, fontSize: narrow ? 13 : 15, fontWeight: "600" }}
+                        style={{ color: t.ink, fontSize: 13 }}
                       >
-                        {event.title}
+                        {detail.filter(Boolean).join(" · ")}
                       </Text>
-                      {height >= 44 && !narrow && (
-                        <Text
-                          numberOfLines={1}
-                          maxFontSizeMultiplier={1.4}
-                          style={{ color: t.ink, fontSize: 13 }}
-                        >
-                          {detail.filter(Boolean).join(" · ")}
-                        </Text>
-                      )}
-                    </View>
+                    )}
                   </View>
-                </Pressable>
-              );
-            })}
+                </View>
+              </Pressable>
+            );
+          })}
           {minuteNow !== null && (
             <View
               testID="calendar-now-line"

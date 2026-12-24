@@ -3,9 +3,9 @@ import type { PropsWithChildren, ReactNode } from "react";
 import { Pressable, ScrollView, Text, TextInput, type TextInputProps, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppToaster } from "../../components/app-toaster";
+import { Chevron } from "../../components/chevron";
 import { formSaveGap, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { HeaderCircle, headerTone } from "../../components/header-circle";
-import { Icon } from "../../components/icons";
 import { KeyboardScrollView } from "../../components/keyboard-scroll-view";
 import { useTheme } from "../../theme";
 import { pageSide } from "./page-parts";
@@ -186,9 +186,7 @@ export function MoreLine({ onPress }: { onPress: () => void }) {
       })}
     >
       <Text style={{ flex: 1, color: t.secondary, fontSize: 16 }}>More options</Text>
-      <View style={{ transform: [{ rotate: "90deg" }] }}>
-        <Icon name="chevron" size={16} color={t.secondary} />
-      </View>
+      <Chevron direction="down" />
     </Pressable>
   );
 }

@@ -42,6 +42,24 @@ describe("detectMailEvent", () => {
   it("ends after midnight when the email does", () => {
     expect(find("Dec 31, 10 PM - 1 AM")?.endsAt).toBe("2027-01-01T07:00:00.000Z");
   });
+  it("reads the end, the address under the time and the hour it is there", () => {
+    expect(
+      find(
+        "Friday, January 15, 2027, | 5:00 p.m. - 7:30 p.m.\nRiverside Courts | (212) 555-0100\n12 Oak St., New York, N.Y.10001\nTo RSVP, email us",
+      ),
+    ).toMatchObject({
+      startsAt: "2027-01-15T22:00:00.000Z",
+      endsAt: "2027-01-16T00:30:00.000Z",
+      timezone: "America/New_York",
+      location: "Riverside Courts, 12 Oak St., New York, N.Y.10001",
+    });
+  });
+  it("reads an address with no venue, in the person's zone where the state has two", () => {
+    expect(find("Dec 26 at 7 PM\n\n12 Oak St, Nashville, TN 37201")).toMatchObject({
+      startsAt: "2026-12-27T01:00:00.000Z",
+      location: "12 Oak St, Nashville, TN 37201",
+    });
+  });
   it("uses a meeting link when no place is named", () => {
     expect(find("Friday 3pm https://meet.google.com/abc-defg-hij")?.location).toBe(
       "https://meet.google.com/abc-defg-hij",
@@ -56,6 +74,7 @@ describe("detectMailEvent", () => {
     ["a deadline", "Please reply by Friday at 5 PM"],
     ["a sale", "Sale ends Sunday at 11:59 PM"],
     ["the past", "Order placed December 20 at 3:02 PM"],
+    ["opening hours", "Our team is available from 9 AM to 6 PM ET on Friday, December 25."],
     ["several days", "Yoga Dec 26 at 7 PM. Trivia Dec 28 at 8 PM."],
     ["a repeating class", "Every Tuesday at 6 PM"],
     ["an unreal date", "February 31 at 6 PM"],

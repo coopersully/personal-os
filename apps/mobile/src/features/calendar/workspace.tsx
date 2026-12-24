@@ -3,6 +3,7 @@ import { addLocalDays, localDateAt, localDateToIso, sameLocalDate } from "@perso
 import { router } from "expo-router";
 import { useContext, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Chevron } from "../../components/chevron";
 import { Icon } from "../../components/icons";
 import { hasPictures } from "../../components/picture-screen";
 import { Placeholder } from "../../components/placeholder";
@@ -214,9 +215,9 @@ function NarrowCalendar({ browser }: { browser: Browser | undefined }) {
                 accessibilityRole="button"
                 accessibilityLabel="Choose a date"
                 onPress={() => setJumping(true)}
-                style={[styles.iconButton, { transform: [{ rotate: "90deg" }] }]}
+                style={styles.iconButton}
               >
-                <Icon name="chevron" color={tint} />
+                <Chevron direction="down" size="button" color={tint} />
               </Pressable>
             )}
             {!next && (
@@ -419,9 +420,9 @@ function IconButton({
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      style={[styles.iconButton, flipped && { transform: [{ rotate: "180deg" }] }]}
+      style={styles.iconButton}
     >
-      <Icon name="chevron" color={t.ink} />
+      <Chevron direction={flipped ? "left" : "right"} size="button" color={t.ink} />
     </Pressable>
   );
 }

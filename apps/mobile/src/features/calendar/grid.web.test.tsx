@@ -72,7 +72,7 @@ vi.mock("../../theme", () => ({
   }),
   workspaceColor: () => "#ff3b30",
 }));
-vi.mock("../../components/icons", () => ({ Icon: () => <span /> }));
+vi.mock("../../components/chevron", () => ({ Chevron: () => <span /> }));
 vi.mock("./calendar-picker", () => ({
   CalendarPicker: () => (
     <div role="dialog" aria-modal="true">

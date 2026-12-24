@@ -17,6 +17,7 @@ import { grantedScreens } from "../navigation/access";
 import {
   budgetPlanOptions,
   cashflowOptions,
+  financeReferenceOptions,
   newRecordOptions,
   pictureOptions,
   taskBrowserOptions,
@@ -146,7 +147,10 @@ function AppRoutes() {
               options={{ title: "Edit budget", presentation: "modal" }}
             />
             <Stack.Screen name="finance-notification" options={{ title: "Finance update" }} />
-            <Stack.Screen name="finance-chat-reference" options={{ title: "Finance reference" }} />
+            <Stack.Screen
+              name="finance-chat-reference"
+              options={financeReferenceOptions({ title: "Finance reference" })}
+            />
             <Stack.Screen name="finance-account" options={pictureOptions({ title: "Account" })} />
             <Stack.Screen name="finance-account-edit" options={{ title: "Edit account" }} />
             <Stack.Screen

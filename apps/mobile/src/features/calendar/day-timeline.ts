@@ -35,6 +35,36 @@ export function phoneHours(
   };
 }
 
+/** How tall an hour is, and the least time an event is drawn for so that its name fits. */
+const hourHeight = 66;
+export const leastEventMinutes = 30;
+const largestText = 1.4;
+
+/**
+ * Where each event goes on the iPhone's day, in points from its first hour, growing with the text.
+ * What started before a folded day's first hour has ended, so it waits under "Earlier today"
+ * instead of reaching up over it.
+ */
+export function placeEvents(
+  layouts: readonly DayEventLayout[],
+  startHour: number,
+  fontScale: number,
+) {
+  const perHour = hourHeight * Math.min(Math.max(fontScale, 1), largestText);
+  const top = (minute: number) => (minute / 60 - startHour) * perHour;
+  const shown = layouts.filter((layout) => layout.startMinute >= startHour * 60);
+  return {
+    perHour,
+    top,
+    earlier: layouts.length - shown.length,
+    placed: shown.map((layout) => ({
+      ...layout,
+      top: top(layout.startMinute) + 2,
+      height: Math.max(28, top(layout.endMinute) - top(layout.startMinute) - 4),
+    })),
+  };
+}
+
 /** Free time between one event and the next, from now on: at least an hour of it. */
 export function freeGaps(layouts: readonly DayEventLayout[], minuteNow: number | null) {
   const busy = layouts

@@ -252,7 +252,7 @@ function headerActions() {
     .getAllByRole("button")
     .map((entry) => entry.textContent)
     .filter((label) => label);
-  fireEvent.click(screen.getByRole("button", { name: "Dismiss actions" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close menu" }));
   return labels;
 }
 /** Runs a header action through the native ellipsis menu, or the lone header button. */

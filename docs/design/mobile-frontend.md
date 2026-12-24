@@ -20,8 +20,8 @@ out going up over a blur of whatever scrolls underneath, so the bar reads as par
 still reacts to the content passing behind it. Each icon has its name under it (Cooper, December 23,
 2026). The active page shows its filled glyph in the
 workspace color; the rest are neutral outlines. The same `WorkspaceDock` renders on iOS, Android and
-web; Android draws the fade without the blur. Native menus and pickers own their selection marks,
-sections and dismissal. Use real platform glass rendering for other approved glass controls, with
+web; Android draws the fade without the blur. Menus are the shared app-drawn `Dropdown`; see [Expo menus and
+arrowheads](system.md#expo-menus-and-arrowheads). Use real platform glass rendering for other approved glass controls, with
 an honest fallback on unsupported platforms/web. The vertical workspace selector is an explicitly
 accepted custom interaction using native glass. Avoid fake glass shaders or custom tab indicator physics.
 
@@ -94,7 +94,7 @@ fields hide behind More details/Show more. Record time zones always inherit acco
 ## Actions and feedback
 
 Zero actions means no control; one action means an accessible icon button; multiple actions use
-a native vertical-ellipsis menu. Put ordinary actions first, then a separated destructive group
+the shared `RowActions` menu. Put ordinary actions first, then a separated destructive group
 at the bottom in red. Actions have semantic icons. Record cancel/trash are destructive; Close or
 Cancel in a picker only dismisses that draft. Preserve explicit destructive confirmations.
 
@@ -134,7 +134,7 @@ archived containers, not merely closed projects; those remain under Projects. Tr
 Restore. Give Archive and Trash distinct icons. Trash does not offer capture or permanent deletion
 without an explicit product decision and confirmation. A failed restore keeps the item recoverable.
 
-Filters live in a bounded sheet; sort/group use native selected menus. Global views narrow by
+Filters live in a bounded sheet; sort/group are titled groups in the shared menu. Global views narrow by
 List, Project and the Today, Tomorrow and Next 7 days due shortcuts. Display human-readable
 active chips and effective sorting/grouping beside results. Preserve fixed destination scope,
 distinguish filter reset from view reset, and make saved defaults explicit. See the detailed form
@@ -223,13 +223,12 @@ see the notification boundary record for current limitations.
 
 Glass controls must remain readable over their actual rendered material, not merely the page
 background. Header capsules use a legible dark foreground on the native light glass treatment;
-menu content follows its light/dark menu appearance. Keep enabled text/glyphs at primary emphasis
+menus are opaque and follow the app theme. Keep enabled text/glyphs at primary emphasis
 and disabled buttons visibly present with a distinct disabled state. Inspect both appearances
-and the editor header, floating Save and native popup together. Retain native glass rendering.
+and the editor header, floating Save and an open menu together. Retain native glass rendering.
 
-Menu text and icons share the same semantic color, including destructive red. UIImage menu
-assets preserve original pixels, so use generated semantic-color assets when template tint is
-unavailable. Reuse the exact Trash/Archive glyphs from their destination pages. Cancel record
+Menu text and icons share the same semantic color, including destructive red. The shared
+menu draws both from the registry and theme, so it needs no generated image assets. Reuse the exact Trash/Archive glyphs from their destination pages. Cancel record
 uses the cancel glyph; never substitute a disconnected-link icon. Ordinary actions and their
 icons remain neutral. Keep these rules in shared controls, not page-specific patches.
 
@@ -1323,7 +1322,7 @@ A confirmed Archive of a Gmail conversation offers Undo for ten seconds. An iClo
 
 ### Mail snooze and selection
 
-Snooze is nohmi's own record, not a change to the provider mailbox. A conversation's actions include Snooze, which opens a sheet asking when it should return: In 3 hours, Tomorrow morning and Next week (eight o'clock, next week on Monday), or any day and time still ahead. Every time is read and shown in the account's planning time zone, wherever the device is. The time sent is worked out when a row is pressed, not when the sheet opened, and a time that is no longer ahead is refused with a toast and nothing is sent. Choosing a time is the whole decision: the sheet closes, the conversation leaves the list and one Sonner toast runs from loading to "Snoozed until …" with Undo. Opened from a conversation, the sheet sits over it and the conversation closes once a time is chosen. The iOS menu reads its icons once when it mounts, so Mail gives a conversation's menu a new key whenever its actions or their icons change; without that an action that arrives after the mailboxes load shows the wrong icon or none. Mailboxes lists Snoozed under All inboxes. Each row there shows when the conversation returns ("Returns …", also read to assistive technology), from the `snoozedUntil` the API includes on conversations listed as snoozed, and offers End snooze instead of Snooze. End snooze removes the record through `DELETE /v1/mail/threads/:id/snooze`, which leaves a conversation that is not snoozed as it is. Its toast offers Undo, which snoozes the conversation again until the time it was waiting for, while that time is still ahead. A snooze or an End snooze that is refused or unconfirmed puts the conversation back and re-reads Mail.
+Snooze is nohmi's own record, not a change to the provider mailbox. A conversation's actions include Snooze, which opens a sheet asking when it should return: In 3 hours, Tomorrow morning and Next week (eight o'clock, next week on Monday), or any day and time still ahead. Every time is read and shown in the account's planning time zone, wherever the device is. The time sent is worked out when a row is pressed, not when the sheet opened, and a time that is no longer ahead is refused with a toast and nothing is sent. Choosing a time is the whole decision: the sheet closes, the conversation leaves the list and one Sonner toast runs from loading to "Snoozed until …" with Undo. Opened from a conversation, the sheet sits over it and the conversation closes once a time is chosen. Mailboxes lists Snoozed under All inboxes. Each row there shows when the conversation returns ("Returns …", also read to assistive technology), from the `snoozedUntil` the API includes on conversations listed as snoozed, and offers End snooze instead of Snooze. End snooze removes the record through `DELETE /v1/mail/threads/:id/snooze`, which leaves a conversation that is not snoozed as it is. Its toast offers Undo, which snoozes the conversation again until the time it was waiting for, while that time is still ahead. A snooze or an End snooze that is refused or unconfirmed puts the conversation back and re-reads Mail.
 
 Touching and holding a conversation starts a selection. While one is under way a tap selects instead of opening, each row shows whether it is selected, and the rows' own actions step aside. The bar under the title shows the number selected, Cancel, Select all, and the actions the selection allows: Mark as read and Mark as unread when some selected conversation would change, Archive when every selected conversation is in an inbox, and Snooze (End snooze under Snoozed). A selection holds at most 100 conversations; Select all takes the first 100 listed. The selection is what is still listed, and a new search clears it.
 

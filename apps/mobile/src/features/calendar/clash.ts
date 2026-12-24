@@ -5,7 +5,7 @@ import type {
   CalendarToday,
 } from "@personal-os/domain";
 import { formatClock } from "./logic";
-import { hasCompleteAvailability, holdsTime } from "./today";
+import { carve, hasCompleteAvailability, holdsTime, onYourDay } from "./today";
 
 /*
  * What today's answer shows running into each other, with the one free time that would fix it.
@@ -38,9 +38,18 @@ export type Clash = {
 /** Free time from now on, latest first when `latest`. */
 function gaps(today: CalendarToday, now: Date) {
   const from = Math.ceil(now.getTime() / (5 * minute)) * 5 * minute;
-  return today.freeTime.blocks
-    .map((block) => ({ from: Math.max(from, at(block.startsAt)), to: at(block.endsAt) }))
-    .filter((block) => block.to > block.from);
+  const free = today.freeTime.blocks
+    .map((block) => ({ start: Math.max(from, at(block.startsAt)), end: at(block.endsAt) }))
+    .filter((block) => block.end > block.start);
+  // Never offer time over something the page shows, even on a calendar that leaves it free.
+  const shown = [
+    ...today.happeningNow,
+    ...(today.next ? [today.next.occurrence] : []),
+    ...today.later,
+  ]
+    .filter(onYourDay)
+    .map((item) => ({ start: at(item.startsAt), end: at(item.endsAt) }));
+  return carve(free, shown).map(({ start, end }) => ({ from: start, to: end }));
 }
 
 /** An event only the person is on, kept in nohmi, so moving it tells nobody. */

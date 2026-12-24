@@ -5,7 +5,7 @@ import { Icon } from "../../components/icons";
 import type { RowAction } from "../../components/row-action-button";
 import { RowActions } from "../../components/row-actions";
 import { spacing, touchTarget, useTheme, workspaceColor } from "../../theme";
-import { actionsKey, messageTime, senderName } from "./logic";
+import { messageTime, senderName } from "./logic";
 import { decodeMailPreview } from "./message-content";
 
 import { SenderAvatar } from "./sender-avatar";
@@ -207,11 +207,7 @@ export function ThreadRow({
         )}
       </View>
       {!selecting && Platform.OS !== "ios" && (
-        <RowActions
-          key={actionsKey(remaining)}
-          label={`Actions for ${subject}`}
-          actions={remaining}
-        />
+        <RowActions label={`Actions for ${subject}`} actions={remaining} />
       )}
     </View>
   );

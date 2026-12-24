@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { G, Path, Rect, Text as SvgText } from "react-native-svg";
+import { useDrawing } from "../../components/drawing";
+import { step } from "../../components/drawing-steps";
 import { tabular } from "../../theme";
 import { cashBlockHeights, type LayerInput, netWorthLayers, wholeMoney } from "./money-pictures";
 
@@ -12,7 +14,10 @@ const strata: Record<LayerInput["key"], { fill: string; text: string }> = {
   other: { fill: "#174b5c", text: "#ffffff" },
 };
 
-/** What is owned lies in layers above the ground, today's amounts only; what is owed is below. */
+/**
+ * What is owned lies in layers above the ground, today's amounts only; what is owed is below. Both
+ * grow out of the ground.
+ */
 export function NetWorthLayers({
   layers,
   owed,
@@ -25,10 +30,14 @@ export function NetWorthLayers({
   currency?: string | null | undefined;
   height?: number;
 }) {
+  const progress = useDrawing();
   const drawing = netWorthLayers(layers, owed, height);
   if (!drawing) return null;
   const { ground } = drawing;
-  const words = (layer: LayerInput) => `${layer.label} ${wholeMoney(layer.amount, currency)}`;
+  const grown = step(progress, 0, 0.8);
+  const words = step(progress, 0.6, 1);
+  const up = (y: number) => ground - (ground - y) * grown;
+  const say = (layer: LayerInput) => `${layer.label} ${wholeMoney(layer.amount, currency)}`;
   const below = `Owed, below ground ${wholeMoney(-owed, currency)}`;
   return (
     <G>
@@ -38,12 +47,12 @@ export function NetWorthLayers({
           {/* The half point under each layer hides the seam between two antialiased edges. */}
           <Rect
             x={0}
-            y={layer.y}
+            y={up(layer.y)}
             width={390}
-            height={layer.height + 0.5}
+            height={layer.height * grown + 0.5}
             fill={strata[layer.key].fill}
           />
-          <Rect x={0} y={layer.y} width={390} height={1.5} fill="#ffffff" opacity={0.28} />
+          <Rect x={0} y={up(layer.y)} width={390} height={1.5} fill="#ffffff" opacity={0.28} />
           {layer.written && (
             <SvgText
               x={372}
@@ -51,21 +60,26 @@ export function NetWorthLayers({
               textAnchor="end"
               fontSize={14}
               fontWeight="600"
+              opacity={words}
               fill={strata[layer.key].text}
             >
-              {words(layer)}
+              {say(layer)}
             </SvgText>
           )}
         </G>
       ))}
       {drawing.owed && (
         <>
-          <Path d={`M0 ${ground} H390 V${ground + drawing.owed.height} H0Z`} fill="#e0a080" />
+          <Path
+            d={`M0 ${ground} H390 V${ground + drawing.owed.height * grown} H0Z`}
+            fill="#e0a080"
+          />
           <SvgText
             x={372}
             y={drawing.owed.labelY}
             textAnchor="end"
             fontSize={13}
+            opacity={words}
             fontWeight={drawing.owed.inside ? "600" : "500"}
             fill={drawing.owed.inside ? "#3b1a08" : "#ffffff"}
           >

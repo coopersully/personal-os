@@ -1,9 +1,11 @@
 import { Circle, Path, Rect, Text } from "react-native-svg";
+import { useDrawing } from "../../components/drawing";
+import { step } from "../../components/drawing-steps";
 import { climb } from "./picture-logic";
 
 export const summitHeight = 250;
 
-/** The person on the way up, with the top named. `share` is 0 to 1. */
+/** The person climbing to where they are, with the top named. `share` is 0 to 1. */
 export function Summit({
   share,
   you,
@@ -13,7 +15,9 @@ export function Summit({
   you?: string | undefined;
   summit: string;
 }) {
-  const { you: at, behind, ahead } = climb(share);
+  const progress = useDrawing();
+  const { you: at, behind, ahead } = climb(share * step(progress, 0, 0.9));
+  const words = step(progress, 0.75, 1);
   // Beside the dot while there is room to its left, otherwise above it.
   const width = (you?.length ?? 0) * 8.6 + 14;
   const beside = at.x - 18 - width > 8;
@@ -54,10 +58,19 @@ export function Summit({
       <Circle cx={at.x} cy={at.y} r={10} fill="#ffd98a" />
       {!!you && (
         <>
-          <Rect x={left} y={top} width={width} height={24} rx={12} fill="#3a2300" opacity={0.55} />
+          <Rect
+            x={left}
+            y={top}
+            width={width}
+            height={24}
+            rx={12}
+            fill="#3a2300"
+            opacity={0.55 * words}
+          />
           <Text
             x={left + width / 2}
             y={top + 17}
+            opacity={words}
             textAnchor="middle"
             fontSize={15}
             fontWeight="700"

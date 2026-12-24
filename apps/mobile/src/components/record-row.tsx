@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useTheme } from "../theme";
 import { Icon } from "./icons";
+import { Arrive } from "./motion";
 
 /** Trailing values belong to the heading line, never the description's width track. */
 export function RecordRow({
@@ -31,7 +32,7 @@ export function RecordRow({
 }) {
   const t = useTheme();
   const body = (
-    <View
+    <Arrive
       style={{
         flexDirection: "row",
         alignItems: centered ? "center" : "flex-start",
@@ -109,7 +110,7 @@ export function RecordRow({
           </Text>
         )}
       </View>
-    </View>
+    </Arrive>
   );
   return onPress && interactive ? (
     <Pressable

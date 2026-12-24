@@ -1,6 +1,7 @@
 import { Children, type PropsWithChildren, type ReactNode } from "react";
 import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { Icon, type IconName } from "../../components/icons";
+import { Arrive } from "../../components/motion";
 import { separatorWidth } from "../../components/separator";
 import { captureSize } from "../../components/workspace-clearance";
 import { spacing, tabular, useTheme } from "../../theme";
@@ -24,7 +25,7 @@ export function TodaySection({
 }>) {
   const t = useTheme();
   return (
-    <View style={{ gap: spacing.sm }}>
+    <Arrive style={{ gap: spacing.sm }}>
       <View style={{ flexDirection: "row", alignItems: "baseline", gap: spacing.sm }}>
         <View style={{ flex: 1 }}>
           <Text
@@ -56,7 +57,7 @@ export function TodaySection({
           ))}
         </View>
       )}
-    </View>
+    </Arrive>
   );
 }
 

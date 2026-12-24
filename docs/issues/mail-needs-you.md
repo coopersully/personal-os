@@ -49,6 +49,11 @@ including that Got it archives in Gmail.
 - Got it uses the existing archive, so a new message brings the conversation back as Gmail does.
 - An archived iCloud conversation can't be moved back yet, so Got it offers no Undo there.
 
+- An event's time is read in the zone of the state in its address, unless the email names a zone or
+  the state has more than one. A class in New York keeps its hour for someone reading in Chicago.
+
 ## Remaining
 
-- [ ] Merge, deploy the API, then install a new build on Cooper's iPhone.
+- [x] Merge #746 and #749.
+- [x] Read an event's end when written "5:00 p.m. - 7:30 p.m.", and the address under the time.
+- [ ] Deploy the API, then install a new build on Cooper's iPhone.

@@ -11,6 +11,7 @@
 - A conversation opens on a short summary written during upkeep, with the full email one tap away.
   With no agent, mail that needs the person opens on its own first lines.
 - An email about one event offers **Add to calendar**. The person checks the event before it saves.
+  The end time and the address under it come along, in the time zone of that address.
 - The main button follows the email: Add to calendar, Reply or Got it.
 - Attachments show a preview, an icon for the kind of file and a plain label such as "PDF, 53 KB".
 - Filed mail reads as a few rows (Receipts, Builds and testing, Newsletters and updates, Sign-in

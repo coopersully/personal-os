@@ -40,7 +40,7 @@ const datePattern = new RegExp(
   "gi",
 );
 const meridiem = "([ap])\\.?m\\b\\.?";
-const zone = "\\s*\\(?\\b(E[SD]?T|C[SD]?T|M[SD]?T|P[SD]?T|GMT|UTC|BST|CES?T)?\\b";
+const zone = "(?:\\s*\\(?\\b(E[SD]?T|C[SD]?T|M[SD]?T|P[SD]?T|GMT|UTC|BST|CES?T)\\b)?";
 const rangePattern = new RegExp(
   `\\b(\\d{1,2})(?::([0-5]\\d))?\\s*(?:${meridiem})?${zone}\\)?\\s*(?:-|–|—|to|until|till)\\s*(\\d{1,2})(?::([0-5]\\d))?\\s*${meridiem}`,
   "i",
@@ -61,13 +61,22 @@ const ZONES: Record<string, string> = {
 };
 /** Words that make a date something other than when to be somewhere. */
 const notAnEvent =
-  /\b(?:due|deadline|expir\w*|ends?|ending|closes?|valid|deliver\w*|arriv\w*|ship\w*|renew\w*|billed|charged|charge|payment|posted|updated|sent|received|created|placed|last|since|sale|save|order\w*|every|next)\b[^.!?\n]*$|\b(?:by|before|until|till|through)\s*(?:the\s+)?$/i;
+  /\b(?:available|due|deadline|expir\w*|ends?|ending|closes?|valid|deliver\w*|arriv\w*|ship\w*|renew\w*|billed|charged|charge|payment|posted|updated|sent|received|created|placed|last|since|sale|save|order\w*|every|next)\b[^.!?\n]*$|\b(?:by|before|until|till|through)\s*(?:the\s+)?$/i;
 /** Between a date and a time: the time is a deadline, or belongs to the next sentence. */
 const anotherTime =
   /\b(?:by|before|until|till|rsvp|deadline|due|closes?|respond|reply)\b|[.!?]\s+(?!(?:time|when|from|at|starts?|starting|begins?|doors)\b)[a-z]/i;
 const labelled = /(?:^|\n)\s*(?:when|date(?: and time)?|time)\s*:?\s*\n?[^\n]{0,30}$/i;
 const place =
   /(?:^|\n)[ \t]*(?:where|location|venue|address|place)[ \t]*(?::[ \t]*\n?|\n)[ \t]*([^\n]{3,200})/i;
+/** "430 Main St, New York, NY 10001": a street address that ends in its state and ZIP code. */
+const streetAddress = /^\d[^\n]{3,120},\s*([A-Z])\.?([A-Z])\.?,?\s*\d{5}\b/;
+/** States that keep one time zone throughout. The rest are read in the person's own zone. */
+const STATE_ZONES: [string, string][] = [
+  ["America/New_York", "CT DC DE GA MA MD ME NC NH NJ NY OH PA RI SC VA VT WV"],
+  ["America/Chicago", "AL AR IA IL LA MN MO MS OK WI"],
+  ["America/Denver", "CO MT NM UT WY"],
+  ["America/Los_Angeles", "CA WA"],
+];
 const meetingLink =
   /https:\/\/(?:[\w-]+\.)?(?:zoom\.us\/j|meet\.google\.com|teams\.microsoft\.com\/l\/meetup-join)\/[^\s<>")\]]+/i;
 const SCANNED = 12_000;
@@ -119,6 +128,25 @@ function dayOf(match: RegExpExecArray, received: LocalDate, american: boolean): 
   const same = real({ year: received.year, month: monthNumber, day });
   if (same && localDateToIso(same) >= localDateToIso(addLocalDays(received, -60))) return same;
   return real({ year: received.year + 1, month: monthNumber, day });
+}
+
+/** The address written just under a date and time, with the venue's name when that comes first. */
+function addressUnder(text: string): { place: string; zone: string | undefined } | null {
+  const lines = text
+    .split("\n")
+    .slice(1)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 2);
+  const at = lines.findIndex((line) => streetAddress.test(line));
+  const match = streetAddress.exec(lines[at] ?? "");
+  if (!match) return null;
+  const state = `${match[1]}${match[2]}`;
+  const venue = at === 1 ? lines[0]?.split("|")[0]?.trim() : "";
+  return {
+    place: [venue, match[0]].filter(Boolean).join(", ").slice(0, 200),
+    zone: STATE_ZONES.find(([, states]) => states.split(" ").includes(state))?.[0],
+  };
 }
 
 type Clock = { at: number; start: number; end: number | null; zone?: string };
@@ -182,7 +210,13 @@ export function detectMailEvent(input: {
     const day = dayOf(match, received, american);
     return day ? [{ day, at: match.index, end: match.index + match[0].length, match }] : [];
   });
-  const found: { startsAt: Date; endsAt: Date | null; zone: string; named: boolean }[] = [];
+  const found: {
+    startsAt: Date;
+    endsAt: Date | null;
+    zone: string;
+    named: boolean;
+    place?: string;
+  }[] = [];
   for (const [i, date] of dates.entries()) {
     const following = dates[i + 1];
     // "Saturday, December 27" is one date; the fuller part that follows it is the one to read.
@@ -205,7 +239,8 @@ export function detectMailEvent(input: {
     if (!clock) continue;
     const lead = text.slice(Math.max(0, anchor - 60), anchor);
     if (notAnEvent.test(lead)) continue;
-    const zoneOf = clock.zone ?? input.timeZone;
+    const address = addressUnder(text.slice(date.end));
+    const zoneOf = clock.zone ?? address?.zone ?? input.timeZone;
     const startsAt = localDateTimeToUtc(date.day, clock.start, zoneOf);
     if (startsAt <= input.receivedAt) continue;
     if (startsAt.getTime() - input.receivedAt.getTime() > 400 * 86_400_000) continue;
@@ -218,6 +253,7 @@ export function detectMailEvent(input: {
           : localDateTimeToUtc(addLocalDays(date.day, overnight), clock.end, zoneOf),
       zone: zoneOf,
       named: labelled.test(lead),
+      ...(address && { place: address.place }),
     });
   }
   const days = new Set(
@@ -236,6 +272,7 @@ export function detectMailEvent(input: {
     startsAt: chosen.startsAt.toISOString(),
     endsAt: ended?.toISOString() ?? null,
     timezone: chosen.zone,
-    location: place.exec(`\n${own}`)?.[1]?.trim() ?? meetingLink.exec(own)?.[0] ?? null,
+    location:
+      place.exec(`\n${own}`)?.[1]?.trim() ?? chosen.place ?? meetingLink.exec(own)?.[0] ?? null,
   };
 }

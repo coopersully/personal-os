@@ -2,6 +2,7 @@ import { ApiClientError } from "@personal-os/api-client";
 import { MAIL_MESSAGE_RESOURCE, resourceQueryMeta } from "@personal-os/client-features/query";
 import {
   getDefaultWorkspacePreferences,
+  type MailFiling,
   type MailThreadSummary,
   mailThreadSummarySchema,
   parseMailSearch,
@@ -84,6 +85,8 @@ export function useMailThreads(
   listId?: string,
   /** Plain inbox rules: `sorted` for the main inbox, `filed` for what they filed. */
   rules?: "sorted" | "filed",
+  /** One kind of filed mail. */
+  filing?: MailFiling,
 ) {
   const { api, owner, epoch } = useMail();
   const typed = search.trim();
@@ -96,6 +99,7 @@ export function useMailThreads(
     parseMailSearch(typed).account,
     listId,
     rules,
+    filing,
     enabled,
   ]);
   const [settled, setQuery] = useState({ typed, context });
@@ -115,7 +119,7 @@ export function useMailThreads(
       ...(accountIds.length || !enabled ? [accountIds] : []),
       ...(query ? [{ epoch }] : []),
       ...(listId ? [{ listId }] : []),
-      ...(rules ? [{ rules }] : []),
+      ...(rules ? [{ rules, ...(filing && { filing }) }] : []),
       ...(scope.kind === "scheduled" ? [{ mailboxes: scope.mailboxIds }] : []),
       ...(scope.kind === "mailbox" && scope.filter ? [{ filter: scope.filter }] : []),
     ],
@@ -127,6 +131,7 @@ export function useMailThreads(
         limit: MAIL_PAGE_SIZE,
         ...(listId ? { listId } : {}),
         ...(rules ? { rules } : {}),
+        ...(filing ? { filing } : {}),
         ...(query ? { query, ...(accountIds.length ? { accountIds } : {}) } : {}),
         ...pageParam,
       };
@@ -195,6 +200,22 @@ export function useMailMessages(threadId: string) {
     meta: messageMeta,
     enabled: !!owner,
     queryFn: () => api.listMailMessages(threadId, "rich"),
+    gcTime: MAIL_MESSAGE_RESOURCE.freshness.gcTimeMs,
+    staleTime: MAIL_MESSAGE_RESOURCE.freshness.staleTimeMs,
+  });
+}
+
+/**
+ * What a conversation comes down to. The email reads fine without it, so a failure stays silent.
+ */
+export function useMailBrief(threadId: string) {
+  const { api, owner } = useMail();
+  return useQuery({
+    queryKey: ["mail", owner, "brief", threadId],
+    meta: { ...messageMeta, scopedReadFeedback: true },
+    enabled: !!owner,
+    queryFn: () => api.getMailBrief(threadId),
+    retry: false,
     gcTime: MAIL_MESSAGE_RESOURCE.freshness.gcTimeMs,
     staleTime: MAIL_MESSAGE_RESOURCE.freshness.staleTimeMs,
   });

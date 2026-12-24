@@ -258,6 +258,28 @@ it("opens on the letter waiting longest, with the groups and the whole list belo
   expect(h.api.getMailThread).not.toHaveBeenCalled();
 });
 
+it("sums up a week of filed mail in rows, and each row opens its own kind", async () => {
+  h.api.getMailGlance.mockResolvedValue(
+    glance({
+      filed: [
+        { filing: "build", count: 25, senders: ["App Store Connect"] },
+        { filing: "receipt", count: 2, senders: ["Pizza place", "Pharmacy"] },
+      ],
+    }),
+  );
+  render(inbox());
+  expect(await heading("Filed this week")).toBeTruthy();
+  expect(button("Receipts. 2. Pizza place, Pharmacy")).toBeTruthy();
+  fireEvent.click(button("Builds and testing. 25. App Store Connect"));
+  expect(await heading("Builds and testing")).toBeTruthy();
+  await waitFor(() =>
+    expect(h.api.listMailThreadSummaries).toHaveBeenLastCalledWith(
+      expect.objectContaining({ rules: "filed", filing: "build" }),
+    ),
+  );
+  expect(screen.queryByRole("heading", { name: "Filed this week" })).toBeNull();
+});
+
 it("reads a conversation outside the loaded pages, and only the latest tap opens", async () => {
   let first: (thread: MailThreadSummary) => void = () => {};
   h.api.getMailGlance?.mockResolvedValue(

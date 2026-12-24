@@ -119,8 +119,12 @@ const prompt = async () => {
   render(<PermissionPrompt />);
   await act(async () => {});
 };
-const proceed = async () =>
-  fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+const proceed = async () => {
+  const button = await screen.findByRole("button", { name: "Continue" });
+  // It shows before the permissions are read, and a click on it does nothing until then.
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+};
 
 it("opens once after sign-in when iOS has not asked yet, and waits for navigation", async () => {
   h.ready = false;

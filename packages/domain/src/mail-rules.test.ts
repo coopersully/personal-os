@@ -85,6 +85,15 @@ describe("plain Mail rules", () => {
     expect(file({ from: "orders@shop.test", subject: "Your order #123", mailboxIds: [] })).toBe(
       "receipt",
     );
+    for (const subject of [
+      "Pocket Notes 3 is ready to test",
+      "Pocket Notes 1.2 (14) for iOS is now available to test",
+      "Your build has completed processing",
+      "Run failed: CI",
+    ])
+      expect(file({ from: "no-reply@builds.test", subject, mailboxIds: [] })).toBe("build");
+    for (const subject of ["Building a calmer home", "How to run a workshop"])
+      expect(file({ from: "news@paper.test", subject, mailboxIds: [] })).toBe("newsletter");
     expect(file({ from: "news@paper.test", subject: "This week", mailboxIds: ["INBOX"] })).toBe(
       "newsletter",
     );

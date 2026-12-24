@@ -10,6 +10,7 @@ import CalendarEventRoute from "../../app/calendar-event";
 import CalendarEventEditRoute from "../../app/calendar-event-edit";
 import { leaveEditor } from "../shell/leave-guard";
 import { eventWriteFailure } from "./data";
+import { FoundEventSheet } from "./event-editor";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -235,6 +236,41 @@ it("offers Add event on the agenda for the chosen day, only when a calendar can 
   mount(<CalendarRoute />);
   await screen.findByText(/^Nothing scheduled|^Every calendar|Standup/);
   await waitFor(() => expect(screen.queryByRole("button", { name: "Add event" })).toBeNull());
+});
+
+it("saves an event found in an email as it is, without leaving the email", async () => {
+  const [close, saved] = [vi.fn(), vi.fn()];
+  const found = {
+    title: "Glow pickleball",
+    startsAt: "2026-11-20T00:00:00.000Z",
+    endsAt: null,
+    allDay: false,
+    location: "12 Oak St",
+  };
+  mount(<FoundEventSheet found={found} close={close} saved={saved} />);
+  await waitFor(() => expect(field("Event title").value).toBe("Glow pickleball"));
+  expect(screen.getByRole("heading", { name: "Add to calendar" })).toBeVisible();
+  expect(field("Starts").value).toBe("2026-11-19");
+  expect(field("Start time").value).toBe("19:00");
+  expect(field("End time").value).toBe("19:30");
+
+  // The person looked and closed: nothing is saved and nothing is asked.
+  press("Close");
+  expect(close).toHaveBeenCalledOnce();
+  expect(h.api.createEvent).not.toHaveBeenCalled();
+
+  press("Add to calendar");
+  await waitFor(() => expect(saved).toHaveBeenCalledOnce());
+  expect(close).toHaveBeenCalledTimes(2);
+  expect(h.back).not.toHaveBeenCalled();
+  expect(h.api.createEvent).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      location: "12 Oak St",
+      startsAt: "2026-11-20T00:00:00.000Z",
+      title: "Glow pickleball",
+    }),
+  );
+  expect(h.success).toHaveBeenCalledExactlyOnceWith("Event created", { id: "toast-1" });
 });
 
 it("creates a timed event on the default calendar once the API confirms it", async () => {

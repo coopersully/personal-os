@@ -19,6 +19,7 @@ import {
   screenMailSenderInputSchema,
   screenMailSendersInputSchema,
   sendMailDraftInputSchema,
+  summarizeMailSchema,
   undoMailRecapItemInputSchema,
   updateMailDraftInputSchema,
   updateMailRuleInputSchema,
@@ -356,6 +357,25 @@ export function registerMailRoutes({ app, db, mail, mutationContext }: MailRoute
         context.get("principal").userId,
         context.req.param("id"),
         await parseBody(context, clearMailThreadSchema),
+      ),
+    }),
+  );
+  app.get("/v1/mail/threads/:id/brief", async (context) => {
+    context.header("Cache-Control", "no-store");
+    const principal = context.get("principal");
+    return context.json({
+      brief: await mail.brief.getBrief(principal.userId, context.req.param("id"), {
+        calendar: principal.scopes.has("calendar:read"),
+        signal: context.req.raw.signal,
+      }),
+    });
+  });
+  app.put("/v1/mail/threads/:id/summary", async (context) =>
+    context.json({
+      result: await mail.brief.summarize(
+        context.get("principal").userId,
+        context.req.param("id"),
+        await parseBody(context, summarizeMailSchema),
       ),
     }),
   );

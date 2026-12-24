@@ -50,6 +50,7 @@ import type {
   LegacyMailRuleAction,
   MailAddress,
   MailAttachment,
+  MailBriefEventInput,
   MailboxRole,
   MailDispositionKind,
   MailHealthDimension,
@@ -2057,6 +2058,33 @@ export const mailThreadClears = pgTable(
     clearedThrough: timestamp("cleared_through", { withTimezone: true }).notNull(),
   },
   (table) => [index("mail_thread_clears_user_idx").on(table.userId)],
+);
+
+/**
+ * An agent's short summary of a conversation, and the event it is about. It describes exactly one
+ * message, so it stops being shown once a newer one arrives.
+ */
+export const mailThreadSummaries = pgTable(
+  "mail_thread_summaries",
+  {
+    threadId: uuid("thread_id")
+      .primaryKey()
+      .references(() => mailThreads.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    messageId: uuid("message_id")
+      .notNull()
+      .references(() => mailMessages.id, { onDelete: "cascade" }),
+    summary: text("summary").notNull(),
+    event: jsonb("event").$type<MailBriefEventInput>(),
+    writtenAt: timestamp("written_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    index("mail_thread_summaries_user_idx").on(table.userId),
+    index("mail_thread_summaries_message_idx").on(table.messageId),
+    check("mail_thread_summaries_length_check", sql`length(${table.summary}) between 1 and 400`),
+  ],
 );
 
 /** The person's answer to the new-sender card: let this address into the inbox, or keep it out. */

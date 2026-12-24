@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest";
+import { detectMailEvent, mailEventTitle, mailOwnText } from "./mail-event.js";
+
+// Thursday, December 24, 2026 at 9 AM in Chicago.
+const receivedAt = new Date("2026-12-24T15:00:00.000Z");
+const find = (bodyText: string, subject = "Glow pickleball", timeZone = "America/Chicago") =>
+  detectMailEvent({ subject, bodyText, receivedAt, timeZone });
+const start = (bodyText: string, timeZone?: string) =>
+  find(bodyText, undefined, timeZone)?.startsAt;
+
+describe("detectMailEvent", () => {
+  it("reads the event a plain email is about", () => {
+    expect(
+      find(
+        "Bring a friend!\n\nWhen: Saturday, December 27, 2026 from 7:00 PM to 10:00 PM\nWhere: Riverside Courts, 12 Oak St\n\nSee you there",
+        "Reminder: Glow in the dark pickleball",
+      ),
+    ).toEqual({
+      title: "Glow in the dark pickleball",
+      startsAt: "2026-12-28T01:00:00.000Z",
+      endsAt: "2026-12-28T04:00:00.000Z",
+      timezone: "America/Chicago",
+      location: "Riverside Courts, 12 Oak St",
+    });
+  });
+  it.each([
+    ["Sat, Dec 26 · 7:00 PM EST", "2026-12-27T00:00:00.000Z"],
+    ["Join us Dec 26th, 7-10pm", "2026-12-27T01:00:00.000Z"],
+    ["Brunch is Dec 27 11-1 PM", "2026-12-27T17:00:00.000Z"],
+    ["We start at 7 p.m. on Saturday", "2026-12-27T01:00:00.000Z"],
+    ["Dinner tomorrow at noon", "2026-12-25T18:00:00.000Z"],
+    ["The call is 26 December at 19:00", "2026-12-27T01:00:00.000Z"],
+    ["Class: 12/26 6:30pm", "2026-12-27T00:30:00.000Z"],
+    ["Meet on 2027-01-05 at 09:00", "2027-01-05T15:00:00.000Z"],
+    ["Party on Jan 3 at 8pm", "2027-01-04T02:00:00.000Z"],
+    ["DATE\nSaturday, December 26\nTIME\n7:00 PM", "2026-12-27T01:00:00.000Z"],
+    ["Join us Dec 26. Doors open at 7 PM", "2026-12-27T01:00:00.000Z"],
+    ["Dec 31, 10 PM - 1 AM", "2027-01-01T04:00:00.000Z"],
+  ])("reads %s", (body, startsAt) => {
+    expect(start(body)).toBe(startsAt);
+  });
+  it("ends after midnight when the email does", () => {
+    expect(find("Dec 31, 10 PM - 1 AM")?.endsAt).toBe("2027-01-01T07:00:00.000Z");
+  });
+  it("uses a meeting link when no place is named", () => {
+    expect(find("Friday 3pm https://meet.google.com/abc-defg-hij")?.location).toBe(
+      "https://meet.google.com/abc-defg-hij",
+    );
+  });
+  it.each([
+    ["no time", "See you on Saturday, December 26"],
+    ["no date", "Doors open at 7 PM"],
+    ["a delivery", "Your package arrives Dec 26 by 8 PM"],
+    ["a deadline after the date", "See you Dec 26. RSVP by 5 PM."],
+    ["another sentence's time", "See you Dec 26. We answer the phone until 5 PM."],
+    ["a deadline", "Please reply by Friday at 5 PM"],
+    ["a sale", "Sale ends Sunday at 11:59 PM"],
+    ["the past", "Order placed December 20 at 3:02 PM"],
+    ["several days", "Yoga Dec 26 at 7 PM. Trivia Dec 28 at 8 PM."],
+    ["a repeating class", "Every Tuesday at 6 PM"],
+    ["an unreal date", "February 31 at 6 PM"],
+    ["an impossible hour", "Dec 26 at 15 PM"],
+    [
+      "quoted history",
+      "Sounds good.\n\nOn Thu, Dec 24, 2026 at 8:04 AM Rosa <r@x.com> wrote:\n> Friday at 5pm?",
+    ],
+  ])("offers nothing for %s", (_, body) => {
+    expect(find(body)).toBeNull();
+  });
+  it("does not guess which number is the month outside America", () => {
+    expect(start("Class 1/2/2027 at 6pm", "Europe/London")).toBeUndefined();
+    expect(start("Class 26/12 at 6pm", "Europe/London")).toBe("2026-12-26T18:00:00.000Z");
+  });
+});
+
+describe("mail text helpers", () => {
+  it("names the event from the subject", () => {
+    expect(mailEventTitle("Re: Fwd: You're invited to Game night")).toBe("Game night");
+    expect(mailEventTitle("Re: ")).toBe("Event");
+  });
+  it("keeps only what this message says", () => {
+    expect(mailOwnText("Yes!\n> old\n\n-----Original Message-----\nolder")).toBe("Yes!");
+    expect(mailOwnText("On Thu, Dec 24, 2026 Rosa wrote:\nMeet Saturday at 5 PM")).toBe("");
+  });
+});

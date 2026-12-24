@@ -25,6 +25,7 @@ import {
 } from "./data";
 import { type ComposeStart, draftRecipients, draftStage, draftStart } from "./draft-logic";
 import { sendUnconfirmed, useMailDrafts, useUnconfirmedSendsRestored } from "./drafts";
+import { useHeldSends } from "./held-send";
 import {
   inboxScope,
   type MailScope,
@@ -56,6 +57,7 @@ export function MailboxesScreen({
   useMailRevalidation();
   const [scope, setScope] = useState<MailScope | null>(null);
   const drafts = useMailDrafts();
+  const held = useHeldSends();
   const { owner } = useMail();
   // A draft is not opened until the device's record of unsettled sends is back.
   const restored = useUnconfirmedSendsRestored();
@@ -64,6 +66,7 @@ export function MailboxesScreen({
   const unsent = drafts.data?.filter(
     (draft) =>
       draftStage(draft) !== "sent" &&
+      !held.has(draft.id) &&
       (!accountIds.length || accountIds.includes(draft.accountId)) &&
       (!search ||
         `${draft.subject} ${draftRecipients(draft)}`.toLowerCase().includes(search.toLowerCase())),

@@ -1,6 +1,14 @@
-import type { MailAddress, MailGlance, MailThreadSummary } from "@personal-os/domain";
+import {
+  type MailAddress,
+  type MailFiling,
+  type MailGlance,
+  type MailGlanceFiled,
+  type MailThreadSummary,
+  mailFilingLabel,
+} from "@personal-os/domain";
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
+import { Icon, type IconName } from "../../components/icons";
 import { separatorWidth } from "../../components/separator";
 import { spacing, touchTarget, useTheme } from "../../theme";
 import { useMail } from "./data";
@@ -107,6 +115,64 @@ function ShowAll({ count, what, onPress }: { count: number; what: string; onPres
   );
 }
 
+const filingIcon: Record<MailFiling, IconName> = {
+  receipt: "receipt",
+  build: "code",
+  newsletter: "mail",
+  code: "key",
+};
+
+/** A week of filed mail as a few rows, one for each kind. Nothing in it needs the person. */
+function FiledGroups({
+  groups,
+  open,
+}: {
+  groups: MailGlanceFiled[];
+  open: (filing: MailFiling) => void;
+}) {
+  const t = useTheme();
+  return (
+    <>
+      <InboxSectionTitle title="Filed this week" />
+      <Group>
+        {groups.map(({ filing, count, senders }, index) => (
+          <Pressable
+            key={filing}
+            accessibilityRole="button"
+            accessibilityLabel={`${mailFilingLabel[filing]}. ${count}. ${senders.join(", ")}`}
+            accessibilityHint="Shows these emails"
+            onPress={() => open(filing)}
+            style={({ pressed }) => ({
+              minHeight: 60,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: spacing.md,
+              paddingHorizontal: spacing.lg,
+              paddingVertical: spacing.sm,
+              borderTopWidth: index ? separatorWidth(0.5) : 0,
+              borderColor: t.line,
+              backgroundColor: pressed ? t.pressed : undefined,
+            })}
+          >
+            <View style={{ width: 38, alignItems: "center" }}>
+              <Icon name={filingIcon[filing]} size={22} color={t.secondary} />
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text numberOfLines={1} style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>
+                {mailFilingLabel[filing]}
+              </Text>
+              <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 14 }}>
+                {senders.join(", ")}
+              </Text>
+            </View>
+            <Text style={{ color: t.secondary, fontSize: 15 }}>{count}</Text>
+          </Pressable>
+        ))}
+      </Group>
+    </>
+  );
+}
+
 /**
  * The first page of the inbox in groups: who needs the person, who they are waiting on, and
  * unread account notices. A group with nothing in it is left out. `summary` and `question` are
@@ -117,6 +183,7 @@ export function InboxSections({
   newest,
   open,
   search,
+  filed,
   summary,
   question,
 }: {
@@ -125,6 +192,8 @@ export function InboxSections({
   newest: MailThreadSummary[];
   open: (threadId: string) => void;
   search: (query: string) => void;
+  /** Opens one kind of filed mail. */
+  filed: (filing: MailFiling) => void;
   summary?: ReactNode;
   question?: ReactNode;
 }) {
@@ -226,6 +295,7 @@ export function InboxSections({
         </>
       )}
       {question}
+      {!!glance?.filed?.length && <FiledGroups groups={glance.filed} open={filed} />}
     </>
   );
 }

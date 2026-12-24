@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FullWindowOverlay } from "react-native-screens";
 import { Toaster } from "sonner-native";
 import { radius, spacing, useTheme } from "../theme";
-import { dismissToast, type ToastId } from "./action-toast";
+import { dismissToast, type ToastId, useNoticesKept } from "./action-toast";
 import { Icon } from "./icons";
 
 /** How long a plain outcome stays on a phone, where it lies over the page. */
@@ -56,6 +56,7 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const pathname = usePathname();
+  const kept = useNoticesKept();
   const inEditor =
     pathname === "/task-editor" ||
     pathname === "/task-container" ||
@@ -89,7 +90,8 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
         insets.top + (web ? spacing.md : headerRow + (backRowPages.has(pathname) ? backRow : 0))
       }
       // One notice at a time: a newer outcome replaces the last instead of piling up.
-      visibleToasts={1}
+      // A message waiting to send keeps its Undo, so others show beside it for those seconds.
+      visibleToasts={kept ? 20 : 1}
       gap={spacing.sm}
       duration={5000}
       closeButton

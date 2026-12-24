@@ -210,6 +210,7 @@ describe("the Mail glance for widgets and Siri through MCP", () => {
       {
         accountId: home.id,
         person: { address: "pat@vendor.example", name: "Pat" },
+        receivedAt: at(4).toISOString(),
         since: at(4).toISOString(),
         subject: "Quote for the deck",
         threadId: quote,

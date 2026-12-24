@@ -998,6 +998,7 @@ export function createManagedMailService(
           id: mailThreads.id,
           subject: mailThreads.subject,
           snippet: mailThreads.snippet,
+          bodyText: mailThreads.bodyText,
           from: mailThreads.from,
           receivedAt: mailThreads.receivedAt,
           unread: mailThreads.unread,
@@ -1045,6 +1046,7 @@ export function createManagedMailService(
             starred: row.starred,
             messageCount: row.messageCount,
             receivedAt: row.receivedAt,
+            bodyText: row.bodyText,
           },
           now(),
         );

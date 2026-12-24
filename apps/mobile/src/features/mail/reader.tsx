@@ -1,7 +1,7 @@
 import type { MailAddress, MailDraft, MailThreadSummary } from "@personal-os/domain";
 import { decodeHTMLStrict } from "entities";
 import { router } from "expo-router";
-import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ComponentRef, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
@@ -22,7 +22,7 @@ import { SheetHeader } from "../../components/sheet-header";
 import { relativeTime } from "../../components/when";
 import { spacing, touchTarget, useTheme } from "../../theme";
 import { mailChatDraft } from "../manager/conversation-draft";
-import { MessageAttachments } from "./attachments";
+import { listedAttachments, MessageAttachments } from "./attachments";
 import { MailComposer } from "./composer";
 import { type ComposerGuard, guardConversationComposer } from "./composer-guard";
 import {
@@ -46,6 +46,8 @@ import { useUnconfirmedSendsRestored } from "./drafts";
 import { EARLIER_SHOWN, EarlierMessages, FoldedMessage } from "./folded-message";
 import { actionsKey, senderName } from "./logic";
 import { MailMessageBody } from "./message-body";
+import { readableMail } from "./message-content";
+import { useExpectNoReply } from "./rules";
 import { SenderAvatar } from "./sender-avatar";
 import { ThreadStewardship } from "./stewardship";
 import { useMailTriage } from "./triage";
@@ -81,15 +83,25 @@ type ReaderProps = {
   };
   inline?: boolean;
   sheet?: ReactNode;
+  /** Moves on once the person is done with this conversation; without it the reader closes. */
+  leave?: () => void;
   close: () => void;
 };
 export type DraftStart = "opened" | "blocked" | "kept";
 type Viewed = (thread: MailThreadSummary) => void;
 export function MailReader(props: ReaderProps & { onViewed?: Viewed }) {
-  return props.onViewed ? (
-    <ConversationReader {...props} onViewed={props.onViewed} />
+  // Each conversation starts fresh, inside one sheet that stays up while it moves to the next.
+  const conversation = props.onViewed ? (
+    <ConversationReader key={props.thread.id} {...props} onViewed={props.onViewed} />
   ) : (
-    <StandaloneReader {...props} />
+    <StandaloneReader key={props.thread.id} {...props} />
+  );
+  return props.inline ? (
+    conversation
+  ) : (
+    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={props.close}>
+      {conversation}
+    </Modal>
   );
 }
 function StandaloneReader(props: ReaderProps) {
@@ -104,6 +116,7 @@ function ConversationReader({
   replying,
   inline = false,
   sheet,
+  leave,
   close,
   onViewed,
 }: ReaderProps & { onViewed: Viewed }) {
@@ -123,6 +136,10 @@ function ConversationReader({
   const [showEarlier, setShowEarlier] = useState(false);
   const [composing, setComposing] = useState<ComposeStart | null>(null);
   const loaded = messages.data;
+  const readable = useMemo(
+    () => new Map(loaded?.map((m) => [m.id, readableMail(m.bodyText, m.bodyHtml)] as const)),
+    [loaded],
+  );
   // A failed/empty read leaves the flag alone. Marking unread manually in this sheet
   // remains effective until the person opens the conversation again.
   const viewed = useRef<string | null>(null);
@@ -248,6 +265,7 @@ function ConversationReader({
   const earlier = loaded?.findIndex((message) => !folded(message.id)) ?? 0;
   const foldedAway = !showEarlier && earlier > EARLIER_SHOWN ? earlier : 0;
   const { owner } = useMail();
+  const expectNoReply = useExpectNoReply();
   const agent = useMailUpkeep().data?.schedules.some((s) => s.state === "active");
   const discussion: RowAction = {
     id: "discuss",
@@ -294,12 +312,47 @@ function ConversationReader({
     ...(actions ?? []),
   ];
   const native = Platform.OS === "ios";
-  const replies = offered.filter((action) => action.id === "reply" || action.id === "forward");
-  const toolbar = (actions ?? []).filter(
-    (action) => action.id === "archive" || action.id === "unread",
+  const wroteLast =
+    compose &&
+    !!loaded?.length &&
+    accounts.data?.some(
+      ({ email }) => email?.toLowerCase() === loaded.at(-1)?.from.address.toLowerCase(),
+    );
+  const noReply: RowAction | undefined = wroteLast
+    ? {
+        id: "no-reply",
+        label: "Not expecting a reply",
+        icon: "check",
+        onPress: () => {
+          void expectNoReply(thread.id, thread.receivedAt);
+          (leave ?? close)();
+        },
+      }
+    : undefined;
+  // One tap says "I've seen this": it leaves the inbox and the next conversation opens.
+  const archive = actions?.find((action) => action.id === "archive");
+  const done: RowAction | undefined = archive
+    ? { ...archive, id: "done", label: "Got it", icon: "check" }
+    : noReply;
+  const other = archive && noReply ? [noReply] : [];
+  // Forward sits under Reply's menu, or on its own when there is no Reply to hold it.
+  const canReply = offered.some((action) => action.id === "reply");
+  const replies = offered.filter(
+    (action) => action.id === "reply" || ((!done || !canReply) && action.id === "forward"),
   );
-  const extra = [...discuss, ...(actions ?? []).filter((action) => !toolbar.includes(action))];
-  const content = (
+  const replyMenu = [
+    ...groupAction,
+    ...offered.filter((action) => done && action.id === "forward"),
+    ...discuss,
+  ];
+  const toolbar = (actions ?? []).filter((action) => action.id === "unread");
+  const extra = [
+    ...other,
+    ...discuss,
+    ...(actions ?? []).filter((action) => action !== archive && !toolbar.includes(action)),
+  ];
+  const bar = !composing && (native ? replies.length > 0 || !!done : !!done);
+  return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.canvas }}>
       <View style={{ flex: 1 }}>
         {native ? (
@@ -354,7 +407,7 @@ function ConversationReader({
                   key={inline ? thread.id : actionsKey(offered)}
                   placement="header"
                   label="Conversation actions"
-                  actions={offered}
+                  actions={[...offered, ...other]}
                 />
               ) : undefined
             }
@@ -370,7 +423,7 @@ function ConversationReader({
           contentContainerStyle={{
             padding: spacing.page,
             gap: spacing.xl,
-            ...(native && { paddingTop: 68, paddingBottom: replies.length ? 84 : 24 }),
+            ...(native && { paddingTop: 68, paddingBottom: bar ? 84 : 24 }),
           }}
         >
           <PageRefreshMark refreshing={refresh.refreshing} top={68} />
@@ -478,36 +531,44 @@ function ConversationReader({
                     </Text>
                   )}
                 </View>
-                <MailMessageBody
-                  source={message.bodyText}
-                  html={message.bodyHtml}
-                  message={message}
-                  onComposeEmail={
-                    compose
-                      ? (url) => {
-                          try {
-                            setComposing(mailtoStart(thread.accountId, url));
-                          } catch {
-                            actionToast("Couldn’t open this email address.").error();
+                {readable.get(message.id) === "blank" ? (
+                  // A file sent with no message is the message, so nothing stands in for the text.
+                  !listedAttachments(message).length && (
+                    <Text style={{ color: t.secondary, fontSize: 15 }}>
+                      This email has no text.
+                    </Text>
+                  )
+                ) : (
+                  <MailMessageBody
+                    source={message.bodyText}
+                    html={readable.get(message.id) === "html" ? message.bodyHtml : undefined}
+                    message={message}
+                    onComposeEmail={
+                      compose
+                        ? (url) => {
+                            try {
+                              setComposing(mailtoStart(thread.accountId, url));
+                            } catch {
+                              actionToast("Couldn’t open this email address.").error();
+                            }
                           }
-                        }
-                      : undefined
-                  }
-                />
+                        : undefined
+                    }
+                  />
+                )}
                 <MessageAttachments message={message} />
                 {Platform.OS !== "web" && <View style={{ height: 0.5, backgroundColor: t.line }} />}
               </View>
             ),
           )}
         </ScrollView>
-        {native && replies.length > 0 && (
+        {bar && (
           <View
             pointerEvents="box-none"
             style={{
-              position: "absolute",
-              bottom: 4,
-              left: 0,
-              right: 0,
+              ...(native
+                ? { position: "absolute", bottom: 4, left: 0, right: 0 }
+                : { maxWidth: 480, width: "100%", alignSelf: "flex-end" }),
               flexDirection: "row",
               gap: spacing.sm,
               paddingHorizontal: spacing.page,
@@ -543,16 +604,44 @@ function ConversationReader({
                     {action.label}
                   </Text>
                 </Pressable>
-                {action.id === "reply" && groupAction.length + discuss.length > 0 && (
+                {native && action.id === "reply" && replyMenu.length > 0 && (
                   <RowActions
                     placement="header"
                     chevron
                     label="Reply and conversation options"
-                    actions={[action, ...groupAction, ...discuss]}
+                    actions={[action, ...replyMenu]}
                   />
                 )}
               </GlassSurface>
             ))}
+            {done && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={done.label}
+                accessibilityHint={
+                  done === noReply
+                    ? "Takes it off Waiting on and opens the next conversation"
+                    : "Archives this and opens the next conversation"
+                }
+                accessibilityState={{ disabled: !!done.disabled }}
+                disabled={done.disabled}
+                onPress={done.onPress}
+                style={({ pressed }) => ({
+                  flex: done === noReply ? 1.4 : 1,
+                  minHeight: touchTarget,
+                  borderRadius: touchTarget / 2,
+                  paddingHorizontal: spacing.md,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: t.primary,
+                  opacity: done.disabled ? 0.4 : pressed ? 0.65 : 1,
+                })}
+              >
+                <Text style={{ color: t.onPrimary, fontSize: 15, fontWeight: "600" }}>
+                  {done.label}
+                </Text>
+              </Pressable>
+            )}
           </View>
         )}
       </View>
@@ -569,12 +658,5 @@ function ConversationReader({
       )}
       {sheet}
     </SafeAreaView>
-  );
-  return inline ? (
-    content
-  ) : (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
-      {content}
-    </Modal>
   );
 }

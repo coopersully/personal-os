@@ -245,7 +245,8 @@ describe.sequential("workspace discovery and account preferences", () => {
     await database.db.insert(mailMessages).values({
       threadId: thread.id,
       remoteMessageId: "message",
-      bodyText: "Search needle in an older reply",
+      // Longer than PostgreSQL can turn into one search vector.
+      bodyText: `Search needle in an older reply ${Array.from({ length: 160_000 }, (_, word) => `w${word.toString(36)}x`).join(" ")}`,
       from: { address: "sender@example.com", name: "Sender" },
       receivedAt: instant,
     });
@@ -314,6 +315,15 @@ describe.sequential("workspace discovery and account preferences", () => {
   afterAll(async () => {
     await database?.close();
     await container?.stop();
+  });
+
+  it("finds mail by words split between its sender and a very long message", async () => {
+    const find = async (q: string) =>
+      (await search.search(userId, "mail", workspaceSearchQuerySchema.parse({ q }))).items.map(
+        ({ title }) => title,
+      );
+    expect(await find("sender@example.com needle")).toEqual(["A conversation"]);
+    expect(await find("needle absent-word")).toEqual([]);
   });
 
   it.each(["calendar", "tasks", "mail", "finances"] as SearchableWorkspace[])(

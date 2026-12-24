@@ -669,6 +669,7 @@ export const personalOsToolCatalog = {
   screen_mail_sender: write("mail", ["mail:write"]),
   list_waiting_mail_senders: read("mail", ["mail:read"]),
   screen_mail_senders: write("mail", ["mail:write"]),
+  clear_mail_need: write("mail", ["mail:write"]),
   keep_mail_in_inbox: write("mail", ["mail:write"]),
   snooze_mail: write("mail", ["mail:write"]),
   unsnooze_mail: write("mail", ["mail:write"]),

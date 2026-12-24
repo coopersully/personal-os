@@ -2592,6 +2592,51 @@ Apply reasoned categories to one or more transactions with confidence, meaning, 
 }
 ```
 
+## clear_mail_need
+
+Mark a conversation as done without a reply (cleared: true), or put it back (cleared: false). It leaves “needs a reply” and “waiting on” until its next message, such as when the user sent something and expects no answer. Only nohmi's local view changes; to also archive it at the provider use update_mail. Pass through as the receivedAt of the conversation you read, so a message that arrives meanwhile still shows. Use only when the user asks.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `clearMailThread`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "cleared": {
+      "type": "boolean"
+    },
+    "through": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        {
+          "type": "string",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        }
+      ]
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "nohmi object identifier"
+    }
+  },
+  "required": [
+    "cleared",
+    "id"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## close_out_task
 
 Tasks agent only. Complete one open task the person owns. Shared tasks must also be assigned to them. Pass the host, current task revision and direct evidence for that exact action dated after task creation (Mail confirmation or receipt, or a completed reminder). A Calendar event ending does not prove completion. Ask if unsure. Posts to the Tasks channel with Undo. Never deletes. Refuses a task with a recorded manual reopen or a prior reversed close-out. Repeating the same task and evidence is safe.

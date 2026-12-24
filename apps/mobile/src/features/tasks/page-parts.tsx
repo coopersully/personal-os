@@ -150,6 +150,8 @@ export function PageRow({
       {leading}
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text
+          // The longest words in a row still fit on one line of a small iPhone.
+          maxFontSizeMultiplier={1.8}
           style={{
             color: done ? t.secondary : t.ink,
             fontSize: 16,

@@ -175,7 +175,15 @@ export function DateField({
               close();
             }}
           />
-          <Action label="Done" onPress={close} />
+          <Action
+            label="Done"
+            onPress={() => {
+              // An empty field opens on today, and tapping the day already shown reports nothing.
+              if (!value)
+                onChange(dateOnly ? dateString(new Date(now)) : new Date(now).toISOString());
+              close();
+            }}
+          />
         </Actions>
       </View>
     </View>

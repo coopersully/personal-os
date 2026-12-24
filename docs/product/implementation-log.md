@@ -1,5 +1,19 @@
 # nohmi — Implementation Log
 
+## 2026-12-24 — Every iPhone screen follows its mockup
+
+- The search bar is gone. A page starts with its name, a search button and a "…" menu. The name opens Go to,
+  with one line from each workspace. Search is one page for everything.
+- Memory is a main page: what nohmi knows as a night sky, and one question at a time about guesses. Agents is
+  one too, with a dot for each run.
+- Today, Tasks, Calendar, Finances, rituals, chat, Settings, first setup and the create screens follow the
+  mockups. Calendar folds copies of one event, asks about likely duplicates, and offers free time for a clash.
+- Net worth uses the balances nohmi already stored, so it shows change over time.
+- The browser and the Mac keep their layout, except that Today's empty headline says "Nothing left for today".
+- New read-only API routes: memory overview and use, agents overview, balance history, event copies. No
+  migration. Deploy the API before the iPhone build. See the [checklist](../issues/iphone-mockups.md). Not yet
+  released.
+
 ## 2026-12-24 — Hand-entered accounts always count, and large text holds together
 
 - An account added by hand starts with your usual currency and needs one. An older one without a currency
@@ -10,6 +24,18 @@
   small phones.
 - No migration. Deploy the API before the iPhone build. See the
   [checklist](../issues/iphone-pictures.md). Not yet released.
+
+## 2026-12-24 — Mail you are done with leaves in one tap
+
+- An open inbox conversation has **Got it**: it archives, in Gmail too, and opens the next one. Undo is
+  offered for Google accounts only; iCloud and other IMAP archives cannot be put back from nohmi yet.
+- Mail the person sent no longer returns to the inbox after three days. It stays under "Waiting on",
+  and **Not expecting a reply** takes it off until someone writes again.
+- A single mass email no longer counts as needing a reply.
+- An email with no text shows its file with no blank block.
+- Mail search reads long messages without failing.
+- Migration 0272 adds one table and changes no existing data. Needs an API deploy and a new iPhone
+  build. See the [checklist](../issues/mail-needs-you.md). Not yet released.
 
 ## 2026-12-24 — The main pages open on a drawing
 

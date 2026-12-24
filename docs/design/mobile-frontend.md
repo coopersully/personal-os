@@ -31,11 +31,12 @@ conversation, whose own message field takes that place. In the browser Ask stays
 
 ## Shell, navigation and motion
 
-Keep shell chrome small and stable. On iPhone and Android the top search row spans available width; its leading
-workspace icon opens the workspace selector and replaces the magnifier. Its trailing account
-control opens account identity, Settings, Workspace settings, Agent settings and Log out. Each
-workspace in the selector shows one status line from Today's glance ("3 need you", "Next at 3:00 PM").
-A workspace nohmi could not check shows none.
+Keep shell chrome small and stable. On iPhone a main page starts with a pill naming where you are, a round
+search button and a round "…" button (Cooper, December 24, 2026). There is no search bar. The pill opens Go to;
+hold it and slide to jump to a workspace. "…" holds what the page can do, workspace settings and Log out. A
+page adds its own items with the hooks in `components/header-page.ts`. Tasks, Accounts and Mail can still show
+only what matches: the words appear in the header with an X. Pages above a workspace have Back, a centered
+title and at most one round button.
 
 The Expo browser and Mac shell has no standing search bar (Cooper, December 21, 2026). Its app bar
 holds the page title and a search button that opens the field in place; Escape, the close button or

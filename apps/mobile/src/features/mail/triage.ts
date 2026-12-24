@@ -429,20 +429,12 @@ export function useMailTriage() {
     if (!rejected) recheck(current);
   }
 
-  /**
-   * The mailboxes a conversation keeps once archived, or `null` when archive cannot take it out
-   * of the list: it is in no inbox, or the plain rules brought it back and would keep it here.
-   */
-  function archivable(thread: MailThreadSummary) {
-    return thread.ruleReturned ? null : archivedMailboxIds(thread, mailboxes);
-  }
-
   /** The change an action asks of a conversation, or `null` when it would change nothing. */
   function step(action: BulkAction, thread: MailThreadSummary, until?: Date): Step | null {
     if (action === "read") return thread.unread ? { thread, change: { unread: false } } : null;
     if (action === "unread") return thread.unread ? null : { thread, change: { unread: true } };
     if (action === "archive") {
-      const kept = archivable(thread);
+      const kept = archivedMailboxIds(thread, mailboxes);
       return kept ? { thread, change: { mailboxIds: kept } } : null;
     }
     if (action === "unsnooze") return { thread, change: { snoozedUntil: null } };
@@ -495,8 +487,7 @@ export function useMailTriage() {
       );
     },
     /**
-     * The actions a conversation offers. Archive appears only for a conversation in an inbox
-     * that the plain rules did not bring back.
+     * The actions a conversation offers. Archive appears only for a conversation in an inbox.
      * `onLeave` runs as the conversation leaves the list, before the API answers. Snooze asks
      * `onSnooze` for a time; a conversation listed under Snoozed offers to end its snooze.
      */
@@ -516,7 +507,7 @@ export function useMailTriage() {
     ): RowAction[] {
       // A conversation with a change in flight takes no second one.
       const disabled = changes.has(thread.id) || pending;
-      const kept = archivable(thread);
+      const kept = archivedMailboxIds(thread, mailboxes);
       return [
         {
           id: "star",

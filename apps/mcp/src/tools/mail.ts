@@ -3,6 +3,7 @@ import type { PersonalOsApiClient } from "@personal-os/api-client";
 import {
   answerMailLearningInputSchema,
   bulkUpdateMailInputSchema,
+  clearMailThreadSchema,
   createMailRuleInputSchema,
   idSchema,
   isoDateTimeSchema,
@@ -194,6 +195,23 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
       title: "Get mail rule summary",
     },
     async () => apiResult(() => api.getMailRuleSummary()),
+  );
+  server.registerTool(
+    "clear_mail_need",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+        readOnlyHint: false,
+      },
+      description:
+        "Mark a conversation as done without a reply (cleared: true), or put it back (cleared: false). It leaves “needs a reply” and “waiting on” until its next message, such as when the user sent something and expects no answer. Only nohmi's local view changes; to also archive it at the provider use update_mail. Pass through as the receivedAt of the conversation you read, so a message that arrives meanwhile still shows. Use only when the user asks.",
+      inputSchema: clearMailThreadSchema.safeExtend({ id }),
+      title: "Clear a mail need",
+    },
+    async ({ id: threadId, cleared, through }) =>
+      apiResult(() => api.clearMailThread(threadId, cleared, through)),
   );
   server.registerTool(
     "keep_mail_in_inbox",

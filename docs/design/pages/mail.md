@@ -198,10 +198,15 @@ The main inbox is sorted by rules that need no agent, so a new account is alread
 - **Filed.** Mail from a machine-style sender or a Gmail Promotions/Updates category leaves the
   main list. Account and security notices and mail that asks for an action stay. A sign-in code
   leaves an hour after it arrives. The Filed chip, beside All and the person's lists, shows only what was filed.
-- **Returned.** A conversation the person answered last comes back to the inbox three days after
-  their message if nobody replied, until fourteen days have passed.
+- **Waiting on.** A conversation the person wrote last in is listed there for fourteen days and never
+  returns to the inbox by itself. Swiping its row, or **Not expecting a reply** in the conversation,
+  takes it off until someone writes again. One Sonner toast with a ten-second Undo.
 - **Needs a reply.** Unread, starred or ongoing conversations from people, never from a machine
-  address, received in the last thirty days. A star keeps an older one counted.
+  address, received in the last thirty days. A star keeps an older one counted. A single mass email,
+  whose text offers a way to unsubscribe, never counts.
+- **Got it.** The main button at the bottom right of an open inbox conversation, beside Reply. It
+  archives and opens the next conversation in the same sheet, or closes after the last. Forward,
+  Reply all and Ask agent are behind Reply's chevron.
 - **Status line.** One line under the inbox heading: “3 need a reply”, “2 waiting on others”, “41
   handled today”, leaving out zero parts. Each part is its own button. With nothing outstanding it reads “Nothing needs you right now”.
   It is hidden in a list, the Filed view and search results.

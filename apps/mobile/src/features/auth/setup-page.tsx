@@ -120,7 +120,12 @@ export function SetupRow({
     <>
       <RowTile icon={icon} color={color} />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={{ color: t.ink, fontSize: 16, fontWeight: "500" }}>{title}</Text>
+        <Text
+          maxFontSizeMultiplier={1.8}
+          style={{ color: t.ink, fontSize: 16, fontWeight: "500" }}
+        >
+          {title}
+        </Text>
         {!!detail && <Text style={{ color: t.secondary, fontSize: 13 }}>{detail}</Text>}
       </View>
       {!!words && (

@@ -50,5 +50,5 @@ drawings for the iPhone app on December 23, 2026. The rules are in [pictures](..
 
 ## Remaining
 
-- [ ] See these last fixes on a simulator.
+- [x] See these last fixes on a simulator. The rest continues in [iphone-mockups](iphone-mockups.md).
 - [ ] Install on Cooper's iPhone.

@@ -45,6 +45,8 @@ function ScheduleForm(props: {
   previous: FinanceRecurringSchedule | null;
   account: { name: string; currencyCode: string | null } | undefined;
   timezone: string | undefined;
+  /** The cost just changed, so the new schedule starts with the next bill. */
+  newCost: boolean;
   /** The item was paused or cancelled after this form opened. */
   closed: boolean;
 }) {
@@ -61,7 +63,7 @@ function ScheduleForm(props: {
     cadence: previous?.cadence ?? "",
     timezone: previous?.timezone ?? timezone ?? "",
     anchorLocalDate: previous?.anchorLocalDate ?? null,
-    effectiveFrom: null,
+    effectiveFrom: props.newCost ? item.nextExpectedDate : null,
     day1: previous?.semimonthlyDays ? String(previous.semimonthlyDays[0]) : "",
     day2: previous?.semimonthlyDays ? String(previous.semimonthlyDays[1]) : "",
     amountBasis: known.basis ?? "",
@@ -268,14 +270,20 @@ function ScheduleForm(props: {
 
 /** Confirms or revises the schedule of the recurring item named by `kind` and `id`. */
 export function FinanceRecurringScheduleEditor() {
-  const { kind, id } = useLocalSearchParams<{ kind?: string; id?: string }>();
+  const { kind, id, newCost } = useLocalSearchParams<{
+    kind?: string;
+    id?: string;
+    newCost?: string;
+  }>();
   const { query, accounts, item, account, kind: itemKind, timezone } = useRecurringItem(kind, id);
   const schedules = useRecurringSchedules();
   const settled = useSettled(query, schedules, accounts);
   const open = item && (item.status === "active" || item.status === "needs_review");
   // Once the form has opened it stays: a re-read that finds the item paused must not discard
   // the entries. The form then says why it cannot be saved.
-  const opened = useRef<Omit<Parameters<typeof ScheduleForm>[0], "closed"> | null>(null);
+  const opened = useRef<Omit<Parameters<typeof ScheduleForm>[0], "closed" | "newCost"> | null>(
+    null,
+  );
   if (!opened.current && settled && item && open && item.revision && schedules.data)
     opened.current = {
       item: { ...item, revision: item.revision },
@@ -290,7 +298,7 @@ export function FinanceRecurringScheduleEditor() {
       <ReadState query={accounts}>
         <ReadState query={schedules}>
           {opened.current ? (
-            <ScheduleForm {...opened.current} closed={!open} />
+            <ScheduleForm {...opened.current} newCost={!!newCost} closed={!open} />
           ) : (
             <FinanceScreen editor title="Schedule">
               <Copy secondary>

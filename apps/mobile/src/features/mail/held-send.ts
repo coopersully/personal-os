@@ -1,7 +1,12 @@
 import type { MailDraft } from "@personal-os/domain";
 import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
-import { actionToast, dismissToast, UNDO_WINDOW_MS } from "../../components/action-toast";
+import {
+  actionToast,
+  dismissToast,
+  keepNotices,
+  UNDO_WINDOW_MS,
+} from "../../components/action-toast";
 import { senderName } from "./logic";
 
 /** Drafts on their way out, so no screen offers one as unsent mail meanwhile. */
@@ -37,11 +42,13 @@ export function sendingTo(draft: Pick<MailDraft, "to">) {
 export function holdSend(draft: MailDraft, send: () => Promise<unknown>, current: () => boolean) {
   let settled = false;
   mark(draft.id, true);
+  const release = keepNotices();
   const settle = () => {
     if (settled) return false;
     settled = true;
     clearTimeout(timer);
     leaving.remove();
+    release();
     return current();
   };
   const go = () => {

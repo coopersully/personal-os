@@ -134,6 +134,9 @@ describe("Mail briefs", () => {
       title: "Pickleball with Rosa",
       userId: f.owner.id,
     });
+    // Another event at that hour that shares only a word is not this one.
+    expect(await brief(mail.id)).toMatchObject({ event: { onCalendar: false } });
+    await f.db.update(calendarEvents).set({ title: "Pickleball (glow) with Rosa" });
     expect(await brief(mail.id)).toMatchObject({ event: { onCalendar: true }, next: "done" });
   });
 
@@ -175,6 +178,8 @@ describe("Mail briefs", () => {
       event: { endsAt: "2026-10-16T16:30:00.000Z", source: "invite", title: "Standup" },
       next: "add_to_calendar",
     });
+    const wordy = file.replace("SUMMARY:Standup", `SUMMARY:${"Standup ".repeat(100)}`);
+    expect((await brief(mail.id, async () => Buffer.from(wordy))).event?.title).toHaveLength(500);
     expect(
       await brief(mail.id, async () => {
         throw Error("offline");

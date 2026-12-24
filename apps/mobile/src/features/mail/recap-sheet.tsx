@@ -207,6 +207,8 @@ export function RecapSheet({
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={`Undo: ${summary}`}
+                      accessibilityState={{ disabled: answer.busy(key) }}
+                      disabled={answer.busy(key)}
                       onPress={() => void answer(key, "remove")}
                       style={{ minHeight: 44, minWidth: 44, justifyContent: "center" }}
                     >

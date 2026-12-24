@@ -34,6 +34,7 @@ describe("detectMailEvent", () => {
     ["Meet on 2027-01-05 at 09:00", "2027-01-05T15:00:00.000Z"],
     ["Party on Jan 3 at 8pm", "2027-01-04T02:00:00.000Z"],
     ["DATE\nSaturday, December 26\nTIME\n7:00 PM", "2026-12-27T01:00:00.000Z"],
+    ["Join us Dec 26. Doors open at 7 PM", "2026-12-27T01:00:00.000Z"],
     ["Dec 31, 10 PM - 1 AM", "2027-01-01T04:00:00.000Z"],
   ])("reads %s", (body, startsAt) => {
     expect(start(body)).toBe(startsAt);
@@ -50,6 +51,8 @@ describe("detectMailEvent", () => {
     ["no time", "See you on Saturday, December 26"],
     ["no date", "Doors open at 7 PM"],
     ["a delivery", "Your package arrives Dec 26 by 8 PM"],
+    ["a deadline after the date", "See you Dec 26. RSVP by 5 PM."],
+    ["another sentence's time", "See you Dec 26. We answer the phone until 5 PM."],
     ["a deadline", "Please reply by Friday at 5 PM"],
     ["a sale", "Sale ends Sunday at 11:59 PM"],
     ["the past", "Order placed December 20 at 3:02 PM"],
@@ -77,5 +80,6 @@ describe("mail text helpers", () => {
   });
   it("keeps only what this message says", () => {
     expect(mailOwnText("Yes!\n> old\n\n-----Original Message-----\nolder")).toBe("Yes!");
+    expect(mailOwnText("On Thu, Dec 24, 2026 Rosa wrote:\nMeet Saturday at 5 PM")).toBe("");
   });
 });

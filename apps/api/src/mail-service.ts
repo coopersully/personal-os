@@ -927,7 +927,11 @@ export function createMailService({
     const filed = sql`(${ruleFiledSql(userId)})`;
     if (query.rules === "filed") conditions.push(filed);
     if (query.rules === "filed" && query.filing)
-      conditions.push(sql`${filingSql} = ${query.filing}`);
+      // One kind opens from its count in the last week, so it holds that week too.
+      conditions.push(
+        sql`${filingSql} = ${query.filing}`,
+        gte(mailThreads.receivedAt, new Date(now().getTime() - MAIL_FILED_GROUP_DAYS * 86_400_000)),
+      );
     // A sender the person screened out stays out of both rule views; their mail is not deleted.
     if (query.rules && !query.query) conditions.push(notBlockedSql(userId));
     if (query.rules === "sorted" && !query.query && !query.listId)

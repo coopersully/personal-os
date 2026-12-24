@@ -148,7 +148,7 @@ export function RecapArt({ handled }: { handled: number }) {
   return Array.from({ length: Math.min(handled, ENVELOPES) }, (_, index) => index).map((index) => (
     <G
       key={index}
-      transform={`translate(${29 + (index % PER_ROW) * 42} ${6 + Math.floor(index / PER_ROW) * 36})`}
+      transform={`translate(${18 + (index % PER_ROW) * 42} ${6 + Math.floor(index / PER_ROW) * 36})`}
     >
       <Rect width={34} height={24} rx={5} fill="#ffffff" fillOpacity={0.9} />
       <Path d="M3 5l14 9 14-9" fill="none" stroke="#17603f" strokeWidth={2} />

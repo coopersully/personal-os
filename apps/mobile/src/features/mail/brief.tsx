@@ -22,7 +22,8 @@ export function useSummaryFirst({
 }: {
   brief: MailBrief | undefined;
   failed: boolean;
-  needsYou: boolean;
+  /** Unknown in a view that has no reply list, where the brief's own next step answers. */
+  needsYou: boolean | undefined;
   skip: boolean;
 }) {
   const [view, setView] = useState<"deciding" | "summary" | "email">(skip ? "email" : "deciding");
@@ -31,7 +32,9 @@ export function useSummaryFirst({
     if (failed) return setView("email");
     if (brief)
       return setView(
-        brief.summary || (needsYou && brief.opening.endsWith("…")) ? "summary" : "email",
+        brief.summary || ((needsYou ?? brief.next === "reply") && brief.opening.endsWith("…"))
+          ? "summary"
+          : "email",
       );
     const timer = setTimeout(() => setView("email"), BRIEF_WAIT_MS);
     return () => clearTimeout(timer);
@@ -47,9 +50,14 @@ export function briefEventWhen(event: MailBriefEvent, timeZone: string) {
       ? new Date(Date.parse(event.startsAt) + 86_400_000).toISOString()
       : event.startsAt);
   const when = eventWhenLabel({ ...event, endsAt, provider: "google" }, timeZone);
-  if (event.endsAt || event.allDay) return when;
   // An email that names no end shows only when it starts.
-  return when.replace(` – ${formatClock(event.startsAt, timeZone)}`, "");
+  const known =
+    event.endsAt || event.allDay
+      ? when
+      : when.replace(` – ${formatClock(event.startsAt, timeZone)}`, "");
+  // The hours stay on one line: a narrow screen breaks after the day, not before "PM".
+  const [day, hours] = known.split(" · ");
+  return hours ? `${day} · ${hours.replaceAll(" ", "\u00a0")}` : known;
 }
 
 /** What the newest message says, in place of the email: its summary, or its own first lines. */

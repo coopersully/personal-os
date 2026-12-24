@@ -1170,7 +1170,7 @@ export function MailThreadList({
           actions={actions(open, () => leaveFor(open.id))}
           leave={() => leaveFor(open.id)}
           compose
-          needsYou={!!glance.data?.needsReply.some(({ threadId }) => threadId === open.id)}
+          needsYou={glance.data?.needsReply.some(({ threadId }) => threadId === open.id)}
           {...(browser?.reply
             ? { replying: { open: !!browser.replying, set: browser.reply } }
             : nativeReplying

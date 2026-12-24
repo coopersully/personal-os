@@ -11,4 +11,4 @@ export function attachmentPreview(content: MailAttachmentContent): Promise<strin
   return withAttachmentFile(content, (uri) => viewer.thumbnailFile(uri, 340));
 }
 
-export const canPreview = (_label: string) => true;
+export const canPreview = (_file: { contentType: string }) => true;

@@ -62,6 +62,9 @@ const ZONES: Record<string, string> = {
 /** Words that make a date something other than when to be somewhere. */
 const notAnEvent =
   /\b(?:due|deadline|expir\w*|ends?|ending|closes?|valid|deliver\w*|arriv\w*|ship\w*|renew\w*|billed|charged|charge|payment|posted|updated|sent|received|created|placed|last|since|sale|save|order\w*|every|next)\b[^.!?\n]*$|\b(?:by|before|until|till|through)\s*(?:the\s+)?$/i;
+/** Between a date and a time: the time is a deadline, or belongs to the next sentence. */
+const anotherTime =
+  /\b(?:by|before|until|till|rsvp|deadline|due|closes?|respond|reply)\b|[.!?]\s+(?!(?:time|when|from|at|starts?|starting|begins?|doors)\b)[a-z]/i;
 const labelled = /(?:^|\n)\s*(?:when|date(?: and time)?|time)\s*:?\s*\n?[^\n]{0,30}$/i;
 const place =
   /(?:^|\n)[ \t]*(?:where|location|venue|address|place)[ \t]*(?::[ \t]*\n?|\n)[ \t]*([^\n]{3,200})/i;
@@ -86,7 +89,7 @@ export function mailOwnText(bodyText: string): string {
   const quoted = text.search(
     /(?:^|\n)[ \t]*(?:On [^\n]{5,200}(?:\n[^\n]{0,200})?wrote:|-{2,} ?Original Message ?-{2,}|_{10,})/,
   );
-  return (quoted > 0 ? text.slice(0, quoted) : text)
+  return (quoted >= 0 ? text.slice(0, quoted) : text)
     .split("\n")
     .filter((line) => !/^\s*>/.test(line))
     .join("\n")
@@ -189,6 +192,7 @@ export function detectMailEvent(input: {
     const from = paired ? (dates[i - 1]?.at ?? date.at) : date.at;
     const after = text.slice(date.end, Math.min(date.end + 60, following?.at ?? text.length));
     let clock = clockIn(after);
+    if (clock && anotherTime.test(after.slice(0, clock.at))) clock = null;
     let anchor = from;
     if (!clock) {
       const start = Math.max(paired ? (dates[i - 2]?.end ?? 0) : before, from - 40);

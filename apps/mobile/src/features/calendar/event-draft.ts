@@ -214,6 +214,8 @@ export function foundEventDraft(
     return {
       ...newEventDraft(localDateToIso(first), new Date(), timeZone, durationMinutes),
       allDay: true,
+      // Taken from the event: late in the evening a new draft for today starts tomorrow.
+      startDate: localDateToIso(first),
       endDate: localDateToIso(last),
       location: found.location ?? "",
       title: found.title,

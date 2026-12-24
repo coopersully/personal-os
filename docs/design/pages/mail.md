@@ -409,7 +409,7 @@ Release preview object URLs when closed and never persist attachment bodies in b
 Downloads are user-initiated, except small previews on iPhone and pictures elsewhere.
 
 Each tile shows an icon for the kind of file and a plain label such as "PDF, 53 KB". Up to six files
-of the newest visible message, 12 MB together, are read one at a time to show their first page. The
+of each message shown in full, 12 MB together, are read one at a time to show their first page. The
 bytes stay in memory only while the conversation is open and are reused when the person taps the file.
 Reading stops when the conversation closes.
 

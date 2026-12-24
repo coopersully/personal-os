@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { toast } from "sonner-native";
 
 /** How long a reversible result keeps its Undo action (docs/design/feedback.md, "Undo"). */
@@ -48,6 +49,33 @@ export function actionToast(title: string) {
     },
   };
 }
+
+let kept = 0;
+const keepers = new Set<() => void>();
+const tellKeepers = (change: number) => {
+  kept += change;
+  for (const keeper of keepers) keeper();
+};
+
+/**
+ * Keeps the notices on screen from being replaced by newer ones, for an Undo that has no other
+ * place. Newer notices show beside it until the returned function is called.
+ */
+export function keepNotices(): () => void {
+  let over = false;
+  tellKeepers(1);
+  return () => {
+    if (over) return;
+    over = true;
+    tellKeepers(-1);
+  };
+}
+const subscribeKept = (listener: () => void) => {
+  keepers.add(listener);
+  return () => void keepers.delete(listener);
+};
+const isKept = () => kept > 0;
+export const useNoticesKept = () => useSyncExternalStore(subscribeKept, isKept, isKept);
 
 /** Dismiss one toast, or every toast when `id` is omitted. */
 export function dismissToast(id?: ToastId) {

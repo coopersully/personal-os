@@ -3183,6 +3183,13 @@ it("opens today's recap from the status line and undoes one item with Sonner", a
   expect(
     await screen.findByRole("button", { name: "Undo: Mail from jobs rarely needs you." }),
   ).toBeTruthy();
+  h.answerLearning.mockReturnValueOnce(new Promise(() => {}));
+  const undoLearned = screen.getByRole("button", {
+    name: "Undo: Mail from jobs rarely needs you.",
+  });
+  fireEvent.click(undoLearned);
+  fireEvent.click(undoLearned);
+  expect(h.answerLearning).toHaveBeenCalledOnce();
   expect(await screen.findByText("1 filed, 1 archived")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Open Your receipt" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Undo archived Board packet" }));

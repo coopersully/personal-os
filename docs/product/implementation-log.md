@@ -11,6 +11,7 @@
   codes). The recap opens on a drawing and lists what Mail learned. Decisions lists recent answers
   with Undo. A waiting draft shows under its conversation.
 - On iPhone, Send holds a message for ten seconds with Undo, and closing the composer keeps a draft.
+  Leaving the app during those seconds sends the message at once and ends Undo.
   Attaching files and sending later are not built: nohmi cannot send either yet.
 - Agents write summaries with `summarize_mail`. Mail agent instructions are now version 6.
 - Migration 0273 adds one table and changes no existing data. File previews need a new iPhone build.

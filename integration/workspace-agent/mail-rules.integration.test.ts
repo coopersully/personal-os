@@ -191,6 +191,10 @@ describe("plain Mail rules through MCP", () => {
     expect(await call("list_mail", { rules: "filed", filing: "build" })).toMatchObject([
       { id: build },
     ]);
+    // The older newsletter is filed too, but not in this week's group.
+    expect(await call("list_mail", { rules: "filed", filing: "newsletter" })).toMatchObject([
+      { id: promotion },
+    ]);
 
     const other = await f.connectAgent(["mail:read", "mail:write"], { ownerId: f.otherOwner.id });
     const foreign = await other.client.callTool({

@@ -31,6 +31,7 @@ const file = (change: Partial<MailAttachment> = {}): MailAttachment => ({
   size: 2048,
   ...change,
 });
+const opened = { data: "", contentType: "", size: 0 };
 /** A kind of file with no preview, so only a tap downloads it. */
 const notes = file({ filename: "notes.docx", contentType: "application/octet-stream" });
 const message = (attachments: MailAttachment[], bodyHtml?: string) =>
@@ -111,6 +112,20 @@ it("keeps the icon, says nothing and still opens when a preview can't be drawn",
   expect(h.error).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: /agenda/ }));
   await waitFor(() => expect(h.open).toHaveBeenCalledOnce());
+});
+
+it("never shows one message's file under another that reuses its id", async () => {
+  h.preview.mockResolvedValueOnce("data:image/png;base64,first");
+  const view = render(<MessageAttachments message={message([file()])} />);
+  await screen.findByRole("img", { hidden: true });
+  h.download.mockReturnValue(new Promise(() => {}));
+  view.rerender(<MessageAttachments message={{ ...message([file()]), id: "m2" }} />);
+  expect(screen.queryByRole("img", { hidden: true })).toBeNull();
+  h.download.mockResolvedValue({ filename: "new.pdf", data: "", contentType: "", size: 0 });
+  fireEvent.click(screen.getByRole("button"));
+  await waitFor(() =>
+    expect(h.open).toHaveBeenCalledExactlyOnceWith({ ...opened, filename: "new.pdf" }),
+  );
 });
 
 it("stops drawing previews when the conversation closes", async () => {

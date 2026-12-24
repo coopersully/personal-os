@@ -36,6 +36,20 @@ const previewBudget = 12 * 1024 * 1024;
 
 type Preview = { content: MailAttachmentContent; image: string | null };
 
+/**
+ * One preview downloads at a time across every open message, because the server gives a person two
+ * downloads at once and the other is for the file they tap.
+ */
+let previewing: Promise<unknown> = Promise.resolve();
+function inTurn<T>(read: () => Promise<T>): Promise<T> {
+  const mine = previewing.then(read);
+  previewing = mine.catch(() => undefined);
+  return mine;
+}
+
+/** File ids can repeat between messages, so a preview is kept under both. */
+const previewKey = (messageId: string, fileId: string) => `${messageId}\n${fileId}`;
+
 /** The first pages and pictures of a message's files, drawn one at a time as they arrive. */
 function usePreviews(message: MailMessage, files: MailAttachment[]) {
   const { api } = useMail();
@@ -44,7 +58,7 @@ function usePreviews(message: MailMessage, files: MailAttachment[]) {
   const drawn = files
     .filter((file) => {
       const kind = fileKind(file);
-      if (!kind.previewed || !canPreview(kind.label) || file.projectionIssue) return false;
+      if (!kind.previewed || !canPreview(file) || file.projectionIssue) return false;
       if (file.size <= 0 || file.size > limit || file.size > left) return false;
       left -= file.size;
       return true;
@@ -60,14 +74,15 @@ function usePreviews(message: MailMessage, files: MailAttachment[]) {
       for (const file of latest.current.drawn) {
         // A preview that can't be drawn leaves the icon. Opening the file reports its own failure.
         try {
-          const content = await latest.current.api.downloadMailAttachment(
-            message.id,
-            file.id,
-            stop.signal,
-          );
+          const content = await inTurn(async () => {
+            stop.signal.throwIfAborted();
+            return latest.current.api.downloadMailAttachment(message.id, file.id, stop.signal);
+          });
           const image = await attachmentPreview(content).catch(() => null);
           if (stop.signal.aborted) return;
-          setPreviews((current) => new Map(current).set(file.id, { content, image }));
+          setPreviews((current) =>
+            new Map(current).set(previewKey(message.id, file.id), { content, image }),
+          );
         } catch {
           if (stop.signal.aborted) return;
         }
@@ -96,7 +111,8 @@ export function MessageAttachments({ message }: { message: MailMessage }) {
     setOpening(file.id);
     try {
       await openAttachmentFile(
-        previews.get(file.id)?.content ?? (await api.downloadMailAttachment(message.id, file.id)),
+        previews.get(previewKey(message.id, file.id))?.content ??
+          (await api.downloadMailAttachment(message.id, file.id)),
       );
     } catch {
       actionToast("Couldn’t open this attachment.").error({
@@ -120,7 +136,7 @@ export function MessageAttachments({ message }: { message: MailMessage }) {
         const name = file.filename || "Untitled attachment";
         const kind = fileKind(file);
         const detail = [kind.label, fileSize(file.size)].filter(Boolean).join(", ");
-        const image = previews.get(file.id)?.image;
+        const image = previews.get(previewKey(message.id, file.id))?.image;
         const large = image && files.length === 1;
         return (
           <Pressable

@@ -193,6 +193,26 @@ describe("summary first", () => {
   });
 });
 
+describe("a newer message", () => {
+  const newer = { ...message, bodyText: "Moved to Sunday.", id: "m2" };
+  it("never describes it with the last one's summary, and reads the summary again", async () => {
+    h.api.listMailMessages?.mockResolvedValue([message, newer]);
+    h.api.getMailBrief?.mockResolvedValue(brief({ event, summary: "Saturday at 7." }));
+    open();
+    expect(await screen.findByText("Moved to Sunday.", undefined, { timeout: 3_000 })).toBeTruthy();
+    expect(screen.queryByText("Saturday at 7.")).toBeNull();
+    expect(screen.queryByText("Not on your calendar")).toBeNull();
+    expect(h.api.getMailBrief).toHaveBeenCalledTimes(2);
+  });
+  it("reads the messages again when the summary is the newer one", async () => {
+    h.api.listMailMessages?.mockResolvedValueOnce([message]).mockResolvedValue([message, newer]);
+    h.api.getMailBrief?.mockResolvedValue(brief({ messageId: "m2", summary: "Now Sunday." }));
+    open();
+    expect(await screen.findByText("Now Sunday.")).toBeTruthy();
+    expect(h.api.listMailMessages).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("the main button", () => {
   it("adds the event, then goes back to Got it", async () => {
     h.api.getMailBrief?.mockResolvedValue(brief({ event, next: "add_to_calendar" }));

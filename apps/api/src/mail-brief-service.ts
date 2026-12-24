@@ -12,6 +12,7 @@ import {
   detectMailEvent,
   type MailBrief,
   type MailBriefEvent,
+  mailBriefEventSchema,
   mailBriefSchema,
   mailEventTitle,
   mailOpening,
@@ -23,6 +24,7 @@ import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import type { ConnectedMailGateway } from "./connector-service.js";
 import { AppError } from "./errors.js";
 import { isCalendarCommitmentAttachment } from "./mail-calendar-intake.js";
+import { inviteReadBudget } from "./read-budget.js";
 
 /** An invitation is read from the provider while the person waits, so it gets little time. */
 const INVITE_TIMEOUT_MS = 6_000;
@@ -30,7 +32,29 @@ const INVITE_MAX_BYTES = 256 * 1024;
 
 type FoundEvent = Omit<MailBriefEvent, "onCalendar">;
 
-const words = (title: string) => new Set(title.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []);
+/** Words in so many titles that sharing one says nothing about the event. */
+const COMMON = new Set([
+  "the",
+  "and",
+  "for",
+  "with",
+  "from",
+  "your",
+  "you",
+  "our",
+  "at",
+  "to",
+  "of",
+]);
+const words = (title: string) =>
+  new Set((title.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? []).filter((w) => !COMMON.has(w)));
+
+/** At the same time, one title has to say everything the other does to be the same event. */
+function sameEvent(a: string, b: string) {
+  if (a.trim().toLowerCase() === b.trim().toLowerCase()) return true;
+  const [fewer, more] = [words(a), words(b)].sort((x, y) => x.size - y.size);
+  return !!fewer?.size && [...fewer].every((word) => more?.has(word));
+}
 
 /** What one conversation comes down to: its summary, the event it is about and the next step. */
 export function createMailBriefService({
@@ -42,8 +66,8 @@ export function createMailBriefService({
   gateway: Pick<ConnectedMailGateway, "downloadAttachment">;
   now: () => Date;
 }) {
-  async function newest(userId: string, threadId: string) {
-    const [record] = await db
+  async function newest(userId: string, threadId: string, reader: Pick<Database, "select"> = db) {
+    const [record] = await reader
       .select({
         accountEmail: calendarAccounts.email,
         accountId: mailThreads.accountId,
@@ -90,18 +114,28 @@ export function createMailBriefService({
         !file.projectionIssue &&
         file.size <= INVITE_MAX_BYTES,
     );
-    if (!attachment || !gateway.downloadAttachment) return null;
+    const download = gateway.downloadAttachment?.bind(gateway);
+    if (!attachment || !download) return null;
     const timeout = AbortSignal.timeout(INVITE_TIMEOUT_MS);
     try {
-      const bytes = await gateway.downloadAttachment(
-        userId,
-        record.accountId,
-        message.remoteMessageId,
-        attachment,
-        signal ? AbortSignal.any([signal, timeout]) : timeout,
+      const bytes = await inviteReadBudget(userId, () =>
+        download(
+          userId,
+          record.accountId,
+          message.remoteMessageId,
+          attachment,
+          signal ? AbortSignal.any([signal, timeout]) : timeout,
+        ),
       );
       const invite = readCalendarInvite(Buffer.from(bytes).toString("utf8"), record.timeZone);
-      return invite && { ...invite, source: "invite" };
+      if (!invite) return null;
+      // An invitation can carry any length of text; one that still doesn't fit is not used.
+      return mailBriefEventSchema.omit({ onCalendar: true }).parse({
+        ...invite,
+        location: invite.location?.trim().slice(0, 1_000) || null,
+        source: "invite",
+        title: invite.title.trim().slice(0, 500) || mailEventTitle(record.subject),
+      });
     } catch {
       // The text may still name the time, and the invitation stays listed as an attachment.
       return null;
@@ -122,14 +156,7 @@ export function createMailBriefService({
         ),
       )
       .limit(20);
-    const wanted = words(event.title);
-    return sameTime.some(({ title }) => {
-      const saved = words(title);
-      return (
-        title.trim().toLowerCase() === event.title.trim().toLowerCase() ||
-        [...wanted].some((word) => saved.has(word))
-      );
-    });
+    return sameTime.some(({ title }) => sameEvent(title, event.title));
   }
 
   return {
@@ -219,22 +246,30 @@ export function createMailBriefService({
 
     /** Saves an agent's summary of the newest message; the person sees it before the email. */
     async summarize(userId: string, threadId: string, input: SummarizeMailInput) {
-      const { message } = await newest(userId, threadId);
-      if (message?.id !== input.messageId)
-        throw new AppError(
-          "conflict",
-          "This conversation has a newer message. Read it again before summarizing.",
-        );
       const values = {
         event: input.event,
         messageId: input.messageId,
         summary: input.summary,
         writtenAt: now(),
       };
-      await db
-        .insert(mailThreadSummaries)
-        .values({ ...values, threadId, userId })
-        .onConflictDoUpdate({ set: values, target: mailThreadSummaries.threadId });
+      await db.transaction(async (tx) => {
+        // One writer at a time, so a slow summary of an older message can't replace a newer one.
+        await tx
+          .select({ id: mailThreads.id })
+          .from(mailThreads)
+          .where(and(eq(mailThreads.id, threadId), eq(mailThreads.userId, userId)))
+          .for("no key update");
+        const { message } = await newest(userId, threadId, tx);
+        if (message?.id !== input.messageId)
+          throw new AppError(
+            "conflict",
+            "This conversation has a newer message. Read it again before summarizing.",
+          );
+        await tx
+          .insert(mailThreadSummaries)
+          .values({ ...values, threadId, userId })
+          .onConflictDoUpdate({ set: values, target: mailThreadSummaries.threadId });
+      });
       return { messageId: input.messageId, summary: input.summary };
     },
   };

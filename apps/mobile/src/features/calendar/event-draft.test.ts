@@ -1,5 +1,5 @@
 import type { Calendar, CalendarEvent } from "@personal-os/domain";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   canChangeEvent,
   canRestoreFaithfully,
@@ -756,5 +756,9 @@ describe("an event found in an email", () => {
       startDate: "2026-12-27",
     });
     expect(foundEventDraft({ ...trip, endsAt: null }, zone, 45).endDate).toBe("2026-12-27");
+    // Late tonight, when a new draft for today would start tomorrow.
+    vi.useFakeTimers({ now: new Date("2026-12-28T04:30:00.000Z") });
+    expect(foundEventDraft(trip, zone, 45)).toMatchObject({ startDate: "2026-12-27" });
+    vi.useRealTimers();
   });
 });

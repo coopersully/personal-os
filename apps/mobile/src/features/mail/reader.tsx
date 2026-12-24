@@ -1,7 +1,20 @@
-import type { MailAddress, MailDraft, MailThreadSummary } from "@personal-os/domain";
+import type {
+  MailAddress,
+  MailBriefEvent,
+  MailDraft,
+  MailThreadSummary,
+} from "@personal-os/domain";
 import { decodeHTMLStrict } from "entities";
 import { router } from "expo-router";
-import { type ComponentRef, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ComponentRef,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
@@ -20,6 +33,7 @@ import { RowActions } from "../../components/row-actions";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { relativeTime } from "../../components/when";
+import { WorkspaceClearance } from "../../components/workspace-clearance";
 import { spacing, touchTarget, useTheme } from "../../theme";
 import { useCalendarScope } from "../calendar/data";
 import { FoundEventSheet } from "../calendar/event-editor";
@@ -190,6 +204,7 @@ function StandaloneReader(props: ReaderProps) {
   const triage = useMailTriage();
   return <ConversationReader {...props} onViewed={triage.markViewed} />;
 }
+const eventKey = (event: MailBriefEvent) => `${event.startsAt}\n${event.title}`;
 function ConversationReader({
   thread,
   sourceMessageId,
@@ -198,29 +213,45 @@ function ConversationReader({
   replying,
   inline = false,
   sheet,
-  needsYou = false,
+  needsYou,
   leave,
   close,
   onViewed,
 }: ReaderProps & { onViewed: Viewed }) {
   const t = useTheme();
+  const clearance = useContext(WorkspaceClearance);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const userScrolled = useRef(false);
   const messages = useMailMessages(thread.id);
   const accounts = useMailAccounts();
   // Shared with the findings section below; here only so a pull re-reads it with the messages.
   const found = useMailStewardship(thread.id);
+  const { data: readBrief, isError: noBrief, refetch: rereadBrief } = useMailBrief(thread.id);
   // The pull answers for both reads, so a failure of either is one toast.
-  const refresh = usePageRefresh(undefined, () =>
-    Promise.all([confirmMailRead(messages.refetch()), confirmMailRead(found.reread())]),
-  );
+  const refresh = usePageRefresh(undefined, () => {
+    // The summary is extra: without it the email itself is shown, so nothing waits on it.
+    void rereadBrief();
+    return Promise.all([confirmMailRead(messages.refetch()), confirmMailRead(found.reread())]);
+  });
   const agentSeenAt = found.data?.agentSeenAt;
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const [showEarlier, setShowEarlier] = useState(false);
   const [composing, setComposing] = useState<ComposeStart | null>(null);
   const loaded = messages.data;
-  const { data: brief, isError: noBrief, refetch: rereadBrief } = useMailBrief(thread.id);
-  const { view, showEmail } = useSummaryFirst({
+  // A brief describes one message. Once a newer one is here, it is not about what is shown.
+  const newestId = loaded?.at(-1)?.id;
+  const brief = newestId && readBrief?.messageId !== newestId ? undefined : readBrief;
+  const outdated = !!readBrief && !brief;
+  const rereadMessages = messages.refetch;
+  const loadedIds = loaded?.map(({ id }) => id).join("\n") ?? "";
+  const briefId = readBrief?.messageId;
+  useEffect(() => {
+    if (!outdated) return;
+    // Read again whichever of the two is behind.
+    if (!briefId || loadedIds.split("\n").includes(briefId)) void rereadBrief();
+    else void rereadMessages();
+  }, [outdated, briefId, loadedIds, rereadBrief, rereadMessages]);
+  const { view: decided, showEmail } = useSummaryFirst({
     brief,
     failed: noBrief,
     needsYou,
@@ -228,10 +259,12 @@ function ConversationReader({
     skip: !!sourceMessageId || !!replying?.open,
   });
   const { timeZone } = useCalendarScope();
-  const [added, setAdded] = useState(false);
-  const [adding, setAdding] = useState(false);
+  const view = decided === "summary" && !brief ? "email" : decided;
+  const [added, setAdded] = useState<string | null>(null);
+  // The event being reviewed stays the same even if the conversation changes under the sheet.
+  const [adding, setAdding] = useState<MailBriefEvent | null>(null);
   const event = timeZone && brief?.event ? brief.event : null;
-  const saved = added || !!event?.onCalendar;
+  const saved = !!event && (added === eventKey(event) || !!event.onCalendar);
   const readable = useMemo(
     () => new Map(loaded?.map((m) => [m.id, readableMail(m.bodyText, m.bodyHtml)] as const)),
     [loaded],
@@ -452,7 +485,7 @@ function ConversationReader({
           id: "add-event",
           label: "Add to calendar",
           icon: "calendar",
-          onPress: () => setAdding(true),
+          onPress: () => setAdding(event),
         }
       : undefined;
   const toolbar = (actions ?? []).filter((action) => action.id === "unread");
@@ -626,7 +659,7 @@ function ConversationReader({
               event={event}
               saved={saved}
               timeZone={timeZone}
-              add={() => setAdding(true)}
+              add={() => setAdding(event)}
             />
           )}
           {!!loaded?.length && view === "deciding" && <Placeholder label="Loading conversation" />}
@@ -731,7 +764,13 @@ function ConversationReader({
             style={{
               ...(native
                 ? { position: "absolute", bottom: 4, left: 0, right: 0 }
-                : { maxWidth: 480, width: "100%", alignSelf: "flex-end" }),
+                : {
+                    maxWidth: 480,
+                    width: "100%",
+                    alignSelf: "flex-end",
+                    // A narrow browser draws the page row over the end of the page.
+                    marginBottom: clearance,
+                  }),
               flexDirection: "row",
               gap: spacing.sm,
               paddingHorizontal: spacing.page,
@@ -781,18 +820,18 @@ function ConversationReader({
           }}
         />
       )}
-      {adding && event && (
+      {adding && (
         <Modal
           visible
           animationType="slide"
           presentationStyle="pageSheet"
-          onRequestClose={() => setAdding(false)}
+          onRequestClose={() => setAdding(null)}
         >
           <FoundEventSheet
-            found={event}
-            close={() => setAdding(false)}
+            found={adding}
+            close={() => setAdding(null)}
             saved={() => {
-              setAdded(true);
+              setAdded(eventKey(adding));
               void rereadBrief();
             }}
           />

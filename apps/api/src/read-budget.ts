@@ -102,6 +102,8 @@ export function createQueuedReadBudget(options: {
 
 // Two per person, so opening a file never waits for the preview being read.
 export const attachmentReadBudget = createReadBudget({ concurrent: 4, perUser: 2, perMinute: 60 });
+/** Invitations read while a conversation opens, apart from the files the person asks for. */
+export const inviteReadBudget = createReadBudget({ concurrent: 4, perUser: 2, perMinute: 60 });
 export const workspaceSearchBudget = createQueuedReadBudget({
   concurrent: 2,
   maxQueued: 8,

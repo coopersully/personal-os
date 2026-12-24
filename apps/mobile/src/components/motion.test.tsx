@@ -117,7 +117,14 @@ vi.mock("react-native", async () => {
       View: Moved,
       sequence: () => ({}),
       loop: () => ({ start() {}, stop() {} }),
-      timing: (value: Value, { toValue, delay = 0 }: { toValue: number; delay?: number }) => {
+      timing: (
+        value: Value,
+        {
+          toValue,
+          delay = 0,
+          useNativeDriver,
+        }: { toValue: number; delay?: number; useNativeDriver: boolean },
+      ) => {
         const run: Run = { to: toValue, delay, end: () => {}, stopped: false };
         return {
           start: (done: (result: { finished: boolean }) => void) => {
@@ -129,6 +136,8 @@ vi.mock("react-native", async () => {
           },
           stop: () => {
             run.stopped = true;
+            // iOS reports where a native animation stopped a moment later, over whatever was set.
+            if (useNativeDriver) queueMicrotask(() => value.setValue(0.4));
           },
         };
       },
@@ -227,6 +236,8 @@ it("finishes everything on a tap, and still gives the tap to what is under it", 
   const button = screen.getByRole("button", { name: "Pay" });
   fireEvent.mouseDown(button);
   fireEvent.click(button);
+  // Past iOS's late report of where each animation stopped.
+  await act(async () => {});
   expect([opacity("first"), opacity("second")]).toEqual(["1", "1"]);
   expect(h.runs.every((run) => run.stopped)).toBe(true);
   expect(press).toHaveBeenCalledOnce();
@@ -257,7 +268,7 @@ it("stays still when the setting can't be read", async () => {
   expect(h.runs).toHaveLength(0);
 });
 
-it("pops a mark only when it turns on", () => {
+it("pops a mark only when it turns on", async () => {
   const mark = (on: boolean) => <Pop testID="mark" on={on} />;
   const view = render(mark(true));
   expect(h.runs).toHaveLength(0);
@@ -265,7 +276,7 @@ it("pops a mark only when it turns on", () => {
   expect(h.runs).toHaveLength(0);
   view.rerender(mark(true));
   expect(screen.getByTestId("mark").dataset.scale).toBe("0.6");
-  act(finishMotion);
+  await act(async () => finishMotion());
   expect(screen.getByTestId("mark").dataset.scale).toBe("1");
   view.unmount();
   setMotionStill(true);

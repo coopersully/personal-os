@@ -32,7 +32,8 @@ export function finishMotion() {
 
 /**
  * Starts an animation that a tap can finish. `finish` puts the final state in place, and runs once
- * whether the animation ended or was cut short. Returns a way to stop it without finishing.
+ * whether the animation ended or was cut short. A native-driven value must not stay on screen after
+ * `finish`; see `Rise`. Returns a way to stop it without finishing.
  */
 export function playMotion(animation: Animated.CompositeAnimation, finish: () => void) {
   let over = false;
@@ -100,10 +101,13 @@ function Rise({
   ...props
 }: Omit<ViewProps, "style"> & { style?: ViewProps["style"]; delay: () => number | null }) {
   const [value] = useState(() => new Animated.Value(0));
+  // Once it is in place the block lets go of the value: iOS reports where a stopped animation was a
+  // moment after the stop, and that late report would move a skipped block back to there.
+  const [placed, setPlaced] = useState(false);
   const start = useRef(delay);
   useLayoutEffect(() => {
     const wait = start.current();
-    if (wait === null) return value.setValue(1);
+    if (wait === null) return setPlaced(true);
     return playMotion(
       Animated.timing(value, {
         toValue: 1,
@@ -112,12 +116,20 @@ function Rise({
         easing: settle,
         useNativeDriver: nativeDriver,
       }),
-      () => value.setValue(1),
+      () => setPlaced(true),
     );
   }, [value]);
   const translateY = value.interpolate({ inputRange: [0, 1], outputRange: [14, 0] });
   return (
-    <Animated.View {...props} style={[style, { opacity: value, transform: [{ translateY }] }]} />
+    <Animated.View
+      {...props}
+      style={[
+        style,
+        placed
+          ? { opacity: 1, transform: [{ translateY: 0 }] }
+          : { opacity: value, transform: [{ translateY }] },
+      ]}
+    />
   );
 }
 
@@ -189,7 +201,8 @@ export function Pop({ on, children, style, ...props }: ViewProps & { on: boolean
         toValue: 1,
         duration: motion.pop,
         easing: Easing.out(Easing.back(3)),
-        useNativeDriver: nativeDriver,
+        // It can pop again, so it keeps its value; see `Rise` for why that rules out the native driver.
+        useNativeDriver: false,
       }),
       () => scale.setValue(1),
     );

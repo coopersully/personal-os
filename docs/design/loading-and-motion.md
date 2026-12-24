@@ -55,7 +55,10 @@ reveal and the rule against staging above. Everything else on this page still ap
 
 - **A tap skips it.** `MotionRoot` wraps the app, and any touch finishes everything that is playing.
   The touch still reaches what is under it, so nobody waits for motion or taps twice. Start an
-  animation with `playMotion`, and give it a `finish` that puts the final state in place.
+  animation with `playMotion`, and give it a `finish` that puts the final state in place. After a
+  native-driven animation, `finish` must also take the value off the view, because iOS reports the
+  stopped position late and would move it back. The page slide, a sixth of a second long, is the one
+  motion a tap doesn't cut short.
 - **It plays once, for something that happened.** Content arrives when it takes the place of its
   placeholder. Cached content, a refresh and a return to a page don't move.
 - **It never holds back data or a control.** Content is mounted and works from its first frame. The

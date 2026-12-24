@@ -46,7 +46,7 @@ vi.mock("react-native", async () => {
         </div>
       ),
       spring: () => ({ start: h.spring }),
-      timing: () => ({ start: h.animate }),
+      timing: () => ({ start: h.animate, stop: h.stop }),
     },
     PanResponder: {
       create: (handlers: Handlers) => ({
@@ -91,6 +91,7 @@ const h = vi.hoisted(() => ({
   scheme: "light" as "light" | "dark",
   reduceMotion: true,
   spring: vi.fn(),
+  stop: vi.fn(),
   animate: vi.fn((done: (result: { finished: boolean }) => void) => done({ finished: true })),
   toast: {
     loading: vi.fn(() => "toast-1"),
@@ -389,3 +390,31 @@ it.each([true, false])(
     expect(decide).toHaveBeenCalledTimes(changed ? 0 : 1);
   },
 );
+
+it("answers a button at once, and keeps the next card coming when a refresh follows", async () => {
+  h.reduceMotion = false;
+  h.animate.mockImplementation(() => {});
+  const decide = vi.fn(
+    async (): Promise<DecisionResult> => ({ outcome: "applied", title: "Saved" }),
+  );
+  const view = render(<DecisionStack decisions={[card(1), card(2)]} decide={decide} />);
+  await act(async () => {});
+  // The card's way out is still playing, and the answer is already on its way.
+  fireEvent.click(button("Yes: Use Groceries 1?"));
+  fireEvent.click(button("Yes: Use Groceries 1?"));
+  expect(decide).toHaveBeenCalledOnce();
+  await screen.findByText("Use Groceries 2?");
+  const started = h.animate.mock.calls.length;
+  // Owners rebuild their decisions on every render; the card that is coming forward keeps going.
+  view.rerender(<DecisionStack decisions={[card(1), card(2)]} decide={decide} />);
+  expect(h.animate).toHaveBeenCalledTimes(started);
+  expect(h.stop).not.toHaveBeenCalled();
+  // A stack that empties and fills again still answers.
+  view.rerender(<DecisionStack decisions={[]} decide={decide} />);
+  expect(h.stop).toHaveBeenCalledOnce();
+  view.rerender(<DecisionStack decisions={[card(3)]} decide={decide} />);
+  fireEvent.click(button("No: Use Groceries 3?"));
+  expect(decide).toHaveBeenLastCalledWith(expect.objectContaining({ key: "finances:3:1" }), "no");
+  await waitFor(() => expect(screen.queryByText("Use Groceries 3?")).toBeNull());
+  h.animate.mockImplementation((done) => done({ finished: true }));
+});

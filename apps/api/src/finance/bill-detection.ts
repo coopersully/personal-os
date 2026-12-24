@@ -233,6 +233,40 @@ export function detectBill<T extends Charge>(
     const found = read(series, true);
     if (found) return found;
   }
+  return kind === "obligation" ? null : priceChange(charges, kind, read);
+}
+
+/**
+ * A bill whose price changed: a steady price, then another one, on the same schedule. Neither price
+ * alone has enough charges, or is recent enough, to show the bill.
+ */
+function priceChange<T extends Charge>(
+  charges: readonly T[],
+  kind: ChargeKind,
+  read: (series: T[], steady: boolean) => DetectedBill<T> | null,
+): DetectedBill<T> | null {
+  const near = (amount: number) => (row: T) =>
+    Math.abs(row.amount - amount) <=
+    (kind === "everyday" ? 0 : Math.min(billTolerance(amount), Math.floor(amount * 0.2)));
+  for (const { amount } of charges.slice(-6).reverse()) {
+    const after = charges.filter(near(amount));
+    const start = after[0]?.transactionDate ?? "";
+    const earlier = charges.filter((row) => row.transactionDate < start);
+    for (const price of new Set(earlier.slice(-12).map((row) => row.amount))) {
+      if (price * 2 < amount || amount * 2 < price) continue;
+      const before = earlier.filter(near(price));
+      // One charge at the new price needs a longer record at the old one.
+      if (before.length < (after.length > 1 && kind !== "everyday" ? 2 : 3)) continue;
+      const series = [...before, ...after];
+      const found = datesOf(series).length > 3 ? read(series, true) : null;
+      if (
+        found?.cadence.regular &&
+        found.rows.length === series.length &&
+        ["monthly", "quarterly", "yearly"].includes(found.cadence.cadence)
+      )
+        return found;
+    }
+  }
   return null;
 }
 

@@ -24,13 +24,15 @@ nohmi looks at one merchant's settled charges on one account and sorts each char
   enough.
 - Two matching charges a year apart are a yearly bill, if the merchant charged nothing else.
 - The amount is the newest price once it has repeated, otherwise the average.
+- A price change keeps the bill: a steady price, then another on the same schedule, up to double or
+  down to half. Four charges are needed across both prices.
 
 ## When a bill goes away
 
 - A bill whose next charge is late by more than a few days (weekly 4, every 2 weeks 5, monthly 10,
   quarterly 15, yearly 14) has stopped. Rent paid by hand gets 10 more.
-- An account that is disconnected or left out of planning has no bills. When a connection only needs
-  a new sign-in, nohmi counts from its last sync, so a quiet connection doesn't look like a stopped bill.
+- An account that is disconnected or left out of planning has no bills. nohmi counts from the
+  account's last successful sync, so a failing connection doesn't look like a stopped bill.
 - Every refresh withdraws a bill nohmi found by itself once its charges no longer show one. It comes
   back if the charges do.
 - A bill the person confirmed, added or removed is never changed by this.

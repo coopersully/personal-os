@@ -607,6 +607,8 @@ export interface FinanceSetupDraftInput {
      * `expenses`, for a quarterly or yearly bill that may not have been charged in that window.
      */
     historyCategoryId?: string | null;
+    /** The charges this bill was found from, newest first, over that longer history. */
+    recentCharges?: readonly { date: string; amountCents: number }[];
     nextExpectedDate: string | null;
     status: "active" | "cancelled" | "needs_review" | "paused";
   }[];
@@ -1082,11 +1084,13 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
     return {
       ...bill,
       accountLabel: bill.accountId ? (accountNames.get(bill.accountId) ?? null) : null,
-      recentCharges: input.expenses
-        .filter(
+      recentCharges: (
+        row?.recentCharges ??
+        input.expenses.filter(
           (expense) => expense.amountCents > 0 && row && financeSetupChargeIsBill(row, expense),
         )
-        .toSorted((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id))
+      )
+        .toSorted((a, b) => b.date.localeCompare(a.date))
         .slice(0, 3)
         .map(({ date, amountCents }) => ({ date, amountCents })),
     };

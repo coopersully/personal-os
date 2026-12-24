@@ -21,6 +21,7 @@ import { spacing } from "../../theme";
 import { Field } from "../tasks/ui";
 import { amountCents, useCurrentSession } from "./budget-write";
 import { useFinance } from "./data";
+import { wholeMoney } from "./money-pictures";
 import { formatLocalDate } from "./presentation";
 import {
   Choice,
@@ -139,7 +140,7 @@ export function SetupPaySummary({
         <Lead>
           {monthlyCents === null || !currency
             ? "Still estimating"
-            : `About ${annual((monthlyCents * 12) / 100, currency)} a year`}
+            : `About ${wholeMoney(monthlyCents / 100, currency)} a month`}
         </Lead>
         <Hint>nohmi adds up the deposits you mark as your pay below.</Hint>
       </Question>

@@ -4468,13 +4468,14 @@ export function createFinanceService({
           account.syncErrorCode === "finance_account_legacy_disconnected"
         )
           return [key, null] as const;
-        // Without a live connection, silence means nohmi stopped hearing, not that a bill stopped.
+        // Silence since the last successful sync means nohmi stopped hearing, not that a bill
+        // stopped. A failing sync leaves the account connected, so its status can't say so.
         const knownThrough =
-          account.status === "connected"
-            ? today
-            : account.provider === "manual" || !account.lastSyncedAt
-              ? (lastPostingByAccount.get(account.id) ?? today)
-              : financeSpendingLocalDate(account.lastSyncedAt.toISOString(), timezone);
+          account.provider !== "manual" && account.lastSyncedAt
+            ? financeSpendingLocalDate(account.lastSyncedAt.toISOString(), timezone)
+            : account.status === "connected"
+              ? today
+              : (lastPostingByAccount.get(account.id) ?? today);
         return [key, detectBill(rows, knownThrough < today ? knownThrough : today)] as const;
       }),
     );

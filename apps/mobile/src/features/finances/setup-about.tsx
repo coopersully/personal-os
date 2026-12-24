@@ -561,8 +561,8 @@ export function GoalsStep({
       <Lead>What are you saving for?</Lead>
       <Hint>
         A goal is something you’re setting money aside for, or a debt you’re paying off. Pick any,
-        then say how much it takes and by when. nohmi saves room for them in your budget and never
-        moves the money itself.
+        then say how much it takes and by when. nohmi needs the date to save room for a goal in your
+        budget each month. It never moves the money itself.
       </Hint>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
         {offered.map((name) => (

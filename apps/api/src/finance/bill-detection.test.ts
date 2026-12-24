@@ -112,6 +112,35 @@ describe("what counts as a bill", () => {
     expect(expectedBillAmount([])).toBe(0);
   });
 
+  it("keeps a bill through a price change", () => {
+    const changed = series(
+      [...fifths.slice(0, 4), "2026-06-05", "2026-07-05"],
+      [10_000, 10_000, 10_000, 10_000, 11_000, 11_000],
+    );
+    const found = detectBill(changed, "2026-07-06");
+    expect(found).toMatchObject({ cadence: { cadence: "monthly" } });
+    expect(expectedBillAmount(found?.rows ?? [])).toBe(11_000);
+    // The first charge at the new price is enough once the old price had a record.
+    expect(detectBill(changed.slice(0, 5), "2026-07-01")?.rows).toHaveLength(5);
+    // Other charges from the same company stay out of it.
+    const mixed = [...changed, charge("2026-05-20", 2_300)].toSorted((left, right) =>
+      left.transactionDate.localeCompare(right.transactionDate),
+    );
+    expect(detectBill(mixed, "2026-07-06")?.rows).toHaveLength(6);
+    // A subscription the bank calls shopping.
+    const shopping = { providerCategory: "GENERAL_MERCHANDISE" };
+    expect(
+      detectBill(series(fifths, [999, 999, 999, 999, 1_299], shopping), "2026-06-20")?.rows,
+    ).toHaveLength(5);
+    // A different amount each time, or a jump to something else entirely, is no price change.
+    expect(
+      detectBill(series(fifths, [5_000, 6_000, 7_500, 6_200, 9_000]), "2026-06-20"),
+    ).toBeNull();
+    expect(
+      detectBill(series(fifths, [5_000, 5_000, 5_000, 5_000, 20_000]), "2026-07-01"),
+    ).toBeNull();
+  });
+
   it("drops a bill that stopped, and keeps one that is only a little late", () => {
     const rows = series(fifths, 4_200);
     expect(detectBill(rows, "2026-07-12")).not.toBeNull();

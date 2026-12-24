@@ -906,7 +906,7 @@ ask, are:
    This is my pay or Not my pay, and Fix amount or day. Bank interest and deposits on a card or loan
    account are never offered as pay.
 10. Bills: "Are these N bills you still pay?" with what a bill is in the same words every time
-   (`BillMeaning`). Each row says why it is there: its last charges and the account they came from.
+   (`BillMeaning`). Each row says why it is there: its last charges, up to a year back, and the account they came from.
    Untick to remove; tap to fix the amount or next due date. nohmi lists a bill only when the
    charges show one; see [how nohmi finds bills](../product/finance-bill-detection.md).
    The page appears whenever a bank is synced, with "No bills found yet." when there are none.

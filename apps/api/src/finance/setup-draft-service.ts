@@ -41,6 +41,7 @@ import { ownerPostingDay } from "./posting-day.js";
 
 export { readFinanceLeftToSpendRows, readFinancePlanningDate } from "./payday-read.js";
 
+import { detectBill, expectedBillAmount } from "./bill-detection.js";
 import { isCreditCardPaymentMovement } from "./card-payment.js";
 import { executeFinanceIdempotently, type FinanceMutationContext } from "./context.js";
 import { normalizedMerchant, titleCaseMerchant } from "./merchant-identity.js";
@@ -53,6 +54,44 @@ import { loadFinanceSpendingEvidence } from "./spending-evidence.js";
 import { localPostingDates } from "./spending-local-date.js";
 
 type Reader = Pick<Database, "select">;
+
+/**
+ * The charges that show a bill, newest first. A bill whose amount varies was found from its whole
+ * series, so matching each charge to the expected amount would hide its evidence.
+ */
+function billCharges(
+  bill: Parameters<typeof financeSetupChargeIsBill>[0],
+  history: readonly (typeof financeTransactions.$inferSelect)[],
+) {
+  const own = history.filter(
+    (row) =>
+      (!bill.accountId || row.accountId === bill.accountId) &&
+      (!bill.currencyCode || row.currencyCode === bill.currencyCode) &&
+      ((bill.merchantId !== null && row.merchantId === bill.merchantId) ||
+        normalizedMerchant(row.merchant) === normalizedMerchant(bill.merchant)),
+  );
+  const found = detectBill(own, own.at(-1)?.transactionDate ?? "");
+  const isThisBill =
+    found &&
+    Math.abs(expectedBillAmount(found.rows) - bill.expectedAmountCents) <=
+      financeSetupBillTolerance(bill);
+  const rows = isThisBill
+    ? found.rows
+    : own.filter((row) =>
+        financeSetupChargeIsBill(bill, {
+          accountId: row.accountId,
+          amountCents: row.amount,
+          currencyCode: row.currencyCode,
+          date: row.transactionDate,
+          merchant: row.merchant,
+          merchantId: row.merchantId,
+        }),
+      );
+  return rows
+    .slice(-3)
+    .reverse()
+    .map((row) => ({ date: row.transactionDate, amountCents: row.amount }));
+}
 
 export async function lockSetupSources(tx: Reader, userId: string) {
   await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
@@ -268,12 +307,17 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
       ).map((row) => [row.id, row.name]),
     );
     const setupAccounts = facts.accounts;
+    // A yearly bill may last have been charged long before the spending average starts.
+    const billHistory = postings
+      .filter((row) => !row.pending && row.direction === "expense")
+      .toSorted((a, b) => a.transactionDate.localeCompare(b.transactionDate));
     const draft = projectFinanceSetupDraft({
       asOf,
       incomeStreams: facts.incomeStreams,
       obligations: facts.obligations.map((row) => ({
         ...row,
         historyCategoryId: historyCategories.get(row.id) ?? null,
+        recentCharges: billCharges(row, billHistory),
       })),
       accounts: setupAccounts,
       expenses: snapshot.contributions

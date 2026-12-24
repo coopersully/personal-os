@@ -723,7 +723,7 @@ it("confirms a payroll switch once and reveals payday only after the server save
   });
   press("Confirm pay change");
   await screen.findByText("About $1,300.00 left until Dec 11");
-  expect(screen.getByText("About $125,000 a year")).toBeTruthy();
+  expect(screen.getByText("About $10,324 a month")).toBeTruthy();
   expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledExactlyOnceWith({
     reviewRevision: "a".repeat(64),
     idempotencyKey: expect.any(String),

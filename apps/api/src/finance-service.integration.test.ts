@@ -8559,6 +8559,7 @@ describe.sequential("finance service", () => {
       );
     const account = await open("Checking");
     const closed = await open("Old checking");
+    const unheard = await open("Failing sync");
     const charge = (
       merchant: string,
       amount: number,
@@ -8584,6 +8585,13 @@ describe.sequential("finance service", () => {
         ...charge("Example Pizza", 1_900, months, "Dining"),
         ...charge("Example Alarm", 5_000, ["2025-10-03", "2025-11-03", "2025-12-03"], "Bills"),
         ...charge("Example Phone", 4_000, months, "Phone", closed.id),
+        ...charge(
+          "Example Internet",
+          6_000,
+          ["2026-03-03", "2026-04-03", "2026-05-03"],
+          "Internet",
+          unheard.id,
+        ),
       ]);
     const guess = (merchant: string, over: object = {}) => ({
       accountId: account.id,
@@ -8612,6 +8620,11 @@ describe.sequential("finance service", () => {
       .update(financeAccounts)
       .set({ includeInPlanning: false })
       .where(eq(financeAccounts.id, closed.id));
+    // Still connected, but nothing has come through since May.
+    await database.db
+      .update(financeAccounts)
+      .set({ provider: "plaid", lastSyncedAt: new Date("2026-05-20T12:00:00Z") })
+      .where(eq(financeAccounts.id, unheard.id));
 
     await service.refreshCashflowInsights(userId);
 
@@ -8620,6 +8633,7 @@ describe.sequential("finance service", () => {
     );
     expect(Object.fromEntries(found)).toEqual({
       "Example Power": "needs_review",
+      "Example Internet": "needs_review",
       "Example Pizza": "cancelled",
       "Example Alarm": "cancelled",
       "Example Phone": "cancelled",

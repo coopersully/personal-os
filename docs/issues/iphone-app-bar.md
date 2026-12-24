@@ -27,3 +27,9 @@ December 8 buttons and pages without the pill.
 ## Remaining
 
 - [ ] Look at the bar on a simulator: small iPhone, larger text, dark appearance.
+
+## After the first look at the running app
+
+- [x] Missed deadlines follow "no red overdue": "Was due" in the row's normal color.
+- [x] The menu on a slim Lists row is centered.
+- [ ] Fix what the simulator look finds.

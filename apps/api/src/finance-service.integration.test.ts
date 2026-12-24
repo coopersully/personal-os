@@ -12557,12 +12557,15 @@ describe.sequential("finance service", () => {
       userId: owner.id,
     };
 
+    // The person already explained this one, so projecting it asks nothing.
     await expect(service.projectMaintenanceCandidateQuestionsForUser(input)).resolves.toEqual({
-      created: 1,
+      created: 0,
+      reused: 1,
       total: 1,
     });
     await expect(service.projectMaintenanceCandidateQuestionsForUser(input)).resolves.toEqual({
-      created: 1,
+      created: 0,
+      reused: 1,
       total: 1,
     });
     const inbox = await service.getFinanceInbox(owner.id);
@@ -12743,7 +12746,7 @@ describe.sequential("finance service", () => {
         })),
       )
       .returning();
-    async function startRun(userId: string) {
+    async function startRun(userId: string, transfers = new Map<string, string>()) {
       const runId = crypto.randomUUID();
       const claimId = crypto.randomUUID();
       const candidateRevision = `sha256:${runId.replaceAll("-", "").repeat(2)}`;
@@ -12784,8 +12787,10 @@ describe.sequential("finance service", () => {
           privatePayload: {
             choices: [],
             prompt: "What was this for?",
-            reviewCaseId: null,
-            reviewReason: "category_ambiguity",
+            reviewCaseId: transfers.get(transaction.id) ?? null,
+            reviewReason: transfers.has(transaction.id)
+              ? "possible_transfer"
+              : "category_ambiguity",
             transactionId: transaction.id,
             underlyingAction: "categorization",
             why: "The category is ambiguous.",
@@ -12857,8 +12862,71 @@ describe.sequential("finance service", () => {
       .set({ leaseClaimId: null, leaseExpiresAt: null, status: "completed_with_questions" })
       .where(eq(workspaceMaintenanceRuns.id, first.runId));
     const second = await startRun(owner.id);
-    await expect(second.project()).resolves.toEqual({ created: 25, deferred: 13, total: 25 });
-    expect(await asked()).toHaveLength(25);
+    // Only the two freed places are new. The 23 still waiting are kept, not asked again.
+    const filled = { created: 2, deferred: 13, reused: 23, total: 25 };
+    await expect(second.project()).resolves.toEqual(filled);
+    await expect(second.project()).resolves.toEqual(filled);
+    const waiting = await asked();
+    expect(waiting).toHaveLength(25);
+    const before = new Map(cases.map((row) => [row.id, row]));
+    const kept = waiting.filter((row) => before.has(row.id));
+    expect(kept).toHaveLength(23);
+    for (const row of kept) {
+      expect(row.humanAction).toEqual(before.get(row.id)?.humanAction);
+      expect(row.actionRevision).toBe(before.get(row.id)?.actionRevision);
+    }
+
+    // A transaction already asked about is later flagged as a possible transfer.
+    const [flagged] = kept;
+    if (!flagged) throw new Error("No question was kept.");
+    const [transfer] = await database.db
+      .insert(financeReviewCases)
+      .values({
+        reason: "possible_transfer",
+        status: "open",
+        transactionId: flagged.transactionId,
+        userId: owner.id,
+      })
+      .returning();
+    if (!transfer) throw new Error("Transfer review was not created.");
+    const settle = (runId: string) =>
+      database.db
+        .update(workspaceMaintenanceRuns)
+        .set({ leaseClaimId: null, leaseExpiresAt: null, status: "completed_with_questions" })
+        .where(eq(workspaceMaintenanceRuns.id, runId));
+    await settle(second.runId);
+    const third = await startRun(owner.id, new Map([[flagged.transactionId, transfer.id]]));
+    await expect(third.project()).resolves.toEqual({
+      created: 0,
+      deferred: 13,
+      reused: 25,
+      total: 25,
+    });
+    const sameTransaction = (await asked()).filter(
+      (row) => row.transactionId === flagged.transactionId,
+    );
+    expect(sameTransaction).toHaveLength(2);
+    expect(sameTransaction.find((row) => row.id === flagged.id)).toMatchObject({
+      actionRevision: flagged.actionRevision,
+      evidence: { maintenanceRunId: third.runId, prompt: "What was this for?" },
+      humanAction: flagged.humanAction,
+      reasonCode: "category_ambiguity",
+    });
+    expect(sameTransaction.find((row) => row.id === transfer.id)?.humanAction.state).toBe("absent");
+
+    // An answer rebuilds the run, which closes the other questions and asks them under new cases.
+    await settle(third.runId);
+    await database.db
+      .update(financeReviewCases)
+      .set({ resolution: { type: "dismiss" }, resolvedAt: now, status: "resolved" })
+      .where(and(eq(financeReviewCases.userId, owner.id), eq(financeReviewCases.status, "open")));
+    const rebuilt = await startRun(owner.id);
+    await expect(rebuilt.project()).resolves.toEqual({
+      created: 0,
+      deferred: 13,
+      reused: 25,
+      total: 25,
+    });
   });
 
   it("rebuilds a challenged question packet when its transaction changes after projection", async () => {

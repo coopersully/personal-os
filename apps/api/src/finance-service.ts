@@ -878,8 +878,9 @@ function candidateReviewReason(payload: { reviewReason?: unknown; underlyingActi
 }
 
 /**
- * The candidate items upkeep may put to the person now. A question already asked, or one with a
- * saved clarification, keeps its place; new ones only fill what is left of the limit.
+ * The candidate items upkeep may put to the person now. A transaction already asked about, under
+ * any reason, or a question with a saved clarification keeps its place; new ones only fill what is
+ * left of the limit.
  */
 async function upkeepQuestionsToAsk(
   tx: Pick<Database, "select" | "selectDistinct">,
@@ -912,6 +913,7 @@ async function upkeepQuestionsToAsk(
     );
   const waiting = await tx
     .selectDistinct({
+      asked: sql<boolean>`coalesce(${financeReviewCases.humanAction}->>'state' = 'open', false)`,
       reason: financeReviewCases.reasonCode,
       transactionId: financeReviewCases.transactionId,
     })
@@ -931,8 +933,13 @@ async function upkeepQuestionsToAsk(
     );
   const transactionById = new Map(transactions.map((row) => [row.id, row]));
   const waitingQuestions = new Set(waiting.map((row) => `${row.transactionId}:${row.reason}`));
+  const askedTransactions = new Set(
+    waiting.filter((row) => row.asked).map((row) => row.transactionId),
+  );
+  const isWaiting = (row: (typeof rows)[number]) =>
+    waitingQuestions.has(row.question) || askedTransactions.has(row.transactionId);
   const fresh = rows
-    .filter((row) => !waitingQuestions.has(row.question))
+    .filter((row) => !isWaiting(row))
     .map((row) => ({
       id: row.id,
       impactAmount: transactionById.get(row.transactionId)?.amount ?? 0,
@@ -943,10 +950,47 @@ async function upkeepQuestionsToAsk(
     (row) => row.merchant,
     await freeUpkeepQuestionSlots(tx, userId),
   );
-  return new Set([
-    ...rows.filter((row) => waitingQuestions.has(row.question)).map((row) => row.id),
-    ...next.map((row) => row.id),
-  ]);
+  return new Set([...rows.filter(isWaiting).map((row) => row.id), ...next.map((row) => row.id)]);
+}
+
+/**
+ * How many of these questions this run asked for the first time. One the person was already asked
+ * is reused, including one an earlier completed run asked and a rebuild closed unanswered. Read
+ * from the durable requests, so a replayed step reports the same number.
+ */
+async function newlyAskedQuestions(
+  tx: Pick<Database, "execute">,
+  userId: string,
+  runId: string,
+  reviewIds: string[],
+): Promise<number> {
+  if (!reviewIds.length) return 0;
+  const result = await tx.execute<{ count: number }>(sql`
+    SELECT count(*)::int AS count
+    FROM finance_review_cases r
+    JOIN workspace_maintenance_runs run ON run.id=${runId}::uuid AND run.user_id=r.user_id
+    JOIN finance_review_action_requests q
+      ON q.user_id=r.user_id AND q.review_case_id=r.id
+      AND q.id::text=r.human_action->'request'->>'requestId'
+    WHERE r.user_id=${userId}::uuid
+      AND r.id IN (${sql.join(
+        reviewIds.map((id) => sql`${id}::uuid`),
+        sql`, `,
+      )})
+      AND q.created_at >= run.created_at
+      AND NOT EXISTS (
+        SELECT 1 FROM finance_review_cases prior
+        JOIN finance_review_action_requests asked
+          ON asked.user_id=prior.user_id AND asked.review_case_id=prior.id
+        JOIN workspace_maintenance_runs earlier
+          ON earlier.user_id=prior.user_id
+          AND earlier.id::text=prior.evidence->>'maintenanceRunId'
+        WHERE prior.user_id=r.user_id AND prior.stable_key=r.stable_key
+          AND asked.created_at < run.created_at AND asked.state <> 'consumed'
+          AND earlier.status='completed_with_questions'
+      )
+  `);
+  return result.rows[0]?.count ?? 0;
 }
 
 function transactionAuditSnapshot(value: FinanceTransaction) {
@@ -7662,6 +7706,57 @@ export function createFinanceService({
             deferred += 1;
             continue;
           }
+          const reason = candidateReviewReason(payload);
+          const clarification =
+            typeof legacy?.evidence.clarification === "string"
+              ? legacy.evidence.clarification
+              : legacy?.resolution?.type === "clarify"
+                ? String(legacy.resolution.clarification ?? legacy.resolution.answer ?? "").slice(
+                    0,
+                    1_000,
+                  )
+                : null;
+          // One waiting question per transaction. When the reason for asking has changed since, keep
+          // the question the person already has, as asked, and only tie it to this run.
+          const [asked] = clarification
+            ? []
+            : await tx
+                .select()
+                .from(financeReviewCases)
+                .where(
+                  and(
+                    eq(financeReviewCases.userId, input.userId),
+                    eq(financeReviewCases.transactionId, transactionId),
+                    inArray(financeReviewCases.status, ["open", "deferred"]),
+                    sql`${financeReviewCases.humanAction}->>'state' = 'open'`,
+                  ),
+                )
+                .orderBy(
+                  sql`(${financeReviewCases.reasonCode} = ${reason}) desc`,
+                  financeReviewCases.firstSeenAt,
+                  financeReviewCases.id,
+                )
+                .for("update")
+                .limit(1);
+          if (asked && asked.reasonCode !== reason) {
+            await tx
+              .update(financeReviewCases)
+              .set({
+                evidence: {
+                  ...asked.evidence,
+                  candidateId: candidate.id,
+                  candidateItemId: item.id,
+                  candidateRevision: input.candidateRevision,
+                  maintenanceRunId: input.runId,
+                  sourceRefs,
+                },
+                lastSeenAt: now(),
+                updatedAt: now(),
+              })
+              .where(eq(financeReviewCases.id, asked.id));
+            activeReviewIds.add(asked.id);
+            continue;
+          }
           let [eventLink] = await tx
             .select({ economicEventId: financeEventTransactions.economicEventId })
             .from(financeEventTransactions)
@@ -7737,7 +7832,6 @@ export function createFinanceService({
             typeof payload.prompt === "string"
               ? payload.prompt.slice(0, 1_000)
               : "How should this transaction be handled?";
-          const reason = candidateReviewReason(payload);
           const stableKey = `${eventLink.economicEventId}:${reason}`;
           const [canonical] = await tx
             .select()
@@ -7751,15 +7845,6 @@ export function createFinanceService({
             )
             .for("update")
             .limit(1);
-          const clarification =
-            typeof legacy?.evidence.clarification === "string"
-              ? legacy.evidence.clarification
-              : legacy?.resolution?.type === "clarify"
-                ? String(legacy.resolution.clarification ?? legacy.resolution.answer ?? "").slice(
-                    0,
-                    1_000,
-                  )
-                : null;
           const evidence = {
             candidateId: candidate.id,
             candidateItemId: item.id,
@@ -7841,9 +7926,14 @@ export function createFinanceService({
             claimId: input.context.maintenanceClaim.claimId,
             financeExecution: input.context.financeExecution,
           });
+        const created = await newlyAskedQuestions(tx, input.userId, input.runId, [
+          ...activeReviewIds,
+        ]);
+        const reused = activeReviewIds.size - created;
         return {
-          created: items.length - deferred,
+          created,
           ...(deferred ? { deferred } : {}),
+          ...(reused ? { reused } : {}),
           total: activeReviewIds.size,
         };
       });

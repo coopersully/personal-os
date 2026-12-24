@@ -1073,8 +1073,19 @@ describe.sequential("private native Finance delivery", () => {
     const expired = await publish("completed_with_questions", {
       code: "finance_challenge_expired",
     });
+    // Neither does a run that only kept questions the person already has.
+    clock = new Date(clock.getTime() + 60 * 60_000);
+    const kept = await publish("completed_with_questions", {
+      questions: { created: 0, reused: 25, total: 25 },
+    });
+    clock = new Date(clock.getTime() + 60 * 60_000);
+    const fresh = await publish("completed_with_questions", {
+      questions: { created: 1, reused: 24, total: 25 },
+    });
     const events = await database.db.select().from(nativePushEvents);
     expect(events.filter((row) => row.sourceId === expired?.id)).toHaveLength(0);
+    expect(events.filter((row) => row.sourceId === kept?.id)).toHaveLength(0);
+    expect(events.filter((row) => row.sourceId === fresh?.id)).toHaveLength(1);
     expect(events.filter((row) => row.sourceId === asked?.id)).toHaveLength(1);
     const askedEvent = events.find((row) => row.sourceId === asked?.id);
     if (!askedEvent) throw new Error("missing question notification");

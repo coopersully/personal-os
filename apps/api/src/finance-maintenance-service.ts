@@ -142,6 +142,8 @@ export type FinanceMaintenanceOperations = {
     /** Questions held back because enough are already waiting on the person. */
     deferred?: number;
     rebuild?: true;
+    /** Questions already waiting on the person, kept instead of asked again. */
+    reused?: number;
     successorRunId?: string | null;
     total: number;
   }>;
@@ -739,6 +741,7 @@ export function createFinanceMaintenanceService({
       | {
           questionReviewsCreated?: number;
           questionReviewsDeferred?: number;
+          questionReviewsReused?: number;
           questionReviewsTotal?: number;
           questions: number;
         }
@@ -781,6 +784,7 @@ export function createFinanceMaintenanceService({
         ...(resolution?.questionReviewsDeferred
           ? { deferred: resolution.questionReviewsDeferred }
           : {}),
+        ...(resolution?.questionReviewsReused ? { reused: resolution.questionReviewsReused } : {}),
         total:
           verificationStatus.attention?.activeDecisionCount ??
           verificationStatus.details.review.total,
@@ -1510,6 +1514,9 @@ export function createFinanceMaintenanceService({
                 questionReviewsCreated: projectedQuestions.created,
                 ...(projectedQuestions.deferred
                   ? { questionReviewsDeferred: projectedQuestions.deferred }
+                  : {}),
+                ...(projectedQuestions.reused
+                  ? { questionReviewsReused: projectedQuestions.reused }
                   : {}),
                 questionReviewsTotal: projectedQuestions.total,
               },

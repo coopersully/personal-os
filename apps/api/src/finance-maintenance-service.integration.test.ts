@@ -2982,11 +2982,11 @@ describe.sequential("Finance maintenance service", () => {
       finances: operations({
         applyApprovedRules: direct,
         applyApprovedOneOffs: direct,
-        projectMaintenanceCandidateQuestionsForUser: async () => ({
-          created: 2,
-          reused: 1,
-          total: 3,
-        }),
+        // The second pass, after a place freed up, is the one that is reported.
+        projectMaintenanceCandidateQuestionsForUser: vi
+          .fn()
+          .mockResolvedValueOnce({ created: 0, reused: 2, total: 2 })
+          .mockResolvedValue({ created: 2, reused: 1, total: 3 }),
         proposeOutstandingCategorizations: async () => ({
           items: [
             proposal(crypto.randomUUID(), { confidence: 1 }),

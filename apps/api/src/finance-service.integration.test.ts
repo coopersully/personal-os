@@ -12859,7 +12859,12 @@ describe.sequential("finance service", () => {
       );
     await database.db
       .update(workspaceMaintenanceRuns)
-      .set({ leaseClaimId: null, leaseExpiresAt: null, status: "completed_with_questions" })
+      .set({
+        leaseClaimId: null,
+        leaseExpiresAt: null,
+        status: "completed_with_questions",
+        updatedAt: sql`now()`,
+      })
       .where(eq(workspaceMaintenanceRuns.id, first.runId));
     const second = await startRun(owner.id);
     // Only the two freed places are new. The 23 still waiting are kept, not asked again.
@@ -12892,7 +12897,12 @@ describe.sequential("finance service", () => {
     const settle = (runId: string) =>
       database.db
         .update(workspaceMaintenanceRuns)
-        .set({ leaseClaimId: null, leaseExpiresAt: null, status: "completed_with_questions" })
+        .set({
+          leaseClaimId: null,
+          leaseExpiresAt: null,
+          status: "completed_with_questions",
+          updatedAt: sql`now()`,
+        })
         .where(eq(workspaceMaintenanceRuns.id, runId));
     await settle(second.runId);
     const third = await startRun(owner.id, new Map([[flagged.transactionId, transfer.id]]));
@@ -12914,8 +12924,25 @@ describe.sequential("finance service", () => {
     });
     expect(sameTransaction.find((row) => row.id === transfer.id)?.humanAction.state).toBe("absent");
 
-    // An answer rebuilds the run, which closes the other questions and asks them under new cases.
-    await settle(third.runId);
+    // Explaining the kept question before the run resumes does not ask about it a second time.
+    await database.db
+      .update(financeReviewCases)
+      .set({ resolution: { type: "clarify", clarification: "Moved to savings." } })
+      .where(eq(financeReviewCases.id, flagged.id));
+    await expect(third.project()).resolves.toEqual({
+      created: 0,
+      deferred: 13,
+      reused: 25,
+      total: 25,
+    });
+    expect((await asked()).find((row) => row.id === transfer.id)?.humanAction.state).toBe("absent");
+
+    // A rebuild before the run finishes closes the other questions and asks them under new cases.
+    // The earlier run announced them, so they are not news, though the run holding them never ended.
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set({ leaseClaimId: null, leaseExpiresAt: null, status: "failed_terminal" })
+      .where(eq(workspaceMaintenanceRuns.id, third.runId));
     await database.db
       .update(financeReviewCases)
       .set({ resolution: { type: "dismiss" }, resolvedAt: now, status: "resolved" })

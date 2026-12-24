@@ -766,7 +766,7 @@ export const financeMaintenanceResultSchema = z.object({
     refreshed: z.boolean(),
   }),
   questions: z.object({
-    /** Questions this run asked the person for the first time. */
+    /** Questions the person has not been told about before. */
     created: z.int().nonnegative(),
     /** Questions this run held back because enough are already waiting on the person. */
     deferred: z.int().nonnegative().optional(),

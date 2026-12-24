@@ -735,9 +735,14 @@ export function createFinanceMaintenanceService({
     return observed;
   }
 
-  async function resultFor(run: FinanceMaintenanceRun, verificationStatus: FinanceStatus) {
+  /** `replayed` is this dispatch's own projection, newer than the count its first pass saved. */
+  async function resultFor(
+    run: FinanceMaintenanceRun,
+    verificationStatus: FinanceStatus,
+    replayed?: { created: number; deferred?: number; reused?: number },
+  ) {
     const records = await maintenance.listStepRecords(run.id);
-    const resolution = records.find((record) => record.step === "challenge_resolve")?.result as
+    const recorded = records.find((record) => record.step === "challenge_resolve")?.result as
       | {
           questionReviewsCreated?: number;
           questionReviewsDeferred?: number;
@@ -746,6 +751,13 @@ export function createFinanceMaintenanceService({
           questions: number;
         }
       | undefined;
+    const resolution = replayed
+      ? {
+          questionReviewsCreated: replayed.created,
+          questionReviewsDeferred: replayed.deferred,
+          questionReviewsReused: replayed.reused,
+        }
+      : recorded;
     const questions = records.find((record) => record.step === "questions")?.result as
       | { created?: number; total?: number }
       | undefined;
@@ -891,6 +903,9 @@ export function createFinanceMaintenanceService({
         completed.has("commit_or_queue_review") ||
         completed.has("health_refresh")
       ) {
+        let replayedQuestions:
+          | Awaited<ReturnType<typeof finances.projectMaintenanceCandidateQuestionsForUser>>
+          | undefined;
         const questionResolution = records.find(
           (record) => record.step === "challenge_resolve" && record.status === "completed",
         )?.result as
@@ -899,7 +914,7 @@ export function createFinanceMaintenanceService({
         if (!derivedCompletionOnly && questionResolution && questionResolution.questions > 0) {
           if (!questionResolution.candidateRevision)
             throw new AppError("conflict", "The challenged Finance candidate is unavailable.");
-          const replayedQuestions = await finances.projectMaintenanceCandidateQuestionsForUser({
+          replayedQuestions = await finances.projectMaintenanceCandidateQuestionsForUser({
             candidateId: questionResolution.candidateId,
             candidateRevision: questionResolution.candidateRevision,
             context: mutationContext(run, "challenge_resolve", claimId),
@@ -948,7 +963,7 @@ export function createFinanceMaintenanceService({
         if (observed.freshness.blockers.length || observed.state === "blocked")
           return maintenance.settle({
             claimId,
-            result: await resultFor(run, observed),
+            result: await resultFor(run, observed, replayedQuestions),
             runId,
             status: "blocked",
           });
@@ -1089,7 +1104,7 @@ export function createFinanceMaintenanceService({
             step: "period_review",
           });
         }
-        const result = await resultFor(run, observed);
+        const result = await resultFor(run, observed, replayedQuestions);
         try {
           await forecasts?.recordAndScoreFinanceForecasts(run.userId, now());
         } catch {

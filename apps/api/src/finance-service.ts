@@ -100,6 +100,7 @@ import type {
 } from "@personal-os/domain";
 import {
   type FinanceProviderSourceAdmissionResult,
+  financeChallengeExpiredCode,
   financeCheckInDayIndex,
   financeDomainProfileSchema,
   financeForecastScorecard,
@@ -913,7 +914,8 @@ async function upkeepQuestionsToAsk(
     );
   const waiting = await tx
     .selectDistinct({
-      asked: sql<boolean>`coalesce(${financeReviewCases.humanAction}->>'state' = 'open', false)`,
+      asked: sql<boolean>`coalesce(${financeReviewCases.humanAction}->>'state' = 'open', false)
+        or coalesce(${financeReviewCases.evidence}->>'candidateId' = ${candidateId}, false)`,
       reason: financeReviewCases.reasonCode,
       transactionId: financeReviewCases.transactionId,
     })
@@ -954,9 +956,9 @@ async function upkeepQuestionsToAsk(
 }
 
 /**
- * How many of these questions this run asked for the first time. One the person was already asked
- * is reused, including one an earlier completed run asked and a rebuild closed unanswered. Read
- * from the durable requests, so a replayed step reports the same number.
+ * How many of these questions are news to the person. A question counts as already asked once a
+ * later run finished and announced it, including one a rebuild closed unanswered and asked again
+ * under a new case. Read from the durable requests, so a replayed step reports the same number.
  */
 async function newlyAskedQuestions(
   tx: Pick<Database, "execute">,
@@ -977,17 +979,18 @@ async function newlyAskedQuestions(
         reviewIds.map((id) => sql`${id}::uuid`),
         sql`, `,
       )})
-      AND q.created_at >= run.created_at
       AND NOT EXISTS (
-        SELECT 1 FROM finance_review_cases prior
-        JOIN finance_review_action_requests asked
-          ON asked.user_id=prior.user_id AND asked.review_case_id=prior.id
-        JOIN workspace_maintenance_runs earlier
-          ON earlier.user_id=prior.user_id
-          AND earlier.id::text=prior.evidence->>'maintenanceRunId'
-        WHERE prior.user_id=r.user_id AND prior.stable_key=r.stable_key
-          AND asked.created_at < run.created_at AND asked.state <> 'consumed'
-          AND earlier.status='completed_with_questions'
+        SELECT 1 FROM workspace_maintenance_runs announced
+        WHERE announced.user_id=r.user_id AND announced.domain='finances'
+          AND announced.id<>run.id AND announced.status='completed_with_questions'
+          AND COALESCE(announced.settled_result->>'code','')<>${financeChallengeExpiredCode}
+          AND announced.updated_at >= (
+            SELECT min(asked.created_at) FROM finance_review_cases c
+            JOIN finance_review_action_requests asked
+              ON asked.user_id=c.user_id AND asked.review_case_id=c.id
+            WHERE c.user_id=r.user_id AND c.stable_key=r.stable_key
+              AND (asked.id=q.id OR asked.state<>'consumed')
+          )
       )
   `);
   return result.rows[0]?.count ?? 0;
@@ -7728,7 +7731,11 @@ export function createFinanceService({
                     eq(financeReviewCases.userId, input.userId),
                     eq(financeReviewCases.transactionId, transactionId),
                     inArray(financeReviewCases.status, ["open", "deferred"]),
-                    sql`${financeReviewCases.humanAction}->>'state' = 'open'`,
+                    // One this run already kept stays the question even after a note answers it.
+                    or(
+                      sql`${financeReviewCases.humanAction}->>'state' = 'open'`,
+                      sql`${financeReviewCases.evidence}->>'candidateItemId' = ${item.id}`,
+                    ),
                   ),
                 )
                 .orderBy(

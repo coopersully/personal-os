@@ -18,20 +18,19 @@ From the Dec 24 read-only check of production. Follows
 
 ## Done
 
-- [x] `questions.created` counts only questions a run asked for the first time. `questions.reused`
+- [x] `questions.created` counts only questions no finished run has announced yet. `questions.reused`
   counts the ones already waiting. `questions.deferred` is unchanged. A repeated step reports the
   same numbers.
 - [x] A transaction has one waiting upkeep question. If the reason changes, the person keeps the
   question they have, with its wording, and the transfer flag stays open for transfer review.
 - [x] A question closed unanswered by a rebuild and asked again counts as reused.
-- [x] A run that asked nothing new sends no push.
+- [x] A run that asked nothing new sends no push. One that first asks for a fact only the person
+  knows still does, and so does the first finished run after one that asked and then failed.
 
 ## Limits
 
 - After a rebuild a question gets a new review record, so up to three may be texted again within the
   existing ceilings.
-- If a run asks questions and then fails before it finishes, its failure is announced and the next
-  run that keeps those questions stays silent. They still show in Finance review.
 - Questions waiting in production are not closed or changed by hand. No migration.
 
 ## Remaining

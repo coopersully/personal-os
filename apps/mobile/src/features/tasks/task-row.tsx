@@ -145,7 +145,11 @@ export function TaskRow({
           {item.record.title}
         </Text>
         {!compact && metadata.length > 0 && (
-          <Text numberOfLines={1} style={{ color: roles.labelSecondary, fontSize: 12 }}>
+          <Text
+            // A missed date is told only in words, so large text wraps instead of cutting it off.
+            numberOfLines={overdue ? undefined : 1}
+            style={{ color: roles.labelSecondary, fontSize: 12 }}
+          >
             {metadata.map((part, index) => (
               <Text key={part}>
                 {index > 0 ? " · " : ""}

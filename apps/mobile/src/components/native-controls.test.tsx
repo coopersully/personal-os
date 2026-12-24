@@ -253,6 +253,7 @@ it("marks an past due date in its collapsed and expanded controls and reschedule
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-11-06T17:00:00Z"));
   render(<DateForm initial="2026-11-01T12:00:00Z" />);
+  expect(screen.getByText("Due date · Past due")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: /Due date, past due/ }));
   expect(screen.getByText("Due date · Past due")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Tomorrow, 9 AM" }));

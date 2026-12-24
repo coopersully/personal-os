@@ -40,7 +40,10 @@ export function DateField({
         onPress={() => setEditing(true)}
         style={({ pressed }) => [formRow, { opacity: pressed ? 0.6 : 1 }]}
       >
-        <SettingLabel>{label}</SettingLabel>
+        <SettingLabel>
+          {label}
+          {overdue ? " · Past due" : ""}
+        </SettingLabel>
         <SettingValue numberOfLines={1}>
           {dateOnly
             ? new Intl.DateTimeFormat(undefined, {

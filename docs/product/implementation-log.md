@@ -1,5 +1,11 @@
 # nohmi — Implementation Log
 
+## 2026-12-24 — Mail arrives instead of appearing
+
+- The inbox's rows arrive one after another when they replace the loading placeholder, and so do an
+  opened conversation and its summary. The placeholder pulses like the others. A tap skips it.
+- No migration. Needs a new iPhone build. See the [checklist](../issues/iphone-motion.md). Not yet released.
+
 ## 2026-12-24 — An email says what it is about before you read it
 
 - A conversation opens on a short summary written during upkeep, with the full email one tap away.

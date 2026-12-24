@@ -212,12 +212,18 @@ receipts, orders and similar) or from Gmail's Promotions and Updates categories.
 caught however it is written ("friends-noreply", "no_reply"). Two kinds of machine mail stay in the
 inbox: account and security notices, and mail that asks for an action. A sign-in code stays for an
 hour, then is filed. Only mail from people counts as needing a reply, and unstarred mail older than
-thirty days no longer does. A conversation the
-person answered last comes back to the inbox after three quiet days and stops coming back after
-fourteen. One status line at the top of the inbox reads like “3 need a reply, 2 waiting on others, 41
+thirty days no longer does. One mass email, whose text offers a way to unsubscribe, never counts,
+starred or not. A conversation the person wrote last in is listed under "Waiting on" for fourteen
+days; it is never put back in the inbox. **Not expecting a reply** takes it off, with Undo, until
+someone writes again. One status line at the top of the inbox reads like “3 need a reply, 2 waiting on others, 41
 handled today”. A Filed chip lists what the rules filed, and **Move to inbox** keeps a conversation in the
 inbox from then on, with Undo. Nothing changes at the provider. Agents read the same counts with
-`get_mail_rule_summary` and change the same setting with `keep_mail_in_inbox`.
+`get_mail_rule_summary` and change the same setting with `keep_mail_in_inbox`. `clear_mail_need` is "Not expecting a reply" for
+agents.
+
+An open conversation in the inbox has one main button, **Got it**. It archives the email, in the
+provider's mailbox too, and opens the next one: the next person who needs a reply, or the next row.
+The one toast offers Undo. An email with no text shows its files in place of an empty body.
 
 ### New senders
 

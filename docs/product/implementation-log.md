@@ -11,6 +11,18 @@
 - No migration. Needs an API deploy; the wording needs an app update. See the
   [checklist](../issues/finance-setup-bills.md). Not yet released.
 
+## 2026-12-24 — Mail you are done with leaves in one tap
+
+- An open inbox conversation has **Got it**: it archives, in Gmail too, and opens the next one. Undo is
+  offered for Google accounts only; iCloud and other IMAP archives cannot be put back from nohmi yet.
+- Mail the person sent no longer returns to the inbox after three days. It stays under "Waiting on",
+  and **Not expecting a reply** takes it off until someone writes again.
+- A single mass email no longer counts as needing a reply.
+- An email with no text shows its file with no blank block.
+- Mail search reads long messages without failing.
+- Migration 0272 adds one table and changes no existing data. Needs an API deploy and a new iPhone
+  build. See the [checklist](../issues/mail-needs-you.md). Not yet released.
+
 ## 2026-12-24 — The main pages open on a drawing
 
 - On iPhone, Finances, Calendar, To-do, Goals and Mail open on one large drawing made from the

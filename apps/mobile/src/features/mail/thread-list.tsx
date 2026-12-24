@@ -488,13 +488,26 @@ export function MailThreadList({
     place.current = { offset, above };
     if (moved) listed.current?.scrollToOffset({ offset, animated: false });
   };
-  const openThread = (id: string) => {
+  const openThread = (id: string, orClose = false) => {
     const row = rows.find((thread) => thread.id === id);
     if (row) return setOpen(row);
     const request = ++lastOpen.current;
     void readThread(id).then((thread) => {
-      if (thread && request === lastOpen.current) setOpen(thread);
+      if ((thread || orClose) && request === lastOpen.current) setOpen(thread);
     });
+  };
+  /** Done with one conversation, on to the next in the group it is listed in, or back to the list. */
+  const leaveFor = (id: string) => {
+    // The groups describe the whole inbox, so a search or a list moves through its own rows.
+    const grouped = wholeInbox && !query && !list && !filedView ? glance.data : undefined;
+    const groups = [grouped?.needsReply, grouped?.waitingOn].map(
+      (group) => group?.map(({ threadId }) => threadId) ?? [],
+    );
+    const ids = groups.find((group) => group.includes(id)) ?? rows.map((thread) => thread.id);
+    const next = ids[ids.indexOf(id) + 1];
+    if (!next || !ids.includes(id)) return setOpen(null);
+    if (browser) return browser.step ? browser.step(next) : browser.open(next);
+    openThread(next, true);
   };
   const refresh = usePageRefresh(undefined, () =>
     Promise.all([
@@ -1130,7 +1143,6 @@ export function MailThreadList({
       )}
       {open && !composing && (
         <MailReader
-          key={open.id}
           thread={open}
           onViewed={async (thread) => {
             const read = await triage.markViewed(thread);
@@ -1138,7 +1150,8 @@ export function MailThreadList({
               setNativeOpen((current) => (current?.id === read.id ? read : current));
             }
           }}
-          actions={actions(open, () => setOpen(null))}
+          actions={actions(open, () => leaveFor(open.id))}
+          leave={() => leaveFor(open.id)}
           compose
           {...(browser?.reply
             ? { replying: { open: !!browser.replying, set: browser.reply } }

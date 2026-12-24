@@ -2041,6 +2041,24 @@ export const mailRuleOverrides = pgTable(
   (table) => [index("mail_rule_overrides_user_idx").on(table.userId)],
 );
 
+/**
+ * A conversation the person is done with, up to the newest message it held then: it needs no
+ * reply and none is expected. A later message counts again.
+ */
+export const mailThreadClears = pgTable(
+  "mail_thread_clears",
+  {
+    threadId: uuid("thread_id")
+      .primaryKey()
+      .references(() => mailThreads.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    clearedThrough: timestamp("cleared_through", { withTimezone: true }).notNull(),
+  },
+  (table) => [index("mail_thread_clears_user_idx").on(table.userId)],
+);
+
 /** The person's answer to the new-sender card: let this address into the inbox, or keep it out. */
 export const mailSenderScreens = pgTable(
   "mail_sender_screens",

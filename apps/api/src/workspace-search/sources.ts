@@ -10,6 +10,11 @@ export type SearchSource = {
   title: string;
   preview: string;
   text: string;
+  /**
+   * Large text searched only when `text` misses. Kept out of `text` so a mailbox of long bodies is
+   * neither joined into one value nor ranked. `$term` stands for the bound pattern.
+   */
+  deep?: string;
   href: string;
   state: string;
   where: string;
@@ -92,7 +97,9 @@ export const workspaceSearchSources: Record<SearchableWorkspace, SearchSource[]>
       kind: "Conversation",
       title: "t.subject",
       preview: "concat(t.from_address->>'name', ' ', t.from_address->>'address', ' · ', t.snippet)",
-      text: "concat(t.subject, ' ', t.snippet, ' ', t.body_text, ' ', t.from_address::text, ' ', t.to_addresses::text, ' ', (SELECT string_agg(concat(m.body_text, ' ', m.from_address::text, ' ', m.to_addresses::text), ' ') FROM mail_messages m WHERE m.thread_id = t.id))",
+      text: "concat(t.subject, ' ', t.snippet, ' ', t.from_address::text, ' ', t.to_addresses::text)",
+      // The thread keeps a copy of its newest message, read only where no message is stored.
+      deep: "CASE WHEN EXISTS (SELECT 1 FROM mail_messages m WHERE m.thread_id = t.id) THEN EXISTS (SELECT 1 FROM mail_messages m WHERE m.thread_id = t.id AND (m.from_address::text ILIKE $term OR m.to_addresses::text ILIKE $term OR m.body_text ILIKE $term)) ELSE t.body_text ILIKE $term END",
       href: "'/mail?view=all&thread=' || t.id",
       state:
         "CASE WHEN NOT EXISTS (SELECT 1 FROM mailboxes b WHERE b.account_id = t.account_id AND b.user_id = t.user_id AND b.role IN ('inbox', 'sent', 'drafts') AND t.remote_mailbox_ids ? b.remote_mailbox_id) THEN 'Archived' ELSE NULL END",

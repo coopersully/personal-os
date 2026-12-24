@@ -63,6 +63,8 @@ export const mailGlanceWaitingOnSchema = z.object({
   subject: z.string(),
   /** When the person's latest message was sent. */
   since: isoDateTimeSchema,
+  /** When the conversation's newest message arrived; clearing it covers messages up to this one. */
+  receivedAt: isoDateTimeSchema.optional(),
 });
 export type MailGlanceWaitingOn = z.infer<typeof mailGlanceWaitingOnSchema>;
 

@@ -3,6 +3,7 @@ import {
   activateMailRuleInputSchema,
   answerMailLearningInputSchema,
   bulkUpdateMailInputSchema,
+  clearMailThreadSchema,
   createMailDraftInputSchema,
   createMailRuleInputSchema,
   keepMailInInboxSchema,
@@ -346,6 +347,15 @@ export function registerMailRoutes({ app, db, mail, mutationContext }: MailRoute
         context.get("principal").userId,
         context.req.param("id"),
         await parseBody(context, keepMailInInboxSchema),
+      ),
+    }),
+  );
+  app.post("/v1/mail/threads/:id/clear", async (context) =>
+    context.json({
+      result: await mail.clearThread(
+        context.get("principal").userId,
+        context.req.param("id"),
+        await parseBody(context, clearMailThreadSchema),
       ),
     }),
   );

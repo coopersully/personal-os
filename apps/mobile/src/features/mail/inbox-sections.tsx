@@ -6,7 +6,9 @@ import { spacing, touchTarget, useTheme } from "../../theme";
 import { useMail } from "./data";
 import { accountNotices, subjectText, waitedFor } from "./inbox-glance";
 import { messageTime, senderName } from "./logic";
+import { useExpectNoReply } from "./rules";
 import { SenderAvatar } from "./sender-avatar";
+import { SwipeConversation } from "./swipe-conversation";
 
 /** Rows in each group before it offers the rest. */
 const SHOWN = 3;
@@ -127,6 +129,7 @@ export function InboxSections({
   question?: ReactNode;
 }) {
   const { timeZone } = useMail();
+  const expectNoReply = useExpectNoReply();
   const needs = glance?.needsReply.slice(0, SHOWN) ?? [];
   const waiting = glance?.waitingOn.slice(0, SHOWN) ?? [];
   const notices = accountNotices(newest);
@@ -177,15 +180,28 @@ export function InboxSections({
               const subject = subjectText(wait.subject);
               const since = waitedFor(wait.since, glance.generatedAt, timeZone);
               return (
-                <PersonRow
+                <SwipeConversation
                   key={wait.threadId}
-                  divided={index > 0}
-                  from={wait.person}
-                  // A message to several people has no one person to name.
-                  title={who || subject}
-                  detail={who ? `${subject} · ${since}` : since}
-                  onPress={() => open(wait.threadId)}
-                />
+                  selecting={false}
+                  swipe={{ left: "no-reply", right: "no-reply" }}
+                  actions={[
+                    {
+                      id: "no-reply",
+                      label: "Not waiting",
+                      icon: "check",
+                      onPress: () => void expectNoReply(wait.threadId, wait.receivedAt),
+                    },
+                  ]}
+                >
+                  <PersonRow
+                    divided={index > 0}
+                    from={wait.person}
+                    // A message to several people has no one person to name.
+                    title={who || subject}
+                    detail={who ? `${subject} · ${since}` : since}
+                    onPress={() => open(wait.threadId)}
+                  />
+                </SwipeConversation>
               );
             })}
           </Group>

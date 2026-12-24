@@ -6,7 +6,7 @@ import type {
   WorkspaceSearchQuery,
   WorkspaceSearchResult,
 } from "@personal-os/domain";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import { workspaceSearchSources } from "./sources.js";
 
@@ -19,6 +19,22 @@ export function createWorkspaceSearchService(db: Database) {
       query: WorkspaceSearchQuery,
       reviews: AgentAccessWorkItem[] = [],
     ): Promise<WorkspaceSearchPage> {
+      const literal = query.q.replace(/[\\%_]/g, "\\$&");
+      const terms = [...new Set(query.q.toLocaleLowerCase("en-US").split(/\s+/).filter(Boolean))];
+      if (terms.length > 12) throw new AppError("invalid_request", "Use at most 12 search terms.");
+      const patterns = terms.map((term) => `%${term.replace(/[\\%_]/g, "\\$&")}%`);
+      const matches = (text: SQL, deep?: string) =>
+        sql.join(
+          patterns.map((pattern) =>
+            deep
+              ? sql`(${text} ILIKE ${pattern} OR ${sql.join(
+                  deep.split("$term").map((part) => sql.raw(part)),
+                  sql`${pattern}`,
+                )})`
+              : sql`${text} ILIKE ${pattern}`,
+          ),
+          sql` AND `,
+        );
       const projections = workspaceSearchSources[workspace].map(
         (source) => sql`
         SELECT t.id::text AS id, ${source.kindSql ? sql.raw(source.kindSql) : sql`${source.kind}::text`} AS kind,
@@ -26,6 +42,7 @@ export function createWorkspaceSearchService(db: Database) {
           ${sql.raw(source.text)} AS document, ${sql.raw(source.href)} AS href,
           ${sql.raw(source.state)} AS state
         FROM ${sql.raw(source.from)} WHERE t.user_id = ${userId}::uuid AND (${sql.raw(source.where)})
+          AND (${matches(sql.raw(source.text), source.deep)})
       `,
       );
       if (reviews.length) {
@@ -43,22 +60,19 @@ export function createWorkspaceSearchService(db: Database) {
           state: null,
         }));
         projections.push(
-          sql`SELECT * FROM jsonb_to_recordset(${JSON.stringify(projected)}::jsonb) AS r(id text, kind text, title text, preview text, document text, href text, state text)`,
+          sql`SELECT * FROM jsonb_to_recordset(${JSON.stringify(projected)}::jsonb) AS r(id text, kind text, title text, preview text, document text, href text, state text)
+            WHERE ${matches(sql`document`)}`,
         );
       }
-      const literal = query.q.replace(/[\\%_]/g, "\\$&");
-      const terms = [...new Set(query.q.toLocaleLowerCase("en-US").split(/\s+/).filter(Boolean))];
-      if (terms.length > 12) throw new AppError("invalid_request", "Use at most 12 search terms.");
-      const matches = terms.map(
-        (term) => sql`document ILIKE ${`%${term.replace(/[\\%_]/g, "\\$&")}%`}`,
-      );
       const result = await db.transaction(async (tx) => {
-        await tx.execute(sql`SET LOCAL statement_timeout = '2000ms'`);
+        // Mail reads every stored body for a word its subjects miss; the others are small.
+        await tx.execute(
+          sql.raw(`SET LOCAL statement_timeout = '${workspace === "mail" ? 8000 : 2000}ms'`),
+        );
         return tx.execute<WorkspaceSearchResult>(sql`
         WITH candidates AS (${sql.join(projections, sql` UNION ALL `)})
         SELECT id, kind, title, preview, href, state FROM candidates
-        WHERE (${sql.join(matches, sql` AND `)})
-          AND (${query.kind} = 'all' OR (${query.kind} = 'reviews' AND kind = 'Review') OR (${query.kind} = 'content' AND kind <> 'Review'))
+        WHERE (${query.kind} = 'all' OR (${query.kind} = 'reviews' AND kind = 'Review') OR (${query.kind} = 'content' AND kind <> 'Review'))
           AND (${query.includeArchived} OR state IS NULL OR state IN ('Pending', 'Hidden calendar'))
         ORDER BY CASE WHEN lower(title) = lower(${query.q}) THEN 0 WHEN title ILIKE ${`${literal}%`} THEN 1 ELSE 2 END,
           ts_rank_cd(to_tsvector('simple', document), plainto_tsquery('simple', ${query.q})) DESC,

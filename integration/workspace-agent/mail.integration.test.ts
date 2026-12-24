@@ -571,7 +571,7 @@ describe("Manage Mail host binding", () => {
     ]);
     expect(loaded.structuredContent).toMatchObject({
       result: {
-        version: 5,
+        version: 6,
         instructions: expect.stringContaining("process_workspace_chat with workspace mail"),
         schedule: { lastObservedAt: "2026-10-11T15:00:00.000Z" },
       },

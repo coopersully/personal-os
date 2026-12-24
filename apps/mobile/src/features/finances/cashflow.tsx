@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { editorActionsOptions } from "../../components/editor-header";
 import type { IconName } from "../../components/icons";
+import { hasPictures } from "../../components/picture-screen";
 import { useTheme } from "../../theme";
 import { lookIcon } from "../appearance/record-icon";
 import {
@@ -25,6 +26,7 @@ import {
 import { useCategoryIcon } from "./category-look";
 import { useFinance, useFinanceRead, useUpcoming } from "./data";
 import { localToday } from "./mutations";
+import { NewBill } from "./new-bill";
 import { FinanceOccurrenceMatch, FinanceOccurrenceScreen } from "./occurrence";
 import {
   expectedAmount,
@@ -235,6 +237,8 @@ function AddBillPage() {
   const linked = accounts.data?.accounts.filter((account) => account.provider === "plaid") ?? [];
   // Undo can finish after this page has closed, so the lists are re-read through the client.
   const refresh = () => void client.invalidateQueries({ queryKey: ["finances", owner] });
+  if (hasPictures && timezone && linked.length)
+    return <NewBill asOf={localToday(timezone)} accounts={linked} />;
   if (timezone && linked.length)
     return (
       <AddBillStep

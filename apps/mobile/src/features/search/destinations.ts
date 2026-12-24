@@ -37,6 +37,47 @@ export function searchResultPreview(preview: string) {
     .join(" · ");
 }
 
+const day = (date: string) =>
+  new Intl.DateTimeFormat("en-US", {
+    day: "numeric",
+    month: "long",
+    ...(date.startsWith(String(new Date().getFullYear())) ? {} : { year: "numeric" }),
+    timeZone: "UTC",
+  }).format(Date.parse(date));
+
+/**
+ * One result as a row says it: what kind of thing it is, unless the workspace's own icon already
+ * says so, then where and when. A payment's amount goes on the right.
+ */
+export function searchResultLine({ kind, preview, state }: WorkspaceSearchResult) {
+  const parts = searchResultPreview(preview).split(" · ");
+  if (parts[0] === kind) parts.shift();
+  const [, currency, amount] = /^([A-Z]{3}) (-?\d+\.\d\d)$/.exec(parts[0] ?? "") ?? [];
+  if (currency) parts.shift();
+  const value = Number(amount);
+  return {
+    detail: [state, ...parts.map((part) => (/^\d{4}-\d\d-\d\d$/.test(part) ? day(part) : part))]
+      .filter(Boolean)
+      .join(" · "),
+    ...(currency && {
+      amount: `${value < 0 ? "−" : ""}${new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency,
+        minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
+      }).format(Math.abs(value))}`,
+    }),
+  };
+}
+
+/** How well a title answers the words: the whole title, its start, the start of a word, or not. */
+export function searchTitleRank(title: string, words: string) {
+  const name = title.trim().toLowerCase();
+  const term = words.trim().toLowerCase();
+  if (name === term) return 3;
+  if (name.startsWith(term)) return 2;
+  return ` ${name}`.includes(` ${term}`) ? 1 : 0;
+}
+
 export type SearchDestination =
   | {
       kind: "screen";

@@ -63,7 +63,7 @@ it("rests above the dock and round button and leaves the page to VoiceOver on iP
   expect(h.toaster).toMatchObject({
     position: "bottom-center",
     // The home indicator, the dock, then the 56-point button with its space.
-    offset: 34 + 56 + 76,
+    offset: 34 + 56 + 80,
     ToasterOverlayWrapper: ToastOverlay,
     ToastWrapper: BriefToast,
   });
@@ -75,11 +75,11 @@ it("rests above the dock and round button and leaves the page to VoiceOver on iP
 it("rests lower without a dock, and above an open keyboard", () => {
   h.path = "/settings";
   render(<AppToaster />);
-  expect(h.toaster.offset).toBe(34 + 76);
+  expect(h.toaster.offset).toBe(34 + 80);
   h.path = "/tasks";
   h.keyboard = 336;
   render(<AppToaster />);
-  expect(h.toaster.offset).toBe(336 + 76);
+  expect(h.toaster.offset).toBe(336 + 80);
 });
 
 it("keeps the browser's place and time", () => {

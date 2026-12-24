@@ -64,7 +64,7 @@ export function RitualPath({
               <RitualDot
                 key={step.id}
                 point={point}
-                size={12}
+                size={done ? 22 : 16}
                 color={done ? palette.ink : palette.ahead}
               />
             );
@@ -97,7 +97,7 @@ export function RitualPath({
               top: point.y - 26,
               height: 52,
               justifyContent: "center",
-              paddingLeft: GUTTER + point.x + (active ? 38 : 24),
+              paddingLeft: GUTTER + point.x + 38,
               paddingRight: GUTTER,
             }}
           >
@@ -109,15 +109,15 @@ export function RitualPath({
                 active
                   ? {
                       color: palette.ink,
-                      fontSize: 28,
-                      lineHeight: 31,
+                      fontSize: 25,
+                      lineHeight: 29,
                       fontWeight: "700",
                       letterSpacing: -0.6,
                     }
                   : {
                       color: done ? palette.secondary : palette.ink,
-                      fontSize: done ? 17 : 18,
-                      fontWeight: done ? "400" : "500",
+                      fontSize: 17,
+                      fontWeight: "500",
                     }
               }
             >

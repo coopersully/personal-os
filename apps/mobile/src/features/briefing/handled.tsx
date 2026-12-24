@@ -8,6 +8,7 @@ import {
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { Platform } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -17,6 +18,8 @@ import { TodayRow, TodaySection } from "./today-list";
 
 /** Closed tasks and added events shown before the rest is left to their workspaces. */
 const ROWS_PER_SOURCE = 3;
+
+const phone = Platform.OS !== "web";
 
 const handledMail = (counts: MailRecap["counts"]) =>
   counts.filed + counts.archived + counts.snoozed + counts.drafted;
@@ -128,9 +131,20 @@ export function HandledForYou({ glance }: { glance: TodayGlance }) {
     glance.timeZone,
   );
   if (!mail && !closed.length && !added.length) return null;
+  const mailRow = counts && mail > 0 && (
+    <TodayRow
+      icon="mail"
+      color={t.mail}
+      title={mail === 1 ? "1 email handled" : `${mail} emails handled`}
+      context={mailRecapLine(counts)}
+      onPress={() => setRecapOpen(true)}
+    />
+  );
   return (
     <>
       <TodaySection title="Handled for you">
+        {/* On iPhone Mail's many small things lead, as in the design. */}
+        {phone && mailRow}
         {closed.map((item) => (
           <TodayRow
             key={item.id}
@@ -182,15 +196,7 @@ export function HandledForYou({ glance }: { glance: TodayGlance }) {
             }}
           />
         ))}
-        {counts && mail > 0 && (
-          <TodayRow
-            icon="mail"
-            color={t.mail}
-            title={mail === 1 ? "1 email handled" : `${mail} emails handled`}
-            context={mailRecapLine(counts)}
-            onPress={() => setRecapOpen(true)}
-          />
-        )}
+        {!phone && mailRow}
       </TodaySection>
       {recapOpen && (
         <RecapSheet

@@ -1,5 +1,5 @@
 import { type ReactNode, useId } from "react";
-import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { tabular } from "../theme";
 import type { PicturePalette } from "./picture-palette";
@@ -9,12 +9,25 @@ export const pictureWidth = 390;
 /** How far the rounded page below covers the drawing. Keep labels above this band. */
 export const pictureOverlap = 26;
 
+/** A part of the drawing that opens something, in the drawing's own coordinates. */
+export type PictureSpot = {
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  onPress: () => void;
+};
+
 export type PictureProps = {
   palette: PicturePalette;
   /** A way back, above the title. */
   lead?: ReactNode;
   /** What the drawing says, as a sentence. It is the page's heading. */
   title: string;
+  /** "small" for a title that only names the big number under it. */
+  titleSize?: "small" | undefined;
   /** One big number under the title, already formatted. */
   figure?: string | undefined;
   detail?: ReactNode;
@@ -26,6 +39,8 @@ export type PictureProps = {
   artHeight: number;
   /** Everything the drawing shows, in words, when the title and detail don't already say it. */
   artLabel?: string | undefined;
+  /** Parts to tap. Their labels are how VoiceOver reads the drawing. */
+  spots?: ((height: number) => readonly PictureSpot[]) | undefined;
 };
 
 /** The sky, the sentence and the drawing. `PictureScreen` puts it at the top of a page. */
@@ -33,12 +48,14 @@ export function Picture({
   palette,
   lead,
   title,
+  titleSize,
   figure,
   detail,
   actions,
   art,
   artHeight,
   artLabel,
+  spots,
   inset = 0,
 }: PictureProps & { inset?: number }) {
   const id = useId().replace(/:/g, "");
@@ -89,10 +106,9 @@ export function Picture({
           maxFontSizeMultiplier={1.6}
           style={{
             color: palette.ink,
-            fontSize: 33,
-            lineHeight: 36,
-            fontWeight: "700",
-            letterSpacing: -0.9,
+            ...(titleSize === "small"
+              ? { fontSize: 16, lineHeight: 20 }
+              : { fontSize: 33, lineHeight: 36, fontWeight: "700", letterSpacing: -0.9 }),
           }}
         >
           {title}
@@ -108,7 +124,7 @@ export function Picture({
               lineHeight: 56,
               fontWeight: "700",
               letterSpacing: -2,
-              marginTop: 8,
+              marginTop: titleSize === "small" ? 0 : 8,
               ...tabular,
             }}
           >
@@ -122,23 +138,42 @@ export function Picture({
         )}
         {actions}
       </View>
-      <View
-        pointerEvents="none"
-        accessible={!!artLabel}
-        accessibilityRole={artLabel ? "image" : undefined}
-        accessibilityLabel={artLabel}
-        accessibilityElementsHidden={!artLabel}
-        importantForAccessibility={artLabel ? "yes" : "no-hide-descendants"}
-        style={{ alignItems: "center", marginTop: 12 }}
-      >
-        <Svg
-          width={width}
-          height={canvas * scale}
-          viewBox={`0 0 ${pictureWidth} ${canvas}`}
-          preserveAspectRatio={width / pictureWidth > scale ? "none" : "xMidYMax meet"}
+      <View style={{ marginTop: 12 }}>
+        <View
+          pointerEvents="none"
+          accessible={!!artLabel}
+          accessibilityRole={artLabel ? "image" : undefined}
+          accessibilityLabel={artLabel}
+          accessibilityElementsHidden={!artLabel}
+          importantForAccessibility={artLabel ? "yes" : "no-hide-descendants"}
+          style={{ alignItems: "center" }}
         >
-          {drawn ? art(canvas) : art}
-        </Svg>
+          <Svg
+            width={width}
+            height={canvas * scale}
+            viewBox={`0 0 ${pictureWidth} ${canvas}`}
+            preserveAspectRatio={width / pictureWidth > scale ? "none" : "xMidYMax meet"}
+          >
+            {drawn ? art(canvas) : art}
+          </Svg>
+        </View>
+        {spots?.(canvas).map((spot) => (
+          <Pressable
+            key={spot.id}
+            accessibilityRole="button"
+            accessibilityLabel={spot.label}
+            onPress={spot.onPress}
+            style={({ pressed }) => ({
+              position: "absolute",
+              left: (spot.x * width) / pictureWidth,
+              top: spot.y * scale,
+              width: (spot.width * width) / pictureWidth,
+              height: spot.height * scale,
+              borderRadius: 20,
+              backgroundColor: pressed ? "rgba(255,255,255,0.12)" : "transparent",
+            })}
+          />
+        ))}
       </View>
     </View>
   );

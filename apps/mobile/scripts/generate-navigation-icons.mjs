@@ -15,6 +15,7 @@ const names = [
   "MapPin",
   "Reply",
   "Hand",
+  "ArrowUp",
   "CircleArrowUp",
   "Tags",
   "Layers",
@@ -69,6 +70,10 @@ const names = [
   "EyeOff",
   "FloatChat",
   "DockChat",
+  "MoreHorizontal",
+  "Sparkle",
+  "Bolt",
+  "Lock",
 
   "Briefcase",
   "Music",

@@ -8,6 +8,7 @@ import {
 import type {
   Calendar,
   CalendarEvent,
+  CalendarEventCopies,
   CreateEventInput,
   EventBlockMode,
   LocalDate,
@@ -29,6 +30,8 @@ import { holdReadFeedback } from "../../components/read-feedback-scope";
 import { useAuth } from "../auth/context";
 import { type SettingsApi, useSettingsAction, useSettingsResource } from "../settings/data";
 import { errorMessage } from "../tasks/data";
+import { type CalendarAnswers, readAnswers, writeAnswers } from "./answer-store";
+import { awayTimeZone, deviceTimeZone } from "./away";
 import {
   type BlockTarget,
   blockModeLabels,
@@ -38,15 +41,98 @@ import {
 import { canRestoreFaithfully, eventRevision } from "./event-draft";
 import { isStandaloneResizeEvent } from "./grid-logic";
 import { calendarRange, type WeekStart } from "./logic";
+import { applyAnswers } from "./same-event";
 
 export function useCalendarScope() {
   const { session, state } = useAuth();
+  const homeTimeZone = state.user?.planningTimezone;
+  const away = awayTimeZone(homeTimeZone, deviceTimeZone(), new Date());
   return {
     api: session.api(),
     epoch: session.epoch(),
     owner: state.user?.id,
-    timeZone: state.user?.planningTimezone,
+    /** The zone Calendar shows times in: the phone's while the person is away from home. */
+    timeZone: away ?? homeTimeZone,
+    /** Set while the phone keeps a different time from the saved home zone. */
+    away: away && homeTimeZone ? { timeZone: away, home: homeTimeZone } : null,
   };
+}
+
+const answersKey = (owner: string | undefined) => ["calendar-answers", owner] as const;
+
+/** The person's answers to Calendar's own questions, kept on this device. */
+export function useCalendarAnswers() {
+  const { owner } = useCalendarScope();
+  const cache = useQueryClient();
+  const read = useQuery({
+    queryKey: answersKey(owner),
+    queryFn: () => readAnswers(owner as string),
+    enabled: !!owner,
+    staleTime: Number.POSITIVE_INFINITY,
+    // Unread answers only mean a question waits; nothing on the page is missing.
+    meta: { scopedReadFeedback: true },
+  });
+  return {
+    /** Undefined until read, so an answered question never flashes back. */
+    answers: read.data,
+    save: async (change: (answers: CalendarAnswers) => CalendarAnswers) => {
+      if (!owner) throw new Error("Signed out");
+      const latest = await readAnswers(owner);
+      cache.setQueryData(answersKey(owner), await writeAnswers(owner, change(latest)));
+    },
+  };
+}
+
+/** The records folded into the events shown in `days` local days from `from`. */
+export function useEventCopies(from: LocalDate | null, days: number, enabled = true) {
+  const { timeZone } = useCalendarScope();
+  return useCopiesDuring(from && timeZone ? calendarRange(from, days, timeZone) : null, enabled);
+}
+
+export function useCopiesDuring(range: { from: string; to: string } | null, enabled = true) {
+  const { api, epoch, owner } = useCalendarScope();
+  return useQuery({
+    queryKey: ["calendar", owner, epoch, "copies", range?.from, range?.to],
+    queryFn: async () => {
+      try {
+        return await api.listEventCopies(range as { from: string; to: string });
+      } catch (error) {
+        // A server from before copies could be listed.
+        if (isNotFound(error) || (error instanceof ApiClientError && error.status === 400))
+          return [];
+        throw error;
+      }
+    },
+    enabled: !!owner && !!range && enabled,
+    // The events themselves are complete without this, so a failure needs no notice of its own.
+    meta: { scopedReadFeedback: true },
+  });
+}
+
+/**
+ * Events as the person has answered: copies they joined are folded, ones they split are shown, and
+ * events hidden while away are left out. `groups` holds every fold for the events shown.
+ */
+export function useAnsweredEvents(
+  events: CalendarEvent[] | undefined,
+  copies: CalendarEventCopies[] | undefined,
+) {
+  const { away } = useCalendarScope();
+  const { answers } = useCalendarAnswers();
+  const zone = away?.timeZone;
+  return useMemo(() => {
+    const applied = applyAnswers(events ?? [], copies ?? [], answers?.pairs ?? {});
+    const hidden = new Set(zone && answers?.away?.zone === zone ? answers.away.hidden : []);
+    const shown = applied.events.filter((event) => !hidden.has(event.id));
+    const left = new Set(shown.map((event) => event.id));
+    return {
+      events: events && shown,
+      groups: applied.groups,
+      /** Events that no longer have a place of their own. */
+      gone: new Set((events ?? []).map(({ id }) => id).filter((id) => !left.has(id))),
+      hidden: applied.events.filter((event) => hidden.has(event.id)),
+    };
+  }, [events, copies, answers, zone]);
 }
 
 /** Today in the account timezone, re-read whenever the app returns to the foreground. */

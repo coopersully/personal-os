@@ -5,8 +5,10 @@ import { Linking, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { editorActionsOptions } from "../../components/editor-header";
 import { Icon, type IconName } from "../../components/icons";
+import { hasPictures } from "../../components/picture-screen";
 import { Placeholder } from "../../components/placeholder";
 import { RecordRow } from "../../components/record-row";
+import type { RowAction } from "../../components/row-action-button";
 import { Screen } from "../../components/screen";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import { confirm } from "../tasks/ui";
@@ -22,6 +24,7 @@ import {
 import { blockSummary, blockTargets, canBlockEvent } from "./event-blocks";
 import { EventConflicts } from "./event-conflicts";
 import { canChangeEvent, canRestoreFaithfully } from "./event-draft";
+import { EventPage } from "./event-page";
 import {
   attendeeLabel,
   calendarFreshness,
@@ -121,48 +124,56 @@ export function CalendarEventRecord({ id, close }: { id?: string; close?: () => 
         }),
       true,
     );
+  const actions: RowAction[] = [
+    ...(blockable
+      ? [
+          {
+            id: "block",
+            label: "Block time",
+            icon: "calendar" as const,
+            disabled: writes.pending,
+            onPress: openBlocks,
+          },
+        ]
+      : []),
+    ...(changeable
+      ? [
+          {
+            id: "edit",
+            label: "Edit",
+            icon: "edit" as const,
+            disabled: writes.pending,
+            onPress: () =>
+              router.push({ pathname: "/calendar-event-edit", params: { id: event.id } }),
+          },
+          {
+            id: "delete",
+            label: "Delete",
+            icon: "trash" as const,
+            destructive: true,
+            disabled: writes.pending,
+            onPress: remove,
+          },
+        ]
+      : []),
+  ];
+  if (hasPictures)
+    return (
+      <EventPage
+        event={event}
+        calendars={calendars.data}
+        timeZone={timeZone}
+        actions={actions}
+        onOpenLink={open}
+        onBlocks={blockable ? openBlocks : undefined}
+      />
+    );
   return (
     <Screen refreshScope={["calendar", "settings"]}>
       <Stack.Screen
         options={{
           ...(close ? { headerShown: true } : {}),
-          ...editorActionsOptions(
-            "Event actions",
-            [
-              ...(blockable
-                ? [
-                    {
-                      id: "block",
-                      label: "Block time",
-                      icon: "calendar" as const,
-                      disabled: writes.pending,
-                      onPress: openBlocks,
-                    },
-                  ]
-                : []),
-              ...(changeable
-                ? [
-                    {
-                      id: "edit",
-                      label: "Edit",
-                      icon: "edit" as const,
-                      disabled: writes.pending,
-                      onPress: () =>
-                        router.push({ pathname: "/calendar-event-edit", params: { id: event.id } }),
-                    },
-                    {
-                      id: "delete",
-                      label: "Delete",
-                      icon: "trash" as const,
-                      destructive: true,
-                      disabled: writes.pending,
-                      onPress: remove,
-                    },
-                  ]
-                : []),
-            ],
-            t,
-          ),
+          ...editorActionsOptions("Event actions", actions, t),
         }}
       />
       <View style={{ gap: spacing.lg }}>

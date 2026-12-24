@@ -206,6 +206,35 @@ describe("createTodayGlanceWiring", () => {
     expect(JSON.stringify(result)).toContain("Call the bank");
   });
 
+  it("reads tomorrow's open tasks in the evening", async () => {
+    const task = (id: string, title: string, lifecycle = "open") => ({
+      deletedAt: null,
+      dueAt: "2026-12-08T18:00:00.000Z",
+      id,
+      lifecycle,
+      scheduledAt: null,
+      title,
+    });
+    const list = vi.fn(async (_userId: string, query: { view: string }) => ({
+      items:
+        query.view === "upcoming"
+          ? [
+              task("00000000-0000-4000-8000-000000000961", "Pick up the frames"),
+              task("00000000-0000-4000-8000-000000000962", "Already done", "completed"),
+            ]
+          : [],
+      nextCursor: null,
+    }));
+    const result = await createTodayGlanceWiring(
+      dependencies({
+        now: () => new Date("2026-12-07T23:30:00.000Z"),
+        tasks: { list },
+      } as never),
+    ).glance(caller, "UTC", "request-5");
+    expect(JSON.stringify(result.tomorrow)).toContain("Pick up the frames");
+    expect(JSON.stringify(result.tomorrow)).not.toContain("Already done");
+  });
+
   it("logs a morning briefing source failure as a scheduler read with its error code", async () => {
     const log = vi.fn();
     const financeGlance = {

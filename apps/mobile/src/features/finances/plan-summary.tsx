@@ -4,7 +4,13 @@ import { picturePalette } from "../../components/picture-palette";
 import { openOccurrences } from "./cashflow-rules";
 import { monthName, planBands, wholeMoney } from "./money-pictures";
 import { PaycheckStream, planArtHeight } from "./plan-picture";
-import { formatLocalDate } from "./presentation";
+
+const longDate = (date: string) =>
+  new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", {
+    month: "long",
+    day: "numeric",
+    timeZone: "UTC",
+  });
 
 /** What the plan's money is for. The plan is monthly, so the sentence is about the month. */
 export function planPicture({
@@ -53,7 +59,7 @@ export function planPicture({
         spare > 0 ? `${wholeMoney(spare)} still needs a job.` : null,
         spare < 0 ? `That’s ${wholeMoney(-spare)} more than comes in.` : null,
         !spare && bands.length > 1 && bands[0].key === "bills" ? "Bills first, then you." : null,
-        nextPayday ? `Next payday is ${formatLocalDate(nextPayday)}.` : null,
+        nextPayday ? `The next paycheck lands ${longDate(nextPayday)}.` : null,
       ]
         .filter(Boolean)
         .join(" ") || undefined,

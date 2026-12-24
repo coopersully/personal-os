@@ -1283,7 +1283,7 @@ it("gives a new list the look chosen for it once the list exists", async () => {
   await waitFor(() =>
     expect(h.api.setAppearance).toHaveBeenCalledWith("task_list", garden.id, {
       icon: "repair",
-      color: "#22c55e",
+      color: "#007f3d",
     }),
   );
   await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
@@ -1641,4 +1641,30 @@ it("ends the form above Save while there is no keyboard, so no value sits under 
     a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
   expect(following(screen.getByLabelText("Reserved time (ISO date/time)"), space)).toBeTruthy();
   expect(following(space, save())).toBeTruthy();
+});
+
+it("carries what the New task sheet had filled in into the full editor", async () => {
+  h.params = {
+    kind: "task",
+    title: "dentist",
+    workDay: "2026-12-25",
+    dueAt: "2026-12-25T19:00:00.000Z",
+    estimate: "45",
+    listId: garden.id,
+  };
+  h.api.createTask.mockResolvedValueOnce({ id: "new" });
+  render(<TaskEditorScreen />);
+  expect(screen.getByLabelText("Title")).toHaveValue("dentist");
+  // It is already a draft, so it can be saved as it is.
+  fireEvent.click(save());
+  await waitFor(() =>
+    expect(h.api.createTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "dentist",
+        workDay: "2026-12-25",
+        dueAt: "2026-12-25T19:00:00.000Z",
+        estimateMinutes: 45,
+      }),
+    ),
+  );
 });

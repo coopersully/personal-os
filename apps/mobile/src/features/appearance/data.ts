@@ -93,9 +93,13 @@ export function useRecordLook(kind: AppearanceKind, id: string | undefined) {
       setDraft((current) => ({ ...current, ...change }));
       return true;
     },
-    /** Gives a record just created the look chosen for it. Never undoes the record. */
-    saveFor: async (recordId: string) => {
-      if (!id && Object.keys(draft).length) await write(recordId, draft, false);
+    /**
+     * Gives a record just created the look chosen for it. Never undoes the record. `standard` is
+     * what the form showed before any choice.
+     */
+    saveFor: async (recordId: string, standard: Partial<Look> = {}) => {
+      const chosen = { ...standard, ...draft };
+      if (!id && Object.keys(chosen).length) await write(recordId, chosen, false);
     },
   };
 }

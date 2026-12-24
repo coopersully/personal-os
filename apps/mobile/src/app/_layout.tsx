@@ -80,6 +80,8 @@ function AppRoutes() {
           </Stack.Protected>
           <Stack.Protected guard={state.status === "signedIn"}>
             <Stack.Screen name="(workspaces)" options={{ headerShown: false, title: "Today" }} />
+            <Stack.Screen name="go-to" options={{ headerShown: false, animation: "fade" }} />
+            <Stack.Screen name="search" options={{ headerShown: false, animation: "fade" }} />
             <Stack.Screen name="reviews" options={{ title: "Decisions" }} />
             <Stack.Screen name="finance-cashflow" options={{ title: "Cash flow" }} />
             <Stack.Screen name="finance-goal" options={{ title: "Financial goal" }} />
@@ -89,6 +91,10 @@ function AppRoutes() {
             <Stack.Screen name="finance-reviews" options={{ title: "Finance reviews" }} />
             <Stack.Screen name="finance-goal-progress" options={{ title: "Goal progress" }} />
             <Stack.Screen name="today" options={{ title: "Today" }} />
+            <Stack.Screen
+              name="first-setup"
+              options={{ headerShown: false, gestureEnabled: false }}
+            />
             <Stack.Screen name="today-set-up" options={{ headerShown: false }} />
             <Stack.Screen
               name="permissions"
@@ -104,12 +110,12 @@ function AppRoutes() {
             <Stack.Screen name="tasks/decisions" options={{ title: "Decisions" }} />
             <Stack.Screen name="calendar/decisions" options={{ title: "Decisions" }} />
             <Stack.Screen name="calendar/agent" options={{ title: "Calendar agent" }} />
-            <Stack.Screen name="tasks/plan" options={{ title: "Plan your week" }} />
+            <Stack.Screen name="tasks/plan" options={{ title: "Your week" }} />
             <Stack.Screen name="tasks/agent" options={{ title: "Tasks agent" }} />
             <Stack.Screen name="mail/managed" options={{ title: "Mail" }} />
             <Stack.Screen name="mail/decisions" options={{ title: "Decisions" }} />
             <Stack.Screen name="messages" options={{ title: "Messages" }} />
-            <Stack.Screen name="agent-chat" options={{ title: "Agent chat" }} />
+            <Stack.Screen name="agent-chat" options={{ title: "Coordinator" }} />
             <Stack.Screen name="settings" options={{ headerShown: false }} />
             <Stack.Screen name="calendar-event" options={{ title: "" }} />
             <Stack.Screen name="calendar-event-edit" options={{ title: "Event" }} />
@@ -143,6 +149,16 @@ function AppRoutes() {
             <Stack.Screen name="task-preferences" options={{ title: "Task preferences" }} />
             <Stack.Screen name="task-browser" options={{ title: "Tasks" }} />
             <Stack.Screen name="task-containers" options={{ title: "Tasks" }} />
+            <Stack.Screen
+              name="task-new"
+              options={{
+                headerShown: false,
+                presentation: "formSheet",
+                sheetAllowedDetents: "fitToContents",
+                sheetCornerRadius: 32,
+                contentStyle: { backgroundColor: t.canvas },
+              }}
+            />
             <Stack.Screen name="task-editor" options={{ title: "Task", presentation: "modal" }} />
             <Stack.Screen
               name="task-container"

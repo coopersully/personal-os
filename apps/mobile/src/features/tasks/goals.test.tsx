@@ -93,6 +93,7 @@ vi.mock("../auth/context", () => ({
   }),
 }));
 type Header = { headerRight?: () => ReactNode };
+vi.mock("../../components/header-page", () => ({ useWorkspaceHeader: () => {} }));
 vi.mock("expo-router", () => ({
   router: { push: h.push, back: h.back },
   useLocalSearchParams: () => h.params,

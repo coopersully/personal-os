@@ -5,6 +5,9 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { AgentPortrait } from "../../components/agent-portrait";
+import { useWorkspaceHeader } from "../../components/header-page";
+import { hasPictures } from "../../components/picture-screen";
+import { Screen } from "../../components/screen";
 import { ActivityEvidence } from "./activity-evidence";
 import { useCategoryIcon } from "./category-look";
 import { categoryLabel } from "./category-presentation";
@@ -14,6 +17,7 @@ import { useFinance, useFinanceRead } from "./data";
 import { financeLabel, recordAmount } from "./presentation";
 import { ActionReviews } from "./review-approvals";
 import { ReviewDestinations } from "./reviews";
+import { SheetPage } from "./sheet";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section, Segments } from "./ui";
 
 function Activity({ onConversation }: { onConversation: () => void }) {
@@ -145,47 +149,68 @@ function Attention() {
     </Section>
   );
 }
+const pageNames = {
+  Conversation: "Ask Finances",
+  "For you": "Reviews and approvals",
+  Activity: "What changed",
+} as const;
+type AssistantMode = keyof typeof pageNames;
+
 export function FinanceAssistantScreen() {
   const { owner } = useFinance();
-  const [mode, setMode] = useState<"For you" | "Conversation" | "Activity">("For you");
+  // On iPhone the round button asks for a conversation; the browser's tab opens on what waits.
+  const home: AssistantMode = hasPictures ? "Conversation" : "For you";
+  const [mode, setMode] = useState<AssistantMode>(home);
+  const [fromChat, setFromChat] = useState(false);
   const { view, review } = useLocalSearchParams<{ view?: string; review?: string }>();
   const target = financeActionTarget(review);
   const unread = useConversationUnread();
-  const openConversation = () => {
-    setMode("Conversation");
-    router.setParams({ view: "Conversation" });
+  const show = (next: AssistantMode) => {
+    setFromChat(mode === "Conversation" && next !== "Conversation");
+    setMode(next);
+    router.setParams({ view: next });
   };
+  const openConversation = () => show("Conversation");
   useEffect(() => {
-    setMode(view === "Activity" || view === "Conversation" ? view : "For you");
-  }, [view]);
-  return (
-    <FinanceScreen title="Assistant" scroll={mode !== "Conversation"} tabBar>
-      <Segments
-        value={mode}
-        options={["For you", "Conversation", "Activity"]}
-        onChange={(next) => {
-          setMode(next);
-          router.setParams({ view: next });
-        }}
-      />
-      {mode === "Conversation" ? (
-        <Conversation key={owner} />
-      ) : mode === "Activity" ? (
-        <Activity key={owner} onConversation={openConversation} />
-      ) : (
-        <>
-          {target && (
-            <>
-              <ActionReviews key={owner} {...target} />
-              <FinanceRow
-                title="All Finance reviews"
-                onPress={() => router.replace("/finances/assistant")}
-              />
-            </>
-          )}
-          <Attention />
-          {!target && <ActionReviews key={owner} />}
-          <ReviewDestinations />
+    setMode(view && view in pageNames ? (view as AssistantMode) : review ? "For you" : home);
+  }, [view, review, home]);
+  const automations = () => router.push("/finance-automations");
+  useWorkspaceHeader({
+    menu: [
+      ...(["Conversation", "For you", "Activity"] as const)
+        .filter((item) => item !== mode)
+        .map((item) => ({
+          id: item,
+          label: pageNames[item],
+          icon: ({ Conversation: "comment", "For you": "check", Activity: "history" } as const)[
+            item
+          ],
+          onPress: () => show(item),
+        })),
+      { id: "automations", label: "Automations", icon: "agent", onPress: automations },
+    ],
+    detail: { title: pageNames[mode], ...(fromChat && { onBack: openConversation }) },
+  });
+  const page =
+    mode === "Conversation" ? (
+      <Conversation key={owner} />
+    ) : mode === "Activity" ? (
+      <Activity key={owner} onConversation={openConversation} />
+    ) : (
+      <>
+        {target && (
+          <>
+            <ActionReviews key={owner} {...target} />
+            <FinanceRow
+              title="All Finance reviews"
+              onPress={() => router.replace("/finances/assistant?view=For+you")}
+            />
+          </>
+        )}
+        <Attention />
+        {!target && <ActionReviews key={owner} />}
+        <ReviewDestinations />
+        {!hasPictures && (
           <Card>
             <FinanceRow
               title="Your Finance conversation"
@@ -201,20 +226,29 @@ export function FinanceAssistantScreen() {
               title="Automations"
               subtitle="Hosts registered to run Finance maintenance"
               icon="agent"
-              onPress={() => router.push("/finance-automations")}
+              onPress={automations}
             />
             <FinanceRow
               title="Recorded activity"
               subtitle="Actions, explanations, and outcomes"
               icon="history"
-              onPress={() => {
-                setMode("Activity");
-                router.setParams({ view: "Activity" });
-              }}
+              onPress={() => show("Activity")}
             />
           </Card>
-        </>
-      )}
+        )}
+      </>
+    );
+  if (hasPictures && mode !== "Conversation") return <SheetPage>{page}</SheetPage>;
+  if (hasPictures)
+    return (
+      <Screen chrome scroll={false}>
+        {page}
+      </Screen>
+    );
+  return (
+    <FinanceScreen title="Assistant" scroll={mode !== "Conversation"} tabBar>
+      <Segments value={mode} options={["For you", "Conversation", "Activity"]} onChange={show} />
+      {page}
     </FinanceScreen>
   );
 }

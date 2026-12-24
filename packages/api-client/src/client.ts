@@ -63,6 +63,7 @@ import { createCoordinatorApiClient } from "./features/coordinator.js";
 import { createDesktopReleaseApiClient } from "./features/desktop-release.js";
 import { createFinanceActivityApi } from "./features/finance-activity.js";
 import { createFinanceAttentionApi } from "./features/finance-attention.js";
+import { createFinanceBalanceHistoryApi } from "./features/finance-balance-history.js";
 import { createFinanceConversationApi } from "./features/finance-conversation.js";
 import { createFinanceConversationEvidenceApi } from "./features/finance-conversation-evidence.js";
 import { createFinanceConversationUnreadApi } from "./features/finance-conversation-unread.js";
@@ -258,6 +259,7 @@ export function createApiClient(options: ClientOptions) {
     ...createFinanceReviewBacklogApi(request),
     ...createFinanceAttentionApi(request),
     ...createFinancePaydayApi(request),
+    ...createFinanceBalanceHistoryApi(request),
     ...createFinanceConversationApi(request),
     ...createFinanceConversationUnreadApi(request),
     ...createNativePushApi(request),
@@ -444,10 +446,12 @@ export function createApiClient(options: ClientOptions) {
 
     /** One page of activity, newest first; pass nextCursor back for older events. */
     listActivityPage(
-      query: { cursor?: string | undefined; limit?: number } = {},
+      query: { cursor?: string | undefined; limit?: number; changes?: boolean } = {},
     ): Promise<{ events: AuditEvent[]; nextCursor: string | null }> {
       const params = new URLSearchParams({ limit: String(query.limit ?? 50) });
       if (query.cursor) params.set("cursor", query.cursor);
+      // Only what changed; routine syncs and check-ins stay out.
+      if (query.changes) params.set("changes", "true");
       return request(`/v1/audit?${params.toString()}`);
     },
 

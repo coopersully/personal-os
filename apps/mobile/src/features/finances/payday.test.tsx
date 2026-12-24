@@ -104,12 +104,12 @@ afterEach(() => {
 
 it("asks one hold question per goal and holds exactly what the card says", async () => {
   open({ decisions: [card] });
-  await screen.findByText("Hold $200.00 of this paycheck for Emergency fund?");
+  await screen.findByText("Put $200 toward Emergency fund?");
   expect(screen.getByText("Bills before Dec 25")).toBeTruthy();
   expect(screen.getByText("$1,300.00")).toBeTruthy();
   h.api.answerFinancePayday.mockResolvedValue(base);
   h.api.getFinancePayday.mockResolvedValue({ ...base, holds: [hold], heldCents: 20_000 });
-  await press(/^Hold:/);
+  await press(/^Yes:/);
   await waitFor(() =>
     expect(h.api.answerFinancePayday).toHaveBeenCalledWith({
       id: card.id,
@@ -135,7 +135,7 @@ it("lets the person skip a goal and ask again later", async () => {
     ...base,
     settled: [{ ...card, revision: 1, status: "declined" }],
   });
-  await press(/^Not this time:/);
+  await press(/^Not now:/);
   await screen.findByText("That’s everything for this paycheck.");
   h.api.undoFinancePaydayAnswer.mockResolvedValue(base);
   fireEvent.click(await screen.findByText("Emergency fund"));
@@ -226,11 +226,11 @@ const suggestedPaycheck = {
 
 it("asks once whether a deposit is the paycheck and confirms it with one toast", async () => {
   open({ paycheck: null, state: "unavailable", suggestedPaycheck }, <PaycheckQuestion />);
-  await screen.findByText("Is Harbor payroll your paycheck?");
-  expect(screen.getByText("About $3,000.00 every two weeks · Savings")).toBeTruthy();
+  await screen.findByText("Is this your paycheck?");
+  expect(screen.getByText("Harbor payroll, every other Friday")).toBeTruthy();
   h.api.updateFinanceIncomeStream.mockResolvedValue({ status: "active" });
   h.api.getFinancePayday.mockResolvedValue({ ...base, suggestedPaycheck: null });
-  await press(/^Yes, it’s my pay:/);
+  await press(/^Yes, that’s it:/);
   await waitFor(() =>
     expect(h.api.updateFinanceIncomeStream).toHaveBeenCalledWith(suggestedPaycheck.incomeStreamId, {
       expectedRevision: 4,
@@ -243,7 +243,7 @@ it("asks once whether a deposit is the paycheck and confirms it with one toast",
     ),
   );
   expect(screen.queryByText("Harbor payroll is your pay")).toBeNull();
-  await waitFor(() => expect(screen.queryByText("Is Harbor payroll your paycheck?")).toBeNull());
+  await waitFor(() => expect(screen.queryByText("Is this your paycheck?")).toBeNull());
 });
 
 it("explains that pay landing in savings isn’t money to spend", async () => {
@@ -263,5 +263,5 @@ it("offers a retry when the paycheck question can’t load", async () => {
   await screen.findByRole("button", { name: "Retry loading" });
   h.api.getFinancePayday.mockResolvedValue({ ...base, suggestedPaycheck });
   await press("Retry loading");
-  await screen.findByText("Is Harbor payroll your paycheck?");
+  await screen.findByText("Is this your paycheck?");
 });

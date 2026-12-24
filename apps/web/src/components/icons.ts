@@ -16,6 +16,7 @@ import BasketballSource from "reicon-react/icons/Basketball";
 import BedSource from "reicon-react/icons/Bed";
 import NotificationSource from "reicon-react/icons/Bell";
 import BicycleSource from "reicon-react/icons/Bicycle";
+import BoltSource from "reicon-react/icons/Bolt";
 import EducationSource from "reicon-react/icons/BookOpen";
 import ProjectSource from "reicon-react/icons/Box";
 import BriefcaseSource from "reicon-react/icons/Briefcase";
@@ -133,6 +134,7 @@ import SideProfileSource from "reicon-react/icons/SideProfile";
 import RepairSource from "reicon-react/icons/Sledgehammer";
 import SliderHorizontalSource from "reicon-react/icons/Sliders";
 import SortSource from "reicon-react/icons/SortV";
+import SparkleSource from "reicon-react/icons/Sparkle";
 import SparklesSource from "reicon-react/icons/Sparkles";
 import StarSource from "reicon-react/icons/Star";
 import SunSource from "reicon-react/icons/Sun";
@@ -185,6 +187,7 @@ export type Icon = ForwardRefExoticComponent<
     RefAttributes<SVGSVGElement>
 >;
 
+export const BoltIcon: Icon = BoltSource;
 export const FireIcon: Icon = FireSource;
 export const ActivityIcon: Icon = ActivitySource;
 export const CircleAlertIcon: Icon = CircleAlertSource;
@@ -275,6 +278,7 @@ export const PanelTopIcon: Icon = PanelTopSource;
 export const SideProfileIcon: Icon = SideProfileSource;
 export const SliderHorizontalIcon: Icon = SliderHorizontalSource;
 export const SortIcon: Icon = SortSource;
+export const SparkleIcon: Icon = SparkleSource;
 export const SparklesIcon: Icon = SparklesSource;
 export const StarIcon: Icon = StarSource;
 export const SunIcon: Icon = SunSource;

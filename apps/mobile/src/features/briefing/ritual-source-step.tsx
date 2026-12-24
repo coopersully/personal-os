@@ -143,9 +143,7 @@ export function RitualSourceItems({
 }) {
   return (
     <View style={{ gap: 8 }}>
-      {answers && (
-        <InboxStack onWaiting={setWaiting} workspaces={answers} captionColor={palette.secondary} />
-      )}
+      {answers && <InboxStack onWaiting={setWaiting} workspaces={answers} />}
       {failed ? (
         <Text style={{ color: palette.secondary, fontSize: 17 }}>
           Couldn’t load this right now.

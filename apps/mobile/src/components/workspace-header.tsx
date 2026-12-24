@@ -1,10 +1,7 @@
-import * as Haptics from "expo-haptics";
-import { router, useLocalSearchParams, usePathname } from "expo-router";
+import { router, usePathname } from "expo-router";
 import { type ComponentRef, Fragment, useEffect, useRef, useState } from "react";
 import {
-  Animated,
   Keyboard,
-  Platform,
   Pressable,
   type StyleProp,
   StyleSheet,
@@ -14,48 +11,20 @@ import {
   type ViewStyle,
 } from "react-native";
 import { useAuth } from "../features/auth/context";
-import { useBrowserMailSearch } from "../features/mail/header-search";
-import { usePrivateMailSearch } from "../features/mail/private-search";
 import { searchWorkspaces } from "../features/search/data";
 import { WorkspaceSearchResults } from "../features/search/results";
 import { workspaceSettingsPath } from "../features/settings/navigation";
-import { useTaskSearch } from "../features/tasks/data";
 import { useWorkspaceAccess } from "../navigation/access";
 import { useStablePan } from "../navigation/use-stable-pan";
-import { regionMotion, useWorkspaceMotion, workspaceOrder } from "../navigation/workspace-motion";
-import { useTheme, workspaceColor, workspaces } from "../theme";
-import { actionToast, dismissToast } from "./action-toast";
+import { useWorkspaceMotion } from "../navigation/workspace-motion";
+import { useTheme, workspaceColor } from "../theme";
+import { useMenuWorkspaces, type Workspace, workspaceAt } from "./current-workspace";
 import { GlassSurface } from "./glass-surface";
 import { Icon } from "./icons";
 import { NohmiAvatar } from "./nohmi-mark";
-import { WorkspacePicker } from "./workspace-picker";
-import { workspaceRow } from "./workspace-row";
+import { usePageSearch } from "./page-search";
+import { useLogout } from "./use-logout";
 import { useWorkspaceStatuses } from "./workspace-status";
-
-const orderedWorkspaces = workspaceOrder.flatMap((id) =>
-  workspaces.filter((workspace) => workspace.id === id),
-);
-type Workspace = (typeof workspaces)[number];
-
-/** The workspace a location shows; the first one covers every location outside a workspace. */
-function workspaceAt(path: string, available: readonly Workspace[]): Workspace {
-  return (
-    available.find(
-      (workspace) =>
-        path === `/${workspace.id}` ||
-        path.startsWith(`/${workspace.id}/`) ||
-        (workspace.id === "finances" && path.startsWith("/finance-")),
-    ) ??
-    available[0] ??
-    workspaces[0]
-  );
-}
-
-/** The workspaces this account can open, in the switcher's order. */
-function useMenuWorkspaces() {
-  const access = useWorkspaceAccess();
-  return orderedWorkspaces.filter(({ id }) => access.includes(id));
-}
 
 /** The signed-in account with its settings and sign-out, shown under an account button. */
 export function AccountMenuPanel({
@@ -66,23 +35,10 @@ export function AccountMenuPanel({
   style: StyleProp<ViewStyle>;
 }) {
   const t = useTheme();
-  const { state: auth, session } = useAuth();
+  const { state: auth } = useAuth();
   const access = useWorkspaceAccess();
   const current = workspaceAt(usePathname(), useMenuWorkspaces());
-  const [signingOut, setSigningOut] = useState(false);
-  const logout = async () => {
-    if (signingOut) return;
-    setSigningOut(true);
-    const id = actionToast("Signing out…").loading();
-    try {
-      await session.logout();
-      dismissToast(id);
-    } catch {
-      actionToast("Couldn’t sign out. Check your connection and try again.").error({ id });
-    } finally {
-      setSigningOut(false);
-    }
-  };
+  const { logout, signingOut } = useLogout();
   return (
     <View style={[styles.accountMenu, style]}>
       <GlassSurface glassEffectStyle="regular" style={styles.material}>
@@ -168,56 +124,34 @@ export type CompactHeader = {
   account: boolean;
 };
 
+const everything: CompactHeader = {
+  searching: true,
+  onSearching: () => {},
+  searchButton: true,
+  switcher: true,
+  account: true,
+};
+
 /**
- * Shared workspace chrome. Tasks, Accounts and Mail search their live lists in place; every other
+ * The browser's title row. Tasks, Accounts and Mail search their live lists in place; every other
  * page searches the server: Today across all workspaces, a workspace page within its workspace.
+ * The iPhone has `WorkspaceBar`.
  */
-export function WorkspaceHeader({
-  chromeDark,
-  compact,
-}: {
-  chromeDark?: boolean;
-  compact?: CompactHeader;
-} = {}) {
-  const chromeInk = chromeDark === undefined ? undefined : chromeDark ? "#f8f8fc" : "#202024";
-  const chromeSecondary = chromeDark === undefined ? undefined : chromeDark ? "#d0d6e8" : "#4f5360";
+export function WorkspaceHeader({ compact = everything }: { compact?: CompactHeader }) {
   const t = useTheme();
-  const { state: auth, session } = useAuth();
   const motion = useWorkspaceMotion();
   const path = usePathname();
-  const isFinanceAccounts = path === "/finances/accounts";
-  const {
-    accountSearch = "",
-    mailSearch = "",
-    q = "",
-  } = useLocalSearchParams<{
-    accountSearch?: string;
-    q?: string;
-    mailSearch?: string;
-  }>();
   const access = useWorkspaceAccess();
   const menuWorkspaces = useMenuWorkspaces();
   const current = workspaceAt(path, menuWorkspaces);
-  // The browser task list keeps its search in the address, so links and reloads restore it.
-  const isTaskAddress = Platform.OS === "web" && (path === "/tasks" || path === "/reminders");
   const isSettings = path === "/settings" || path.startsWith("/settings/");
-  // Mail lists resolve the same session-bound reference and search on the server.
-  const isMail = !isSettings && current.id === "mail";
-  const browserMail = useBrowserMailSearch();
-  const epoch = session.epoch?.();
-  const privateSearch = usePrivateMailSearch(
-    isMail ? auth.user?.id : undefined,
-    epoch,
-    browserMail?.scope,
-  );
-  const mailRoute = browserMail?.route ?? mailSearch;
-  const mailText = isMail ? privateSearch.read(mailRoute) : "";
+  const search = usePageSearch(path, current, isSettings);
+  const inPage = search.text !== undefined;
   const [open, setOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const statuses = useWorkspaceStatuses(open);
   const [hovered, setHovered] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const taskSearch = useTaskSearch();
   const menu = useRef<ComponentRef<typeof View>>(null);
   const geometry = useRef({ x: 0, y: 0, width: 0, rows: [] as { y: number; height: number }[] });
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -246,9 +180,9 @@ export function WorkspaceHeader({
     close();
     holding.current = false;
     setQuery("");
-    setTyped(undefined);
-    taskSearch.setSearch("");
-    compact?.onSearching(false);
+    search.settle();
+    search.clearTasks();
+    compact.onSearching(false);
   }, [path]);
   const color = (workspace: Workspace) => workspaceColor(t, workspace.id);
   const choose = (workspace: Workspace) => {
@@ -256,8 +190,6 @@ export function WorkspaceHeader({
     setQuery("");
     Keyboard.dismiss();
     if (isSettings || workspace.id !== current.id) {
-      // Haptics are enhancement-only: unavailable hardware must never block navigation.
-      if (Platform.OS !== "web") void Haptics.selectionAsync().catch(() => {});
       motion?.switchWorkspace(workspace.id);
     }
   };
@@ -268,9 +200,6 @@ export function WorkspaceHeader({
         ? rect.rows.findIndex((row) => y >= rect.y + row.y && y < rect.y + row.y + row.height)
         : -1;
     const next = index >= 0 ? menuWorkspaces[index] : null;
-    if (next && next.id !== candidate.current?.id && Platform.OS !== "web") {
-      void Haptics.selectionAsync().catch(() => {});
-    }
     candidate.current = next;
     setHovered(candidate.current?.id ?? null);
   };
@@ -284,7 +213,6 @@ export function WorkspaceHeader({
       candidate.current = null;
       timer.current = setTimeout(() => {
         holding.current = true;
-        if (Platform.OS !== "web") void Haptics.selectionAsync().catch(() => {});
         setOpen(true);
         setQuery("");
         Keyboard.dismiss();
@@ -331,38 +259,13 @@ export function WorkspaceHeader({
     },
     onPanResponderTerminate: close,
   });
-  // The address settles after each keystroke, so the field shows what was typed until it does.
-  const addressSearch = isFinanceAccounts ? accountSearch : isTaskAddress ? q : undefined;
-  const [typed, setTyped] = useState<string>();
-  useEffect(() => {
-    setTyped((value) => (value === addressSearch ? undefined : value));
-  }, [addressSearch]);
-  const searchText =
-    addressSearch !== undefined
-      ? (typed ?? addressSearch)
-      : isMail
-        ? (mailText ?? "")
-        : current.id === "tasks"
-          ? taskSearch.search
-          : query;
+  const searchText = search.text ?? query;
   const changeSearch = (value: string) => {
     close();
-    if (addressSearch !== undefined) setTyped(value === addressSearch ? undefined : value);
-    if (isFinanceAccounts) router.setParams({ accountSearch: value });
-    else if (isMail) {
-      const save = () => privateSearch.save(value, privateSearch.accounts(mailRoute));
-      if (!browserMail) router.setParams({ mailSearch: save() });
-      else
-        browserMail.change(() => {
-          if (session.epoch?.() !== epoch || privateSearch.read(mailRoute) === undefined)
-            return undefined;
-          return save();
-        });
-    } else if (isTaskAddress) router.setParams({ q: value || undefined });
-    else if (current.id === "tasks") taskSearch.setSearch(value);
+    if (inPage) search.change(value);
     else setQuery(value);
   };
-  const searchLabel = `Search ${isFinanceAccounts ? "accounts" : isSettings ? "settings" : current.label}`;
+  const searchLabel = `Search ${search.noun}`;
   const searchScope = searchWorkspaces.filter(
     (workspace) =>
       access.includes(workspace) && (current.id === "index" || workspace === current.id),
@@ -373,16 +276,16 @@ export function WorkspaceHeader({
     // The field unmounts, so keyboard focus returns to the button that opened it.
     refocusSearch.current = true;
     if (searchText) changeSearch("");
-    compact?.onSearching(false);
+    compact.onSearching(false);
   };
   // Escape closes the results from anywhere, including after Tab moved into them.
-  const overlay = !!compact && Platform.OS === "web" && !!query.trim();
+  const overlay = !!query.trim();
   // Focus leaving the whole search group, by its field or its close button, ends an empty search.
   const leaveSearch = ({ nativeEvent }: { nativeEvent: object }) => {
     const next = (nativeEvent as FocusEvent).relatedTarget as Node | null;
     const group = searchGroup.current as unknown as HTMLElement | null;
-    setTyped(undefined);
-    if (!searchText && !group?.contains?.(next)) compact?.onSearching(false);
+    search.settle();
+    if (!searchText && !group?.contains?.(next)) compact.onSearching(false);
   };
   const dismissSearch = useRef(endSearch);
   dismissSearch.current = endSearch;
@@ -416,39 +319,37 @@ export function WorkspaceHeader({
           name={isSettings ? "settings" : current.icon}
           size={23}
           filled
-          color={chromeInk ?? (isSettings ? t.secondary : color(current))}
+          color={isSettings ? t.secondary : color(current)}
         />
       </Pressable>
     </View>
   );
   const field = (
     <TextInput
-      editable={!isMail || !browserMail || mailText !== undefined}
+      editable={search.editable}
       value={searchText}
       onChangeText={changeSearch}
       onFocus={() => {
         close();
         // Emptying a field that already held text must not take it away mid-edit.
-        compact?.onSearching(true);
+        compact.onSearching(true);
       }}
       // The Mac Find command (Command-F) focuses this field by id on web.
       nativeID="nohmi-search"
       accessibilityLabel={searchLabel}
       placeholder={searchLabel}
-      placeholderTextColor={chromeSecondary ?? t.secondary}
+      placeholderTextColor={t.secondary}
       returnKeyType="search"
-      autoFocus={!!compact?.searching}
-      {...(compact && {
-        onKeyPress: ({ nativeEvent }: { nativeEvent: { key: string } }) => {
-          if (nativeEvent.key === "Escape") endSearch();
-        },
-        onBlur: leaveSearch,
-      })}
+      autoFocus={compact.searching}
+      onKeyPress={({ nativeEvent }) => {
+        if (nativeEvent.key === "Escape") endSearch();
+      }}
+      onBlur={leaveSearch}
       maxLength={200}
       maxFontSizeMultiplier={1.3}
       autoCorrect={false}
       clearButtonMode="while-editing"
-      style={[styles.input, compact && styles.compactInput, { color: chromeInk ?? t.ink }]}
+      style={[styles.input, { color: t.ink }]}
     />
   );
   const account = (
@@ -468,8 +369,8 @@ export function WorkspaceHeader({
     </Pressable>
   );
   return (
-    <View style={[styles.layer, compact && styles.compactLayer]}>
-      {(open || accountOpen || (current.id !== "tasks" && !!query.trim())) && (
+    <View style={styles.layer}>
+      {(open || accountOpen || overlay) && (
         <Pressable
           accessibilityLabel="Dismiss navigation menu or search"
           onPress={() => {
@@ -482,67 +383,47 @@ export function WorkspaceHeader({
           style={styles.dismiss}
         />
       )}
-      {compact ? (
-        <View style={styles.compactBar}>
-          {compact.switcher ? switcher : null}
-          <View style={styles.compactSpace} />
-          {compact.searching || searchText ? (
-            <View ref={searchGroup} style={[styles.compactField, { backgroundColor: t.surface }]}>
-              <Icon name="search" size={17} color={t.secondary} />
-              {field}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Close search"
-                onPress={endSearch}
-                onBlur={leaveSearch}
-                style={styles.compactClose}
-              >
-                <Icon name="cancel" size={15} color={t.secondary} />
-              </Pressable>
-            </View>
-          ) : compact.searchButton && !isSettings ? (
-            <Pressable
-              ref={(button) => {
-                if (!button || !refocusSearch.current) return;
-                refocusSearch.current = false;
-                button.focus();
-              }}
-              accessibilityRole="button"
-              accessibilityLabel={searchLabel}
-              onPress={() => {
-                close();
-                refocusSearch.current = false;
-                compact.onSearching(true);
-              }}
-              style={({ pressed }) => [
-                styles.compactButton,
-                pressed && { backgroundColor: t.pressed },
-              ]}
-            >
-              <Icon name="search" size={20} color={t.secondary} />
-            </Pressable>
-          ) : null}
-          {compact.account ? account : null}
-        </View>
-      ) : (
-        <View style={styles.bar}>
-          {/* Keep glass outside the menu ancestry so iOS cannot lift the whole search bar. */}
-          <GlassSurface
-            pointerEvents="none"
-            // The sky behind it decides, not the app's appearance: a day sky keeps light glass.
-            colorScheme={chromeDark === undefined ? "auto" : chromeDark ? "dark" : "light"}
-            onSky={Platform.OS !== "web" && chromeDark !== undefined && chromeDark !== t.dark}
-            style={StyleSheet.absoluteFill}
-          />
-          <Animated.View
-            style={[styles.barContents, motion && regionMotion(motion.workspaceProgress, 10)]}
-          >
-            {switcher}
+      <View style={styles.compactBar}>
+        {compact.switcher ? switcher : null}
+        <View style={styles.compactSpace} />
+        {compact.searching || searchText ? (
+          <View ref={searchGroup} style={[styles.compactField, { backgroundColor: t.surface }]}>
+            <Icon name="search" size={17} color={t.secondary} />
             {field}
-            {account}
-          </Animated.View>
-        </View>
-      )}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close search"
+              onPress={endSearch}
+              onBlur={leaveSearch}
+              style={styles.compactClose}
+            >
+              <Icon name="cancel" size={15} color={t.secondary} />
+            </Pressable>
+          </View>
+        ) : compact.searchButton && !isSettings ? (
+          <Pressable
+            ref={(button) => {
+              if (!button || !refocusSearch.current) return;
+              refocusSearch.current = false;
+              button.focus();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={searchLabel}
+            onPress={() => {
+              close();
+              refocusSearch.current = false;
+              compact.onSearching(true);
+            }}
+            style={({ pressed }) => [
+              styles.compactButton,
+              pressed && { backgroundColor: t.pressed },
+            ]}
+          >
+            <Icon name="search" size={20} color={t.secondary} />
+          </Pressable>
+        ) : null}
+        {compact.account ? account : null}
+      </View>
       {open && (
         <View
           {...menuPan.panHandlers}
@@ -554,23 +435,9 @@ export function WorkspaceHeader({
           }
           style={styles.menu}
         >
-          {Platform.OS === "ios" && (
-            <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-              <WorkspacePicker
-                selected={hovered ?? (isSettings ? null : current.id)}
-                options={menuWorkspaces}
-                statuses={statuses}
-              />
-            </View>
-          )}
-          <View style={Platform.OS === "ios" ? { padding: 6 } : undefined}>
-            {Platform.OS !== "ios" && (
-              <GlassSurface
-                pointerEvents="none"
-                style={[StyleSheet.absoluteFill, styles.material]}
-              />
-            )}
-            <View style={Platform.OS === "ios" ? undefined : { padding: 6 }}>
+          <View>
+            <GlassSurface pointerEvents="none" style={[StyleSheet.absoluteFill, styles.material]} />
+            <View style={{ padding: 6 }}>
               {menuWorkspaces.map((workspace, index) => (
                 <Pressable
                   key={workspace.id}
@@ -579,55 +446,46 @@ export function WorkspaceHeader({
                   accessibilityHint={statuses[workspace.id]}
                   accessibilityState={{ selected: !isSettings && current.id === workspace.id }}
                   onLayout={(event) => {
-                    geometry.current.rows[index] = {
-                      ...event.nativeEvent.layout,
-                      y: event.nativeEvent.layout.y + (Platform.OS === "ios" ? 6 : 0),
-                    };
+                    geometry.current.rows[index] = event.nativeEvent.layout;
                   }}
                   onPress={() => choose(workspace)}
                   onHoverIn={() => setHovered(workspace.id)}
                   onHoverOut={() => setHovered(null)}
                   style={({ pressed }) => [
                     styles.option,
-                    Platform.OS === "ios" && { height: workspaceRow },
-                    Platform.OS !== "ios" &&
-                      (pressed ||
-                        hovered === workspace.id ||
-                        (!isSettings && current.id === workspace.id)) && {
-                        backgroundColor: t.pressed,
-                      },
+                    (pressed ||
+                      hovered === workspace.id ||
+                      (!isSettings && current.id === workspace.id)) && {
+                      backgroundColor: t.pressed,
+                    },
                   ]}
                 >
-                  {Platform.OS !== "ios" && (
-                    <>
-                      <View style={[styles.mark, { backgroundColor: `${color(workspace)}18` }]}>
-                        <Icon
-                          name={workspace.icon}
-                          filled={
-                            hovered === workspace.id || (!isSettings && current.id === workspace.id)
-                          }
-                          color={
-                            hovered === workspace.id || (!isSettings && current.id === workspace.id)
-                              ? color(workspace)
-                              : t.secondary
-                          }
-                          size={21}
-                        />
-                      </View>
-                      <View style={{ flex: 1, gap: 1 }}>
-                        <Text style={{ fontSize: 17, fontWeight: "500", color: t.ink }}>
-                          {workspace.label}
-                        </Text>
-                        {!!statuses[workspace.id] && (
-                          <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 12 }}>
-                            {statuses[workspace.id]}
-                          </Text>
-                        )}
-                      </View>
-                      {workspace.id === current.id && (
-                        <Icon name="check" size={17} color={t.secondary} />
-                      )}
-                    </>
+                  <View style={[styles.mark, { backgroundColor: `${color(workspace)}18` }]}>
+                    <Icon
+                      name={workspace.icon}
+                      filled={
+                        hovered === workspace.id || (!isSettings && current.id === workspace.id)
+                      }
+                      color={
+                        hovered === workspace.id || (!isSettings && current.id === workspace.id)
+                          ? color(workspace)
+                          : t.secondary
+                      }
+                      size={21}
+                    />
+                  </View>
+                  <View style={{ flex: 1, gap: 1 }}>
+                    <Text style={{ fontSize: 17, fontWeight: "500", color: t.ink }}>
+                      {workspace.label}
+                    </Text>
+                    {!!statuses[workspace.id] && (
+                      <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 12 }}>
+                        {statuses[workspace.id]}
+                      </Text>
+                    )}
+                  </View>
+                  {workspace.id === current.id && (
+                    <Icon name="check" size={17} color={t.secondary} />
                   )}
                 </Pressable>
               ))}
@@ -636,12 +494,9 @@ export function WorkspaceHeader({
         </View>
       )}
       {accountOpen && (
-        <AccountMenuPanel
-          onClose={close}
-          style={[styles.menu, compact && styles.compactMenu, { left: undefined, right: 0 }]}
-        />
+        <AccountMenuPanel onClose={close} style={[styles.menu, { left: undefined, right: 0 }]} />
       )}
-      {!isFinanceAccounts && !isMail && current.id !== "tasks" && !!query.trim() && (
+      {!inPage && overlay && (
         <WorkspaceSearchResults
           scope={searchScope}
           query={query}
@@ -655,22 +510,7 @@ export function WorkspaceHeader({
   );
 }
 const styles = StyleSheet.create({
-  layer: {
-    zIndex: 10,
-    marginHorizontal: 20,
-    marginBottom: 18,
-    marginTop: 6,
-    maxWidth: 580,
-    width: "auto",
-  },
-  bar: {
-    overflow: "hidden",
-    height: 52,
-    borderRadius: 26,
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  compactLayer: { marginHorizontal: 0, marginTop: 0, marginBottom: 0, maxWidth: "100%" },
+  layer: { zIndex: 10, maxWidth: "100%" },
   compactBar: { height: 56, flexDirection: "row", alignItems: "center", gap: 4 },
   compactSpace: { flex: 1 },
   compactField: {
@@ -683,7 +523,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
   },
-  compactInput: { height: 36, fontSize: 14 },
   compactClose: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
   compactButton: {
     width: 40,
@@ -692,10 +531,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  compactMenu: { top: 52 },
   accountMenu: { width: 276 },
   divider: { height: StyleSheet.hairlineWidth, marginHorizontal: 14, marginVertical: 4 },
-  barContents: { flex: 1, flexDirection: "row", alignItems: "center" },
   workspaceButton: {
     width: 50,
     height: 50,
@@ -703,7 +540,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  input: { flex: 1, minWidth: 0, fontSize: 16, height: 50, paddingVertical: 0 },
+  input: { flex: 1, minWidth: 0, fontSize: 14, height: 36, paddingVertical: 0 },
   accountButton: {
     width: 48,
     height: 50,
@@ -714,7 +551,7 @@ const styles = StyleSheet.create({
   dismiss: { position: "absolute", top: -100, left: -40, right: -40, height: 1800 },
   menu: {
     position: "absolute",
-    top: 60,
+    top: 52,
     left: 0,
     width: 256,
     maxWidth: "100%",

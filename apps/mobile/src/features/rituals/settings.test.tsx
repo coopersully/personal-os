@@ -59,6 +59,7 @@ const definition = {
     { id: "note", label: "Tomorrow", kind: "short_text" },
   ],
 };
+vi.mock("./phone-editor", () => ({ PhoneRitualEditor: () => null }));
 vi.mock("../appearance/data", () => ({
   useLooks: () => () => ({ icon: null, color: null, description: null }),
   useRecordLook: () => ({ look: {}, drafted: false, saveFor: h.look }),

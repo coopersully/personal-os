@@ -21,6 +21,9 @@ import { Dock, WorkspaceDock } from "./workspace-dock";
 import { WorkspaceHeader } from "./workspace-header";
 import { WorkspaceHeroTone } from "./workspace-header-inset";
 
+vi.mock("expo-linear-gradient", () => ({
+  LinearGradient: ({ children }: PropsWithChildren) => <div>{children}</div>,
+}));
 vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
 vi.mock("../features/briefing/sky-context", () => ({
   TodaySkyProvider: ({ children }: PropsWithChildren) => <>{children}</>,
@@ -68,6 +71,10 @@ const h = vi.hoisted(() => ({
 vi.mock("expo-router", () => ({
   router: { replace: h.replace, navigate: h.navigate, push: h.push, setParams: h.setParams },
   usePathname: () => h.path,
+  useSegments: () => [
+    /^\/(?:$|(?:tasks|mail|finances|calendar)(?:\/|$))/.test(h.path) ? "(workspaces)" : "other",
+  ],
+  useFocusEffect: () => {},
   useLocalSearchParams: () => h.params,
   useGlobalSearchParams: () => ({}),
   useIsFocused: () => h.focused,
@@ -122,6 +129,7 @@ vi.mock("./workspace-picker", () => ({
     <span data-testid="native-picker" data-selected={selected} />
   ),
 }));
+vi.mock("./row-actions", () => ({ RowActions: () => <span>menu</span> }));
 vi.mock("./page-bar-backdrop", () => ({
   PageBarBackdrop: ({ color, overlap }: { color: string; overlap: number }) => (
     <div data-testid="page-bar-backdrop" data-color={color} data-overlap={overlap} />
@@ -639,26 +647,6 @@ it("holds logout pending, reports a failure without claiming success, and allows
   await waitFor(() => expect(h.dismiss).toHaveBeenCalledWith("session-toast"));
   expect(h.logout).toHaveBeenCalledTimes(2);
 });
-it("selects a workspace after hold-and-drag and tolerates unavailable haptic hardware", async () => {
-  h.platform.OS = "ios";
-  h.selection.mockRejectedValue(new Error("no hardware"));
-  render(<Shell />);
-  await act(async () => {});
-  vi.useFakeTimers();
-  const pan = h.responders[0];
-  expect(pan.onStartShouldSetPanResponderCapture?.(event(), gesture())).toBe(true);
-  act(() => pan.onPanResponderGrant?.(event(), gesture()));
-  await act(async () => vi.advanceTimersByTimeAsync(230));
-  expect(screen.getByTestId("native-picker")).toBeVisible();
-  expect(screen.getByLabelText("Search Today")).toBeVisible();
-  act(() => pan.onPanResponderMove?.(event(), gesture()));
-  expect(screen.getByTestId("native-picker")).toHaveAttribute("data-selected", "tasks");
-  await act(async () => pan.onPanResponderRelease?.(event(), gesture()));
-  expect(h.replace).toHaveBeenCalledWith("/tasks");
-  expect(h.selection).toHaveBeenCalled();
-  expect(screen.queryByTestId("native-picker")).not.toBeInTheDocument();
-  expect(pan.onPanResponderTerminationRequest?.(event(), gesture())).toBe(false);
-});
 it("does not reopen the picker from a hold timer orphaned by a second grant", async () => {
   h.platform.OS = "ios";
   render(<Shell />);
@@ -838,10 +826,8 @@ it("keeps shared search chrome around the page stack and the page-backed dock on
   // iPhone uses the same dock as the browser now: no Liquid Glass tab bar and no capsule.
   expect(screen.getByRole("tab", { name: "Browse" })).toBeVisible();
   expect(screen.getByTestId("page-bar-backdrop")).toBeInTheDocument();
-  // Pages scroll under the dock, and its icon row joins the home indicator inset.
-  expect(screen.getByTestId("page-insets")).toHaveAttribute("data-bottom", String(56 + 34));
-  for (const glass of screen.queryAllByTestId("glass"))
-    expect(glass.contains(screen.getByRole("tablist"))).toBe(false);
+  // Pages scroll under the dock, whose row rests just clear of the home indicator.
+  expect(screen.getByTestId("page-insets")).toHaveAttribute("data-bottom", String(56 + 34 - 12));
   expect(screen.getByRole("button", { name: "Add task" })).toBeVisible();
 });
 
@@ -951,26 +937,6 @@ it("supports accessibility activation, pointer preview and focus dismissal witho
   expect(screen.getByLabelText("Search Today")).toBe(search);
   expect(h.responders[0].onPanResponderTerminationRequest?.(event(), gesture())).toBe(false);
 });
-it("keeps workspace glyph contrast aligned with dark and light Today hero chrome", () => {
-  const view = render(<WorkspaceHeader chromeDark />);
-  expect(
-    screen.getByRole("button", { name: "Switch workspace, Today" }).querySelector("[data-icon]"),
-  ).toHaveAttribute("data-color", "#f8f8fc");
-  view.rerender(<WorkspaceHeader chromeDark={false} />);
-  expect(
-    screen.getByRole("button", { name: "Switch workspace, Today" }).querySelector("[data-icon]"),
-  ).toHaveAttribute("data-color", "#202024");
-});
-it("tints the search bar for the sky behind it, not the app's appearance", () => {
-  h.scheme = "dark";
-  const scheme = () => screen.getAllByTestId("glass")[0]?.dataset.scheme;
-  const view = render(<WorkspaceHeader chromeDark={false} />);
-  expect(scheme()).toBe("light");
-  view.rerender(<WorkspaceHeader chromeDark />);
-  expect(scheme()).toBe("dark");
-  view.rerender(<WorkspaceHeader />);
-  expect(scheme()).toBe("auto");
-});
 it("cancels a pending workspace hold when the header unmounts", async () => {
   h.platform.OS = "ios";
   const view = render(<Shell />);
@@ -984,15 +950,13 @@ it("cancels a pending workspace hold when the header unmounts", async () => {
 });
 it("does not select a workspace in Settings until a gesture resolves to a concrete menu row", async () => {
   h.path = "/settings";
-  h.platform.OS = "ios";
   render(<Shell />);
   await act(async () => {});
   fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Settings" }));
-  expect(screen.getByTestId("native-picker")).not.toHaveAttribute("data-selected");
   const menu = h.responders[1];
   act(() => menu.onPanResponderRelease?.(event(500, 500), gesture(0, 0)));
   expect(h.replace).not.toHaveBeenCalled();
-  expect(screen.queryByTestId("native-picker")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Open Tasks" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Settings" }));
   await act(async () => menu.onPanResponderRelease?.(event(20, 144), gesture(0, 0)));
   expect(h.replace).toHaveBeenLastCalledWith("/tasks");
@@ -1067,14 +1031,14 @@ it.each([0, 4, 34])(
 );
 
 it.each([
-  ["/tasks", 0, 124],
-  ["/tasks/projects", 34, 158],
-  ["/tasks/lists", 50, 174],
-  ["/tasks/views", 34, 146],
-  ["/", 34, 100],
+  ["/tasks", 0, 64, 136],
+  ["/tasks/projects", 34, 78, 150],
+  ["/tasks/lists", 50, 94, 166],
+  ["/tasks/views", 34, 78, 134],
+  ["/", 34, 34, 100],
 ] as const)(
   "allows the final row on %s to scroll past the dock and capture with inset %i",
-  async (path, bottom, padding) => {
+  async (path, bottom, inset, padding) => {
     h.path = path;
     h.bottom = bottom;
     h.platform.OS = "ios";
@@ -1085,10 +1049,7 @@ it.each([
     );
     await act(async () => {});
     expect(screen.getByTestId("page-stack")).toHaveAttribute("data-list-padding", String(padding));
-    expect(screen.getByTestId("page-insets")).toHaveAttribute(
-      "data-bottom",
-      String(bottom + (path === "/" ? 0 : 56)),
-    );
+    expect(screen.getByTestId("page-insets")).toHaveAttribute("data-bottom", String(inset));
   },
 );
 

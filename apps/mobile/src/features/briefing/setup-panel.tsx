@@ -103,7 +103,7 @@ export function TodaySetupPanel({
       <TodayAlert
         label="Today setup"
         title="Here's your day"
-        detail="This is your real briefing. Add any workspace you haven't set up at the end."
+        detail="This is your real briefing. You can add more in Settings anytime."
         primary={{ label: "Next", onPress: () => void onStep(stepAfterDay(setup)) }}
       />
     );

@@ -380,6 +380,33 @@ describe("createTodayGlanceService", () => {
     expect(free).not.toHaveProperty("tomorrowEvent");
   });
 
+  it("lists tomorrow's first events and tasks in time order, in the evening only", async () => {
+    const listUpcomingTasks = vi.fn(async () => [
+      task(1, "2026-12-08T22:00:00.000Z"),
+      task(2, "2026-12-20T17:00:00.000Z", "2026-12-08T16:00:00.000Z"),
+      task(3, "2026-12-09T17:00:00.000Z"),
+      task(4, "2026-12-08T23:00:00.000Z"),
+    ]);
+    const listEvents = async (_user: string, range: { from: string }) =>
+      range.from === today.from
+        ? []
+        : [
+            event(41, "2026-12-08T19:40:00.000Z", { location: "Airport" }),
+            event(42, "2026-12-08T14:30:00.000Z"),
+            event(43, "2026-12-08T05:00:00.000Z", { allDay: true }),
+          ];
+    expect(await glance({ listEvents, listUpcomingTasks })).not.toHaveProperty("tomorrow");
+    expect(listUpcomingTasks).not.toHaveBeenCalled();
+    const evening = { listEvents, listUpcomingTasks, now: () => new Date("2026-12-07T23:30:00Z") };
+    const { tomorrow } = await glance(evening);
+    expect(tomorrow?.map((row) => [row.recordId, row.kind, row.location])).toEqual([
+      [uuid(42), "event", null],
+      [uuid(2), "planned", null],
+      [uuid(41), "event", "Airport"],
+      [uuid(1), "due", null],
+    ]);
+  });
+
   it("keeps today's event when tomorrow cannot be read", async () => {
     const observeSourceFailure = vi.fn();
     const result = await glance({
@@ -690,7 +717,13 @@ describe("createTodayGlanceService", () => {
       listFinanceAccounts: async () => [financeAccount("manual", null)],
     });
     expect(financeRead).toHaveBeenCalledWith(uuid(901));
-    expect(result.money).toEqual({ path: "/finances", text: "$420 left until Friday" });
+    expect(result.money).toEqual({
+      // Four days from Monday to Friday's payday.
+      daily: "$105 a day until payday",
+      path: "/finances",
+      text: "$420 left until Friday",
+      verdict: "You’re okay",
+    });
     const short = await glance({
       financeGlance: async () =>
         financeGlance({
@@ -704,6 +737,8 @@ describe("createTodayGlanceService", () => {
       listFinanceAccounts: async () => [financeAccount("manual", null)],
     });
     expect(short.money?.text).toBe("You’re €80 short until Friday");
+    // There is nothing to spread over the days when the money runs short.
+    expect(short.money).not.toHaveProperty("daily");
     // When Finance can't tell, Today has no money line rather than a figure of its own.
     const cantTell = await glance({
       financeGlance: async () =>

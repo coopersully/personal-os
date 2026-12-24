@@ -22,8 +22,10 @@ import { FloatingAdd, FormSave, FormSaveSpace } from "../../components/forms/for
 import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import type { IconName } from "../../components/icons";
+import { hasPictures } from "../../components/picture-chrome";
 import { storedLabel as human } from "../../product/labels";
 import { useAuth } from "../auth/context";
+import { CalendarsPage } from "../calendar/calendars-page";
 import { useScreenSender } from "../mail/rules";
 import { MailPushSettings } from "../notifications/finance-push-provider";
 import { TaskPreferencesScreen } from "../tasks/preferences";
@@ -701,7 +703,7 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
         {workspace === "calendar" && (
           <>
             <CalendarWidgetSettings />
-            <CalendarSources />
+            {!hasPictures && <CalendarSources />}
           </>
         )}
         {guidance.data ? (
@@ -728,7 +730,7 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
           )}
         </Section>
       </FormBody>
-      {workspace === "calendar" && (
+      {workspace === "calendar" && !hasPictures && (
         <>
           <FormSaveSpace always />
           <FloatingAdd label="Add calendar" onPress={() => router.push("/settings/calendar/new")} />
@@ -742,6 +744,16 @@ export function MailSettingsScreen() {
   return <WorkspaceSettingsScreen key={`${state.user?.id}-${session.epoch()}`} workspace="mail" />;
 }
 export function CalendarSettingsScreen() {
+  const { state, session } = useAuth();
+  const key = `${state.user?.id}-${session.epoch()}`;
+  return hasPictures ? (
+    <CalendarsPage key={key} />
+  ) : (
+    <WorkspaceSettingsScreen key={key} workspace="calendar" />
+  );
+}
+/** What the iPhone's Calendars page leaves out: preferences, widgets and guidance. */
+export function CalendarPreferencesScreen() {
   const { state, session } = useAuth();
   return (
     <WorkspaceSettingsScreen key={`${state.user?.id}-${session.epoch()}`} workspace="calendar" />

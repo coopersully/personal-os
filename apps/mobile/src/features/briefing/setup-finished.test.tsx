@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { agentOffers, TodaySetupFinished, TodayWidgetsWalkthrough } from "./setup-finished";
+import { briefingLine, TodaySetupFinished, TodayWidgetsWalkthrough } from "./setup-finished";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -30,6 +30,14 @@ vi.mock("react-native", async () => ({
 }));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+vi.mock("react-native-svg", () => import("../../../test/svg"));
+vi.mock("expo-linear-gradient", () => ({
+  LinearGradient: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
+vi.mock("expo-glass-effect", () => ({
+  isLiquidGlassAvailable: () => false,
+  GlassView: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 vi.mock("expo-haptics", () => ({
   notificationAsync: vi.fn(async () => {}),
@@ -62,40 +70,18 @@ function mount(node: React.ReactNode) {
   return render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
 }
 
-it("finishes with the saved briefing time and offers widgets and each agent not added", async () => {
+it("ends in the sky it opened with, with the saved briefing time", async () => {
   mount(<TodaySetupFinished />);
-  expect(screen.getByRole("heading", { name: "You're set up" })).toBeVisible();
-  expect(await screen.findByText("Morning briefing at 6:45 AM")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Set up widgets" }));
+  expect(screen.getByRole("heading", { name: "You’re set up" })).toBeVisible();
+  expect(await screen.findByText(/^Your first briefing comes tomorrow at 6:45 AM\./)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Add widgets" }));
   expect(h.push).toHaveBeenCalledWith("/today-widgets");
-  fireEvent.click(screen.getByRole("button", { name: "Add nohmi" }));
-  await waitFor(() => expect(h.share).toHaveBeenCalledWith({ message: "Run nohmi hourly" }));
-  fireEvent.click(screen.getByRole("button", { name: "Add the Mail agent" }));
-  expect(h.push).toHaveBeenCalledWith("/mail/managed");
-  fireEvent.click(screen.getByRole("button", { name: "Add the Finances agent" }));
-  expect(h.push).toHaveBeenCalledWith("/finance-automations");
-  fireEvent.click(screen.getByRole("button", { name: "Add the Calendar agent" }));
-  expect(h.push).toHaveBeenCalledWith("/calendar/agent");
-  fireEvent.click(screen.getByRole("button", { name: "Add the Tasks agent" }));
-  expect(h.push).toHaveBeenCalledWith("/tasks/agent");
-  fireEvent.click(screen.getByRole("button", { name: "Go to Today" }));
+  fireEvent.click(screen.getByRole("button", { name: "Open Today" }));
   expect(h.replace).toHaveBeenCalledWith("/");
 });
 
-it("offers no agent rows once every agent is added", () => {
-  expect(
-    agentOffers(
-      { finances: true, mail: true, tasks: true, calendar: true, coordinator: true },
-      () => {},
-    ),
-  ).toEqual([]);
-  expect(
-    agentOffers(
-      { finances: true, mail: true, tasks: false, calendar: false, coordinator: true },
-      () => {},
-    ).map((offer) => offer.label),
-  ).toEqual(["Add the Tasks agent", "Add the Calendar agent"]);
-  expect(agentOffers(undefined, () => {}).map((offer) => offer.label)).toEqual(["Add an agent"]);
+it("doesn't promise a briefing that is off", () => {
+  expect(briefingLine({ enabled: false, minute: 450 })).toMatch(/^Your morning briefing is off/);
 });
 
 it("walks through adding a widget with locked surfaces kept to counts", () => {

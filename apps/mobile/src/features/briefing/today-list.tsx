@@ -2,12 +2,9 @@ import { Children, type PropsWithChildren, type ReactNode } from "react";
 import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { Icon, type IconName } from "../../components/icons";
 import { separatorWidth } from "../../components/separator";
-import { captureSize } from "../../components/workspace-clearance";
 import { spacing, tabular, useTheme } from "../../theme";
 
 const GROUP_RADIUS = 20;
-/** On iPhone the round chat button floats 20 points from the edge; a row's words end before it. */
-const buttonRoom = 20 + captureSize + spacing.sm - 18;
 
 /** A section of Today. Render it only with something under it: a title never stands alone. */
 export function TodaySection({
@@ -24,7 +21,7 @@ export function TodaySection({
 }>) {
   const t = useTheme();
   return (
-    <View style={{ gap: spacing.sm }}>
+    <View style={{ gap: 10 }}>
       <View style={{ flexDirection: "row", alignItems: "baseline", gap: spacing.sm }}>
         <View style={{ flex: 1 }}>
           <Text
@@ -60,6 +57,25 @@ export function TodaySection({
   );
 }
 
+/** The owning workspace's mark: its glyph in white on its own color. */
+export function TodayMark({ icon, color }: { icon: IconName; color: string }) {
+  const t = useTheme();
+  return (
+    <View
+      style={{
+        width: 36,
+        height: 36,
+        borderRadius: 11,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: color,
+      }}
+    >
+      <Icon name={icon} color={t.white} size={20} />
+    </View>
+  );
+}
+
 /** One line of the day: the owning workspace's mark, a title, one line of context, one tap. */
 export function TodayRow({
   icon,
@@ -90,17 +106,14 @@ export function TodayRow({
   const t = useTheme();
   // Accessibility text sizes fit a word or two per line, so a name gets the lines it needs.
   const large = useWindowDimensions().fontScale > 1.4;
-  const fact = !!value && (
-    <Text style={[tabular, { color: t.secondary, fontSize: 14 }]}>{value}</Text>
-  );
+  const fact = !!value && <Text style={[tabular, { color: t.ink, fontSize: 16 }]}>{value}</Text>;
   return (
     <View
       style={{
         flexDirection: "row",
         alignItems: "center",
         gap: spacing.md,
-        paddingLeft: spacing.lg,
-        paddingRight: Platform.OS === "ios" ? buttonRoom : spacing.lg,
+        paddingHorizontal: spacing.lg,
         minHeight: 60,
       }}
     >
@@ -121,20 +134,7 @@ export function TodayRow({
           opacity: pressed ? 0.6 : 1,
         })}
       >
-        {icon && (
-          <View
-            style={{
-              width: 34,
-              height: 34,
-              borderRadius: 10,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: color,
-            }}
-          >
-            <Icon name={icon} color={t.white} size={19} />
-          </View>
-        )}
+        {icon && <TodayMark icon={icon} color={color ?? t.ink} />}
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text
             {...(large ? {} : { numberOfLines: 2 })}
@@ -143,12 +143,15 @@ export function TodayRow({
             {title}
           </Text>
           {!!context && (
-            <Text numberOfLines={large ? 3 : 1} style={{ color: t.secondary, fontSize: 14 }}>
+            <Text
+              numberOfLines={large ? 3 : 1}
+              style={{ color: t.secondary, fontSize: 13, lineHeight: 17, marginTop: 1 }}
+            >
               {context}
             </Text>
           )}
           {!!reason && (
-            <Text numberOfLines={2} style={{ color: t.secondary, fontSize: 14 }}>
+            <Text numberOfLines={2} style={{ color: t.secondary, fontSize: 13, lineHeight: 17 }}>
               {reason}
             </Text>
           )}
@@ -156,7 +159,7 @@ export function TodayRow({
         </View>
         {value
           ? !large && fact
-          : // On a phone the round chat button passes over the right edge and would cover an arrow.
+          : // A phone's rows carry no arrow; the whole row is the button.
             Platform.OS === "web" &&
             onPress &&
             !action &&

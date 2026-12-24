@@ -48,6 +48,8 @@ vi.mock("../../components/forms/details-body", () => ({
 vi.mock("sonner-native", () => ({
   toast: { error: h.error, success: h.success, loading: () => "toast-id", dismiss: () => {} },
 }));
+vi.mock("../calendar/calendars-page", () => ({ CalendarsPage: () => null }));
+vi.mock("../../components/picture-chrome", () => ({ hasPictures: false }));
 vi.mock("react-native", () => ({
   Text: ({ children }: PropsWithChildren) => <span>{children}</span>,
   View: ({ children }: PropsWithChildren) => <div>{children}</div>,

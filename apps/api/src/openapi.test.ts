@@ -77,6 +77,7 @@ describe("canonical Tasks OpenAPI surface", () => {
         "tag",
         "due",
         "reserved",
+        "workDay",
         "dueAfter",
         "dueBefore",
         "scheduledAfter",

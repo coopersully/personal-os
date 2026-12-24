@@ -5,12 +5,14 @@ import {
   mailDecisionChatEvent,
   mailDecisionChatGlobal,
 } from "@personal-os/client-features/navigation";
+import type { TextMessage } from "@personal-os/domain";
 import { formatMailConversation, nextAgentCheckLabel } from "@personal-os/domain/texting";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { router, useFocusEffect } from "expo-router";
+import { router, Stack, useFocusEffect } from "expo-router";
 import {
   type ComponentRef,
+  Fragment,
   useCallback,
   useContext,
   useEffect,
@@ -31,6 +33,7 @@ import {
 } from "react-native";
 import { actionToast, dismissToast, type ToastId } from "../../components/action-toast";
 import { Collapsible } from "../../components/dashboard-ui";
+import { editorActionsOptions } from "../../components/editor-header";
 import { Icon } from "../../components/icons";
 import { KeyboardAvoidingPage } from "../../components/keyboard-avoiding-page";
 import { WorkspaceChatQueue } from "../../components/workspace-chat-queue";
@@ -54,8 +57,13 @@ import {
 } from "./conversation-draft";
 import { DraftInput } from "./draft-input";
 import { MessageBody } from "./message-body";
+import { messageTime, showsTime } from "./message-time";
 import { ManagerPaneVisibility } from "./pane-visibility";
 import { AgentWaitStatus } from "./wait-status";
+import { useWeekPlan, WeekReply, weekReplyId } from "./week-reply";
+
+/** The iPhone conversation. The browser and the Mac keep their pane's own size and shapes. */
+const phone = Platform.OS !== "web";
 
 export function ManagerConversation({
   embedded = false,
@@ -221,7 +229,8 @@ function Conversation({
     if (workspace && tag?.[1]) setTaggedThread(tag[1]);
   }, [workspace, draft.decision?.key]);
   // Beside a page the decision waits as one line until it is opened; full screen it leads.
-  const [opened, setOpened] = useState(!embedded);
+  // On iPhone it always waits: the page opens on the conversation.
+  const [opened, setOpened] = useState(!embedded && !phone);
   const linked =
     !!decision &&
     !draft.detached &&
@@ -357,16 +366,53 @@ function Conversation({
     }
   }
   const shortWindow = useWindowDimensions().height < 500;
+  const plan = useWeekPlan(phone && !workspace && !!ready && focused && active);
+  // Mail's channel sends no times, so there this is empty.
+  const timed = workspace ? [] : (messages as unknown as TextMessage[]);
+  const weekMessage = weekReplyId(timed, plan);
+  const page = phone && !embedded;
+  const name = page ? (workspace === "mail" ? "Mail" : "Coordinator") : undefined;
   return (
     <KeyboardAvoidingPage
+      gap={page ? 8 : 0}
       style={{
         flex: 1,
         minWidth: 0,
         backgroundColor: theme.canvas,
-        padding: workspace === "mail" && !embedded ? 0 : 12,
+        padding: page ? 18 : workspace === "mail" && !embedded ? 0 : 12,
+        ...(page ? { paddingTop: 0, paddingBottom: 34 } : {}),
         ...(Platform.OS === "web" ? { containerType: "inline-size" } : {}),
       }}
     >
+      {page && !workspace && (
+        <Stack.Screen
+          options={{
+            title: name,
+            ...editorActionsOptions(
+              "More",
+              [
+                {
+                  id: "sunday",
+                  label: weeklyOpen ? "Hide Sunday follow-ups" : "Sunday follow-ups",
+                  icon: "calendar",
+                  disabled: !ready,
+                  onPress: () => {
+                    follow.current = true;
+                    setShowWeekly(!weeklyOpen);
+                  },
+                },
+                {
+                  id: "agent",
+                  label: "Agent settings",
+                  icon: "settings",
+                  onPress: () => router.push("/settings/agents"),
+                },
+              ],
+              theme,
+            ),
+          }}
+        />
+      )}
       <ScrollView
         ref={transcript}
         {...(Platform.OS === "web" ? { dataSet: { fadingScroll: "" } } : {})}
@@ -415,7 +461,7 @@ function Conversation({
             {workspace ? "Ask your agent about your mail." : "Say hello to your agent."}
           </Text>
         )}
-        {messages.map((message) => {
+        {messages.map((message, index) => {
           const mine = message.direction === "inbound";
           const { body, reference, destination, attachment } = chatMessageParts(message.text, mine);
           // Workspace channels name the agent that spoke and the run that answered.
@@ -423,12 +469,12 @@ function Conversation({
             !mine && "author" in message && message.author
               ? { author: message.author, answeredBy: message.answeredBy ?? null }
               : null;
-          return (
+          const bubble = (
             <View
               key={message.id}
               style={{
                 alignSelf: mine ? "flex-end" : "flex-start",
-                maxWidth: "90%",
+                maxWidth: phone ? "84%" : "90%",
                 minWidth: 0,
                 gap: 4,
               }}
@@ -457,7 +503,19 @@ function Conversation({
                 canvas={theme.canvas}
                 subtle={`${theme.ink}0C`}
                 render={(style, color) => (
-                  <View style={{ ...style, maxWidth: "100%" }}>
+                  <View
+                    style={{
+                      ...style,
+                      maxWidth: "100%",
+                      ...(phone && {
+                        borderRadius: 20,
+                        borderCurve: "continuous",
+                        paddingVertical: 10,
+                        paddingHorizontal: 14,
+                        backgroundColor: mine ? theme.ink : theme.surface,
+                      }),
+                    }}
+                  >
                     {attachment?.tag && (
                       <Pressable
                         accessibilityRole="link"
@@ -482,7 +540,14 @@ function Conversation({
                         </Text>
                       </Pressable>
                     )}
-                    {!!body && <MessageBody text={body} mine={mine} color={color} />}
+                    {!!body && (
+                      <MessageBody
+                        text={body}
+                        mine={mine}
+                        color={color}
+                        {...(phone && { fontSize: 15 })}
+                      />
+                    )}
                     {destination && (
                       <Pressable
                         accessibilityRole="link"
@@ -506,8 +571,40 @@ function Conversation({
               {speaker && <AnsweredByLabel answeredBy={speaker.answeredBy} />}
             </View>
           );
+          if (!phone) return bubble;
+          const sent = timed[index];
+          const time =
+            sent && showsTime(timed, index) ? messageTime(sent.occurredAt, timeZone) : null;
+          const drawing = plan && message.id === weekMessage;
+          if (!time && !drawing) return bubble;
+          return (
+            <Fragment key={message.id}>
+              {bubble}
+              {time && (
+                <Text
+                  style={{
+                    color: theme.secondary,
+                    fontSize: 12,
+                    alignSelf: mine ? "flex-end" : "flex-start",
+                  }}
+                >
+                  {time}
+                </Text>
+              )}
+              {drawing && (
+                <WeekReply
+                  plan={plan}
+                  onReply={
+                    sending || draft.text.trim()
+                      ? undefined
+                      : (text) => buffer.change(text, null, [])
+                  }
+                />
+              )}
+            </Fragment>
+          );
         })}
-        {ready && !workspace && (
+        {ready && !workspace && (!page || weeklyOpen) && (
           <View
             style={{
               gap: 4,
@@ -654,7 +751,13 @@ function Conversation({
             />
           </Collapsible>
         )}
-        <View style={{ backgroundColor: theme.surface, borderRadius: 18, overflow: "hidden" }}>
+        <View
+          style={{
+            backgroundColor: theme.surface,
+            borderRadius: page ? 24 : 18,
+            overflow: "hidden",
+          }}
+        >
           {(draft.conversation || (linked && draft.decision)) && (
             <ScrollView
               horizontal
@@ -707,9 +810,10 @@ function Conversation({
               flexDirection: "row",
               alignItems: "flex-end",
               gap: 8,
-              borderRadius: 14,
+              borderRadius: page ? 24 : 14,
               backgroundColor: theme.surface,
-              minHeight: 44,
+              minHeight: page ? 48 : 44,
+              ...(page && { alignItems: "center", paddingLeft: 8, paddingRight: 2 }),
             }}
           >
             <DraftInput
@@ -717,6 +821,7 @@ function Conversation({
               enabled={!!ready && !sending}
               submit={() => void send()}
               change={change}
+              name={name}
             />
             <Pressable
               accessibilityRole="button"
@@ -731,7 +836,7 @@ function Conversation({
                 opacity: ready && !sending && (draft.text.trim() || draft.conversation) ? 1 : 0.45,
               }}
             >
-              <Icon name="send" color={theme.ink} size={26} filled />
+              <Icon name="send" color={theme.ink} size={page ? 42 : 26} filled />
             </Pressable>
           </View>
         </View>

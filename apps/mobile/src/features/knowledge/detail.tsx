@@ -3,6 +3,7 @@ import {
   type KnowledgeMutationResult,
   type KnowledgeRecord,
   type KnowledgeSource,
+  knowledgeStatement,
   knowledgeTrashRetentionMs,
   knowledgeWorkspaceSchema,
 } from "@personal-os/domain";
@@ -13,6 +14,7 @@ import { View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Body, Facts, Heading } from "../../components/detail-content";
 import { editorActionsOptions, editorDismissOptions } from "../../components/editor-header";
+import { hasPictures } from "../../components/picture-chrome";
 import type { RowAction } from "../../components/row-action-button";
 import { useTheme } from "../../theme";
 import { confirmDiscard, Section, ToggleRow } from "../goals/controls";
@@ -36,6 +38,8 @@ import {
   plainHeader,
 } from "./controls";
 import { type EditMode, MemoryEditor } from "./editor";
+import { MemoryFoot, MemoryGlance } from "./glance";
+import { MemoryPage } from "./page";
 import {
   linkedMemoryIds,
   memoryClaimFields,
@@ -64,6 +68,9 @@ type Props = {
   changed: (id?: string, edit?: KnowledgeRecord["content"]) => void;
   retain: (id: string, feedback: Feedback) => void;
   back: BackHandler;
+  /** iPhone keeps a memory's settings and evidence on a page of their own; whether it is open. */
+  more?: boolean | undefined;
+  onMore: (shown: boolean) => void;
   /** Opens the memory in its editor, starting from this content (an agent's proposal). */
   edit?: KnowledgeRecord["content"];
 };
@@ -164,6 +171,8 @@ function RecordFacts({ record }: { record: KnowledgeRecord }) {
   );
 }
 
+const detailTitle = hasPictures ? "Memory" : "Memory details";
+
 export function MemoryDetail(props: Props) {
   const { api, access, id, close, back } = props;
   const load = useCallback(
@@ -185,19 +194,20 @@ export function MemoryDetail(props: Props) {
       />
     );
   return (
-    <MemoryBody>
-      <Stack.Screen options={{ title: "Memory details", ...plainHeader }} />
-      <MemoryReadState
-        {...detail}
-        label="memory"
-        retry={() =>
-          void detail.reload().catch(() => actionToast("Couldn’t load this memory.").error())
-        }
-      />
-      {record && (
-        <MemoryText>This memory was deleted, so there is nothing left to show.</MemoryText>
-      )}
-    </MemoryBody>
+    <MemoryPage title={detailTitle} onBack={close}>
+      <MemoryBody>
+        <MemoryReadState
+          {...detail}
+          label="memory"
+          retry={() =>
+            void detail.reload().catch(() => actionToast("Couldn’t load this memory.").error())
+          }
+        />
+        {record && (
+          <MemoryText>This memory was deleted, so there is nothing left to show.</MemoryText>
+        )}
+      </MemoryBody>
+    </MemoryPage>
   );
 }
 
@@ -250,6 +260,8 @@ function RecordSession({
   retain,
   back,
   edit,
+  more = false,
+  onMore,
   refresh,
 }: Props & {
   record: KnowledgeRecord;
@@ -282,7 +294,8 @@ function RecordSession({
   }
   function leave() {
     // Leaving during a write fences it: its result no longer reaches this screen.
-    if (commands.busy || mode === "detail") close();
+    if (mode === "detail" && more) onMore(false);
+    else if (commands.busy || mode === "detail") close();
     else if (dirty) confirmDiscard(exitEdit);
     else exitEdit();
   }
@@ -454,6 +467,7 @@ function RecordSession({
           options={{
             title: mode === "edit" ? "Edit memory" : "Replace memory",
             ...plainHeader,
+            headerShown: true,
             ...editorDismissOptions({ label: dirty ? "Cancel" : "Close", onPress: leave }),
           }}
         />
@@ -606,25 +620,10 @@ function RecordSession({
         ),
       disabled,
     });
-  return (
-    // A refresh remounts this memory, so it waits for a running action to report first.
-    <MemoryBody onRefresh={() => (commands.busy ? Promise.resolve() : refresh(idle))}>
-      <Stack.Screen
-        options={{
-          title: "Memory details",
-          ...plainHeader,
-          ...editorActionsOptions("Memory actions", actions, t),
-        }}
-      />
-      <View>
-        <Heading>{summary.title}</Heading>
-        {summary.text !== summary.title && <Body>{summary.text}</Body>}
-        <Body>
-          {[...memoryLabels(baseline), memoryStatus(baseline), memoryFreshness(baseline)]
-            .filter(Boolean)
-            .join(" · ")}
-        </Body>
-      </View>
+  // A refresh remounts this memory, so it waits for a running action to report first.
+  const reread = () => (commands.busy ? Promise.resolve() : refresh(idle));
+  const settle = (
+    <>
       {trashedAt && (
         <TrashedMemory
           record={baseline}
@@ -758,6 +757,10 @@ function RecordSession({
           disabled={commands.busy}
         />
       )}
+    </>
+  );
+  const details = (
+    <>
       {live && (
         <Section title="Access">
           <ToggleRow
@@ -844,7 +847,66 @@ function RecordSession({
         disabled={commands.busy}
       />
       {history && <History api={api} access={access} id={id} />}
-    </MemoryBody>
+    </>
+  );
+  if (!hasPictures)
+    return (
+      <MemoryBody onRefresh={reread}>
+        <Stack.Screen
+          options={{
+            title: detailTitle,
+            ...plainHeader,
+            ...editorActionsOptions("Memory actions", actions, t),
+          }}
+        />
+        <View>
+          <Heading>{summary.title}</Heading>
+          {summary.text !== summary.title && <Body>{summary.text}</Body>}
+          <Body>
+            {[...memoryLabels(baseline), memoryStatus(baseline), memoryFreshness(baseline)]
+              .filter(Boolean)
+              .join(" · ")}
+          </Body>
+        </View>
+        {settle}
+        {details}
+      </MemoryBody>
+    );
+  if (more)
+    return (
+      <MemoryPage title="Details and access" onBack={leave}>
+        <MemoryBody onRefresh={reread}>{details}</MemoryBody>
+      </MemoryPage>
+    );
+  const act = (wanted: string) => actions.find((action) => action.id === wanted)?.onPress;
+  // The page's own buttons already do these.
+  const onPage = ["edit", "confirm", "trash"];
+  return (
+    <MemoryPage
+      title={detailTitle}
+      onBack={leave}
+      menu={[
+        { id: "more", label: "Details and access", icon: "settings", onPress: () => onMore(true) },
+        ...actions.filter((action) => !onPage.includes(action.id)),
+      ]}
+    >
+      <MemoryBody
+        onRefresh={reread}
+        save={<MemoryFoot disabled={disabled} onCorrect={act("edit")} onConfirm={act("confirm")} />}
+      >
+        <MemoryGlance
+          {...{ api, access, open, disabled }}
+          record={baseline}
+          statement={knowledgeStatement(
+            memoryContent(baseline),
+            (linkedId) => links.find((link) => link.id === linkedId.toLowerCase())?.title,
+          )}
+          onForget={act("trash")}
+        >
+          {settle}
+        </MemoryGlance>
+      </MemoryBody>
+    </MemoryPage>
   );
 }
 

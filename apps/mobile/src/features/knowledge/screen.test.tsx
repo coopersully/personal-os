@@ -47,6 +47,7 @@ vi.mock("../auth/context", () => ({
 }));
 vi.mock("expo-router", () => ({
   router: { back: vi.fn() },
+  useLocalSearchParams: () => ({}),
   // The header's trailing actions render so tests reach the native action menu.
   Stack: {
     Screen: ({ options }: { options?: { headerRight?: () => ReactNode } }) => {
@@ -76,6 +77,12 @@ vi.mock("react-native", async () => ({
     </button>
   ),
 }));
+// The browser's layout: a list of every memory. sky.test.tsx covers the iPhone's.
+vi.mock("../../components/picture-chrome", () => ({ hasPictures: false }));
+vi.mock("../../components/workspace-chrome", () => ({ WorkspaceChrome: () => null }));
+vi.mock("../../components/picture-screen", () => ({ hasPictures: false }));
+vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
+vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("./share", () => ({

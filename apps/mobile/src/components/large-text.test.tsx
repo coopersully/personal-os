@@ -6,7 +6,6 @@ import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SenderAvatar } from "../features/mail/sender-avatar";
 import { ThreadRow } from "../features/mail/thread-row";
-import { BrowseTiles } from "../features/tasks/browse-tiles";
 import { RecordRow } from "./record-row";
 import { RoundButton } from "./round-button";
 import { Segments } from "./segments";
@@ -116,10 +115,4 @@ it("gives names and labels room for a whole word", () => {
   h.fontScale = 1;
   render(<SettingLabel>Calendar</SettingLabel>);
   expect(styleOf(screen.getByText("Calendar")).minWidth).toBe(0);
-});
-
-it("stacks the Browse tiles", () => {
-  const tiles = [{ label: "Lists", icon: "tasks", color: "#007f3d", press: vi.fn() } as const];
-  render(<BrowseTiles tiles={tiles} />);
-  for (const tile of screen.getAllByRole("button")) expect(styleOf(tile).flexBasis).toBe("100%");
 });

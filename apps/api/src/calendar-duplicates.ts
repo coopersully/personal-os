@@ -298,3 +298,14 @@ export function deduplicateEvents(
     records: records.filter((record) => canonicalIdBySourceId.get(record.id) === record.id),
   };
 }
+
+/** Every shown record that speaks for others, with the records folded into it. */
+export function foldedCopies(records: CalendarEventRecord[], identity: EventIdentity) {
+  return identity.records.flatMap((shown) => {
+    const copies = records.filter(
+      (record) =>
+        record.id !== shown.id && identity.canonicalIdBySourceId.get(record.id) === shown.id,
+    );
+    return copies.length ? [{ eventId: shown.id, records: copies }] : [];
+  });
+}

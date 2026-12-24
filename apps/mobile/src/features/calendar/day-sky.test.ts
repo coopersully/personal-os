@@ -88,7 +88,7 @@ describe("the sky", () => {
     expect(sky(today, when).blocks).toEqual([]);
     expect(todayHeadline(todayAt(today, when), when)).toMatchObject({
       title: "Late train in 35 minutes",
-      detail: "12:15 AM.",
+      detail: "12:15.",
     });
   });
 
@@ -235,7 +235,7 @@ describe("the sentence", () => {
     expect(todayHeadline(todayAt(answer({ later: [lunch, review] }), now), now)).toEqual({
       lead: lunch,
       title: "Lunch in 2 hours",
-      detail: "12:00 PM at Cafe Back room. Overlaps Review.",
+      detail: "12:00 at Cafe Back room. Overlaps Review.",
     });
     const later = new Date(at("12:01"));
     expect(todayHeadline(todayAt(answer({ later: [lunch, review] }), later), later)).toMatchObject({

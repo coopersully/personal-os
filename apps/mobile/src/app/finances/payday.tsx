@@ -1,1 +1,5 @@
-export { FinancePaydayScreen as default } from "../../features/finances/payday";
+import { hasPictures } from "../../components/picture-screen";
+import { FinancePaydayScreen } from "../../features/finances/payday";
+import { PaydayPhone } from "../../features/finances/payday-phone";
+
+export default hasPictures ? PaydayPhone : FinancePaydayScreen;

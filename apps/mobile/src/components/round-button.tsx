@@ -1,11 +1,14 @@
+import { useContext } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme, workspaceColor } from "../theme";
-import { GlassSurface } from "./glass-surface";
 import { Icon, type IconName } from "./icons";
-import { captureGap, captureSize } from "./workspace-clearance";
+import { captureGap, captureSize, WorkspaceClearance } from "./workspace-clearance";
 
-/** The one round button at the bottom right, just above the bar: add something, or ask nohmi. */
+/**
+ * The one round button at the bottom right: add something, or ask nohmi. It is the workspace's own
+ * color, or ink where there is no workspace, and rests just above the bar or by the bottom edge.
+ */
 export function RoundButton({
   icon,
   label,
@@ -26,8 +29,15 @@ export function RoundButton({
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const docked = useContext(WorkspaceClearance) > 0;
+  const { fill, ink } = roundButtonTone(theme, workspace);
   return (
-    <GlassSurface style={[styles.floating, { bottom: insets.bottom + captureGap }]}>
+    <View
+      style={[
+        styles.floating,
+        { bottom: docked ? insets.bottom + captureGap : Math.max(insets.bottom, 18) },
+      ]}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={label}
@@ -35,9 +45,12 @@ export function RoundButton({
         accessibilityState={{ disabled }}
         disabled={disabled}
         onPress={onPress}
-        style={({ pressed }) => [styles.button, { opacity: disabled ? 0.4 : pressed ? 0.6 : 1 }]}
+        style={({ pressed }) => [
+          styles.button,
+          { backgroundColor: fill, opacity: disabled ? 0.4 : pressed ? 0.8 : 1 },
+        ]}
       >
-        <Icon name={icon} size={27} color={workspaceColor(theme, workspace)} />
+        <Icon name={icon} size={24} color={ink} />
         {badge && (
           <View
             pointerEvents="none"
@@ -53,24 +66,33 @@ export function RoundButton({
           </View>
         )}
       </Pressable>
-    </GlassSurface>
+    </View>
   );
+}
+/** A solid circle: the workspace's color with white on it, or ink outside the workspaces. */
+export function roundButtonTone(theme: ReturnType<typeof useTheme>, workspace: string) {
+  return workspace === "tasks" ||
+    workspace === "mail" ||
+    workspace === "calendar" ||
+    workspace === "finances"
+    ? { fill: theme[workspace], ink: theme.white }
+    : { fill: theme.ink, ink: theme.canvas };
 }
 const styles = StyleSheet.create({
   floating: {
     position: "absolute",
     // Above the dock fade, below the workspace header.
     zIndex: 1,
-    right: 20,
+    right: 18,
     width: captureSize,
     height: captureSize,
     borderRadius: captureSize / 2,
-    overflow: "hidden",
+    boxShadow: "0px 10px 24px -10px rgba(0,0,0,0.5)",
   },
   badge: {
     position: "absolute",
-    top: 8,
-    right: 8,
+    top: 4,
+    right: 4,
     minWidth: 18,
     height: 18,
     borderRadius: 9,
@@ -79,5 +101,10 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   badgeText: { fontSize: 11, fontWeight: "600", fontVariant: ["tabular-nums"] },
-  button: { flex: 1, alignItems: "center", justifyContent: "center" },
+  button: {
+    flex: 1,
+    borderRadius: captureSize / 2,
+    alignItems: "center",
+    justifyContent: "center",
+  },
 });

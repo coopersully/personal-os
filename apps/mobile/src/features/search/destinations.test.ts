@@ -1,5 +1,11 @@
 import { expect, it } from "vitest";
-import { searchDestination, searchResultIcon, searchResultPreview } from "./destinations";
+import {
+  searchDestination,
+  searchResultIcon,
+  searchResultLine,
+  searchResultPreview,
+  searchTitleRank,
+} from "./destinations";
 
 const result = (kind: string, state: string | null = null, title = "Name", href = "/web-only") => ({
   id: "r1",
@@ -168,4 +174,24 @@ it("picks a registry icon per kind and trims empty preview parts", () => {
   expect(searchResultIcon("finances", "Something new")).toBe("finances");
   expect(searchResultPreview("Task ·  ·  · Due Nov 20, 2026")).toBe("Task · Due Nov 20, 2026");
   expect(searchResultPreview(" · ")).toBe("");
+});
+
+it("says a result in a line, with a payment's amount apart", () => {
+  const line = (kind: string, preview: string, state: string | null = null) =>
+    searchResultLine({ ...result(kind, state), preview });
+  const year = new Date().getFullYear();
+  expect(line("Task", `Task · ${year}-03-04 · Errands`, "Completed")).toEqual({
+    detail: "Completed · March 4 · Errands",
+  });
+  expect(line("Event", "2019-03-04")).toEqual({ detail: "March 4, 2019" });
+  expect(line("Transaction", "USD -42.50 · 2019-03-04")).toEqual({
+    detail: "March 4, 2019",
+    amount: "−$42.50",
+  });
+  expect(line("Transaction", "USD 1200.00")).toEqual({ detail: "", amount: "$1,200" });
+});
+
+it("ranks the whole title over its start, a word's start and anything else", () => {
+  const titles = ["Dinner", "Dinner with Dana", "Book the dinner", "Afterdinner"];
+  expect(titles.map((title) => searchTitleRank(title, " dinner "))).toEqual([3, 2, 1, 0]);
 });

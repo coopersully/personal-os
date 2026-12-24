@@ -6,20 +6,23 @@ import {
   foregroundStyle,
   frame,
   lineLimit,
+  renderingMode,
+  resizable,
 } from "@expo/ui/swift-ui/modifiers";
 import { useAssets } from "expo-asset";
 import { touchTarget, useTheme } from "../theme";
 import { icons, menuIcons } from "./icons";
 import { RowActionButton, type RowActionsProps } from "./row-action-button";
 /** One direct action; multiple actions use the system dropdown. */
-export function RowActions({ label, actions, placement, chevron }: RowActionsProps) {
+export function RowActions({ label, actions, placement, chevron, color }: RowActionsProps) {
   const t = useTheme();
   const ordered = [
     ...actions.filter((a) => !a.destructive),
     ...actions.filter((a) => a.destructive),
   ];
-  const [assets] = useAssets(
-    ordered.map((a) => {
+  const [assets] = useAssets([
+    icons.more,
+    ...ordered.map((a) => {
       const tone = `${a.destructive ? "Destructive" : ""}${t.dark ? "Dark" : "Light"}` as
         | "Light"
         | "Dark"
@@ -29,7 +32,8 @@ export function RowActions({ label, actions, placement, chevron }: RowActionsPro
         ? menuIcons[a.icon as keyof typeof menuIcons][tone]
         : icons[a.icon];
     }),
-  );
+  ]);
+  const dots = assets?.[0]?.localUri;
   if (!actions.length) return null;
   if (actions.length === 1) return <RowActionButton action={actions[0]} placement={placement} />;
   return (
@@ -41,19 +45,34 @@ export function RowActions({ label, actions, placement, chevron }: RowActionsPro
       <Menu
         modifiers={[accessibilityLabel(label)]}
         label={
-          <Text
-            modifiers={[
-              font({ size: 26, weight: "semibold" }),
-              foregroundStyle(t.ink),
-              frame({
-                width: touchTarget,
-                height: touchTarget,
-                alignment: placement === "header" ? "center" : "topTrailing",
-              }),
-            ]}
-          >
-            {chevron ? "⌄" : "⋮"}
-          </Text>
+          placement === "header" ? (
+            dots ? (
+              <Image
+                uiImage={dots}
+                modifiers={[
+                  renderingMode("template"),
+                  resizable(),
+                  foregroundStyle(color ?? t.ink),
+                  frame({ width: 22, height: 22 }),
+                  frame({ width: touchTarget, height: touchTarget }),
+                ]}
+              />
+            ) : null
+          ) : (
+            <Text
+              modifiers={[
+                font({ size: 26, weight: "semibold" }),
+                foregroundStyle(t.ink),
+                frame({
+                  width: touchTarget,
+                  height: touchTarget,
+                  alignment: "topTrailing",
+                }),
+              ]}
+            >
+              {chevron ? "⌄" : "⋮"}
+            </Text>
+          )
         }
       >
         {[false, true].map((dangerous) => (
@@ -75,10 +94,14 @@ export function RowActions({ label, actions, placement, chevron }: RowActionsPro
                     >
                       {action.label}
                     </Text>
-                    {assets?.[index]?.localUri && (
+                    {assets?.[index + 1]?.localUri && (
                       <Image
-                        uiImage={assets[index].localUri ?? undefined}
-                        modifiers={[frame({ width: 20, height: 20 })]}
+                        uiImage={assets[index + 1].localUri ?? undefined}
+                        modifiers={[
+                          // One-color artwork follows the menu's own ink in light and dark.
+                          ...(action.icon in menuIcons ? [] : [renderingMode("template")]),
+                          frame({ width: 20, height: 20 }),
+                        ]}
                       />
                     )}
                   </HStack>

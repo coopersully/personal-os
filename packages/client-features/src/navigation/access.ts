@@ -43,6 +43,9 @@ const publicPaths: ReadonlySet<string> = new Set([
   "/setup",
   "/permissions",
   "/automations",
+  // The iPhone's Go to and Search pages list only what the account may open.
+  "/go-to",
+  "/search",
 ]);
 
 const isFinancePath = (path: string) =>

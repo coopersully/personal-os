@@ -1,0 +1,241 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import Search from "../../app/search";
+import { takeHeaderRequest } from "../../components/header-page";
+
+vi.mock("react", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/package.json`)("react");
+});
+type Group = { workspace: string; status: string; items: object[]; more: boolean };
+const h = vi.hoisted(() => ({
+  user: { id: "owner" } as { id?: string; workspaces?: string[] },
+  params: {} as { q?: string; page?: string },
+  scope: [] as string[],
+  search: {
+    groups: [] as Group[],
+    searching: false,
+    includeArchived: true,
+    retry: vi.fn(),
+  },
+  archive: null as boolean | null,
+  memories: undefined as unknown,
+  memoryQuery: {} as { enabled?: boolean; queryFn?: () => unknown },
+  searchKnowledge: vi.fn(),
+  createTask: vi.fn(),
+  trashTask: vi.fn(),
+  run: vi.fn(),
+  draft: { text: "", change: vi.fn() },
+  offerLink: vi.fn(),
+  router: { push: vi.fn(), back: vi.fn(), navigate: vi.fn(), replace: vi.fn() },
+}));
+vi.mock("react-native", async () => ({
+  ...(await import("../../../test/native")),
+  Platform: { OS: "ios" },
+}));
+vi.mock("expo-router", () => ({
+  router: { ...h.router, canGoBack: () => true },
+  useLocalSearchParams: () => h.params,
+}));
+vi.mock("expo-crypto", () => ({ randomUUID: () => "f1000000-0000-4000-8000-000000000001" }));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 47, bottom: 34 }),
+}));
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: (options: typeof h.memoryQuery) => {
+    h.memoryQuery = options;
+    return { data: options.enabled ? h.memories : undefined };
+  },
+}));
+vi.mock("../../components/icons", () => ({ Icon: () => null }));
+vi.mock("../auth/context", () => ({
+  useAuth: () => ({
+    state: { user: h.user },
+    session: { api: () => ({ searchKnowledge: h.searchKnowledge }), epoch: () => 1 },
+  }),
+}));
+vi.mock("../manager/conversation-draft", () => ({
+  managerDraft: {
+    forOwner: () => ({ read: () => ({ text: h.draft.text }), change: h.draft.change }),
+  },
+}));
+vi.mock("../tasks/data", () => ({
+  useTaskApi: () => ({ createTask: h.createTask, trashTask: h.trashTask }),
+  useTaskAction: () => ({ run: h.run }),
+}));
+vi.mock("../links/pending", () => ({ offerLink: h.offerLink }));
+vi.mock("./data", async () => ({
+  nameList: (await import("./failure")).nameList,
+  searchWorkspaces: ["tasks", "mail", "finances", "calendar"],
+  useWorkspaceSearch: (scope: string[], _query: string, archive: boolean | null) => {
+    h.scope = scope;
+    h.archive = archive;
+    return h.search;
+  },
+}));
+
+const result = (id: string, kind: string, title: string, preview = "") => ({
+  id,
+  kind,
+  title,
+  preview,
+  href: "/web-only",
+  state: null,
+});
+const group = (workspace: string, items: object[], more = false, status = "ready"): Group => ({
+  workspace,
+  status,
+  items,
+  more,
+});
+const memory = (id: string, key: string, text: string, sensitivity = "standard") => ({
+  id,
+  sensitivity,
+  content: { kind: "preference", value: { subject: "owner", key, value: { value: text } } },
+});
+const names = () =>
+  screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"));
+const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+
+beforeEach(() => {
+  h.user = { id: "owner" };
+  h.params = {};
+  Object.assign(h.search, { groups: [], searching: false, includeArchived: true });
+  h.memories = undefined;
+  h.draft.text = "";
+});
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  takeHeaderRequest();
+});
+
+it("says what it can find, then closes", () => {
+  render(<Search />);
+  expect(
+    screen.getByText("Find anything in Tasks, Mail, Finances, Calendar and Memory."),
+  ).toBeVisible();
+  expect(h.memoryQuery.enabled).toBe(false);
+  press("Close");
+  expect(h.router.back).toHaveBeenCalled();
+});
+
+it("puts the best match first, then what else is about it", () => {
+  h.params = { q: "dinner" };
+  h.search.groups = [
+    group("tasks", [result("t1", "Task", "Book the dinner")], true),
+    group("calendar", [result("e1", "Event", "Dinner with Dana")]),
+    group("finances", [result("p1", "Transaction", "Corner Diner", "USD -42.00")]),
+    group("mail", [result("m1", "Mailbox", " ")]),
+  ];
+  render(<Search />);
+  expect(names().slice(0, 5)).toEqual([
+    "Close",
+    "Dinner with Dana",
+    "Book the dinner",
+    "Corner Diner, −$42",
+    "Untitled mailbox",
+  ]);
+  expect(screen.getByText("Open")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Also about this" })).toBeVisible();
+  expect(screen.getByText("There’s more. Keep typing to narrow it.")).toBeVisible();
+  press("Dinner with Dana");
+  expect(h.router.push).toHaveBeenLastCalledWith({
+    pathname: "/calendar-event",
+    params: { id: "e1" },
+  });
+  press("Untitled mailbox");
+  expect(h.router.navigate).toHaveBeenLastCalledWith("/mail/mailboxes");
+});
+
+it("opens a conversation through the shared link reader", () => {
+  const id = "f1000000-0000-4000-8000-0000000001a8";
+  h.params = { q: "plans" };
+  h.search.groups = [group("mail", [result(id, "Conversation", "Plans")])];
+  render(<Search />);
+  press("Plans");
+  expect(h.offerLink).toHaveBeenCalledWith({ kind: "conversation", id });
+});
+
+it("finds memories, and keeps a private one's words off the page", async () => {
+  h.params = { q: "tea" };
+  h.memories = {
+    items: [memory("k1", "Drinks", "Green tea"), memory("k2", "Health", "Secret", "sensitive")],
+  };
+  render(<Search />);
+  await h.memoryQuery.queryFn?.();
+  expect(h.searchKnowledge).toHaveBeenCalledWith({ text: "tea", limit: 5 });
+  expect(screen.queryByText(/Secret/)).toBeNull();
+  press(/Private memory/);
+  expect(h.router.push).toHaveBeenLastCalledWith({ pathname: "/memory", params: { id: "k2" } });
+});
+
+it("adds a task that can be undone", async () => {
+  render(<Search />);
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: " Buy milk " } });
+  press("Add task “Buy milk”");
+  const [label, add, , , feedback, undo] = h.run.mock.calls[0] ?? [];
+  expect(label).toBe("Adding the task…");
+  await add();
+  expect(h.createTask).toHaveBeenCalledWith(expect.objectContaining({ title: "Buy milk" }));
+  expect(feedback()).toEqual({ message: "Added “Buy milk”" });
+  await undo({ id: "t1", revision: 3 });
+  expect(h.trashTask).toHaveBeenCalledWith("t1", { expectedRevision: 3 });
+});
+
+it("asks the agent without writing over a message already started", () => {
+  h.params = { q: "rent" };
+  render(<Search />);
+  press("Ask about “rent”");
+  expect(h.draft.change).toHaveBeenCalledWith("rent", null, []);
+  expect(h.router.push).toHaveBeenLastCalledWith("/agent-chat");
+  h.draft.text = "Started";
+  press("Ask about “rent”");
+  expect(h.draft.change).toHaveBeenCalledOnce();
+});
+
+it("hands the words to the page it was opened from", () => {
+  h.params = { q: "milk", page: "Tasks" };
+  render(<Search />);
+  press("Show only “milk” in Tasks");
+  expect(takeHeaderRequest()).toEqual({ filter: "milk" });
+  fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+  expect(takeHeaderRequest()).toEqual({ filter: "milk" });
+  expect(h.router.back).toHaveBeenCalledTimes(2);
+});
+
+it("leaves Return alone when there is no page to filter", () => {
+  h.params = { q: "milk" };
+  render(<Search />);
+  fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+  expect(takeHeaderRequest()).toBeNull();
+});
+
+it("says when nothing matches, what failed, and whether the archive counts", () => {
+  h.params = { q: "zebra" };
+  h.search.groups = [group("tasks", []), group("mail", [], false, "failed")];
+  const view = render(<Search />);
+  expect(screen.getByText("No matches in Tasks.")).toBeVisible();
+  press("Search Mail again");
+  expect(h.search.retry).toHaveBeenCalled();
+  press("Include archive");
+  expect(h.archive).toBe(false);
+  Object.assign(h.search, { searching: true });
+  view.rerender(<Search key="again" />);
+  expect(screen.getByRole("progressbar")).toBeVisible();
+  expect(screen.queryByText(/No matches/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Search Mail again" })).toBeNull();
+  expect(h.memoryQuery.enabled).toBe(false);
+});
+
+it("keeps a Finances account's search in Finances", () => {
+  h.user = { id: "owner", workspaces: ["finances"] };
+  h.params = { q: "rent" };
+  h.memories = { items: [memory("k1", "Home", "Rent")] };
+  h.search.groups = [group("finances", [])];
+  render(<Search />);
+  expect(h.scope).toEqual(["finances"]);
+  expect(h.memoryQuery.enabled).toBe(false);
+  expect(screen.queryByRole("heading", { name: "Do" })).toBeNull();
+});

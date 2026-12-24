@@ -10,14 +10,12 @@ import {
   PageRefreshMark,
   usePageRefresh,
 } from "../../components/page-refresh";
-import { hasPictures } from "../../components/picture-chrome";
 import { SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { useShellSidebar, useShellTitle } from "../../components/shell-title";
 import { useWorkspaceListPadding } from "../../components/workspace-clearance";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { PendingInviteStack, SharedProjectsSection } from "../sharing/invites";
-import { type BrowseTile, BrowseTiles } from "./browse-tiles";
 import {
   type ContainerRow,
   containerDirectory,
@@ -39,23 +37,13 @@ const headings = {
   projects: "Projects",
   archive: "Archive",
 } as const;
-/** The destinations that are tiles on iPhone; the rest stay rows. */
-const tileColors: Record<string, string> = {
-  Upcoming: "#005be6",
-  Scheduled: "#7928ff",
-  Reminders: "#b8480b",
-  History: "#0b7a86",
-};
 /** What a pull rereads on a Tasks page. */
 const taskReads = ["tasks"];
 export function TasksHub({
   mode,
   browser,
-  switcher = false,
 }: {
   mode: "views" | "lists" | "projects" | "archive";
-  /** The Lists & Projects page switches between its three directories in place. */
-  switcher?: boolean;
   browser?: {
     params: URLSearchParams;
     onStatus: (status: string) => void;
@@ -184,12 +172,6 @@ export function TasksHub({
       press: () => router.push({ pathname: "/task-containers", params: { mode: "archive" } }),
     },
   ];
-  const tiles = links.flatMap(({ label, icon, count, press }): BrowseTile[] => {
-    const color = tileColors[label];
-    return color
-      ? [{ label, icon, color, press, status: count === undefined ? undefined : itemCount(count) }]
-      : [];
-  });
   const loading =
     resources.lists.isPending || resources.projects.isPending || resources.settings.isPending;
   const failed =
@@ -234,80 +216,70 @@ export function TasksHub({
                       icon="calendar"
                       onPress={() => router.push("/tasks/plan")}
                     />
-                    {!hasPictures && (
-                      <>
-                        <NavigationRow
-                          label="Habits"
-                          icon="refresh"
-                          onPress={() => router.navigate("/tasks/habits")}
-                        />
-                        <NavigationRow
-                          label="Goals"
-                          icon="target"
-                          onPress={() => router.navigate("/tasks/goals")}
-                        />
-                      </>
-                    )}
+                    <NavigationRow
+                      label="Habits"
+                      icon="refresh"
+                      onPress={() => router.navigate("/tasks/habits")}
+                    />
+                    <NavigationRow
+                      label="Goals"
+                      icon="target"
+                      onPress={() => router.navigate("/tasks/goals")}
+                    />
                   </Group>
                 </View>
-                {hasPictures ? (
-                  <BrowseTiles tiles={tiles} />
-                ) : (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={{ gap: spacing.md, paddingBottom: spacing.xl }}
-                  >
-                    {links
-                      .filter((link) => ["Upcoming", "History"].includes(link.label))
-                      .map((link) => (
-                        <Pressable
-                          key={link.label}
-                          accessibilityRole="button"
-                          accessibilityLabel={link.label}
-                          accessibilityValue={
-                            link.count === undefined ? undefined : { text: itemCount(link.count) }
-                            // Only Upcoming and History are cards, and both count items.
-                          }
-                          onPress={link.press}
-                          style={({ pressed }) => ({
-                            width: 160,
-                            minHeight: 104,
-                            padding: spacing.lg,
-                            gap: spacing.md,
-                            borderRadius: radius.panel,
-                            backgroundColor: t.surface,
-                            opacity: pressed ? 0.6 : 1,
-                          })}
-                        >
-                          <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                            <Icon name={link.icon} size={24} color={workspaceColor(t, "tasks")} />
-                            {link.count !== undefined && (
-                              <Text style={{ color: t.secondary, fontSize: 17 }}>
-                                {link.count.toLocaleString("en-US")}
-                              </Text>
-                            )}
-                          </View>
-                          <Text style={{ color: t.ink, fontSize: 17, fontWeight: "600" }}>
-                            {link.label}
-                          </Text>
-                          <Text style={{ color: t.secondary, fontSize: 13 }}>
-                            {link.label === "Upcoming"
-                              ? "Due or planned after today"
-                              : link.label === "Scheduled"
-                                ? "Tasks with reserved time"
-                                : "Completed & cancelled"}
-                          </Text>
-                        </Pressable>
-                      ))}
-                  </ScrollView>
-                )}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: spacing.md, paddingBottom: spacing.xl }}
+                >
+                  {links
+                    .filter((link) => ["Upcoming", "History"].includes(link.label))
+                    .map((link) => (
+                      <Pressable
+                        key={link.label}
+                        accessibilityRole="button"
+                        accessibilityLabel={link.label}
+                        accessibilityValue={
+                          link.count === undefined ? undefined : { text: itemCount(link.count) }
+                          // Only Upcoming and History are cards, and both count items.
+                        }
+                        onPress={link.press}
+                        style={({ pressed }) => ({
+                          width: 160,
+                          minHeight: 104,
+                          padding: spacing.lg,
+                          gap: spacing.md,
+                          borderRadius: radius.panel,
+                          backgroundColor: t.surface,
+                          opacity: pressed ? 0.6 : 1,
+                        })}
+                      >
+                        <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+                          <Icon name={link.icon} size={24} color={workspaceColor(t, "tasks")} />
+                          {link.count !== undefined && (
+                            <Text style={{ color: t.secondary, fontSize: 17 }}>
+                              {link.count.toLocaleString("en-US")}
+                            </Text>
+                          )}
+                        </View>
+                        <Text style={{ color: t.ink, fontSize: 17, fontWeight: "600" }}>
+                          {link.label}
+                        </Text>
+                        <Text style={{ color: t.secondary, fontSize: 13 }}>
+                          {link.label === "Upcoming"
+                            ? "Due or planned after today"
+                            : link.label === "Scheduled"
+                              ? "Tasks with reserved time"
+                              : "Completed & cancelled"}
+                        </Text>
+                      </Pressable>
+                    ))}
+                </ScrollView>
                 {[
                   {
                     title: "Task views",
-                    labels: hasPictures
-                      ? ["All tasks & reminders", "Tasks"]
-                      : ["All tasks & reminders", "Tasks", "Reminders", "Scheduled"],
+                    labels: ["All tasks & reminders", "Tasks", "Reminders", "Scheduled"],
                   },
                   { title: "Storage", labels: ["Archive", "Trash"] },
                 ].map((group) => (

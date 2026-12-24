@@ -17,6 +17,7 @@ import {
   type KnowledgeMutationInput,
   type KnowledgePage,
   knowledgeContextPackSchema,
+  knowledgeOverviewSchema,
   knowledgePageSchema,
   knowledgeQuerySchema,
   knowledgeReceiptSchema,
@@ -249,6 +250,39 @@ describe("purpose-bound memory retrieval", () => {
         (record) => record.id,
       ),
     ).toEqual([entry.id]);
+  });
+
+  it("overview_and_usage_show_the_person_their_memory", async () => {
+    const f = await fixture();
+    const old = await f.save(fact("saved long ago", { tags: ["family"] }));
+    f.advance(8 * day);
+    const recent = await f.save(fact("saved this week", { sensitivity: "sensitive" }));
+    const trashed = await f.save(fact("in the trash"));
+    await f.lifecycle.mutate(f.owner, {
+      action: "trash",
+      recordId: trashed.id,
+      expectedRevision: 1,
+      mutationKey: randomUUID(),
+    });
+    await f.context.recordUse(f.agent, {
+      outcomeId: randomUUID(),
+      purpose: "planning",
+      usedMemories: [{ recordId: old.id, revision: 1 }],
+    });
+    const overview = knowledgeOverviewSchema.parse(await f.context.overview(f.owner));
+    expect(overview).toMatchObject({ total: 2, newThisWeek: 1, sensitive: 1, questionCount: 0 });
+    expect(overview.memories.map(({ id, uses }) => [id, uses])).toEqual([
+      [recent.id, 0],
+      [old.id, 1],
+    ]);
+    expect(await f.context.usage(f.owner, old.id)).toMatchObject({
+      appliedLifetime: 1,
+      purposes30d: ["planning"],
+    });
+    expect(await f.context.usage(f.owner, trashed.id)).toMatchObject({ appliedLifetime: 0 });
+    await expect(f.context.usage(f.owner, randomUUID())).rejects.toMatchObject({ status: 404 });
+    await expect(f.context.overview(f.agent)).rejects.toMatchObject({ status: 403 });
+    await expect(f.context.usage(f.agent, old.id)).rejects.toMatchObject({ status: 403 });
   });
 
   it("old_context_cannot_resurrect_forgotten_value", async () => {

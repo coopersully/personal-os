@@ -183,8 +183,10 @@ it("leads with the server's verdict and shares what is left over the days", () =
     tone: "okay",
     title: "You’re okay",
     figure: "$1,625",
-    detail: "left after bills until Dec 31. That’s $180 a day.",
+    detail: "to spend by payday. That’s $180 a day.",
   });
+  // Until the drawing is there to write the day, the words do.
+  expect(overviewWords(okay, { ...context, placed: null }).detail).toMatch(/^to spend by payday, /);
   // Under a dollar a day, or a single day, has nothing useful to share out.
   for (const leftToSpend of [
     { amountCents: 200, untilDate: range.until },
@@ -201,18 +203,27 @@ it("uses the server's reason when money is tight, and says which bills aren’t 
     reason: "Bills before Dec 31 leave you $121 short",
     leftToSpend: { amountCents: -12_100, untilDate: range.until },
   };
-  expect(overviewWords(tight, context)).toEqual({ tone: "tight", title: tight.reason, detail: "" });
-  expect(overviewWords({ ...tight, reason: null }, context).title).toBe("Heads up");
+  expect(overviewWords(tight, context)).toEqual({
+    tone: "tight",
+    title: "It’s tight until the 31st",
+    figure: "$121",
+    detail: "short before payday, after bills.",
+  });
+  // The minimum someone keeps is not the same as running out.
+  const reason = "Bills before Dec 31 leave you $121 below the minimum you keep";
+  expect(overviewWords({ ...tight, reason }, context).detail).toBe(
+    "below the minimum you keep, before payday.",
+  );
   const payday = { nextPayday: range.until, billsBeforePaydayCents: 20_400 };
   const rest = "That already leaves out $120 in bills not drawn here.";
-  expect(overviewWords(tight, { ...context, payday }).detail).toBe(rest);
+  expect(overviewWords(tight, { ...context, payday }).detail).toContain(rest);
   expect(overviewWords(okay, { ...context, payday }).detail).toContain(rest);
   for (const quiet of [
     { ...context, payday, placed: null },
     { ...context, payday: { ...payday, nextPayday: "2027-01-14" } },
     { ...context, payday: { ...payday, billsBeforePaydayCents: null } },
   ])
-    expect(overviewWords(tight, quiet).detail).toBe("");
+    expect(overviewWords(tight, quiet).detail).not.toContain("drawn");
 });
 
 it("says why it can’t tell and what it does know", () => {
@@ -223,10 +234,10 @@ it("says why it can’t tell and what it does know", () => {
     reason: "nohmi hasn’t found a regular payday yet",
     leftToSpend: null,
   };
-  expect(overviewWords(fog, { ...context, cash: "$1,948.00 in cash" })).toEqual({
+  expect(overviewWords(fog, { ...context, cash: "$1,948 in cash now" })).toEqual({
     tone: "fog",
     title: "Can’t tell yet",
-    detail: "nohmi hasn’t found a regular payday yet. Your accounts last showed $1,948.00 in cash.",
+    detail: "nohmi hasn’t found a regular payday yet. You have $1,948 in cash now.",
   });
   expect(overviewWords({ ...fog, reason: null }, context).detail).toBe("");
 });

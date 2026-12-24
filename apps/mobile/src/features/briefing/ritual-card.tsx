@@ -457,14 +457,7 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
           }
           palette={ritualPalette(phase)}
           after={afterRitual(client.getQueryData<TodayGlance>(glanceKey(owner)), now)}
-          choices={
-            choices ? (
-              <InboxStack
-                workspaces={chartWorkspaces(template)}
-                captionColor={ritualPalette(phase).secondary}
-              />
-            ) : null
-          }
+          choices={choices ? <InboxStack workspaces={chartWorkspaces(template)} /> : null}
           busy={busy}
           onUndo={undoable ? () => reopen(last) : undefined}
           onAnswer={(done, value) => finish(done, () => answer(done, value))}

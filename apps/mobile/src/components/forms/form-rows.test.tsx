@@ -7,8 +7,18 @@ import { DateField } from "../../features/tasks/date-field.ios";
 import { TagsField } from "../../features/tasks/tags-field";
 import { EntityPicker } from "./entity-picker";
 import { formBlock, formRow, insetRow } from "./form-row";
-import { Action, Actions, Field, Group, Section, TitleField } from "./form-rows";
+import {
+  Action,
+  Actions,
+  Field,
+  Group,
+  NavigationRow,
+  Section,
+  TitleField,
+  ToggleRow,
+} from "./form-rows";
 import { PlanningPicker } from "./planning-picker.ios";
+import { RowTiles } from "./row-look";
 import { PaddedSurfaceRows, SectionFootnote, SectionItem, SectionNote } from "./section-content";
 
 vi.mock("react", async () => {
@@ -400,5 +410,23 @@ describe("picker rows", () => {
     expect(Array.from(add.parentElement?.children ?? []).map((child) => child.textContent)).toEqual(
       ["Cancel", "Add"],
     );
+  });
+});
+
+describe("rows in iPhone Settings", () => {
+  it("sit in a rounder group under a full heading, with no chevron", () => {
+    render(
+      <RowTiles.Provider value>
+        <Section title="Alerts">
+          <NavigationRow label="Quiet hours" icon="moon" onPress={() => {}} />
+          <ToggleRow label="Sounds" icon="notification" value onChange={() => {}} />
+        </Section>
+      </RowTiles.Provider>,
+    );
+    const heading = screen.getByRole("heading", { name: "Alerts" });
+    expect(JSON.parse(heading.dataset.style ?? "{}")).toMatchObject({ fontSize: 20 });
+    const group = screen.getByTestId("form-group");
+    expect(JSON.parse(group.dataset.style ?? "{}")).toMatchObject({ borderRadius: 20 });
+    expect(group.innerHTML).not.toContain("chevron");
   });
 });

@@ -44,7 +44,7 @@ const h = vi.hoisted(() => ({
   setParams: vi.fn(),
   back: vi.fn(),
   alert: vi.fn(),
-  platform: "ios",
+  platform: "web",
   screen: vi.fn(),
   keyboard: {} as Record<string, (event: { endCoordinates: { screenY: number } }) => void>,
   error: vi.fn(),

@@ -11,7 +11,7 @@ import { randomUUID } from "expo-crypto";
 import { File, Paths } from "expo-file-system";
 import { router, Stack, useLocalSearchParams, usePreventRemove } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Share, Text, View } from "react-native";
+import { Platform, Share, Text, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EnumChoice } from "../../components/forms/enum-choice";
@@ -34,8 +34,11 @@ import { Action, Field, ReadState, Section, ToggleRow } from "../goals/controls"
 import { useSettingsRefresh } from "../settings/data";
 import { SettingsActionRow, SettingsRow } from "../settings/settings-row";
 import { ritualDeviceId } from "./device";
+import { PhoneRitualEditor } from "./phone-editor";
 import { StepSheet, stepSummary } from "./step-editor";
 
+/** The iPhone editor opens on the ritual's path; the browser and the Mac keep their form. */
+const phone = Platform.OS !== "web";
 type RitualTemplateKind = "morning" | "evening";
 function initialDraft(kind: RitualTemplateKind, definition?: RitualDefinition) {
   return {
@@ -357,104 +360,155 @@ function RitualEditor({
       lock.current = false;
     }
   };
+  const addStep = () => {
+    const id = randomUUID();
+    change({ steps: [...draft.steps, { id, label: "", kind: "checkbox" }] });
+    setOpenStep(id);
+  };
+  const saveDisabled = pending || !dirty || conflict || !state.user?.planningTimezone;
+  const name = (
+    <Section>
+      <Field
+        disabled={pending}
+        label="Title"
+        value={draft.title}
+        onChange={(title) => change({ title })}
+      />
+      <LookRow
+        record={look}
+        name={draft.title}
+        fallback="clock"
+        describe="Start the day slowly."
+        colorless
+        disabled={pending}
+      />
+    </Section>
+  );
+  const reminder = (
+    <>
+      <PlanningPicker
+        disabled={pending}
+        mode="time"
+        optional
+        timeZone={state.user?.planningTimezone ?? "UTC"}
+        label="Reminder time (optional)"
+        value={draft.reminderTime}
+        onChange={(reminderTime) => change({ reminderTime })}
+      />
+      <SectionNote>
+        Uses your Profile timezone: {state.user?.planningTimezone ?? "Set a timezone in Profile"}
+      </SectionNote>
+    </>
+  );
+  const recover = conflict && (
+    <Action disabled={pending} onPress={() => void save()}>
+      Load latest revision and keep draft
+    </Action>
+  );
   return (
     <View style={{ flex: 1, backgroundColor: t.canvas }}>
       <Stack.Screen
         options={{
-          title: kind === "morning" ? "Morning ritual" : "Evening ritual",
+          title: phone
+            ? draft.title.trim() || "Ritual"
+            : kind === "morning"
+              ? "Morning ritual"
+              : "Evening ritual",
           gestureEnabled: !dirty,
           ...editorDismissOptions({
             label: dirty ? "Cancel" : "Close",
             disabled: pending,
             onPress: close,
           }),
+          // Back and the X do the same thing, and either one asks before losing a change.
+          ...(phone && { headerBackVisible: true }),
         }}
       />
-      <Screen>
-        <Section>
-          <Field
-            disabled={pending}
-            label="Title"
-            value={draft.title}
-            onChange={(title) => change({ title })}
-          />
-          <LookRow
-            record={look}
-            name={draft.title}
-            fallback="clock"
-            describe="Start the day slowly."
-            colorless
-            disabled={pending}
-          />
-        </Section>
-        <Section>
-          <ToggleRow
-            label="On"
-            value={draft.enabled}
-            onChange={(enabled) => change({ enabled })}
-            disabled={pending}
-          />
-          <PlanningPicker
-            disabled={pending}
-            mode="time"
-            timeZone={state.user?.planningTimezone ?? "UTC"}
-            label="Time"
-            value={draft.time}
-            onChange={(time) => change({ time })}
-          />
-          <PlanningPicker
-            disabled={pending}
-            mode="time"
-            optional
-            timeZone={state.user?.planningTimezone ?? "UTC"}
-            label="Reminder time (optional)"
-            value={draft.reminderTime}
-            onChange={(reminderTime) => change({ reminderTime })}
-          />
-          <SectionNote>
-            Uses your Profile timezone:{" "}
-            {state.user?.planningTimezone ?? "Set a timezone in Profile"}
-          </SectionNote>
-        </Section>
-        <Section title="Steps">
-          <ReorderList
-            items={draft.steps}
-            disabled={pending}
-            label={(step, index) =>
-              `Step ${index + 1}, ${step.label.trim() || "No name yet"}, ${stepSummary(step)}`
-            }
-            onOpen={(step) => setOpenStep(step.id)}
-            onMove={moveStep}
-          >
-            {(step) => (
-              <>
-                <Text numberOfLines={1} style={{ color: t.ink, fontSize: 17 }}>
-                  {step.label.trim() || "No name yet"}
-                </Text>
-                <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 13 }}>
-                  {stepSummary(step)}
-                </Text>
-              </>
-            )}
-          </ReorderList>
-          <SettingsActionRow
-            icon="add"
-            label="Add step"
-            disabled={pending || draft.steps.length >= 20}
-            onPress={() => {
-              const id = randomUUID();
-              change({ steps: [...draft.steps, { id, label: "", kind: "checkbox" }] });
-              setOpenStep(id);
-            }}
-          />
-          {conflict && (
-            <Action disabled={pending} onPress={() => void save()}>
-              Load latest revision and keep draft
-            </Action>
-          )}
-        </Section>
-        <View style={{ height: 90 }} />
-      </Screen>
+      {phone ? (
+        <PhoneRitualEditor
+          kind={kind}
+          steps={draft.steps}
+          time={draft.time}
+          timeZone={state.user?.planningTimezone ?? "UTC"}
+          liveActivity={draft.liveActivity}
+          enabled={baseline.enabled ? undefined : draft.enabled}
+          disabled={pending}
+          saveDisabled={saveDisabled}
+          notice={recover && <Section>{recover}</Section>}
+          more={
+            <>
+              {name}
+              <Section>
+                {baseline.enabled && (
+                  <ToggleRow
+                    label="On"
+                    value={draft.enabled}
+                    onChange={(enabled) => change({ enabled })}
+                    disabled={pending}
+                  />
+                )}
+                {reminder}
+              </Section>
+            </>
+          }
+          onOpenStep={(step) => setOpenStep(step.id)}
+          onMoveStep={moveStep}
+          onAddStep={addStep}
+          onSave={() => void save()}
+          onChange={change}
+        />
+      ) : (
+        <Screen>
+          {name}
+          <Section>
+            <ToggleRow
+              label="On"
+              value={draft.enabled}
+              onChange={(enabled) => change({ enabled })}
+              disabled={pending}
+            />
+            <PlanningPicker
+              disabled={pending}
+              mode="time"
+              timeZone={state.user?.planningTimezone ?? "UTC"}
+              label="Time"
+              value={draft.time}
+              onChange={(time) => change({ time })}
+            />
+            {reminder}
+          </Section>
+          <Section title="Steps">
+            <ReorderList
+              items={draft.steps}
+              disabled={pending}
+              label={(step, index) =>
+                `Step ${index + 1}, ${step.label.trim() || "No name yet"}, ${stepSummary(step)}`
+              }
+              onOpen={(step) => setOpenStep(step.id)}
+              onMove={moveStep}
+            >
+              {(step) => (
+                <>
+                  <Text numberOfLines={1} style={{ color: t.ink, fontSize: 17 }}>
+                    {step.label.trim() || "No name yet"}
+                  </Text>
+                  <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 13 }}>
+                    {stepSummary(step)}
+                  </Text>
+                </>
+              )}
+            </ReorderList>
+            <SettingsActionRow
+              icon="add"
+              label="Add step"
+              disabled={pending || draft.steps.length >= 20}
+              onPress={addStep}
+            />
+            {recover}
+          </Section>
+          <View style={{ height: 90 }} />
+        </Screen>
+      )}
       {opened && (
         <StepSheet
           key={opened.id}
@@ -473,10 +527,7 @@ function RitualEditor({
         />
       )}
       <FormSaveSpace />
-      <FormSave
-        disabled={pending || !dirty || conflict || !state.user?.planningTimezone}
-        onPress={() => void save()}
-      />
+      {!phone && <FormSave disabled={saveDisabled} onPress={() => void save()} />}
     </View>
   );
 }

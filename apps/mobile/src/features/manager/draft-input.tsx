@@ -5,13 +5,15 @@ export type DraftInputProps = {
   enabled: boolean;
   change(value: string): void;
   submit(): void;
+  /** Who gets the message, on a page that names them. */
+  name?: string | undefined;
 };
-export function DraftInput({ value, enabled, change }: DraftInputProps) {
+export function DraftInput({ value, enabled, change, name }: DraftInputProps) {
   const t = useTheme();
   return (
     <TextInput
-      accessibilityLabel="Reply to your agent"
-      placeholder="Reply to your agent…"
+      accessibilityLabel={name ? `Message ${name}` : "Reply to your agent"}
+      placeholder={name ? `Message ${name}` : "Reply to your agent…"}
       placeholderTextColor={t.secondary}
       multiline
       maxLength={1600}
@@ -24,8 +26,9 @@ export function DraftInput({ value, enabled, change }: DraftInputProps) {
         minHeight: 44,
         maxHeight: 128,
         color: t.ink,
+        ...(name ? { fontSize: 16, lineHeight: 21 } : {}),
         paddingHorizontal: 8,
-        paddingVertical: 10,
+        paddingVertical: name ? 11 : 10,
       }}
     />
   );

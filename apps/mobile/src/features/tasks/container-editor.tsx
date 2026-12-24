@@ -16,6 +16,7 @@ import { Text, View } from "react-native";
 import { AppToaster } from "../../components/app-toaster";
 import { editorDismissOptions, editorOppositeActionsOptions } from "../../components/editor-header";
 import { MoreOptions } from "../../components/forms/more-options";
+import { hasPictures } from "../../components/picture-chrome";
 import { wordLabel } from "../../presentation-words";
 import { entityDictionary } from "../../product/entities";
 import { useTheme } from "../../theme";
@@ -26,12 +27,15 @@ import { useTaskAction, useTaskApi, useTaskResources } from "./data";
 import { DateField } from "./date-field";
 import { FormSave, FormSaveSpace } from "./form-save";
 import { useDraftField } from "./form-state";
+import { NewContainer } from "./new-container";
 import { RecordIdentity } from "./record-identity";
 import { SearchableChoice } from "./searchable-choice";
 import { useTemplates } from "./template-data";
 import { Action, confirm, Field, FormBody, NavigationRow, Section, State } from "./ui";
 export function ContainerEditorScreen() {
   const params = useLocalSearchParams<{ id?: string; kind?: string }>();
+  if (!params.id && hasPictures)
+    return <NewContainer kind={params.kind === "project" ? "project" : "list"} />;
   return <ContainerEditorRecord key={`${params.kind}:${params.id}`} params={params} />;
 }
 function ContainerEditorRecord({ params }: { params: { id?: string; kind?: string } }) {

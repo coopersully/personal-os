@@ -1,12 +1,16 @@
 import {
+  type KnowledgeCluster,
+  type KnowledgeOverview,
+  type KnowledgeOverviewMemory,
   type KnowledgeQuery,
   type KnowledgeRecord,
   knowledgeOriginSchema,
   knowledgeTagsMax,
   knowledgeWorkspaceSchema,
 } from "@personal-os/domain";
-import { Stack, useFocusEffect, usePreventRemove } from "expo-router";
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import { randomUUID } from "expo-crypto";
+import { Stack, useFocusEffect, useLocalSearchParams, usePreventRemove } from "expo-router";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
@@ -14,8 +18,11 @@ import { FilterChip } from "../../components/filter-chip";
 import { SearchField } from "../../components/forms/form-rows";
 import { FloatingAdd } from "../../components/forms/form-save";
 import { Icon } from "../../components/icons";
+import { hasPictures } from "../../components/picture-chrome";
 import { RecordRow } from "../../components/record-row";
 import { SettingsAccentProvider, useSettingsAccent } from "../../components/settings-accent";
+import { WorkspaceChrome } from "../../components/workspace-chrome";
+import { leaveTo } from "../../navigation/leave-to";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { confirmDiscard, Section } from "../goals/controls";
@@ -35,6 +42,7 @@ import {
 import { MemoryBody, MemoryChoice, MemoryReadState, MemoryText, plainHeader } from "./controls";
 import { type BackHandler, MemoryDetail } from "./detail";
 import { MemoryEditor } from "./editor";
+import { MemoryPage } from "./page";
 import {
   memoryContent,
   memoryFreshness,
@@ -45,14 +53,22 @@ import {
   originLabels,
 } from "./presentation";
 import { memoryShareAvailable, shareMemoryPage } from "./share";
+import { MemoryGroup, MemorySky, useMemoryOverview } from "./sky";
 import { MemoryTags } from "./tags";
 
 type Destination =
   | { kind: "list" }
-  | { kind: "detail"; id: string; edit?: KnowledgeRecord["content"] }
+  | { kind: "detail"; id: string; edit?: KnowledgeRecord["content"]; more?: boolean }
   | { kind: "add" }
   | { kind: "tags" };
 const listDestination: Destination = { kind: "list" };
+/** What "list" is on iPhone, which opens on the sky. The browser always shows every memory. */
+type Place =
+  | { kind: "sky" }
+  | { kind: "all" }
+  | { kind: "cluster"; id: KnowledgeCluster }
+  | { kind: "private" };
+const home: Place = hasPictures ? { kind: "sky" } : { kind: "all" };
 
 const views = ["all", "conflicts", "archived", "trash"] as const;
 type ViewMode = (typeof views)[number];
@@ -102,6 +118,7 @@ function listQuery({ view, text, tags, kind, workspace, origin }: ListState): Kn
 
 export function MemoryScreen() {
   const { state, session } = useAuth();
+  const { id: linked } = useLocalSearchParams<{ id?: string }>();
   const [focused, setFocused] = useState(false);
   const focusedRef = useRef(false);
   useFocusEffect(
@@ -124,7 +141,12 @@ export function MemoryScreen() {
   if (!focused || state.status !== "signedIn") return null;
   return (
     <SettingsAccentProvider>
-      <MemoryVisit key={`${state.user.id}:${epoch}`} apiFactory={session.api} signedIn={signedIn} />
+      <MemoryVisit
+        key={`${state.user.id}:${epoch}:${linked ?? ""}`}
+        apiFactory={session.api}
+        signedIn={signedIn}
+        linked={linked}
+      />
     </SettingsAccentProvider>
   );
 }
@@ -132,14 +154,22 @@ export function MemoryScreen() {
 function MemoryVisit({
   apiFactory,
   signedIn,
+  linked,
 }: {
   apiFactory: () => MemoryApi;
   signedIn: () => boolean;
+  /** The memory this page was opened on, from search. Closing it goes back there. */
+  linked?: string | undefined;
 }) {
   const [api] = useState(apiFactory);
   const visit = useVisitAuthority(signedIn);
   const [generation, setGeneration] = useState(0);
-  const [destination, setDestination] = useState<Destination>(listDestination);
+  const [destination, setDestination] = useState<Destination>(
+    linked ? { kind: "detail", id: linked } : listDestination,
+  );
+  const [place, setPlace] = useState(home);
+  // What the last read showed, so a change doesn't empty the sky. It ends with this visit.
+  const kept = useRef<KnowledgeOverview | undefined>(undefined);
   const [list, setList] = useState(initialList);
   const seenEpoch = useRef<number>(undefined);
   const operations = useMemoryCommands(visit.capture);
@@ -180,7 +210,7 @@ function MemoryVisit({
   return (
     <PrivateMemory
       key={generation}
-      {...{ api, access, list, setList, revalidate }}
+      {...{ api, access, list, setList, revalidate, place, setPlace, kept, linked }}
       initial={destination}
       retain={finish}
     />
@@ -195,16 +225,39 @@ type PrivateProps = {
   setList: (update: (list: ListState) => ListState) => void;
   revalidate: (next?: Destination) => void;
   retain: (id: string, feedback: Feedback) => void;
+  place: Place;
+  setPlace: (place: Place) => void;
+  kept: { current: KnowledgeOverview | undefined };
+  linked: string | undefined;
 };
-function PrivateMemory({ api, access, initial, list, setList, revalidate, retain }: PrivateProps) {
+function PrivateMemory({
+  api,
+  access,
+  initial,
+  list,
+  setList,
+  revalidate,
+  retain,
+  place,
+  setPlace,
+  kept,
+  linked,
+}: PrivateProps) {
   const [destination, setDestination] = useState<Destination>(initial);
   const [dirty, setDirty] = useState(false);
   const commands = useMemoryCommands(access.capture, access.recover);
   const back: BackHandler = useRef(undefined);
+  const overview = useMemoryOverview(api, access, kept);
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    if (leaving) leaveTo("/memory");
+  }, [leaving]);
   const close = () => {
     setDirty(false);
-    setDestination(listDestination);
+    if (destination.kind === "detail" && destination.id === linked && !leaving) setLeaving(true);
+    else setDestination(listDestination);
   };
+  const goHome = () => setPlace(home);
   function closeAdd() {
     // Leaving during a save fences it: its result no longer reaches this screen.
     if (commands.busy) revalidate();
@@ -212,30 +265,41 @@ function PrivateMemory({ api, access, initial, list, setList, revalidate, retain
     else close();
   }
   // Native back leaves an open memory, the editor or tags for the list, not the Memory screen.
-  usePreventRemove(destination.kind !== "list", () => {
-    if (destination.kind === "add") closeAdd();
+  usePreventRemove(!leaving && (destination.kind !== "list" || place.kind !== home.kind), () => {
+    if (destination.kind === "list") goHome();
+    else if (destination.kind === "add") closeAdd();
     else if (destination.kind === "detail") (back.current ?? close)();
     else close();
   });
   const open = (id: string) => setDestination({ kind: "detail", id });
 
+  const onAdd = () => setDestination({ kind: "add" });
+  const onTags = () => setDestination({ kind: "tags" });
+
   if (destination.kind === "detail") {
+    const { more } = destination;
     return (
       <MemoryDetail
         key={destination.id}
-        {...{ api, access, open, retain, close, back }}
+        {...{ api, access, open, retain, close, back, more }}
         id={destination.id}
         edit={destination.edit}
-        changed={(id, edit) => revalidate(id ? { kind: "detail", id, edit } : listDestination)}
+        onMore={(shown) => setDestination({ kind: "detail", id: destination.id, more: shown })}
+        changed={(id, edit) =>
+          revalidate(
+            id
+              ? { kind: "detail", id, edit, ...(id === destination.id && more && { more }) }
+              : listDestination,
+          )
+        }
       />
     );
   }
   if (destination.kind === "tags") {
     return (
-      <>
-        <Stack.Screen options={{ title: "Tags", ...plainHeader }} />
+      <MemoryPage title="Tags" onBack={close}>
         <MemoryTags {...{ api, access, retain }} changed={() => revalidate({ kind: "tags" })} />
-      </>
+      </MemoryPage>
     );
   }
   if (destination.kind === "add") {
@@ -243,26 +307,86 @@ function PrivateMemory({ api, access, initial, list, setList, revalidate, retain
       <>
         <Stack.Screen
           options={{
-            title: "Add memory",
+            title: hasPictures ? "Remember something" : "Add memory",
             ...plainHeader,
+            headerShown: true,
             ...editorDismissOptions({ label: dirty ? "Cancel" : "Close", onPress: closeAdd }),
           }}
         />
-        <AddMemory {...{ api, commands, revalidate, retain }} onDirty={() => setDirty(true)} />
+        <AddMemory
+          {...{ api, commands, revalidate, retain }}
+          known={overview.value?.memories ?? []}
+          onDirty={() => setDirty(true)}
+        />
       </>
     );
   }
 
+  if (place.kind === "sky") {
+    const show = (view: ViewMode) => {
+      setList((current) => ({ ...current, view }));
+      setPlace({ kind: "all" });
+    };
+    return (
+      <WorkspaceChrome place="memory">
+        <MemorySky
+          {...{ api, access, overview, open, onAdd }}
+          openCluster={(id) => setPlace({ kind: "cluster", id })}
+          openPrivate={() => setPlace({ kind: "private" })}
+          menu={[
+            ...listMenu.map(({ value, label, icon }) => ({
+              id: `memory-${value}`,
+              label,
+              icon,
+              onPress: () => show(value),
+            })),
+            { id: "memory-tags", label: "Tags", icon: "categoryTags", onPress: onTags },
+          ]}
+        />
+      </WorkspaceChrome>
+    );
+  }
+  if (place.kind !== "all")
+    return (
+      <WorkspaceChrome place="memory">
+        <MemoryGroup
+          key={place.kind === "cluster" ? place.id : "private"}
+          {...{ overview, open }}
+          cluster={place.kind === "cluster" ? place.id : undefined}
+          onBack={goHome}
+        />
+      </WorkspaceChrome>
+    );
   return (
-    <>
-      <Stack.Screen options={{ title: "Memory", ...plainHeader }} />
-      <MemoryList
-        {...{ api, access, open, list, setList }}
-        onAdd={() => setDestination({ kind: "add" })}
-        onTags={() => setDestination({ kind: "tags" })}
-      />
-    </>
+    <MemoryPage title={hasPictures ? "All memories" : "Memory"} onBack={goHome}>
+      <MemoryList {...{ api, access, open, list, setList, onAdd, onTags }} />
+    </MemoryPage>
   );
+}
+
+const listMenu = [
+  { value: "all", label: "All memories", icon: "views" },
+  { value: "conflicts", label: "Conflicts", icon: "agent" },
+  { value: "archived", label: "Archived", icon: "archive" },
+  { value: "trash", label: "Trash", icon: "trash" },
+] as const;
+
+/** Replaces a memory with the one just saved. False when it changed or couldn't be reached. */
+async function retire(api: MemoryApi, id: string, replacementId: string) {
+  try {
+    const old = await api.getKnowledge({ id });
+    if ("state" in old) return true;
+    await api.updateKnowledge({
+      action: "supersede",
+      recordId: id,
+      expectedRevision: old.revision,
+      replacementId,
+      mutationKey: randomUUID(),
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** One Add session. It owns the mutation keys, so leaving the editor starts the next one fresh. */
@@ -272,7 +396,9 @@ function AddMemory({
   revalidate,
   retain,
   onDirty,
+  known,
 }: Pick<PrivateProps, "api" | "revalidate" | "retain"> & {
+  known: readonly KnowledgeOverviewMemory[];
   commands: ReturnType<typeof useMemoryCommands>;
   onDirty: () => void;
 }) {
@@ -280,22 +406,36 @@ function AddMemory({
   return (
     <MemoryEditor
       mode="add"
+      known={known}
       disabled={commands.busy}
       onDirty={onDirty}
       onInvalid={() => actionToast("Check the memory fields and try again.").error()}
-      onSave={(input) => {
+      onSave={(input, replaces) => {
         if ("action" in input) return;
         const { mutationKey: _key, ...body } = input;
         void commands.run({
           loading: "Saving memory…",
           failure: "Couldn’t confirm this memory was saved. You can retry the same entry.",
-          request: () => api.saveKnowledge({ ...input, mutationKey: mutationKey(body) }),
-          complete: (value) => {
+          request: async () => {
+            const value = await api.saveKnowledge({ ...input, mutationKey: mutationKey(body) });
+            const kept =
+              replaces && value.outcome === "readable"
+                ? !(await retire(api, replaces, value.record.id))
+                : false;
+            return { value, kept };
+          },
+          complete: ({ value, kept }) => {
             revalidate(
               value.outcome === "readable"
                 ? { kind: "detail", id: value.record.id }
                 : listDestination,
             );
+            if (kept)
+              return {
+                message: "Memory saved.",
+                description: "The old one couldn’t be replaced. Both are kept.",
+                tone: "info",
+              };
             return {
               message:
                 value.outcome === "readable" ? "Memory saved." : "This memory is unavailable.",
@@ -408,19 +548,22 @@ function MemoryList({ api, access, list, setList, open, onAdd, onTags }: ListPro
               if (view && !pending) change({ view });
             }}
           />
-          <SearchField
-            accessibilityLabel="Search memory"
-            placeholder="Search memory"
-            clearButtonMode="while-editing"
-            editable={!pending}
-            value={list.draft}
-            onChangeText={(value) => {
-              const draft = clipText(value, 500);
-              // Emptying the field ends the search; anything else waits for the Search key.
-              change(draft ? { draft } : { draft, text: "" });
-            }}
-            onSubmitEditing={() => change({ text: list.draft.trim() })}
-          />
+          {/* On iPhone the header searches memory with everything else; this narrows the list. */}
+          {(!hasPictures || list.filters || !!list.text) && (
+            <SearchField
+              accessibilityLabel="Search memory"
+              placeholder="Search memory"
+              clearButtonMode="while-editing"
+              editable={!pending}
+              value={list.draft}
+              onChangeText={(value) => {
+                const draft = clipText(value, 500);
+                // Emptying the field ends the search; anything else waits for the Search key.
+                change(draft ? { draft } : { draft, text: "" });
+              }}
+              onSubmitEditing={() => change({ text: list.draft.trim() })}
+            />
+          )}
           <Section>
             <SettingsActionRow
               label={list.filters ? "Hide filters" : "Filters"}

@@ -56,8 +56,22 @@ const answers: Record<RitualStep["kind"], string> = {
 };
 
 /** One line under a step's name: what it asks or shows, and anything set apart from the usual. */
-export function stepSummary(step: RitualStep) {
+export function stepSummary(step: RitualStep, phone = false) {
   const type = ritualStepType(step);
+  if (phone)
+    return [
+      step.timerMinutes
+        ? `Timer, ${step.timerMinutes === 1 ? "1 minute" : `${step.timerMinutes} minutes`}`
+        : type !== "ask" && step.source
+          ? `${type === "show" ? "Shows" : "Decide"}: ${ritualSourceLabels[step.source]}`
+          : step.suggest === "today.tasks"
+            ? "Choose from To-do"
+            : answers[step.kind],
+      step.optional && "optional",
+      step.days && daysLabel(step.days),
+    ]
+      .filter(Boolean)
+      .join(", ");
   return [
     type === "ask" || !step.source
       ? answers[step.kind]

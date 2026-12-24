@@ -27,11 +27,11 @@ const stones = (done: number, total: number) => {
 
 it("fills only finished stones, so the next one never looks done", () => {
   const start = stones(0, 13);
-  expect(start.all[0]).toBe("none #ffd98a");
-  expect(start.all.every((stone) => stone?.startsWith("none"))).toBe(true);
+  expect(start.all[0]).toBe("#ffd98a");
+  expect(start.all.slice(1).every((stone) => stone?.startsWith("none"))).toBe(true);
   expect(start.checks).toBe(0);
   cleanup();
   const later = stones(2, 4);
-  expect(later.all).toEqual(["#ffffff", "#ffffff", "none #ffd98a", "none #ffffff"]);
+  expect(later.all).toEqual(["#ffffff", "#ffffff", "#ffd98a", "none #ffffff"]);
   expect(later.checks).toBe(2);
 });

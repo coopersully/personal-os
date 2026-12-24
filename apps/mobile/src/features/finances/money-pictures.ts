@@ -1,4 +1,5 @@
-import type { FinanceBudgetAllocation } from "@personal-os/domain";
+import { type FinanceBudgetAllocation, suggestAppearanceIcon } from "@personal-os/domain";
+import { shopNames } from "./shops";
 
 /** The arithmetic behind the Spending, Plan, Accounts and Cash drawings. Amounts are in dollars. */
 
@@ -210,80 +211,147 @@ export function streamBands(bands: readonly PlanBand[], height: number): StreamB
 }
 
 export type LayerInput = {
-  key: "cash" | "investing" | "retirement" | "other";
+  key: "cash" | "investing" | "retirement" | "other" | "missing";
   label: string;
+  /** Today's amount. */
   amount: number;
+  /** The same layer over time, ending on today. Left out, the layer is drawn level. */
+  values?: readonly number[] | undefined;
 };
 export type NetWorthDrawing = {
   ground: number;
-  layers: (LayerInput & { y: number; height: number; written: boolean })[];
-  owed: { height: number; labelY: number; inside: boolean } | null;
+  layers: (LayerInput & {
+    path: string;
+    /** The upper edge alone, for its thin highlight. */
+    edge: string;
+    labelY: number;
+    written: boolean;
+  })[];
+  owed: { path: string; labelY: number; inside: boolean } | null;
 };
+/** Where the words on the right of a layer are centered. */
+const labelled = 300;
+
 /** What is owned stacks up from the ground, and what is owed goes below it, on one scale. */
 export function netWorthLayers(
   owned: readonly LayerInput[],
-  owed: number,
+  owed: { amount: number; values?: readonly number[] | undefined },
   height: number,
+  at: readonly number[] = [0, 1],
 ): NetWorthDrawing | null {
-  const layers = owned.filter((layer) => layer.amount > 0);
-  const assets = layers.reduce((sum, layer) => sum + layer.amount, 0);
-  const debt = Math.max(0, owed);
+  const n = (value: number) => Number(value.toFixed(1));
+  const xs = at.map((part) => n(part * 390));
+  const line = (item: { amount: number; values?: readonly number[] | undefined }) =>
+    xs.map((_, index) => Math.max(0, item.values?.[index] ?? item.amount));
+  const layers = owned
+    .filter((layer) => layer.amount > 0)
+    .map((layer) => ({ layer, of: line(layer) }));
+  const debts = line(owed);
+  const debt = Math.max(...debts);
+  const assets = Math.max(
+    0,
+    ...xs.map((_, i) => layers.reduce((sum, l) => sum + (l.of[i] ?? 0), 0)),
+  );
   if (!(assets + debt > 0)) return null;
   const top = 8;
   const label = debt ? 24 : 6;
   const room = height - covered - top - label;
   const depth = debt ? clamp((debt / (assets + debt)) * room, 4, room) : 0;
   const ground = top + room - depth;
-  let y = ground;
+  const scale = assets ? (ground - top) / assets : 0;
+  /** The height of an edge between two of its points. */
+  const read = (edge: readonly number[], x: number) => {
+    const next = Math.max(
+      1,
+      xs.findIndex((value) => value >= x),
+    );
+    const [x0 = 0, x1 = 390] = [xs[next - 1], xs[next]];
+    const [y0 = 0, y1 = 0] = [edge[next - 1], edge[next]];
+    return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0 || 1);
+  };
+  const trace = (edge: readonly number[]) =>
+    edge.map((y, index) => `${index ? "L" : "M"}${xs[index]} ${n(y)}`).join(" ");
+  const back = (edge: readonly number[]) =>
+    edge
+      .map((y, index) => `L${xs[index]} ${n(y)}`)
+      .reverse()
+      .join(" ");
+  let floor = xs.map(() => ground);
+  const placed: NetWorthDrawing["layers"] = [];
+  // The first layer is the top of the stack, so the last one is placed first.
+  for (const { layer, of } of [...layers].reverse()) {
+    const bottom = floor;
+    floor = bottom.map((y, index) => y - (of[index] ?? 0) * scale);
+    const [upper, lower] = [read(floor, labelled), read(bottom, labelled)];
+    placed.unshift({
+      ...layer,
+      edge: trace(floor),
+      // The half point under each layer hides the seam between two antialiased edges.
+      path: `${trace(floor)} ${back(bottom.map((y) => y + 0.5))} Z`,
+      labelY: n((upper + lower) / 2 + 5),
+      written: lower - upper >= 19,
+    });
+  }
+  if (!debt) return { ground, layers: placed, owed: null };
+  const under = debts.map((amount) => ground + (amount ? Math.max(4, (amount / debt) * depth) : 0));
+  const inside = read(under, labelled) - ground >= 24;
   return {
     ground,
-    // The first layer is the top of the stack, so it is placed last.
-    layers: [...layers]
-      .reverse()
-      .map((layer) => {
-        const thickness = (layer.amount / assets) * (ground - top);
-        y -= thickness;
-        return { ...layer, y, height: thickness, written: thickness >= 19 };
-      })
-      .reverse(),
-    owed: debt
-      ? depth >= 24
-        ? { height: depth, labelY: ground + depth / 2 + 5, inside: true }
-        : { height: depth, labelY: ground + depth + 17, inside: false }
-      : null,
+    layers: placed,
+    owed: {
+      path: `M0 ${n(ground)} H390 ${back(under)} Z`,
+      labelY: n(inside ? (ground + read(under, labelled)) / 2 + 5 : ground + depth + 17),
+      inside,
+    },
   };
 }
 
 /**
- * Block heights by share. Every block keeps room for its words, and none grows past `most`, so the
- * smallest and largest are not to scale; each block also says its share.
+ * Block heights by share of the cash. Every block keeps room for its words, so a very small one is
+ * taller than its part.
  */
-export function cashBlockHeights(amounts: readonly number[], total = 404, least = 68, most = 150) {
-  const sum = amounts.reduce((all, amount) => all + Math.max(0, amount), 0);
-  const spare = Math.max(sum ? 140 : 0, total - amounts.length * least);
-  return amounts.map((amount) =>
-    Math.min(most, Math.round(least + (sum ? (Math.max(0, amount) / sum) * spare : 0))),
-  );
+export function cashBlockHeights(amounts: readonly number[], total = 404, least = 64) {
+  const parts = amounts.map((amount) => Math.max(0, amount));
+  const room = Math.max(total, amounts.length * least + (parts.some(Boolean) ? 100 : 0));
+  // Blocks at the smallest height give nothing up, so the others share what is left of the room.
+  let small = new Set(parts.flatMap((part, index) => (part ? [] : [index])));
+  for (;;) {
+    const rest = parts.reduce((sum, part, index) => (small.has(index) ? sum : sum + part), 0);
+    const spare = room - small.size * least;
+    const next = new Set(
+      parts.flatMap((part, index) =>
+        small.has(index) || (part / rest) * spare < least ? [index] : [],
+      ),
+    );
+    if (next.size === small.size)
+      return parts.map((part, index) =>
+        small.has(index) ? least : Math.round((part / rest) * spare),
+      );
+    small = next;
+  }
 }
 
 /** Charges under one readable shop name, largest first. */
-export function shopTotals(
-  charges: readonly { transactionId: string; netCents: number }[],
+export function shopTotals<Charge extends { transactionId: string; netCents: number }>(
+  charges: readonly Charge[],
   transactions: readonly { id: string; merchant: string }[],
 ) {
-  const names = new Map(transactions.map((item) => [item.id, item.merchant.trim()]));
-  const shops = new Map<string, { name: string; cents: number; visits: Set<string> }>();
+  const written = new Map(transactions.map((item) => [item.id, item.merchant.trim()]));
+  const names = shopNames(written.values());
+  const shops = new Map<string, { name: string; cents: number; charges: Charge[] }>();
   for (const charge of charges) {
-    const name = names.get(charge.transactionId);
+    const name = names.get(written.get(charge.transactionId) ?? "");
     if (!name) continue;
-    const key = name.toLowerCase();
-    const shop = shops.get(key) ?? { name, cents: 0, visits: new Set<string>() };
+    const shop = shops.get(name) ?? { name, cents: 0, charges: [] };
     shop.cents += charge.netCents;
-    shop.visits.add(charge.transactionId);
-    shops.set(key, shop);
+    shop.charges.push(charge);
+    shops.set(name, shop);
   }
   return [...shops.values()]
-    .map((shop) => ({ name: shop.name, cents: shop.cents, visits: shop.visits.size }))
+    .map((shop) => ({
+      ...shop,
+      visits: new Set(shop.charges.map((charge) => charge.transactionId)).size,
+    }))
     .sort((a, b) => b.cents - a.cents);
 }
 
@@ -307,8 +375,14 @@ export function shareWords(part: number) {
 /** "$38 left for Dining", or how far past its limit it is. */
 export const roomWords = (left: number, name: string) =>
   Math.round(left) < 0
-    ? `${wholeMoney(-left)} over for ${name}`
-    : `${wholeMoney(left)} left for ${name}`;
+    ? `${wholeMoney(-left)} over for ${midSentence(name)}`
+    : `${wholeMoney(left)} left for ${midSentence(name)}`;
+
+/** A bucket's name inside a sentence. A single word it can't place may be a person or a brand. */
+const midSentence = (name: string) =>
+  /^\p{Lu}\p{Ll}[^\p{Lu}]*$/u.test(name) && (name.includes(" ") || suggestAppearanceIcon(name))
+    ? name[0].toLowerCase() + name.slice(1)
+    : name;
 
 /** Today's place in a budget month, or null for a month that is not the current one. */
 export function monthProgress(month: string, today: string) {

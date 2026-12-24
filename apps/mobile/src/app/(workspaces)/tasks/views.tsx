@@ -1,4 +1,6 @@
+import { hasPictures } from "../../../components/picture-chrome";
+import { BrowsePage } from "../../../features/tasks/directory-pages";
 import { TasksHub } from "../../../features/tasks/hub";
 export default function Page() {
-  return <TasksHub mode="views" switcher />;
+  return hasPictures ? <BrowsePage /> : <TasksHub mode="views" />;
 }

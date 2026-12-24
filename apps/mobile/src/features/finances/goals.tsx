@@ -4,12 +4,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorActionsOptions } from "../../components/editor-header";
-import { hasPictures } from "../../components/picture-screen";
 import type { RowAction } from "../../components/row-action-button";
-import { useTheme, workspaceColor } from "../../theme";
+import { useTheme } from "../../theme";
 import { useLooks } from "../appearance/data";
 import { lookIcon, RecordIcon } from "../appearance/record-icon";
 import { useFinance, useFinanceRead } from "./data";
@@ -22,8 +20,18 @@ import {
   goalSummary,
   goalTarget,
 } from "./goal-progress";
+import { monthName, wholeMoney } from "./money-pictures";
 import { confirmedRejection, localToday } from "./mutations";
 import { formatMoney } from "./presentation";
+import {
+  IconTile,
+  iconTone,
+  moneyTone,
+  namedIcon,
+  SheetRow,
+  SheetRows,
+  SheetSection,
+} from "./sheet";
 import {
   AddControl,
   Card,
@@ -46,36 +54,6 @@ function GoalIcon({ goal }: { goal: FinanceGoal }) {
   return <RecordIcon icon={lookIcon(look, goal.name, "target")} color={look.color} size={32} />;
 }
 
-/** Confirmed progress only. The row's own words already say the percentage. */
-function GoalBar({ percent }: { percent: number }) {
-  const t = useTheme();
-  return (
-    <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={{
-        height: 6,
-        borderRadius: 3,
-        // Under the name, clear of the 32-point icon and its gap.
-        marginLeft: 44,
-        marginTop: -4,
-        marginBottom: 14,
-        backgroundColor: t.line,
-        overflow: "hidden",
-      }}
-    >
-      <View
-        style={{
-          width: `${Math.min(100, Math.max(0, percent))}%`,
-          height: "100%",
-          borderRadius: 3,
-          backgroundColor: workspaceColor(t, "finances"),
-        }}
-      />
-    </View>
-  );
-}
-
 /** Plan › Wealth: every goal that has not been removed, and the command that adds one. */
 export function FinanceGoals() {
   const { query, owner, today } = useGoals();
@@ -92,20 +70,16 @@ export function FinanceGoals() {
             {goals.map((goal) => {
               const progress = confirmedProgress(goal, owner, today);
               return (
-                <View key={goal.id}>
-                  <FinanceRow
-                    title={goal.name}
-                    subtitle={goalSummary(goal, progress)}
-                    value={progress?.percent == null ? undefined : `${progress.percent}%`}
-                    leading={<GoalIcon goal={goal} />}
-                    onPress={() =>
-                      router.push({ pathname: "/finance-goal", params: { id: goal.id } })
-                    }
-                  />
-                  {hasPictures && progress?.percent != null && (
-                    <GoalBar percent={progress.percent} />
-                  )}
-                </View>
+                <FinanceRow
+                  key={goal.id}
+                  title={goal.name}
+                  subtitle={goalSummary(goal, progress)}
+                  value={progress?.percent == null ? undefined : `${progress.percent}%`}
+                  leading={<GoalIcon goal={goal} />}
+                  onPress={() =>
+                    router.push({ pathname: "/finance-goal", params: { id: goal.id } })
+                  }
+                />
               );
             })}
           </Card>
@@ -116,6 +90,71 @@ export function FinanceGoals() {
         )}
       </ReadState>
     </Section>
+  );
+}
+
+/** "Car by December", with the year only when it isn't this one. */
+function goalTitle(goal: FinanceGoal, today: string | undefined) {
+  if (!goal.deadline) return goal.name;
+  const month = monthName(goal.deadline);
+  return today?.slice(0, 4) === goal.deadline.slice(0, 4)
+    ? `${goal.name} by ${month}`
+    : `${goal.name} by ${month} ${goal.deadline.slice(0, 4)}`;
+}
+
+/** The goals under the plan on iPhone: how far along each is, from confirmed progress only. */
+export function GoalsSheet({ action }: { action: { label: string; onPress: () => void } }) {
+  const { query, owner, today } = useGoals();
+  const looks = useLooks();
+  // A finished goal is no longer fed by the plan. Plan's "What you own and owe" still lists it.
+  const goals = (query.data?.data ?? []).filter(
+    (goal) => goal.status === "active" || goal.status === "paused",
+  );
+  return (
+    <SheetSection title="Goals" action={action}>
+      <ReadState query={query}>
+        {goals.length ? (
+          <SheetRows>
+            {goals.map((goal) => {
+              const progress = confirmedProgress(goal, owner, today);
+              const look = looks("finance_goal", goal.id);
+              const icon = look.icon
+                ? lookIcon(look, "", "target")
+                : namedIcon(goal.name, "target");
+              const target = wholeMoney(goal.targetAmount, progress?.currency);
+              return (
+                <SheetRow
+                  key={goal.id}
+                  title={goalTitle(goal, today)}
+                  detail={[
+                    progress
+                      ? `${wholeMoney(progress.amount, progress.currency)} of ${target}`
+                      : `${target} to save. Progress isn’t confirmed yet.`,
+                    goal.status === "paused" ? "Paused" : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  progress={progress?.percent == null ? undefined : progress.percent / 100}
+                  leading={<IconTile icon={icon} tone={look.color ?? iconTone(icon)} />}
+                  onPress={() =>
+                    router.push({ pathname: "/finance-goal", params: { id: goal.id } })
+                  }
+                />
+              );
+            })}
+          </SheetRows>
+        ) : (
+          <SheetRows>
+            <SheetRow
+              title="Save for something"
+              detail="Name it, and part of each paycheck can go there"
+              leading={<IconTile icon="target" tone={moneyTone.green} />}
+              onPress={() => router.push("/finance-goal-edit")}
+            />
+          </SheetRows>
+        )}
+      </ReadState>
+    </SheetSection>
   );
 }
 

@@ -14,6 +14,7 @@ vi.mock("react", async () => {
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
 vi.mock("react-native", () => import("../../test/native"));
+vi.mock("react-native-svg", () => import("../../test/svg"));
 vi.mock("../components/icons", () => ({ Icon: () => null }));
 const h = vi.hoisted(() => ({
   params: {} as Record<string, unknown>,
@@ -37,7 +38,10 @@ vi.mock("../features/tasks/task-list", () => ({
 vi.mock("../features/tasks/hub", () => ({
   TasksHub: ({ mode }: { mode: string }) => <span>{mode}</span>,
 }));
-vi.mock("../features/tasks/habits-left", () => ({ HabitsLeft: () => null }));
+// The iPhone pages have their own tests in features/tasks/pictures.test.tsx.
+vi.mock("../features/tasks/todo-screen", () => ({ TodoScreen: () => <span>To-do page</span> }));
+vi.mock("../features/tasks/directory-pages", () => ({}));
+vi.mock("../features/tasks/project-screen", () => ({ ProjectScreen: () => null }));
 afterEach(() => {
   cleanup();
   h.params = {};
@@ -82,13 +86,9 @@ it("routes notification reminder links to the exact record and generic links to 
     params: { view: "all", kind: "reminder", title: "Reminders" },
   });
 });
-it("defaults To-do to today and auto sorting and keeps projects/lists/browse separate", () => {
+it("opens To-do on its own page and keeps projects/lists/browse separate", () => {
   const { rerender } = render(<ToDo />);
-  expect(h.list).toMatchObject({ title: "To-do", scope: { view: "all" } });
-  expect(h.list).toMatchObject({
-    initialFilters: { due: "today" },
-    scope: { sort: "auto", status: "open" },
-  });
+  expect(screen.getByText("To-do page")).toBeVisible();
   rerender(<Lists />);
   expect(screen.getByText("lists")).toBeVisible();
   rerender(<Projects />);

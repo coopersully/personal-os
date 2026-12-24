@@ -106,7 +106,7 @@ vi.mock("@expo/ui/swift-ui/modifiers", () => {
     (kind: string) =>
     (value?: unknown, ...rest: unknown[]) => ({ kind, value, rest });
   return Object.fromEntries([
-    ..."accessibilityLabel disabled font lineLimit foregroundStyle frame pickerStyle tag accessibilityHidden animation glassEffect offset padding resizable buttonStyle buttonBorderShape"
+    ..."accessibilityLabel disabled font lineLimit foregroundStyle frame pickerStyle tag accessibilityHidden animation glassEffect offset padding renderingMode resizable buttonStyle buttonBorderShape"
       .split(" ")
       .map((name) => [name, modifier(name)]),
     ["Animation", { snappy: modifier("snappy") }],

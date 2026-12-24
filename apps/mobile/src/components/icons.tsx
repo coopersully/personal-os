@@ -12,6 +12,7 @@ export const icons = {
   search: require("../../assets/navigation/Search.png"),
   location: require("../../assets/navigation/MapPin.png"),
   send: require("../../assets/navigation/CircleArrowUp.png"),
+  arrowUp: require("../../assets/navigation/ArrowUp.png"),
   categoryTags: require("../../assets/navigation/Tags.png"),
   categoryLayers: require("../../assets/navigation/Layers.png"),
   categoryCircleHelp: require("../../assets/navigation/CircleHelp.png"),
@@ -66,6 +67,10 @@ export const icons = {
   hidePassword: require("../../assets/navigation/EyeOff.png"),
   floatChat: require("../../assets/navigation/FloatChat.png"),
   dockChat: require("../../assets/navigation/DockChat.png"),
+  more: require("../../assets/navigation/MoreHorizontalFilled.png"),
+  memory: require("../../assets/navigation/Sparkle.png"),
+  bolt: require("../../assets/navigation/Bolt.png"),
+  lock: require("../../assets/navigation/Lock.png"),
 
   briefcase: require("../../assets/navigation/Briefcase.png"),
   music: require("../../assets/navigation/Music.png"),

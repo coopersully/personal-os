@@ -16,6 +16,7 @@ import { KeyboardScrollView } from "../keyboard-scroll-view";
 import { useSettingsAccent, useSettingsAccentColor } from "../settings-accent";
 import { SettingDetail, SettingLabel, SettingValue } from "../settings-row-content";
 import { formBlock, formRow } from "./form-row";
+import { RowIcon, useRowTiles } from "./row-look";
 
 export { formBlock, formRow, insetRow } from "./form-row";
 export {
@@ -96,12 +97,13 @@ export function Actions({ children, inset = true }: PropsWithChildren<{ inset?: 
  */
 export function Group({ children }: PropsWithChildren) {
   const t = useTheme();
+  const tiles = useRowTiles();
   return (
     <View
       testID="form-group"
       style={{
         backgroundColor: t.surface,
-        borderRadius: radius.panel,
+        borderRadius: tiles ? 20 : radius.panel,
         borderCurve: "continuous",
         overflow: "hidden",
       }}
@@ -113,7 +115,7 @@ export function Group({ children }: PropsWithChildren) {
               style={{
                 height: StyleSheet.hairlineWidth,
                 backgroundColor: t.line,
-                marginLeft: spacing.lg,
+                marginLeft: tiles ? 0 : spacing.lg,
               }}
             />
           )}
@@ -125,18 +127,23 @@ export function Group({ children }: PropsWithChildren) {
 }
 export function Section({ title, children }: PropsWithChildren<{ title?: string }>) {
   const t = useTheme();
+  const tiles = useRowTiles();
   return (
     <View style={{ marginBottom: spacing.xl }}>
       {title && (
         <Text
           accessibilityRole="header"
-          style={{
-            color: t.secondary,
-            fontSize: 13,
-            fontWeight: "500",
-            marginBottom: spacing.sm,
-            marginHorizontal: spacing.lg,
-          }}
+          style={
+            tiles
+              ? { color: t.ink, fontSize: 20, fontWeight: "700", marginBottom: spacing.md }
+              : {
+                  color: t.secondary,
+                  fontSize: 13,
+                  fontWeight: "500",
+                  marginBottom: spacing.sm,
+                  marginHorizontal: spacing.lg,
+                }
+          }
         >
           {title}
         </Text>
@@ -157,6 +164,7 @@ export function NavigationRow({
   disabled?: boolean;
 }) {
   const t = useTheme();
+  const tiles = useRowTiles();
   return (
     <Pressable
       accessibilityRole="button"
@@ -165,9 +173,9 @@ export function NavigationRow({
       onPress={onPress}
       style={({ pressed }) => [styles.row, { opacity: disabled ? 0.4 : pressed ? 0.6 : 1 }]}
     >
-      <Icon name={icon} color={t.secondary} size={22} />
+      <RowIcon name={icon} />
       <SettingLabel>{label}</SettingLabel>
-      <Icon name="chevron" color={t.secondary} size={16} />
+      {!tiles && <Icon name="chevron" color={t.secondary} size={16} />}
     </Pressable>
   );
 }
@@ -216,7 +224,7 @@ export function ToggleRow({
   const accent = useSettingsAccentColor(fallbackAccent, t.secondary);
   return (
     <View style={styles.settingRow}>
-      {icon && <Icon name={icon} size={22} color={t.secondary} />}
+      {icon && <RowIcon name={icon} />}
       {detail ? (
         <View style={{ flex: 1, minWidth: 0, gap: spacing.xs }}>
           <SettingLabel style={{ flex: 0 }}>{label}</SettingLabel>
@@ -305,7 +313,7 @@ export function Field({
   if (compact && !editing && (!expandedValue || inlineEditing))
     return (
       <View style={styles.settingRow}>
-        {icon && <Icon name={icon} size={22} color={t.secondary} />}
+        {icon && <RowIcon name={icon} />}
         <SettingLabel>{label}</SettingLabel>
         <TextInput
           {...props}
@@ -348,7 +356,7 @@ export function Field({
         onPress={() => setEditing(true)}
         style={styles.settingRow}
       >
-        {icon && <Icon name={icon} size={22} color={t.secondary} />}
+        {icon && <RowIcon name={icon} />}
         <SettingLabel>{label}</SettingLabel>
         <SettingValue style={{ color: props.value ? t.ink : t.secondary }}>
           {props.value || props.placeholder || "Not set"}
@@ -358,7 +366,7 @@ export function Field({
   return (
     <View style={formBlock}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
-        {icon && <Icon name={icon} size={22} color={t.secondary} />}
+        {icon && <RowIcon name={icon} />}
         <SettingLabel>{label}</SettingLabel>
         {compact && <Action label="Done" onPress={() => setEditing(false)} />}
       </View>

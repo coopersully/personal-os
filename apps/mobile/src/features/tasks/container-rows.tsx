@@ -1,8 +1,7 @@
 import type { TaskList, TaskProject } from "@personal-os/domain";
 import { FlatList, Pressable, Text, View } from "react-native";
-import { hasPictures } from "../../components/picture-chrome";
 import { RowActions } from "../../components/row-actions";
-import { radius, spacing, touchTarget, useTheme, withAlpha, workspaceColor } from "../../theme";
+import { radius, spacing, touchTarget, useTheme, workspaceColor } from "../../theme";
 import { useLooks } from "../appearance/data";
 import { containerLook, RecordIcon } from "../appearance/record-icon";
 import { finishedProjectLabel } from "./container-directory";
@@ -14,7 +13,6 @@ import {
   useProjectProgress,
 } from "./navigation-counts";
 import { formatTargetDate, itemCount } from "./presentation";
-import { ProjectPath } from "./project-path";
 import { Action, groupEdges, styles } from "./ui";
 
 type ContainerRowActions = {
@@ -140,9 +138,9 @@ export function ProjectRow({
         padding: spacing.lg,
         gap: spacing.md,
         marginBottom: actions.last ? 0 : spacing.md,
-        borderRadius: hasPictures ? 24 : radius.panel,
+        borderRadius: radius.panel,
         borderCurve: "continuous",
-        backgroundColor: hasPictures ? withAlpha(color, t.dark ? 0.2 : 0.13) : t.surface,
+        backgroundColor: t.surface,
       }}
     >
       <Pressable
@@ -161,11 +159,7 @@ export function ProjectRow({
             paddingRight: touchTarget,
           }}
         >
-          {hasPictures ? (
-            <RecordIcon icon={look.icon} color={color} size={48} solid />
-          ) : (
-            <RecordIcon {...look} size={44} />
-          )}
+          <RecordIcon {...look} size={44} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={{ color: t.ink, fontSize: 18, fontWeight: "600" }}>{record.name}</Text>
             <Text numberOfLines={2} style={{ color: t.secondary, fontSize: 13 }}>
@@ -179,15 +173,7 @@ export function ProjectRow({
             </Text>
           </View>
         </View>
-        {measured && hasPictures && (
-          <ProjectPath
-            testID={`project-progress-${record.id}`}
-            done={progress.done}
-            total={progress.total}
-            color={color}
-          />
-        )}
-        {measured && !hasPictures && (
+        {measured && (
           <View
             testID={`project-progress-${record.id}`}
             style={{ height: 6, borderRadius: 3, backgroundColor: t.line, overflow: "hidden" }}

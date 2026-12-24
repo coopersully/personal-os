@@ -83,7 +83,7 @@ export function RitualScreen(props: RitualScreenProps) {
   const path = total >= RITUAL_PATH_STEPS && !!current && isPlain(current);
   // Skipping stays one tap: it sits up here whenever the bottom bar has no room for it. Undo
   // takes the place once there is an answer to take back, except where nothing else would leave.
-  const bottomPutsOff = !!current && !isPlain(current) && !props.onFinish && more;
+  const bottomPutsOff = !!current && !props.onFinish && more;
   const top = path || leaveOnTop || (bottomPutsOff && !onUndo) ? skip(props) : null;
   return (
     <View style={{ flex: 1, backgroundColor: palette.top }}>
@@ -242,9 +242,9 @@ function Heading({
         style={{
           color: palette.ink,
           fontSize: 46,
-          lineHeight: 52,
+          lineHeight: 49,
           fontWeight: "700",
-          letterSpacing: -1.5,
+          letterSpacing: -1.4,
         }}
       >
         {title}
@@ -269,9 +269,9 @@ function Finished({ name, progress, palette, after, choices, onClose }: RitualSc
           }}
         >
           {/* Waiting choices need the room, so the sky steps back and the first card is in view. */}
-          <View style={{ marginTop: choices ? 12 : 60 }}>
+          <View style={{ marginTop: choices ? 12 : 6 }}>
             <RitualArc
-              height={choices ? 44 : 200}
+              height={choices ? 44 : 150}
               count={total}
               done={total}
               palette={palette}
@@ -308,7 +308,7 @@ function Step(props: RitualScreenProps & { step: RitualStep; picks: Picks }) {
       {...props}
       big
       primary={{ label: "Done", onPress: () => props.onAnswer(step, true) }}
-      secondary={skip(props)}
+      secondary={leave(props, step)}
     />
   );
 }
@@ -351,9 +351,9 @@ function Frame({
             paddingHorizontal: GUTTER,
           }}
         >
-          <View style={{ marginTop: big ? 70 : 12 }}>
+          <View style={{ marginTop: big ? 6 : 12 }}>
             {big ? (
-              <RitualArc {...arc} height={230} orb={52} dot={12} />
+              <RitualArc {...arc} height={150} orb={60} dot={12} />
             ) : (
               <RitualArc {...arc} height={44} orb={24} dot={8} />
             )}

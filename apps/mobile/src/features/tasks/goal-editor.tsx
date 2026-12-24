@@ -9,6 +9,7 @@ import { editorDismissOptions, editorOppositeActionsOptions } from "../../compon
 import { MoreOptions } from "../../components/forms/more-options";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { Icon, type IconName } from "../../components/icons";
+import { hasPictures } from "../../components/picture-chrome";
 import { spacing, touchTarget, useTheme } from "../../theme";
 import { useRecordLook } from "../appearance/data";
 import { LookButton } from "../appearance/look-editor";
@@ -26,6 +27,7 @@ import {
   priorityOptions,
 } from "./goal-logic";
 import { useHabits } from "./habit-data";
+import { NewGoal } from "./new-goal-page";
 import { SearchableChoice } from "./searchable-choice";
 import {
   Action,
@@ -60,7 +62,7 @@ export function GoalEditorScreen() {
         <AppToaster editor />
       </>
     );
-  return <GoalForm key={id ?? "new"} goal={goal} />;
+  return !id && hasPictures ? <NewGoal /> : <GoalForm key={id ?? "new"} goal={goal} />;
 }
 
 function GoalForm({ goal }: { goal?: Goal | undefined }) {

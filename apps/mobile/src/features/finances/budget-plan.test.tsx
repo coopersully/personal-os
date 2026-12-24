@@ -30,7 +30,8 @@ const h = vi.hoisted(() => ({
   setParams: vi.fn(),
   back: vi.fn(),
   alert: vi.fn(),
-  platform: "ios",
+  // The full editors. iPhone has forms of its own, tested in money-forms.test.tsx.
+  platform: "web",
   screen: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),
@@ -157,6 +158,7 @@ vi.mock("../../components/icons", () => ({
 vi.mock("../../components/glass-surface", () => ({
   GlassSurface: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
+vi.mock("../../components/app-toaster", () => ({ AppToaster: () => null }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,

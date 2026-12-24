@@ -4,7 +4,7 @@ import {
   searchAppearanceIcons,
   suggestAppearanceIcon,
 } from "@personal-os/domain";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { formRow, insetRow } from "../../components/forms/form-row";
@@ -18,19 +18,10 @@ import { spacing, touchTarget, useTheme } from "../../theme";
 import { listTint } from "../tasks/list-presentation";
 import type { Look, RecordLook } from "./data";
 import { DoneFade } from "./done-fade";
+import { lookColors } from "./look-colors";
 import { lookIcon, lookIcons, RecordIcon } from "./record-icon";
 
-const colors = [
-  { value: null, label: "No color" },
-  { value: "#ef4444", label: "Red" },
-  { value: "#f97316", label: "Orange" },
-  { value: "#eab308", label: "Yellow" },
-  { value: "#22c55e", label: "Green" },
-  { value: "#06b6d4", label: "Teal" },
-  { value: "#3b82f6", label: "Blue" },
-  { value: "#a78bfa", label: "Purple" },
-  { value: "#ec4899", label: "Pink" },
-] as const;
+const colors = [{ value: null, label: "No color" }, ...lookColors] as const;
 
 type Props = {
   record: RecordLook;
@@ -53,7 +44,13 @@ const shown = ({ record: { look }, name, fallback, standard, colorless }: Props)
 });
 
 /** The record's icon at the start of its name. Tapping it opens the icon and color sheet. */
-export function LookButton(props: Props) {
+export function LookButton({
+  children,
+  ...props
+}: Props & {
+  /** Draws the button another way, such as the large icon on a new record's preview. */
+  children?: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -65,7 +62,7 @@ export function LookButton(props: Props) {
         onPress={() => setOpen(true)}
         style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
       >
-        <RecordIcon {...shown(props)} shape={props.shape} size={touchTarget} />
+        {children ?? <RecordIcon {...shown(props)} shape={props.shape} size={touchTarget} />}
       </Pressable>
       {open && <LookSheet {...props} onClose={() => setOpen(false)} />}
     </>
@@ -192,7 +189,7 @@ function LookSheet({ onClose, ...props }: Props & { onClose: () => void }) {
                         backgroundColor: value ?? t.canvas,
                       }}
                     >
-                      {selected && <Icon name="save" size={20} color={value ? "#000000" : t.ink} />}
+                      {selected && <Icon name="save" size={20} color={value ? "#ffffff" : t.ink} />}
                     </Pressable>
                   );
                 })}

@@ -3,9 +3,10 @@ import type { FinanceConversationMessage } from "@personal-os/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useFocusEffect } from "expo-router";
 import { type ComponentRef, useCallback, useEffect, useRef, useState } from "react";
-import { AppState, Keyboard, Platform, ScrollView, Text, View } from "react-native";
+import { AppState, Keyboard, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { agentMessageText } from "../../components/agent-message-text";
+import { hasPictures } from "../../components/picture-screen";
 import { WorkspaceChatQueue } from "../../components/workspace-chat-queue";
 import { radius, spacing, useTheme, withAlpha } from "../../theme";
 import { ConversationComposer, DockedConversationComposer } from "./conversation-composer";
@@ -21,6 +22,41 @@ const referenceLabels = {
   review_case: "View review case",
   contextual_question: "View question",
 } as const;
+
+type RecordRef = NonNullable<FinanceConversationMessage["recordRefs"]>[number];
+const refKey = (ref: RecordRef) =>
+  `${ref.kind}:${ref.id}${ref.kind === "budget_plan" ? `:${ref.budgetVersionId}` : ""}`;
+const refLabel = (ref: RecordRef) =>
+  ref.kind === "account" && ref.displayLabel
+    ? ref.displayLabel
+    : referenceLabels[ref.kind as keyof typeof referenceLabels];
+/** Reference kinds this client cannot open yet are omitted. */
+const openable = (refs: FinanceConversationMessage["recordRefs"] | undefined) =>
+  refs?.filter((ref) => ref.kind in referenceLabels) ?? [];
+function openRef(ref: RecordRef) {
+  if (ref.kind === "transaction" || ref.kind === "account")
+    return router.push({
+      pathname: ref.kind === "transaction" ? "/finance-transaction" : "/finance-account",
+      params: { id: ref.id },
+    });
+  router.push({
+    pathname: "/finance-chat-reference",
+    params: {
+      kind: ref.kind,
+      id: ref.id,
+      ...(ref.kind === "budget_plan" ? { versionId: ref.budgetVersionId } : {}),
+    },
+  });
+}
+const day = (value: string) =>
+  new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+const time = (value: string) =>
+  new Date(value).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 
 const bySequence = (a: FinanceConversationMessage, b: FinanceConversationMessage) => {
   const left = BigInt(a.sequence);
@@ -159,6 +195,10 @@ function Transcript({
       .flatMap((page) => page.messages) ?? [],
     source.data?.messages,
   );
+  // What the newest reply points at waits above the composer, as the quick answers to it.
+  const latest = messages.at(-1);
+  const asking = hasPictures && !docked && latest?.authorKind === "agent" ? latest : undefined;
+  const replies = openable(asking?.recordRefs);
   // A message without a usable sequence cannot be placed, so nothing is marked read around it.
   const sequences = messages.map((message) =>
     /^\d+$/.test(String(message.sequence)) ? BigInt(message.sequence) : null,
@@ -242,9 +282,12 @@ function Transcript({
                   />
                 )}
               </View>
-              {messages.map((message) => {
+              {messages.map((message, index) => {
                 const mine = message.authorKind === "user";
                 const referenced = !!target && message.id === target && !!source.data;
+                const refs = message === asking ? [] : openable(message.recordRefs);
+                const earlier = messages[index - 1];
+                const words = mine ? message.text : agentMessageText(message.text);
                 return (
                   <View
                     key={message.id}
@@ -261,80 +304,80 @@ function Transcript({
                           }
                         : undefined
                     }
-                    style={{
-                      alignSelf: mine ? "flex-end" : "flex-start",
-                      maxWidth: "88%",
-                      gap: spacing.xs,
-                    }}
+                    style={{ gap: spacing.xs, alignItems: mine ? "flex-end" : "flex-start" }}
                   >
-                    <Text
-                      style={{
-                        color: t.secondary,
-                        fontSize: 12,
-                        textAlign: mine ? "right" : "left",
-                      }}
-                    >
-                      {mine ? "You" : "nohmi"} ·{" "}
-                      {new Date(message.createdAt).toLocaleString(undefined, {
-                        month: "short",
-                        day: "numeric",
-                        hour: "numeric",
-                        minute: "2-digit",
-                      })}
-                    </Text>
+                    {hasPictures ? (
+                      // Only a new day is worth a line between bubbles.
+                      earlier &&
+                      day(earlier.createdAt) !== day(message.createdAt) && (
+                        <Text
+                          style={{
+                            alignSelf: "center",
+                            color: t.secondary,
+                            fontSize: 12,
+                            paddingVertical: spacing.sm,
+                          }}
+                        >
+                          {day(message.createdAt)}
+                        </Text>
+                      )
+                    ) : (
+                      <Text
+                        style={{
+                          color: t.secondary,
+                          fontSize: 12,
+                          textAlign: mine ? "right" : "left",
+                        }}
+                      >
+                        {mine ? "You" : "nohmi"} · {time(message.createdAt)}
+                      </Text>
+                    )}
                     <View
                       style={{
-                        padding: spacing.md,
-                        borderRadius: radius.panel,
-                        backgroundColor: mine ? withAlpha(t.ink, 0.08) : t.surface,
-                        ...(referenced ? { borderWidth: 2, borderColor: t.ink } : {}),
+                        maxWidth: hasPictures && !mine ? "92%" : "88%",
+                        ...(hasPictures
+                          ? { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 20 }
+                          : { padding: spacing.md, borderRadius: radius.panel }),
+                        backgroundColor: !mine
+                          ? t.surface
+                          : hasPictures
+                            ? t.ink
+                            : withAlpha(t.ink, 0.08),
+                        ...(referenced ? { borderWidth: 2, borderColor: t.finances } : {}),
                       }}
                     >
-                      <Text selectable style={{ color: t.ink, fontSize: 16, lineHeight: 23 }}>
-                        {mine ? message.text : agentMessageText(message.text)}
+                      <Text
+                        selectable
+                        accessibilityLabel={
+                          hasPictures
+                            ? `${mine ? "You" : "nohmi"}, ${time(message.createdAt)}: ${words}`
+                            : undefined
+                        }
+                        style={{
+                          color: mine && hasPictures ? t.canvas : t.ink,
+                          fontSize: 16,
+                          lineHeight: hasPictures ? 21 : 23,
+                        }}
+                      >
+                        {words}
                       </Text>
-                      {message.recordRefs?.map((ref) => {
-                        // Reference kinds this client cannot open yet are omitted.
-                        if (!(ref.kind in referenceLabels)) return null;
-                        return (
-                          <FinanceRow
-                            key={`${ref.kind}:${ref.id}${ref.kind === "budget_plan" ? `:${ref.budgetVersionId}` : ""}`}
-                            title={
-                              ref.kind === "account" && ref.displayLabel
-                                ? ref.displayLabel
-                                : referenceLabels[ref.kind as keyof typeof referenceLabels]
-                            }
-                            onPress={() => {
-                              if (ref.kind === "transaction" || ref.kind === "account") {
-                                router.push({
-                                  pathname:
-                                    ref.kind === "transaction"
-                                      ? "/finance-transaction"
-                                      : "/finance-account",
-                                  params: { id: ref.id },
-                                });
-                                return;
-                              }
-                              router.push({
-                                pathname: "/finance-chat-reference",
-                                params: {
-                                  kind: ref.kind,
-                                  id: ref.id,
-                                  ...(ref.kind === "budget_plan"
-                                    ? { versionId: ref.budgetVersionId }
-                                    : {}),
-                                },
-                              });
-                            }}
-                          />
-                        );
-                      })}
+                      {refs.map((ref) => (
+                        <FinanceRow
+                          key={refKey(ref)}
+                          title={refLabel(ref)}
+                          onPress={() => openRef(ref)}
+                        />
+                      ))}
                     </View>
                   </View>
                 );
               })}
               {!messages.length && (
-                <Copy secondary>Your Finance conversation will appear here.</Copy>
+                <Copy secondary>
+                  {hasPictures
+                    ? "Ask what you can spend, where it went, or what’s coming."
+                    : "Your Finance conversation will appear here."}
+                </Copy>
               )}
               {messages.at(-1)?.authorKind === "user" && (
                 <WorkspaceChatQueue workspace="Finances" />
@@ -348,6 +391,26 @@ function Transcript({
             paddingBottom: spacing.sm,
           }}
         >
+          {replies.length > 0 && (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+              {replies.map((ref) => (
+                <Pressable
+                  key={refKey(ref)}
+                  accessibilityRole="button"
+                  hitSlop={6}
+                  onPress={() => openRef(ref)}
+                  style={({ pressed }) => ({
+                    paddingHorizontal: 12,
+                    paddingVertical: 7,
+                    borderRadius: 16,
+                    backgroundColor: pressed ? t.pressed : t.surface,
+                  })}
+                >
+                  <Text style={{ color: t.ink, fontSize: 14.5 }}>{refLabel(ref)}</Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
           {docked ? <DockedConversationComposer active={!paused} /> : <ConversationComposer />}
         </View>
       </View>

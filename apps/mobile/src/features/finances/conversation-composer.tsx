@@ -5,9 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
-import { radius, spacing, useTheme, workspaceColor } from "../../theme";
+import { hasPictures } from "../../components/picture-screen";
+import { radius, spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
-
 import { useCategoryIcon } from "./category-look";
 import { useFinance, useFinanceRead } from "./data";
 import { financeLabel, recordAmount } from "./presentation";
@@ -285,13 +285,15 @@ function MessageDraft({
             flexDirection: "row",
             alignItems: "flex-end",
             backgroundColor: t.surface,
-            borderRadius: radius.panel,
+            borderRadius: hasPictures ? 24 : radius.panel,
             paddingRight: 4,
           }}
         >
           <TextInput
             accessibilityLabel="Message nohmi"
-            placeholder="How much did I spend on groceries this month?"
+            placeholder={
+              hasPictures ? "Ask about your money" : "How much did I spend on groceries this month?"
+            }
             multiline
             maxLength={10000}
             value={text}
@@ -300,11 +302,12 @@ function MessageDraft({
             placeholderTextColor={t.secondary}
             style={{
               color: t.ink,
-
-              paddingHorizontal: spacing.md,
-              paddingVertical: spacing.md,
+              paddingHorizontal: hasPictures ? spacing.lg : spacing.md,
+              // A multiline field centers one line only through equal insets.
+              paddingTop: hasPictures ? 14 : spacing.md,
+              paddingBottom: hasPictures ? 14 : spacing.md,
               flex: 1,
-              minHeight: 44,
+              minHeight: hasPictures ? 48 : 44,
               maxHeight: 120,
               fontSize: 16,
               textAlignVertical: "top",
@@ -341,6 +344,19 @@ function MessageDraft({
           >
             {pending ? (
               <ActivityIndicator color={t.ink} />
+            ) : hasPictures ? (
+              <View
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: 18,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: t.finances,
+                }}
+              >
+                <Icon name="arrowUp" size={18} color={t.white} />
+              </View>
             ) : (
               <Icon name="send" filled size={32} color={t.ink} />
             )}

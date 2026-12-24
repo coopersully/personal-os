@@ -15,7 +15,13 @@ import {
 import { useTheme, workspaceColor } from "../theme";
 import { Icon } from "./icons";
 import { PageBarBackdrop } from "./page-bar-backdrop";
-import { dockOverlap, nativePageClearance, WorkspaceClearance } from "./workspace-clearance";
+import { roundButtonTone } from "./round-button";
+import {
+  dockOverlap,
+  hasWorkspaceDock,
+  nativePageClearance,
+  WorkspaceClearance,
+} from "./workspace-clearance";
 
 /** A count on a page's icon, with the words a screen reader says for it. */
 type DockBadge = { value: string; label: string };
@@ -23,9 +29,9 @@ type DockBadge = { value: string; label: string };
 /** Height of the icon row; the page fade starts above it. */
 const dockRowHeight = 56;
 
-/** Space under the icons: the home indicator on iPhone, a small margin elsewhere. */
+/** Space under the icons: just clear of the home indicator on iPhone, a small margin elsewhere. */
 function dockBottomPadding(bottomInset: number) {
-  return Platform.OS === "ios" ? bottomInset : Math.max(bottomInset, 8);
+  return Math.max(Platform.OS === "ios" ? bottomInset - 12 : bottomInset, 8);
 }
 
 /** Icons with their names, on the page itself: no material, border or capsule, only a fade of the page behind. */
@@ -41,7 +47,16 @@ function MailDock() {
 }
 function FinanceDock() {
   const unread = useAssistantBadge();
-  return <Dock badges={unread ? { assistant: unread } : undefined} />;
+  if (Platform.OS !== "ios") return <Dock badges={unread ? { assistant: unread } : undefined} />;
+  return (
+    <Dock
+      ask={{
+        label: unread ? `Ask about your finances, ${unread.label}` : "Ask about your finances",
+        badge: unread?.value,
+        onPress: () => router.navigate("/finances/assistant"),
+      }}
+    />
+  );
 }
 /** The native page content clears the row, but the dock itself uses the physical inset. */
 export function DockInsets({ children, enabled = true }: PropsWithChildren<{ enabled?: boolean }>) {
@@ -60,8 +75,11 @@ export function DockInsets({ children, enabled = true }: PropsWithChildren<{ ena
 export function Dock({
   agentPages = true,
   badges,
+  ask,
 }: {
   agentPages?: boolean;
+  /** The round chat button at the end of the row. */
+  ask?: { label: string; badge: string | undefined; onPress: () => void };
   badges?: Partial<Record<string, DockBadge>>;
 }) {
   const theme = useTheme();
@@ -120,9 +138,10 @@ export function Dock({
   });
   const active = dragged ?? selected;
   // One page needs no bar to move between pages.
-  if (!pages || pages.length < 2) return null;
+  if (!pages || pages.length < 2 || !hasWorkspaceDock(path)) return null;
   const bottom = dockBottomPadding(insets.bottom);
   const overlap = dockOverlap(path);
+  const round = roundButtonTone(theme, "index");
   return (
     <View
       pointerEvents="box-none"
@@ -135,80 +154,124 @@ export function Dock({
     >
       <PageBarBackdrop color={theme.canvas} dark={theme.dark} overlap={overlap} />
       <Animated.View
-        ref={row}
-        {...pan.panHandlers}
-        onLayout={() =>
-          row.current?.measureInWindow((x, y, width, height) => {
-            bounds.current = { x, y, width, height };
-          })
-        }
-        accessibilityRole="tablist"
         style={[
-          styles.items,
+          styles.row,
           { marginBottom: bottom },
           motion && regionMotion(motion.workspaceProgress, 12),
         ]}
       >
-        {pages.map((page) => {
-          const badge = badges?.[page.name];
-          const on = active === page.name;
-          return (
-            <Pressable
-              key={page.name}
-              accessibilityRole="tab"
-              accessibilityLabel={badge ? `${page.label}, ${badge.label}` : page.label}
-              accessibilityState={{ selected: selected === page.name }}
-              aria-selected={selected === page.name}
-              onPress={() =>
-                router.navigate(page.name === "index" ? `/${owner}` : `/${owner}/${page.name}`)
-              }
-              style={({ pressed }) => [styles.item, pressed && { opacity: 0.6 }]}
-            >
-              <View>
-                <Icon
-                  name={page.icon}
-                  size={24}
-                  filled={on}
-                  color={on ? workspaceColor(theme, owner) : theme.secondary}
-                />
-                {badge && (
-                  <View
-                    style={[styles.badge, { backgroundColor: theme[owner] }]}
-                    importantForAccessibility="no-hide-descendants"
-                    accessibilityElementsHidden
-                  >
-                    <Text
-                      maxFontSizeMultiplier={1.2}
-                      style={[styles.badgeText, { color: theme.white }]}
-                    >
-                      {badge.value}
-                    </Text>
-                  </View>
-                )}
-              </View>
-              <Text
-                numberOfLines={1}
-                maxFontSizeMultiplier={1.3}
-                adjustsFontSizeToFit
-                minimumFontScale={0.8}
-                importantForAccessibility="no"
-                style={[
-                  styles.label,
-                  { color: on ? workspaceColor(theme, owner) : theme.secondary },
-                ]}
+        <View
+          ref={row}
+          {...pan.panHandlers}
+          onLayout={() =>
+            row.current?.measureInWindow((x, y, width, height) => {
+              bounds.current = { x, y, width, height };
+            })
+          }
+          accessibilityRole="tablist"
+          style={styles.items}
+        >
+          {pages.map((page) => {
+            const badge = badges?.[page.name];
+            const on = active === page.name;
+            return (
+              <Pressable
+                key={page.name}
+                accessibilityRole="tab"
+                accessibilityLabel={badge ? `${page.label}, ${badge.label}` : page.label}
+                accessibilityState={{ selected: selected === page.name }}
+                aria-selected={selected === page.name}
+                onPress={() =>
+                  router.navigate(page.name === "index" ? `/${owner}` : `/${owner}/${page.name}`)
+                }
+                style={({ pressed }) => [styles.item, pressed && { opacity: 0.6 }]}
               >
-                {page.label}
-              </Text>
-            </Pressable>
-          );
-        })}
+                <View>
+                  <Icon
+                    name={page.icon}
+                    size={24}
+                    // On iPhone color alone marks the page; the browser keeps its filled icon.
+                    filled={on && Platform.OS === "web"}
+                    color={on ? workspaceColor(theme, owner) : theme.secondary}
+                  />
+                  {badge && (
+                    <View
+                      style={[styles.badge, { backgroundColor: theme[owner] }]}
+                      importantForAccessibility="no-hide-descendants"
+                      accessibilityElementsHidden
+                    >
+                      <Text
+                        maxFontSizeMultiplier={1.2}
+                        style={[styles.badgeText, { color: theme.white }]}
+                      >
+                        {badge.value}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+                <Text
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.3}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.8}
+                  importantForAccessibility="no"
+                  style={[
+                    styles.label,
+                    on && { fontWeight: "600" },
+                    { color: on ? workspaceColor(theme, owner) : theme.secondary },
+                  ]}
+                >
+                  {page.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        {ask && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={ask.label}
+            accessibilityHint="Opens the Finances conversation"
+            onPress={ask.onPress}
+            style={({ pressed }) => [
+              styles.ask,
+              { backgroundColor: round.fill, opacity: pressed ? 0.8 : 1 },
+            ]}
+          >
+            <Icon name="comment" size={24} color={round.ink} />
+            {!!ask.badge && (
+              <View
+                pointerEvents="none"
+                style={[styles.badge, styles.askBadge, { backgroundColor: theme.finances }]}
+              >
+                <Text
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.2}
+                  style={[styles.badgeText, { color: theme.white }]}
+                >
+                  {ask.badge}
+                </Text>
+              </View>
+            )}
+          </Pressable>
+        )}
       </Animated.View>
     </View>
   );
 }
 const styles = StyleSheet.create({
   slot: { position: "absolute", left: 0, right: 0, bottom: 0, justifyContent: "flex-end" },
-  items: { height: dockRowHeight, flexDirection: "row", marginHorizontal: 12 },
+  row: { height: dockRowHeight, flexDirection: "row", alignItems: "center", marginHorizontal: 10 },
+  items: { flex: 1, height: dockRowHeight, flexDirection: "row" },
+  ask: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    marginHorizontal: 6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  askBadge: { top: -2, left: undefined, right: -2 },
   item: { flex: 1, alignItems: "center", justifyContent: "center", gap: 3 },
   label: { fontSize: 11, fontWeight: "500" },
   badge: {

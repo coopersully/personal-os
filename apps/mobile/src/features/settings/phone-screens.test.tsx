@@ -1,0 +1,911 @@
+// @vitest-environment jsdom
+/** The iPhone's Settings home, Agents, one agent's steps, Connect, Activity and Texting pages. */
+import type { AgentOverview, AgentOverviewAgent } from "@personal-os/domain";
+import { workspaceAgentKeys } from "@personal-os/domain";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { PropsWithChildren, ReactElement, ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { RowTiles } from "../../components/forms/row-look";
+import { failedRuns, PhoneActivityScreen } from "./activity-phone";
+import { ConnectAgentScreen, reachLine, workspacePower } from "./agent-connect";
+import { AgentUpkeepScreen, cadenceLine } from "./agent-upkeep";
+import { AgentsOverviewScreen } from "./agents-overview";
+import {
+  accountRows,
+  accountsLine,
+  bankCount,
+  clockTime,
+  interruptionsLine,
+  PhoneSettingsHome,
+} from "./phone-home";
+import { PhoneAccountScreen, PhoneBriefingScreen, PhoneLookScreen } from "./phone-pages";
+import { messagesUrl, PhoneTextingScreen } from "./texting-chat";
+
+vi.mock("react", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/package.json`)("react");
+});
+vi.mock("@tanstack/react-query", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
+});
+type Action = { id: string; label: string; onPress: () => void };
+const h = vi.hoisted(() => ({
+  api: {} as Record<string, ReturnType<typeof vi.fn>>,
+  workspaces: undefined as string[] | undefined,
+  signedIn: true,
+  params: {} as Record<string, string>,
+  menu: [] as { id: string; label: string; onPress: () => void }[],
+  title: "",
+  router: { push: vi.fn(), back: vi.fn(), replace: vi.fn(), canGoBack: vi.fn(() => true) },
+  toast: {
+    loading: vi.fn(() => "toast"),
+    success: vi.fn(),
+    error: vi.fn(),
+    dismiss: vi.fn(),
+  },
+  share: vi.fn(async (_content: { message: string }) => ({})),
+  openURL: vi.fn(async (_url: string) => true),
+  openSettings: vi.fn(async () => {}),
+  confirm: vi.fn(),
+  appState: undefined as undefined | ((state: string) => void),
+  push: null as null | { enabled: boolean; mailEnabled: boolean },
+  open: vi.fn(),
+}));
+vi.mock("react-native", async () => ({
+  ...(await import("../../../test/native")),
+  Share: { share: h.share },
+  Linking: { openURL: h.openURL, openSettings: h.openSettings },
+  AppState: {
+    addEventListener: (_event: string, listener: (state: string) => void) => {
+      h.appState = listener;
+      return { remove: () => {} };
+    },
+  },
+}));
+vi.mock("expo-router", () => ({
+  router: h.router,
+  useLocalSearchParams: () => h.params,
+  Redirect: ({ href }: { href: string }) => <a href={href}>Elsewhere</a>,
+  Stack: {
+    Screen: ({ options }: { options: { title?: string } }) => {
+      if (options.title) h.title = options.title;
+      return null;
+    },
+  },
+}));
+vi.mock("expo-crypto", () => ({ randomUUID: () => "00000000-0000-4000-8000-0000000000aa" }));
+vi.mock("expo-constants", () => ({
+  default: { nativeAppVersion: "2.4.1", nativeBuildVersion: "81" },
+}));
+vi.mock("react-native-svg", () => import("../../../test/svg"));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }),
+}));
+vi.mock("sonner-native", () => ({ toast: h.toast }));
+vi.mock("../auth/context", () => {
+  const session = { epoch: () => 1, api: () => h.api };
+  return {
+    useOptionalAuth: () => null,
+    useAuth: () => ({
+      state: {
+        user: h.signedIn
+          ? {
+              id: "owner",
+              displayName: "Sam Rivera",
+              email: "sam@example.test",
+              ...(h.workspaces && { workspaces: h.workspaces }),
+            }
+          : null,
+      },
+      session,
+    }),
+  };
+});
+vi.mock("../../components/icons", () => ({
+  icons: {},
+  Icon: ({ name }: { name: string }) => <i data-icon={name} />,
+}));
+vi.mock("../../components/screen", () => ({
+  Screen: ({ children }: PropsWithChildren) => <main>{children}</main>,
+}));
+vi.mock("../../components/keyboard-avoiding-page", () => ({
+  KeyboardAvoidingPage: ({ children }: PropsWithChildren) => <div>{children}</div>,
+}));
+vi.mock("../../components/placeholder", () => ({
+  Placeholder: ({ label }: { label: string }) => <p role="status">{label}</p>,
+}));
+vi.mock("../../components/workspace-chrome", () => ({
+  WorkspaceChrome: ({ children }: PropsWithChildren) => <>{children}</>,
+}));
+vi.mock("../../components/header-page", () => ({
+  useWorkspaceHeader: ({ menu }: { menu: Action[] }) => {
+    h.menu = menu;
+  },
+}));
+vi.mock("../../components/editor-header", () => ({
+  editorActionsOptions: (_label: string, actions: Action[]) => {
+    h.menu = actions;
+    return {};
+  },
+}));
+vi.mock("../../components/picture-screen", () => ({
+  hasPictures: true,
+  PictureScreen: ({
+    picture,
+    children,
+  }: PropsWithChildren<{
+    picture: { title: string; detail?: string; art?: ReactNode; artLabel?: string };
+  }>) => (
+    <main>
+      <h1>{picture.title}</h1>
+      <p>{picture.detail}</p>
+      <div role="img" aria-label={picture.artLabel ?? "Empty"}>
+        {picture.art}
+      </div>
+      {children}
+    </main>
+  ),
+}));
+vi.mock("../../components/forms/use-dirty-dismiss", () => ({ useDirtyDismiss: () => undefined }));
+vi.mock("../../components/forms/details-body", () => ({
+  DetailsBody: ({ children }: PropsWithChildren) => <main>{children}</main>,
+}));
+vi.mock("../briefing/morning-settings", () => ({
+  MorningBriefingSettings: () => <p>When your morning starts</p>,
+}));
+vi.mock("../briefing/live-data", () => ({ openGlancePath: h.open }));
+vi.mock("../briefing/handled", () => ({
+  handledRows: (events: { status: string }[], items: { status: string }[]) => ({
+    added: events.filter(({ status }) => status === "added"),
+    closed: items.filter(({ status }) => status === "closed"),
+  }),
+}));
+vi.mock("../mail/recap-sheet", () => ({
+  RecapSheet: ({ close, open }: { close: () => void; open: (id: string) => void }) => (
+    <div role="dialog">
+      <button type="button" onClick={close}>
+        Close recap
+      </button>
+      <button type="button" onClick={() => open("thread 1")}>
+        Open email
+      </button>
+    </div>
+  ),
+}));
+vi.mock("../notifications/finance-push-provider", () => ({ useFinancePush: () => h.push }));
+vi.mock("../rituals/device", () => ({ ritualDeviceId: async () => "device" }));
+vi.mock("../tasks/data", () => ({ errorMessage: (error: Error) => error.message }));
+vi.mock("../tasks/ui", () => ({ confirm: h.confirm }));
+vi.mock("./settings-screen", () => ({
+  settingsScreens: new Proxy({}, { get: () => () => null }),
+}));
+vi.mock("./texting", () => ({ TextingSettingsScreen: () => <p>Connect a phone</p> }));
+
+// Late morning, so "Today" and today's times read the same whenever the tests run.
+const now = new Date(2026, 6, 14, 13, 10);
+const at = (hour: number, minute = 0) => new Date(2026, 6, 14, hour, minute).toISOString();
+const agent = (
+  key: AgentOverviewAgent["agent"],
+  change: Partial<AgentOverviewAgent> = {},
+): AgentOverviewAgent => ({
+  agent: key,
+  state: "on",
+  surface: "claude_code_routine",
+  trigger: null,
+  lastRunAt: at(13),
+  nextRunAt: at(14),
+  steps: [{ id: "inbox", title: "Sort the inbox", owner: "nohmi", enabled: true }],
+  changes: [],
+  ...change,
+});
+const overview = (change: Partial<AgentOverview> = {}): AgentOverview => ({
+  since: at(0),
+  asOf: now.toISOString(),
+  agents: workspaceAgentKeys.map((key) => agent(key)),
+  runs: [
+    { id: "r1", agent: "mail", at: at(2), changes: 4, failed: false },
+    { id: "r2", agent: "finances", at: at(3), changes: 0, failed: true },
+    { id: "r3", agent: "finances", at: at(4), changes: 9, failed: false },
+  ],
+  ...change,
+});
+const allOff = () =>
+  overview({
+    agents: workspaceAgentKeys.map((key) =>
+      agent(key, { state: "off", surface: null, lastRunAt: null, nextRunAt: null }),
+    ),
+    runs: [],
+  });
+const financeSteps = {
+  version: 3,
+  overlay: { defaults: [], added: [] as object[] },
+  steps: [
+    { id: "chat", kind: "default", title: "Answer you", locked: false, enabled: true },
+    { id: "budget", kind: "default", title: "Check the budget", locked: true, enabled: true },
+    {
+      id: "inbox",
+      kind: "default",
+      title: "Sort charges",
+      locked: false,
+      enabled: true,
+      reworded: true,
+    },
+    { id: "report", kind: "default", title: "Send a report", locked: false, enabled: false },
+  ],
+};
+const schedule = { id: "s1", version: 2, state: "active" };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.useFakeTimers({ toFake: ["Date"], now });
+  Object.assign(h, {
+    workspaces: undefined,
+    signedIn: true,
+    params: {},
+    menu: [],
+    title: "",
+    push: { enabled: true, mailEnabled: false },
+  });
+  h.router.canGoBack.mockReturnValue(true);
+  h.api = {
+    getAgentOverview: vi.fn(async () => overview()),
+    getTodayGlance: vi.fn(async () => ({ needsYou: [{}, {}] })),
+    getTodaySetup: vi.fn(async () => ({
+      morningBriefing: { enabled: true, minute: 450 },
+      decisionAlerts: { enabled: false },
+      agents: { mail: true, tasks: true, calendar: false, finances: true, coordinator: false },
+    })),
+    getKnowledgeOverview: vi.fn(async () => ({ total: 1240 })),
+    listConnectors: vi.fn(async () => [{ mailEnabled: true, calendarEnabled: true }]),
+    listFinanceAccounts: vi.fn(async () => ({
+      accounts: [{ institution: "Harbor Bank", providerConnectionId: "p1", status: "active" }],
+    })),
+    getManagedMailHostSetup: vi.fn(async () => ({
+      bootstrap: "Set up Mail",
+      schedules: [schedule],
+    })),
+    getTasksAgentSetup: vi.fn(async () => ({ bootstrap: "Set up Tasks", schedules: [schedule] })),
+    getCalendarAgentSetup: vi.fn(async () => ({
+      bootstrap: "Set up Calendar",
+      schedules: [schedule],
+    })),
+    getCoordinatorHostSetup: vi.fn(async () => ({
+      bootstrap: "Set up the coordinator",
+      schedules: [schedule],
+    })),
+    cancelManagedMailHost: vi.fn(async () => ({})),
+    cancelTasksAgent: vi.fn(async () => ({})),
+    cancelCalendarAgent: vi.fn(async () => ({})),
+    cancelCoordinatorHost: vi.fn(async () => ({})),
+    getFinanceAgentSteps: vi.fn(async () => financeSteps),
+    updateFinanceAgentSteps: vi.fn(async () => ({})),
+    listAgentAccounts: vi.fn(async () => ({
+      accounts: [{ id: "a1", platform: "claude" }],
+      connections: [
+        {
+          id: "c1",
+          active: true,
+          agentAccountId: "a1",
+          scopes: ["finances:read", "finances:write", "mail:read", "mail:write", "tasks:read"],
+        },
+      ],
+    })),
+    getAgentConnectionGuide: vi.fn(async () => ({
+      mcpUrl: "https://nohmi.example.test/mcp",
+      skill: { setupPrompt: "Set up nohmi" },
+    })),
+    listActivityPage: vi.fn(async () => ({ events: [] })),
+    getActivityVolume: vi.fn(async () => ({ groups: [] })),
+    listTasksAgentItems: vi.fn(async () => ({ items: [] })),
+    listCalendarAgentEvents: vi.fn(async () => ({ events: [] })),
+    getMailRecap: vi.fn(async () => ({
+      counts: { filed: 0, archived: 0, snoozed: 0, drafted: 0 },
+    })),
+    undoTasksAgentItem: vi.fn(async () => ({})),
+    undoCalendarAgentEvent: vi.fn(async () => ({})),
+    getTextingConnection: vi.fn(async () => ({ state: "none" })),
+    getTextConversation: vi.fn(async () => ({ messages: [] })),
+  };
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+const show = (page: ReactElement) =>
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <RowTiles.Provider value>{page}</RowTiles.Provider>
+    </QueryClientProvider>,
+  );
+const row = (name: string | RegExp) => screen.findByRole("button", { name });
+const choose = (label: string) =>
+  act(() => h.menu.find((action) => action.label === label)?.onPress());
+
+describe("Settings home", () => {
+  it("shows how each thing is set now, and opens it", async () => {
+    show(<PhoneSettingsHome />);
+    const briefing = await row("Morning briefing");
+    await within(briefing).findByText("7:30 AM");
+    expect(within(await row("Interruptions")).getByText("Money only")).toBeVisible();
+    expect(within(await row("Agents")).getByText("3 on")).toBeVisible();
+    await within(await row("Memory")).findByText("1,240");
+    await within(await row("Accounts")).findByText("1 mail, 1 calendar, 1 bank");
+    // Nothing on the page searches: that is the header's job everywhere else.
+    expect(screen.queryByRole("textbox")).toBeNull();
+    for (const [name, path] of [
+      ["Sam Rivera", "/settings/account"],
+      ["Morning briefing", "/settings/briefing"],
+      ["Interruptions", "/settings/notifications"],
+      ["Look", "/settings/look"],
+      ["Agents", "/settings/agents"],
+      ["Memory", "/memory"],
+      ["Accounts", "/settings/connections"],
+      ["Mail", "/settings/mail"],
+      ["Finances", "/settings/finances"],
+    ] as const) {
+      fireEvent.click(await row(name));
+      expect(h.router.push).toHaveBeenLastCalledWith(path);
+    }
+  });
+
+  it("closes to where the person was, or to Today from a cold link", async () => {
+    show(<PhoneSettingsHome />);
+    fireEvent.click(await row("Close"));
+    expect(h.router.back).toHaveBeenCalledOnce();
+    h.router.canGoBack.mockReturnValue(false);
+    fireEvent.click(await row("Close"));
+    expect(h.router.replace).toHaveBeenCalledWith("/");
+  });
+
+  it("offers an account with one workspace only what it may open", async () => {
+    h.workspaces = ["finances"];
+    show(<PhoneSettingsHome />);
+    expect(await row("Finances")).toBeVisible();
+    expect(await row("Agents")).toBeVisible();
+    for (const name of ["Memory", "Morning briefing", "Look", "Mail"])
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    expect(h.api.getKnowledgeOverview).not.toHaveBeenCalled();
+    expect(h.api.getTodaySetup).not.toHaveBeenCalled();
+  });
+
+  it("says what may interrupt, what is connected and when, in a few words", () => {
+    const alerts = { decisions: false, finance: false, mail: false };
+    expect(interruptionsLine(alerts)).toBe("Off");
+    expect(interruptionsLine({ ...alerts, decisions: true })).toBe("Decisions");
+    expect(interruptionsLine({ ...alerts, mail: true })).toBe("Mail only");
+    expect(interruptionsLine({ ...alerts, mail: true, finance: true })).toBe("Needs me");
+    expect(accountsLine([], 0)).toBe("Nothing connected yet");
+    expect(accountsLine([], 4)).toBe("4 banks");
+    expect(clockTime(0)).toBe("12:00 AM");
+    const account = { institution: "Harbor Bank", providerConnectionId: null, status: "active" };
+    // Two accounts at one bank are one bank, and money typed in by hand is none.
+    expect(bankCount([account, account, { ...account, status: "manual" }] as never)).toBe(1);
+  });
+
+  it("draws nothing once the person has signed out", () => {
+    h.signedIn = false;
+    for (const Page of [
+      PhoneSettingsHome,
+      AgentsOverviewScreen,
+      ConnectAgentScreen,
+      PhoneActivityScreen,
+      PhoneTextingScreen,
+    ]) {
+      const view = show(<Page />);
+      expect(view.container).toBeEmptyDOMElement();
+    }
+  });
+});
+
+describe("The pages behind Settings", () => {
+  it("keeps every setting without a home row under Account", () => {
+    show(<PhoneAccountScreen />);
+    expect(h.title).toBe("Account");
+    expect(screen.getByText("sam@example.test")).toBeVisible();
+    expect(screen.getByText(/Build/)).toHaveTextContent("nohmi 2.4.1 · Build 81");
+    for (const { label } of accountRows)
+      expect(screen.getByRole("button", { name: label })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Security & Access" }));
+    expect(h.router.push).toHaveBeenCalledWith("/settings/security");
+  });
+
+  it("puts check-ins and interruptions beside the morning briefing", () => {
+    show(<PhoneBriefingScreen />);
+    expect(screen.getByText("When your morning starts")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Rituals" }));
+    fireEvent.click(screen.getByRole("button", { name: "Interruptions" }));
+    expect(h.router.push.mock.calls).toEqual([["/settings/rituals"], ["/settings/notifications"]]);
+  });
+
+  it("points to the iPhone for light and dark, with one toast when that fails", async () => {
+    show(<PhoneLookScreen />);
+    fireEvent.click(screen.getByRole("button", { name: "Widgets & Siri" }));
+    expect(h.router.push).toHaveBeenCalledWith("/settings/widgets");
+    h.openSettings.mockRejectedValueOnce(new Error("no"));
+    fireEvent.click(screen.getByRole("button", { name: "iPhone settings for nohmi" }));
+    await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
+    expect(screen.queryByText("Couldn’t open iPhone settings")).toBeNull();
+  });
+});
+
+describe("Agents", () => {
+  it("draws the night from real runs and lists the coordinator, then upkeep", async () => {
+    show(<AgentsOverviewScreen />);
+    const coordinator = await row("Coordinator");
+    expect(within(coordinator).getByText("Ranks Today · on Claude")).toBeVisible();
+    await screen.findByText("3 runs, 0 changes, 2 questions for you");
+    expect(screen.getByRole("heading", { name: "Upkeep" })).toBeVisible();
+    fireEvent.click(await row("Mail"));
+    expect(h.router.push).toHaveBeenCalledWith("/settings/agents/upkeep?agent=mail");
+    for (const [label, path] of [
+      ["Activity", "/settings/activity"],
+      ["Connect an agent", "/settings/agents/setup"],
+      ["Connected agents", "/settings/agents/connected"],
+      ["Reviews", "/settings/agents/reviews"],
+      ["What agents can do", "/settings/agents/access"],
+      ["Review policy", "/settings/agents/policy"],
+    ] as const) {
+      choose(label);
+      expect(h.router.push).toHaveBeenLastCalledWith(path);
+    }
+  });
+
+  it("offers to connect one when none is on", async () => {
+    h.api.getAgentOverview?.mockResolvedValue(allOff());
+    show(<AgentsOverviewScreen />);
+    fireEvent.click(await row("Connect an agent"));
+    expect(h.router.push).toHaveBeenCalledWith("/settings/agents/setup");
+    expect(screen.getAllByText("Turn on")).toHaveLength(5);
+  });
+
+  it("says when the history didn’t load and reads it again", async () => {
+    h.api.getAgentOverview?.mockRejectedValueOnce(new Error("offline"));
+    show(<AgentsOverviewScreen />);
+    expect(screen.getByRole("status")).toHaveTextContent("Loading agents");
+    fireEvent.click(await row("Try again"));
+    expect(await row("Coordinator")).toBeVisible();
+  });
+
+  it("shows an account with one workspace that agent alone", async () => {
+    h.workspaces = ["finances"];
+    show(<AgentsOverviewScreen />);
+    expect(await row("Finances")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Mail" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Coordinator" })).toBeNull();
+    expect(h.menu.map(({ id }) => id)).not.toContain("activity");
+  });
+});
+
+describe("One agent’s steps", () => {
+  it("says how often it runs", () => {
+    const every = (everyMinutes: number) =>
+      cadenceLine({ type: "recurring", recurrence: { everyMinutes } } as never);
+    const daily = (...localTimes: string[]) =>
+      cadenceLine({ type: "scheduled", localTimes } as never);
+    expect(cadenceLine(null)).toBe("On its own schedule");
+    expect(cadenceLine({ type: "event" } as never)).toBe("When something happens");
+    expect([every(60), every(1440), every(90), every(120)]).toEqual([
+      "Every hour",
+      "Every day",
+      "Every 90 minutes",
+      "Every 2 hours",
+    ]);
+    expect(daily("09:00", "17:30")).toBe("Every day at 9 AM and 5:30 PM");
+    expect(daily(...Array.from({ length: 24 }, (_, hour) => `${hour}:00`))).toBe("Every hour");
+  });
+
+  it("returns to Agents for an agent that doesn’t exist", () => {
+    h.params = { agent: "chores" };
+    show(<AgentUpkeepScreen />);
+    expect(screen.getByRole("link")).toHaveAttribute("href", "/settings/agents");
+  });
+
+  it("lists what a workspace agent does and turns it off after asking", async () => {
+    h.params = { agent: "mail" };
+    show(<AgentUpkeepScreen />);
+    expect(await screen.findByText("Sort the inbox")).toBeVisible();
+    expect(h.title).toBe("Mail upkeep");
+    await waitFor(() => expect(h.menu.map(({ id }) => id)).toContain("off"));
+    choose("Its questions and results");
+    expect(h.router.push).toHaveBeenLastCalledWith("/mail/managed");
+    choose("Activity");
+    expect(h.router.push).toHaveBeenLastCalledWith("/settings/activity");
+    choose("Share setup message");
+    expect(h.share).toHaveBeenCalledWith({ message: "Set up Mail" });
+    choose("Turn off");
+    expect(h.api.cancelManagedMailHost).not.toHaveBeenCalled();
+    await act(async () => h.confirm.mock.calls[0]?.[2]());
+    expect(h.api.cancelManagedMailHost).toHaveBeenCalledWith("s1", 2);
+    expect(h.toast.success).toHaveBeenCalledWith("Mail upkeep is off", { id: "toast" });
+  });
+
+  it.each([
+    ["tasks", "cancelTasksAgent"],
+    ["calendar", "cancelCalendarAgent"],
+    ["coordinator", "cancelCoordinatorHost"],
+  ])("turns %s off through its own endpoint", async (key, cancel) => {
+    h.params = { agent: key };
+    show(<AgentUpkeepScreen />);
+    await waitFor(() => expect(h.menu.map(({ id }) => id)).toContain("off"));
+    choose("Turn off");
+    await act(async () => h.confirm.mock.calls[0]?.[2]());
+    expect(h.api[cancel]).toHaveBeenCalledWith("s1", 2);
+  });
+
+  it("shares the setup message to turn one on, with a toast when sharing fails", async () => {
+    h.params = { agent: "tasks" };
+    h.api.getAgentOverview?.mockResolvedValue(allOff());
+    show(<AgentUpkeepScreen />);
+    expect(await screen.findByText("Not turned on yet")).toBeVisible();
+    await waitFor(() => expect(h.menu.map(({ id }) => id)).toContain("share"));
+    h.share.mockRejectedValueOnce(new Error("no"));
+    fireEvent.click(await row("Turn on"));
+    expect(h.share).toHaveBeenCalledWith({ message: "Set up Tasks" });
+    await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
+  });
+
+  it("gives the coordinator its card and its last run", async () => {
+    h.params = { agent: "coordinator" };
+    show(<AgentUpkeepScreen />);
+    expect(await screen.findByText("On its own schedule, on Claude")).toBeVisible();
+    fireEvent.click(await row("Ran at 1:00"));
+    expect(h.router.push).toHaveBeenCalledWith("/settings/activity");
+    cleanup();
+    h.api.getAgentOverview?.mockResolvedValue(
+      overview({ agents: [agent("coordinator", { lastRunAt: "2026-07-02T09:00:00Z" })] }),
+    );
+    show(<AgentUpkeepScreen />);
+    expect(await row(/^Ran on /)).toBeVisible();
+  });
+
+  it("asks again when the steps don’t load", async () => {
+    h.params = { agent: "finances" };
+    h.api.getFinanceAgentSteps?.mockRejectedValueOnce(new Error("offline"));
+    show(<AgentUpkeepScreen />);
+    fireEvent.click(await row("Try again"));
+    expect(await row("Check the budget")).toBeVisible();
+  });
+
+  it("adds, edits, turns off and saves a money step", async () => {
+    h.params = { agent: "finances" };
+    show(<AgentUpkeepScreen />);
+    // A reworded step is one of the person's own rules.
+    expect(await screen.findByText("On its own schedule, by your rules")).toBeVisible();
+    expect(within(await row("Check the budget")).getByText("Checked by nohmi")).toBeVisible();
+    expect(within(await row("Sort charges")).getByText("In your words")).toBeVisible();
+    expect(within(await row("Send a report")).getByText("Off")).toBeVisible();
+    fireEvent.click(await row("Answer you"));
+    expect(h.router.push).toHaveBeenCalledWith("/finance-agent-steps");
+    expect(await row("Save")).toBeDisabled();
+
+    fireEvent.click(await row("Add step"));
+    // An unfinished step can be neither saved nor followed by another.
+    expect(await row("Save")).toBeDisabled();
+    expect(await row("Add step")).toBeDisabled();
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
+      target: { value: "Log big purchases " },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "What to do" }), {
+      target: { value: "Note anything over $200" },
+    });
+    fireEvent.click(await row("Turn off"));
+    fireEvent.click(await row("Save"));
+    await waitFor(() =>
+      expect(h.toast.success).toHaveBeenCalledWith("Steps saved", { id: "toast" }),
+    );
+    expect(h.api.updateFinanceAgentSteps).toHaveBeenCalledWith({
+      expectedVersion: 3,
+      overlay: {
+        defaults: [],
+        added: [
+          {
+            id: "00000000-0000-4000-8000-0000000000aa",
+            title: "Log big purchases",
+            text: "Note anything over $200",
+            enabled: false,
+          },
+        ],
+      },
+    });
+    fireEvent.click(await row("Remove"));
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("sends Finances to its own page to turn on", async () => {
+    h.params = { agent: "finances" };
+    h.api.getAgentOverview?.mockResolvedValue(allOff());
+    show(<AgentUpkeepScreen />);
+    fireEvent.click(await row("Turn on"));
+    expect(h.router.push).toHaveBeenCalledWith("/finance-automations");
+  });
+});
+
+describe("Connect an agent", () => {
+  it("words what permissions allow", () => {
+    expect(workspacePower(new Set(), "mail")).toBeNull();
+    expect(workspacePower(new Set(["mail:read"]), "mail")).toBe(
+      "Read only. Never sends without you.",
+    );
+    expect(workspacePower(new Set(["tasks:read", "tasks:write"]), "tasks")).toBe("Read and act");
+    expect(reachLine(new Set())).toBe("Nothing chosen yet");
+    expect(reachLine(new Set(["mail:read"]))).toBe("Read only, in one workspace");
+  });
+
+  it("marks finished steps and offers what is left", async () => {
+    h.api.getAgentOverview?.mockResolvedValue(
+      overview({
+        agents: workspaceAgentKeys.map((key) =>
+          agent(key, key === "mail" ? {} : { state: "off", surface: null }),
+        ),
+      }),
+    );
+    show(<ConnectAgentScreen />);
+    expect(await row("Add nohmi in Claude, done")).toBeVisible();
+    expect(screen.getByText("Read and act, in three workspaces")).toBeVisible();
+    expect(screen.getByText("1 of 5 on in Claude")).toBeVisible();
+    expect(screen.getByText("Read and act. Never sends without you.")).toBeVisible();
+    expect(within(await row("Calendar")).getByText("Can’t see it")).toBeVisible();
+    fireEvent.click(await row("Turn on"));
+    expect(h.share).toHaveBeenCalledWith({ message: "Set up nohmi" });
+    fireEvent.click(await row("Calendar"));
+    expect(h.router.push).toHaveBeenLastCalledWith("/settings/agents/access");
+    fireEvent.click(await row("Later"));
+    expect(h.router.back).toHaveBeenCalledOnce();
+    choose("Setup details");
+    expect(h.router.push).toHaveBeenLastCalledWith("/settings/agents/guide");
+    choose("Connected agents");
+    expect(h.router.push).toHaveBeenLastCalledWith("/settings/agents/connected");
+  });
+
+  it("ends when every agent is on", async () => {
+    show(<ConnectAgentScreen />);
+    expect(await screen.findByText("All set")).toBeVisible();
+    fireEvent.click(await row("See agents"));
+    expect(h.router.push).toHaveBeenCalledWith("/settings/agents");
+  });
+
+  it("starts the other app from its address, with a toast when sharing fails", async () => {
+    show(<ConnectAgentScreen />);
+    await screen.findByText("All set");
+    choose("Connect Codex instead");
+    expect(await row("Add nohmi in Codex, not done")).toBeVisible();
+    expect(screen.getByText("Creates 5 scheduled runs in Codex")).toBeVisible();
+    expect(screen.queryByText("What it can do")).toBeNull();
+    h.share.mockRejectedValueOnce(new Error("no"));
+    fireEvent.click(await row("Share address"));
+    expect(h.share).toHaveBeenCalledWith({ message: "https://nohmi.example.test/mcp" });
+    await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
+  });
+
+  it("reads again only what failed", async () => {
+    h.api.getAgentConnectionGuide?.mockRejectedValueOnce(new Error("offline"));
+    show(<ConnectAgentScreen />);
+    fireEvent.click(await row("Try again"));
+    expect(await screen.findByText("All set")).toBeVisible();
+    expect(h.api.listAgentAccounts).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Activity", () => {
+  const event = (id: string, action: string, actorType: string, hour: number) => ({
+    id,
+    action,
+    actorType,
+    entityType: "task",
+    entityId: `entity-${id}`,
+    createdAt: at(hour),
+  });
+  const busy = () => {
+    h.api.listActivityPage?.mockResolvedValue({
+      events: [
+        event("e1", "task.completed", "user", 12),
+        event("e2", "finance.transaction_categorized", "agent", 11),
+        event("e3", "finance.transaction_categorized", "agent", 11),
+        { ...event("e4", "task.completed", "agent", 10), entityId: "t1" },
+      ],
+    });
+    h.api.listTasksAgentItems?.mockResolvedValue({
+      items: [
+        {
+          id: "i1",
+          status: "closed",
+          taskId: "t1",
+          title: "Return the library book",
+          reason: "The library says it is back",
+          createdAt: at(10),
+        },
+      ],
+    });
+    h.api.listCalendarAgentEvents?.mockResolvedValue({
+      events: [
+        {
+          id: "v1",
+          status: "added",
+          eventId: "ev1",
+          title: "Dentist",
+          startsAt: at(16),
+          createdAt: at(9),
+        },
+      ],
+    });
+    h.api.getMailRecap?.mockResolvedValue({
+      counts: { filed: 6, archived: 2, snoozed: 0, drafted: 0 },
+    });
+    h.api.getActivityVolume?.mockResolvedValue({
+      groups: [
+        { action: "calendar.synced", count: 41 },
+        { action: "task.completed", count: 2 },
+      ],
+    });
+  };
+
+  it("folds the same work together and keeps routine syncs to one row", async () => {
+    busy();
+    show(<PhoneActivityScreen />);
+    expect(await row("2 charges sorted")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Today" })).toBeVisible();
+    expect(await row("You closed a task")).toBeVisible();
+    // The agent's own record of the task is replaced by the row with Undo.
+    expect(screen.queryByRole("button", { name: "1 task closed" })).toBeNull();
+    expect(await row("Finances didn’t finish a run")).toBeVisible();
+    fireEvent.click(await row("Finances didn’t finish a run"));
+    expect(h.router.push).toHaveBeenLastCalledWith("/settings/agents/upkeep?agent=finances");
+    expect(await screen.findByText("41 routine syncs")).toBeVisible();
+    for (const press of ["Show routine syncs", "2 charges sorted"]) {
+      fireEvent.click(await row(press));
+      expect(h.router.push).toHaveBeenLastCalledWith("/settings/activity-log");
+    }
+    choose("Agents");
+    expect(h.router.push).toHaveBeenLastCalledWith("/settings/agents");
+    choose("Full log");
+    expect(h.router.push).toHaveBeenLastCalledWith("/settings/activity-log");
+    expect(h.api.listActivityPage).toHaveBeenCalledWith({ changes: true, limit: 100 });
+  });
+
+  it("shows one side at a time", async () => {
+    busy();
+    show(<PhoneActivityScreen />);
+    await row("2 charges sorted");
+    fireEvent.click(await row("You"));
+    expect(screen.queryByRole("button", { name: "2 charges sorted" })).toBeNull();
+    expect(await row("You closed a task")).toBeVisible();
+    expect(screen.queryByText("41 routine syncs")).toBeNull();
+    fireEvent.click(await row("Agents"));
+    expect(screen.queryByRole("button", { name: "You closed a task" })).toBeNull();
+  });
+
+  it("takes an agent’s work back once, and says so in a toast", async () => {
+    busy();
+    let finish: (value: unknown) => void = () => {};
+    h.api.undoTasksAgentItem?.mockReturnValueOnce(new Promise((done) => (finish = done)));
+    show(<PhoneActivityScreen />);
+    const undo = await row("Undo closing Return the library book");
+    fireEvent.click(undo);
+    fireEvent.click(undo);
+    await waitFor(() => expect(undo).toBeDisabled());
+    await act(async () => finish({}));
+    expect(h.api.undoTasksAgentItem).toHaveBeenCalledExactlyOnceWith("i1");
+    expect(h.toast.success).toHaveBeenCalledWith("Reopened Return the library book", {
+      id: "toast",
+    });
+    expect(screen.queryByText("Reopened Return the library book")).toBeNull();
+  });
+
+  it("says when Undo didn’t work", async () => {
+    busy();
+    h.api.undoCalendarAgentEvent?.mockRejectedValueOnce(new Error("changed"));
+    show(<PhoneActivityScreen />);
+    fireEvent.click(await row("Undo adding Dentist"));
+    await waitFor(() =>
+      expect(h.toast.error).toHaveBeenCalledWith(
+        "Couldn’t undo",
+        expect.objectContaining({ id: "toast" }),
+      ),
+    );
+    expect(screen.queryByText("Couldn’t undo")).toBeNull();
+  });
+
+  it("opens the task, the event and the sorted emails themselves", async () => {
+    busy();
+    show(<PhoneActivityScreen />);
+    fireEvent.click(await row("Closed “Return the library book”"));
+    expect(h.open).toHaveBeenLastCalledWith("/tasks?task=t1");
+    fireEvent.click(await row("Added “Dentist”"));
+    expect(h.open).toHaveBeenLastCalledWith("/calendar?event=ev1");
+    expect(await screen.findByText("8 emails sorted")).toBeVisible();
+    fireEvent.click(await row("See sorted emails"));
+    fireEvent.click(await row("Close recap"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(await row("See sorted emails"));
+    fireEvent.click(await row("Open email"));
+    expect(h.open).toHaveBeenLastCalledWith("/mail?thread=thread%201");
+  });
+
+  it("says when nothing changed, for each side", async () => {
+    h.api.getAgentOverview?.mockResolvedValue(overview({ runs: [] }));
+    show(<PhoneActivityScreen />);
+    expect(await screen.findByText("Nothing has changed lately.")).toBeVisible();
+    fireEvent.click(await row("You"));
+    expect(screen.getByText("You haven’t changed anything lately.")).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Today" })).toBeNull();
+  });
+
+  it("follows a failed run to the one after it", () => {
+    expect(failedRuns(undefined, now)).toEqual([]);
+    const run = { id: "x", agent: "coordinator" as const, at: at(2), changes: 0, failed: true };
+    expect(failedRuns(overview({ runs: [run] }), now)[0]?.detail).toBe("It tries again next time");
+    expect(
+      failedRuns(overview({ runs: [run, { ...run, id: "y", at: at(3) }] }), now)[0]?.detail,
+    ).toBe("Ran again at 3:00");
+  });
+});
+
+describe("Texting", () => {
+  const texts = {
+    messages: [
+      { id: "m1", senderKind: "agent", text: "Rent went out today.", occurredAt: at(8) },
+      { id: "m2", senderKind: "human", text: "Thanks", occurredAt: at(9) },
+    ],
+  };
+  const connected = () =>
+    h.api.getTextingConnection?.mockResolvedValue({
+      state: "active",
+      senderPhoneNumber: "+15550100",
+    });
+
+  it("starts with setup until a phone is connected", async () => {
+    show(<PhoneTextingScreen />);
+    expect(await screen.findByText("Connect a phone")).toBeVisible();
+    expect(h.api.getTextConversation).not.toHaveBeenCalled();
+  });
+
+  it("shows the conversation and hands a reply to Messages", async () => {
+    connected();
+    h.api.getTextConversation?.mockResolvedValue(texts);
+    show(<PhoneTextingScreen />);
+    expect(await screen.findByText("Rent went out today.")).toBeVisible();
+    const field = screen.getByRole("textbox", { name: "Text message" });
+    fireEvent.change(field, { target: { value: "Move it & tell me" } });
+    fireEvent.click(await row("Open in Messages"));
+    expect(h.openURL).toHaveBeenCalledWith("sms:+15550100&body=Move%20it%20%26%20tell%20me");
+    await waitFor(() => expect(field).toHaveValue(""));
+    choose("Phone and consent");
+    expect(h.router.push).toHaveBeenLastCalledWith("/settings/texting-setup");
+    choose("When nohmi may text");
+    expect(h.router.push).toHaveBeenLastCalledWith("/settings/notifications/global");
+    // Coming back from Messages reads the conversation again.
+    await act(async () => h.appState?.("background"));
+    expect(h.api.getTextConversation).toHaveBeenCalledOnce();
+    await act(async () => h.appState?.("active"));
+    expect(h.api.getTextConversation).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the words when Messages can’t open", async () => {
+    connected();
+    h.openURL.mockRejectedValueOnce(new Error("no"));
+    show(<PhoneTextingScreen />);
+    expect(await screen.findByText(/No texts yet/)).toBeVisible();
+    const field = screen.getByRole("textbox", { name: "Text message" });
+    fireEvent.change(field, { target: { value: "Hello" } });
+    fireEvent.click(await row("Open in Messages"));
+    await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
+    expect(field).toHaveValue("Hello");
+  });
+
+  it("reads the texts again after a failure", async () => {
+    connected();
+    h.api.getTextConversation?.mockRejectedValueOnce(new Error("offline"));
+    show(<PhoneTextingScreen />);
+    fireEvent.click(await row("Try again"));
+    expect(await screen.findByText(/No texts yet/)).toBeVisible();
+  });
+
+  it("opens an empty message when nothing is written", () => {
+    expect(messagesUrl("+15550100", "  ")).toBe("sms:+15550100");
+  });
+});

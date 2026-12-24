@@ -1,5 +1,4 @@
 import type { SearchableWorkspace } from "@personal-os/domain";
-import { router } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
 import { FilterChip } from "../../components/filter-chip";
@@ -7,9 +6,9 @@ import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { wordLabel } from "../../presentation-words";
 import { useTheme, workspaceColor } from "../../theme";
-import { offerLink } from "../links/pending";
 import { nameList as list, useWorkspaceSearch } from "./data";
-import { searchDestination, searchResultIcon, searchResultPreview } from "./destinations";
+import { searchResultIcon, searchResultPreview } from "./destinations";
+import { openSearchResult } from "./open-result";
 
 /**
  * Header search results, grouped by workspace. Failures are reported by Sonner alone; this
@@ -67,11 +66,8 @@ export function WorkspaceSearchResults({
                   />
                 }
                 onPress={() => {
-                  const destination = searchDestination(group.workspace, item);
                   onOpen();
-                  if (destination.kind === "conversation") offerLink(destination);
-                  else if (destination.open === "push") router.push(destination.href);
-                  else router.navigate(destination.href);
+                  openSearchResult(group.workspace, item);
                 }}
               />
             ))}

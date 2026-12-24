@@ -12,6 +12,8 @@ export type RowAction = {
 export type RowActionsProps = {
   chevron?: boolean;
   placement?: "card" | "header";
+  /** The dots' color, for a header on a sky. */
+  color?: string;
   label: string;
   actions: readonly RowAction[];
 };

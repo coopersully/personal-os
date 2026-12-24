@@ -31,6 +31,9 @@ vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
   Share: { share: (...args: unknown[]) => h.share(...args) },
 }));
+// The iPhone page has its own tests in share-page.test.tsx.
+vi.mock("../../components/picture-chrome", () => ({ hasPictures: false }));
+vi.mock("./share-page", () => ({ ProjectSharePage: () => null }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 
 const h = vi.hoisted(() => ({

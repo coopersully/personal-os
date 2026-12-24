@@ -2,9 +2,10 @@
 import type { Calendar, CalendarEvent, CalendarToday } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { PropsWithChildren, ReactNode } from "react";
+import { type PropsWithChildren, type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import CalendarRoute from "../../app/(workspaces)/calendar";
+import { useHeaderPage } from "../../components/header-page";
 import type { DaySky } from "./day-sky";
 import { DaySkyPicture } from "./day-sky-picture";
 
@@ -21,6 +22,7 @@ const h = vi.hoisted(() => ({
   params: {} as { id?: string },
   listeners: new Set<(state: string) => void>(),
   refreshFailed: vi.fn(),
+  onFocus: vi.fn(),
   push: vi.fn(),
   navigate: vi.fn(),
   openURL: vi.fn(),
@@ -36,6 +38,9 @@ const h = vi.hoisted(() => ({
     setCalendarSelected: vi.fn(),
     applyCalendarSelection: vi.fn(),
     getCalendarToday: vi.fn(),
+    listEventCopies: vi.fn(),
+    listCalendarAgentEvents: vi.fn(),
+    listAppearances: vi.fn(),
   },
 }));
 vi.mock("react-native", async () => ({
@@ -66,7 +71,12 @@ vi.mock("expo-router", () => ({
   router: { push: h.push, navigate: h.navigate },
   useLocalSearchParams: () => h.params,
   Stack: { Screen: () => null },
-  useFocusEffect: () => {},
+  useFocusEffect: h.onFocus,
+}));
+vi.mock("expo-secure-store", () => ({
+  WHEN_UNLOCKED_THIS_DEVICE_ONLY: 1,
+  getItemAsync: async () => null,
+  setItemAsync: async () => {},
 }));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
@@ -210,10 +220,27 @@ function meal(
   return { meal: name, window: { startsAt, endsAt }, hasRoom };
 }
 
+/** What the page adds to the header's "…" menu. */
+function Menu() {
+  return (
+    <nav>
+      {useHeaderPage()?.menu?.map(({ id, label, onPress }) => (
+        <button key={id} type="button" onClick={onPress}>
+          {`Menu: ${label}`}
+        </button>
+      ))}
+    </nav>
+  );
+}
 let client: QueryClient;
 function mount(node: ReactNode) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-  return render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+  return render(
+    <QueryClientProvider client={client}>
+      <Menu />
+      {node}
+    </QueryClientProvider>,
+  );
 }
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 
@@ -221,6 +248,10 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-09T15:00:00.000Z"));
   vi.clearAllMocks();
+  h.onFocus.mockImplementation((focus: () => () => void) => useEffect(focus, [focus]));
+  h.api.listEventCopies.mockResolvedValue([]);
+  h.api.listCalendarAgentEvents.mockResolvedValue({ events: [] });
+  h.api.listAppearances.mockResolvedValue([]);
   h.openURL.mockReset().mockResolvedValue(undefined);
   h.api.listEvents.mockReset().mockResolvedValue([]);
   h.api.listCalendars.mockReset().mockResolvedValue([work, sam]);
@@ -251,28 +282,30 @@ it("opens on today's sky, with the next event as the sentence and every control 
   mount(<CalendarRoute />);
   expect(screen.getByRole("heading", { name: "Loading your day" })).toBeVisible();
   expect(await heading("Weekly 1:1 in 30 minutes")).toBeVisible();
-  expect(screen.getByText("10:30 AM.")).toBeVisible();
+  expect(screen.getByText("10:30.")).toBeVisible();
   expect(
     await screen.findByLabelText("Your day as a sky. Events: 1 finished, 2 still to come."),
   ).toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Next" })).toBeNull();
   expect(screen.getByText("5 hr free")).toBeVisible();
-  press(/^Weekly 1:1/);
+  // The headline already names it, so it isn't a row; the menu opens it.
+  expect(screen.queryByRole("button", { name: /^Weekly 1:1/ })).toBeNull();
+  press("Menu: Open Weekly 1:1");
   expect(h.push).toHaveBeenCalledWith({
     pathname: "/calendar-event",
     params: { id: "id-Weekly 1:1" },
   });
-  press("Add event");
+  press("Menu: New event");
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/calendar-event-edit",
     params: { day: "2026-12-09" },
   });
   press("Pull to refresh");
   await waitFor(() => expect(h.api.getCalendarToday).toHaveBeenCalledTimes(2));
-  press("Choose calendars");
-  expect(await screen.findByText("Sam")).toBeVisible();
   press("Day");
-  expect(await screen.findByRole("button", { name: "Choose a date" })).toBeVisible();
+  expect(
+    await screen.findByRole("button", { name: "Wednesday, December 9, choose a date" }),
+  ).toBeVisible();
   press("Agenda");
   expect(screen.queryByText(/^Weekly 1:1 in/)).toBeNull();
 });
@@ -321,16 +354,14 @@ it("lists an event just past midnight under its own heading, not the rest of tod
   h.api.getCalendarToday.mockResolvedValue(
     answer({
       next: { occurrence: train, startsInMinutes: 35, joinUrl: null },
-      later: [],
+      later: [occurrence("Pick up keys", "2026-12-10T06:15:00.000Z", "2026-12-10T06:30:00.000Z")],
       nothingLeft: true,
     }),
   );
   mount(<CalendarRoute />);
   expect(await heading("Late train in 35 minutes")).toBeVisible();
   expect(screen.getByRole("heading", { name: "After midnight" })).toBeVisible();
-  expect(screen.getByRole("button", { name: /^Late train/ })).toHaveTextContent(
-    "12:15 AM · In 35 min",
-  );
+  expect(screen.getByRole("button", { name: "Pick up keys" })).toHaveTextContent("1:15 to 1:30");
 });
 
 it("asks again once the day has changed", async () => {
@@ -357,7 +388,7 @@ it.each([
   await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
   expect(h.api.getCalendarToday).toHaveBeenCalledTimes(1);
   h.api.getCalendarToday.mockResolvedValue(answer({ date: "2026-12-10", next: null, later: [] }));
-  press(/Retry loading/);
+  press("Try again");
   expect(await heading("Nothing else today")).toBeVisible();
 });
 
@@ -390,7 +421,7 @@ it("offers a retry on a plain sky, and says when earlier events are missing", as
   mount(<CalendarRoute />);
   expect(await heading("Couldn’t load your day")).toBeVisible();
   expect(screen.queryByLabelText(/Your day as a sky/)).toBeNull();
-  press(/Retry loading/);
+  press("Try again");
   expect(await heading("Weekly 1:1 in 30 minutes")).toBeVisible();
   expect(await screen.findByText("Events from earlier today couldn’t be loaded.")).toBeVisible();
 });
@@ -402,6 +433,8 @@ it.each([
   h.api.listCalendars.mockResolvedValue(list);
   mount(<CalendarRoute />);
   expect(await heading(title)).toBeVisible();
+  press("Calendars");
+  expect(h.push).toHaveBeenCalledWith("/settings/calendar");
 });
 
 const drawing = (sky: DaySky) =>

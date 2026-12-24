@@ -517,8 +517,14 @@ afterEach(() => {
 
 // Assistant: where reviews are reached
 
+/** The assistant opens on the conversation, so what waits is asked for by name. */
+const reviewsPage = () => {
+  h.params = { view: "For you", ...h.params };
+  return <FinanceAssistantScreen />;
+};
+
 it("links the review destinations from the assistant", async () => {
-  mount(<FinanceAssistantScreen />);
+  mount(reviewsPage());
   fireEvent.click(await screen.findByText("Period review"));
   pushed({ view: "period", id: "pr-1" });
   for (const [title, view] of [
@@ -534,7 +540,7 @@ it("links the review destinations from the assistant", async () => {
 
 it("offers no period review before one is recorded", async () => {
   h.api.getFinanceStatus.mockResolvedValue(status(null));
-  mount(<FinanceAssistantScreen />);
+  mount(reviewsPage());
   fireEvent.click(await screen.findByText("No period review recorded yet."));
   expect(h.push).not.toHaveBeenCalled();
 });
@@ -573,7 +579,7 @@ it("reloads both pages of an expired approval without resubmitting the old proof
   h.api.approveFinanceActionReview
     .mockRejectedValueOnce(rejection(409))
     .mockResolvedValueOnce({ status: "applied" });
-  mount(<FinanceAssistantScreen />);
+  mount(reviewsPage());
   const name = "Approve Categorization";
   await screen.findByText("101 proposed changes");
   press(name);
@@ -599,7 +605,7 @@ it("reloads both pages of an expired approval without resubmitting the old proof
 
 it("approves an action review once and reports it through one toast", async () => {
   h.api.approveFinanceActionReview.mockResolvedValue({ status: "applied", result: {} });
-  mount(<FinanceAssistantScreen />);
+  mount(reviewsPage());
   expect(await screen.findByText("Move Corner market to Groceries")).toBeTruthy();
   h.api.listFinanceActionReviews.mockResolvedValue([]);
   press("Approve Categorization");
@@ -618,7 +624,7 @@ it.each([
   ["needs_input", "Not applied. nohmi needs an answer from you before this change can go ahead."],
 ])("does not report an approval that came back %s as applied", async (state, message) => {
   h.api.approveFinanceActionReview.mockResolvedValue({ status: state });
-  mount(<FinanceAssistantScreen />);
+  mount(reviewsPage());
   await screen.findByText("Move Corner market to Groceries");
   press("Approve Categorization");
   await waitFor(() => expect(h.info).toHaveBeenCalledWith(message, { id: "feedback" }));
@@ -628,7 +634,7 @@ it.each([
 
 it("says nothing was applied when the review was already resolved", async () => {
   h.api.approveFinanceActionReview.mockRejectedValue(rejection(409));
-  mount(<FinanceAssistantScreen />);
+  mount(reviewsPage());
   await screen.findByText("Move Corner market to Groceries");
   press("Approve Categorization");
   await waitFor(() =>
@@ -645,7 +651,7 @@ it("says nothing was applied when the review was already resolved", async () => 
 it("holds an unconfirmed approval until the latest state is read", async () => {
   h.api.approveFinanceActionReview.mockRejectedValue(new Error("offline"));
   let release: (value: unknown) => void = () => undefined;
-  mount(<FinanceAssistantScreen />);
+  mount(reviewsPage());
   await screen.findByText("Move Corner market to Groceries");
   h.api.listFinanceActionReviews.mockReturnValue(new Promise((resolve) => (release = resolve)));
   press("Approve Categorization");
@@ -667,7 +673,7 @@ it("reports an approval of an already applied review as applied", async () => {
   h.api.listFinanceActionReviews.mockResolvedValueOnce([actionReview]);
   h.api.listFinanceActionReviews.mockResolvedValue([{ ...actionReview, status: "applied" }]);
   h.api.approveFinanceActionReview.mockResolvedValue({ status: "applied", result: {} });
-  mount(<FinanceAssistantScreen />);
+  mount(reviewsPage());
   await screen.findByText("Move Corner market to Groceries");
   expect(h.api.listFinanceActionReviews).toHaveBeenCalledWith(200);
   press("Approve Categorization");
@@ -679,7 +685,7 @@ it("reports an approval of an already applied review as applied", async () => {
 
 it("frees an unconfirmed review once a later read still lists it as pending", async () => {
   h.api.approveFinanceActionReview.mockRejectedValue(new Error("offline"));
-  mount(<FinanceAssistantScreen />);
+  mount(reviewsPage());
   await screen.findByText("Move Corner market to Groceries");
   // The check that follows the unknown outcome fails too.
   h.api.listFinanceActionReviews.mockRejectedValueOnce(new Error("offline"));
@@ -697,7 +703,7 @@ it("frees an unconfirmed review once a later read still lists it as pending", as
 
 it("dismisses an action review", async () => {
   h.api.dismissFinanceActionReview.mockResolvedValue({ ...actionReview, status: "dismissed" });
-  mount(<FinanceAssistantScreen />);
+  mount(reviewsPage());
   await screen.findByText("Move Corner market to Groceries");
   press("Dismiss Categorization");
   await waitFor(() =>
@@ -709,7 +715,7 @@ it("dismisses an action review", async () => {
 
 it("does not call an already applied review dismissed", async () => {
   h.api.dismissFinanceActionReview.mockResolvedValue({ ...actionReview, status: "applied" });
-  mount(<FinanceAssistantScreen />);
+  mount(reviewsPage());
   await screen.findByText("Move Corner market to Groceries");
   press("Dismiss Categorization");
   await waitFor(() =>
@@ -722,7 +728,7 @@ it("does not call an already applied review dismissed", async () => {
 
 it("reports a dismissal the server rejected and one it could not confirm", async () => {
   h.api.dismissFinanceActionReview.mockRejectedValueOnce(rejection(404));
-  mount(<FinanceAssistantScreen />);
+  mount(reviewsPage());
   await screen.findByText("Move Corner market to Groceries");
   press("Dismiss Categorization");
   await waitFor(() =>
@@ -745,7 +751,7 @@ it("reports a dismissal the server rejected and one it could not confirm", async
 
 it("shows only reviews still waiting for approval", async () => {
   h.api.listFinanceActionReviews.mockResolvedValue([{ ...actionReview, status: "dismissed" }]);
-  mount(<FinanceAssistantScreen />);
+  mount(reviewsPage());
   expect(await screen.findByText("No changes waiting for your approval.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Approve Categorization" })).toBeNull();
 });
@@ -1856,7 +1862,7 @@ it("approves a split under review as it stands", async () => {
 it("still unmounts cleanly while an approval is in flight", async () => {
   let release: (value: unknown) => void = () => undefined;
   h.api.approveFinanceActionReview.mockReturnValue(new Promise((resolve) => (release = resolve)));
-  const view = mount(<FinanceAssistantScreen />);
+  const view = mount(reviewsPage());
   await screen.findByText("Move Corner market to Groceries");
   press("Approve Categorization");
   view.unmount();
@@ -1903,7 +1909,7 @@ it("names a maintained update and summarises a long list of changes", async () =
     },
   ]);
   h.api.approveFinanceActionReview.mockRejectedValue(rejection(400));
-  mount(<FinanceAssistantScreen />);
+  mount(reviewsPage());
   expect(await screen.findByText("Maintained finances")).toBeTruthy();
   expect(screen.getByText("Change 5")).toBeTruthy();
   expect(screen.queryByText("Change 6")).toBeNull();
@@ -2192,7 +2198,7 @@ it("holds an unconfirmed review decision until the transaction is read again", a
 
 it("says access ended when an action review approval is refused for permission", async () => {
   h.api.approveFinanceActionReview.mockRejectedValue(rejection(403));
-  mount(<FinanceAssistantScreen />);
+  mount(reviewsPage());
   await screen.findByText("Move Corner market to Groceries");
   press("Approve Categorization");
   await waitFor(() =>
@@ -2210,7 +2216,7 @@ it("resolves the exact terminal approval outside the pending list", async () => 
   const id = "11111111-1111-4111-8111-111111111111";
   h.params = { view: "For you", review: `finance-approval:${id}` };
   h.api.listFinanceActionReviews.mockResolvedValue([{ ...actionReview, id, status: "dismissed" }]);
-  mount(<FinanceAssistantScreen />);
+  mount(reviewsPage());
   expect(await screen.findByText("This review was already dismissed.")).toBeTruthy();
   expect(h.api.listFinanceActionReviews).toHaveBeenCalledWith(1, id);
   expect(h.api.listFinanceQuestions).not.toHaveBeenCalled();
@@ -2229,7 +2235,7 @@ it("retains an exact typed Finance answer on needs_input without reporting succe
   };
   h.api.listFinanceQuestions.mockResolvedValue([question]);
   h.api.answerFinanceQuestion.mockResolvedValue({ status: "needs_input", question });
-  mount(<FinanceAssistantScreen />);
+  mount(reviewsPage());
   const field = await screen.findByLabelText("Income");
   fireEvent.change(field, { target: { value: "ten" } });
   expect(button("Answer").disabled).toBe(true);
@@ -2267,7 +2273,7 @@ it("answers a reimbursement expense without exposing structured payloads", async
   };
   h.api.listFinanceQuestions.mockResolvedValue([question]);
   h.api.answerFinanceQuestion.mockResolvedValue({ status: "pending_review" });
-  mount(<FinanceAssistantScreen />);
+  mount(reviewsPage());
   await screen.findByText("Someone owes me");
   press("Someone owes me");
   const amount = screen.getByLabelText("Amount owed (USD)");
@@ -2316,7 +2322,7 @@ it("pages questions and approvals independently and only offers pending rows", a
       Array.from({ length: 200 }, (_, i) => ({ ...actionReview, id: `a-${i}`, status: "applied" })),
     )
     .mockResolvedValue([actionReview]);
-  mount(<FinanceAssistantScreen />);
+  mount(reviewsPage());
   await screen.findByText("More questions");
   expect(screen.getAllByText("This question was already answered.")).toHaveLength(50);
   expect(screen.queryByRole("button", { name: "Approve Categorization" })).toBeNull();
@@ -2334,7 +2340,7 @@ it("pages questions and approvals independently and only offers pending rows", a
 it("reports a missing targeted question without showing an unrelated prompt", async () => {
   h.params = { view: "For you", review: `finance-question:${profileQuestion.id}` };
   h.api.listFinanceQuestions.mockResolvedValue([{ ...profileQuestion, id: "unrelated" }]);
-  mount(<FinanceAssistantScreen />);
+  mount(reviewsPage());
   await screen.findByText(/This review is unavailable/);
   expect(screen.queryByText(profileQuestion.prompt)).toBeNull();
   expect(h.api.listFinanceQuestions).toHaveBeenCalledWith(1, profileQuestion.id, undefined);
@@ -2351,7 +2357,7 @@ it("distinguishes an explicit empty pay account from a selected account in an ap
   });
   h.api.listFinanceQuestions.mockResolvedValue([profileQuestion]);
   h.api.answerFinanceQuestion.mockResolvedValue({ status: "applied" });
-  mount(<FinanceAssistantScreen />);
+  mount(reviewsPage());
   const first = await screen.findByRole("button", { name: /^Apple/ });
   const last = screen.getByRole("button", { name: /^Zed/ });
   expect(first.compareDocumentPosition(last) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -2393,7 +2399,7 @@ it.each([
       },
     ]);
     h.api.answerFinanceQuestion.mockRejectedValue(error);
-    mount(<FinanceAssistantScreen />);
+    mount(reviewsPage());
     await screen.findByLabelText("Notes");
     type("Notes", "Renewal, Bonus");
     type("Planning", "{}");
@@ -2420,7 +2426,7 @@ it("shows source evidence for a short approval without applying the change", asy
       ],
     },
   ]);
-  mount(<FinanceAssistantScreen />);
+  mount(reviewsPage());
   await screen.findByRole("button", { name: "Show evidence in Categorization" });
   const evidence = "1. bank posted transaction payment 4";
   expect(screen.queryByText(evidence)).toBeNull();

@@ -109,6 +109,17 @@ export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependenc
           scheduledAt: task.scheduledAt,
           title: task.title,
         })),
+    // One page is enough: it starts with tomorrow, and Today shows a few rows of it.
+    listUpcomingTasks: async (userId) =>
+      (await tasks.list(userId, { limit: 100, view: "upcoming" })).items
+        .filter((task) => task.lifecycle === "open" && task.deletedAt === null)
+        .map((task) => ({
+          dueAt: task.dueAt,
+          id: task.id,
+          kind: "task" as const,
+          scheduledAt: task.scheduledAt,
+          title: task.title,
+        })),
     mailGlance: (userId) => mail.glance(userId, {}, "deadline"),
     now: dependencies.now,
     // The response is still 200: the log records the source's outcome, not an HTTP status.

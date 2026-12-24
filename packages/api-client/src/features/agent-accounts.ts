@@ -1,9 +1,17 @@
-import type { AgentAccount, AgentAccountDirectory, AgentPlatform } from "@personal-os/domain";
+import type {
+  AgentAccount,
+  AgentAccountDirectory,
+  AgentOverview,
+  AgentPlatform,
+} from "@personal-os/domain";
 
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
 export function createAgentAccountApi(request: Request) {
   return {
     listAgentAccounts: () => request<AgentAccountDirectory>("/v1/agent-accounts"),
+    /** What each of nohmi's agents did since a moment, at most two days ago. */
+    getAgentOverview: (since: string) =>
+      request<AgentOverview>(`/v1/agents/overview?since=${encodeURIComponent(since)}`),
     getCurrentAgentAccount: () => request<AgentAccount | null>("/v1/agent-accounts/current"),
     registerCurrentAgentAccount: (input: { platform?: AgentPlatform } = {}) =>
       request<AgentAccount>("/v1/agent-accounts/current", {

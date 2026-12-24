@@ -154,7 +154,7 @@ export async function dreamUsage(
   tx: KnowledgeTransaction,
   principal: Principal,
   at: Date,
-  records: KnowledgeRecord[],
+  records: readonly Pick<KnowledgeRecord, "id" | "revision">[],
   scopes: AccessScope[],
 ) {
   const current = new Map(records.map((record) => [record.id, record.revision]));

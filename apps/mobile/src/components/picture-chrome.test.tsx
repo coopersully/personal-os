@@ -51,9 +51,9 @@ it("follows the sky until it leaves the header, then the app", () => {
   expect([tone(), h.bar]).toEqual(["dark", "light"]);
   expect(h.edge).toBe("hidden");
   act(() => scroll.onLayout({ nativeEvent: { layout: { height: 400 } } }));
-  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 361 } } }));
+  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 354 } } }));
   expect(h.tone.mock.calls.at(-1)?.slice(1)).toEqual(["dark", picturePalette.okay.top]);
-  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 362 } } }));
+  act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 355 } } }));
   expect([tone(), h.bar]).toEqual([null, "dark"]);
   expect(h.edge).toBe("automatic");
   act(() => scroll.onScroll({ nativeEvent: { contentOffset: { y: 0 } } }));

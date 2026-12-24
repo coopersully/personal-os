@@ -17,7 +17,7 @@ import {
   planFinancePayday,
   suggestedPaycheck,
 } from "@personal-os/domain";
-import { and, eq, inArray, like } from "drizzle-orm";
+import { and, desc, eq, inArray, like } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
 import { transactionWithRetry } from "../transaction-retry.js";
@@ -113,6 +113,44 @@ async function readPaycheck(tx: Transaction, userId: string, basis: Basis) {
   };
 }
 
+/** The last three posted deposits that match a suggested paycheck, oldest first. */
+async function readSuggestedDeposits(
+  tx: Transaction,
+  userId: string,
+  basis: Basis,
+  suggested: { id: string; accountId?: string | null | undefined; amountCents: number },
+) {
+  const schedule = basis.facts.paySchedules.get(suggested.id);
+  if (!schedule || !suggested.accountId) return [];
+  const rows = await tx
+    .select({
+      amount: financeActiveTransactions.amount,
+      date: paidOn(userId),
+      merchant: financeActiveTransactions.merchant,
+    })
+    .from(financeActiveTransactions)
+    .where(
+      and(
+        postedPaycheck(userId),
+        eq(financeActiveTransactions.accountId, suggested.accountId),
+        eq(financeActiveTransactions.currencyCode, "USD"),
+      ),
+    )
+    .orderBy(desc(financeActiveTransactions.transactionDate))
+    // Enough to reach past an account's other deposits without reading its whole history.
+    .limit(200);
+  return rows
+    .filter(
+      (row) =>
+        row.amount > 0 &&
+        Math.abs(row.amount - suggested.amountCents) <= schedule.amountTolerance &&
+        isPayrollDeposit(schedule, row.merchant),
+    )
+    .slice(0, 3)
+    .reverse()
+    .map((row) => ({ date: row.date, amountCents: row.amount }));
+}
+
 /** The month's approved goal lines, or null when no budget was approved for it. */
 async function readGoalBudget(tx: Transaction, userId: string, month: string) {
   const version = await selectApplicableBudgetVersion(tx, userId, month);
@@ -188,6 +226,7 @@ export function createFinancePaydayService({
           )
       : [];
     const suggested = suggestedPaycheck(basis.left.pay, basis.today);
+    const deposits = suggested ? await readSuggestedDeposits(tx, userId, basis, suggested) : [];
     const view = {
       asOf: basis.today,
       ...(suggested?.nextDate && suggested.amountCents > 0
@@ -201,6 +240,11 @@ export function createFinancePaydayService({
               cadence: suggested.cadence,
               lastDate: suggested.lastDate ?? null,
               nextDate: suggested.nextDate,
+              ...(deposits.length ? { recentDeposits: deposits } : {}),
+              ...(suggested.accountId &&
+              !basis.spendingAccounts.some((account) => account.id === suggested.accountId)
+                ? { landsInSavings: true as const }
+                : {}),
             },
           }
         : {}),

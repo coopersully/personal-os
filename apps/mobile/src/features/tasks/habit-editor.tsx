@@ -9,6 +9,7 @@ import { Actions } from "../../components/forms/form-rows";
 import { MoreOptions } from "../../components/forms/more-options";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { Icon } from "../../components/icons";
+import { hasPictures } from "../../components/picture-chrome";
 import { spacing, touchTarget, useTheme } from "../../theme";
 import { useRecordLook } from "../appearance/data";
 import { LookButton } from "../appearance/look-editor";
@@ -20,25 +21,21 @@ import {
   dayLabel,
   habitChanges,
   habitDraft,
+  habitKinds,
   habitProgress,
   habitToday,
   newHabit,
   parseAmount,
+  sessionLengths,
 } from "./habit-logic";
 import { HabitTimer } from "./habit-timer";
+import { NewHabit } from "./new-habit-page";
 import { Action, Choice, Field, FormBody, Section, State, TitleField, ToggleRow } from "./ui";
 
-const kinds = [
-  { value: "yes_no", label: "Check it off" },
-  { value: "duration", label: "Minutes" },
-  { value: "count", label: "A count" },
-  { value: "quantity", label: "An amount" },
-];
 const days = [1, 2, 3, 4, 5, 6, 7].map((value) => ({
   value: String(value),
   label: value === 7 ? "Every day" : value === 1 ? "1 day a week" : `${value} days a week`,
 }));
-const lengths = [10, 15, 20, 30, 45, 60, 90];
 
 export function HabitEditorScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -61,7 +58,7 @@ export function HabitEditorScreen() {
         <AppToaster editor />
       </>
     );
-  return <HabitForm key={id ?? "new"} habit={habit} />;
+  return !id && hasPictures ? <NewHabit /> : <HabitForm key={id ?? "new"} habit={habit} />;
 }
 
 function HabitForm({ habit }: { habit?: TrackedHabit | undefined }) {
@@ -175,7 +172,7 @@ function HabitForm({ habit }: { habit?: TrackedHabit | undefined }) {
               label="How you log it"
               icon="check"
               value={draft.kind}
-              options={kinds}
+              options={habitKinds}
               onChange={(value) => change({ kind: habitKindSchema.parse(value) })}
             />
           )}
@@ -214,7 +211,7 @@ function HabitForm({ habit }: { habit?: TrackedHabit | undefined }) {
               label="Time to plan"
               icon="calendar"
               value={String(draft.sessionMinutes)}
-              options={[...new Set([...lengths, draft.sessionMinutes])]
+              options={[...new Set([...sessionLengths, draft.sessionMinutes])]
                 .sort((a, b) => a - b)
                 .map((value) => ({ value: String(value), label: `${value} minutes` }))}
               onChange={(value) => change({ sessionMinutes: Number(value) })}

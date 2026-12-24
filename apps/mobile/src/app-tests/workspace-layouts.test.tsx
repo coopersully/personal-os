@@ -19,17 +19,7 @@ vi.mock("../navigation/workspace-motion", () => ({
   useWorkspaceMotion: () => ({ pageProgress: "progress" }),
   regionMotion: motion.region,
 }));
-const navigation = vi.hoisted(() => ({
-  canGoBack: vi.fn(() => true),
-  back: vi.fn(),
-  replace: vi.fn(),
-  dismiss: undefined as undefined | (() => void),
-}));
 vi.mock("../components/editor-header", () => ({
-  editorDismissOptions: ({ onPress }: { onPress: () => void }) => {
-    navigation.dismiss = onPress;
-    return {};
-  },
   stackChromeOptions: () => ({}),
 }));
 const openSync = vi.hoisted(() => vi.fn());
@@ -49,7 +39,6 @@ vi.mock("expo-router", () => {
   );
   return {
     Stack,
-    router: navigation,
     usePathname: () => "/settings",
     useGlobalSearchParams: () => ({}),
   };
@@ -82,12 +71,6 @@ it("keeps regular stack navigation for settings subpages", () => {
   expect(screen.getByTestId("stack")).not.toHaveAttribute("data-animation");
 });
 
-it("returns Settings to its invoking context and gives cold deep links a root", () => {
-  render(<SettingsRoot />);
-  navigation.dismiss?.();
-  expect(navigation.back).toHaveBeenCalledOnce();
-  navigation.canGoBack.mockReturnValue(false);
-  navigation.dismiss?.();
-  expect(navigation.replace).toHaveBeenCalledWith("/");
+it("gives cold Settings links a root", () => {
   expect(unstable_settings.anchor).toBe("index");
 });

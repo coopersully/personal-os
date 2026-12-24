@@ -23,8 +23,8 @@ export const workspacePages = {
   finances: [
     { name: "index", label: "Overview", icon: "grid" },
     { name: "spending", label: "Spending", icon: "receipt" },
-    { name: "plan", label: "Plan", icon: "wallet" },
-    { name: "accounts", label: "Accounts", icon: "finances" },
+    { name: "plan", label: "Plan", icon: "target" },
+    { name: "accounts", label: "Accounts", icon: "wallet" },
     { name: "assistant", label: "Ask", icon: "comment", apart: true },
   ],
 } as const satisfies Record<string, readonly WorkspacePageDefinition[]>;

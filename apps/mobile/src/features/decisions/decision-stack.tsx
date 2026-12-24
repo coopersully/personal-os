@@ -7,8 +7,15 @@ import {
   dismissToast,
   type UndoOutcome,
 } from "../../components/action-toast";
-import { Icon } from "../../components/icons";
-import { radius, spacing, useReduceMotion, useTheme, withAlpha, workspaceColor } from "../../theme";
+import { Icon, type IconName } from "../../components/icons";
+import {
+  spacing,
+  tabular,
+  useReduceMotion,
+  useTheme,
+  withAlpha,
+  workspaceColor,
+} from "../../theme";
 
 export type DecisionWorkspace = WorkspaceDecisionRef["workspace"];
 export type DecisionSide = "yes" | "no";
@@ -18,7 +25,15 @@ export type StackDecision = {
   /** Stable for this revision of the question; an answered key stays hidden until it changes. */
   key: string;
   workspace: DecisionWorkspace;
+  /** Who asks, for a question that no workspace owns. Its card is drawn in ink. */
+  from?: { label: string; icon: IconName } | undefined;
   question: string;
+  /** Follows the workspace's name, for example "with Calendar". */
+  helper?: string | undefined;
+  /** Takes the workspace's place on a page that is already about it, such as the shop asked about. */
+  about?: string | undefined;
+  /** Opens a conversation about this question, as a quiet line under the answers. */
+  onAsk?: (() => void) | undefined;
   /** One line of what the question is about, for example "Market · $22.00". */
   detail?: string | null | undefined;
   /** The owner's short reason for asking. */
@@ -56,6 +71,7 @@ const workspaceName: Record<DecisionWorkspace, string> = {
 
 /** How many waiting cards peek out behind the top one. */
 const PEEK = 2;
+const CARD_RADIUS = 24;
 
 /**
  * The one decision stack every workspace uses (docs/design/principles.md, "Make every decision a
@@ -67,7 +83,7 @@ export function DecisionStack<T extends StackDecision>({
   decisions,
   decide,
   current,
-  captionColor,
+  count,
 }: {
   decisions: readonly T[];
   /**
@@ -76,8 +92,11 @@ export function DecisionStack<T extends StackDecision>({
    * stack.
    */
   current?: () => boolean;
-  /** The quiet text color of what the stack rests on, when that is not the page. */
-  captionColor?: string | undefined;
+  /**
+   * Where this card is, such as "2 of 7". Left out, the stack counts what waits; null when a title
+   * beside the stack already says it.
+   */
+  count?: string | null | undefined;
   decide: (decision: T, side: DecisionSide) => Promise<DecisionResult>;
 }) {
   const t = useTheme();
@@ -119,6 +138,7 @@ export function DecisionStack<T extends StackDecision>({
     };
   }, [top]);
   const behind = waiting.length - 1;
+  const place = count === undefined ? (behind > 0 ? `1 of ${waiting.length}` : null) : count;
   const [drag] = useState(() => new Animated.Value(0));
   const width = useRef(320);
 
@@ -205,8 +225,8 @@ export function DecisionStack<T extends StackDecision>({
   }
 
   if (!top) return null;
-  const color = workspaceColor(t, top.workspace);
-  const fill = t[top.workspace];
+  const color = top.from ? t.ink : workspaceColor(t, top.workspace);
+  const fill = top.from ? t.ink : t[top.workspace];
   const yes = top.yesLabel ?? "Yes";
   const no = top.noLabel ?? "No";
   const canYes = top.canYes !== false;
@@ -236,127 +256,170 @@ export function DecisionStack<T extends StackDecision>({
     extrapolate: "clamp",
   });
   return (
-    <View style={{ gap: spacing.sm }}>
-      <View
-        style={{ paddingBottom: Math.min(behind, PEEK) * 6 }}
-        onLayout={(event) => {
-          width.current = event.nativeEvent.layout.width;
+    <View
+      style={{ paddingBottom: Math.min(behind, PEEK) * 8 }}
+      onLayout={(event) => {
+        width.current = event.nativeEvent.layout.width;
+      }}
+    >
+      {waiting
+        .slice(1, 1 + PEEK)
+        .map((waitingCard, depth) => ({ waitingCard, depth }))
+        // The farthest card renders first so the nearer one sits on top of it.
+        .reverse()
+        .map(({ waitingCard, depth }) => (
+          <View
+            // Waiting cards are only a sense of depth; their count is read out below.
+            key={waitingCard.key}
+            pointerEvents="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={{
+              position: "absolute",
+              left: 13 * (depth + 1),
+              right: 13 * (depth + 1),
+              height: 40,
+              // Each waiting card shows an 8pt edge below the one in front of it.
+              bottom: (Math.min(behind, PEEK) - depth - 1) * 8,
+              borderRadius: 22,
+              backgroundColor: t.canvas,
+              boxShadow: `0 0 0 1.5px ${t.canvas}`,
+            }}
+          >
+            <View
+              // Darker the farther back it is. A tint over the page keeps the card opaque.
+              style={{
+                flex: 1,
+                borderRadius: 22,
+                backgroundColor: withAlpha(t.ink, 0.12 + depth * 0.08),
+              }}
+            />
+          </View>
+        ))}
+      <Animated.View
+        key={top.key}
+        {...pan.panHandlers}
+        style={{
+          paddingHorizontal: 18,
+          paddingVertical: spacing.lg,
+          borderRadius: CARD_RADIUS,
+          backgroundColor: t.surface,
+          ...(behind > 0 ? { boxShadow: `0 0 0 1.5px ${t.canvas}` } : {}),
+          transform: [{ translateX: drag }],
         }}
       >
-        {waiting
-          .slice(1, 1 + PEEK)
-          .map((waitingCard, depth) => ({ waitingCard, depth }))
-          // The farthest card renders first so the nearer one sits on top of it.
-          .reverse()
-          .map(({ waitingCard, depth }) => (
-            <View
-              // Waiting cards are only a sense of depth; their count is read out below.
-              key={waitingCard.key}
-              pointerEvents="none"
-              accessibilityElementsHidden
-              importantForAccessibility="no-hide-descendants"
-              style={{
-                position: "absolute",
-                left: 8 * (depth + 1),
-                right: 8 * (depth + 1),
-                top: 12,
-                // Each waiting card shows a 6pt edge below the one in front of it.
-                bottom: (Math.min(behind, PEEK) - depth - 1) * 6,
-                borderRadius: radius.panel,
-                backgroundColor: t.surface,
-                opacity: 1 - 0.3 * (depth + 1),
-              }}
-            />
-          ))}
-        <Animated.View
-          key={top.key}
-          {...pan.panHandlers}
+        {!reduceMotion && (
+          <Animated.View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              borderRadius: CARD_RADIUS,
+              backgroundColor: tint,
+            }}
+          />
+        )}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+          <Icon name={top.from?.icon ?? top.workspace} color={color} size={16} />
+          <Text style={{ color: t.secondary, fontSize: 14, flex: 1 }}>
+            {[top.about ?? top.from?.label ?? workspaceName[top.workspace], top.helper]
+              .filter(Boolean)
+              .join(" · ")}
+          </Text>
+          {!!place && <Text style={{ ...tabular, color: t.secondary, fontSize: 14 }}>{place}</Text>}
+          {top.menu}
+        </View>
+        <Text
+          accessibilityRole="header"
+          accessibilityHint={`Swipe right for ${yes}, left for ${no}. Actions are available.`}
+          accessibilityActions={[
+            ...(canYes ? [{ name: "yes", label: yes }] : []),
+            { name: "no", label: no },
+          ]}
+          onAccessibilityAction={(event) => {
+            const name = event.nativeEvent.actionName;
+            if (name === "yes" || name === "no") void answer(top, name);
+          }}
+          maxFontSizeMultiplier={1.8}
           style={{
-            padding: spacing.lg,
-            gap: spacing.sm,
-            borderRadius: radius.panel,
-            backgroundColor: t.surface,
-            transform: [{ translateX: drag }],
+            color: t.ink,
+            fontSize: 23,
+            fontWeight: "700",
+            lineHeight: 28,
+            letterSpacing: -0.4,
+            marginTop: spacing.sm,
+            marginBottom: 4,
           }}
         >
-          {!reduceMotion && (
-            <Animated.View
-              pointerEvents="none"
-              style={{
-                position: "absolute",
-                top: 0,
-                left: 0,
-                right: 0,
-                bottom: 0,
-                borderRadius: radius.panel,
-                backgroundColor: tint,
-              }}
-            />
-          )}
-          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-            <Icon name={top.workspace} color={color} size={16} />
-            <Text style={{ color: t.secondary, fontSize: 13, fontWeight: "600", flex: 1 }}>
-              {workspaceName[top.workspace]}
-            </Text>
-            {top.menu}
-          </View>
-          <Text
-            accessibilityRole="header"
-            accessibilityHint={`Swipe right for ${yes}, left for ${no}. Actions are available.`}
-            accessibilityActions={[
-              ...(canYes ? [{ name: "yes", label: yes }] : []),
-              { name: "no", label: no },
-            ]}
-            onAccessibilityAction={(event) => {
-              const name = event.nativeEvent.actionName;
-              if (name === "yes" || name === "no") void answer(top, name);
-            }}
-            style={{ color: t.ink, fontSize: 17, fontWeight: "600", lineHeight: 22 }}
-          >
-            {top.question}
-          </Text>
-          {!!top.detail && <Text style={{ color: t.ink }}>{top.detail}</Text>}
-          {!!top.reason && <Text style={{ color: t.secondary }}>{top.reason}</Text>}
-          {top.body}
-          <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.xs }}>
-            {(["no", "yes"] as const).map((side) => {
-              const label = side === "yes" ? yes : no;
-              const disabled = pending || (side === "yes" && !canYes);
-              return (
-                <Pressable
-                  key={side}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${label}: ${top.question}`}
-                  accessibilityState={{ disabled }}
-                  disabled={disabled}
-                  onPress={() => void answer(top, side)}
+          {top.question}
+        </Text>
+        {[top.detail, top.reason].map(
+          (words, line) =>
+            !!words && (
+              <Text
+                key={line === 0 ? "detail" : "reason"}
+                style={{ color: t.secondary, fontSize: 15, lineHeight: 20 }}
+              >
+                {words}
+              </Text>
+            ),
+        )}
+        {!!top.body && <View style={{ marginTop: spacing.sm }}>{top.body}</View>}
+        <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
+          {(["no", "yes"] as const).map((side) => {
+            const label = side === "yes" ? yes : no;
+            const disabled = pending || (side === "yes" && !canYes);
+            return (
+              <Pressable
+                key={side}
+                accessibilityRole="button"
+                accessibilityLabel={`${label}: ${top.question}`}
+                accessibilityState={{ disabled }}
+                disabled={disabled}
+                onPress={() => void answer(top, side)}
+                style={{
+                  flex: 1,
+                  minHeight: 48,
+                  paddingHorizontal: spacing.sm,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRadius: 24,
+                  backgroundColor: side === "yes" ? fill : t.canvas,
+                  opacity: side === "yes" && !canYes ? 0.5 : 1,
+                }}
+              >
+                <Text
+                  maxFontSizeMultiplier={1.6}
                   style={{
-                    flex: 1,
-                    minHeight: 44,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    borderRadius: 99,
-                    backgroundColor: side === "yes" ? fill : t.canvas,
-                    opacity: side === "yes" && !canYes ? 0.5 : 1,
+                    color: side === "no" ? t.ink : top.from ? t.canvas : t.white,
+                    fontSize: 16,
+                    fontWeight: "600",
+                    textAlign: "center",
                   }}
                 >
-                  <Text
-                    maxFontSizeMultiplier={1.6}
-                    style={{ color: side === "yes" ? t.white : t.ink, fontWeight: "600" }}
-                  >
-                    {label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </Animated.View>
-      </View>
-      {behind > 0 && (
-        <Text style={{ color: captionColor ?? t.secondary, fontSize: 13, textAlign: "center" }}>
-          {behind} more waiting
-        </Text>
-      )}
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        {top.onAsk && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={top.onAsk}
+            style={{ minHeight: 44, marginBottom: -12, justifyContent: "center" }}
+          >
+            <Text
+              style={{ color: t.secondary, fontSize: 15, fontWeight: "500", textAlign: "center" }}
+            >
+              Ask about this
+            </Text>
+          </Pressable>
+        )}
+      </Animated.View>
     </View>
   );
 }

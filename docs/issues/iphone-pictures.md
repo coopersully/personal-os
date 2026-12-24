@@ -24,8 +24,9 @@ drawings for the iPhone app on December 23, 2026. The rules are in [pictures](..
 ## Decisions
 
 - iPhone only. The browser and the Mac keep their layout.
-- Net worth shows today only, because no history is stored. The hill steps down at real bills and does not
-  guess daily spending.
+- Net worth over time comes from the balances the bank reported each day. It starts on the first day every
+  account has one, and shows today only when an account is kept by hand. The hill steps down at real bills
+  and does not guess daily spending.
 - Leave-by times and the clash and duplicate screens from the mockups are left out: Calendar has no data for them.
 
 ## After the first look at the drawings on a simulator

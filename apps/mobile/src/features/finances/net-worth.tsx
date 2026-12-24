@@ -1,5 +1,7 @@
 import {
+  type FinanceAccount,
   type FinanceAccountList,
+  type FinanceBalanceHistory,
   type FinanceBudgetVersion,
   financeOwnedBalanceCents,
 } from "@personal-os/domain";
@@ -8,7 +10,9 @@ import { picturePalette } from "../../components/picture-palette";
 import { accountStructure } from "./account-kind";
 import { NetWorthLayers, netWorthArtHeight } from "./accounts-picture";
 import { balanceHint, balancesFor, balanceTotal } from "./balances";
+import { droppedAccounts } from "./dropped-account";
 import { type LayerInput, planBands, wholeAmount, wholeMoney } from "./money-pictures";
+import { netWorthChange, netWorthHistory } from "./net-worth-history";
 
 /** The person's share of one balance, in dollars. */
 export function ownedBalance(account: FinanceAccountList["accounts"][number]) {
@@ -44,75 +48,139 @@ function noTotal(data: FinanceAccountList, kind: "cash" | "netWorth"): PicturePr
   };
 }
 
-/** What is owned in layers, and what is owed, from today's balances. There is no history to draw. */
+type Kind = "cash" | "investing" | "retirement" | "other" | "debt";
+const layerLabels: [Exclude<Kind, "debt">, string][] = [
+  ["cash", "Cash"],
+  ["investing", "Investing"],
+  ["retirement", "Retirement"],
+  ["other", "Other assets"],
+];
+
+/** The layer an account belongs to. */
+function kindOf(account: FinanceAccount, structure: ReturnType<typeof accountStructure>): Kind {
+  if (account.kind === "debt") return "debt";
+  if (account.kind === "cash") return "cash";
+  if (account.kind !== "investment") return "other";
+  return structure.get(account.id)?.role === "retirement" ? "retirement" : "investing";
+}
+
+/** The last amount the bank gave for an account it stopped sharing, in the person's share. */
+export function lastKnownBalance(
+  account: FinanceAccount,
+  history: FinanceBalanceHistory | undefined,
+) {
+  const known = ownedBalance(account);
+  if (known !== null) return known;
+  const point = history?.points.findLast((item) => item.accountId === account.id);
+  return point ? ownedBalance({ ...account, balance: point.balanceCents / 100 }) : null;
+}
+
+/**
+ * What is owned in layers, and what is owed under them. It runs over time as far back as every
+ * counted account's own bank balances reach, and is level when there is only today.
+ */
 export function netWorthPicture(
   data: FinanceAccountList | undefined,
   failed: boolean,
+  history?: FinanceBalanceHistory,
 ): PictureProps {
   if (!data) return waiting(failed, "what you have");
   const balances = balancesFor(data);
   const net = balanceTotal(balances.netWorth, data.accounts);
   if (net.amount === null) return noTotal(data, "netWorth");
-  const amount = (kind: "cash" | "investments" | "debt" | "otherAssets") =>
-    balanceTotal(balances[kind], data.accounts).amount;
+  const { currency } = balances.netWorth;
   const missing = new Set(balances.netWorth.partial?.missingAccountIds);
   const structure = accountStructure(data.accounts);
-  const retirement = data.accounts
-    .filter(
-      (account) =>
-        account.kind === "investment" &&
-        account.includeInPlanning &&
-        !missing.has(account.id) &&
-        structure.get(account.id)?.role === "retirement",
-    )
-    .reduce((sum, account) => sum + (ownedBalance(account) ?? 0), 0);
-  const investments = amount("investments") ?? 0;
-  const split = retirement > 0 && retirement <= investments;
-  const debt = amount("debt");
+  const included = data.accounts.filter((account) => account.includeInPlanning);
+  const counted = included.flatMap((account) => {
+    const amount = missing.has(account.id) ? null : ownedBalance(account);
+    return amount === null ? [] : [{ account, amount, key: kindOf(account, structure) }];
+  });
+  const sum = (key: Kind) =>
+    counted.reduce((total, item) => (item.key === key ? total + item.amount : total), 0);
+  const past = netWorthHistory(
+    history,
+    counted.map(({ account, amount, key }) => ({
+      id: account.id,
+      key,
+      share: account.ownershipShare,
+      today: amount,
+    })),
+  );
+  const debt = sum("debt");
   // A card paid past zero holds the person's money, so its credit is something they own.
-  const credit = Math.max(0, -(debt ?? 0));
-  const kinds: LayerInput[] = [
-    { key: "cash", label: "Cash", amount: amount("cash") ?? 0 },
-    {
-      key: "investing",
-      label: "Investing",
-      amount: split ? investments - retirement : investments,
-    },
-    { key: "retirement", label: "Retirement", amount: split ? retirement : 0 },
-    { key: "other", label: "Other assets", amount: (amount("otherAssets") ?? 0) + credit },
-  ];
+  const credit = Math.max(0, -debt);
+  const kinds: LayerInput[] = layerLabels.map(([key, label]) => ({
+    key,
+    label,
+    amount: sum(key) + (key === "other" ? credit : 0),
+    values: past?.values.get(key),
+  }));
   const owned = kinds.filter((layer) => layer.amount > 0);
   // An overdrawn account is money owed, so it lies below the ground too.
   const owedExactly = kinds.reduce(
-    (sum, layer) => sum + Math.max(0, -layer.amount),
-    Math.max(0, debt ?? 0),
+    (total, layer) => total + Math.max(0, -layer.amount),
+    Math.max(0, debt),
   );
-  const { currency } = balances.netWorth;
   // Each amount rounds on its own, so it reads the same here, on Cash and in the rows. The layers can
   // then differ from their total by a dollar.
   const owed = wholeAmount(owedExactly);
-  const own = owned.reduce((sum, layer) => sum + layer.amount, 0);
+  const own = owned.reduce((total, layer) => total + layer.amount, 0);
+  const unread = included.filter((account) => missing.has(account.id));
+  const gone = droppedAccounts(unread)[0];
+  const goneAmount = gone && lastKnownBalance(gone, history);
+  const goneKind = gone && kindOf(gone, structure);
+  // An account the bank stopped sharing keeps its place, dimmed, and says it isn't in the total.
+  const left: LayerInput[] =
+    gone && goneAmount && goneAmount > 0 && goneKind !== "debt" && unread.length === 1
+      ? [
+          {
+            key: "missing",
+            label:
+              layerLabels.find(
+                ([key]) => key === goneKind && !counted.some((item) => item.key === key),
+              )?.[1] ?? gone.name,
+            amount: goneAmount,
+          },
+        ]
+      : [];
+  const totals = past?.dates.map((_, index) =>
+    [...past.values].reduce(
+      (total, [key, line]) => total + (key === "debt" ? -1 : 1) * (line[index] ?? 0),
+      0,
+    ),
+  );
+  const cardsOnly = included.every(
+    (account) => account.kind !== "debt" || structure.get(account.id)?.role === "credit_card",
+  );
+  const debtLabel = cardsOnly && debt > 0 ? "Cards" : "Owed";
   return {
     palette: picturePalette.ground,
+    titleSize: "small",
     title: missing.size
       ? `Net worth, without ${missing.size === 1 ? "one account" : `${missing.size} accounts`}`
       : "Net worth",
     figure: wholeMoney(net.amount, currency),
-    detail: [
-      debt === null
-        ? `You own ${wholeMoney(own, currency)}.`
-        : `You own ${wholeMoney(own, currency)} and owe ${owed ? wholeMoney(owed, currency) : "nothing"}.`,
-      missing.size ? `${net.note}.` : null,
-    ]
-      .filter(Boolean)
-      .join(" "),
+    detail: missing.size
+      ? undefined
+      : ((past && totals && netWorthChange(past.dates, totals, currency)) ??
+        `You own ${wholeMoney(own, currency)} and owe ${owed ? wholeMoney(owed, currency) : "nothing"}.`),
     art: (height) => (
-      <NetWorthLayers layers={owned} owed={owed} currency={currency} height={height} />
+      <NetWorthLayers
+        layers={[...owned, ...left]}
+        owed={{ amount: owed, values: past?.values.get("debt") }}
+        owedLabel={debtLabel}
+        at={past?.at}
+        currency={currency}
+        height={height}
+      />
     ),
     artHeight: netWorthArtHeight,
-    artLabel: owned
-      .map((layer) => `${layer.label} ${wholeMoney(layer.amount, currency)}`)
-      .join(", "),
+    artLabel: [
+      ...owned.map((layer) => `${layer.label} ${wholeMoney(layer.amount, currency)}`),
+      ...left.map((layer) => `${layer.label}, not counted`),
+      ...(owed ? [`${debtLabel} ${wholeMoney(-owed, currency)}`] : []),
+    ].join(", "),
   };
 }
 
@@ -130,7 +198,7 @@ export function cashMonths(cash: number, plan: FinanceBudgetVersion | null | und
       : months <= 1
         ? "About a month"
         : `About ${months} months`
-  } of bills and everyday money.`;
+  } of bills and everyday money`;
 }
 
 export function cashPicture(
@@ -144,15 +212,13 @@ export function cashPicture(
   if (total.amount === null) return noTotal(data, "cash");
   return {
     palette: picturePalette.okay,
+    titleSize: "small",
     title: "Cash",
     figure: wholeMoney(total.amount, cash.currency),
     detail:
-      [
-        cash.currency === "USD" ? cashMonths(total.amount, plan) : null,
-        total.note && `${total.note}.`,
-      ]
+      [cash.currency === "USD" ? cashMonths(total.amount, plan) : null, total.note]
         .filter(Boolean)
-        .join(" ") || undefined,
+        .join(". ") || undefined,
     art: null,
     // Only the band the page covers, and a little sky above it.
     artHeight: 44,

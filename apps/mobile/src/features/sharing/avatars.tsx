@@ -3,10 +3,22 @@ import { Text, View } from "react-native";
 import { useTheme, workspaceColor } from "../../theme";
 import { initials } from "./format";
 
+/** People on a page of solid tiles. */
+const personFill = "#0e7a84";
+
 /** A person's initials on a quiet Tasks tint. nohmi stores no profile photos yet. */
-export function Avatar({ person, size = 28 }: { person: Person; size?: number }) {
+export function Avatar({
+  person,
+  size = 28,
+  solid = false,
+}: {
+  person: Person;
+  size?: number;
+  /** A filled circle, as wide as the solid tiles in the same group of rows. */
+  solid?: boolean;
+}) {
   const t = useTheme();
-  const color = workspaceColor(t, "tasks");
+  const color = solid ? t.white : workspaceColor(t, "tasks");
   return (
     <View
       accessibilityElementsHidden
@@ -17,8 +29,8 @@ export function Avatar({ person, size = 28 }: { person: Person; size?: number })
         borderRadius: size / 2,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: `${color}22`,
-        borderWidth: 1.5,
+        backgroundColor: solid ? personFill : `${color}22`,
+        borderWidth: solid ? 0 : 1.5,
         borderColor: t.surface,
       }}
     >

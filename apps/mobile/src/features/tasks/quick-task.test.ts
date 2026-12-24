@@ -1,0 +1,77 @@
+import { describe, expect, it } from "vitest";
+import { clockHint, readQuickTask } from "./quick-task";
+
+const timeZone = "America/New_York";
+const lists = [{ id: "home", name: "Home", availability: "active" as const, deletedAt: null }];
+// Thursday, noon in New York.
+const read = (typed: string, ignored: string[] = [], now = "2026-12-24T17:00:00Z") =>
+  readQuickTask(typed, { now: new Date(now), timeZone, lists, ignored: new Set(ignored) });
+
+describe("a time in a title", () => {
+  it.each([
+    ["dentist 2pm", 840],
+    ["dentist at 2:30 p.m.", 870],
+    ["call at 9 am tomorrow", 540],
+    ["standup 14:30", 870],
+    ["lunch noon", 720],
+    ["reset 12am", 0],
+    ["eat 12 PM", 720],
+  ])("reads %s", (title, minute) => {
+    expect(clockHint(title)?.minute).toBe(minute);
+  });
+  it.each(["meet at 5", "watch 1917", "flight 25:10", "pick 3 ampules", "afternoon walk", "v2pm"])(
+    "leaves %s alone",
+    (title) => {
+      expect(clockHint(title)).toBeNull();
+    },
+  );
+});
+
+describe("a task typed in one line", () => {
+  it("fills the day and the time, and keeps the rest as the title", () => {
+    expect(read("dentist friday 2pm")).toMatchObject({
+      title: "dentist",
+      workDay: "2026-12-25",
+      dueAt: "2026-12-25T19:00:00.000Z",
+    });
+  });
+  it("puts a time alone today, or tomorrow once it has passed", () => {
+    expect(read("Call home 3pm")).toMatchObject({
+      title: "Call home",
+      workDay: "2026-12-24",
+      dueAt: "2026-12-24T20:00:00.000Z",
+    });
+    expect(read("Call home at 9am")).toMatchObject({
+      title: "Call home",
+      workDay: "2026-12-25",
+      dueAt: "2026-12-25T14:00:00.000Z",
+    });
+  });
+  it("gives words back to the title when the person says so", () => {
+    const { keys } = read("dentist friday 2pm");
+    expect(read("dentist friday 2pm", [keys.day as string])).toMatchObject({
+      title: "dentist friday",
+      workDay: "2026-12-24",
+    });
+    expect(read("dentist friday 2pm", [keys.time as string])).toMatchObject({
+      title: "dentist 2pm",
+      workDay: "2026-12-25",
+      dueAt: undefined,
+    });
+  });
+  it("leaves a plain title alone, and never saves an empty one", () => {
+    expect(read("Renew passport")).toMatchObject({
+      title: "Renew passport",
+      workDay: undefined,
+      dueAt: undefined,
+      listId: undefined,
+    });
+    expect(read(" friday 2pm ").title).toBe("friday 2pm");
+  });
+  it("sets a deadline's time without planning the day", () => {
+    const due = read("Send form by friday 2pm");
+    expect(due.title).toBe("Send form");
+    expect(due.dueAt).toBe("2026-12-25T19:00:00.000Z");
+    expect(due.workDay).toBeUndefined();
+  });
+});

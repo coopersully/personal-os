@@ -1,9 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
-import type {
-  FinanceBudgetBucket,
-  FinanceBudgetBucketTaxonomy,
-  FinanceCategory,
-} from "@personal-os/domain";
+import type { FinanceBudgetBucket, FinanceCategory } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack } from "expo-router";
@@ -14,15 +9,18 @@ import { editorDismissOptions } from "../../components/editor-header";
 import { Action, Actions, ToggleRow } from "../../components/forms/form-rows";
 import { FormSave, FormSaveSpace, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { PaddedSurfaceRows } from "../../components/forms/section-content";
+import { hasPictures } from "../../components/picture-screen";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useLooks, useRecordLook } from "../appearance/data";
 import { LookRow } from "../appearance/look-editor";
 import { lookIcon, RecordIcon } from "../appearance/record-icon";
 import { TextRow } from "./account-editor";
+import { bucketNameTaken, fillBucket, newBucket } from "./bucket-save";
 import { monthName, useCurrentSession, writeFailure } from "./budget-write";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import { appliedTransaction } from "./mutations";
+import { NewBucket } from "./new-bucket";
 import { formatMoney } from "./presentation";
 import {
   Card,
@@ -112,14 +110,6 @@ export function BudgetBuckets({ month }: { month: string }) {
   );
 }
 
-/** The bucket a create just made, from the taxonomy the server answered with. */
-function newBucket(
-  result: Parameters<typeof appliedTransaction<FinanceBudgetBucketTaxonomy>>[0],
-  name: string,
-) {
-  return appliedTransaction(result)?.buckets.find((bucket) => bucket.name === name) ?? null;
-}
-
 function BucketForm({
   record,
   buckets,
@@ -167,21 +157,6 @@ function BucketForm({
       destructive: true,
       onAccept: onReload,
     });
-
-  async function fill(bucket: FinanceBudgetBucket) {
-    if (!selected.length) return true;
-    try {
-      const result = await api.updateFinanceBudgetBucket(bucket.id, {
-        categoryIds: selected,
-        expectedVersion: bucket.version,
-        idempotencyKey: randomUUID(),
-      });
-      void client.invalidateQueries({ queryKey: ["finances", owner, "budget-buckets"] });
-      return !!appliedTransaction(result);
-    } catch {
-      return false;
-    }
-  }
 
   async function save() {
     if (lock.current || !edited || stale || invalid) return;
@@ -236,7 +211,8 @@ function BucketForm({
       if (added) {
         await look.saveFor(added.id);
         // A new bucket is made first and filled second. It stays if filling it fails.
-        const filled = await fill(added);
+        const filled = await fillBucket(api, added, selected);
+        void client.invalidateQueries({ queryKey: ["finances", owner, "budget-buckets"] });
         if (!current()) return void dismissToast(id);
         if (!filled) {
           actionToast("Bucket added, but not its categories. Open it to choose them.").error({
@@ -252,10 +228,7 @@ function BucketForm({
       if (!current()) return void dismissToast(id);
       const failure = writeFailure(error);
       if (failure !== "unknown" && failure !== "in_progress") attempt.current = null;
-      const taken =
-        failure === "conflict" &&
-        error instanceof ApiClientError &&
-        error.message.includes("already exists");
+      const taken = bucketNameTaken(error);
       if (failure === "conflict" && !taken) {
         setStale(true);
         void client.invalidateQueries({ queryKey: ["finances", owner, "budget-buckets"] });
@@ -380,6 +353,7 @@ function BucketForm({
 export function BudgetBucketEditor({ id, month }: { id?: string; month: string }) {
   const query = useBuckets(month);
   const categories = useFinanceRead(["categories"], (api) => api.getFinanceCategories());
+  const plan = useFinanceRead(["budget"], (api) => api.getFinanceBudget(), hasPictures && !id);
   const [generation, setGeneration] = useState(0);
   const current = useCurrentSession();
   const buckets = query.data?.taxonomy?.buckets ?? [];
@@ -397,6 +371,21 @@ export function BudgetBucketEditor({ id, month }: { id?: string; month: string }
     actionToast("Latest bucket loaded").success({ id: feedback });
     setGeneration((value) => value + 1);
   }
+  if (hasPictures && !id)
+    return (
+      <ReadState query={query}>
+        <ReadState query={categories}>
+          {/* A budget that can't be read only leaves out the amount. */}
+          {!plan.isPending && (
+            <NewBucket
+              buckets={buckets}
+              categories={categories.data ?? []}
+              plan={plan.data?.data?.status === "active" ? plan.data.data : null}
+            />
+          )}
+        </ReadState>
+      </ReadState>
+    );
   return (
     <ReadState query={query}>
       {record === undefined ? (

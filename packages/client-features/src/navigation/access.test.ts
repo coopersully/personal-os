@@ -23,6 +23,8 @@ describe("workspace access", () => {
     for (const open of [
       "/",
       "/setup?replay=1",
+      "/go-to",
+      "/search?q=rent",
       "/permissions",
       "/finances",
       "/finances/transactions?q=rent",

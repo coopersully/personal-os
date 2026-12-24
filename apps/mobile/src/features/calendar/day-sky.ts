@@ -23,6 +23,8 @@ export type DaySky = {
   now: number;
   blocks: SkyBlock[];
   free: { start: number; end: number }[];
+  /** The words on the free time, when the page offers one gap: "4 to 6". */
+  offer?: string;
 };
 export type SkyBlock = {
   start: number;
@@ -139,11 +141,14 @@ export function daySky({
   finished,
   calendars,
   now,
+  offer,
 }: {
   today: CalendarToday;
   finished: readonly CalendarEvent[];
   calendars: CalendarsById;
   now: Date;
+  /** The one gap a question is about; the rest of the free time is then left out. */
+  offer?: { startsAt: string; endsAt: string; words: string } | undefined;
 }): DaySky {
   const { timeZone } = today;
   const day = parseLocalDate(today.date);
@@ -168,7 +173,7 @@ export function daySky({
     }))
     // Last night's event is over; it must not stretch today's sky back to midnight.
     .filter((block) => !(block.finished && block.start === 0));
-  const free = (hasCompleteAvailability(today) ? today.freeTime.blocks : [])
+  const free = (offer ? [offer] : hasCompleteAvailability(today) ? today.freeTime.blocks : [])
     .filter((block) => Date.parse(block.endsAt) > now.getTime())
     .map((block) => {
       const start = Math.max(minute, localMinuteAt(new Date(block.startsAt), timeZone));
@@ -183,6 +188,7 @@ export function daySky({
     now: minute,
     blocks,
     free,
+    ...(offer && { offer: offer.words }),
   };
 }
 
@@ -316,7 +322,7 @@ export function todayHeadline(
       lead: next,
       title: `${shorten(next.event.title, 60)} in ${spokenDuration(minutesUntil(next.startsAt, now))}`,
       detail: [
-        `${formatClock(next.startsAt, today.timeZone)}${place ? ` at ${shorten(place, 60)}` : ""}.`,
+        `${formatClock(next.startsAt, today.timeZone).replace(/ [AP]M$/, "")}${place ? ` at ${shorten(place, 60)}` : ""}.`,
         overlaps,
       ]
         .filter(Boolean)

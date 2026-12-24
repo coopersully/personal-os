@@ -1,6 +1,7 @@
 export * from "./active-reminders.js";
 
 export * from "./agent-account.js";
+export * from "./agent-overview.js";
 export * from "./appearance.js";
 export * from "./assistant.js";
 export * from "./auth.js";
@@ -24,6 +25,7 @@ export * from "./finance/account-repair.js";
 export * from "./finance/agent-steps.js";
 export * from "./finance/appearance.js";
 export * from "./finance/attention.js";
+export * from "./finance/balance-history.js";
 export * from "./finance/baseline-qualification.js";
 export * from "./finance/budget-approval.js";
 export * from "./finance/cashflow-timeline.js";
@@ -52,6 +54,7 @@ export * from "./habits.js";
 export * from "./knowledge.js";
 export * from "./knowledge-core.js";
 export * from "./knowledge-lifecycle.js";
+export * from "./knowledge-overview.js";
 export * from "./knowledge-retrieval.js";
 export * from "./knowledge-tags.js";
 export * from "./mail.js";

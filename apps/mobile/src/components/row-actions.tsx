@@ -4,7 +4,7 @@ import { radius, spacing, touchTarget, useTheme } from "../theme";
 import { Icon } from "./icons";
 import { Modal } from "./modal";
 import { RowActionButton, type RowActionsProps } from "./row-action-button";
-export function RowActions({ label, actions, placement, chevron }: RowActionsProps) {
+export function RowActions({ label, actions, placement, chevron, color }: RowActionsProps) {
   const t = useTheme();
   const [open, setOpen] = useState(false);
   if (!actions.length) return null;
@@ -24,7 +24,11 @@ export function RowActions({ label, actions, placement, chevron }: RowActionsPro
           justifyContent: placement === "header" ? "center" : "flex-start",
         }}
       >
-        <Text style={{ fontSize: 26, color: t.secondary }}>{chevron ? "⌄" : "⋮"}</Text>
+        {placement === "header" ? (
+          <Icon name="more" size={22} color={color ?? t.ink} />
+        ) : (
+          <Text style={{ fontSize: 26, color: t.secondary }}>{chevron ? "⌄" : "⋮"}</Text>
+        )}
       </Pressable>
       <Modal transparent visible={open} animationType="fade" onRequestClose={() => setOpen(false)}>
         <Pressable

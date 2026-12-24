@@ -16,6 +16,7 @@ export function DateField({
   dateOnly = false,
   due = false,
   open = false,
+  onClose,
 }: DateFieldProps) {
   const accent = useSettingsAccent();
   const [now, setNow] = useState(Date.now);
@@ -24,6 +25,10 @@ export function DateField({
     return () => clearInterval(timer);
   }, []);
   const [editing, setEditing] = useState(open);
+  const close = () => {
+    setEditing(false);
+    onClose?.();
+  };
   // The calendar opens below the row, where an open keyboard would cover it.
   const edit = () => {
     Keyboard.dismiss();
@@ -119,7 +124,7 @@ export function DateField({
               label={option.label}
               onPress={() => {
                 onChange(relativeDueDate(option.value, timezone));
-                setEditing(false);
+                close();
               }}
             />
           ))}
@@ -167,10 +172,10 @@ export function DateField({
             label="Clear"
             onPress={() => {
               if (value) onChange(null);
-              setEditing(false);
+              close();
             }}
           />
-          <Action label="Done" onPress={() => setEditing(false)} />
+          <Action label="Done" onPress={close} />
         </Actions>
       </View>
     </View>

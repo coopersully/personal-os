@@ -1,8 +1,10 @@
 import { router, useRootNavigationState, useSegments } from "expo-router";
 import * as SecureStore from "expo-secure-store";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useOccupied } from "../../components/open-modals";
 import { useWorkspaceAccess } from "../../navigation/access";
+import { useAuth } from "../auth/context";
+import { setupDue } from "../auth/first-setup-due";
 import { FirstTour } from "../auth/first-tour";
 import { type PendingPermissions, pendingPermissions } from "./device";
 
@@ -57,5 +59,14 @@ export function PermissionPrompt() {
     };
   }, [ready, clear, step, today]);
   const settled = step === "settled" || step === "unknown" || (step === "asking" && left);
-  return <FirstTour ready={ready && clear && settled} />;
+  // Setup comes after permissions, and the tour after both.
+  const setup = setupDue(useAuth().state.user) && today;
+  const opened = useRef(false);
+  const open = ready && clear && settled;
+  useEffect(() => {
+    if (!open || !setup || opened.current) return;
+    opened.current = true;
+    router.push("/first-setup");
+  }, [open, setup]);
+  return <FirstTour ready={open && !setup} />;
 }

@@ -61,6 +61,8 @@ vi.mock("../../components/forms/form-save", () => ({
   FormSave: () => null,
   FloatingAdd: () => null,
 }));
+vi.mock("../calendar/calendars-page", () => ({ CalendarsPage: () => null }));
+vi.mock("../../components/picture-chrome", () => ({ hasPictures: false }));
 vi.mock("./finance-settings", () => ({ FinanceConfigurationSettings: () => null }));
 vi.mock("../tasks/preferences", () => ({ TaskPreferencesScreen: () => null }));
 vi.mock("./settings-row", () => ({

@@ -93,7 +93,7 @@ it("saves only what changed, and reports it in a toast", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
   await waitFor(() => expect(screen.queryByLabelText("Search icons")).toBeNull());
   expect(h.set).toHaveBeenCalledWith("habit", "walk", {
-    color: "#3b82f6",
+    color: "#005be6",
     description: "Around the park",
   });
   expect(h.success).toHaveBeenCalledWith("Look saved");
@@ -127,7 +127,7 @@ it("puts the suggested icon first and finds others by meaning", () => {
     .getAllByRole("radio")
     .find(
       (e) =>
-        !/color|Red|Orange|Yellow|Green|Teal|Blue|Purple|Pink/.test(
+        !/color|Orange|Amber|Green|Teal|Blue|Purple|Pink|Gray/.test(
           e.getAttribute("aria-label") ?? "",
         ),
     );

@@ -22,6 +22,12 @@ vi.mock("@tanstack/react-query", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
+vi.mock("../../components/editor-header", () => ({ editorActionsOptions: () => ({}) }));
+vi.mock("../manager/week-reply", () => ({
+  useWeekPlan: () => undefined,
+  weekReplyId: () => null,
+  WeekReply: () => null,
+}));
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
   return {

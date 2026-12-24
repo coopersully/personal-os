@@ -1,5 +1,7 @@
 import { useId } from "react";
 import { Circle, Defs, G, LinearGradient, Path, Rect, Stop, Text } from "react-native-svg";
+import { useDrawing } from "../../components/drawing";
+import { step } from "../../components/drawing-steps";
 import { pictureWidth } from "../../components/picture";
 import { type DaySky, skyInk, skyStops } from "./day-sky";
 
@@ -19,9 +21,21 @@ const sunHeight = (minute: number) => arc((minute - sun.rise) / (sun.set - sun.r
 export function DaySkyPicture({ sky }: { sky: DaySky }) {
   const id = useId().replace(/:/g, "");
   const x = (minute: number) => ((minute - sky.from) / (sky.to - sky.from)) * pictureWidth;
+  const progress = useDrawing();
   const day = sky.now >= sun.rise && sky.now < sun.set;
-  const nowX = Math.max(18, Math.min(pictureWidth - 18, x(sky.now)));
-  const nowY = day ? sunHeight(sky.now) : arc(((sky.now - sun.set + 24 * 60) % (24 * 60)) / night);
+  // The sun travels from the morning to now; the moon comes up where it stands.
+  const travel = step(progress, 0, 0.9);
+  const morning = Math.max(sun.rise, sky.from);
+  const now = day ? morning + (sky.now - morning) * travel : sky.now;
+  const nowX = Math.max(18, Math.min(pictureWidth - 18, x(now)));
+  const nowY = day
+    ? sunHeight(now)
+    : arc(((sky.now - sun.set + 24 * 60) % (24 * 60)) / night) + (1 - travel) * 40;
+  /** Blocks and gaps open in the order of the day. */
+  const opened = (minute: number) => {
+    const from = 0.5 * Math.max(0, Math.min(1, x(minute) / pictureWidth));
+    return step(progress, from, from + 0.4);
+  };
   const path = Array.from({ length: 41 }, (_, index) => {
     const minute = sun.rise + ((sun.set - sun.rise) * index) / 40;
     return `${index ? "L" : "M"}${x(minute).toFixed(1)} ${sunHeight(minute).toFixed(1)}`;
@@ -64,7 +78,7 @@ export function DaySkyPicture({ sky }: { sky: DaySky }) {
           height={row.height}
           rx={9}
           fill="#ffffff"
-          opacity={0.6}
+          opacity={0.6 * opened(widest.start)}
         />
       )}
       {sky.blocks.map((block) => {
@@ -72,16 +86,17 @@ export function DaySkyPicture({ sky }: { sky: DaySky }) {
         const lane = Math.min(block.lane, maximumLanes - 1);
         const height = (row.height - 2 * (lanes - 1)) / lanes;
         const width = Math.max(x(block.end) - x(block.start) - 2, 8);
+        const open = opened(block.start);
         return (
           <Rect
             key={`${block.start}-${block.end}-${block.lane}`}
             x={Math.min(x(block.start) + 1, pictureWidth - width - 1)}
-            y={row.top + lane * (height + 2)}
+            y={row.top + lane * (height + 2) + ((1 - open) * height) / 2}
             width={width}
-            height={height}
+            height={height * open}
             rx={Math.min(8, height / 2, width / 2)}
             fill={block.color}
-            opacity={block.finished ? 0.45 : 1}
+            opacity={(block.finished ? 0.45 : 1) * open}
           />
         );
       })}
@@ -99,7 +114,15 @@ export function DaySkyPicture({ sky }: { sky: DaySky }) {
         </G>
       )}
       {widest && x(widest.end) - wordX >= 20 && (
-        <Text x={wordX} y={134} textAnchor="middle" fontSize={12.5} fontWeight="600" fill="#202024">
+        <Text
+          x={wordX}
+          y={134}
+          textAnchor="middle"
+          fontSize={12.5}
+          fontWeight="600"
+          fill="#202024"
+          opacity={step(progress, 0.7, 1)}
+        >
           {sky.offer ?? "Free"}
         </Text>
       )}

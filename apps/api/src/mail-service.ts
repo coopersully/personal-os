@@ -65,9 +65,11 @@ import type {
 import {
   ACCOUNT_NOTICE_SUBJECT_PATTERN,
   AUTOMATED_LOCAL_PART_PATTERN,
+  BUILD_NOTICE_SUBJECT_PATTERN,
   BULK_BODY_PATTERN,
   FILED_PROVIDER_CATEGORIES,
   idSchema,
+  MAIL_FILED_GROUP_DAYS,
   MAIL_GLANCE_ROW_LIMIT,
   MAIL_GLANCE_VERSION,
   MAIL_RECAP_ITEM_LIMIT,
@@ -76,6 +78,7 @@ import {
   MAIL_RULE_WAITING_WINDOW_DAYS,
   MAIL_SCREENING_WINDOW_DAYS,
   MAIL_SENDER_ADDRESS_PATTERN,
+  type MailFiling,
   mailAccountCapabilities,
   mailGlanceReason,
   mailGlanceSchema,
@@ -84,6 +87,7 @@ import {
   mailRuleActionsMatchRetentionPreferences,
   matchesMailRule,
   parseMailSearch,
+  RECEIPT_SUBJECT_PATTERN,
   resolveStoredMailRule,
   SIGN_IN_CODE_MINUTES,
   SIGN_IN_CODE_SUBJECT_PATTERN,
@@ -112,6 +116,7 @@ import {
 import { connectionHealthForAccount } from "./connector-sync-health.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError } from "./errors.js";
+import { createMailBriefService } from "./mail-brief-service.js";
 import { managedWaitDetailsSql, managedWaitingSql } from "./mail-follow-up.js";
 import { createMailLearningService } from "./mail-learning-service.js";
 import { createManagedMailService, verifyManagedMailSend } from "./mail-managed-service.js";
@@ -687,6 +692,41 @@ export function createMailService({
   function ruleFiledSql(userId: string) {
     return sql`${ruleFileableSql(now())} and not ${ruleKeptSql(userId)}`;
   }
+  /** What a filed conversation was filed as, in the order `mailFilingByRule` decides it. */
+  const filingSql = sql<MailFiling>`case
+    when ${mailThreads.subject} ~* ${SIGN_IN_CODE_SUBJECT_PATTERN} then 'code'
+    when ${mailThreads.subject} ~* ${RECEIPT_SUBJECT_PATTERN} then 'receipt'
+    when ${mailThreads.subject} ~* ${BUILD_NOTICE_SUBJECT_PATTERN} then 'build'
+    else 'newsletter'
+  end`;
+  /** The last week's filed mail by kind, with the newest senders of each. */
+  async function filedGroups(userId: string, at: Date, accountIds?: string[]) {
+    const conditions = await threadConditions(userId, {
+      rules: "filed",
+      ...(accountIds ? { accountIds } : {}),
+    } as MailListQuery);
+    const rows = await db
+      .select({ filing: filingSql, from: mailThreads.from })
+      .from(mailThreads)
+      .where(
+        and(
+          ...conditions,
+          gte(mailThreads.receivedAt, new Date(at.getTime() - MAIL_FILED_GROUP_DAYS * 86_400_000)),
+        ),
+      )
+      .orderBy(desc(mailThreads.receivedAt), desc(mailThreads.id));
+    const groups = new Map<MailFiling, { count: number; senders: string[] }>();
+    for (const { filing, from } of rows) {
+      const group = groups.get(filing) ?? { count: 0, senders: [] };
+      const sender = from.name?.trim() || from.address;
+      group.count += 1;
+      if (group.senders.length < 3 && !group.senders.includes(sender)) group.senders.push(sender);
+      groups.set(filing, group);
+    }
+    return [...groups]
+      .map(([filing, group]) => ({ filing, ...group }))
+      .sort((a, b) => b.count - a.count || a.filing.localeCompare(b.filing));
+  }
   /** Midnight today in the person's planning time zone, not the server's. */
   async function localMidnight(userId: string, at: Date) {
     const { rows } = await db.execute<{ since: Date | string }>(sql`
@@ -886,6 +926,12 @@ export function createMailService({
     // provider, and a conversation the person kept in the inbox is never filed again.
     const filed = sql`(${ruleFiledSql(userId)})`;
     if (query.rules === "filed") conditions.push(filed);
+    if (query.rules === "filed" && query.filing)
+      // One kind opens from its count in the last week, so it holds that week too.
+      conditions.push(
+        sql`${filingSql} = ${query.filing}`,
+        gte(mailThreads.receivedAt, new Date(now().getTime() - MAIL_FILED_GROUP_DAYS * 86_400_000)),
+      );
     // A sender the person screened out stays out of both rule views; their mail is not deleted.
     if (query.rules && !query.query) conditions.push(notBlockedSql(userId));
     if (query.rules === "sorted" && !query.query && !query.listId)
@@ -1151,6 +1197,7 @@ export function createMailService({
 
   return {
     managed: createManagedMailService(db, now),
+    brief: createMailBriefService({ db, gateway, now }),
     learning,
     /** The counts behind the inbox's status line; every count is a plain rule, not a model. */
     async ruleSummary(userId: string): Promise<MailRuleSummary> {
@@ -1217,7 +1264,7 @@ export function createMailService({
           and c.user_id = ${userId}
           and c.card->>'state' = 'open'
       )`;
-      const [needReply, waiting, needRows, waitRows, screening, handled, checkedAt] =
+      const [needReply, waiting, needRows, waitRows, screening, handled, checkedAt, filed] =
         await Promise.all([
           countThreads(rules.needReply),
           countThreads(rules.waiting),
@@ -1241,12 +1288,22 @@ export function createMailService({
                 where m.thread_id = mail_threads.id
                 order by m.received_at desc, m.id desc limit 1
               )`,
-              reason: sql<string | null>`(
+              // The agent's reason for a decision, else its summary of the newest message.
+              reason: sql<string | null>`coalesce((
                 select c.card->>'title' from managed_mail_decisions c
                 where c.thread_id = mail_threads.id
                   and c.user_id = ${userId}
                   and c.card->>'state' = 'open'
-              )`,
+              ), (
+                select s.summary from mail_thread_summaries s
+                where s.thread_id = mail_threads.id
+                  and s.user_id = ${userId}
+                  and s.message_id = (
+                    select m.id from mail_messages m
+                    where m.thread_id = mail_threads.id
+                    order by m.received_at desc, m.id desc limit 1
+                  )
+              ))`,
               receivedAt: mailThreads.receivedAt,
               subject: mailThreads.subject,
             })
@@ -1280,6 +1337,7 @@ export function createMailService({
           senderScreening(userId, query.accountIds),
           handledSince(userId, at, rules, query.accountIds),
           lastCheckedAt(userId, query.accountIds),
+          filedGroups(userId, at, query.accountIds),
         ]);
       return mailGlanceSchema.parse({
         accounts: covered,
@@ -1290,6 +1348,7 @@ export function createMailService({
           newSenders: screening.pending,
           waiting,
         },
+        filed,
         generatedAt: at.toISOString(),
         needsReply: needRows.map((row) => ({
           accountId: row.accountId,

@@ -239,6 +239,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  h.quick = undefined;
   vi.unstubAllGlobals();
   vi.clearAllMocks();
   h.path = "/tasks";
@@ -1172,6 +1173,8 @@ it("opens Mac quick actions, but not another workspace's for a Finances-only acc
   h.me = () => json(200, { user: account() });
   const full = shell();
   await screen.findByText("routed screen");
+  // The frame starts listening for quick actions just after it draws.
+  await waitFor(() => expect(h.quick).toBeDefined());
   act(() => h.quick?.run({ action: "capture", kind: "task" }));
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/task-editor",
@@ -1183,6 +1186,7 @@ it("opens Mac quick actions, but not another workspace's for a Finances-only acc
   act(() => h.quick?.failed());
   expect(h.toast.error).toHaveBeenCalledTimes(2);
   full.unmount();
+  h.quick = undefined;
   h.push.mockClear();
   h.toast.error.mockClear();
 
@@ -1191,6 +1195,7 @@ it("opens Mac quick actions, but not another workspace's for a Finances-only acc
   h.width = 390;
   shell();
   await screen.findByText("routed screen");
+  await waitFor(() => expect(h.quick).toBeDefined());
   act(() => h.quick?.run({ action: "capture", kind: "task" }));
   expect(h.push).not.toHaveBeenCalled();
   expect(h.toast.error).toHaveBeenCalledWith("Quick action", {

@@ -1,12 +1,33 @@
 import { useId } from "react";
-import { Circle, Defs, G, Line, LinearGradient, Path, Stop, Text } from "react-native-svg";
+import {
+  Circle,
+  ClipPath,
+  Defs,
+  G,
+  Line,
+  LinearGradient,
+  Path,
+  Rect,
+  Stop,
+  Text,
+} from "react-native-svg";
+import { useDrawing } from "../../components/drawing";
+import { popStep, step } from "../../components/drawing-steps";
 import type { RunwayShape } from "./runway";
 
-/** Money from today to payday: the dots are bills and the sun is the paycheck. */
+/**
+ * Money from today to payday: the dots are bills and the sun is the paycheck. The line is drawn from
+ * today on, and each bill appears as the line reaches it.
+ */
 export function RunwayPicture({ shape, tight = false }: { shape: RunwayShape; tight?: boolean }) {
   const id = useId().replace(/:/g, "");
   const color = tight ? "#ffe0b0" : "#c9f5d9";
   const { sun, start, keep } = shape;
+  const progress = useDrawing();
+  const drawn = step(progress, 0, 0.85) * 390;
+  const rise = step(progress, 0.1, 0.8);
+  const reached = (x: number) => Math.min(1, Math.max(0, (drawn - x) / 40));
+  const words = step(progress, 0.6, 1);
   return (
     <>
       <Defs>
@@ -15,32 +36,39 @@ export function RunwayPicture({ shape, tight = false }: { shape: RunwayShape; ti
           <Stop offset={0.8} stopColor={color} stopOpacity={0.2} />
           <Stop offset={1} stopColor={color} stopOpacity={0} />
         </LinearGradient>
+        <ClipPath id={`${id}-drawn`}>
+          <Rect x={-10} y={-100} width={drawn + 10} height={600} />
+        </ClipPath>
       </Defs>
-      <Circle cx={sun.x} cy={sun.y} r={64} fill="#ffd98a" opacity={0.16} />
-      <Circle cx={sun.x} cy={sun.y} r={40} fill="#ffd98a" opacity={0.3} />
-      <Circle cx={sun.x} cy={sun.y} r={22} fill="#ffd98a" />
-      <Path d={shape.area} fill={`url(#${id})`} />
-      {keep && (
-        <Line
-          x1={0}
-          x2={390}
-          y1={keep.line}
-          y2={keep.line}
-          stroke="#ffffff"
-          strokeOpacity={0.7}
-          strokeWidth={2}
+      <G opacity={rise} transform={`translate(0 ${(1 - rise) * 70})`}>
+        <Circle cx={sun.x} cy={sun.y} r={64} fill="#ffd98a" opacity={0.16} />
+        <Circle cx={sun.x} cy={sun.y} r={40} fill="#ffd98a" opacity={0.3} />
+        <Circle cx={sun.x} cy={sun.y} r={22} fill="#ffd98a" />
+      </G>
+      <G {...(progress < 1 ? { clipPath: `url(#${id}-drawn)` } : {})}>
+        <Path d={shape.area} fill={`url(#${id})`} />
+        {keep && (
+          <Line
+            x1={0}
+            x2={390}
+            y1={keep.line}
+            y2={keep.line}
+            stroke="#ffffff"
+            strokeOpacity={0.7}
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeDasharray="1 8"
+          />
+        )}
+        <Path
+          d={shape.line}
+          fill="none"
+          stroke={color}
+          strokeWidth={3.5}
           strokeLinecap="round"
-          strokeDasharray="1 8"
+          strokeLinejoin="round"
         />
-      )}
-      <Path
-        d={shape.line}
-        fill="none"
-        stroke={color}
-        strokeWidth={3.5}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+      </G>
       {keep && (
         <Text
           x={keep.x}
@@ -49,12 +77,13 @@ export function RunwayPicture({ shape, tight = false }: { shape: RunwayShape; ti
           fill="#ffffff"
           fontSize={12.5}
           fontWeight="500"
+          opacity={words}
         >
           {keep.text}
         </Text>
       )}
       {shape.labels.map((label) => (
-        <G key={`${label.text}-${label.dot.x}`}>
+        <G key={`${label.text}-${label.dot.x}`} opacity={reached(label.dot.x)}>
           {label.dot.y - label.y > 20 && (
             <Line
               x1={label.dot.x}
@@ -72,7 +101,13 @@ export function RunwayPicture({ shape, tight = false }: { shape: RunwayShape; ti
         </G>
       ))}
       {shape.dots.map((dot) => (
-        <Circle key={dot.x} cx={dot.x} cy={dot.y} r={5.5} fill="#ffffff" />
+        <Circle
+          key={dot.x}
+          cx={dot.x}
+          cy={dot.y}
+          r={5.5 * popStep(reached(dot.x), 0, 1)}
+          fill="#ffffff"
+        />
       ))}
       <Circle cx={start.x} cy={start.y} r={8} fill="#ffffff" />
       <Text
@@ -82,6 +117,7 @@ export function RunwayPicture({ shape, tight = false }: { shape: RunwayShape; ti
         fill="#ffffff"
         fontSize={13}
         fontWeight="600"
+        opacity={words}
       >
         {shape.payday.text}
       </Text>

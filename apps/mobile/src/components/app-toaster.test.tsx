@@ -2,6 +2,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { keepNotices } from "./action-toast";
 import { AppToaster, BriefToast, briefToastMs, ToastOverlay } from "./app-toaster";
 
 vi.mock("react", async () => {
@@ -80,6 +81,21 @@ it("rests lower without a dock, and above an open keyboard", () => {
   h.keyboard = 336;
   render(<AppToaster />);
   expect(h.toaster.offset).toBe(336 + 80);
+});
+
+it("shows newer notices beside one that must keep its Undo", () => {
+  render(<AppToaster />);
+  expect(h.toaster.visibleToasts).toBe(1);
+  let release = () => {};
+  act(() => {
+    release = keepNotices();
+  });
+  expect(h.toaster.visibleToasts).toBeGreaterThan(10);
+  act(() => {
+    release();
+    release();
+  });
+  expect(h.toaster.visibleToasts).toBe(1);
 });
 
 it("keeps the browser's place and time", () => {

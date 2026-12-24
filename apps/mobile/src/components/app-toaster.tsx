@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FullWindowOverlay } from "react-native-screens";
 import { Toaster } from "sonner-native";
 import { radius, spacing, useTheme } from "../theme";
-import { dismissToast, type ToastId } from "./action-toast";
+import { dismissToast, type ToastId, useNoticesKept } from "./action-toast";
 import { useFormKeyboardOffset } from "./forms/form-save";
 import { Icon } from "./icons";
 import { captureGap, captureSize, hasWorkspaceDock } from "./workspace-clearance";
@@ -60,6 +60,7 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
   const insets = useSafeAreaInsets();
   const pathname = usePathname();
   const keyboard = useFormKeyboardOffset(Platform.OS !== "web");
+  const kept = useNoticesKept();
   const inEditor =
     pathname === "/task-editor" ||
     pathname === "/task-container" ||
@@ -98,7 +99,8 @@ export function AppToaster({ editor = false }: { editor?: boolean }) {
               Math.max(insets.bottom, spacing.lg) + (hasWorkspaceDock(pathname) ? dockRow : 0))
       }
       // One notice at a time: a newer outcome replaces the last instead of piling up.
-      visibleToasts={1}
+      // A message waiting to send keeps its Undo, so others show beside it for those seconds.
+      visibleToasts={kept ? 20 : 1}
       gap={spacing.sm}
       duration={5000}
       closeButton

@@ -5,6 +5,7 @@ import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Copy as SharedCopy } from "../../components/copy";
 import { FormSave } from "../../components/forms/form-save";
+import { Arrive } from "../../components/motion";
 import { RecordRow } from "../../components/record-row";
 import { Segments as SharedSegments } from "../../components/segments";
 import { radius, spacing, useTheme } from "../../theme";
@@ -51,7 +52,7 @@ export function CalendarDot({ color }: { color: string }) {
 export function Card({ children, rows = false }: PropsWithChildren<{ rows?: boolean }>) {
   const t = useTheme();
   return (
-    <View
+    <Arrive
       style={{
         backgroundColor: t.surface,
         borderRadius: radius.panel,
@@ -61,7 +62,7 @@ export function Card({ children, rows = false }: PropsWithChildren<{ rows?: bool
       }}
     >
       {children}
-    </View>
+    </Arrive>
   );
 }
 

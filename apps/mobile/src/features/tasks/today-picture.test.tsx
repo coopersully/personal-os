@@ -8,6 +8,7 @@ vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
+vi.mock("react-native", () => import("../../../test/native"));
 vi.mock("react-native-svg", () => ({
   Circle: ({ fill, stroke }: { fill?: string; stroke?: string }) => (
     <i data-stone={`${fill} ${stroke ?? ""}`.trim()} />

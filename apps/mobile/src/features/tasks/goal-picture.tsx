@@ -1,9 +1,11 @@
 import { Circle, Path, Text } from "react-native-svg";
+import { useDrawing } from "../../components/drawing";
+import { step } from "../../components/drawing-steps";
 import { climb } from "./picture-logic";
 
 export const summitHeight = 250;
 
-/** The person on the way up, with the top named. `share` is 0 to 1. */
+/** The person climbing to where they are, with the top named. `share` is 0 to 1. */
 export function Summit({
   share,
   you,
@@ -13,7 +15,9 @@ export function Summit({
   you?: string | undefined;
   summit: string;
 }) {
-  const { you: at, behind, ahead } = climb(share);
+  const progress = useDrawing();
+  const { you: at, behind, ahead } = climb(share * step(progress, 0, 0.9));
+  const words = step(progress, 0.75, 1);
   // Ends beside the dot, or starts at the edge while the dot is still near it.
   const beside = at.x - 16 - (you?.length ?? 0) * 9 > 8;
   return (
@@ -56,6 +60,7 @@ export function Summit({
           textAnchor={beside ? "end" : "start"}
           fontSize={15}
           fontWeight="700"
+          opacity={words}
           fill="#ffffff"
         >
           {you}

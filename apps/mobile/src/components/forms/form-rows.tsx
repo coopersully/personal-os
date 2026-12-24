@@ -13,6 +13,7 @@ import {
 import { radius, spacing, touchTarget, useTheme } from "../../theme";
 import { Icon, type IconName } from "../icons";
 import { KeyboardScrollView } from "../keyboard-scroll-view";
+import { Arrive } from "../motion";
 import { useSettingsAccent, useSettingsAccentColor } from "../settings-accent";
 import { SettingDetail, SettingLabel, SettingValue } from "../settings-row-content";
 import { formBlock, formRow } from "./form-row";
@@ -99,7 +100,7 @@ export function Group({ children }: PropsWithChildren) {
   const t = useTheme();
   const tiles = useRowTiles();
   return (
-    <View
+    <Arrive
       testID="form-group"
       style={{
         backgroundColor: t.surface,
@@ -122,14 +123,14 @@ export function Group({ children }: PropsWithChildren) {
           {child}
         </View>
       ))}
-    </View>
+    </Arrive>
   );
 }
 export function Section({ title, children }: PropsWithChildren<{ title?: string }>) {
   const t = useTheme();
   const tiles = useRowTiles();
   return (
-    <View style={{ marginBottom: spacing.xl }}>
+    <Arrive style={{ marginBottom: spacing.xl }}>
       {title && (
         <Text
           accessibilityRole="header"
@@ -149,7 +150,7 @@ export function Section({ title, children }: PropsWithChildren<{ title?: string 
         </Text>
       )}
       <Group>{children}</Group>
-    </View>
+    </Arrive>
   );
 }
 export function NavigationRow({

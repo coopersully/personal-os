@@ -1,5 +1,6 @@
 import ExpoModulesCore
 import QuickLook
+import QuickLookThumbnailing
 import WebKit
 
 public final class MailPresentationModule: Module {
@@ -31,6 +32,27 @@ public final class MailPresentationModule: Module {
       preview.present(from: presenter)
     }
     .runOnQueue(.main)
+
+    // Draws the first page or the picture of one downloaded attachment, as a PNG data address.
+    AsyncFunction("thumbnailFile") { (file: URL, width: Double, promise: Promise) in
+      guard file.isFileURL else {
+        promise.reject("ERR_THUMBNAIL_UNAVAILABLE", "The attachment can't be drawn.")
+        return
+      }
+      let request = QLThumbnailGenerator.Request(
+        fileAt: file,
+        size: CGSize(width: width, height: width * 1.4),
+        scale: 2,
+        representationTypes: .thumbnail
+      )
+      QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { thumbnail, _ in
+        guard let image = thumbnail?.uiImage.pngData() else {
+          promise.reject("ERR_THUMBNAIL_UNAVAILABLE", "The attachment can't be drawn.")
+          return
+        }
+        promise.resolve("data:image/png;base64," + image.base64EncodedString())
+      }
+    }
   }
 }
 

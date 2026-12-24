@@ -1,4 +1,9 @@
-import type { MailDraft, MailThreadSummary } from "@personal-os/domain";
+import {
+  type MailDraft,
+  type MailThreadSummary,
+  mailFilingLabel,
+  mailFilingSchema,
+} from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
@@ -87,6 +92,8 @@ import { SwipeConversation } from "./swipe-conversation";
 import { ThreadRow, threadRowInset } from "./thread-row";
 import { type BulkAction, useMailTriage } from "./triage";
 
+const filings = mailFilingSchema.options;
+
 /**
  * A mailbox's conversations with server search, paging and the reader. A long press on a row
  * starts a selection, whose bar acts on every selected conversation still listed.
@@ -169,7 +176,8 @@ export function MailThreadList({
   const list = showLists ? lists.find((candidate) => candidate.id === chosenList) : undefined;
   // The main inbox applies the plain rules; the Filed chip lists what they took out.
   const ruled = showLists && scope.kind === "inbox";
-  const filedView = ruled && chosenList === FILED_VIEW;
+  const filing = filings.find((kind) => chosenList === `${FILED_VIEW}:${kind}`);
+  const filedView = ruled && (chosenList === FILED_VIEW || !!filing);
   const accounts = useMailAccounts();
   const pinned = browser ? browser.pinned : privateSearch.accounts(routeSearch);
   const selectedIds = browser?.accountIds ?? inboxFilter;
@@ -198,6 +206,7 @@ export function MailThreadList({
     !emptyFilter,
     list?.id,
     ruled && !list ? (filedView ? "filed" : "sorted") : undefined,
+    filedView ? filing : undefined,
   );
   // The drawing speaks for every inbox and no search, so a narrower view keeps the plain page.
   const wholeInbox = phone && ruled && !inboxFilter && !pinned;
@@ -422,7 +431,7 @@ export function MailThreadList({
     setLater(false);
     // The phone's filters scroll away with the list, so a new list starts at its top.
     if (phone) toTop(false);
-  }, [query, searchContext, list?.id, filedView, emptyFilter]);
+  }, [query, searchContext, list?.id, filedView, filing, emptyFilter]);
   const perform = (action: BulkAction, until?: Date) =>
     triage.bulk(action, picked, setSelected, until);
   // How many selected conversations an action would change; its control names that number.
@@ -694,7 +703,11 @@ export function MailThreadList({
     },
   };
   const note = statusOpen && <InboxStatus {...status} />;
-  const phoneTitle = filedView ? "Filed" : (list?.title ?? scopeTitle(scope));
+  const phoneTitle = filedView
+    ? filing
+      ? mailFilingLabel[filing]
+      : "Filed"
+    : (list?.title ?? scopeTitle(scope));
   const firstPage = new Set(threads.data?.pages[0]?.map(({ id }) => id));
   /** The phone page above the rows: the groups under a drawing, then this list's own controls. */
   const phoneHead = phone && (
@@ -705,6 +718,10 @@ export function MailThreadList({
           newest={rows.filter((row) => firstPage.has(row.id))}
           open={openThread}
           search={runSearch}
+          filed={(kind) => {
+            chooseList(`${FILED_VIEW}:${kind}`);
+            setSelected([]);
+          }}
           summary={note}
           question={newSender}
         />
@@ -1155,6 +1172,7 @@ export function MailThreadList({
           actions={actions(open, () => leaveFor(open.id))}
           leave={() => leaveFor(open.id)}
           compose
+          needsYou={glance.data?.needsReply.some(({ threadId }) => threadId === open.id)}
           {...(browser?.reply
             ? { replying: { open: !!browser.replying, set: browser.reply } }
             : nativeReplying

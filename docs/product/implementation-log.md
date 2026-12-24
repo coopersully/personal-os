@@ -25,6 +25,33 @@
 - No migration. Deploy the API before the iPhone build. See the
   [checklist](../issues/iphone-pictures.md). Not yet released.
 
+## 2026-12-24 — An email says what it is about before you read it
+
+- A conversation opens on a short summary written during upkeep, with the full email one tap away.
+  With no agent, mail that needs the person opens on its own first lines.
+- An email about one event offers **Add to calendar**. The person checks the event before it saves.
+- The main button follows the email: Add to calendar, Reply or Got it.
+- Attachments show a preview, an icon for the kind of file and a plain label such as "PDF, 53 KB".
+- Filed mail reads as a few rows (Receipts, Builds and testing, Newsletters and updates, Sign-in
+  codes). The recap opens on a drawing and lists what Mail learned. Decisions lists recent answers
+  with Undo. A waiting draft shows under its conversation.
+- On iPhone, Send holds a message for ten seconds with Undo, and closing the composer keeps a draft.
+  Leaving the app during those seconds sends the message at once and ends Undo.
+  Attaching files and sending later are not built: nohmi cannot send either yet.
+- Agents write summaries with `summarize_mail`. Mail agent instructions are now version 6.
+- Migration 0273 adds one table and changes no existing data. File previews need a new iPhone build.
+  See the [checklist](../issues/mail-needs-you.md). Not yet released.
+
+## 2026-12-24 — Pages come to life, and a tap skips it
+
+- Cards, sections and rows arrive one after another when they replace a loading placeholder. The plain
+  sky changes into the drawing's sky, and each drawing draws itself once.
+- A decision card leaves to the side of the answer and the next one comes forward. A finished task's
+  circle pops.
+- A tap anywhere finishes the motion and still presses what is under it. Reduce Motion shows the final
+  state at once.
+- No migration. Needs a new iPhone build. See the [checklist](../issues/iphone-motion.md). Not yet released.
+
 ## 2026-12-24 — Mail you are done with leaves in one tap
 
 - An open inbox conversation has **Got it**: it archives, in Gmail too, and opens the next one. Undo is

@@ -21,7 +21,13 @@ export type DraftForm = {
 };
 
 /** Where a composer starts: a saved draft, or a form nothing has saved yet. */
-export type ComposeStart = { title: string; form: DraftForm; draft?: MailDraft };
+export type ComposeStart = {
+  title: string;
+  form: DraftForm;
+  draft?: MailDraft;
+  /** Opens the saved draft on its review, one tap from sending. */
+  review?: boolean;
+};
 
 export const MAIL_BODY_LIMIT = 100_000;
 export const MAIL_SUBJECT_LIMIT = 998;

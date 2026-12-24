@@ -59,13 +59,11 @@ function FirstSetup({ user }: { user: User }) {
     saves.current = saves.current.then(async () => {
       unsaved.current = true;
       try {
-        const saved = await session
-          .api()
-          .updateAccountSetup({
-            action: "progress",
-            currentStep,
-            selectedWorkspaces: [...selected],
-          });
+        const saved = await session.api().updateAccountSetup({
+          action: "progress",
+          currentStep,
+          selectedWorkspaces: [...selected],
+        });
         unsaved.current = false;
         session.acceptUserUpdate(saved, epoch);
       } catch {

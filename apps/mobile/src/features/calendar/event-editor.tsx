@@ -21,6 +21,7 @@ import { SectionFootnote, SectionNote } from "../../components/forms/section-con
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { hasPictures } from "../../components/picture-chrome";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { SheetHeader } from "../../components/sheet-header";
 import { expoBrowserHref, nativeDestination } from "../../navigation/destinations";
 import { useTheme } from "../../theme";
 import { useLeaveGuard } from "../shell/leave-guard";
@@ -42,6 +43,8 @@ import {
   draftProblem,
   draftSpan,
   type EventDraft,
+  type FoundEvent,
+  foundEventDraft,
   matchesDraft,
   newEventDraft,
   updateInput,
@@ -82,14 +85,44 @@ export function CalendarEventEditScreen() {
   );
 }
 
+/** The editor over another page, such as an email, for an event found there. */
+type EventSheet = { found: FoundEvent; close: () => void; saved: () => void };
+
+/** Checks an event found elsewhere, then saves it, without leaving the page it was found on. */
+export function FoundEventSheet(sheet: EventSheet) {
+  const { timeZone, owner } = useCalendarScope();
+  const calendars = useCalendars();
+  return (
+    <View style={{ flex: 1 }}>
+      {!timeZone ? (
+        <Unavailable editing={false} close={sheet.close}>
+          Set your account timezone in Settings first.
+        </Unavailable>
+      ) : !calendars.data ? (
+        <Unavailable
+          editing={false}
+          close={sheet.close}
+          loading={calendars.isPending}
+          retry={() => void calendars.refetch()}
+        />
+      ) : (
+        <NewEvent key={owner} calendars={calendars.data} timeZone={timeZone} sheet={sheet} />
+      )}
+    </View>
+  );
+}
+
 /** The page before there is a form: loading, a retry, or why this event cannot be edited. */
 function Unavailable({
   editing,
   loading = false,
   retry,
+  close,
   children,
 }: {
   editing: boolean;
+  /** Set when the editor is a sheet, which has no navigation header. */
+  close?: () => void;
   loading?: boolean;
   retry?: () => void;
   children?: ReactNode;
@@ -97,12 +130,16 @@ function Unavailable({
   const t = useTheme();
   return (
     <SettingsAccentProvider workspace="calendar">
-      <Stack.Screen
-        options={{
-          title: editing ? "Edit event" : "New event",
-          ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
-        }}
-      />
+      {close ? (
+        <SheetHeader title="Add to calendar" onClose={close} />
+      ) : (
+        <Stack.Screen
+          options={{
+            title: editing ? "Edit event" : "New event",
+            ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
+          }}
+        />
+      )}
       <FormBody>
         {loading ? (
           <ActivityIndicator
@@ -128,14 +165,21 @@ function Unavailable({
 
 type FormScope = { calendars: Calendar[]; timeZone: string };
 
-function NewEvent({ day, time, calendars, timeZone }: FormScope & { day?: string; time?: string }) {
+function NewEvent({
+  day,
+  time,
+  calendars,
+  timeZone,
+  sheet,
+}: FormScope & { day?: string; time?: string; sheet?: EventSheet }) {
   const defaults = useEventDefaults();
   const initialDraft = useRef<EventDraft | null>(null);
   const writable = calendars.filter((calendar) => calendar.isWritable);
-  if (!defaults.ready && !initialDraft.current) return <Unavailable editing={false} loading />;
+  if (!defaults.ready && !initialDraft.current)
+    return <Unavailable editing={false} loading close={sheet?.close} />;
   if (!writable.length && !initialDraft.current)
     return (
-      <Unavailable editing={false}>
+      <Unavailable editing={false} close={sheet?.close}>
         None of your calendars can take new events. Connect or create one in Settings.
       </Unavailable>
     );
@@ -148,7 +192,9 @@ function NewEvent({ day, time, calendars, timeZone }: FormScope & { day?: string
     writable.find((candidate) => candidate.isPrimary) ??
     writable[0];
   initialDraft.current ??= {
-    ...newEventDraft(day, new Date(), timeZone, defaults.durationMinutes, time),
+    ...(sheet
+      ? foundEventDraft(sheet.found, timeZone, defaults.durationMinutes)
+      : newEventDraft(day, new Date(), timeZone, defaults.durationMinutes, time)),
     calendarId: calendar?.id ?? "",
   };
   return (
@@ -156,6 +202,7 @@ function NewEvent({ day, time, calendars, timeZone }: FormScope & { day?: string
       calendars={writable}
       timeZone={timeZone}
       initial={() => initialDraft.current as EventDraft}
+      sheet={sheet}
     />
   );
 }
@@ -203,10 +250,12 @@ function EventForm({
   timeZone: accountTimeZone,
   initial,
   reload,
+  sheet,
 }: FormScope & {
   event?: CalendarEvent;
   initial: () => EventDraft;
   reload?: () => void;
+  sheet?: EventSheet | undefined;
 }) {
   const writes = useEventWrites();
   // The form keeps the revision it opened with, so a change made elsewhere is a conflict
@@ -239,14 +288,21 @@ function EventForm({
   };
   const leave = () => {
     permitDismiss();
-    router.back();
+    if (sheet) sheet.close();
+    else router.back();
+  };
+  const dismiss = () => {
+    if (writes.pending) return;
+    if (!sheet) router.back();
+    else if (edited) confirm("Discard changes?", "Unsaved edits will be lost.", leave);
+    else leave();
   };
   /**
    * Leaves for where the editor was opened, or, with no history (a deep link or reload), for a
    * Calendar destination: the occurrence's date and record, or the draft's date for a create.
    */
   const exit = (destination: CalendarDestination) => {
-    if (router.canGoBack?.() !== false) return leave();
+    if (sheet || router.canGoBack?.() !== false) return leave();
     permitDismiss();
     const native = nativeDestination(destination);
     router.replace(
@@ -291,7 +347,10 @@ function EventForm({
     const result = again
       ? await writes.createAfterCheck(sent.current, (found) => matchesDraft(found, draft, timeZone))
       : await writes.create(sent.current);
-    if (result.ok) return leave();
+    if (result.ok) {
+      sheet?.saved();
+      return leave();
+    }
     if (result.reason === "landed") return setBlocked("landed");
     // The calendar could not be read, so the choice stays as it was.
     if (result.reason === "unchecked") return;
@@ -415,21 +474,30 @@ function EventForm({
     />
   );
   // The iPhone opens a new event on the few things it needs; an existing one keeps its full form.
-  const compact = hasPictures && !event;
-  const unready = !edited || locked || !draft.title.trim() || !draft.calendarId;
+  const compact = hasPictures && !event && !sheet;
+  const unready = (!edited && !sheet) || locked || !draft.title.trim() || !draft.calendarId;
   return (
     <SettingsAccentProvider workspace="calendar">
       <View style={{ flex: 1 }}>
-        <Stack.Screen
-          options={{
-            title: event ? "Edit event" : "New event",
-            ...editorDismissOptions({
-              label: edited ? "Cancel" : "Close",
-              disabled: writes.pending,
-              onPress: () => router.back(),
-            }),
-          }}
-        />
+        {sheet ? (
+          <SheetHeader
+            title="Add to calendar"
+            label={edited ? "Cancel" : "Close"}
+            disabled={writes.pending}
+            onClose={dismiss}
+          />
+        ) : (
+          <Stack.Screen
+            options={{
+              title: event ? "Edit event" : "New event",
+              ...editorDismissOptions({
+                label: edited ? "Cancel" : "Close",
+                disabled: writes.pending,
+                onPress: dismiss,
+              }),
+            }}
+          />
+        )}
         <FormBody>
           <View pointerEvents={locked ? "none" : "auto"}>
             {compact ? (
@@ -466,7 +534,7 @@ function EventForm({
                     placeholder="Add title"
                     maxLength={500}
                     editable={!locked}
-                    autoFocus={!event}
+                    autoFocus={!event && !sheet}
                   />
                   {suggestion && (
                     <Action
@@ -553,7 +621,7 @@ function EventForm({
           </BottomRight>
         ) : (
           <FormSave
-            label={event ? "Save changes" : "Create event"}
+            label={event ? "Save changes" : sheet ? "Add to calendar" : "Create event"}
             workspace="calendar"
             disabled={unready}
             onPress={() => void save()}

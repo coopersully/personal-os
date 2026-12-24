@@ -113,6 +113,12 @@ const names = [
   "Basketball",
   "Swimming",
   "MoneyBag",
+  "FilePdf",
+  "FileZip",
+  "Image",
+  "Paperclip",
+  "Presentation",
+  "Video",
 ];
 const directory = resolve(import.meta.dirname, "../assets/navigation");
 await mkdir(directory, { recursive: true });

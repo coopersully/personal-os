@@ -14,6 +14,7 @@ type Props = PropsWithChildren<{
   testID?: string;
 }>;
 export const Platform = { OS: "web" };
+export const AppState = { addEventListener: () => ({ remove: () => {} }) };
 export const StyleSheet = {
   create: <T,>(value: T) => value,
   hairlineWidth: 1,

@@ -1,5 +1,7 @@
 import { View } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
+import { useDrawing } from "../../components/drawing";
+import { step } from "../../components/drawing-steps";
 
 /** How far a project is, as a path to its flag. The words beside it say the same. */
 export function ProjectPath({
@@ -14,8 +16,8 @@ export function ProjectPath({
   testID?: string;
 }) {
   const share = Math.min(1, Math.max(0, done / total));
-  const x = 8 + share * 300;
-  const at = { x, y: 34 - share * 22 };
+  const walked = share * step(useDrawing(), 0, 0.8);
+  const at = { x: 8 + walked * 300, y: 34 - walked * 22 };
   return (
     <View
       testID={testID}
@@ -33,7 +35,7 @@ export function ProjectPath({
           strokeWidth={5}
           strokeLinecap="round"
         />
-        {share > 0 && (
+        {walked > 0 && (
           <Path
             d={`M8 34 L${at.x.toFixed(1)} ${at.y.toFixed(1)}`}
             fill="none"

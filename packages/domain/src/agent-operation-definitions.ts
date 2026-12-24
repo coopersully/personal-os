@@ -2589,6 +2589,15 @@ export const agentOperationDefinitions = {
     supportingRead: false,
     risk: "ordinary",
   },
+  clear_mail_need: {
+    readOnly: false,
+    legacyScopes: ["mail:write"],
+    scopeMatch: "all",
+    capabilities: ["records"],
+    workspace: "mail",
+    supportingRead: false,
+    risk: "ordinary",
+  },
   keep_mail_in_inbox: {
     readOnly: false,
     legacyScopes: ["mail:write"],

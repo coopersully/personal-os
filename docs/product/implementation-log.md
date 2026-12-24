@@ -7,6 +7,11 @@
 - An email about one event offers **Add to calendar**. The person checks the event before it saves.
 - The main button follows the email: Add to calendar, Reply or Got it.
 - Attachments show a preview, an icon for the kind of file and a plain label such as "PDF, 53 KB".
+- Filed mail reads as a few rows (Receipts, Builds and testing, Newsletters and updates, Sign-in
+  codes). The recap opens on a drawing and lists what Mail learned. Decisions lists recent answers
+  with Undo. A waiting draft shows under its conversation.
+- On iPhone, Send holds a message for ten seconds with Undo, and closing the composer keeps a draft.
+  Attaching files and sending later are not built: nohmi cannot send either yet.
 - Agents write summaries with `summarize_mail`. Mail agent instructions are now version 6.
 - Migration 0273 adds one table and changes no existing data. File previews need a new iPhone build.
   See the [checklist](../issues/mail-needs-you.md). Not yet released.

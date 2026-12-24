@@ -136,3 +136,22 @@ function Page({ fill, turn = 0 }: { fill: string; turn?: number }) {
     />
   );
 }
+
+const ENVELOPES = 24;
+const PER_ROW = 8;
+
+export const recapArtHeight = (handled: number) =>
+  handled ? Math.ceil(Math.min(handled, ENVELOPES) / PER_ROW) * 36 + 14 : 12;
+
+/** One envelope for each email handled without the person, up to three rows of them. */
+export function RecapArt({ handled }: { handled: number }) {
+  return Array.from({ length: Math.min(handled, ENVELOPES) }, (_, index) => index).map((index) => (
+    <G
+      key={index}
+      transform={`translate(${29 + (index % PER_ROW) * 42} ${6 + Math.floor(index / PER_ROW) * 36})`}
+    >
+      <Rect width={34} height={24} rx={5} fill="#ffffff" fillOpacity={0.9} />
+      <Path d="M3 5l14 9 14-9" fill="none" stroke="#17603f" strokeWidth={2} />
+    </G>
+  ));
+}

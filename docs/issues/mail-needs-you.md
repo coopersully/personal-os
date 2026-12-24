@@ -18,7 +18,7 @@ including that Got it archives in Gmail.
 - [x] Attachments show a preview, an icon for the kind of file and a plain label.
 - [x] An email with a date and time offers Add to calendar. The person checks the event before it saves.
 - [x] A summary comes first, written during upkeep, with the full email one tap away.
-- [ ] Mail screens match row 3 of the full-app mockups.
+- [x] Mail screens match row 3 of the full-app mockups.
 
 ## Evidence
 
@@ -31,6 +31,8 @@ including that Got it archives in Gmail.
 - `packages/domain/src/mail-event.test.ts`: which dates count as an event and which do not.
 - `apps/mobile/src/features/mail/reader-brief.test.tsx`: summary first, the main button, adding an event.
 - `apps/mobile/src/features/mail/attachments.test.tsx`: previews and labels.
+- `apps/mobile/src/features/mail/held-send.test.ts`: Undo, the ten seconds and leaving the app.
+- `apps/mobile/src/features/mail/drafts.test.tsx`: Send, closing with a draft kept, a waiting draft.
 - Not proven here: the iPhone's own file previews, which only a native build can show.
 
 ## Decisions
@@ -40,6 +42,10 @@ including that Got it archives in Gmail.
 - A summary describes one message (`mail_thread_summaries`, migration 0273) and is hidden, not deleted,
   once a newer one arrives. An agent saying there is no event outranks a date found in the text.
 - A question outranks a date found in its text, so "Are you free Friday at 3?" leads with Reply.
+- A message the person wrote sends from one button with ten seconds to undo. A draft someone else
+  prepared still opens on its review.
+- The mockup's file and clock buttons in the composer are left out: nohmi cannot send files or send
+  later yet. "Account notices" keeps its name, because it also holds payment notices.
 - Got it uses the existing archive, so a new message brings the conversation back as Gmail does.
 - An archived iCloud conversation can't be moved back yet, so Got it offers no Undo there.
 

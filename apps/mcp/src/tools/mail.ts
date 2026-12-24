@@ -8,6 +8,7 @@ import {
   idSchema,
   isoDateTimeSchema,
   mailboxRoleSchema,
+  mailFilingSchema,
   mailHandledKindSchema,
   mailRuleSchema,
   mailSenderDecisionSchema,
@@ -107,6 +108,11 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
           .optional()
           .describe(
             "Apply the plain inbox rules: sorted hides receipts and newsletters and brings back conversations the user answered last 3 to 14 days ago; filed lists only what the rules filed. Omit for the provider inbox.",
+          ),
+        filing: mailFilingSchema
+          .optional()
+          .describe(
+            "With rules filed, only one kind: receipt, build (builds, test invites and automated runs), newsletter (newsletters and other updates) or code (expired sign-in codes).",
           ),
         unread: z.boolean().optional(),
         beforeReceivedAt: isoDateTimeSchema.optional(),
@@ -258,7 +264,7 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
         readOnlyHint: true,
       },
       description:
-        "Read the Mail glance that nohmi's widgets and Siri use: up to six conversations that need the user's reply (sender, subject, waiting since, an agent's open-card reason and whether a draft is ready), up to six people the user is waiting on, the next new sender, counts and when Mail last checked. Plain rules and learned habits only, no model. Pass accountIds to cover only those Mail accounts.",
+        "Read the Mail glance that nohmi's widgets and Siri use: up to six conversations that need the user's reply (sender, subject, waiting since, an agent's open-card reason and whether a draft is ready), up to six people the user is waiting on, the next new sender, what the rules filed in the last seven days by kind with its senders, counts and when Mail last checked. Plain rules and learned habits only, no model. Pass accountIds to cover only those Mail accounts.",
       inputSchema: z.object({ accountIds: z.array(id).max(20).optional() }),
       title: "Get mail glance",
     },

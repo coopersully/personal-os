@@ -3173,7 +3173,16 @@ it("opens today's recap from the status line and undoes one item with Sonner", a
       </InboxControls.Provider>,
     ),
   );
+  h.learning.mockResolvedValue({
+    habits: [{ key: "not_needed:jobs@example.test", summary: "Mail from jobs rarely needs you." }],
+    rules: [],
+    suggestions: [],
+  });
   fireEvent.click(await screen.findByRole("button", { name: "2 handled today" }));
+  expect(await screen.findByRole("heading", { name: "2 handled today" })).toBeTruthy();
+  expect(
+    await screen.findByRole("button", { name: "Undo: Mail from jobs rarely needs you." }),
+  ).toBeTruthy();
   expect(await screen.findByText("1 filed, 1 archived")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Open Your receipt" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Undo archived Board packet" }));
@@ -3282,7 +3291,7 @@ it("lists unnamed and undone recap items plainly and explains an Undo that faile
     ),
   );
   fireEvent.click(await screen.findByRole("button", { name: /1 handled today/ }));
-  expect(await screen.findByText("Nothing handled today.")).toBeTruthy();
+  expect(await screen.findByText("Nothing handled today")).toBeTruthy();
   expect(screen.getByText("(no subject)")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Open conversation" })).toHaveProperty(
     "disabled",

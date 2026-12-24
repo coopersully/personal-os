@@ -9485,7 +9485,7 @@ Read one memory record with its sources. Workspace and source read scopes remain
 
 ## get_mail_glance
 
-Read the Mail glance that nohmi's widgets and Siri use: up to six conversations that need the user's reply (sender, subject, waiting since, an agent's open-card reason and whether a draft is ready), up to six people the user is waiting on, the next new sender, counts and when Mail last checked. Plain rules and learned habits only, no model. Pass accountIds to cover only those Mail accounts.
+Read the Mail glance that nohmi's widgets and Siri use: up to six conversations that need the user's reply (sender, subject, waiting since, an agent's open-card reason and whether a draft is ready), up to six people the user is waiting on, the next new sender, what the rules filed in the last seven days by kind with its senders, counts and when Mail last checked. Plain rules and learned habits only, no model. Pass accountIds to cover only those Mail accounts.
 
 - Domain: mail; stage: inspect; policy: read_only.
 - Grants (all): mail:read.
@@ -11564,6 +11564,16 @@ List or search cached conversations across connected accounts, newest first. Whe
       "enum": [
         "sorted",
         "filed"
+      ]
+    },
+    "filing": {
+      "description": "With rules filed, only one kind: receipt, build (builds, test invites and automated runs), newsletter (newsletters and other updates) or code (expired sign-in codes).",
+      "type": "string",
+      "enum": [
+        "receipt",
+        "build",
+        "newsletter",
+        "code"
       ]
     },
     "unread": {

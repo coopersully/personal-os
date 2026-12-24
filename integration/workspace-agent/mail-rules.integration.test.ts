@@ -176,6 +176,22 @@ describe("plain Mail rules through MCP", () => {
       .where(eq(mailThreads.id, person));
     expect(await call("get_mail_rule_summary")).toMatchObject({ needReply: 1, waiting: 2 });
 
+    // Filed mail groups by kind for the last week, and each group opens exactly what it counted.
+    const build = await thread("build", "no-reply@builds.example", {
+      subject: "Pocket Notes 3 is ready to test",
+    });
+    await thread("old", "news@paper.example", { receivedDaysAgo: 8 });
+    expect(await call("get_mail_glance")).toMatchObject({
+      filed: [
+        { filing: "build", count: 1, senders: ["no-reply@builds.example"] },
+        { filing: "newsletter", count: 1, senders: ["sam@brand.example"] },
+        { filing: "receipt", count: 1, senders: ["receipts@shop.example"] },
+      ],
+    });
+    expect(await call("list_mail", { rules: "filed", filing: "build" })).toMatchObject([
+      { id: build },
+    ]);
+
     const other = await f.connectAgent(["mail:read", "mail:write"], { ownerId: f.otherOwner.id });
     const foreign = await other.client.callTool({
       name: "keep_mail_in_inbox",

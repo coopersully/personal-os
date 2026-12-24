@@ -26,6 +26,8 @@ export {
   savedMailViewsSchema,
 } from "./mail-search.js";
 
+import { mailFilingSchema } from "./mail-rules.js";
+
 export const MAIL_RULE_EXECUTION_LIMIT_PER_RUN = 6;
 
 export const mailProviderSchema = z.enum(["google", "icloud", "imap"]);
@@ -328,6 +330,8 @@ export const mailListQuerySchema = z.object({
    * the provider inbox unchanged.
    */
   rules: z.enum(["sorted", "filed"]).optional(),
+  /** With `rules: "filed"`, only what was filed as this kind. */
+  filing: mailFilingSchema.optional(),
   limit: z.coerce.number().int().min(1).max(200).default(100),
 });
 export type MailListQuery = z.infer<typeof mailListQuerySchema>;

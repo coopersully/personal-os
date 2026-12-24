@@ -246,10 +246,16 @@ clients that do not ask for rules see the provider inbox unchanged.
 - **Status line.** “45 handled today” is the last part of the status line. Handled counts
   what the rules filed plus what an agent archived, snoozed or drafted since local midnight, less
   anything undone.
-- **Recap.** That part opens “Handled for you”: one count
-  line (“41 filed, 2 archived”), then Filed, Archived, Snoozed and Drafted groups. A row opens its
+- **Recap.** That part opens a drawing with one envelope for each email handled (up to 24), titled
+  “43 handled today”, with one count line (“41 filed, 2 archived”), then Filed, Archived, Snoozed and Drafted groups. A row opens its
   conversation; Undo moves a filed or archived conversation back to the inbox, ends a snooze or
   deletes an unsent draft. Each undo is one Sonner toast; an item already undone reads “Undone”.
+- **Learned.** Under the recap, each habit Mail learned from the person has its own Undo.
+- **Filed this week.** On iPhone the inbox groups the last seven days of filed mail into Receipts,
+  Builds and testing, Newsletters and updates, and Sign-in codes, each with its newest senders and
+  a count. A row opens that kind; a kind with nothing in it is left out.
+- **You decided.** Decisions is titled by how many are open (“3 quick ones”). Under the stack, the
+  latest five senders let in or screened out each have Undo, which asks about them again.
 - **Empty day.** With nothing handled that part is left out and there is no recap.
 
 ### What needs you
@@ -450,7 +456,7 @@ Mobile Mail uses a Mailboxes section landing page for Inbox, Unread, Starred, Sn
 
 On iPhone, a compact pair of menus selects the conversation folder and which accounts it includes. All Conversations across All Inboxes opens by default. Each account has its own checkmark and provider profile photo when available. The folder menu includes Snoozed, Starred, Sent, Scheduled, Drafts, Spam, Trash, and Archive. Scheduled displays the provider's synchronized scheduled folders. Drafts includes editable nohmi drafts and synchronized provider conversations.
 
-The dock groups Inbox and Decisions on the left with a separate compose button on the right. Decisions opens the swipeable Mail cards, review lists and agent chat. Swipe right on an inbox row to toggle its read status or left to archive it. A trailing star updates the conversation. Pulling down refreshes Mail with a pulsing nohmi mark. The composer offers recipients from known correspondents and keeps explicit review before send. On iPhone the reader displays the original email layout in an ephemeral WebKit view. Sender styles, tables and HTTPS images render inside the message. Page scripts and automatic navigation are disabled. The HTML canvas has 12-point continuous corners. Back, conversation actions, Reply and Forward float above the scrollable conversation on Liquid Glass. Opening a linked message from a review list or decision brings that message into view beneath the toolbar.
+The dock groups Inbox and Decisions on the left with a separate compose button on the right. Decisions opens the swipeable Mail cards, review lists and agent chat. Swipe right on an inbox row to toggle its read status or left to archive it. A trailing star updates the conversation. Pulling down refreshes Mail with a pulsing nohmi mark. The composer offers recipients from known correspondents and has one Send at the bottom right. Send saves the message, then holds it for ten seconds with Undo; leaving the app sends it at once. Undo leaves it in Drafts. Closing the composer keeps what was typed as a draft. An unsent draft waiting on a conversation shows under it with Edit and Review and send, and that review is kept, because the person may not have written it. The browser keeps its review before send. On iPhone the reader displays the original email layout in an ephemeral WebKit view. Sender styles, tables and HTTPS images render inside the message. Page scripts and automatic navigation are disabled. The HTML canvas has 12-point continuous corners. Back, conversation actions, Reply and Forward float above the scrollable conversation on Liquid Glass. Opening a linked message from a review list or decision brings that message into view beneath the toolbar.
 
 iPhone conversation avatars use the connected account photo when the sender address matches.
 Organization senders can use a cached site icon. The lookup sends only the public registrable

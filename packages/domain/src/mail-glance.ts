@@ -9,6 +9,7 @@
 
 import { z } from "zod";
 import { idSchema, isoDateTimeSchema } from "./common.js";
+import { mailFilingSchema } from "./mail-rules.js";
 
 export const MAIL_GLANCE_VERSION = 1;
 /** Rows in each list. A large widget shows six; smaller sizes and Siri take the first few. */
@@ -85,12 +86,23 @@ export const mailGlanceAccountSchema = z.object({
 });
 export type MailGlanceAccount = z.infer<typeof mailGlanceAccountSchema>;
 
+/** Mail of one kind the plain rules filed in the last seven days. */
+export const mailGlanceFiledSchema = z.object({
+  filing: mailFilingSchema,
+  count: z.int().positive(),
+  /** Up to three senders, newest first. */
+  senders: z.array(z.string()).max(3),
+});
+export type MailGlanceFiled = z.infer<typeof mailGlanceFiledSchema>;
+
 export const mailGlanceSchema = z.object({
   version: z.literal(MAIL_GLANCE_VERSION),
   /** The accounts this glance covers; empty when no Mail account is connected. */
   accounts: z.array(mailGlanceAccountSchema),
   needsReply: z.array(mailGlanceNeedsReplySchema).max(MAIL_GLANCE_ROW_LIMIT),
   waitingOn: z.array(mailGlanceWaitingOnSchema).max(MAIL_GLANCE_ROW_LIMIT),
+  /** What the rules filed in the last seven days, by kind, most first. Empty kinds are left out. */
+  filed: z.array(mailGlanceFiledSchema).optional(),
   /** The newest unanswered new sender, or null when nobody new is waiting. */
   nextNewSender: mailGlanceNewSenderSchema.nullable(),
   counts: z.object({

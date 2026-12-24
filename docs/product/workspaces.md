@@ -246,7 +246,9 @@ list answers with `list_screened_mail_senders` and record the person's answer wi
 The inbox status line answers three things: what needs you, what is waiting on others and what was
 handled. Each count opens what it counted. The handled count opens the day's recap: receipts and
 newsletters the rules filed, and conversations an agent archived, snoozed or drafted, with counts.
-Each conversation is one tap away and each item has Undo. On a day when nothing was handled there is
+Each conversation is one tap away and each item has Undo. What Mail learned is listed under it, each
+with Undo. The inbox also groups the last seven days of filed mail by kind; agents read the same
+groups in `get_mail_glance` and open one with `list_mail` (`rules: filed`, `filing`). On a day when nothing was handled there is
 no recap. The recap is in the app only; nohmi does not text or push it. Agents read the same recap
 with `get_mail_recap` and undo an item with `undo_mail_recap_item`.
 

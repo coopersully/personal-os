@@ -40,14 +40,16 @@ import {
 } from "./data";
 import {
   type ComposeStart,
+  draftStage,
   draftStart,
   forwardStart,
   mailtoStart,
   replyAllStart,
   replyStart,
 } from "./draft-logic";
-import { useUnconfirmedSendsRestored } from "./drafts";
+import { sendUnconfirmed, useMailDrafts, useUnconfirmedSendsRestored } from "./drafts";
 import { EARLIER_SHOWN, EarlierMessages, FoldedMessage } from "./folded-message";
+import { useHeldSends } from "./held-send";
 import { actionsKey, senderName } from "./logic";
 import { MailMessageBody } from "./message-body";
 import { readableMail } from "./message-content";
@@ -98,6 +100,29 @@ const hints: Record<string, string> = {
   done: "Archives this and opens the next conversation",
   "no-reply": "Takes it off Waiting on and opens the next conversation",
 };
+/** The unsent reply waiting under a conversation. Nothing in it has been sent. */
+function WaitingDraft({ body }: { body: string }) {
+  const t = useTheme();
+  return (
+    <View
+      style={{
+        backgroundColor: t.surface,
+        borderRadius: 22,
+        padding: spacing.lg,
+        gap: spacing.sm,
+      }}
+    >
+      <Text
+        accessibilityRole="header"
+        style={{ color: t.secondary, fontSize: 14, fontWeight: "600" }}
+      >
+        Draft reply, not sent
+      </Text>
+      <Text style={{ color: t.ink, fontSize: 16, lineHeight: 23 }}>{body.trim()}</Text>
+    </View>
+  );
+}
+
 /** One of the buttons at the bottom of a conversation; the filled one is the main action. */
 function BarButton({
   action,
@@ -338,6 +363,20 @@ function ConversationReader({
   const foldedAway = !showEarlier && earlier > EARLIER_SHOWN ? earlier : 0;
   const { owner } = useMail();
   const expectNoReply = useExpectNoReply();
+  const held = useHeldSends();
+  const { data: drafts } = useMailDrafts();
+  // An unsent reply to this conversation, the agent's or the person's own, waits under the email.
+  const waiting =
+    compose && marks.state === "ready"
+      ? drafts?.find(
+          (draft) =>
+            draft.threadId === thread.id &&
+            draftStage(draft) === "editable" &&
+            !!draft.body.trim() &&
+            !held.has(draft.id) &&
+            !sendUnconfirmed(owner, draft.id),
+        )
+      : undefined;
   const agent = useMailUpkeep().data?.schedules.some((s) => s.state === "active");
   const discussion: RowAction = {
     id: "discuss",
@@ -422,19 +461,38 @@ function ConversationReader({
   // One button is filled and last: the step most likely to finish this email.
   const lead = brief?.next === "add_to_calendar" ? add : undefined;
   const replyLeads = !lead && brief?.next === "reply" && done !== noReply && !!done && !!reply;
-  const primary = lead ?? (replyLeads ? reply : done);
+  const draftActions: RowAction[] = waiting
+    ? [
+        {
+          id: "edit-draft",
+          label: "Edit",
+          icon: "edit",
+          onPress: () => setComposing(draftStart(waiting)),
+        },
+        {
+          id: "review-draft",
+          label: "Review and send",
+          icon: "send",
+          onPress: () => setComposing({ ...draftStart(waiting), review: true }),
+        },
+      ]
+    : [];
+  const primary = draftActions[1] ?? lead ?? (replyLeads ? reply : done);
   const buttons = (
-    replyLeads
-      ? [done, reply]
-      : // Forward stands alone only when there is no Reply, or nothing else beside it.
-        [reply, reply && done ? undefined : forward, done, lead]
+    waiting
+      ? draftActions
+      : replyLeads
+        ? [done, reply]
+        : // Forward stands alone only when there is no Reply, or nothing else beside it.
+          [reply, reply && done ? undefined : forward, done, lead]
   ).filter((action) => !!action);
   // Reply holds a menu while there is room for it; otherwise its choices join the ones on top.
   const replyMenu =
-    reply && !replyLeads && !lead
+    !waiting && reply && !replyLeads && !lead
       ? [...groupAction, ...(forward && done ? [forward] : []), ...discuss]
       : [];
   const extra = [
+    ...(waiting && done ? [done] : []),
     ...other,
     ...discuss,
     ...(replyMenu.length ? [] : groupAction),
@@ -497,7 +555,7 @@ function ConversationReader({
                   key={inline ? thread.id : actionsKey(offered)}
                   placement="header"
                   label="Conversation actions"
-                  actions={[...offered, ...other]}
+                  actions={[...offered, ...(waiting && done ? [done] : []), ...other]}
                 />
               ) : undefined
             }
@@ -665,6 +723,7 @@ function ConversationReader({
               </View>
             ),
           )}
+          {waiting && !composing && !!loaded?.length && <WaitingDraft body={waiting.body} />}
         </ScrollView>
         {bar && (
           <View

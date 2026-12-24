@@ -109,7 +109,8 @@ it.each(["light", "dark"] as const)(
     const roles = taskRowColors[scheme];
     show(item("task", { dueAt: "2020-01-01T12:00:00Z", notes: "Landlord portal" }));
     expect(indicator().dataset.border).toBe(roles.statusOpen);
-    expect(screen.getByText(/^Overdue · /).dataset.color).toBe(roles.statusOverdue);
+    // A missed deadline is stated, never colored: it takes the row's own secondary color.
+    expect(screen.getByText(/^Was due /).dataset.color).toBeFalsy();
     expect(screen.getByText("Landlord portal").dataset.color).toBe(roles.labelSecondary);
     cleanup();
     show(item("task", { lifecycle: "completed", completedAt: "2026-11-01T12:00:00Z" }));
@@ -131,10 +132,10 @@ it("names every status in text or accessibility state, never by color alone", ()
   );
   cleanup();
   show(item("task", { dueAt: "2020-01-01T12:00:00Z" }));
-  expect(screen.getByText(/^Overdue · /)).toBeVisible();
+  expect(screen.getByText(/^Was due /)).toBeVisible();
   cleanup();
-  // Compact Today rows hide metadata, so the accessible summary names the overdue state.
+  // Compact Today rows hide metadata, so the accessible summary names the missed deadline.
   show(item("reminder", { dueAt: "2020-01-01T12:00:00Z" }), true);
   const open = screen.getByRole("button", { name: "Open reminder: Pay rent" });
-  expect(open.getAttribute("aria-description")).toMatch(/^Reminder, Overdue /);
+  expect(open.getAttribute("aria-description")).toMatch(/^Reminder, Was due /);
 });

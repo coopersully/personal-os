@@ -1,5 +1,12 @@
 # nohmi — Implementation Log
 
+## 2026-12-24 — A missed deadline is stated, not shouted
+
+- A task past its deadline says "Was due" with the date, in the row's normal color. The red text, the
+  tinted row and the word Overdue are gone on iPhone. The task's date field says "Past due".
+- The menu on a Lists row sits in the middle of the row.
+- No migration. Needs a new iPhone build. See the [checklist](../issues/iphone-app-bar.md). Not yet released.
+
 ## 2026-12-23 — Creating and editing asks for less, and things can look like yours
 
 - Lists, projects, calendars, rituals, habits, goals, budget buckets, categories, accounts and mail lists can

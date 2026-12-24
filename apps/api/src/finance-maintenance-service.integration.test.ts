@@ -2982,7 +2982,11 @@ describe.sequential("Finance maintenance service", () => {
       finances: operations({
         applyApprovedRules: direct,
         applyApprovedOneOffs: direct,
-        projectMaintenanceCandidateQuestionsForUser: async () => ({ created: 2, total: 2 }),
+        // The second pass, after a place freed up, is the one that is reported.
+        projectMaintenanceCandidateQuestionsForUser: vi
+          .fn()
+          .mockResolvedValueOnce({ created: 0, reused: 2, total: 2 })
+          .mockResolvedValue({ created: 2, reused: 1, total: 3 }),
         proposeOutstandingCategorizations: async () => ({
           items: [
             proposal(crypto.randomUUID(), { confidence: 1 }),
@@ -3021,7 +3025,7 @@ describe.sequential("Finance maintenance service", () => {
     await expect(service.dispatchRun(run.id)).resolves.toMatchObject({
       status: "completed_with_questions",
       settledResult: {
-        questions: { created: 2, total: 2 },
+        questions: { created: 2, reused: 1, total: 2 },
         applied: { categorizations: 0, transfers: 2 },
         health: { applicability: "applied", refreshed: true },
         verification: { duplicateActions: 0, freshness: "current" },

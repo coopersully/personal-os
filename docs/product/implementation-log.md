@@ -1,5 +1,14 @@
 # nohmi — Implementation Log
 
+## 2026-12-24 — Finance upkeep stops announcing questions you already have
+
+- An upkeep run that asked nothing new sends no notification. Before, each run with unanswered
+  questions sent one, up to twice a day.
+- A transaction has one waiting upkeep question, even when the reason for asking changes.
+- A run reports questions already waiting in `questions.reused`, and `questions.created` counts only
+  new ones.
+- No migration. See the [checklist](../issues/health-check-2026-12-24.md). Not yet released.
+
 ## 2026-12-24 — A missed deadline is stated, not shouted
 
 - A task past its deadline says "Was due" with the date, in the row's normal color. The red text, the

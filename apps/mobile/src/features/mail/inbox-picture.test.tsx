@@ -251,7 +251,7 @@ it("opens on the letter waiting longest, with the groups and the whole list belo
   // The groups replace the plain count line, so its read is not made.
   expect(h.api.getMailRuleSummary).not.toHaveBeenCalled();
   expect(screen.getByTestId("status-bar").textContent).toBe("light");
-  expect(tone.current).toHaveBeenLastCalledWith(expect.any(String), "dark");
+  expect(tone.current).toHaveBeenLastCalledWith(expect.any(String), "dark", undefined);
 
   fireEvent.click(button("Open Board packet from Maya Chen"));
   expect(within(await screen.findByRole("dialog")).getByText("Board packet")).toBeTruthy();
@@ -362,7 +362,7 @@ it("keeps the plain page, with a title, when the glance fails or no inbox is con
   expect(screen.queryByRole("heading", { name: "Checking your mail" })).toBeNull();
   expect(screen.getByRole("heading", { name: "Inbox" })).toBeTruthy();
   expect(screen.getByTestId("status-bar").textContent).toBe("dark");
-  expect(tone.current).toHaveBeenLastCalledWith(expect.any(String), null);
+  expect(tone.current).toHaveBeenLastCalledWith(expect.any(String), null, undefined);
   cleanup();
   client.clear();
   h.api.getMailGlance?.mockResolvedValue(glance({ accounts: [] }));
